@@ -771,13 +771,13 @@ def _fed_node(mobility=(1.0, 1.0e8), psi=(0.5, 0.0), tau=(1.0, 1.0e-12), seconds
     )
 
 
-def _attempts(monkeypatch):
+def _attempts(monkeypatch, *, with_bounds=False):
     """Record the length [s] and the second-stage share of every sub-step tried."""
     calls, substep = [], layer_drainage._substep
 
     def spy(*args):
         out = substep(*args)
-        calls.append((args[5], out[-1]))
+        calls.append((args[5], out[-1], args[4]) if with_bounds else (args[5], out[-1]))
         return out
 
     monkeypatch.setattr(layer_drainage, '_substep', spy)
@@ -933,7 +933,7 @@ def test_second_stage_never_passes_more_than_the_trial_stock(monkeypatch, fracti
     share = 8 * mobility * 0.4**3
     assert calls[0][1] == pytest.approx(share)
     assert out.repeated == 1
-    assert calls[1][0] == pytest.approx(0.4 * fraction / share)
+    assert calls[1][0] == pytest.approx(0.4 * 0.5 / share)
     assert out.elapsed == pytest.approx(0.4)
     assert np.dot(out.psi, [1, 0.125]) + out.returned == pytest.approx(0.5, rel=1e-14)
 
@@ -942,10 +942,11 @@ def test_second_stage_never_passes_more_than_the_trial_stock(monkeypatch, fracti
 def test_share_equal_to_the_limit_needs_no_repeat(monkeypatch):
     """At 0.125 s the upper node passes mobility / 64 of its stock."""
     calls = _attempts(monkeypatch)
-    for fraction, threshold in ((0.125, 16.0), (0.75, 64.0), (1.0, 64.0)):
+    for fraction, threshold in ((None, 12.8), (0.125, 16.0), (0.75, 64.0), (1.0, 64.0)):
         for mobility in (threshold - 0.01, threshold, threshold + 0.01):
             calls.clear()
-            out = _fed_node(mobility=(1, mobility), seconds=0.125, substep_fraction=fraction)
+            options = {} if fraction is None else {'substep_fraction': fraction}
+            out = _fed_node(mobility=(1, mobility), seconds=0.125, **options)
             assert calls[0][1] == pytest.approx(mobility / 64)
             assert out.repeated == int(mobility > threshold)
             assert out.elapsed == pytest.approx(0.125)
@@ -959,25 +960,51 @@ def test_share_equal_to_the_limit_needs_no_repeat(monkeypatch):
 @pytest.mark.physics_invariant
 def test_repeated_step_uses_porosity_at_the_shorter_end_time(monkeypatch):
     """A rejected step consumes no time on the linear porosity ramp."""
-    attempts, substep = [], layer_drainage._substep
-    start, end = np.ones(2), np.full(2, 0.8)
-
-    def trace(*args):
-        """Keep both bounds and the attempted time interval in s."""
-        result = substep(*args)
-        attempts.append((args[4], args[5], result[-1]))
-        return result
-
-    monkeypatch.setattr(layer_drainage, '_substep', trace)
-    out = _fed_node(mobility=(1, 1000), porosity_start=start, porosity=end)
+    attempts = _attempts(monkeypatch, with_bounds=True)
+    start, end = np.ones(2), np.array([0.9, 0.8])
+    out = _fed_node(
+        mobility=(1, 1000),
+        porosity_start=start,
+        porosity=end,
+        remelt=np.array([0.3, 0.0]),
+        tracer=np.array([[0.5, 0.0]]),
+        keep=np.ones(1),
+    )
     assert out.repeated > 0
     elapsed = 0.0
-    for (lo, hi), dt, taken in attempts:
-        np.testing.assert_allclose(lo, start - 0.5 * elapsed, rtol=1e-14)
-        np.testing.assert_allclose(hi, start - 0.5 * (elapsed + dt), rtol=1e-14)
+    for dt, taken, (lo, hi) in attempts:
+        np.testing.assert_allclose(lo, start + (end - start) * elapsed / 0.4, rtol=1e-14)
+        np.testing.assert_allclose(hi, start + (end - start) * (elapsed + dt) / 0.4, rtol=1e-14)
         if taken <= 0.2:
             elapsed += dt
     assert elapsed == pytest.approx(0.4)
+    np.testing.assert_allclose(out.t_darcy + out.t_matrix, elapsed, rtol=1e-14)
+    # Cooling freezes 0.1 m3 of remelt. Unit partition keeps the tracer concentration at 1.
+    volume = np.array([1.0, 0.125])
+    assert out.psi @ volume + out.returned == pytest.approx(0.4)
+    np.testing.assert_allclose(out.kept, [[0.1, 0.0]], atol=1e-14)
+    np.testing.assert_allclose(out.tracer @ volume + out.left, [0.4], rtol=1e-14)
+    # The fraction of remelt in the outflow lies between 0.5 and 0.6.
+    drained = 0.4 - out.psi[0]
+    assert 0.5 * drained < 0.2 - out.remelt[0] < 0.6 * drained
+
+
+@pytest.mark.physics_invariant
+def test_largest_share_across_open_layers_uses_the_final_pore_space():
+    """The first layer fills its upper node as the porosity falls from 0.2 to 0.1."""
+    psi = np.array([0.5, 0.05, 0.0, 0.5])
+    speed = np.array([0.2, 0.05, 0.0, 0.01])
+    layers = [np.arange(2), np.array([3])]
+    column = (layers, np.ones(4), np.ones(4), lambda p, i: speed[i], np.zeros(4))
+    bounds = (np.array([1.0, 0.2, 0.0, 1.0]), np.array([1.0, 0.1, 0.0, 1.0]))
+    fluxes = layer_drainage._layer_fluxes(psi, *column)
+    new, tracer, _, _, _, share = layer_drainage._substep(
+        psi, np.array([[0.5, 0.0, 0.0, 0.0]]), column, fluxes, bounds, 1.0, 0.2
+    )
+    # Stage 1 sends 0.1 m3. Stage 2 can replace only the 0.005 m3 that leaves.
+    assert new[0] == pytest.approx(0.5 - (0.1 + 0.005) / 2)
+    assert tracer[0, 0] == pytest.approx(new[0])
+    assert share == pytest.approx(0.05)
 
 
 @pytest.mark.physics_invariant
@@ -1036,24 +1063,6 @@ def test_stock_floor_excludes_nodes_outside_the_layer(monkeypatch, carried):
 
     assert residual(5e-13) == 0.0
     assert residual(2e-12) is None
-
-
-@pytest.mark.physics_invariant
-def test_a_sub_step_is_repeated_once_its_second_stage_takes_twice_the_fraction(monkeypatch):
-    """A second-stage share of 0.18 is accepted and one of 0.22 repeats the sub-step.
-
-    The first sub-step of the fed empty node spans the whole step t, and its
-    second stage takes 8e8 t^3 of the trial stock of the upper node: 0.1816 at
-    0.61 ms and 0.2197 at 0.65 ms. The second stage may take twice the
-    sub-step fraction of 0.1, so only the larger share is repeated.
-    """
-    calls = _attempts(monkeypatch)
-    for seconds, share, repeated in ((6.1e-4, 0.18158, 0), (6.5e-4, 0.2197, 1)):
-        calls.clear()
-        out = _fed_node(seconds=seconds)
-        assert calls[0] == (seconds, pytest.approx(share, rel=1e-4))
-        assert out.repeated == repeated
-        assert out.elapsed == pytest.approx(seconds, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

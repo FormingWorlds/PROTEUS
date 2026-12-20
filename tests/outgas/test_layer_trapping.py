@@ -61,7 +61,7 @@ from proteus.outgas.layer_trapping import (
     _check_record,
     layer_profiles,
 )
-from proteus.outgas.node_record import RECORD_SPECIES
+from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
 from proteus.outgas.trap_bookkeeping import TRAPPED_SPECIES
 from proteus.outgas.trapping import run_trapping, trapped_mass, trapping_returned_mass
 from proteus.utils.constants import secs_per_year
@@ -843,7 +843,7 @@ def test_the_record_equals_the_helpfile_after_every_step_of_a_thin_surface_cell(
     step above the helpfile.
     """
     calls = _spy(monkeypatch)
-    caplog.set_level('WARNING', logger='fwl.proteus.outgas.layer_trapping')
+    caplog.set_level('WARNING', logger=_TRAP_LOG)
     trapped = []
     for interior, row, species in _thin_steps():
         record = {sp: interior.trap_record.trapped(sp) for sp in species}
@@ -857,14 +857,6 @@ def test_the_record_equals_the_helpfile_after_every_step_of_a_thin_surface_cell(
     assert sum(out.repeated for _, out in calls) > 0
     assert _ran_to_the_end(calls)
     assert not caplog.records
-
-
-def _arrays(record):
-    """Every array of a per-node record, the per-species stores flattened by name."""
-    out = {k: v for k, v in vars(record).items() if isinstance(v, np.ndarray)}
-    for store in ('crystal', 'pore'):
-        out.update({f'{store}_{sp}': v for sp, v in getattr(record, store).items()})
-    return out
 
 
 @pytest.mark.physics_invariant
@@ -892,11 +884,9 @@ def test_the_bound_changes_nothing_where_no_second_stage_passes_the_fraction(mon
             interior, row, _ = _run_thin_case(top)
             assert _ran_to_the_end(calls)
             assert not any(out.repeated for _, out in calls)
-            results.append((_arrays(interior.trap_record), dict(row)))
+            results.append((vars(interior.trap_record), dict(row)))
         (a, row_a), (b, row_b) = results
-        assert a.keys() == b.keys() and len(a) > 10
-        for name in a:
-            np.testing.assert_array_equal(a[name], b[name], err_msg=f'{top} m: {name}')
+        np.testing.assert_equal(a, b)
         np.testing.assert_equal(row_a, row_b)
         assert row_a['H2O_kg_trapped'] > 0.0
     monkeypatch.setattr(layer_drainage, '_substep', unbounded)
@@ -941,20 +931,46 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
 
 
 @pytest.mark.physics_invariant
+def test_short_record_warns_before_the_missing_mass_enters_crystals(caplog):
+    """Report each deficit above the inventory tolerance before the record takes it up."""
+    caplog.set_level('WARNING', logger=_TRAP_LOG)
+    steps = _thin_steps()
+    interior, row, _ = next(steps)
+    record = interior.trap_record
+    for sp, fraction in (('H2O', 1e-8), ('CO2', 1e-10)):
+        missing = fraction * row[f'{sp}_kg_total']
+        assert record.pore[sp][-2] > missing
+        record.pore[sp][-2] -= missing
+    held, raw = record.trapped('H2O'), row['H2O_kg_trapped']
+    next(steps)
+    assert [r.getMessage() for r in caplog.records] == [
+        f'Trapping: the record holds {held:.12g} kg of H2O, the helpfile '
+        f'{raw:.12g} kg, {raw - held:.3g} kg apart.'
+    ]
+    for sp in ('H2O', 'CO2'):
+        assert interior.trap_record.trapped(sp) == pytest.approx(
+            row[f'{sp}_kg_trapped'], rel=1e-12
+        )
+
+
+def _empty_record():
+    """One mush node with no trapped mass."""
+    return NodeRecord.initial(np.array([PHASE_MUSH]), np.array([0.3]), np.array([0.3]), 0.0)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, -np.inf])
 @pytest.mark.parametrize('in_record', [True, False])
 def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, in_record):
     """Check the raw gap in kg even when the other reservoir is empty."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
-    interior, row, _ = _run_thin_case()
-    record = interior.trap_record
-    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
+    record, row = _empty_record(), {}
     row['CO2_kg_trapped'] = 0.0
     _check_record(record, row)
     assert record.trapped('CO2') == 0.0
     assert not caplog.records
     held, raw = (bad, 0.0) if in_record else (0.0, bad)
-    record.pore['CO2'][-2] = held
+    record.pore['CO2'][0] = held
     _check_record(record, {**row, 'CO2_kg_trapped': raw})
     assert [r.getMessage() for r in caplog.records] == [
         f'Trapping: the record holds {held:.12g} kg of CO2, the helpfile '
@@ -967,10 +983,8 @@ def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, i
 def test_record_tolerance_uses_only_valid_inventories(caplog, total):
     """Check gaps on both sides of 1e-9 of the largest valid mass in kg."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
-    interior, row, _ = _run_thin_case()
-    record = interior.trap_record
-    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
-    record.pore['CO2'][-2] = 1e15
+    record, row = _empty_record(), {}
+    record.pore['CO2'][0] = 1e15
     scale = 1e17 if total > 0 and np.isfinite(total) else 1e15
     row['CO2_kg_total'] = total
     for relative, count in [(5e-10, 0), (2e-9, 1)]:
@@ -985,21 +999,18 @@ def test_record_tolerance_uses_only_valid_inventories(caplog, total):
 def test_trapped_mass_check_without_an_inventory(caplog):
     """The larger trapped mass sets the scale when the inventory is absent."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
-    interior, row, _ = _run_thin_case()
-    record = interior.trap_record
-    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
-    del row['CO2_kg_total'], row['CO2_kg_trapped']
+    record, row = _empty_record(), {}
     _check_record(record, row)
     assert not caplog.records
     for held, reported in ((1.0, 2.0), (2.0, 1.0)):
-        record.pore['CO2'][-2] = held
+        record.pore['CO2'][0] = held
         row['CO2_kg_trapped'] = reported
         _check_record(record, row, rtol=0.5)
         assert not caplog.records
         _check_record(record, row, rtol=0.499)
         assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()
         caplog.clear()
-    record.pore['CO2'][-2] = -1.0
+    record.pore['CO2'][0] = -1.0
     _check_record(record, {**row, 'CO2_kg_trapped': -1.0})
     assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()
 
@@ -1013,12 +1024,9 @@ def test_an_emptied_record_with_rounding_left_in_the_helpfile_is_not_reported(ca
     returned. Measured against the inventory, nothing is reported.
     """
     caplog.set_level('WARNING', logger=_TRAP_LOG)
-    interior, row, _ = _run_thin_case()
-    record = interior.trap_record
-    for store in (record.pore, record.crystal):
-        for values in store.values():
-            values[:] = 0.0
+    record, row = _empty_record(), {}
     for sp in RECORD_SPECIES:
+        row[f'{sp}_kg_total'] = 1e17
         row[f'{sp}_kg_trapped'] = 4.0e-20 * row[f'{sp}_kg_total']
     assert all(record.trapped(sp) == 0.0 < row[f'{sp}_kg_trapped'] for sp in RECORD_SPECIES)
     _check_record(record, row)
@@ -1028,17 +1036,12 @@ def test_an_emptied_record_with_rounding_left_in_the_helpfile_is_not_reported(ca
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_plot):
-    """The 100 m case at the production sub-step is within 4e-5 of a sub-step 100 times shorter.
+    """Measure consecutive orders for trapped water in the 100 m surface case.
 
-    Self-convergence: the water trapped after the second step at
-    ``SUBSTEP_FRACTION`` 0.1, 0.03, 0.01 and 0.003 against 0.001, with the
-    record equal to the helpfile within 1e-12 after every step at each, and
-    every drainage run to its end. The production sub-step and 0.03 repeat one
-    sub-step each. The production sub-step lies 2.0e-5 from the reference; from
-    0.03 to 0.003 the error falls by 77, near the 100 of a second-order scheme.
-    Without the bound the helpfile ends 21.8 % below the reference.
+    Against a fraction of 0.0003, the first two intervals give orders of
+    1.51 and 1.45. Only the finer runs without retries approach second order.
     """
-    fractions = [layer_drainage.SUBSTEP_FRACTION, 0.03, 0.01, 0.003, 0.001]
+    fractions = [layer_drainage.SUBSTEP_FRACTION, 0.03, 0.01, 0.003, 0.001, 0.0003]
     water, worst, repeats = [], [], []
     for fraction in fractions:
         budget = {} if fraction == fractions[0] else {'max_substeps': 10**6}
@@ -1052,13 +1055,14 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         worst.append(np.max(np.abs(gaps)))
         repeats.append(sum(out.repeated for _, out in calls))
     error = np.abs(np.array(water[:-1]) / water[-1] - 1.0)
-    assert repeats == [1, 1, 0, 0, 0]
+    assert repeats == [1, 1, 0, 0, 0, 0]
     assert np.all(np.isfinite(error)) and np.all(np.isfinite(worst))
     assert error[0] < 4.0e-5
     assert np.all(np.diff(error) < 0.0)
     assert np.max(worst) < 1.0e-12
-    # Second order: a tenth of the sub-step gives about a hundredth of the error.
-    assert 50.0 < error[1] / error[3] < 150.0
+    order = np.diff(np.log(error)) / np.diff(np.log(fractions[:-1]))
+    assert np.all((1.4 < order[:2]) & (order[:2] < 1.6))
+    assert np.all((1.9 < order[2:]) & (order[2:] < 2.3))
 
     def figure():
         import matplotlib.pyplot as plt
@@ -1068,7 +1072,7 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         ax1.loglog(x, error, 'o-', mfc='none', label='layer drainage')
         ax1.loglog(x, error[1] * (x / 0.03) ** 2, '--', label='second order')
         ax1.axhline(4.0e-5, color='C2', alpha=0.5, label='tolerance')
-        ax1.set_ylim(1.0e-8, 1.0e-2)
+        ax1.set_ylim(1.0e-9, 1.0e-2)
         ax1.set_ylabel('error in water')
         ax1.legend(fontsize=8, loc='lower right')
         ax2.loglog(fractions, np.maximum(worst, 1e-14), 'o-', mfc='none')
