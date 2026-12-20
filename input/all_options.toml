@@ -24,7 +24,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.1"
+config_version = "3.2"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -684,12 +684,12 @@ config_version = "3.1"
         include_Ar            = false
         include_Kr            = false
         include_Xe            = false
-        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
         # Solver
-        nguess                = 1000         # max initial-guess samples for the equilibrium solver
-        nsolve                = 3000         # max solver iterations per call
-        p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
+        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
+        nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
+        nsolve                = 3000         # max function evaluations per fsolve call
+        p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess
 
     [outgas.atmodeller]
         solver_max_steps      = 1024         # root-finder max iterations
@@ -745,8 +745,8 @@ config_version = "3.1"
     module                    = "agni"       # agni | janus | dummy
 
     # Grid and spectral setup (shared by agni + janus)
-    spectral_group            = "Honeyside"  # opacity k-table set; see docs/assets/spectral_files.pdf
-    spectral_bands            = "48"         # wavenumber bands in k-table
+    spectral_group            = "Proudspire" # opacity k-table set; see docs/assets/spectral_files.pdf
+    spectral_bands            = "64"         # wavenumber bands in k-table
     spectral_cache            = "none"       # reuse prepared spectral files across runs with the same star; none = off
     num_levels                = 50           # vertical atmosphere levels (min 15)
     p_top                     = 1.0e-10      # top-of-atmosphere pressure [bar]
@@ -755,6 +755,7 @@ config_version = "3.1"
 
     # Radiative properties (agni, janus only)
     rayleigh                  = true         # Rayleigh scattering
+    continua                  = true         # collision-induced and H2O continuum absorption (agni; keep true for science runs)
     cloud_enabled             = false        # water cloud radiative effects
     cloud_alpha               = 0.0          # condensate retention fraction (0 to 1)
     aerosols_enabled          = false        # enable aerosol radiative effects (agni only)
