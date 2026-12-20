@@ -294,8 +294,9 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(times, cell / 1e12, 'o-', label='Cell integral')
-        ax.plot(times, mesh / 1e12, 's--', label='Structural mass')
+        # Round only the plotted powers to suppress small differences between platforms.
+        ax.plot(times, np.round(cell / 1e12, 2), 'o-', label='Cell integral')
+        ax.plot(times, np.round(mesh / 1e12, 2), 's--', label='Structural mass')
         ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
         legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
         fig.tight_layout()

@@ -295,7 +295,7 @@ The last column compares the sums over all cells.
 
 ??? info "Test details"
     - Reference: $Q = H(t)\sum_i \rho_i V_i$ from Bower et al. (2018) Eq. 1 and $F = Q/(4\pi R^2)$.
-    - Tolerance: relative $10^{-9}$ for power and flux. The structural estimate must differ by more than 0.1% on at least 1 row.
+    - Tolerance: relative $10^{-9}$ for power and flux. The structural estimate must differ by more than 0.1% on at least 1 row. The plot shows powers to the nearest 0.01 TW, while the test compares unrounded values.
     - Test id: `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`
     - Command: `pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots`
 
