@@ -684,12 +684,12 @@ config_version = "3.2"
         include_Ar            = false
         include_Kr            = false
         include_Xe            = false
-        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
         # Solver
-        nguess                = 1000         # max initial-guess samples for the equilibrium solver
-        nsolve                = 3000         # max solver iterations per call
-        p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
+        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
+        nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
+        nsolve                = 3000         # max function evaluations per fsolve call
+        p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess
 
     [outgas.atmodeller]
         solver_max_steps      = 1024         # root-finder max iterations

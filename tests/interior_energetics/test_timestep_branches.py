@@ -307,6 +307,17 @@ def test_estimate_radeq_returns_inf_when_balance_already_met():
     assert np.isfinite(_estimate_radeq(unbalanced, i1=0, i2=1))
 
 
+@pytest.mark.physics_invariant
+def test_radiogenic_flux_changes_the_time_to_equilibrium():
+    """At fixed atmospheric flux, the net loss falls from 0.06 to 0.02 W/m² in 10 yr."""
+    rows = _long_hf(n_rows=2, dt_prev=10.0, f_atm=0.3)
+    rows['F_tidal'] = 0.04
+    rows['F_radio'] = [0.20, 0.24]
+    assert _estimate_radeq(rows, 0, 1) == pytest.approx(5.0)
+    rows['F_radio'] = 0.2
+    assert np.isinf(_estimate_radeq(rows, 0, 1))
+
+
 def test_estimate_radeq_extrapolates_to_flux_zero():
     """At F_atm decreasing from 200 to 100 W/m^2 over 1000 yr (no
     tides/radio), time to F=0 is 1000 yr. Discrimination: a regression
