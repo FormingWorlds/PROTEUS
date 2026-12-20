@@ -176,6 +176,12 @@ def test_persisting_without_a_record_or_a_snapshot_writes_nothing(tmp_path):
     persist_node_record({'output': output}, {'Time': 2.0e4}, interior)
     assert not os.path.exists(os.path.join(output, 'data'))
     path = _snapshot(output, 2.0e4)
+    empty = SimpleNamespace(trap_record=None)
+    _written(empty, path, 2.0e4)
+    persist_node_record({'output': output}, {'Time': 2.0e4}, empty)
+    assert empty.trap_snapshot is None
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' not in ds.variables
     _written(interior, path, 2.0e4)
     persist_node_record({'output': output}, {'Time': 2.0e4}, interior)
     with nc.Dataset(path) as ds:
@@ -192,9 +198,9 @@ def test_an_unreadable_snapshot_restarts_the_record_with_a_warning(tmp_path, cap
     hf_row = _hf_row(_X_FREEZE)
     path = _snapshot(output, hf_row['Time'])
     interior = _interior(_X_FREEZE)
-    _written(interior, path, hf_row['Time'])
     with open(path, 'wb') as handle:
         handle.write(b'not a netCDF file')
+    _written(interior, path, hf_row['Time'])
     run_trapping(_config(), hf_row, _hf_all(), interior, dirs={'output': output})
     assert any('could not write' in r.getMessage() for r in caplog.records)
     assert hf_row['H2O_kg_trapped'] == pytest.approx(_C_H2O * 0.6 * _M_NODE, rel=1e-10)
@@ -275,11 +281,19 @@ def test_a_resume_without_a_record_buries_the_nodes_that_leave_the_ocean(tmp_pat
 
 def _written(interior, path, time):
     """Record the file version immediately after the writer closes it."""
-    st = os.stat(path)
-    interior.trap_snapshot = (path, time, st.st_size, st.st_mtime_ns)
+    from proteus.interior_energetics.common import finish_snapshot
+
+    config = _config()
+    config.planet = SimpleNamespace(fO2_source='user_constant')
+    config.interior_energetics.module = 'aragog'
+    dirs = {'output': os.path.dirname(os.path.dirname(path))}
+    finish_snapshot(config, dirs, time, interior, {'Time': time})
+    assert interior.trap_snapshot[0] == path
 
 
-@pytest.mark.parametrize('case', ['missing', 'changed', 'other row', 'skipped'])
+@pytest.mark.parametrize(
+    'case', ['missing', 'changed', 'size', 'replaced', 'other row', 'skipped', 'no output']
+)
 @pytest.mark.physics_invariant
 def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
     """A stale file cannot acquire the current row's trapped mass."""
@@ -293,12 +307,23 @@ def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
         os.remove(path)
     if case == 'changed':
         os.utime(path, ns=(0, 0))
+    if case in ('size', 'replaced'):
+        mtime = os.stat(path).st_mtime_ns
+        if case == 'size':
+            with open(path, 'ab') as stream:
+                stream.write(b' ')
+        else:
+            os.rename(path, path + '.old')
+            assert _snapshot(dirs['output'], row['Time']) == path
+        os.utime(path, ns=(mtime, mtime))
+    if case == 'no output':
+        dirs = None
 
     with patch('subprocess.run', side_effect=AssertionError('unexpected probe')):
         run_trapping(_config(), row, _hf_all(), interior, dirs=dirs)
     assert interior.trap_snapshot is None
     assert row['H2O_kg_trapped'] == pytest.approx(_C_H2O * 0.6 * _M_NODE, rel=1e-10)
-    if case != 'skipped':
+    if case not in ('skipped', 'no output'):
         assert path in caplog.text and 'new record' in caplog.text
     if case == 'missing':
         assert not os.path.exists(path)
