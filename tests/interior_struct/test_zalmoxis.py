@@ -6109,3 +6109,51 @@ def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeyp
     assert not (Path(result['eos_dir']) / '.cache_info.txt').exists()
     assert caplog.text.count('disk full') == 1
     assert '.cache_info.txt' in caplog.text
+
+
+def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
+    """No other writer can publish between the marker check and the new marker write."""
+    import fcntl
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    (directory / 'valid_mask_melt.dat').unlink()
+    marker = directory / '.cache_info.txt'
+    read = Path.read_text
+    write = zmod._atomic_write_text
+    checks = []
+
+    def locked():
+        """Try to take the same lock through an independent file descriptor."""
+        with (directory / '.publish.lock').open('a') as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def check_read(path, *args, **kwargs):
+        """Check the last marker read before replacement."""
+        if path == marker and locked():
+            checks.append('read')
+        return read(path, *args, **kwargs)
+
+    def check_write(path, text):
+        """Check that the marker still belongs to this writer."""
+        assert locked()
+        checks.append('write')
+        write(path, text)
+
+    monkeypatch.setattr(Path, 'read_text', check_read)
+    monkeypatch.setattr(zmod, '_atomic_write_text', check_write)
+    _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, on_build=lambda: checks.append(locked())
+    )
+    assert checks == [False, 'read', 'write']
+    assert not locked()
+    assert marker.is_file()
