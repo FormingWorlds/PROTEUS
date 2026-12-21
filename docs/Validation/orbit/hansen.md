@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. We check the table against an independent integral at grid points. Between points we check interpolation against a fresh Fourier transform. The first case covers eccentricities through 0.9, the second the extension to 0.95.
+A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. At selected grid points through eccentricity 0.95, we compare the coefficients with an independent integral. Only above 0.9 do we also test the interpolated values. At each interval midpoint we compute the coefficients directly with a Fourier transform.
 
 ## Hansen coefficients at high eccentricity
 
@@ -18,6 +18,8 @@ A harmonic describes a part of the tide that repeats an integer number of times 
 ![Hansen coefficients and quadrature values at eccentricity 0.88](../../assets/validation/orbit_hansen_integral_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** The horizontal axis gives harmonic index $k$ and the vertical axis gives the dimensionless coefficient. At eccentricity 0.88 the circles from direct quadrature must lie on the curves from the table. The order-zero curve is symmetric about $k=0$. The plot shows the central harmonics where the coefficients are largest.
+
+**Known limit.** In a separate calculation with Obliqua, we held the tidal response of a uniform sphere with 3 solid layers fixed at each frequency. At eccentricity 0.8785, halfway between 0.877 and 0.880, interpolation gave 0.1356% more tidal power than a direct Fourier calculation. The relative difference stayed below $10^{-4}$ at the 141 midpoints above 0.9. The power error depends on the response of the body.
 
 ??? info "Test details"
     - Reference: Correia & Valente (2022), p. 9, Eq. 49.
@@ -46,7 +48,5 @@ A harmonic describes a part of the tide that repeats an integer number of times 
     - Midpoint tolerance: maximum absolute coefficient difference divided by peak absolute coefficient below $4 \times 10^{-5}$ for $0.9 < e < 0.95$.
     - Test id: `tests/orbit/test_hansen.py::test_hansen_extension_matches_eccentric_anomaly_integral`
     - Command: `pytest tests/orbit/test_hansen.py -m reference_pinned -k extension_matches_eccentric_anomaly_integral --validation-plots`
-
-**Known limit.** In a separate calculation with Obliqua, we held the tidal response of a uniform sphere with 3 solid layers fixed at each frequency. At eccentricity 0.8785, halfway between 0.877 and 0.880, interpolation gave 0.14% more tidal power than a direct Fourier calculation. The relative difference stayed below $10^{-4}$ at the 141 midpoints above 0.9. The power error depends on the response of the body.
 
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
