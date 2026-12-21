@@ -18,7 +18,7 @@ The code makes this check for a start-state seed, and for a reference seed that 
 
 ## The small seed warning
 
-Below `outgas.mass_thresh` \[kg\] the code can treat an element as absent. With CALLIOPE, an escape step can then remove all O that escape can reach. atmodeller stops in the initialisation stage when another element exceeds its own threshold. Lower [`outgas.mass_thresh`](../config/escape_outgas.md#outgassing-outgas) below the seed mass to keep the oxygen budget as the constraint, or set `planet.fO2_source = "user_constant"` for a fixed IW offset without a conserved oxygen budget.
+Below `outgas.mass_thresh` \[kg\] the code can treat an element as absent. With CALLIOPE, an escape step can then remove all O that escape can reach. atmodeller stops in the initialisation stage when another element lies above the threshold. Lower [`outgas.mass_thresh`](../config/escape_outgas.md#outgassing-outgas) below the seed mass to keep the oxygen budget as the constraint, or set `planet.fO2_source = "user_constant"` for a fixed IW offset without a conserved oxygen budget.
 
 ## Functions
 
