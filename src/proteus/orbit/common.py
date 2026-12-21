@@ -109,7 +109,9 @@ def _orbit_jacobian(fun, t, y, *params):
     """Estimate the rate Jacobian from the side that lies inside the Hansen grid."""
     base = np.asarray(fun(t, y, *params))
     jac = np.empty((y.size, y.size))
-    for j, step in enumerate(np.sqrt(np.finfo(float).eps) * np.maximum(1.0, np.abs(y))):
+    # A unit scale for the spin rate can span the whole resonance.
+    eps = np.finfo(float).eps
+    for j, step in enumerate(np.maximum(np.sqrt(eps) * np.abs(y), eps)):
         probe = y.copy()
         probe[j] += step
         try:
