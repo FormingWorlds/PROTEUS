@@ -1871,3 +1871,86 @@ def test_saved_orbit_repeats_the_continuous_substeps(
     assert len(exits) == 2 and 'complete=True' in exits[0] and exits[0] == exits[1]
     assert all(outputs[0])
     np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)
+
+
+def _circular_row(distance=3.5, period=14400.0, watts=3e15):
+    """Return a circular Earth-Moon orbit with a prescribed day in seconds and heat in W."""
+    return dict(
+        M_int=M_earth,
+        M_planet=1.1 * M_earth,
+        M_sat=_PS0D_MSA,
+        R_int=R_earth,
+        semimajorax_sat=distance * R_earth,
+        axial_period=period,
+        C_int=0.33 * M_earth * R_earth**2,
+        plan_sat_am=0.0,
+        Time=2.0,
+        Q_tidal_W=watts,
+        F_tidal=watts / (4 * np.pi * R_earth**2),
+    )
+
+
+def _precise_config():
+    """Resolve the small mechanical energy difference over one year."""
+    return SimpleNamespace(
+        orbit=SimpleNamespace(solver=OrbitSolver(method='Radau', rtol=1e-13, atol=1e-18))
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('steps', [1, 2])
+def test_ps0d_mechanical_loss_equals_heat(steps):
+    """Zahnle et al. (2015), Eq. 27, with the two-body orbital momentum."""
+    row = _circular_row()
+    a0 = row['semimajorax_sat']
+    w0 = 2 * np.pi / row['axial_period']
+    for _ in range(steps):
+        ps0d(row, 1 / steps, _precise_config())
+    a = row['semimajorax_sat']
+    spin = 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0 - spin) * (w0 + spin) / 2
+    gain = const_G * M_earth * _PS0D_MSA * (a - a0) / (2 * a * a0)
+    heat = row['Q_tidal_W'] * secs_per_year
+    assert gain > 0 and loss > gain
+    assert abs(loss - gain - heat) / heat < 1e-4
+    assert abs(loss + gain - heat) / heat > 0.1
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_uses_watts_at_any_radius():
+    """Changing the surface area cannot change prescribed tidal work."""
+    first = _circular_row()
+    other = dict(first, R_int=1.1 * R_earth)
+    zero = dict(first, Q_tidal_W=0.0)
+    for row in (first, other, zero):
+        ps0d(row, 100, _precise_config())
+    for key in ('axial_period', 'semimajorax_sat'):
+        assert first[key] == other[key]
+        assert first[key] != zero[key] == _circular_row()[key]
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_inside_synchronous_orbit():
+    """A spin between M n/(M+m) and n gains angular momentum from the orbit."""
+    n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (3.5 * R_earth) ** 3)
+    day = 2 * np.pi / (0.995 * n)
+    row = _circular_row(period=day)
+    ps0d(row, 0.01, _precise_config())
+    assert row['semimajorax_sat'] < 3.5 * R_earth
+    assert row['axial_period'] < day
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [1.0, 1.0001, 0.9999])
+def test_ps0d_stops_at_synchronism(factor):
+    """Neither an inward nor an outward trial may pass the synchronous radius."""
+    n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (20 * R_earth) ** 3)
+    row = _circular_row(20, 2 * np.pi / (factor * n))
+    before = row.copy()
+    with pytest.raises(RuntimeError, match='synchron'):
+        ps0d(row, 100, _precise_config())
+    assert row == before
+    row['Q_tidal_W'] = 0
+    ps0d(row, 100, _precise_config())
+    assert row['axial_period'] == before['axial_period']
+    assert row['semimajorax_sat'] == before['semimajorax_sat']

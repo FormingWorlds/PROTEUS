@@ -7203,3 +7203,33 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         assert ds.dt_yr == pytest.approx(0.5)
         assert ds['satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)
+
+
+@pytest.mark.parametrize('requested', ['ps0d', None])
+def test_ps0d_refusal_preserves_output(tmp_path, requested):
+    """An unmarked lunar orbit cannot supply the reduced-mass angular momentum."""
+    from hashlib import sha256
+
+    p = _make_proteus_instance(tmp_path)
+    p.config.orbit.planet_satellite_model = requested
+    with (tmp_path / 'init_coupler.toml').open('a') as f:
+        f.write('\n[orbit]\nplanet_satellite_model = "ps0d"\n')
+    (tmp_path / 'runtime_helpfile.csv').write_text('Time\tplan_sat_am\n2\t3.8e34\n')
+    (tmp_path / 'status').write_text('12\nFinished\n')
+
+    def checksums():
+        """Hash every file in the output tree."""
+        return {
+            file: sha256(file.read_bytes()).digest()
+            for file in tmp_path.rglob('*')
+            if file.is_file()
+        }
+
+    before = checksums()
+    assert len(before) >= 3
+    with (
+        patch('proteus.proteus.UpdateStatusfile', side_effect=AssertionError('status write')),
+        pytest.raises(RuntimeError, match='reduced-mass spin law'),
+    ):
+        p.start(resume=True, offline=True)
+    assert checksums() == before
