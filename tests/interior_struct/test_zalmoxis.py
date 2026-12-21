@@ -5049,7 +5049,12 @@ def _generate_tables_stubbed(
 def _seed_tables(eos_dir, marker):
     eos_dir.mkdir(parents=True, exist_ok=True)
     (eos_dir / '.cache_info.txt').write_text(marker)
-    for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+    for name in (
+        'solidus_P-S.dat',
+        'liquidus_P-S.dat',
+        'valid_mask_solid.dat',
+        'valid_mask_melt.dat',
+    ):
         (eos_dir / name).write_text('OLD')
 
 
@@ -5901,3 +5906,19 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert isinstance(hf_row['T_magma'], float)
     # Edge case: the structure array itself is left as it was.
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
+
+
+@pytest.mark.parametrize('resume', [False, True])
+@pytest.mark.parametrize('missing', [('solid',), ('melt',), ('solid', 'melt')])
+def test_incomplete_paleos_masks_require_regeneration(tmp_path, monkeypatch, resume, missing):
+    """An exact cache key cannot replace either phase mask, even on resume."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume, run=False)
+    _seed_tables(directory, key)
+    for phase in missing:
+        (directory / f'valid_mask_{phase}.dat').unlink(missing_ok=True)
+    _, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+    bounds.assert_called_once()
+    tables.assert_called_once()
+    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'

@@ -6529,3 +6529,39 @@ def test_solver_environment_log_names_the_configured_integrator(
         monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
         mod._maybe_log_solver_environment(config)
     assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('available', [False, True])
+def test_cold_solid_retry_reports_transport_and_available_data(
+    monkeypatch, tmp_path, caplog, available
+):
+    """The last refusal reports the solid floor and only an installed extension."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    solver, _ = _retry_solver([])
+    runner, interior, row = _retry_runner(solver, monkeypatch)
+    row['Phi_global'] = 0.0
+    config = runner._config
+    config.interior_energetics.aragog.rheology.enabled = False
+    config.interior_energetics.kappah_floor = 10.0
+    config.interior_struct.module = 'zalmoxis'
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
+    config.interior_struct.zalmoxis.lowt_extension = False
+    pair = (str(tmp_path / 'solid'), str(tmp_path / 'liquid'))
+    for name in ('solid', 'liquid'):
+        (tmp_path / name).touch()
+    if available:
+        (tmp_path / zmod.LOWT_EXTENSION_FILE).touch()
+    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', dict)
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *args: pair)
+    solver.solve.side_effect = AcceptedStateRangeError('cold solid at basic node 79')
+    with pytest.raises(AcceptedStateRangeError, match='basic node 79'):
+        runner._solve_with_retry(row, interior)
+    assert solver.solve.call_count == 6 and not solver.get_state.called
+    assert 'unphysical' in caplog.text and 'kappah_floor' in caplog.text
+    assert ('lowt_extension' in caplog.text) == available
+    assert 'wider' in caplog.text or available
+    assert config.interior_struct.zalmoxis.lowt_extension is False
