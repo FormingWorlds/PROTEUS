@@ -84,8 +84,8 @@ The doctor checks `FWL_DATA`, `RAD_DIR`, `FC_DIR` and `PYTHON_JULIAPKG_EXE`.
 | The variable is set, but the path does not exist | warn | Correct the value. The doctor prints no fix line. | No |
 | `RAD_DIR` exists, but `bin/radlib.a` is missing | warn | SOCRATES is not compiled. The doctor prints no fix line. See the command below. | No |
 
-!!! warning "This deletes the folder"
-    The first part of this command deletes the folder that `RAD_DIR` names, then clones SOCRATES there and compiles it. It refuses a git clone with modified tracked files or commits on no remote. It deletes any other folder without a question. The second part rebuilds AGNI and needs Julia.
+!!! warning "Save untracked files before you reinstall SOCRATES"
+    In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The second part rebuilds AGNI and needs Julia.
 
 To compile SOCRATES, run this command:
 
@@ -222,9 +222,9 @@ For AGNI, SOCRATES and Obliqua, the doctor compares the commit of the checkout w
 | Obliqua is not at its pin | warn | `bash tools/get_obliqua.sh --force <folder>` | No |
 | Obliqua is at its pin, with no `Manifest.toml` | warn | `bash tools/get_obliqua.sh`, which instantiates its Julia environment | Yes |
 
-The SOCRATES fix also rebuilds AGNI. A new clone of the SOCRATES tree removes the wrappers that AGNI compiles into `socrates/julia`.
+The SOCRATES fix also rebuilds AGNI. The new clone lacks the wrappers that AGNI compiles into `socrates/julia`.
 
-To discard local changes in the SOCRATES checkout, pass `--force` to the SOCRATES step only:
+To discard local changes, pass `--force` to the SOCRATES step only. The clone must still match the pinned repository, have its own `.git` directory and have no linked worktrees.
 
 ```console
 bash tools/get_socrates.sh --force "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
@@ -321,7 +321,7 @@ It does these steps in order:
 2. It updates the PROTEUS Python package.
 3. It installs the SUNDIALS CVODE solver. A failure here only gives a warning.
 4. It stops when the `FWL_DATA` folder does not exist.
-5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. When a git clone has modified tracked files or commits on no remote, the script refuses. The command then prints a failure and goes on.
+5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
 6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
 7. It prints the setup command for Morrigan, VULCAN, atmodeller or Obliqua when that module is not installed.
 8. It refreshes the reference data for the config file that `--config-path` names. The default is `input/all_options.toml`. With no such file, it skips this step.

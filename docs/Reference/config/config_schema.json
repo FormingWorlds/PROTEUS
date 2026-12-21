@@ -629,7 +629,7 @@
           "value": 0
         }
       ],
-      "description": "Number of PROTEUS iterations after an adaptive \"slow down\" decision during which the speed-up factor is suppressed. Prevents the controller from ramping dt straight back into the same stiffness cliff it just escaped from. Default 3; set to 0 to disable.",
+      "description": "Number of speed-up decisions subject to the growth limit after an adaptive slowdown. A hold leaves the count unchanged. Another slowdown resets it to this value. Zero disables the limit.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -650,7 +650,7 @@
           "value": 1.0
         }
       ],
-      "description": "Replacement speed-up factor applied while the hysteresis counter is active. Must be ``>= 1.0`` and ``<= SFINC`` (1.6). Default 1.1 (gentle ramp-up).",
+      "description": "Upper bound on the adaptive growth factor while the counter is positive. The controller uses the smaller of this value and ``scale_incr``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3750,7 +3750,7 @@
         "ic_chemistry"
       ],
       "bounds": null,
-      "description": "How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'.",
+      "description": "How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing call sets the O budget.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3772,6 +3772,41 @@
         }
       ],
       "description": "Oxygen inventory value (units depend on O_mode). Ignored when O_mode = 'ic_chemistry'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.elements.O_seed_at",
+      "toml_section": "planet.elements",
+      "class": "Elements",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"reference\"",
+      "choices": [
+        "reference",
+        "start"
+      ],
+      "bounds": null,
+      "description": "State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the start row, fully molten and without condensates, at O_seed_T; the run then starts from that O at its own state. 'start': the start row as it is. A reference seed that fails falls back to the start row; T_O_seed records the temperature used.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.elements.O_seed_T",
+      "toml_section": "planet.elements",
+      "class": "Elements",
+      "type": "float",
+      "accepts_none": false,
+      "default": "2173.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Reference seed temperature [K], 1000-3000 K and not below outgas.T_floor. Default 2173 K (see the Explanation page fO2 start mode). The CALLIOPE fits of the H2O and CO2 equilibrium constants cover 1500-3000 K.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4236,14 +4271,14 @@
       "class": "Planet",
       "type": "str",
       "accepts_none": false,
-      "default": "\"user_constant\"",
+      "default": "\"from_O_budget\"",
       "choices": [
         "user_constant",
         "from_O_budget",
         "from_mantle_redox"
       ],
       "bounds": null,
-      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant' (default): fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget': the user O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. Requires ``O_mode != 'ic_chemistry'`` (the chemistry needs an O target to invert against). With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator).",
+      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the first outgassing call solves at ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from then on (``O_kg_seed``); the fO2 then follows that budget less the escaped O. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4587,7 +4622,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Extend the solid P-S entropy tables below the 300 K edge of the PALEOS solid table, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration.",
+      "description": "Extend the solid P-S entropy tables below 300 K, where the Zalmoxis generator starts them, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 4,
@@ -8065,7 +8100,7 @@
           "value": 12.0
         }
       ],
-      "description": "Oxygen fugacity relative to Iron-Wustite [log10 units].",
+      "description": "Offset from the iron-wüstite buffer [dex]. The default oxygen law (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets the free oxygen budget at this offset in a fully molten mantle at planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at = 'start' or if the reference solve fails, it uses the start state. With an explicit oxygen budget the offset is an initial guess. With planet.fO2_source = 'user_constant' the offset stays fixed. With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio in the melt sets the offset. Dummy outgassing imposes no buffer.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8102,7 +8137,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model. Not available yet: `true` is rejected when the config loads.",
+      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8242,7 +8277,7 @@
       "default": "-1.0",
       "choices": null,
       "bounds": null,
-      "description": "Log10 viscosity of the mush near the solidus [log10(Pa s)], entering the matrix deformation time. A value of zero or below selects the default of 20, mid-range of the 18 to 22 the literature allows.",
+      "description": "Log10 viscosity of the mush matrix [log10(Pa s)], entering the matrix deformation time. A value above zero sets it for every node. Zero or below, the default, takes the viscosity Aragog gives each node, its log-linear blend of the solid and melt viscosities over the rheological transition, so the matrix weakens with melt as the solver's does. The layer scheme compacts each node with its own value; the front scheme takes their harmonic mean over the front, weighted by thickness.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8539,8 +8574,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CO2",
@@ -8555,8 +8590,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 1,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_N2",
@@ -8571,8 +8606,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_S2",
@@ -8587,8 +8622,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_SO2",
@@ -8603,8 +8638,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 4,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_H2S",
@@ -8619,8 +8654,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_NH3",
@@ -8635,8 +8670,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 6,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_H2",
@@ -8651,8 +8686,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 7,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CH4",
@@ -8667,8 +8702,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 8,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CO",
@@ -8683,8 +8718,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 9,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_He",
@@ -8699,8 +8734,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 10,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Ne",
@@ -8715,8 +8750,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 11,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Ar",
@@ -8731,8 +8766,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 12,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Kr",
@@ -8747,8 +8782,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 13,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Xe",
@@ -8763,8 +8798,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 14,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.solubility",
@@ -8777,10 +8812,10 @@
       "bounds": null,
       "description": "Enable solubility of volatiles into melt.",
       "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 15,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group_order": 1,
+      "group_position": 0,
+      "group": "Solver",
+      "group_qualifier": null
     },
     {
       "path": "outgas.calliope.nguess",
@@ -8796,10 +8831,10 @@
           "value": 0
         }
       ],
-      "description": "Maximum number of initial-guess samples for the CALLIOPE equilibrium solver. The samples come from a fixed seed, so identical inputs draw the same guesses, and an input that exhausts the samples fails the same way on a rerun. Default 1000.",
+      "description": "Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 0,
+      "group_position": 1,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8817,10 +8852,10 @@
           "value": 0
         }
       ],
-      "description": "Maximum number of iterations of the CALLIOPE equilibrium solver per call. Default 3000.",
+      "description": "Limit on function evaluations per root search with fsolve.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8842,10 +8877,10 @@
           "value": 10000000.0
         }
       ],
-      "description": "Upper bound [bar] of the CALLIOPE Monte-Carlo cold-start surface- pressure draw. Sets where the cold start samples, so raising it helps the solver find a high-pressure (e.g. sub-Neptune) basin faster. It does NOT raise the maximum pressure the solver can accept (CALLIOPE's fixed 1e7 bar box), so it is bounded to (0, 1e7]. Default 1e5.",
+      "description": "Upper bound [bar] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -9598,7 +9633,7 @@
       "default": "\"greybody\"",
       "choices": null,
       "bounds": null,
-      "description": "Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
+      "description": "Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 0,
@@ -10679,7 +10714,7 @@
       "class": "AtmosClim",
       "type": "str",
       "accepts_none": false,
-      "default": "\"Honeyside\"",
+      "default": "\"Proudspire\"",
       "choices": null,
       "bounds": null,
       "description": "Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html",
@@ -10695,10 +10730,10 @@
       "class": "AtmosClim",
       "type": "str",
       "accepts_none": false,
-      "default": "\"48\"",
+      "default": "\"64\"",
       "choices": null,
       "bounds": null,
-      "description": "Number of wavenumber bands in k-table.",
+      "description": "Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -10859,7 +10894,7 @@
       "description": "Enable aerosol radiative effects.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10875,7 +10910,7 @@
       "description": "Enable water cloud radiative effects (AGNI, JANUS only).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10900,7 +10935,7 @@
       "description": "Condensate retention fraction (0 = full rainout, 1 = fully retained).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10925,7 +10960,7 @@
       "description": "Grey surface albedo.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 5,
+      "group_position": 6,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10950,7 +10985,7 @@
       "description": "Planetary bond albedo (0 to 1).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10967,6 +11002,22 @@
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 0,
+      "group": "Radiative properties",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.continua",
+      "toml_section": "atmos_clim",
+      "class": "AtmosClim",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it.",
+      "doc_source": "attributes",
+      "group_order": 1,
+      "group_position": 1,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -11829,7 +11880,7 @@
         "fixed_pressure"
       ],
       "bounds": null,
-      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez 2017[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
+      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13862,7 +13913,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.1\"",
+      "default": "\"3.3\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -14009,6 +14060,17 @@
         "surf_state"
       ],
       "doc": "Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."
+    },
+    {
+      "validator": "valid_continua",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.continua"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "Refuse `continua = false` with JANUS, which always includes the continuum."
     },
     {
       "validator": "valid_janus",
@@ -14412,13 +14474,11 @@
       ],
       "touches": [
         "interior_energetics.module",
-        "outgas.fO2_shift_IW",
         "outgas.module",
-        "planet.elements.O_mode",
         "planet.fO2_source",
         "planet.volatile_mode"
       ],
-      "doc": "Validate planet.fO2_source against O_mode, volatile_mode, and against availability."
+      "doc": "Check planet.fO2_source against the volatile mode and the selected modules."
     },
     {
       "validator": "planet_liquidus_super_needs_tables",
@@ -14442,6 +14502,18 @@
         "planet.mass_tot"
       ],
       "doc": "Validate that mass_tot is within range."
+    },
+    {
+      "validator": "planet_o_seed_above_t_floor",
+      "module": "_config.py",
+      "attached_to": [
+        "planet"
+      ],
+      "touches": [
+        "outgas.T_floor",
+        "planet.elements"
+      ],
+      "doc": "The reference seed of the fO2 start mode lies at or above outgas.T_floor."
     },
     {
       "validator": "prevent_desaturation_warns_without_condensates",

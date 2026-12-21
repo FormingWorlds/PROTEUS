@@ -185,9 +185,8 @@ def extend_shear_to_high_pressure(grid: dict) -> tuple[dict, np.ndarray]:
     the table, with rho and K_S finite throughout, takes
     ``K_S * (mu / K_S)_last * (rho / rho_last)^(-1/3)`` from the last finite node. The
     ratio is continuous there, keeps falling slowly with compression, and never reaches
-    zero; -1/3 is the limit of an ionic lattice in a degenerate electron gas. NaN mu on the
-    hot side of a column (mechanically unstable superheated solid) never reaches the
-    table's pressure edge and is left as it is.
+    zero; -1/3 is the limit of an ionic lattice in a degenerate electron gas. The extension
+    leaves gaps on the hot side of the table alone.
     """
     mu, k_s, rho = grid['mu'], grid['K_S'], grid['rho']
     filled = np.zeros(mu.shape, bool)

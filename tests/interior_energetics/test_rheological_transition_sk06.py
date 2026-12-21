@@ -41,9 +41,9 @@ ALPHA_PINNED = {
     0.2: (30.88028, 28.39116, 26.21502, 24.30248, 22.61315, 21.11389, 19.77732),
     0.15: (20.61749, 18.45207, 16.61791, 15.05288, 13.70816, 12.54512, 11.53301),
 }
-# PALEOS r at the phase boundary at PRESSURES_GPA, from the Zalmoxis >= 26.12.10 tables;
+# PALEOS r at the phase boundary at PRESSURES_GPA, from the PALEOS v2 tables;
 # follows the table build, hence rel 1e-3.
-R_PALEOS = (1.2886, 1.2621, 1.2229)
+R_PALEOS = (1.1937, 1.1272, 1.0679)
 # Drop of log10(eta) from volume fraction 0.25 to 0.30 at the default width, at r = 1.0 and 1.3.
 DROP_PINNED = (1.730318, 1.116175)
 

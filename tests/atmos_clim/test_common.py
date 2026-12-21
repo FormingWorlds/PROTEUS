@@ -42,6 +42,8 @@ from proteus.atmos_clim.common import (  # noqa: E402
     ncdf_flag_to_bool,
     read_atmosphere_data,
     read_ncdf_profile,
+    warn_continuum_off,
+    warn_janus_bands,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -660,10 +662,46 @@ def test_get_spfile_path_reads_an_undeclared_group_from_the_local_tree(tmp_path,
     assert 'is in no manifest' in caplog.text
 
 
+def test_get_spfile_path_names_the_band_counts_of_a_known_group(tmp_path, caplog):
+    """A known group at a band count it lacks is read from the local tree, with an INFO line
+    that lists the band counts of the group."""
+    conf = _atmos_cfg(spectral_group='Honeyside', spectral_bands='64')
+    local = tmp_path / 'spectral_files' / 'Honeyside' / '64' / 'Honeyside.sf'
+    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.common'):
+        assert get_spfile_path(str(tmp_path), conf) == str(local)
+    text = 'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
+    assert text in caplog.text
+    assert 'is in no manifest' not in caplog.text
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'group, bands', [('MyGroup', '48'), ('Dayspring', '64'), ('Dayspring', '48')]
+    'group, bands, counts',
+    [('Honeyside', '64', '16, 48, 256, 4096'), ('Proudspire', '48', '32, 64, 128, 256, 2048')],
 )
+def test_require_spfile_path_names_the_band_counts_of_a_known_group(
+    tmp_path, group, bands, counts
+):
+    """A group that the manifest declares, at a band count it does not have (a config that
+    sets only the group gets the default band count), stops with the band counts of that
+    group, the setting to change and the path for a file placed by hand."""
+    from proteus.atmos_clim.common import require_spfile_path
+
+    conf = _atmos_cfg(spectral_group=group, spectral_bands=bands)
+    dirs = {'fwl': str(tmp_path), 'output': str(tmp_path / 'out')}
+    with (
+        patch('proteus.atmos_clim.common.UpdateStatusfile') as status,
+        pytest.raises(FileNotFoundError) as exc,
+    ):
+        require_spfile_path(dirs, conf)
+    status.assert_called_once_with(dirs, 20)
+    msg = str(exc.value)
+    assert f'{group} has no {bands}-band file in the manifest (it has {counts} bands)' in msg
+    assert 'set atmos_clim.spectral_bands to one of them, or place the file there' in msg
+    assert 'proteus get spectral' not in msg
+
+
+@pytest.mark.parametrize('group, bands', [('MyGroup', '48'), ('Dayspring', '48')])
 def test_require_spfile_path_stops_with_status_20_and_the_fetch_command(tmp_path, group, bands):
     """A missing spectral file writes status 20 and, for a declared group and band count,
     names `proteus get spectral` and `fwl-io relocate`; a present one is returned."""
@@ -1235,3 +1273,48 @@ def test_the_weighted_parts_sum_to_f_atm(validation_plot):
         return fig
 
     validation_plot(figure, 'atmos_clim_lid_open_part_sum')
+
+
+def _atmos_cfg(**kwargs):
+    """Config whose real `AtmosClim` section takes `kwargs`."""
+    from proteus.config._atmos_clim import AtmosClim
+
+    return MagicMock(atmos_clim=AtmosClim(**kwargs))
+
+
+def test_a_run_without_the_continuum_warns_for_agni_only(caplog):
+    """AGNI with `continua = false` warns; with the default, a grey gas or the dummy it is silent."""
+    from proteus.config._atmos_clim import Agni
+
+    with caplog.at_level('WARNING', logger='fwl'):
+        assert warn_continuum_off(_atmos_cfg()) is None
+        grey = _atmos_cfg(continua=False, rayleigh=False, agni=Agni(spectral_file='greygas'))
+        assert warn_continuum_off(grey) is None
+        dummy = _atmos_cfg(module='dummy', continua=False, rayleigh=False)
+        assert warn_continuum_off(dummy) is None
+        assert not any('continua' in msg for msg in caplog.messages)
+        message = warn_continuum_off(_atmos_cfg(continua=False))
+    assert 'not for science runs' in message
+    assert [msg for msg in caplog.messages if 'continua' in msg] == [message]
+
+
+@pytest.mark.parametrize(
+    'module, bands, warned',
+    [
+        ('janus', '64', True),
+        ('janus', '128', True),
+        ('janus', '256', False),
+        ('janus', 'local', False),
+        ('janus', '\u00b2', False),
+        ('agni', '64', False),
+    ],
+)
+def test_janus_warns_below_256_bands(caplog, module, bands, warned):
+    """JANUS names its band count and the recommended one below 256 bands. AGNI and a local
+    file whose folder is not a band count never warn."""
+    with caplog.at_level('WARNING', logger='fwl'):
+        message = warn_janus_bands(_atmos_cfg(module=module, spectral_bands=bands))
+    assert (message is not None) is warned
+    assert sum('spectral bands' in msg for msg in caplog.messages) == int(warned)
+    if warned:
+        assert f'with {bands} spectral bands' in message and '"256"' in message

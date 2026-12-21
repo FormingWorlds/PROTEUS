@@ -17,6 +17,7 @@ step-by-step guide or the advice below,
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -133,6 +134,38 @@ Either run the configuration again from `t = 0`, or check out the PROTEUS versio
 
 To keep a long run resumable across an upgrade, note the PROTEUS version it was launched with and stay on it until the run finishes.
 
+### The orbit snapshot check stops a restart {#orbit-snapshot-check}
+
+For a `SnapshotCheckError` that names `data/<time>_orbit.nc`, keep the file in place.
+PROTEUS selects the restart row before it checks the orbit snapshot.
+Moving that file cannot select an earlier row.
+
+- If the check times out, retry when the machine and file system are less busy.
+- If the file opens in the check but fails to open in the run, check whether another process has it open for writing.
+  Wait for the writer to finish before you resume.
+- For an import or permission error, check the Python environment or read access to the file.
+
+If the error persists, copy the run folder before you change any files.
+Restore the orbit snapshot for the selected row from a backup of the same run.
+The initial search in `data/data.tar` extracts snapshots for the latest 10 times and leaves existing files in place.
+
+To recover an older snapshot or replace a damaged file, work in the copy of the run folder.
+For example, for a restart at 21 yr, check that the archive lists `21p000_orbit.nc`.
+Use the exact name for the selected time in both commands.
+
+```bash
+tar -tf data/data.tar 21p000_orbit.nc
+```
+
+If the name appears, move any existing `data/21p000_orbit.nc` to a safe place outside `data/`.
+Then extract the snapshot and resume the copy of the run.
+
+```bash
+tar -xf data/data.tar -C data 21p000_orbit.nc
+```
+
+Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite) can be approximate or stop near evection resonance.
+
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 
 A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
@@ -153,6 +186,8 @@ A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the
 The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
 
 The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`). When a delete fails, the resume stops with that error after the moves; fix the cause the error names and resume again: the next resume drops the same rows and deletes the rest of their files.
+
+The table below applies to interior and atmosphere snapshots. For `<time>_orbit.nc`, follow the [orbit snapshot instructions](#orbit-snapshot-check).
 
 The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
 
@@ -284,40 +319,69 @@ python -m pip install -U -e .
 
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
-An install script that replaces its checkout on every run (SOCRATES, SPIDER,
-BOREAS, LavAtmos, ThermoEngineLite) stops rather than delete one that holds
-work you would not get back (under `install.sh` the message is in the last lines of
-the failed step and in the log file `install_<date>_<time>.log`):
+The install scripts for SOCRATES, SPIDER, LavAtmos, ThermoEngineLite and petitRADTRANS
+delete an existing clone of the expected repository only if it has its own `.git` directory
+and no linked worktrees. For SPIDER, a non-empty `SPIDER_GIT_URL` replaces the pinned
+URL as the expected repository.
+
+Save untracked files before you reinstall. Git can also miss changes to files marked
+`assume-unchanged` or `skip-worktree`. The scripts delete these files with the clone,
+along with stashed changes and commits that only a tag holds. SOCRATES ignores changes
+to `make/Mk_cmd`, which its build writes again.
+
+If Git reports changes to tracked files or commits on no remote, even on a detached
+HEAD, the scripts move the clone aside. They do the same for other folders, including
+clones of another repository. The module goes into the original path.
+One line names the new location.
 
 ```console
-ERROR: /path/to/socrates has uncommitted changes or commits not on a remote.
-       Refusing to delete it. Commit and push your work, or run
-       bash tools/get_socrates.sh --force  to discard the checkout.
+/path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242; delete it when you no longer need it
 ```
 
-Commit and push the work, and the next run replaces the checkout normally.
+Your files are in the `.kept-` folder. If the installer moved a linked worktree or its
+main checkout, run `git worktree repair` from the saved folder to restore the links.
+Keep the main checkout while any worktree depends on it.
 
-`install.sh` and `proteus install-all` never pass `--force`, so they cannot
-step over this for you. To discard the checkout deliberately, run the script
-the message names by hand, from the PROTEUS folder:
+PETSc comes from an archive, so its script moves every earlier install aside.
+The petitRADTRANS script does the same for an install whose source it patched.
+A symbolic link at the install path stops these scripts, as does a folder that cannot
+be moved or a path with a `..` component. Give the path without `..`.
+
+For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` discards local changes
+and unpushed commits in a clone of the expected repository. Even with `--force`, the
+scripts move aside a clone with linked worktrees or a symbolic link at `.git`.
+
+The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its
+checkout on every run. It stops when the checkout has changes to tracked files or commits
+that are not on a remote:
 
 ```console
-bash tools/get_socrates.sh --force
+ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
+       Refusing to delete it. Commit and push your work, or run
+       bash tools/get_boreas.sh --force  to discard the checkout.
+```
+
+Commit and push the work, and the next run replaces the checkout normally. A folder that is
+not a git clone, a linked worktree, and files that git does not track are deleted without
+this message. To
+discard the checkout deliberately, run from the PROTEUS folder:
+
+```console
+bash tools/get_boreas.sh --force
 ```
 
 A second message reports a checkout git cannot read at all, from a truncated
 copy or a clone interrupted after it started writing refs:
 
 ```console
-ERROR: git could not report the state of /path/to/socrates, so whether
+ERROR: git could not report the state of /path/to/BOREAS, so whether
        it holds local work is unknown. Refusing to delete it.
        Inspect the checkout, or run
-       bash tools/get_socrates.sh --force  to discard it.
+       bash tools/get_boreas.sh --force  to discard it.
 ```
 
 The same `--force` discards it. A clone killed before it committed anything
-is not affected: there is nothing to lose, so the next install refreshes it
-without asking.
+does not get either message: the next install deletes it and clones it again.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
 Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without

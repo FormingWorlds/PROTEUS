@@ -66,7 +66,7 @@ A `$FWL_DATA` folder written by an older PROTEUS keeps its files at paths that a
 2. Run `proteus start --config <config.toml>` once without `--offline`, which downloads the data that configuration needs, or `proteus get interiordata --config-path <config.toml>` for the interior tables alone. This downloads what the first step left: incomplete and mismatched datasets, and those it cannot move (the Chabrier archive, the surface albedos, the Seager tables, the Spada tracks and the scattering tables).
 3. Delete `$FWL_DATA/scattering`, which PROTEUS does not read; `proteus get scattering` fetches the tables into their version directory. The `zenodo_download.log` and `zenodo_validate.log` files in `$FWL_DATA` and the `*.zenodo` files beside downloaded files are no longer written or read and can be deleted too.
 
-A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
+A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names; for a group that the manifest declares, the error also lists the band counts of that group. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
 
 The stop writes a [status code](output.md) as follows:
 
@@ -214,7 +214,7 @@ record id is the `r<record-id>` folder name.
 
 | Group | Available band counts | Notes |
 |---|---|---|
-| `Honeyside` | 16, 48, 256, 4096 | Default; broad gas coverage |
+| `Honeyside` | 16, 48, 256, 4096 | Broad gas coverage |
 | `Dayspring` | 16, 48, 256, 4096 | |
 | `Frostflow` | 16, 48, 256, 4096 | |
 | `Oak` | 318 | |
@@ -224,13 +224,36 @@ record id is the `r<record-id>` folder name.
 | `Volenfell` | 32, 64, 128, 256, 2048 | Lines: CO, O2, SiO, TiO, MgO, Na, K, Fe |
 | `Skyborn` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, SiO, TiO, VO, MgO, Na, K, Fe |
 | `Atmora` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, CH4, SO2, S2, H2S, NH3, SiO, TiO, Na, K |
-| `Proudspire` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
+| `Proudspire` | 32, 64, 128, 256, 2048 | Default (64). Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
 | `Sovngarde` | 32, 64, 128, 256, 2048 | Lines: the Proudspire set plus SiO, TiO, MgO, Na, K, Fe |
 
-The default configuration uses `Honeyside` / `48`. Higher band counts
-increase spectral resolution and runtime cost. The line absorbers listed
+The default configuration uses `Proudspire` / `64`, and every AGNI or JANUS run also
+downloads `Proudspire` / `2048` for post-processing. Higher band counts
+increase spectral resolution and runtime cost; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose a group and a band count. The line absorbers listed
 for the groups from `Snowline` on come from the descriptions of their
 Zenodo records, which also list the continuum absorbers of each file.
+
+### Continuum data of the default file
+
+Proudspire holds [continuum absorption](../Explanations/model.md#the-gas-continuum) for 15 pairs of gases. The H$_2$O-H$_2$O continuum follows the MT_CKD model of Mlawer et al. (2012)[^cite-mlawer2012]. The other pairs come from the HITRAN collection of data on collision-induced absorption by Terragni et al. (2025)[^cite-terragni2025]. For these HITRAN pairs the file uses, beyond the temperatures in the table, the absorption cross-section of the nearest one. MT_CKD instead gives the self-continuum at 296 K and scales it with a temperature exponent, which the file also applies far above 296 K. The values of the file, which are means over a band, can still change there, because the weighting of the wavenumbers in a band depends on the temperature. At wavenumbers with no data there is no continuum.
+
+| Pair | Data temperatures (K) | Data wavenumbers (cm$^{-1}$) |
+|---|---|---|
+| H$_2$O-H$_2$O | 296, with a temperature exponent | MT_CKD |
+| H$_2$-H$_2$ | 200 to 3000 | 20 to 10,000 |
+| CO$_2$-CO$_2$ | 192 to 800 (above 500 only below 750 cm$^{-1}$) | 1 to 4500, in 6 parts |
+| CO$_2$-H$_2$ | 100 to 600 | 5 to 1500 |
+| CO$_2$-CH$_4$ | 100 to 600 | 0 to 720 |
+| N$_2$-CH$_4$ | 70 to 400 | 0 to 800 |
+| N$_2$-N$_2$ | 70 to 400 | 0 to 5000, in 3 parts |
+| N$_2$-H$_2$ | 40 to 400 | 0 to 1886; 3900 to 5100 |
+| H$_2$-CH$_4$ | 40 to 400 | 0 to 1946 |
+| CH$_4$-CH$_4$ | 40 to 400 | 0 to 990 |
+| O$_2$-N$_2$ | 193 to 363 | 1300 to 13,840, in 3 parts |
+| O$_2$-O$_2$ | 193 to 353 | 1150 to 33,670, in 9 parts |
+| N$_2$-H$_2$O | 250 to 350 | 1930 to 2830 |
+| O$_2$-CO$_2$ | 293 and 296 | 9105 to 9545; 12,600 to 13,840 |
+| CO$_2$-H$_2$O | 296 | 5700 to 6300 |
 
 ---
 
@@ -356,3 +379,7 @@ local nor a complete fetched table is available.
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 
 [^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+
+[^cite-mlawer2012]: E. J. Mlawer, V. H. Payne, J.-L. Moncet, J. S. Delamere, M. J. Alvarado, D. C. Tobin, *[Development and recent evaluation of the MT_CKD model of continuum absorption](https://doi.org/10.1098/rsta.2011.0295)*, Philosophical Transactions of the Royal Society A, 370, 2520-2556, 2012.
+
+[^cite-terragni2025]: J. Terragni, I. Gordon, E. Adkins, C. Boulet, A. Campargue, D. Chistikov, A. Finenko, H. Finkenzeller, H. Fleurbaey, R. Hargreaves, R. Hanson, J.-M. Hartmann, A. Klingberg, E. Kohler, A. Koroleva, D. Mondelain, G. Piccioni, S. Stefani, C. Strand, H. Tran, M. Turbet, A. Vigasin, F. Vitali, R. Volkamer, C. Wei, *[Collision induced absorption in HITRAN2024: enhanced and improved data for atmospheric and planetary studies](https://doi.org/10.1016/j.jqsrt.2025.109631)*, Journal of Quantitative Spectroscopy and Radiative Transfer, 347, 109631, 2025.

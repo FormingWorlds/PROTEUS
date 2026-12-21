@@ -142,6 +142,21 @@ def test_check_clock_hits_when_above_max(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_equilibrium_requires_the_radiogenic_flux(patch_statusfile):
+    """A 0.06 W/m² shortfall in the interior source exceeds the absolute tolerance."""
+    cfg = _cfg()
+    cfg.params.stop.radeqm.rtol = 0.0
+    cfg.params.stop.radeqm.atol = 0.01
+    h = _handler(cfg)
+    h.hf_row.update(F_atm=0.3, F_tidal=0.04, F_radio=0.2)
+    assert not terminate._check_radeqm(h)
+    h.hf_row['F_radio'] = 0.26
+    assert terminate._check_radeqm(h)
+    assert patch_statusfile[-1][1] == 14
+
+
+@pytest.mark.unit
 def test_check_radeqm_hits_energy_balance(patch_statusfile):
     """Energy balance: F_atm == F_tidal yields convergence with status 14."""
     cfg = _cfg()
