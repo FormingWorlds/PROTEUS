@@ -5563,8 +5563,8 @@ def _lowt_stubbed_run(
         for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
-    tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables
-    tables.side_effect = _write_masks
+    if tables is None:
+        tables = create_autospec(_zalmoxis_ps_tables, side_effect=_write_masks)
     if inputs is not None:
         monkeypatch.setattr(zmod, '_ps_table_inputs', inputs)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', _bounds)
@@ -5973,10 +5973,17 @@ def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
     check()
 
 
-def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeypatch):
+@pytest.mark.parametrize('existing', [False, True])
+def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeypatch, existing):
     """A writer without masks cannot publish an apparently complete cache."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    if existing:
+        _seed_tables(directory, 'other grid')
     with pytest.raises(RuntimeError, match='validity masks'):
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, write_masks=False)
-    assert not (directory / '.cache_info.txt').exists()
+    if existing:
+        assert (directory / '.cache_info.txt').read_text() == 'other grid'
+        assert (directory / 'solidus_P-S.dat').read_text() == 'OLD'
+    else:
+        assert not (directory / '.cache_info.txt').exists()

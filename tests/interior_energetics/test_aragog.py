@@ -6535,7 +6535,14 @@ def test_solver_environment_log_names_the_configured_integrator(
 @pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
 @pytest.mark.parametrize(
     'pressure,installed,available',
-    [(1e9, False, False), (1e9, True, True), (1.2e11, True, False), (None, True, False)],
+    [
+        (1e9, False, False),
+        (1e8, True, True),
+        (1e9, True, True),
+        (2e9, True, True),
+        (1.2e11, True, False),
+        (None, True, False),
+    ],
 )
 def test_cold_solid_retry_reports_transport_and_available_data(
     monkeypatch, tmp_path, caplog, structure, pressure, installed, available
