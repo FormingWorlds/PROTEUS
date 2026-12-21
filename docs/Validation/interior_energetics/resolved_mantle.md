@@ -50,3 +50,5 @@ the adiabat over it. The shells conserve the mantle mass and the mass integral
 of any field. The boundary backend's pin that a uniform tidal rate summed over
 the shells gives the single-layer flux is listed on the
 [boundary page](boundary.md).
+The [Obliqua profiles](../orbit/obliqua.md#heat-as-a-function-of-depth)
+check the integral of the specific power over the mantle mass.

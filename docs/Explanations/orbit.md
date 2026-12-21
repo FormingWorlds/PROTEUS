@@ -63,6 +63,9 @@ spectrum in `tides_o`).
 | `lovepy` | Solid-only viscoelastic (Maxwell) Love number from the topmost region above a viscosity threshold. | Degree-2 only, small eccentricity, spin-orbit synchronisation. |
 | `obliqua` | Multi-phase (solid/mushy/fluid) Love-number spectrum from the full interior profile, for arbitrary tidal degree/mode (`orbit.obliqua.n`/`m`) and eccentricity. | The only module that can compute a satellite-side response (see [Satellite Love-number lookup](#satellite-love-number-lookup-obliqua-only) below); requires `orbit.perturber` set explicitly. |
 
+See the checks of [tidal work and mantle heat](../Validation/orbit/obliqua.md#energy-lost-to-tides-in-the-planet)
+and [heat as a function of depth](../Validation/orbit/obliqua.md#heat-as-a-function-of-depth).
+
 ??? note "dummy in a nutshell - van Dijk et al. (2026)[^cite-vandijk2026]"
     Grew out of a study of the Hadean Earth-Moon system, asking how long
     tidal heating could keep a magma ocean from fully solidifying without

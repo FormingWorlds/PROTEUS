@@ -2151,7 +2151,7 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
 
 
 def _check_tidal_plot(fig):
-    """Check that the labels and legend clear the data in display coordinates."""
+    """Set the label size and check that labels and legends clear the data."""
     for ax in fig.axes:
         ax.tick_params(labelsize=10)
         for text in (ax.title, ax.xaxis.label, ax.yaxis.label, *ax.get_legend().get_texts()):
@@ -2180,12 +2180,13 @@ def test_obliqua_heat_with_depth(validation_plot):
     np.testing.assert_array_equal(inner[1:], outer[:-1])
     assert np.all(outer > inner)
     mass = 4500 * (4 * np.pi / 3) * (outer**3 - inner**3)
-    # Independent work from the imaginary Love numbers in each saved spectrum (W).
+    # P_T_blk from the two Obliqua spectra (W), separate from the radial profiles.
     bulk = 2.0806271203676108e20
+    radial_bulk = 1.3932850153825367e20
     np.testing.assert_allclose(uniform, bulk / mass.sum(), rtol=1e-10, atol=0)
     assert tidal_power(uniform, mass) == pytest.approx(bulk, rel=1e-10)
-    assert tidal_power(radial, mass) == pytest.approx(1.3932850153825367e20, rel=1e-10)
-    assert tidal_power(radial[::-1], mass) != pytest.approx(1.3932850153825367e20, rel=1e-10)
+    assert tidal_power(radial, mass) == pytest.approx(radial_bulk, rel=1e-10)
+    assert tidal_power(radial[::-1], mass) != pytest.approx(radial_bulk, rel=1e-10)
 
     def figure():
         """Compare specific power at shell centres, from surface to core."""
@@ -2204,6 +2205,28 @@ def test_obliqua_heat_with_depth(validation_plot):
     validation_plot(figure, 'orbit_tidal_depth')
 
 
+def _interval_heat(profiles, case, step, rows):
+    """Integrate SPIDER shell rates or Aragog phase powers over each interval (J)."""
+    from proteus.interior_energetics.resolved_mantle import tidal_power
+    from proteus.utils.constants import secs_per_year
+
+    heat = []
+    for i, row in enumerate(rows):
+        x, y = profiles[f'{case}_{step}_{i}']
+        start, end = row['start_yr'], row['end_yr']
+        if case.startswith('spi'):
+            rates, masses = x, y
+            assert np.all(masses > 0)
+            energy = tidal_power(rates, masses) * (end - start) * secs_per_year
+        else:
+            years, watts = x, y
+            np.testing.assert_allclose(years[[0, -1]], [start, end], rtol=0, atol=1e-10)
+            assert np.all(np.diff(years) > 0)
+            energy = np.trapezoid(watts, years) * secs_per_year
+        heat.append(energy)
+    return np.array(heat)
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_obliqua_coupled_energy(validation_plot):
@@ -2212,9 +2235,18 @@ def test_obliqua_coupled_energy(validation_plot):
 
     path = Path(__file__).parents[1] / 'validation/data/tidal_energy.csv'
     data = np.genfromtxt(path, delimiter=',', names=True, dtype=None, encoding='utf-8')
-    cases = ('spi_sp', 'spi_ps', 'ara_sp', 'ara_ps')
+    with np.load(path.with_name('tidal_profiles.npz')) as archive:
+        profiles = dict(archive)
+    cases = {
+        'spi_sp': 'SPIDER, star',
+        'spi_ps': 'SPIDER, satellite',
+        'ara_sp': 'Aragog, star',
+        'ara_ps': 'Aragog, satellite',
+    }
+    assert len(data) == len(profiles) == 42
     assert set(data['case']) == set(cases)
-    totals = np.empty((4, 2, 3))
+    # Energies (J) by case, step size and channel (loss, flux integral, interior heat).
+    totals = np.empty((len(cases), 2, 3))
     for i, case in enumerate(cases):
         for j, step in enumerate((4, 2)):
             rows = data[(data['case'] == case) & (data['step_yr'] == step)]
@@ -2227,10 +2259,15 @@ def test_obliqua_coupled_energy(validation_plot):
             else:
                 np.testing.assert_allclose([start[0], end[-1]], span, rtol=0, atol=1e-10)
             flux = rows['flux_W_m2'] * rows['area_m2'] * (end - start) * secs_per_year
-            assert np.all(rows['loss_J'] > 0) and np.all(rows['heat_J'] > 0)
-            totals[i, j] = rows['loss_J'].sum(), flux.sum(), rows['heat_J'].sum()
+            heat = _interval_heat(profiles, case, step, rows)
+            np.testing.assert_allclose(heat, rows['heat_J'], rtol=1e-12, atol=0)
+            loss = rows['loss_J']
+            assert np.all(loss > 0)
+            for energy in (flux, heat):
+                assert np.max(np.abs(energy / loss - 1)) < (0.01 if step == 4 else 0.005)
+            totals[i, j] = loss.sum(), flux.sum(), heat.sum()
             # Omitting the last interval must exceed the full error allowance.
-            assert abs(rows['heat_J'][:-1].sum() / totals[i, j, 0] - 1) > 0.01
+            assert abs(heat[:-1].sum() / totals[i, j, 0] - 1) > 0.01
 
     error = totals[:, :, 1:] / totals[:, :, :1] - 1
     change = totals[:, 0] / totals[:, 1] - 1
@@ -2244,14 +2281,12 @@ def test_obliqua_coupled_energy(validation_plot):
 
         fig, (a, b) = plt.subplots(1, 2, figsize=(9, 4.7), sharey=True)
         fig.subplots_adjust(left=0.21, right=0.98, bottom=0.39, top=0.88, wspace=0.17)
-        y = np.arange(4)[::-1]
+        y = np.arange(len(cases))[::-1]
         a.plot(100 * error[:, 0, 1], y + 0.09, 'o', label='4 yr')
         a.plot(100 * error[:, 1, 1], y - 0.09, 's', label='2 yr')
         b.plot(100 * change[:, 0], y + 0.09, 'o', label='Mechanical loss')
         b.plot(100 * change[:, 2], y - 0.09, 's', label='Interior heat')
-        a.set_yticks(
-            y, ['SPIDER, star', 'SPIDER, satellite', 'Aragog, star', 'Aragog, satellite']
-        )
+        a.set_yticks(y, list(cases.values()))
         a.set(title='(a) Heat relative to loss', xlabel='Heat / loss $-1$ (%)')
         b.set(title='(b) Step size', xlabel='4 yr result / 2 yr result $-1$ (%)')
         for ax in (a, b):
