@@ -2163,15 +2163,24 @@ def test_solid_star_static_modes(monkeypatch, tmp_path, model):
         M_star=2e30,
     )
     freq = 2 * np.pi / row['orbital_period']
-    modes = [(2, 0, 1), (2, 2, 1), (2, 2, 3)]
-    sigma = [freq] * 3
-    response = [0.36 - 0.005j] * 3
-    expected = response.copy()
+    # Mode, forcing frequency (rad/s), supplied and stored Love numbers.
+    cases = [
+        ((2, 0, 1), -freq, 0.36 + 0.005j, 0.36 + 0.005j),
+        ((2, 2, 1), freq, 0.36 - 0.005j, 0.36 - 0.005j),
+        ((2, 2, 3), -freq, 0.36 + 0.005j, 0.36 + 0.005j),
+    ]
     if model == 'sp1d':
-        modes.extend([(2, 0, 0), (2, 2, 2), (2, 2, 4)])
-        sigma.extend([0.0, -0.0, -1e-30])
-        response.extend([complex(np.nan, np.nan), 0.8 + 0.1j, 0.25 - 0.02j])
-        expected.extend([1.5 + 0j, 0.8 + 0j, 0.25 - 0.02j])
+        missing = complex(np.nan, np.nan)
+        cases += [
+            ((1, 0, 0), 0.0, missing, 0j),
+            ((2, 0, 0), 0.0, missing, 1.5 + 0j),
+            ((2, 2, 2), -0.0, missing, 1.5 + 0j),
+            ((3, 0, 0), 0.0, missing, 0.75 + 0j),
+            ((3, 2, 2), 0.0, complex(np.inf, 0.1), 0.75 + 0j),
+            ((4, 2, 2), 0.0, 0.8 + 0.1j, 0.8 + 0j),
+            ((2, 2, 4), -1e-30, 0.25 + 0.02j, 0.25 + 0.02j),
+        ]
+    modes, sigma, response, expected = zip(*cases, strict=True)
     raw = np.array(response)
     raw.flags.writeable = False
     jl = _make_fake_jl(np.full(3, 1e-7), 1.0, modes, sigma, raw)

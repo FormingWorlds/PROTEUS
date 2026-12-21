@@ -1876,8 +1876,9 @@ def test_saved_orbit_repeats_the_continuous_substeps(
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('model', [ps1d, ps1d_evec])
 @pytest.mark.parametrize('mode', [(0, 0), (2, 2)])
+@pytest.mark.parametrize('degree, fluid_limit', [(2, 1.5), (3, 0.75)])
 def test_static_real_part_does_not_change_initial_rates(
-    _fast_hansen_table, monkeypatch, model, mode
+    _fast_hansen_table, monkeypatch, model, mode, degree, fluid_limit
 ):
     """At zero forcing frequency the stored real part cannot affect the initial rates."""
     from proteus.orbit import satellite
@@ -1893,7 +1894,7 @@ def test_static_real_part_does_not_change_initial_rates(
         raise Stop
 
     monkeypatch.setattr(satellite, 'solve_ivp', first)
-    for real in (0.0, 1.5):
+    for real in (0.0, fluid_limit):
         row = _make_ps1d_evec_hf_row(ecc=0.1)
         n = np.sqrt(const_G * (row['M_int'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
         row['axial_period'] = 2 * np.pi / n
@@ -1901,6 +1902,7 @@ def test_static_real_part_does_not_change_initial_rates(
         entry = tides.get('planet', 'satellite')
         target = np.all(entry.nmk[:, 1:] == mode, axis=1)
         assert target.sum() == 1
+        entry.nmk[target, 0] = degree
         entry.LNk[target] = complex(real, 0.0)
         with pytest.raises(Stop):
             model(
