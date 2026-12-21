@@ -380,11 +380,15 @@ def run_obliqua(
     storage.nmk = np.vstack(nmk).astype(int)
     storage.sigma = np.asarray(sigma, dtype=float)
     storage.LNk = np.array(LNk, dtype=complex, copy=True)
-    # A static tide does no work. Use the degree-two fluid limit only
-    # where the solid response supplies no finite real part for precession.
+    # A static tide does no work. For a missing real part use the
+    # homogeneous fluid limit of Obliqua's solid0d model at degree n.
     static = storage.sigma == 0
     storage.LNk.imag[static] = 0.0
-    storage.LNk.real[static & ~np.isfinite(storage.LNk.real)] = 1.5
+    missing = static & ~np.isfinite(storage.LNk.real)
+    degree = storage.nmk[:, 0]
+    storage.LNk.real[missing & (degree == 1)] = 0.0
+    higher = missing & (degree >= 2)
+    storage.LNk.real[higher] = 1.5 / (degree[higher] - 1)
 
     # Logging
     sync_log_files(dirs['output'])

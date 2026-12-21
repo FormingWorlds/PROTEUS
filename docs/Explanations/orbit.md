@@ -326,6 +326,8 @@ and `a_f = sma_final`.
     lookup table (see [Satellite Love-number
     lookup](#satellite-love-number-lookup-obliqua-only)).
 
+At zero forcing frequency, the static tide dissipates no energy, and the instantaneous rates in `ps1d` and `ps1d_evec` are the same whether the real part of the Love number is zero or its homogeneous fluid limit (1.5 for degree 2 and 0.75 for degree 3).
+
 !!! warning "Satellite Love-number lookup"
     Both `ps1d` and `ps1d_evec` need the satellite's own Love-number spectrum as a
     function of forcing frequency, which only `orbit.module='obliqua'` can
