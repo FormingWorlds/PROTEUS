@@ -712,14 +712,15 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
     modes = np.array(
         [-1432, -1062, -592, -485, -258, -40, -2, 0, 2, 40, 258, 485, 592, 664, 1062, 1432]
     )
-    for e in (0.92, 0.95):
+    outer_nodes = (0.92, 0.95)
+    for e in outer_nodes:
         k, values = get_all_m_hansen(e, 2, -1432, 1432)
         for m, coefficients in values.items():
             direct = _hansen_integral(e, m, modes, 32768)
             coarse = _hansen_integral(e, m, modes, 16384)
             np.testing.assert_allclose(coarse, direct, atol=1e-12, rtol=0)
             np.testing.assert_allclose(coefficients[modes - k[0]], direct, atol=1e-12, rtol=0)
-            if e == 0.95 and m == 2:
+            if e == outer_nodes[-1] and m == 2:
                 peak_curve, integral = coefficients, direct
     grid = hansen_mod._hansen_table.e_grid
     midpoints, fractions = [], []
