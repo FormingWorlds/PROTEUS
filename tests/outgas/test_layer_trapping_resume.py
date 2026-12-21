@@ -293,7 +293,7 @@ def _written(interior, path, time):
     config.interior_energetics.module = 'aragog'
     dirs = {'output': os.path.dirname(os.path.dirname(path))}
     finish_snapshot(config, dirs, time, interior, {'Time': time})
-    assert os.path.realpath(interior.trap_snapshot.path) == os.path.realpath(path)
+    assert interior.trap_snapshot.path == os.path.realpath(path)
 
 
 @pytest.mark.parametrize(
@@ -340,7 +340,7 @@ def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
 @pytest.mark.parametrize('case', ['fallback', 'resized', 'symlink'])
 @pytest.mark.physics_invariant
 def test_seed_from_own_snapshot_needs_no_child(tmp_path, case):
-    """Trapped mass needs a seed after a fallback without a record or a mesh change."""
+    """Reuse the seed after fallback or a mesh change, also through a symlink."""
     config = _config(melt_log10visc=30.0)
     fallback = case == 'fallback'
     output = tmp_path
