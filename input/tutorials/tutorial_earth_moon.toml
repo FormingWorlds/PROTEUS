@@ -5,7 +5,7 @@
 # stellar tracks and spectra, interior EOS tables). Add --offline on
 # later runs to skip the reference-data check.
 
-config_version = "3.2"
+config_version = "3.3"
 
 [params.out]
     path    = "tutorial_earth_moon"

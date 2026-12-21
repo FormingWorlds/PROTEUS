@@ -195,28 +195,35 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.2'
+CURRENT_CONFIG_VERSION = '3.3'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
     '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
     '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
+    '3.2': 'planet.fO2_source = "user_constant"',
 }
 
 
 def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
-    A 3.0 or 3.1 file is refused with the migration command, because later versions changed defaults that such a file relies on without stating them: in 3.1 the escape scheme and ``atmos_clim.p_top``, in 3.2 the spectral file. Since 3.2 AGNI also includes the gas continuum, which the migration leaves on.
+    The migration tool pins the implicit settings for escape, top pressure,
+    spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
-        pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
+        versions = list(_CHANGED_DEFAULTS)
+        pins = ' and '.join(_CHANGED_DEFAULTS[v] for v in versions[versions.index(value) :])
+        warning = (
+            'For AGNI with a spectral file, the gas continuum can change the results of a translated file. '
+            if value in ('3.0', '3.1')
+            else ''
+        )
         raise ValueError(
             f'Config file version "{value}" predates defaults of version '
             f'"{CURRENT_CONFIG_VERSION}". Translate it with '
             f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
-            'where the file leaves them unset. For AGNI with a spectral file, the gas continuum '
-            'can change the results of a translated file. '
+            f'for omitted settings. {warning}'
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
@@ -882,8 +889,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
 
 
 def planet_fO2_source_compat(instance, attribute, value):
-    """Validate planet.fO2_source against O_mode, volatile_mode, and
-    against availability.
+    """Check planet.fO2_source against the volatile mode and the selected modules.
 
     Rejection rules:
 
@@ -914,28 +920,14 @@ def planet_fO2_source_compat(instance, attribute, value):
        partial pressures, which this source does not support. Switch
        ``volatile_mode`` to ``"elements"`` or pick a different fO2_source.
 
-    4. ``fO2_source = "from_O_budget"`` requires an outgassing backend
-       with an authoritative-O implementation: CALLIOPE
-       (``equilibrium_atmosphere_authoritative_O``) and atmodeller
-       (native mass-constraint API) both qualify; the ``dummy`` backend
-       does not. The runtime dispatch echoes this rejection too, but
-       failing at config-load saves the user from burning interior IC
-       and structure setup before hitting the wall.
+    4. The default ``fO2_source = "from_O_budget"`` requires CALLIOPE or
+       atmodeller to solve for the oxygen fugacity from the free oxygen mass.
 
-    ``fO2_source = "user_constant"`` (default) accepts every O_mode and
+    ``fO2_source = "user_constant"`` accepts every O_mode and
     every volatile_mode. ``fO2_source = "from_mantle_redox"`` is likewise
     unconstrained by O_mode/volatile_mode; only rule 1 above applies to it.
-
-    Warning rule:
-
-    - ``fO2_source = "from_O_budget"`` with an explicit O budget and a
-      non-default ``outgas.fO2_shift_IW`` emits a UserWarning. With this
-      source the buffer offset is *derived*, so a user-supplied value is
-      only the solver start. In the fO2 start mode the offset sets the
-      O budget, so no warning is given.
     """
     fO2_source = instance.planet.fO2_source
-    O_mode = instance.planet.elements.O_mode
     volatile_mode = instance.planet.volatile_mode
 
     if fO2_source == 'from_mantle_redox':
@@ -950,43 +942,21 @@ def planet_fO2_source_compat(instance, attribute, value):
                 '"from_O_budget".'
             )
 
-    if fO2_source == 'from_O_budget' and volatile_mode == 'gas_prs':
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'planet.volatile_mode = "elements": the solve finds the fO2 that '
-            'holds the O target (planet.elements.O_budget, or the O seed in '
-            'the fO2 start mode) together with the element budgets of the '
-            'other volatiles from planet.elements. Under volatile_mode = '
-            '"gas_prs" those budgets come from the initial partial pressures, '
-            'which this source does not support. Either switch volatile_mode '
-            'to "elements" or set fO2_source back to "user_constant".'
+    if fO2_source == 'from_O_budget' and (
+        volatile_mode == 'gas_prs' or instance.outgas.module == 'dummy'
+    ):
+        reason = (
+            'The dummy module has no chemistry to invert against.'
+            if instance.outgas.module == 'dummy'
+            else 'To use the O seed or budget, replace initial partial pressures with element budgets.'
         )
-
-    if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
         raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires an '
-            'outgassing backend with an authoritative-O '
-            'implementation. outgas.module = "dummy" has no '
-            'chemistry to invert against. Switch outgas.module to '
-            '"calliope" or '
-            '"atmodeller", or set fO2_source back to '
-            '"user_constant".'
+            'planet.fO2_source = "from_O_budget" requires planet.volatile_mode = "elements" '
+            'and a chemistry solver for the oxygen inventory. '
+            f'Got planet.volatile_mode = "{volatile_mode}" and outgas.module = '
+            f'"{instance.outgas.module}". {reason} Set planet.fO2_source = "user_constant" '
+            'or use "calliope" or "atmodeller" with element inventories.'
         )
-
-    if fO2_source == 'from_O_budget' and O_mode != 'ic_chemistry':
-        import warnings
-
-        fO2_shift_IW = instance.outgas.fO2_shift_IW
-        if fO2_shift_IW != 0.0:
-            warnings.warn(
-                'outgas.fO2_shift_IW = %.3f is set but '
-                'planet.fO2_source = "from_O_budget" derives the buffer '
-                'offset from the O budget. The configured value is used '
-                'only as the solver initial fO2 guess, not as the buffered '
-                'offset.' % fO2_shift_IW,
-                UserWarning,
-                stacklevel=2,
-            )
 
 
 def planet_o_seed_above_t_floor(instance, attribute, value):
@@ -1005,7 +975,8 @@ def planet_o_seed_above_t_floor(instance, attribute, value):
         raise ValueError(
             f'planet.elements.O_seed_T = {elements.O_seed_T} K lies below '
             f'outgas.T_floor = {instance.outgas.T_floor} K, to which the outgassing clips '
-            'its temperature. Raise O_seed_T or lower T_floor.'
+            'its temperature. Raise O_seed_T within 1000 to 3000 K, lower T_floor, '
+            'or set planet.elements.O_seed_at = "start".'
         )
 
 

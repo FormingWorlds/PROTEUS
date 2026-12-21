@@ -1,6 +1,7 @@
 """Tests for the 3.x config migration tool.
 
-Each version step changed defaults: 3.1 the escape scheme and ``atmos_clim.p_top``, 3.2 the spectral file. The tool pins each to its old value where a file leaves it unset, so a migrated file loads under the current version and keeps them. The tests check that the pins reproduce the old settings in use, that stated values are kept, and that an older file is refused before migration with the command that fixes it. AGNI's gas continuum, on since 3.2, is not pinned: a migrated file runs with it. The tool also removes the Obliqua keys that are no longer read, from files of every version.
+Check that the tool preserves explicit values and pins omitted escape,
+pressure, spectral and oxygen settings. AGNI keeps the continuum default.
 """
 
 from __future__ import annotations
@@ -48,8 +49,7 @@ def test_a_3_0_file_is_refused_with_the_migration_command(tmp_path):
 
     The file also sets reservoir = "outgas", which the dispatcher default
     refuses; the version is reported instead, since that clash is a symptom of
-    the version. A 3.0 file needs 4 defaults for escape, top pressure and
-    the 2 spectral keys. A 3.1 file needs only the 2 spectral defaults.
+    the version. The message lists the settings that need explicit values.
     """
     path = _write(tmp_path, _V3_0.replace('[escape]\n', '[escape]\n    reservoir = "outgas"\n'))
     with pytest.raises(ValueError) as excinfo:
@@ -66,7 +66,7 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     """A file with no config_version is refused as a 3.0 file, the version that allowed it.
 
     Without this, a 3.0 file that never stated its version would load under the
-    3.2 defaults with no message. The same file with the 3.2 version loads, and
+    3.3 defaults with no message. The same file with the 3.3 version loads, and
     the migration tool translates the version-less file.
     """
     body = '[escape]\n    module = "zephyrus"\n'
@@ -76,10 +76,10 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     assert 'no config_version, read as "3.0"' in str(excinfo.value)
     assert 'migrate_config_v3.py' in str(excinfo.value)
 
-    stated = _write(tmp_path, 'config_version = "3.2"\n' + body, name='stated.toml')
+    stated = _write(tmp_path, 'config_version = "3.3"\n' + body, name='stated.toml')
     assert read_config_object(stated).escape.uses_dispatcher is True
 
-    out = tmp_path / 'bare.v3_2.toml'
+    out = tmp_path / 'bare.v3_3.toml'
     assert mig.main([str(bare), '-o', str(out)]) == 0
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
@@ -117,7 +117,7 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     assert '# kept' in text
 
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.2'
+    assert cfg.config_version == '3.3'
     esc = cfg.escape
     assert esc.zephyrus.scheme == 'el' and esc.uses_dispatcher is False
     assert esc.effective_reservoir == 'outgas'
@@ -158,7 +158,7 @@ def test_a_3_1_file_keeps_its_spectral_file_and_takes_the_continuum(
     assert atm.continua is True
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
 def test_a_version_written_as_a_number_is_translated(tmp_path, version):
     """The loader sends a file with `config_version = 3.1` (no quotes) to the tool, which reads
     it as the same version in quotes and writes the same file."""
@@ -168,8 +168,8 @@ def test_a_version_written_as_a_number_is_translated(tmp_path, version):
         out = tmp_path / f'out{len(outs)}.toml'
         assert mig.main([str(src), '-o', str(out)]) == 0
         outs.append(out.read_text())
-    assert outs[0] == outs[1] and 'config_version = "3.2"' in outs[0]
-    assert ('spectral_group = "Honeyside"' in outs[0]) is (version != '3.2')
+    assert outs[0] == outs[1] and 'config_version = "3.3"' in outs[0]
+    assert ('spectral_group = "Honeyside"' in outs[0]) is (version in ('3.0', '3.1'))
 
 
 def test_the_steps_of_the_tool_match_the_loader():
@@ -192,17 +192,19 @@ def test_stated_values_are_never_replaced():
     """A file that already states every changed setting, and conduction, keeps them."""
     doc = tomlkit.parse(
         'config_version = "3.0"\n'
+        '[planet]\nfO2_source = "from_O_budget"\n'
         '[escape.zephyrus]\nscheme = "dispatcher"\n'
         '[atmos_clim]\np_top = 2e-4\nspectral_group = "Dayspring"\nspectral_bands = "16"\n'
         '[atmos_clim.agni]\nconduction = true\n'
     )
     assert mig.migrate(doc) == []
+    assert doc['planet']['fO2_source'] == 'from_O_budget'
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
     assert doc['atmos_clim']['agni']['conduction'] is True
     assert doc['atmos_clim']['spectral_group'] == 'Dayspring'
     assert doc['atmos_clim']['spectral_bands'] == '16'
-    assert doc['config_version'] == '3.2'
+    assert doc['config_version'] == '3.3'
 
 
 def test_a_grid_file_only_changes_its_version(tmp_path):
@@ -210,9 +212,9 @@ def test_a_grid_file_only_changes_its_version(tmp_path):
     is next to the input, with the new version in its name."""
     src = _write(tmp_path, 'config_version = "3.0"\nref_config = "base.toml"\n')
     assert mig.main([str(src)]) == 0
-    out = src.with_suffix('.v3_2.toml')
+    out = src.with_suffix('.v3_3.toml')
     assert out.exists()
-    assert out.read_text() == 'config_version = "3.2"\nref_config = "base.toml"\n'
+    assert out.read_text() == 'config_version = "3.3"\nref_config = "base.toml"\n'
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
@@ -225,7 +227,7 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert mig.main([str(src), '-o', str(taken)]) == 1
     assert src.read_text() == before and taken.read_text() == 'x = 1\n'
 
-    newer = _write(tmp_path, 'config_version = "3.3"\n', name='newer.toml')
+    newer = _write(tmp_path, 'config_version = "3.4"\n', name='newer.toml')
     assert mig.main([str(newer), '-o', str(tmp_path / 'out.toml')]) == 1
     assert not (tmp_path / 'out.toml').exists()
 
@@ -241,7 +243,7 @@ _SOLID = """
 """
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     """bulk_l and dbulk_power, which the loader refuses as unknown, are removed from a
     file of any 3.x version; the other solid keys and their comments stay, and the output loads.
@@ -257,13 +259,32 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert 'bulk_l' not in text and 'dbulk_power' not in text
     assert '# kept' in text
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.2'
+    assert cfg.config_version == '3.3'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
     assert ('p_top' in text) is (version == '3.0')
-    assert ('spectral_group' in text) is (version != '3.2')
+    assert ('spectral_group' in text) is (version in ('3.0', '3.1'))
 
     doc = tomlkit.parse(text)
     assert mig.drop_retired(doc) == []  # nothing left to remove
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize(
+    'source', [None, 'user_constant', 'from_O_budget', 'from_mantle_redox']
+)
+def test_oxygen_migration(tmp_path, version, source):
+    """Preserve the oxygen law and make a second pass a no-op."""
+    doc = tomlkit.parse(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
+    if source:
+        doc['planet']['fO2_source'] = source
+    with pytest.raises(ValueError, match='migrate_config_v3'):
+        read_config_object(_write(tmp_path, tomlkit.dumps(doc)))
+    mig.migrate(doc)
+    text = tomlkit.dumps(doc)
+    assert doc['planet']['fO2_source'] == (source or 'user_constant')
+    assert doc['config_version'] == '3.3'
+    assert mig.migrate(doc) == []
+    assert tomlkit.dumps(doc) == text
 
 
 @pytest.mark.parametrize(
@@ -283,6 +304,7 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
             False,
         ),
         ('3.2', '', False),
+        ('3.3', '', False),
     ],
 )
 def test_continuum_notice(tmp_path, capsys, version, body, warn):
@@ -299,3 +321,32 @@ def test_continuum_notice(tmp_path, capsys, version, body, warn):
             'AGNI now includes the gas continuum by default (atmos_clim.continua), '
             'so AGNI runs with a spectral file give different results.'
         )
+
+
+def test_implicit_fixed_offset_after_migration(tmp_path, capsys):
+    """The 3.2 migration explains the oxygen change without a continuum warning."""
+    src = _write(tmp_path, 'config_version = "3.2"\n[planet]\nmass_tot = 1.0\n')
+    with pytest.raises(ValueError, match='user_constant') as exc:
+        read_config_object(src)
+    assert 'gas continuum' not in str(exc.value)
+    out = tmp_path / 'translated.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    notice = capsys.readouterr().out
+    assert 'from_O_budget' in notice and 'user_constant' in notice
+    assert 'atmos_clim.continua' not in notice
+    assert read_config_object(out).planet.fO2_source == 'user_constant'
+
+
+@pytest.mark.parametrize(
+    'setting', ['outgas.module = "dummy"', 'planet.volatile_mode = "gas_prs"']
+)
+def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, setting):
+    """The migrated file must load without an oxygen inversion."""
+    doc = tomlkit.parse(f'config_version = "3.2"\n{setting}\n')
+    mig.migrate(doc)
+    config = read_config_object(_write(tmp_path, tomlkit.dumps(doc)))
+    assert config.planet.fO2_source == 'user_constant'
+    if setting.startswith('outgas'):
+        assert config.outgas.module == 'dummy'
+    else:
+        assert config.planet.volatile_mode == 'gas_prs'

@@ -22,6 +22,7 @@ Run the commands from the PROTEUS folder. Run the Python blocks in one Python se
 
 The configuration is `input/tutorials/tutorial_layer_trapping.toml`.
 It is the Earth analogue of [the Earth tutorial](earth_analogue.md) at 1.5 AU, with the Aragog interior, the CALLIOPE chemistry and energy-limited escape.
+The reference solve at IW+2 sets the initial oxygen budget, which each run conserves apart from oxygen lost to space.
 It has 2 changes that keep a run short and the result easy to read:
 
 - a grey (dummy) atmosphere in place of AGNI, so a run takes minutes;
