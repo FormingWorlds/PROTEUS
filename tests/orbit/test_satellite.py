@@ -1870,3 +1870,44 @@ def test_saved_orbit_repeats_the_continuous_substeps(
     assert len(exits) == 2 and 'complete=True' in exits[0] and exits[0] == exits[1]
     assert all(outputs[0])
     np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)
+
+
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model):
+    """Retry a high orbit with wide modes before the controller accepts the step."""
+    from proteus.orbit import hansen, satellite, wrapper
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    grid = np.array([0.91, 0.92, 0.93, 0.95])
+    hansen.init_k_range_table(grid)
+    hansen.init_hansen_table(grid, -1432, 1432)
+    row = _make_ps1d_evec_hf_row(ecc=0.92)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 1e-5
+    config = _make_satellite_config(model)
+    config.orbit.module = 'obliqua'
+    config.orbit.perturber = 'satellite'
+    config.orbit.obliqua = SimpleNamespace(k_min='none', k_max='none')
+    tides = _make_ps1d_tides(0j)
+    calls = []
+
+    def refresh(start, cfg, dirs, spectra, structure):
+        """Supply a zero lag response across the requested range."""
+        bounds = cfg.orbit.obliqua
+        calls.append((start['eccentricity_sat'], bounds.k_min, bounds.k_max))
+        for entry in spectra.interactions:
+            entry.nmk = np.array(
+                [(2, m, k) for m in (0, 2) for k in range(bounds.k_min, bounds.k_max + 1)]
+            )
+            entry.LNk = np.zeros(len(entry.nmk), dtype=complex)
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    satellite.evolve_orbit_satellite(
+        row, config, {'output/data': str(tmp_path)}, tides, interior
+    )
+    assert len(calls) == 1
+    e, low, high = calls[0]
+    assert e == 0.92 and low <= -485 and high >= 664
+    assert config.orbit.obliqua.k_min == config.orbit.obliqua.k_max == 'none'
+    assert row['eccentricity_sat'] == pytest.approx(e)
