@@ -6568,7 +6568,14 @@ def test_cold_solid_retry_reports_transport_and_available_data(
 
 
 @pytest.mark.parametrize(
-    'reason', ['hot liquid', 'no window for solid', 'no window for liquid']
+    'reason',
+    [
+        'hot liquid',
+        'no window for solid',
+        'no window for liquid',
+        'non-finite entropy',
+        'outside the EOS tables',
+    ],
 )
 def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
     """A missing pressure window gives no information about the temperature offset."""
@@ -6580,6 +6587,7 @@ def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
     _report_eos_limit(MagicMock(), {'Phi_global': 0.0}, error)
     assert ('wider temperature' in caplog.text) == (reason == 'hot liquid')
     assert ('validity mask' in caplog.text) == reason.startswith('no window')
+    assert ('solver state' in caplog.text) == (reason == 'non-finite entropy')
     assert 'kappah_floor' not in caplog.text and 'lowt_extension' not in caplog.text
 
 
