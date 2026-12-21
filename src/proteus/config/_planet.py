@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from attr.validators import ge, gt, in_, lt, optional
+from attr.validators import ge, gt, in_, le, lt, optional
 from attrs import define, field
 
 from ._converters import none_if_none
@@ -300,6 +300,32 @@ class InteriorChem:
         Section 2.7 evaluate it; the step is skipped while that cell lies
         outside the ``redox_dV_eos`` envelope. 'max_afe': the melt cell with
         the largest a_Fe. Read only with ``metal_saturation`` True.
+    metal_saturation_model: str
+        How the metal-saturation step evaluates the Fe metal activity a_Fe.
+        'disproportionation' (default): the equilibrium constant of
+        3FeO = 2FeO1.5 + Fe from the Kowalski & Spencer (1995) Gibbs energies of
+        liquid Fe, FeO and FeO1.5, as Schaefer et al. (2024) Section 2.7
+        (``interior_chem/disproportionation.py``). 'iwstar': the melt fO2 of the
+        radial profile (Hirschmann 2022 Eq 21 with ``redox_dV_eos``) against the
+        liquid Fe - liquid FeO buffer IW* of Hirschmann (2022)[^cite-hirschmann2022] Eq 8
+        (``interior_chem/metal_iwstar.py``): metal forms where
+        Delta-IW* <= 2 log10(1.55 X_FeO / ``metal_activity``), so the metal test
+        and the fO2 profile use one oxidation model. ``feo_volume`` is not read
+        with 'iwstar' (Komabayashi 2014 liquids). Read only with
+        ``metal_saturation`` True.
+    metal_activity: float
+        Activity of Fe in the metal that forms, in (0, 1]. 1 (default): pure Fe.
+        Hirschmann (2022) Table 1 gives about 0.64-0.87 for proposed core alloys
+        (0.79 for McDonough 2003). Lowers the fO2 at which metal coexists with
+        the melt by -2 log10(metal_activity). Read only with
+        ``metal_saturation_model = 'iwstar'``.
+    metal_saturation_at_start: bool
+        Whether the metal-saturation step also runs on the first tracker call,
+        so that the initial melt is brought to equilibrium with metal before
+        the first step (the melt that set ``ferric_fraction_initial`` loses the
+        Fe metal it is supersaturated in at t = 0). Default False: the first
+        call is skipped, as in Schaefer et al. (2024), who check after the
+        first solid forms. Read only with ``metal_saturation`` True.
     metal_saturation_relaxation: str
         How fast a supersaturated melt reaches Fe-metal equilibrium
         (``interior_chem/metal_relaxation.py``). 'none' (default): within the
@@ -352,6 +378,18 @@ class InteriorChem:
     # Cell of the metal-saturation step (redox.py Step 9e): magma-ocean base
     # as Schaefer et al. (2024), or the largest a_Fe.
     metal_saturation_cell: str = field(default='base', validator=in_(('base', 'max_afe')))
+
+    # Metal-activity model of the metal step (redox.py Step 9d): Kowalski & Spencer
+    # disproportionation, or Eq 21 against the liquid Fe-FeO buffer (metal_iwstar.py).
+    metal_saturation_model: str = field(
+        default='disproportionation', validator=in_(('disproportionation', 'iwstar'))
+    )
+
+    # Activity of Fe in the metal that forms (1: pure Fe); 'iwstar' only.
+    metal_activity: float = field(default=1.0, validator=(gt(0), le(1)))
+
+    # Run the metal step on the first tracker call as well (t = 0 equilibration).
+    metal_saturation_at_start: bool = field(default=False)
 
     # Rate of the metal step (metal_relaxation.py): within the step, or limited
     # by the convective transit time to the reacting cell.

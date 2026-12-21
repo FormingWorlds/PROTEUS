@@ -176,6 +176,7 @@ from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.interior_chem import disproportionation as dispro
 from proteus.interior_chem import eos_deng
+from proteus.interior_chem import metal_iwstar as miw
 from proteus.interior_chem import metal_relaxation as mrel
 from proteus.interior_chem import partitioning as kdp
 from proteus.interior_chem.partitioning import MU_FEO15, MU_FESIO3, MU_MGSIO3
@@ -224,6 +225,9 @@ BULK_P_BOUNDS_GPA = (1.0, 2.5, 15.0, 18.0, 22.0)
 BULK_D_FE2 = (0.97, 0.97, 0.39, 0.42, 0.59, 0.45)
 BULK_D_FE3 = (0.76, 0.76, 0.30, 1.14, 1.60, 0.83)
 PARTITION_PRESCRIPTIONS = ('mgsio3', 'bulk_BSE', 'mgsio3_kd')
+# a_Fe models of the metal step (Step 9d): Kowalski & Spencer disproportionation, or
+# Eq 13 against the liquid Fe-FeO buffer IW* (metal_iwstar.py, Hirschmann 2022).
+METAL_MODELS = ('disproportionation', 'iwstar')
 
 # BSE starting composition (wt%)
 _WT_OXIDES = {
@@ -652,6 +656,10 @@ class MeltRedoxState:
     # True where dIW_H21_cell is finite and the cell is above IW_T_MAX_K (the
     # buffer is extrapolated in T there). Recomputed each step, not stored.
     iw_T_extrapolated_cell: np.ndarray | None = None
+    # 'iwstar' metal model only: log10_fO2_cell minus the liquid Fe-FeO buffer IW* per cell, and
+    # the Delta-IW* below which the melt is supersaturated in metal. Recomputed each step.
+    dIW_star_cell: np.ndarray | None = None
+    dIW_star_sat: float = float('nan')
     # False when both profiles are pressure-free (metal_saturation off):
     # no int(dV dP) in log10_fO2_cell and IW_H21 taken at 1 bar.
     profile_pressure_term: bool = True
@@ -737,11 +745,22 @@ def _metal_saturation_step(
     fesio3_basis: bool = False,
     transit: Callable[[int], float] | None = None,
     dt_s: float = 0.0,
+    model: str = 'disproportionation',
+    a_fe_metal: float = 1.0,
 ) -> float:
     """Step 9a-9h: check the melt for Fe-metal saturation and, if it is
     supersaturated, react it towards equilibrium. Returns the reaction extent xi
     [mol], which because the Fe stoichiometric coefficient is 1 is also the
     moles of metal formed. Always >= 0: the back-reaction is disabled.
+
+    ``model`` (config.planet.interior_chem.metal_saturation_model) sets how a_Fe
+    is evaluated: 'disproportionation', the equilibrium constant of
+    3FeO = 2FeO1.5 + Fe from the Kowalski & Spencer (1995) Gibbs energies
+    (disproportionation.py, Schaefer et al. 2024); 'iwstar', the Eq 13 fO2 of
+    the profile against the liquid Fe - liquid FeO buffer IW* (metal_iwstar.py,
+    Hirschmann 2022), so that the metal test and the profile share one
+    oxidation model. With 'iwstar', a_fe_cell holds a_Fe / ``a_fe_metal``, the
+    activity relative to that of the metal that forms (1 at saturation).
 
     Schaefer et al. (2024) Section 2.7 "add an additional step in between
     each crystallization step to check for metal saturation". The melt
@@ -796,22 +815,31 @@ def _metal_saturation_step(
         n_other = 2.0 * M_melt * (1.0 - W_FET - state.w_feo15) / MU_MGSIO3
     n_sil = n_other + n2 + n3
 
-    # Step 9d: a_Fe per cell. Only K varies with cell (through T and P); the
-    # composition factor is one scalar because Step 4 makes the melt uniform.
+    # Step 9d: a_Fe per cell. Only T and P vary with cell; the composition
+    # factor is one scalar because Step 4 makes the melt uniform.
     melt = phi > 0.0
     P_gpa = pres / 1e9
-    # Always with the pressure term, which makes disproportionation favourable at
-    # depth; without it the shallow cool melt would saturate first.
-    a_fe, eos_valid = dispro.activity_Fe_metal(
-        temp,
-        n2,
-        n3,
-        n_sil,
-        P_gpa=P_gpa,
-        use_P_term=True,
-        eos_model=eos_model,
-        feo_volume=feo_volume,
-    )
+    if model == 'iwstar':
+        a_fe, eos_valid, lf_cell, iw_cell = _a_fe_iwstar(
+            state, temp, P_gpa, n2, n3, n_sil, eos_model, a_fe_metal
+        )
+    elif model == 'disproportionation':
+        # Always with the pressure term, which makes disproportionation favourable at
+        # depth; without it the shallow cool melt would saturate first.
+        a_fe, eos_valid = dispro.activity_Fe_metal(
+            temp,
+            n2,
+            n3,
+            n_sil,
+            P_gpa=P_gpa,
+            use_P_term=True,
+            eos_model=eos_model,
+            feo_volume=feo_volume,
+        )
+    else:
+        raise ValueError(
+            f'unknown metal_saturation_model {model!r}; expected one of {METAL_MODELS}'
+        )
     a_fe = np.where(melt & eos_valid, a_fe, 0.0)
     state.a_fe_cell = a_fe
 
@@ -852,12 +880,20 @@ def _metal_saturation_step(
         return 0.0  # undersaturated, no metal forms
 
     # Step 9f: the only equation solved. One scalar unknown, monotonic in xi,
-    # bracketed automatically because F(0) = RHS(0)*(a_Fe - 1).
-    # n_metal_avail = 0 disables the back-reaction branch, so xi >= 0.
-    K, _ = dispro.K_eq(
-        temp[cstar], P_gpa[cstar], use_P_term=True, eos_model=eos_model, feo_volume=feo_volume
-    )
-    xi = dispro.solve_extent(float(K), n2, n3, n_sil, n_metal_avail=0.0)
+    # bracketed automatically by the saturation test; xi >= 0 (no back-reaction).
+    if model == 'iwstar':
+        xi = miw.solve_extent(
+            float(lf_cell[cstar]), float(iw_cell[cstar]), n2, n3, n_sil, 1.0 / _A, a_fe_metal
+        )
+    else:
+        K, _ = dispro.K_eq(
+            temp[cstar],
+            P_gpa[cstar],
+            use_P_term=True,
+            eos_model=eos_model,
+            feo_volume=feo_volume,
+        )
+        xi = dispro.solve_extent(float(K), n2, n3, n_sil, n_metal_avail=0.0)
     if transit is not None:
         xi *= mrel.relaxed_fraction(dt_s, state.tau_metal_s)
     if xi <= 0.0:
@@ -871,7 +907,37 @@ def _metal_saturation_step(
     state.n_fe_metal_cell[cstar] += xi
     if fesio3_basis:
         state.n_sio2_free_melt += 3.0 * xi
+    if model == 'iwstar':
+        state.dIW_star_sat = miw.saturation_dIW(state.n_fe2_melt, n_sil - xi, a_fe_metal)
     return xi
+
+
+def _a_fe_iwstar(
+    state: MeltRedoxState,
+    temp: np.ndarray,
+    P_gpa: np.ndarray,
+    n2: float,
+    n3: float,
+    n_sil: float,
+    eos_model: str,
+    a_fe_metal: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Step 9d for the 'iwstar' model (metal_iwstar.py, Hirschmann 2022).
+
+    Returns a_Fe / ``a_fe_metal`` per cell, the mask of cells inside the
+    ``eos_model`` envelope, and the Eq 13 log10 fO2 and IW* log10 fO2 per cell
+    that the extent solve of the tested cell needs. Sets state.dIW_star_sat to
+    the Delta-IW* at which the current melt saturates."""
+    lf, valid = _log10_fO2_profile(
+        n3 / n2, temp, P_gpa, state.X, pressure_term=True, eos_model=eos_model
+    )
+    iw = miw.log10_fO2_iwstar(temp, P_gpa)
+    la = miw.log10_activity_fe(lf, iw, n2, n_sil, a_fe_metal)
+    ok = valid & np.isfinite(la)
+    with np.errstate(over='ignore'):
+        a_fe = np.where(ok, 10.0 ** np.where(ok, la, 0.0), 0.0)
+    state.dIW_star_sat = miw.saturation_dIW(n2, n_sil, a_fe_metal)
+    return a_fe, ok, lf, iw
 
 
 def write_fO2_profile_ncdf(fpath: str, state: MeltRedoxState | None) -> bool:
@@ -1043,6 +1109,22 @@ def _put_fO2_profile(ds, state: MeltRedoxState) -> None:
         if flags is None:
             flags = np.zeros(np.size(state.dIW_H21_cell), dtype=bool)
         w.T_extrapolated = np.asarray(flags, dtype=np.int8)
+    if state.dIW_star_cell is not None:
+        if 'dIW_star_s' in ds.variables:
+            s = ds['dIW_star_s']
+        else:
+            s = ds.createVariable('dIW_star_s', np.float64, ('staggered',))
+        s[:] = np.asarray(state.dIW_star_cell, dtype=float)
+        s.units = 'log10 units rel. IW*'
+        s.long_name = (
+            'log10_fO2_s relative to the liquid Fe - liquid FeO buffer IW* '
+            'at each cell T and P'
+        )
+        s.comment = (
+            "metal_saturation_model 'iwstar' (metal_iwstar.py, Hirschmann 2022 Eq 8); the melt "
+            'is supersaturated in metal where dIW_star_s < saturation_dIW_star'
+        )
+        s.saturation_dIW_star = float(state.dIW_star_sat)
     if 'fO2_top_index' in ds.variables:
         t = ds['fO2_top_index']
     else:
@@ -1402,6 +1484,9 @@ def update_melt_redox(
     eos_model = str(config.planet.interior_chem.redox_dV_eos)
     location = str(config.planet.interior_chem.metal_saturation_cell)
     feo_volume = str(config.planet.interior_chem.feo_volume)
+    metal_model = str(config.planet.interior_chem.metal_saturation_model)
+    a_fe_metal = float(config.planet.interior_chem.metal_activity)
+    at_start = bool(config.planet.interior_chem.metal_saturation_at_start)
     phi = effective_melt_fraction(interior_o.phi, PHI_SOLID if react else 0.0)
     mass = np.asarray(interior_o.mass, dtype=float)
     pres = np.asarray(interior_o.pres, dtype=float)
@@ -1436,9 +1521,10 @@ def update_melt_redox(
     state = interior_o.redox_state
 
     # Step 9a-9h: Fe metal saturation, only with planet.interior_chem.metal_saturation True (a_Fe
-    # is not evaluated otherwise); skipped on the first call, before any solid forms.
+    # is not evaluated otherwise); on the first call only with metal_saturation_at_start.
     xi = 0.0
-    checked = react and not first_call and not state.melt_exhausted
+    checked = react and (at_start or not first_call) and not state.melt_exhausted
+    state.dIW_star_sat = float('nan')
     transit = None
     if checked:
         if relaxation == 'convective_transit':
@@ -1455,6 +1541,8 @@ def update_melt_redox(
             fesio3_basis=coefficient_set == 'mgsio3_kd',
             transit=transit,
             dt_s=float(dt or 0.0) * secs_per_year,
+            model=metal_model,
+            a_fe_metal=a_fe_metal,
         )
         if xi != 0.0:
             _update_ratios(state)
@@ -1473,6 +1561,8 @@ def update_melt_redox(
     dIW = state.log10_fO2_cell - _iw_buffer(temp, P_buffer)
     state.dIW_H21_cell = np.where(P_buffer > IW_P_MAX_GPA, np.nan, dIW)
     state.iw_T_extrapolated_cell = np.isfinite(state.dIW_H21_cell) & (temp > IW_T_MAX_K)
+    if react and metal_model == 'iwstar':
+        state.dIW_star_cell = state.log10_fO2_cell - miw.log10_fO2_iwstar(temp, P_gpa)
     candidates = melt if np.any(melt) else np.ones_like(melt, dtype=bool)
     state.fO2_cell = int(np.argmin(np.where(candidates, pres, np.inf)))
 
@@ -1499,7 +1589,7 @@ def update_melt_redox(
 
     # Per-step summary at INFO, so the metal state is visible without DEBUG
     n_metal_total = float(np.sum(state.n_fe_metal_cell))
-    if first_call:
+    if first_call and not at_start:
         metal_msg = 'not checked (first step)'
     elif state.melt_exhausted:
         metal_msg = 'not checked (melt fraction below %.3g)' % MELT_FRACTION_MIN

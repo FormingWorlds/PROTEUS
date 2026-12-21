@@ -221,6 +221,62 @@ def test_unknown_metal_saturation_relaxation_is_rejected(bad):
     assert tuple(exc.value.args[2]) == RELAXATION_MODES
 
 
+@pytest.mark.parametrize('choice', ['disproportionation', 'iwstar'])
+def test_metal_saturation_model_choices_are_accepted(choice):
+    """Both metal models are valid, and the Kowalski & Spencer disproportionation
+    of Schaefer et al. (2024) stays the default, so existing configs keep their
+    behaviour."""
+    from proteus.interior_chem.redox import METAL_MODELS
+
+    assert InteriorChem(metal_saturation_model=choice).metal_saturation_model == choice
+    assert InteriorChem().metal_saturation_model == 'disproportionation'
+    assert choice in METAL_MODELS
+
+
+@pytest.mark.parametrize('bad', ['IWstar', 'iw', 'kowalski_spencer', ''])
+def test_unknown_metal_saturation_model_is_rejected(bad):
+    """A misspelt metal model fails at config load, and the config accepts
+    exactly the models the tracker implements."""
+    from proteus.interior_chem.redox import METAL_MODELS
+
+    with pytest.raises(ValueError) as exc:
+        InteriorChem(metal_saturation_model=bad)
+    assert 'metal_saturation_model' in str(exc.value)
+    assert tuple(exc.value.args[2]) == METAL_MODELS
+    chem = InteriorChem()
+    with pytest.raises(ValueError):
+        chem.metal_saturation_model = bad
+    assert chem.metal_saturation_model == 'disproportionation'
+
+
+@pytest.mark.parametrize('good', [1.0, 0.79, 0.05])
+def test_metal_activity_in_the_open_closed_unit_interval_is_accepted(good):
+    """An Fe activity in (0, 1] is valid: 1 is pure Fe (the default), 0.79 the
+    McDonough (2003) core alloy of Hirschmann (2022) Table 1."""
+    assert InteriorChem(metal_activity=good).metal_activity == pytest.approx(good, rel=0, abs=0)
+    assert InteriorChem().metal_activity == pytest.approx(1.0, rel=0, abs=0)
+
+
+@pytest.mark.parametrize('bad', [0.0, -0.1, 1.2])
+def test_metal_activity_outside_the_unit_interval_is_rejected(bad):
+    """An activity of 0 or below would put log10(a_Fe) at -inf or undefined, and
+    one above 1 describes no metal; both fail at config load."""
+    with pytest.raises(ValueError) as exc:
+        InteriorChem(metal_activity=bad)
+    assert 'metal_activity' in str(exc.value)
+    chem = InteriorChem()
+    with pytest.raises(ValueError):
+        chem.metal_activity = bad
+    assert chem.metal_activity == pytest.approx(1.0, rel=0, abs=0)
+
+
+def test_metal_saturation_at_start_is_off_by_default():
+    """The first tracker call skips the metal step unless asked, as Schaefer et
+    al. (2024), who check only after the first solid forms."""
+    assert InteriorChem().metal_saturation_at_start is False
+    assert InteriorChem(metal_saturation_at_start=True).metal_saturation_at_start is True
+
+
 @pytest.mark.parametrize('value', ['reference', 'start'])
 def test_o_seed_at_choices_are_accepted_and_reference_is_the_default(value):
     """The fO2 start mode seeds at the reference temperature by default, or at the start state."""

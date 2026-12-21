@@ -37,6 +37,7 @@ from proteus.interior_chem.redox import (
     D_FE2_SHALLOW,
     D_FE3_BRG,
     D_FE3_SHALLOW,
+    METAL_MODELS,
     MU_FEO,
     MU_FEO15,
     P_CUTOFF_GPA,
@@ -100,9 +101,16 @@ def _make_config(
     feo_volume: str = 'komabayashi2014',
     metal_saturation_relaxation: str = 'none',
     mixing_length: str = 'constant',
+    metal_saturation_model: str = 'disproportionation',
+    metal_activity: float = 1.0,
+    metal_saturation_at_start: bool = False,
 ) -> MagicMock:
     """Minimal config exposing only the fields the tracker reads."""
     config = MagicMock()
+    # Set explicitly: a MagicMock attribute would be truthy and not a model name.
+    config.planet.interior_chem.metal_saturation_model = metal_saturation_model
+    config.planet.interior_chem.metal_activity = metal_activity
+    config.planet.interior_chem.metal_saturation_at_start = metal_saturation_at_start
     config.planet.fO2_source = source
     config.planet.interior_chem.ferric_fraction_initial = f_0
     config.planet.interior_chem.metal_saturation = metal_saturation
@@ -772,6 +780,128 @@ def test_unknown_metal_saturation_cell_raises():
             state, _ADIABAT_T, _ADIABAT_P, _ADIABAT_PHI, _MASS, 'deng2020', 'top'
         )
     assert state.n_fe2_melt == n2 and not np.any(state.n_fe_metal_cell)
+
+
+@pytest.mark.physics_invariant
+def test_iwstar_metal_step_leaves_the_tested_cell_on_the_saturation_line():
+    """'iwstar' (Hirschmann 2022): a reduced melt (f0 = 0.02) on the adiabat forms
+    metal in the cell with the largest a_Fe until its Eq 13 fO2 against IW* sits
+    on 2 log10(1.55 X_FeO); a second call forms none, finds a_Fe = 1 there and
+    no cell above it (the melt is uniform, so one line bounds every cell).
+    Fe and O are conserved and Fe3+/FeT rises."""
+    state = _init_state(_ADIABAT_PHI, _MASS, _ADIABAT_P, 0.02)
+    fe0 = state.n_fe2_melt + state.n_fe3_melt
+    o0 = state.n_fe2_melt + 1.5 * state.n_fe3_melt
+    args = (state, _ADIABAT_T, _ADIABAT_P, _ADIABAT_PHI, _MASS, 'deng2020', 'max_afe')
+    xi = _metal_saturation_step(*args, model='iwstar')
+    cell = state.a_fe_max_cell
+    assert xi > 0.0 and cell >= 0
+    # The root lands within the solver tolerance of the line, on either side.
+    assert _metal_saturation_step(*args, model='iwstar') <= 1e-12 * xi
+    assert state.a_fe_cell[cell] == pytest.approx(1.0, rel=1e-8)
+    assert float(np.max(state.a_fe_cell)) <= 1.0 + 1e-8
+    fe1 = state.n_fe2_melt + state.n_fe3_melt + float(np.sum(state.n_fe_metal_cell))
+    assert fe1 == pytest.approx(fe0, rel=1e-12)
+    assert state.n_fe2_melt + 1.5 * state.n_fe3_melt == pytest.approx(o0, rel=1e-12)
+    assert state.n_fe3_melt / (state.n_fe2_melt + state.n_fe3_melt) > 0.02
+
+
+@pytest.mark.physics_invariant
+def test_lower_metal_activity_forms_more_metal_from_the_same_melt():
+    """An alloy (a_Fe = 0.79, Hirschmann 2022 Table 1) coexists with the melt at
+    a higher fO2 than pure Fe, so the same melt forms more metal and ends more
+    oxidised."""
+    out = {}
+    for a in (1.0, 0.79):
+        state = _init_state(_ADIABAT_PHI, _MASS, _ADIABAT_P, 0.02)
+        out[a] = _metal_saturation_step(
+            state,
+            _ADIABAT_T,
+            _ADIABAT_P,
+            _ADIABAT_PHI,
+            _MASS,
+            'deng2020',
+            'max_afe',
+            model='iwstar',
+            a_fe_metal=a,
+        )
+        out[(a, 'f')] = state.n_fe3_melt / (state.n_fe2_melt + state.n_fe3_melt)
+    assert out[0.79] > out[1.0] > 0.0
+    assert out[(0.79, 'f')] > out[(1.0, 'f')]
+
+
+def test_unknown_metal_saturation_model_raises():
+    """A metal model the step does not implement fails, naming the models it
+    does, before any reservoir changes."""
+    state = _init_state(_ADIABAT_PHI, _MASS, _ADIABAT_P, 0.005)
+    n2 = state.n_fe2_melt
+    with pytest.raises(ValueError) as exc:
+        _metal_saturation_step(
+            state,
+            _ADIABAT_T,
+            _ADIABAT_P,
+            _ADIABAT_PHI,
+            _MASS,
+            'deng2020',
+            'base',
+            model='kowalski',
+        )
+    assert str(METAL_MODELS) in str(exc.value)
+    assert state.n_fe2_melt == n2 and not np.any(state.n_fe_metal_cell)
+
+
+@pytest.mark.physics_invariant
+def test_metal_saturation_at_start_reacts_on_the_first_call():
+    """metal_saturation_at_start: the first tracker call already brings a reduced
+    melt (f0 = 0.005) to metal saturation, raising Fe3+/FeT above f0; with the
+    default the first call forms no metal (Schaefer et al. 2024 check only
+    after the first solid forms)."""
+    rows = {}
+    for at_start in (True, False):
+        config = _make_config(
+            0.005,
+            metal_saturation_cell='max_afe',
+            metal_saturation_model='iwstar',
+            metal_saturation_at_start=at_start,
+        )
+        interior = _make_interior()
+        rows[at_start] = {'T_magma': 2200.0}
+        update_melt_redox(interior, rows[at_start], config)
+    assert rows[True]['n_fe_metal_mantle'] > 0.0
+    assert rows[True]['ferric_frac_mantle'] > 0.005
+    assert rows[False]['n_fe_metal_mantle'] == pytest.approx(0.0, abs=1e-30)
+    assert rows[False]['ferric_frac_mantle'] == pytest.approx(0.005, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_iwstar_snapshot_has_no_melt_cell_below_the_saturation_line(tmp_path):
+    """After an equilibrating first call with 'iwstar', the snapshot holds
+    dIW_star_s, the profile against IW*, and its saturation value: every melt
+    cell lies at or above it (metal would have formed otherwise), the tested
+    cell on it, and the solid cell is NaN."""
+    import netCDF4 as nc
+
+    from proteus.interior_chem.redox import write_fO2_profile_ncdf
+
+    config = _make_config(
+        0.005,
+        metal_saturation_cell='max_afe',
+        metal_saturation_model='iwstar',
+        metal_saturation_at_start=True,
+    )
+    interior = _make_interior()
+    update_melt_redox(interior, {'T_magma': 2200.0}, config)
+    fpath = str(tmp_path / '0_int.nc')
+    _make_int_snapshot(fpath, _PHI.size)
+    assert write_fO2_profile_ncdf(fpath, interior.redox_state)
+    with nc.Dataset(fpath) as ds:
+        d = np.asarray(ds['dIW_star_s'][:], dtype=float)
+        sat = float(ds['dIW_star_s'].getncattr('saturation_dIW_star'))
+    melt = _PHI > 0
+    assert np.isnan(d[~melt]).all() and np.isfinite(d[melt]).all()
+    assert np.all(d[melt] >= sat - 1e-9)
+    assert float(np.min(d[melt])) == pytest.approx(sat, abs=1e-9)
+    assert sat < -1.0
 
 
 @pytest.mark.physics_invariant
