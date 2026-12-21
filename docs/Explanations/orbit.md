@@ -542,6 +542,9 @@ In the direction of tidal transfer, find the first change that reaches either `o
 Use the change to synchronism if it comes first, so that the next step can use an updated power.
 The estimated upper limit for the interior step is $0.9(E-E')/P$ seconds, even below `params.dt.minimum`.
 Here $E-E'$ is the [mechanical energy loss](#how-heat-changes-a-circular-orbit) in joules at that limit. The factor 0.9 leaves a margin for changes in power and inertia.
+A step can reach year 1 because the model still sets the initial orbit there.
+Near synchronism, a small energy difference can keep the step below the usual minimum for many successive steps.
+If the estimated interval is too short to advance the model clock, the orbit solver checks the requested step for synchronism instead.
 
 After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\Omega$.
 The latter measures the fractional spin change due to tides alone.

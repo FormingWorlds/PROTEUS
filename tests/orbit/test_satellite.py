@@ -1020,6 +1020,22 @@ def test_ps0d_prediction_near_synchronism(ratio):
         ps0d(row, dt, cfg)
 
 
+def test_ps0d_prediction_below_clock_resolution():
+    """Let the solver detect synchronism if the predicted step cannot advance time."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(time=1.0), C_int=_PS0D_I)
+    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
+    n = np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) / _PS0D_SMA**3)
+    row['axial_period'] = 2 * np.pi / (n * (1 + 1e-8))
+    dt = ps0d_step_limit(row, cfg, interior)
+    assert np.spacing(1.0) < dt < np.spacing(1e9) / 2
+    row['Time'] = 1e9
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+
+
 @pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (620000, 1.0)])
 def test_ps0d_completes_excess_drift(years, flux, caplog):
     """Account for all the heat even if the last substep first exceeds a limit."""
