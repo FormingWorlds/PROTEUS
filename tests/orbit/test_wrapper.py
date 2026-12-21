@@ -911,6 +911,7 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_r
 
     if model == 'ps0d':
         assert hf_row['ps0d_law'] == pytest.approx(1.0)
+        assert hf_row['M_planet_ps0d'] == hf_row['M_planet']
         mock_init_hansen.assert_not_called()
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response

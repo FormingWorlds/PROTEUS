@@ -493,6 +493,7 @@ def _make_ps0d_hf_row(
     return {
         'R_int': _PS0D_RPL,
         'M_int': _PS0D_MPL,
+        'M_planet': _PS0D_MPL,
         'M_sat': _PS0D_MSA,
         'semimajorax_sat': sma,
         'axial_period': axial_period,
@@ -813,6 +814,7 @@ def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat
         'axial_period_sat': 2.36e6,
         'R_int': _PS0D_RPL,
         'M_int': _PS0D_MPL,
+        'M_planet': _PS0D_MPL,
         'M_sat': _PS0D_MSA,
         'plan_sat_am': plan_sat_am,
         # get_C_planet's fallback for a missing hf_row entry.
@@ -972,6 +974,7 @@ def test_ps0d_refuses_partial_heat_interval(limited):
     state = dict(
         R_int=6.533829e6,
         M_int=5.971455e24,
+        M_planet=5.971455e24,
         M_sat=7.1664e22,
         semimajorax_sat=2.972962e7,
         axial_period=14899.0,
@@ -1710,8 +1713,8 @@ def test_saved_orbit_repeats_the_continuous_substeps(
 def _circular_row(distance=3.5, period=14400.0, watts=3e15):
     """Return a circular Earth-Moon orbit with a prescribed day in seconds and heat in W."""
     return dict(
-        M_int=M_earth,
-        M_planet=1.1 * M_earth,
+        M_int=0.9 * M_earth,
+        M_planet=M_earth,
         M_sat=_PS0D_MSA,
         R_int=R_earth,
         semimajorax_sat=distance * R_earth,
@@ -1907,7 +1910,7 @@ def test_ps0d_constant_power(validation_plot):
 def test_ps0d_tangent_synchronism():
     """At the minimum synchronous momentum the two synchronous radii coincide."""
     row = _circular_row()
-    mass, moon, inertia = row['M_int'], row['M_sat'], row['C_int']
+    mass, moon, inertia = row['M_planet'], row['M_sat'], row['C_int']
     mu = mass * moon / (mass + moon)
     gm = const_G * (mass + moon)
     critical = np.sqrt(3 * inertia / mu)
@@ -1954,7 +1957,7 @@ def test_ps0d_stage_overshoot_before_synchronism(method):
     from scipy.optimize import brentq
 
     row = _circular_row(20)
-    a, mass, moon, inertia = row['semimajorax_sat'], row['M_int'], row['M_sat'], row['C_int']
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_planet'], row['M_sat'], row['C_int']
     mu = mass * moon / (mass + moon)
     gm = const_G * (mass + moon)
     spin = 1.001 * np.sqrt(gm / a**3)
@@ -1988,7 +1991,7 @@ def test_ps0d_near_synchronism_advances_or_stops_without_partial_work(method):
 
     row = _circular_row()
     before = row.copy()
-    a, mass, moon, inertia = row['semimajorax_sat'], row['M_int'], row['M_sat'], row['C_int']
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_planet'], row['M_sat'], row['C_int']
     gm = const_G * (mass + moon)
     spin = 2 * np.pi / row['axial_period']
     mu = mass * moon / (mass + moon)
@@ -2023,3 +2026,180 @@ def test_ps0d_synchronous_bracket_for_small_moon():
     ps0d(row, 1, _precise_config())
     assert initial < row['semimajorax_sat'] < initial * 1.01
     assert row['axial_period'] > 14400
+
+
+def _advance_ps0d(row, *, skipped=False):
+    """Advance one year with a uniform interior and several tidal substeps."""
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.aragog_fail_count = int(skipped)
+    config = _make_satellite_config('ps0d')
+    config.orbit.solver = OrbitSolver(dt0_yr=0.25, dt_max_yr=0.25)
+    evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('skipped', [False, True])
+def test_ps0d_mass_cycle(skipped):
+    """A reversible mass change at zero torque restores distance and momentum."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    before = row.copy()
+    planet, moon = row['M_planet'], row['M_sat']
+    distance = row['semimajorax_sat']
+    specific = np.sqrt(const_G * (planet + moon) * distance)
+    if skipped:
+        row['Q_tidal_W'] = 3e15
+    for mass in (1.01 * planet, 0.94 * planet, planet):
+        row['M_planet'] = mass
+        _advance_ps0d(row, skipped=skipped)
+        assert row['M_planet_ps0d'] == mass
+        assert row['semimajorax_sat'] == pytest.approx(
+            distance * (planet + moon) / (mass + moon), rel=1e-12
+        )
+        assert row['axial_period'] == pytest.approx(before['axial_period'], rel=1e-12)
+        orbital = mass * moon / (mass + moon) * specific
+        spin = 2 * np.pi * before['C_int'] / before['axial_period']
+        assert row['plan_sat_am'] == pytest.approx(spin + orbital, rel=1e-12)
+    assert row['plan_sat_am'] == pytest.approx(before['plan_sat_am'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_mass_before_tides(monkeypatch):
+    """The first torque uses the rescaled orbit and the reported period uses the same mass."""
+    import proteus.orbit.satellite as satellite
+    from proteus.orbit.wrapper import update_period_sat
+
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    start = row.copy()
+    row['M_planet'] *= 0.95
+    row['Q_tidal_W'] = 3e15
+    mass, moon = row['M_planet'], row['M_sat']
+    distance = start['semimajorax_sat'] * (start['M_planet'] + moon) / (mass + moon)
+    calls = []
+    exchange = satellite._tidal_exchange
+
+    def observe(omega, n, h, *args):
+        """Record the frequency in rad/s and angular momentum in kg m²/s."""
+        calls.append((n, h))
+        return exchange(omega, n, h, *args)
+
+    monkeypatch.setattr(satellite, '_tidal_exchange', observe)
+    _advance_ps0d(row)
+    assert len(calls) == 4
+    n, h = calls[0]
+    assert n == pytest.approx(np.sqrt(const_G * (mass + moon) / distance**3), rel=1e-13)
+    assert h == pytest.approx(mass * moon / (mass + moon) * n * distance**2, rel=1e-13)
+    assert row['semimajorax_sat'] > distance
+    update_period_sat(row)
+    period = row['orbital_period_sat']
+    _advance_ps0d(row)
+    assert calls[4][0] == pytest.approx(2 * np.pi / period, rel=1e-13)
+
+
+def test_ps0d_mass_change_rejects_stale_total():
+    """A mass change cannot erase a discrepancy in the saved angular momentum."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row['M_planet'] *= 0.95
+    row['plan_sat_am'] *= 1.01
+    before = row.copy()
+    with pytest.raises(RuntimeError, match='angular momentum'):
+        _advance_ps0d(row)
+    assert row == before
+
+
+def test_ps0d_mass_change_cannot_cross_synchronism():
+    """A positive heat rate cannot cross synchronism during the mass adjustment."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    n = np.sqrt(const_G * (row['M_planet'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
+    row.update(axial_period=2 * np.pi / (0.98 * n), plan_sat_am=0.0, Q_tidal_W=3e15)
+    row['M_planet'] *= 0.95
+    before = row.copy()
+    with pytest.raises(SynchronousRotationError):
+        _advance_ps0d(row)
+    assert row == before
+
+
+def _wind_orbit(periods, loss, moon_fraction):
+    """Integrate the relative orbit in units with initial radius and mean motion equal to 1."""
+    from scipy.integrate import solve_ivp
+
+    end = periods * 2 * np.pi
+    rate = loss[-1] / ((1 + moon_fraction) * end)
+
+    def motion(t, state):
+        """Return relative velocity and acceleration under isotropic mass loss."""
+        x, y, u, v = state
+        gravity = (1 - rate * t) / (x * x + y * y) ** 1.5
+        return u, v, -gravity * x, -gravity * y
+
+    result = solve_ivp(
+        motion,
+        (0, end),
+        (1.0, 0.0, 0.0, 1.0),
+        t_eval=np.linspace(0, end, len(loss)),
+        method='DOP853',
+        rtol=1e-12,
+        atol=1e-14,
+    )
+    assert result.success
+    x, y, u, v = result.y
+    np.testing.assert_allclose(x * v - y * u, 1, rtol=1e-10)
+    return 1 / (2 / np.hypot(x, y) - (u * u + v * v) / (1 - rate * result.t))
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_ps0d_mass_loss(validation_plot):
+    """Check adiabatic expansion against the two-body motion and Veras et al. (2011), Eq. 18."""
+    loss = np.linspace(0, 0.052077, 21)
+    fraction = 0.0123
+    row = _make_evolve_hf_row()
+    mass = row['M_planet']
+    row['M_sat'] = fraction * mass
+    distance = row['semimajorax_sat']
+    ratios = []
+    for change in loss:
+        row['M_planet'] = mass * (1 - change)
+        _advance_ps0d(row)
+        ratios.append(row['semimajorax_sat'] / distance)
+
+    expected = (1 + fraction) / (1 + fraction - loss)
+    fixed_h = 1 / (expected * (1 - loss) ** 2)
+    np.testing.assert_allclose(ratios, expected, rtol=1e-12)
+    tracks = [_wind_orbit(count, loss, fraction) for count in (200, 800)]
+    for track in tracks:
+        np.testing.assert_allclose(ratios, track, rtol=1e-8)
+        assert abs(fixed_h[-1] - track[-1]) > 1e-3
+
+    def figure():
+        """Compare distances and the fractional excess for constant orbital momentum."""
+        import matplotlib.pyplot as plt
+        from matplotlib.text import Text
+
+        fig, axes = plt.subplots(2, 1, figsize=(6, 5), sharex=True)
+        axes[0].plot(100 * loss, tracks[0], label='Two bodies')
+        axes[0].plot(100 * loss, ratios, 'o', mfc='none', label='ps0d')
+        axes[0].set_ylabel(r'(a) Distance $a/a_0$')
+        axes[1].plot(100 * loss, 100 * (fixed_h / expected - 1))
+        axes[1].set_ylabel(r'(b) Excess at fixed $h$ [%]')
+        axes[1].set_xlabel('Planet mass lost [%]')
+        legend = axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5), frameon=False)
+        fig.tight_layout()
+        fig.canvas.draw()
+        boxes = [
+            item.get_window_extent(fig.canvas.get_renderer())
+            for item in fig.findobj(Text)
+            if item.get_visible() and item.get_text()
+        ]
+        boxes.append(legend.get_window_extent())
+        for ax in axes:
+            for line in ax.lines:
+                points = line.get_transform().transform(line.get_xydata())
+                assert all(not box.contains(*point) for box in boxes for point in points)
+        return fig
+
+    validation_plot(figure, 'orbit_satellite_mass_loss')
