@@ -185,7 +185,10 @@ def run_lovepy(
 
     # Extract result and store
     if single_layer:
-        interior_o.tides[0] = power_prf[1]
+        # Both shells have the same density. LovePy gives the inner shell zero power.
+        interior_o.tides[0] = np.average(
+            power_prf, weights=np.diff(np.asarray(lov['radius']) ** 3)
+        )
 
     else:
         # Pad power array to make it full length

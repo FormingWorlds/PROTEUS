@@ -1082,7 +1082,11 @@ def test_run_obliqua_rejects_an_unrecognized_perturber(monkeypatch, tmp_path):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('rates', [(1e-9, 7e-7), (1e-9, 0.0), (0.0, 0.0)])
+@pytest.mark.parametrize(
+    'rates',
+    [(1e-9, 7e-7), (1e-9, 0.0), (0.0, 7e-7), (0.0, 0.0)],
+    ids=['both_shells', 'inner_only', 'outer_only', 'no_heating'],
+)
 def test_run_obliqua_dummy_interior_conserves_shell_power(monkeypatch, tmp_path, rates):
     """The dummy mantle must absorb the power of both equal-thickness shells."""
     from proteus.orbit import obliqua as obliqua_mod
@@ -1100,12 +1104,11 @@ def test_run_obliqua_dummy_interior_conserves_shell_power(monkeypatch, tmp_path,
         'M_star': 2.0e30,
     }
 
-    # Radii of 1, 2 and 3 Mm give shell volumes in the ratio 7 to 19.
+    # The midpoint at 2 Mm gives shell volumes in the ratio 7 to 19.
     interior_o.radius = np.array([1e6, 3e6])
-    power_prf = np.array(rates)
     expected = (7 * rates[0] + 19 * rates[1]) / 26
     fake_jl = _make_fake_jl(
-        power_prf=power_prf,
+        power_prf=np.array(rates),
         power_blk=1.0,
         nmk=[(2, 0, 1)],
         sigma=[1e-6],
