@@ -890,7 +890,7 @@ def test_satellite_and_lazy_hansen_tables_share_the_fine_grid(monkeypatch, model
         return np.array([kmin, kmax]), np.array([e, e])
 
     monkeypatch.setattr(hansen, 'hansen_fft', spectrum)
-    monkeypatch.setattr(hansen, 'default_k_limits', lambda: (0, 1))
+    monkeypatch.setattr(hansen, 'default_k_limits', lambda **kw: (0, 1))
     monkeypatch.setattr(hansen, '_hansen_table', None)
     hansen.get_all_m_hansen(0.5, 2, 0, 1)
     lazy = hansen._hansen_table.e_grid

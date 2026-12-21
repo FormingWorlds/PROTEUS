@@ -695,16 +695,18 @@ def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.timeout(60)
-def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch):
+def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
     """Use Eq. 49 at the outer nodes and test interpolation against a direct FFT."""
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
-    init_k_range_table(np.array([0.9, 0.92, 0.95]))
+    monkeypatch.setattr(hansen_mod, '_FULL_GRID', np.array([0.0, 0.9, 0.92, 0.95]))
+    init_k_range_table()
     # Keep one full low node to compare its coefficients before and after extension.
     monkeypatch.setattr(hansen_mod, '_DEFAULT_E_GRID', np.array([0.0, 0.9]))
     init_hansen_table()
     prior = get_all_m_hansen(0.9, 2, -460, 460)[1]
     modes = np.array([-1432, -1062, -485, -40, -2, 0, 2, 40, 485, 664, 1062, 1432])
+    errors = []
     for e in (0.92, 0.95):
         k, values = get_all_m_hansen(e, 2, -1432, 1432)
         for m, coefficients in values.items():
@@ -712,16 +714,48 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch):
             coarse = _hansen_integral(e, m, modes, 16384)
             np.testing.assert_allclose(coarse, direct, atol=1e-12, rtol=0)
             np.testing.assert_allclose(coefficients[modes - k[0]], direct, atol=1e-12, rtol=0)
+            errors.append(abs(coefficients[modes - k[0]] - direct))
     grid = hansen_mod._hansen_table.e_grid
+    midpoints, fractions = [], []
     for mid in (grid[1:] + grid[:-1]) / 2:
         if mid <= 0.9:
             continue
         _, interpolated = get_all_m_hansen(mid, 2, -1432, 1432)
         reference = np.array([hansen_fft(-3, m, mid, -1432, 1432)[1] for m in range(-2, 3)])
-        assert np.max(abs(np.array(list(interpolated.values())) - reference)) < 4e-5 * np.max(
-            abs(reference)
-        )
+        difference = np.array([interpolated[m] for m in range(-2, 3)]) - reference
+        midpoints.append(mid)
+        fractions.append(np.max(abs(difference)) / np.max(abs(reference)))
+    assert len(midpoints) > 100 and max(fractions) < 4e-5
     for m, old in prior.items():
         np.testing.assert_array_equal(get_all_m_hansen(0.9, 2, -460, 460)[1][m], old)
     with pytest.raises(hansen_mod.HansenEccentricityError, match='Hansen limit 0.95'):
         get_all_m_hansen(np.nextafter(0.95, 1), 2, 0, 0)
+
+    def figure():
+        """Compare absolute quadrature errors and relative errors between grid points."""
+        import matplotlib.pyplot as plt
+
+        fig, (left, right) = plt.subplots(1, 2, figsize=(7, 3.2), layout='constrained')
+        left.plot(modes, np.max(errors, axis=0) * 1e15, 'o')
+        left.set_xlabel('Harmonic index k')
+        left.set_ylabel('Peak absolute error ($10^{-15}$)')
+        right.plot(midpoints, np.array(fractions) * 1e6)
+        right.set_xlabel('Eccentricity')
+        right.set_ylabel('Midpoint error (ppm of peak)')
+        for axis in (left, right):
+            axis.set_ylim(bottom=0)
+        return fig
+
+    validation_plot(figure, 'orbit_hansen_errors')
+
+
+def test_order_two_sets_independent_harmonic_bounds(monkeypatch):
+    """Neither end of the asymmetric spectrum can supply the other by reflection."""
+
+    def spectrum(n, m, e, minimum=0):
+        """Give order two a wider range on each side than order zero."""
+        return np.array([-49, 0, 73]), np.array([m, 1, m], dtype=float)
+
+    monkeypatch.setattr(hansen_mod, '_resolved_spectrum', spectrum)
+    assert _select_k_range(0.95) == (-51, 75)
+    assert _select_k_range(0.95, pad=0) == (-49, 73)

@@ -27,10 +27,37 @@ def nextpow2_int(x):
     return int(np.ceil(np.log2(x))) if x > 0 else 0
 
 
+def _bracketed_kepler(M, e):
+    """Solve for eccentric anomaly in radians on the monotone half orbit.
+
+    Obliqua's kepler_safe bracket follows from 0 <= E - M = e sin(E) <= e
+    between periapsis and apoapsis. Reflect the second half about apoapsis.
+    """
+    M = np.mod(M, 2 * np.pi)
+    reflect = M > np.pi
+    M = np.where(reflect, 2 * np.pi - M, M)
+    lo, hi = M, np.minimum(np.pi, M + e)
+    E = hi
+    for _ in range(200):
+        f = E - e * np.sin(E) - M
+        hi = np.where(f > 0, E, hi)
+        lo = np.where(f <= 0, E, lo)
+        trial = E - f / (1 - e * np.cos(E))
+        trial = np.where((lo < trial) & (trial < hi), trial, (lo + hi) / 2)
+        done = (f == 0) | (
+            abs(trial - E) <= 4 * np.finfo(float).eps * np.maximum(1, abs(trial))
+        )
+        E = np.where(f == 0, E, trial)
+        if done.all():
+            return np.where(reflect, 2 * np.pi - E, E)
+        lo, hi = np.where(done, E, lo), np.where(done, E, hi)
+    raise ArithmeticError(f'Kepler iteration failed at eccentricity {e}')
+
+
 def kepler_newton(M, e):
     """
     Solve Kepler's equation E - e*sin(E) = M using Newton iteration.
-    Valid up to e ~ 0.9, fails to converge for e > 0.9.
+    Above e = 0.9, bisect the bracket if a Newton step leaves it.
 
     Attributes
     ----------
@@ -44,8 +71,10 @@ def kepler_newton(M, e):
     E : ndarray
         Eccentric anomaly in radians, same shape as M.
     """
-    if e > 0.90:
-        log.warning(f'Eccentricity e={e:.4f} > 0.90 exceeds stable convergence bound. ')
+    if not 0 <= e < 1:
+        raise ValueError(f'Invalid elliptic eccentricity {e}')
+    if e > 0.9:
+        return _bracketed_kepler(M, e)
 
     M = np.array(M, dtype=float)
     E = np.copy(M)
@@ -64,6 +93,30 @@ def kepler_newton(M, e):
             break
 
     return np.mod(E, 2 * np.pi)
+
+
+def _resolved_spectrum(n, m, e, minimum=0):
+    """Resolve the periapsis passage with Obliqua's spectral energy criterion.
+
+    The passage time in units of orbital period scales as (1-e)**1.5.
+    The signal at negative mean anomaly is the complex conjugate at positive M.
+    """
+    if not 0 <= e < 1:
+        raise ValueError(f'Invalid elliptic eccentricity {e}')
+    power = nextpow2_int(max(4096, minimum, 64 / (1 - e) ** 1.5))
+    for exponent in range(power, 27):
+        N = 2**exponent
+        E = kepler_newton(np.arange(N // 2 + 1) * (2 * np.pi / N), e)
+        d = 2 * np.sin(E / 2) ** 2
+        radius = (1 - e) + e * d
+        phase = ((1 - e) - d + 1j * np.sqrt((1 - e) * (1 + e)) * np.sin(E)) / radius
+        signal = radius**n * phase**m
+        X = fftshift(fft(np.r_[signal, signal[-2:0:-1].conj()])).real / N
+        k = np.arange(-N // 2, N // 2)
+        energy = X**2
+        if energy[abs(k) > N // 4].sum() <= 1e-13 * energy.sum():
+            return k, X
+    raise ArithmeticError(f'Unresolved Hansen spectrum at eccentricity {e}')
 
 
 def hansen_fft(n, m, e, kmin, kmax, N=None):
@@ -91,6 +144,14 @@ def hansen_fft(n, m, e, kmin, kmax, N=None):
     Xkm : ndarray
         Corresponding Hansen coefficients X_k^{n,m}(e).
     """
+    if not 0 <= e < 1:
+        raise ValueError(f'Invalid elliptic eccentricity {e}')
+    if e > 0.9:
+        minimum = max(N or 0, 4 * abs(kmin), 4 * abs(kmax))
+        k, X = _resolved_spectrum(n, m, e, minimum)
+        window = slice(kmin - k[0], kmax - k[0] + 1)
+        return k[window], X[window]
+
     # Choose FFT size adaptively
     if N is None:
         width = max(64, 4 * (kmax - kmin + 1))
@@ -132,14 +193,14 @@ def hansen_fft(n, m, e, kmin, kmax, N=None):
 class _HansenTable:
     """Tabulated Hansen coefficients X_k^{n,m}(e), n fixed, over an
     eccentricity grid and a fixed [kmin, kmax] window, for fast linear
-    interpolation. Built once by init_hansen_table(); never rebuilt except
-    via force=True."""
+    interpolation. Only the default table can grow on demand."""
 
     e_grid: NDArray[np.floating]
     kmin: int
     kmax: int
     n_deg: int
     values: Dict[int, NDArray[np.floating]]  # m -> array[len(e_grid), kmax-kmin+1]
+    expandable: bool = False
 
 
 @dataclass
@@ -159,8 +220,24 @@ _k_range_table: Optional[_KRangeTable] = None
 _DEFAULT_E_GRID = np.concatenate(
     [np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), [0.9]]
 )
-# The harmonic window changes at nominal thousandths. Interpolation uses the sampled grid.
-_DEFAULT_K_BOUNDARIES = _DEFAULT_E_GRID.round(3)
+HANSEN_LIMIT = 0.95
+
+
+def _extension_grid():
+    """Include each hundredth and reduce 1-e by at most 0.5 percent per interval."""
+    bands = []
+    for i in range(90, round(100 * HANSEN_LIMIT)):
+        a, b = i / 100, (i + 1) / 100
+        steps = int(np.ceil(np.log((1 - b) / (1 - a)) / np.log(0.995)))
+        band = 1 - np.geomspace(1 - a, 1 - b, steps + 1)[1:]
+        band[-1] = b
+        bands.append(band)
+    return np.concatenate(bands)
+
+
+_EXTENSION = _extension_grid()
+_FULL_GRID = np.r_[_DEFAULT_E_GRID, _EXTENSION]
+_DEFAULT_K_BOUNDARIES = np.r_[_DEFAULT_E_GRID.round(3), _EXTENSION]
 
 
 class HansenRangeError(ValueError):
@@ -171,11 +248,11 @@ class HansenEccentricityError(HansenRangeError):
     """The eccentricity lies outside the active table."""
 
 
-def _check_eccentricity(e: float, grid: NDArray[np.floating]) -> None:
+def check_hansen_eccentricity(e: float, grid: NDArray[np.floating] = _FULL_GRID) -> None:
     """Require a dimensionless eccentricity inside the closed interval of the grid."""
     if not grid[0] <= e <= grid[-1]:
         raise HansenEccentricityError(
-            f'eccentricity {e} outside Hansen grid [{grid[0]}, {grid[-1]}]'
+            f'eccentricity {e} outside Hansen grid [{grid[0]}, {grid[-1]}] (Hansen limit {grid[-1]})'
         )
 
 
@@ -187,7 +264,10 @@ def _select_k_range(
     `threshold` everywhere outside it."""
     lo_all, hi_all = [], []
     for m in (0, 2):
-        k, X = hansen_fft(-3, m, e, -k_search_max, k_search_max)
+        if e > 0.9:
+            k, X = _resolved_spectrum(-3, m, e)
+        else:
+            k, X = hansen_fft(-3, m, e, -k_search_max, k_search_max)
         above = k[np.abs(X) >= threshold]
         if len(above) == 0:
             lo_all.append(-2)
@@ -212,7 +292,7 @@ def init_k_range_table(
     if _k_range_table is not None and not force:
         return
 
-    e_grid = _DEFAULT_E_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
+    e_grid = _FULL_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
     kmins = np.empty(len(e_grid), dtype=int)
     kmaxs = np.empty(len(e_grid), dtype=int)
     for i, e in enumerate(e_grid):
@@ -234,8 +314,8 @@ def kmin_kmax_for_e(e: float) -> tuple[int, int]:
     if _k_range_table is None:
         init_k_range_table()
     table = _k_range_table
-    _check_eccentricity(e, table.e_grid)
-    nodes = _DEFAULT_K_BOUNDARIES if table.e_grid is _DEFAULT_E_GRID else table.e_grid
+    check_hansen_eccentricity(e, table.e_grid)
+    nodes = _DEFAULT_K_BOUNDARIES if table.e_grid is _FULL_GRID else table.e_grid
     right = np.searchsorted(nodes, e)
     if nodes[right] == e:
         return int(table.kmin[right]), int(table.kmax[right])
@@ -260,17 +340,23 @@ def padded_k_range_for_evection(
     """
     init_k_range_table()
     grid = _k_range_table.e_grid
-    _check_eccentricity(e_now, grid)
+    check_hansen_eccentricity(e_now, grid)
     e_pad = e_now + abs(padding_factor * de_dt_yr) * max(dt_next_yr, 0.0)
     if e_cap is not None:
         e_pad = min(e_pad, max(e_now, e_cap))
     return kmin_kmax_for_e(min(e_pad, grid[-1]))
 
 
-def default_k_limits() -> tuple[int, int]:
+def default_k_limits(*, base=False) -> tuple[int, int]:
     """Cover both signs of every selected harmonic for the order-zero tide."""
     init_k_range_table()
-    limit = max(-int(_k_range_table.kmin.min()), int(_k_range_table.kmax.max()))
+    table = _k_range_table
+    stop = (
+        np.searchsorted(table.e_grid, 0.9, side='right')
+        if base and table.e_grid is _FULL_GRID
+        else None
+    )
+    limit = max(-int(table.kmin[:stop].min()), int(table.kmax[:stop].max()))
     return -limit, limit
 
 
@@ -293,8 +379,9 @@ def init_hansen_table(
     if _hansen_table is not None and not force:
         return
 
+    expandable = e_grid is None and kmin is None and kmax is None
     if kmin is None or kmax is None:
-        low, high = default_k_limits()
+        low, high = default_k_limits(base=expandable)
         kmin = low if kmin is None else kmin
         kmax = high if kmax is None else kmax
 
@@ -307,7 +394,7 @@ def init_hansen_table(
             _, X = hansen_fft(-(n_deg + 1), m, e, kmin, kmax)
             values[m][i, :] = X
     _hansen_table = _HansenTable(
-        e_grid=e_grid, kmin=kmin, kmax=kmax, n_deg=n_deg, values=values
+        e_grid=e_grid, kmin=kmin, kmax=kmax, n_deg=n_deg, values=values, expandable=expandable
     )
     log.info(
         f'Hansen table built: {len(e_grid)} e-points x {n_k} k-modes x '
@@ -315,40 +402,56 @@ def init_hansen_table(
     )
 
 
-def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
-    """Hansen coefficients X_k^{n,m}(e) for all m = -n_deg..n_deg, by linear
-    interpolation over the pre-tabulated values, sliced to [kmin, kmax].
+def _extend_table(table, low, high):
+    """Fill the wider window once and preserve all coefficients in the overlap."""
+    grid = np.r_[table.e_grid, _EXTENSION]
+    values = {}
+    for m, old in table.values.items():
+        data = np.empty((len(grid), high - low + 1))
+        for i, e in enumerate(grid):
+            k, X = _resolved_spectrum(-(table.n_deg + 1), m, e, 4 * high)
+            data[i] = X[low - k[0] : high - k[0] + 1]
+        data[: len(old), table.kmin - low : table.kmax - low + 1] = old
+        values[m] = data
+    return _HansenTable(grid, low, high, table.n_deg, values)
 
-    Lazily builds the table (with default settings) on first call if it
-    hasn't been built yet -- this is what guarantees the expensive FFT
-    sweep runs exactly once per process regardless of whether any setup
-    code remembers to call init_hansen_table() explicitly: the first call
-    (from wherever it happens to come) pays the one-time cost, and this
-    function is called often (once per right-hand-side evaluation), so
-    every call after that is a cheap array lookup, not a recomputation.
+
+def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
+    """Interpolate dimensionless Hansen coefficients over the inclusive harmonic range.
+
+    For tidal degree 2 (Hansen superscript n = -(2+1) = -3), the table
+    contains orders -2 through 2. A high eccentricity or a wide forecast
+    extends the default table once. Explicit grids and bounds stay fixed.
 
     Returns
     -------
     k_range : ndarray
         Array of k values from kmin to kmax.
     results : dict
-        Each order maps to dimensionless coefficients of degree -(n_deg + 1).
+        Each order maps to coefficients with Hansen superscript -(n_deg + 1).
 
     Raises
     ------
     HansenRangeError
         If the eccentricity or the requested harmonic window lies outside the table.
     """
+    global _hansen_table
     if _hansen_table is None:
+        check_hansen_eccentricity(e)
         init_hansen_table(n_deg=n_deg)
     table = _hansen_table
+    if table.expandable and (e > table.e_grid[-1] or kmin < table.kmin or kmax > table.kmax):
+        check_hansen_eccentricity(e)
+        low, high = default_k_limits()
+        if low <= kmin <= kmax <= high:
+            _hansen_table = table = _extend_table(table, low, high)
 
     if not table.kmin <= kmin <= kmax <= table.kmax:
         raise HansenRangeError(
             f'Invalid k range [{kmin}, {kmax}] for Hansen table [{table.kmin}, {table.kmax}]'
         )
 
-    _check_eccentricity(e, table.e_grid)
+    check_hansen_eccentricity(e, table.e_grid)
     idx = np.searchsorted(table.e_grid, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 2)
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]

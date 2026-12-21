@@ -10,7 +10,11 @@ import netCDF4 as nc
 import numpy as np
 
 from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror
-from proteus.orbit.hansen import default_k_limits
+from proteus.orbit.hansen import (
+    HansenEccentricityError,
+    check_hansen_eccentricity,
+    default_k_limits,
+)
 from proteus.utils.helper import atomic_target, format_subyear_time
 
 log = logging.getLogger('fwl.' + __name__)
@@ -109,6 +113,7 @@ def _read(ds, orbit, row, cells):
         )
     ):
         raise ValueError('orbit snapshot does not match the model, time or orbit')
+    check_hansen_eccentricity(row['eccentricity_sat'])
     tides = Tides_t()
     for key in _CLOCKS:
         value = ds.getncattr(key)
@@ -191,7 +196,7 @@ def restore_orbit(orbit, folder, row, interior):
             ) from exc
         with ds:
             tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
-    except SnapshotCheckError:
+    except (SnapshotCheckError, HansenEccentricityError):
         raise
     except (
         OSError,

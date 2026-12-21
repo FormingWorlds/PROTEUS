@@ -1908,6 +1908,7 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model):
     )
     assert len(calls) == 1
     e, low, high = calls[0]
-    assert e == 0.92 and low <= -485 and high >= 664
+    np.testing.assert_equal(e, 0.92)
+    assert low <= -485 and high >= 664
     assert config.orbit.obliqua.k_min == config.orbit.obliqua.k_max == 'none'
     assert row['eccentricity_sat'] == pytest.approx(e)

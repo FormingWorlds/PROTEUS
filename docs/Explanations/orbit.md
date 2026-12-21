@@ -464,9 +464,11 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The Hansen coefficients give the amplitude of each harmonic at a given eccentricity. The code searches up to $|k|=500$, and the default table stores both signs up to $|k|=460$. The tide of order zero needs both signs. For example, a forecast of 0.88 requires both $k=340$ and $k=-340$.
+The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The Hansen coefficients give the amplitude of each harmonic at a given eccentricity. For order 0, the coefficients at $k$ and $-k$ are equal. The calculation needs both signs even if the response contains only positive harmonics. For order 2, the two coefficients differ. The code checks both ends of this spectrum independently. It includes every harmonic with amplitude at least 0.001 in either order and adds two harmonics at each end.
 
-The table covers eccentricities from 0 to 0.9 inclusive. Near evection, Obliqua can use a forecast of the satellite eccentricity to extend the harmonic range for the next step. The forecast stops at the grid edge. At a nominal grid point, the forecast uses that point's range. Between points, it includes both neighbours' ranges. The model interpolates the coefficients linearly on the sampled grid.
+The default table covers eccentricities up to 0.9 and stores both signs up to $|k|=460$. A higher eccentricity or a wider harmonic request extends it to 0.95 and $|k|=1432$. Above 0.9 the solver brackets the eccentric anomaly and bisects the interval if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+
+Near evection, Obliqua can use a forecast of the satellite eccentricity to select the harmonics for the next step. The forecast stops at 0.95. At a grid point the model uses that point's range. Between points it includes both neighbours' ranges and interpolates the coefficients linearly. If a satellite trial above 0.9 needs a wider Obliqua response, the model recomputes the response at the start of the substep with the full harmonic range and retries once.
 
 If a trial leaves the grid, the solver starts again at the last accepted orbit with a smaller step. Later steps can grow up to the requested limit. An initial eccentricity or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity).
 

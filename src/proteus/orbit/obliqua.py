@@ -54,19 +54,14 @@ def _padded_obliqua_k_range(
     k_min_cfg = config.orbit.obliqua.k_min
     k_max_cfg = config.orbit.obliqua.k_max
 
-    # In/near evection band, as judged by evolve_orbit_satellite at the end
-    # of its own last call -- internal-only orbit state (see Tides_t's own
-    # docstring), not exported to hf_row.
-    if not tides_o.evection_zone_active:
-        return k_min_cfg, k_max_cfg
-
-    # Padding factor for the look-ahead window
-    padding_factor = float(config.orbit.obliqua.evection_padding_factor)
-    if padding_factor <= 0.0:
-        return k_min_cfg, k_max_cfg
-
-    # Compute the rate of change of eccentricity (de/dt) over the last macro-step
     e_now = float(hf_row['eccentricity_sat'])
+    padding_factor = float(config.orbit.obliqua.evection_padding_factor)
+    forecast = tides_o.evection_zone_active and padding_factor > 0
+    if not forecast:
+        if e_now <= 0.9 or config.orbit.planet_satellite_model not in ('ps1d', 'ps1d_evec'):
+            return k_min_cfg, k_max_cfg
+        padding_factor = 0.0
+
     t_now = float(hf_row['Time'])
     e_prev = hf_row.get('_obliqua_prev_ecc')
     t_prev = hf_row.get('_obliqua_prev_time')
@@ -75,16 +70,16 @@ def _padded_obliqua_k_range(
     if e_prev is not None and t_prev is not None and t_now > t_prev:
         de_dt_yr = (e_now - float(e_prev)) / (t_now - float(t_prev))
 
-    # Persist the cursor for the next call
-    hf_row['_obliqua_prev_ecc'] = e_now
-    hf_row['_obliqua_prev_time'] = t_now
-
     dt_next_yr = float(getattr(interior_o, 'dt', 0.0))
 
     # Compute the padded k-range for the next macro-step
     k_min_pad, k_max_pad = padded_k_range_for_evection(
         e_now, de_dt_yr, dt_next_yr, padding_factor=padding_factor
     )
+
+    if forecast:
+        hf_row['_obliqua_prev_ecc'] = e_now
+        hf_row['_obliqua_prev_time'] = t_now
 
     # Enforce user-supplied k_min/k_max
     if isinstance(k_min_cfg, int):
