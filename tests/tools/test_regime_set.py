@@ -370,6 +370,11 @@ def test_two_comparators_and_scatter(tmp_path):
         rows = track()
         rows.T_magma += delta
         records[seed] = (job, result, rows)
+    pair = suite.snapshot({0: records[0], 1: records[1]}, [1.0, 2.0], True)
+    assert pair['spread']['T_magma'] == pytest.approx(2)
+    assert not suite.above_half_percent(pair)
+    with pytest.raises(ValueError, match='two or four'):
+        suite.snapshot({0: records[0]}, [], True)
     snap = suite.snapshot(records, [1.0, 2.0], True)
     path = tmp_path / '03.csv'
     suite.save_csv(path, snap)
@@ -1575,3 +1580,121 @@ def test_trajectory_diagnostic_columns():
         frame['peak_mass'] = frame['delta_mass'] = 1.0
     with pytest.raises(ValueError, match='trajectory'):
         suite.snapshot(runs, [], True)
+
+
+def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, capsys):
+    """Keep the pair intact when the extra starts increase the common-age spread."""
+    runs = {i: _cooling_record(seed=i, end=3.99 if i == 1 else 4.0) for i in range(4)}
+    for seed, (_, sample, frame) in runs.items():
+        sample['flags'].update(max_abs_residual=0, clipped_rows=0, marks=[])
+        sample['prepare_s'] = 1.0
+        frame.T_magma += [0, 20, -45, 10][seed]
+    seen = []
+
+    def sample_run(folder, fetch):
+        """Read only the requested seeds."""
+        seen.append(int(folder.name[-1]))
+        if folder.parent == weekly:
+            frame = runs[0][2]
+            return *runs[0][:2], frame.assign(T_magma=frame.T_magma + 30)
+        return runs[seen[-1]]
+
+    monkeypatch.setattr(suite, 'collect_run', sample_run)
+    weekly = tmp_path / 'week'
+    weekly.mkdir()
+    collect = ['collect', '--case', '12', '--ledger']
+    args = [*collect, str(tmp_path), '--measure', '--scatter']
+    assert not suite.main([*args, '2'])
+    assert seen == [0, 1]
+    assert capsys.readouterr().out.startswith('12-pair ')
+    pair = tmp_path / '12-pair.csv'
+    snap = suite.load_csv(pair)
+    assert snap['starts'] == len(snap['tracks']) == 2
+    assert snap['values']['end_yr'] == pytest.approx(3.99)
+    assert snap['spread']['T_magma'] == pytest.approx(20.0)
+    report = json.loads((tmp_path / 'report.json').read_text())['12-pair']
+    assert set(report['seed_flags']) == {'1'}
+    assert report['above_half_percent'] == [f'T_magma@{age}' for age in snap['ages']]
+    sources = ['--reference', str(tmp_path), '--previous', str(tmp_path)]
+    compare = [*collect, str(weekly), *sources]
+    with pytest.raises(SystemExit):
+        suite.main([*collect, str(tmp_path), *sources])
+    with pytest.raises(FileNotFoundError, match='12-pair.csv'):
+        suite.reference_path(weekly, '12')
+    assert suite.main(compare)
+    first = json.loads((weekly / 'report.json').read_text())['12']
+    assert first['state'] == 'REVIEW'
+    assert first['reference_file'] == str(pair) and first['reference_starts'] == 2
+    assert first['previous_file'] == str(pair) and first['previous_starts'] == 2
+    assert 'T_magma' in first['changes']['reference']
+    runs[1][2].loc[1, 'T_magma'] += 2
+    assert suite.main([*args, '4'])
+    assert 'different pair' in (tmp_path / 'report.json').read_text()
+    runs[1][2].loc[1, 'T_magma'] -= 2
+    assert not suite.main(args)
+    assert suite.load_csv(pair) == snap
+    full = suite.load_csv(tmp_path / '12.csv')
+    assert full['starts'] == 4 and full['spread']['T_magma'] == pytest.approx(45)
+    assert json.loads((tmp_path / 'report.json').read_text())['12-pair'] == report
+    assert not suite.main(compare)
+    second = json.loads((weekly / 'report.json').read_text())['12']
+    assert second['state'] == 'PASS'
+    assert second['reference_file'] == str(tmp_path / '12.csv')
+    assert second['reference_starts'] == second['previous_starts'] == 4
+
+
+def test_pair_scatter_rejects_partial_or_mixed_runs(tmp_path, monkeypatch):
+    """One failed seed or a different installation must prevent a reference."""
+    runs = {i: _cooling_record(seed=i) for i in range(2)}
+    for _, sample, _ in runs.values():
+        sample['flags'].update(max_abs_residual=0, clipped_rows=0, marks=[])
+
+    def read_seed(path, fetch):
+        """Reject a missing seed directory."""
+        seed = int(path.name[-1])
+        if seed not in runs:
+            raise FileNotFoundError(path)
+        return runs[seed]
+
+    monkeypatch.setattr(suite, 'collect_run', read_seed)
+    args = ['collect', '--case', '12', '--ledger', str(tmp_path), '--measure', '--scatter']
+    with pytest.raises(SystemExit):
+        suite.main([*args, '3'])
+    missing = runs.pop(1)
+    assert suite.main([*args, '2'])
+    failure = json.loads((tmp_path / 'report.json').read_text())['12-pair']
+    assert failure['state'] == 'FAIL' and '12-s1' in failure['reason']
+    (tmp_path / '12-pair.csv').touch()
+    assert suite.main(
+        [
+            'collect',
+            '--case',
+            '12',
+            '--ledger',
+            str(tmp_path),
+            '--reference',
+            str(tmp_path / 'refs'),
+            '--previous',
+            str(tmp_path / 'prev'),
+        ]
+    )
+    assert 'pair in the weekly ledger' in (tmp_path / 'report.json').read_text()
+    (tmp_path / '12-pair.csv').unlink()
+    runs[1] = missing
+    runs[1][0]['install'] = 'different'
+    assert suite.main([*args, '2'])
+    assert 'mixed scatter' in (tmp_path / 'report.json').read_text()
+    runs[1][1]['flags']['max_abs_residual'] = 0.1
+    assert suite.main([*args, '2'])
+    assert 'seed 1 energy residual' in (tmp_path / 'report.json').read_text()
+    assert not list(tmp_path.glob('*.csv'))
+
+
+@pytest.mark.parametrize('delta, expected', [(10, []), (-10.01, ['T_magma@1.0'])])
+def test_pair_scatter_at_half_percent(delta, expected):
+    """Only equal-age samples strictly outside the relative band need extra starts."""
+    values = {'T_magma@1.0': 2000, 'wall_s': 10, 'Phi_global@1.0': 0}
+    spread = {'T_magma@1.0': abs(delta), 'wall_s': 30, 'Phi_global@1.0': 0}
+    assert suite.above_half_percent(dict(values=values, spread=spread)) == expected
+    spread['Phi_global@1.0'] = 1e-8
+    assert 'Phi_global@1.0' in suite.above_half_percent(dict(values=values, spread=spread))

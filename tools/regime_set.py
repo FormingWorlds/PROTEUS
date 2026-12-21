@@ -1109,7 +1109,10 @@ def metrics(record, ages):
 def snapshot(records, ages, scatter):
     """Measure worst absolute deviations from the unperturbed result."""
     job, result, _ = records[0]
-    for seed in range(1, 4) if scatter else ():
+    starts = len(records) if scatter else 1
+    if scatter and starts not in (2, 4):
+        raise ValueError('scatter requires two or four starts')
+    for seed in range(1, starts):
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
             raise ValueError('mixed Aragog versions')
@@ -1120,7 +1123,7 @@ def snapshot(records, ages, scatter):
     meta = dict(
         sha=job['sha'],
         aragog_version=result['flags']['aragog_version'],
-        starts=4 if scatter else 1,
+        starts=starts,
         machine=result['machine'],
         ages=ages,
         code=result['code'],
@@ -1195,7 +1198,7 @@ def load_csv(path):
             raise ValueError('trajectory checksum mismatch')
         with np.load(sidecar, allow_pickle=False) as data:
             names = [f'arr_{i}' for i in range(sample['starts'])]
-            if sample['starts'] not in (1, 4) or data.files != names:
+            if sample['starts'] not in (1, 2, 4) or data.files != names:
                 raise ValueError('missing or duplicate trajectory')
             sample['tracks'] = [data[name].tolist() for name in names]
     return sample
@@ -1203,8 +1206,8 @@ def load_csv(path):
 
 def evaluate(records, baseline, previous):
     """Compare with both dates at common ages against the reference scatter."""
-    if baseline['starts'] != 4:
-        raise ValueError('reference lacks the three perturbed starts')
+    if baseline['starts'] not in (2, 4):
+        raise ValueError('reference requires one or three perturbed starts')
     current = snapshot(records, baseline['ages'], False)
     if 'tracks' in current:
         for other in (baseline, previous):
@@ -1237,17 +1240,40 @@ def evaluate(records, baseline, previous):
     return current, changes
 
 
+def reference_path(folder, key):
+    """Prefer the complete reference when the ledger also holds the initial pair."""
+    full = folder / f'{key}.csv'
+    pair = folder / f'{key}-pair.csv'
+    for path in (full, pair):
+        if path.exists():
+            return path
+    raise FileNotFoundError(f'missing {full} and {pair}')
+
+
+def above_half_percent(snap):
+    """List sampled fields whose absolute spread exceeds 0.5% of the plain value."""
+    return [
+        key
+        for key, value in snap['values'].items()
+        if '@' in key and snap['spread'][key] > 0.005 * abs(value)
+    ]
+
+
 def collect(args):
     """Report each requested case, including absent jobs, without submitting work."""
     failures = 0
     report = {}
     for case in args.case:
         key = case_key(args, case)
+        entry = f'{key}-pair' if args.scatter == 2 else key
         details = {}
         try:
+            pair = args.ledger / f'{key}-pair.csv'
+            if args.reference and pair.exists():
+                raise ValueError('found a reference pair in the weekly ledger')
             records = {
                 s: collect_run(args.ledger / f'{key}-s{s}', not args.local)
-                for s in range(4 if args.scatter else 1)
+                for s in range(args.scatter or 1)
             }
             job, result, frame = records[0]
             if any(
@@ -1262,14 +1288,20 @@ def collect(args):
                 check_sample(sample, seed)
             changes = {}
             if args.reference:
-                snap, changes = evaluate(
-                    records,
-                    load_csv(args.reference / f'{key}.csv'),
-                    load_csv(args.previous / f'{key}.csv'),
-                )
+                inputs = []
+                for name in ('reference', 'previous'):
+                    path = reference_path(getattr(args, name).resolve(), key)
+                    details[f'{name}_file'] = str(path)
+                    inputs.append(load_csv(path))
+                    details[f'{name}_starts'] = inputs[-1]['starts']
+                snap, changes = evaluate(records, *inputs)
             else:
                 ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
-                snap = snapshot(records, ages, args.scatter)
+                if args.scatter == 4 and pair.exists():
+                    initial = snapshot({i: records[i] for i in (0, 1)}, ages, True)
+                    if initial != load_csv(pair):
+                        raise ValueError('ledger already holds a different pair')
+                snap = snapshot(records, ages, bool(args.scatter))
             if 'tracks' in snap:
                 details.update(
                     diagnostics=result['diagnostics'],
@@ -1284,7 +1316,7 @@ def collect(args):
                     changes.setdefault('starts', {})['crossings'] = 'different melt crossings'
             state = 'REVIEW' if any(changes.values()) else 'PASS' if changes else 'MEASURED'
             dest = args.ledger / (
-                f'{key}-plain.csv' if args.measure and not args.scatter else f'{key}.csv'
+                f'{key}-plain.csv' if args.measure and not args.scatter else f'{entry}.csv'
             )
             if args.reference and 'tracks' in snap:
                 snap = snapshot(records, [], False)
@@ -1292,8 +1324,11 @@ def collect(args):
                 save_csv(dest, snap)
             elif load_csv(dest) != snap:
                 raise ValueError('ledger already holds different measurements')
-            report[key] = dict(
+            if args.scatter == 2:
+                details['above_half_percent'] = above_half_percent(snap)
+            report[entry] = dict(
                 state=state,
+                starts=snap['starts'],
                 changes=changes,
                 sha=job['sha'],
                 code=result['code'],
@@ -1302,7 +1337,7 @@ def collect(args):
                 steps=result.get('run_steps', len(frame) - 1),
             )
         except TimeoutError as exc:
-            report[key] = dict(state='TIMEOUT', reason=str(exc))
+            report[entry] = dict(state='TIMEOUT', reason=str(exc))
         except (
             OSError,
             ValueError,
@@ -1312,16 +1347,16 @@ def collect(args):
             StopIteration,
             subprocess.CalledProcessError,
         ) as exc:
-            report[key] = dict(state='FAIL', reason=str(exc))
+            report[entry] = dict(state='FAIL', reason=str(exc))
         if (
             case in SOLID_LIMIT
             and not args.short
-            and report[key]['state'] in ('FAIL', 'TIMEOUT')
+            and report[entry]['state'] in ('FAIL', 'TIMEOUT')
         ):
             details['end_states'] = ['failure']
-        report[key].update(details)
-        print(key, json.dumps(report[key]))
-        failures += report[key]['state'] not in ('PASS', 'MEASURED')
+        report[entry].update(details)
+        print(entry, json.dumps(report[entry]))
+        failures += report[entry]['state'] not in ('PASS', 'MEASURED')
     path = args.ledger / 'report.json'
     if path.exists():
         report = json.loads(path.read_text()) | report
@@ -1369,7 +1404,14 @@ def main(argv=None):
     send.add_argument('--prepare', action='store_true')
     send.add_argument('--seed', type=int, choices=range(4), default=0)
     get.add_argument('--local', action='store_true', help='read already fetched outputs')
-    get.add_argument('--scatter', action='store_true')
+    get.add_argument(
+        '--scatter',
+        type=int,
+        nargs='?',
+        const=4,
+        choices=(2, 4),
+        help='measure seeds 0 and 1 (2), or all four seeds (default with --scatter)',
+    )
     get.add_argument('--reference', type=Path)
     get.add_argument('--previous', type=Path)
     get.add_argument(
@@ -1394,6 +1436,8 @@ def main(argv=None):
         parser.error(
             'comparison requires --reference and --previous, scatter requires --measure'
         )
+    elif args.ledger.resolve() in (args.reference.resolve(), args.previous.resolve()):
+        parser.error('use a separate ledger for the weekly comparison')
     return collect(args)
 
 

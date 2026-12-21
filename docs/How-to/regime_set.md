@@ -126,12 +126,6 @@ without a pass verdict, use a separate ledger.
 python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 --measure
 ```
 
-To measure scatter, repeat the submission with `--seed 1`, `--seed 2`
-and `--seed 3` in the same ledger. Collect with `--measure --scatter`.
-Each seed perturbs the initial CVODE state by Gaussian relative noise of
-standard deviation 10⁻¹⁴. Each metric uses its largest absolute departure
-from the plain run. The weekly check needs only the plain run.
-
 Read `report.json` and the case CSV files. Times use years, elapsed time
 uses seconds, temperature uses K, radius uses m, pressure uses bar and
 flux uses W m⁻². The tool interpolates at common ages and at downward
@@ -141,6 +135,42 @@ ledger. With fixed oxygen fugacity the oxygen inventory can change.
 For case 6, the fields with the prefix `restart_` give the maximum
 absolute differences from an uninterrupted 20-step run over the 12
 resumed advances.
+
+### Measure the scatter for a new reference
+
+The scatter of a metric is its largest absolute departure from the plain
+run (seed 0). Each positive seed perturbs the initial state of the CVODE
+time integrator with Gaussian relative noise of standard deviation 10⁻¹⁴.
+
+Each seed gives one start. This example uses case 12.
+
+1. Submit the plain run and repeat it with `--seed 1` in the same ledger.
+2. Collect with `--measure --scatter 2`. This writes `12-pair.csv`.
+   Only full cases 3, 4, 12 and 17 also write trajectories (`12-pair.npz`).
+3. Read `12-pair` in `report.json`. The list `above_half_percent` names
+   equal-age samples where the difference exceeds 0.5% of the absolute
+   plain value. When the plain value is zero, any difference counts.
+   If the state is `MEASURED` and the list is empty, the pair suffices.
+   Investigate a `REVIEW` even if the list is empty.
+4. If the list contains samples, submit one run with `--seed 2` and one
+   with `--seed 3` in the same ledger. The collector submits no jobs.
+   Collect with `--measure --scatter 4` or `--measure --scatter`.
+   The collector compares the first 2 starts with the saved pair.
+   A mismatch fails the case. The pair files and report entry stay intact.
+   For case 12 the 4 starts give `12.csv` and `12.npz`.
+
+### Select the weekly reference
+
+A reference needs 2 or 4 starts. For the weekly check, use a separate
+ledger and only seed 0. The collector rejects either input folder as
+the weekly ledger. If the weekly ledger holds a pair CSV for a case,
+the collector records `FAIL` for that case and retains the pair entry.
+Each case entry gives the latest result. In each of `--reference`
+and `--previous`, it reads `12.csv` if present and otherwise reads
+`12-pair.csv`. The case fails if neither exists. The report records both
+paths (`reference_file`, `previous_file`) and the number of starts for each
+(`reference_starts`, `previous_starts`). The reference scatter sets the
+tolerance for both comparisons.
 
 ### Check the outcome
 
