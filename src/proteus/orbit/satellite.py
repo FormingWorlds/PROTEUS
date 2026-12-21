@@ -251,6 +251,8 @@ def evolve_orbit_satellite(
     last_in_band = [None]  # mutable box: tracks band transitions for logging only
 
     if model == 'ps0d':
+        # Publish the orbit only when it accounts for the entire heat interval.
+        trial = hf_row.copy()
         # A skipped solve retains the last power in the row but supplies no new heat.
         skipped = bool(
             getattr(interior_o, 'spider_fail_count', 0)
@@ -258,9 +260,7 @@ def evolve_orbit_satellite(
         )
 
         def step_fn(attempt, dt_yr, t_elapsed_yr):
-            ps0d(
-                attempt, dt_yr, config, skipped=skipped, previous_period=hf_row['axial_period']
-            )
+            ps0d(attempt, dt_yr, config, skipped=skipped, previous_period=trial['axial_period'])
             return None
 
         # No extra action on accept for ps0d
@@ -413,8 +413,8 @@ def evolve_orbit_satellite(
     # Run the adaptive substep controller, which will call the appropriate
     # step function (ps0d, ps1d, or ps1d_evec) and manage substep acceptance/
     # rejection based on the relative changes in orbital parameters.
-    run_adaptive_orbit_substeps(
-        hf_row,
+    incomplete = run_adaptive_orbit_substeps(
+        trial if model == 'ps0d' else hf_row,
         config,
         dirs,
         tides_o,
@@ -428,6 +428,11 @@ def evolve_orbit_satellite(
         on_accept_fn=on_accept_fn,
         log_label='evolve_orbit_satellite',
     )
+
+    if model == 'ps0d':
+        if incomplete:
+            raise SatelliteOrbitError(f'ps0d cannot complete the tidal step: {incomplete}.')
+        hf_row.update(trial)
 
     # After the adaptive substep controller has completed, update the evection resonance state
     in_band = bool(resonance_state.get('active', False))
@@ -512,7 +517,11 @@ def _solve_e_stationary(a_prime, s_prime, Lambda, Omega_ratio):
     return brentq(f, lo, hi)
 
 
-class SynchronousRotationError(RuntimeError):
+class SatelliteOrbitError(RuntimeError):
+    """The satellite step cannot supply a consistent orbit for this interval."""
+
+
+class SynchronousRotationError(SatelliteOrbitError):
     """The circular orbit cannot dissipate positive power at synchronism."""
 
     def __init__(self):

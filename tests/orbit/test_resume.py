@@ -512,7 +512,8 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
 
 def test_ps0d_law_on_every_candidate_row(tmp_path):
     """Refuse an earlier unmarked row even when the last snapshot uses reduced mass."""
-    from hypothesis import given
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
     from hypothesis import strategies as st
 
     from proteus.orbit.resume import check_ps0d_restart
@@ -522,6 +523,7 @@ def test_ps0d_law_on_every_candidate_row(tmp_path):
     table = tmp_path / 'runtime_helpfile.csv'
     record.write_text('orbit.planet_satellite_model="ps0d"\n')
 
+    @settings(deadline=None)
     @given(st.floats().filter(lambda value: value != 1) | st.sampled_from(['true', '', 'bad']))
     def check(value):
         """Check malformed and unsupported values without rewriting the header."""

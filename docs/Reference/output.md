@@ -40,6 +40,11 @@ pair of files per available source.
 
 ## Orbit snapshots
 
+The circular model `ps0d` uses the helpfile for its orbital state.
+To resume, both `init_coupler.toml` and the requested config must select `ps0d`.
+The column `ps0d_law` must be 1 on every row because an earlier row can supply the restart.
+If this column is absent, start a new run at zero time.
+
 The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
 PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
 The star-planet model `sp1d` writes no orbit snapshot.
@@ -157,7 +162,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `eccentricity_sat` | `1` | orbital eccentricity of satellite | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot |
 | `ecc_dot_sat` | `1 s-1` | eccentricity derivative | `orbit/satellite.py` | orbit.satellite = true |   |
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
-| `ps0d_law` | `dimensionless` | 1 for the reduced-mass lunar spin law, 0 otherwise | `orbit/wrapper.py` | always |   |
+| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always |   |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |
@@ -1338,6 +1343,12 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
+
+### Writes with computed keys
+
+A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+
+- `src/proteus/orbit/satellite.py::evolve_orbit_satellite`: `hf_row.update(...) bulk write`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)
@@ -1360,9 +1371,6 @@ It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`
 The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
 
 The dummy and boundary interiors also report `Q_tidal_W` in W. The circular satellite model reads that power directly.
-The `ps0d_law` column is 1 on every row of a reduced-mass `ps0d` run and 0 for other models.
-A `ps0d` restart requires the same model in `init_coupler.toml` and the value 1 on every row, since an earlier row can supply the restart.
-If the law is absent, start a new run at zero time.
 
 #### Heat fluxes on resume
 

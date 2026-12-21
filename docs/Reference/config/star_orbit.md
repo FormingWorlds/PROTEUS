@@ -4,13 +4,6 @@ The `[star]` section configures the host star model and spectral properties.
 The `[orbit]` section configures the planetary orbit, tidal evolution, and
 any satellite.
 
-For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
-to let tides change the satellite distance and the planet spin.
-The [`ps0d` equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit) use the interior tidal power `Q_tidal_W` in W. Set satellite eccentricity to zero.
-Positive power at synchronous rotation stops the run (status 26).
-With the default `false`, every interior module reports zero flux.
-The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
-
 Submodule documentation:
 [MORS](https://proteus-framework.org/MORS/) |
 [Obliqua](https://proteus-framework.org/Obliqua/).
@@ -88,10 +81,16 @@ parameter studies where stellar evolution is not relevant.
 | `s0_factor` | float | `0.375` | Scale factor applies to incoming stellar radiation to represent planetary rotation. Must be > 0. |
 | `star_planet_model` | str or none | `none` | Select star-planet orbit module to use. Choices: `none`, `"none"`, `"sp0d"`, `"sp1d"`, `"parameterized"`. |
 | `axial_period` | float or none | `none` | Planet initial day length \[hours\], will use orbital period if value is None. Must be None for sp0d and parameterized, which keep the spin locked to the orbit. |
-| `planet_satellite_model` | str or none | `none` | The circular ps0d model uses interior tidal power and reduced mass. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
+| `planet_satellite_model` | str or none | `none` | Select the planet-satellite orbit model. The circular ps0d model uses interior tidal power and reduced mass. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
 | `perturber` | str or none | `none` | Select perturber to induce tides on the planet. Options: 'none', 'star', 'satellite'. Choices: `none`, `"none"`, `"star"`, `"satellite"`. |
 | `module` | str or none | `none` | Select tides module to use. Choices: `none`, `"dummy"`, `"lovepy"`, `"obliqua"`. |
 <!-- END GENERATED: config-table [orbit] -->
+
+For `ps0d`, set `orbit.satellite.eccentricity_sat = 0` and `interior_energetics.heat_tidal = true`.
+The [circular orbit equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit) use the interior tidal power `Q_tidal_W` in W.
+Positive power at synchronous rotation stops the run with status 26.
+With the default `heat_tidal = false`, the tidal power is zero.
+The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
 
 ### Satellite `[orbit.satellite]`
 

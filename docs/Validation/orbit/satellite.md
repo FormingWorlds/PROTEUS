@@ -3,7 +3,7 @@
 ## What this page checks
 
 Does the heat that the planet receives equal the mechanical energy that the planet and moon lose?
-The circular orbit tests answer this question at fixed masses and moment of inertia. The other cases test capture into evection.
+The circular orbit tests answer this question at fixed masses and moment of inertia. They compare the day length and the lunar distance with values from energy and angular momentum conservation. The last case tests capture into evection, a resonance that can increase the eccentricity of the lunar orbit.
 
 ## Angular momentum of the Earth-Moon system
 
@@ -18,7 +18,7 @@ The circular orbit tests answer this question at fixed masses and moment of iner
 ![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am.svg#only-light)
 ![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am_dark.svg#only-dark)
 
-**How to read the plot.** The first two bars agree. The third uses the Moon's mass alone and is slightly higher.
+**How to read the plot.** The first bar sums the motion of both bodies. The second shows the same total from `ps0d`. The higher third bar shows the error if the Moon alone orbits at the full separation.
 
 ??? info "Test details"
     - Reference model from Korenaga (2023), Eq. 60, with both bodies about the centre of mass.
@@ -32,14 +32,14 @@ The circular orbit tests answer this question at fixed masses and moment of iner
 
 **What it tests.** Start with a 4 h day and a circular orbit at 3.5 or 5 Earth radii. Prescribe a constant tidal power of $3\times10^{15}$ W for 2 Myr. This is a test of the [orbital equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit), not a reconstruction of lunar history.
 
-**How we know the right answer.** The mechanical energy is the sum of spin energy and orbital energy. Subtract the heat released since the start. At fixed angular momentum the resulting energy gives the new separation and day length independently of the torque solver. The sign follows Zahnle et al. (2015)[^cite-zahnle2015], Eq. 27 of the manuscript.
+**How we know the right answer.** The mechanical energy is the sum of spin energy and orbital energy. Subtract the heat released since the start. At fixed angular momentum the resulting energy gives the new separation and day length independently of the torque solver. The sign follows Zahnle et al. (2015)[^cite-zahnle2015], [Eq. 27 of the manuscript](https://arxiv.org/pdf/1508.01467#page=17).
 
 **Why it matters.** The energy that moves the Moon outwards cannot also heat the mantle.
 
 ![Distance and day at constant power](../../assets/validation/orbit_satellite_power.svg#only-light)
 ![Distance and day at constant power](../../assets/validation/orbit_satellite_power_dark.svg#only-dark)
 
-**How to read the plot.** Each colour follows one initial orbit. The circles from the solver must lie on the energy curves for distance (a) and day length (b).
+**How to read the plot.** The lower distance curve starts at 3.5 Earth radii and the upper one at 5. The same colours identify the two cases in both panels. The circles from the solver must lie on the energy curves for distance (a) and day length (b).
 
 ??? info "Test details"
     - At fixed total momentum $L$, solve $(L-h)^2/(2I)-GMm/(2a)=E_0-Pt$ for the outward orbit. Here $h$ is orbital momentum and $I=0.33MR^2$.

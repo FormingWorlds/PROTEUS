@@ -450,7 +450,7 @@ class Orbit:
         Satellite and orbit configuration for planet-satellite systems.
 
     planet_satellite_model: str | None
-        The circular ps0d model uses interior tidal power and reduced mass. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.
+        Select the planet-satellite orbit model. The circular ps0d model uses interior tidal power and reduced mass. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.
 
     solver: OrbitSolver
         Shared ODE-solver and adaptive-substep-controller settings for the

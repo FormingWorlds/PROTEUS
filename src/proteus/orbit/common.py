@@ -160,7 +160,7 @@ def run_adaptive_orbit_substeps(
     interior_o : Interior_t
         `interior_o.dt` is the total elapsed time to advance by, in years.
     model : str
-        Name of the active model, used only for log messages.
+        Name of the active model. Only ps0d has a cumulative drift cap.
     step_fn : callable(attempt, dt_yr, t_elapsed_yr) -> Any
         Advances `attempt` in place by `dt_yr`. May return arbitrary
         "extra" data, forwarded to `on_accept_fn` only if the substep is
@@ -183,6 +183,11 @@ def run_adaptive_orbit_substeps(
         must not run on a rejected trial (e.g. ps1d_evec's fine-CSV write).
     log_label : str, optional
         Prefix for log messages, to distinguish the two call sites.
+
+    Returns
+    -------
+    str or None
+        Reason for an incomplete ps0d interval, otherwise None.
     """
     solver = config.orbit.solver
 
@@ -444,9 +449,6 @@ def run_adaptive_orbit_substeps(
         if all(value < 0.3 * rel_change_limits[key] for key, value in rel_changes.items()):
             dt_yr = min(dt_yr * solver.growth, dt_max)
 
-    # Log a warning if the requested total time was not fully advanced, but do not raise an exception:
-    # the caller may have requested a very large time step that cannot be completed in a single call,
-    # and the controller is designed to handle that gracefully.
     if t_elapsed < t_total_yr - 1e-9:
         log.warning(
             '%s: only advanced %.3e of the requested %.3e yr (%d accepted / '
@@ -473,6 +475,9 @@ def run_adaptive_orbit_substeps(
         dt_yr,
         t_elapsed >= t_total_yr - 1e-9,
     )
+
+    if model == 'ps0d' and t_elapsed < t_total_yr:
+        return exit_reason or f'hit max_substeps={solver.max_substeps}'
 
     # Persist the controller's own step-size state for the next call.
     tides_o.dt_yr = dt_yr

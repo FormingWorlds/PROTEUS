@@ -253,11 +253,16 @@ and `a_f = sma_final`.
 
 ### How heat changes a circular orbit
 
-In `ps0d` the spin axis is perpendicular to the orbit. The planet and moon have fixed masses $M$ (`M_int`) and $m$ (`M_sat`).
-Their separation is $a$, their reduced mass is $\mu=Mm/(M+m)$ and the mean motion is $n=\sqrt{G(M+m)/a^3}$.
+How can tides heat a planet while its moon moves outwards?
+The planet loses more spin energy than the moon gains in orbital energy.
+
+In `ps0d` the spin axis is perpendicular to the orbit.
+The planet and moon have fixed masses $M$ (`M_int`) and $m$ (`M_sat`) in kg.
+Their separation is $a$ (m) and their reduced mass is $\mu=Mm/(M+m)$.
+The mean motion is $n=\sqrt{G(M+m)/a^3}$ (rad/s).
 The reported `orbital_period_sat` uses `M_planet`, which includes the atmosphere, so it can give a different frequency.
 
-Let $I$ be the planet's moment of inertia (`C_int`) and $\Omega$ its spin rate.
+Let $I$ be the planet's moment of inertia (`C_int`, kg m²) and $\Omega$ its spin rate (rad/s).
 The moon's spin does not enter the total angular momentum `plan_sat_am`.
 With orbital angular momentum $h=\mu n a^2$, the conserved total is $L=I\Omega+h$.
 At fixed $I$, each unit of angular momentum that the orbit gains costs the spin $\Omega$ units of energy.
@@ -275,6 +280,8 @@ A step that reaches synchronism stops with status 26. At zero power there is no 
 See the [circular example](../Tutorials/orbit_tides.md#circular-orbit) and [energy check](../Validation/orbit/satellite.md#where-the-spin-energy-goes).
 
 ### Satellite tides from a spectrum
+
+The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evolve the eccentricity and the spin of the moon.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -495,9 +502,9 @@ oblateness-driven precession), the controller ramps `C_int` linearly
 across the call's accepted substeps, rescaling `axial_period` at each one
 to conserve `C_int * Omega_p` (angular momentum).
 
-`ps0d` additionally gets a **cumulative drift cap**: `ps0d` has no
-eccentricity or spin feedback of its own, so many small, individually-legal
-substeps can compound into a large silent migration within a single call.
+For `ps0d`, the total change in distance and spin across the substeps also has a limit.
+If the controller stops early, the orbit cannot account for the heat over the entire interval.
+PROTEUS stops with status 26 and discards the partial orbit. Use a shorter interior step.
 
 ## Termination criteria
 

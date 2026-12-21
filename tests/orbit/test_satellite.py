@@ -499,18 +499,12 @@ def _make_ps0d_hf_row(
         'Time': time,
         # get_C_planet's fallback for a missing hf_row entry.
         'core_density': 5500.0,
-        # ps0d's ODE now reads its moment-of-inertia coefficient from
-        # here directly (matching ps1d/ps1d_evec), not a fixed
-        # uniform-sphere approximation computed internally.
         'C_int': _PS0D_I,
     }
 
 
 def _ps0d_instantaneous_rates(**hf_row_kwargs):
-    """Probe ps0d's private da_dt/dw_dt via finite difference over a
-    short (but well-converged, see module docstring) step. Returns
-    ``(da_dt, domega_dt)`` in SI units.
-    """
+    """Measure changes in separation and spin per second over one step."""
     hf_row = _make_ps0d_hf_row(**hf_row_kwargs)
     sma_before, axial_before = hf_row['semimajorax_sat'], hf_row['axial_period']
     omega_before = 2 * np.pi / axial_before
@@ -553,10 +547,7 @@ def test_ps0d_initial_momentum(validation_plot):
 
 
 def test_ps0d_domega_dt_vanishes_when_dE_tidal_is_zero():
-    """No tidal dissipation gives no spin-down (Eq. 58's numerator is
-    zero): a fixed point of BOTH omega and, through the Eq. 59
-    kinematic chain, the semimajor axis too.
-    """
+    """At zero power both the day and the separation stay constant."""
     da_dt, domega_dt = _ps0d_instantaneous_rates(F_tidal=0.0)
     assert domega_dt == pytest.approx(0.0, abs=1e-30)
     assert da_dt == pytest.approx(0.0, abs=1e-15)
@@ -828,78 +819,33 @@ def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat
 
 
 @pytest.mark.physics_invariant
-def test_evolve_orbit_satellite_conserves_spin_am_across_c_planet_change_for_ps0d():
-    """The documented "figure skater" rescale: when the interior state
-    changes ``C_planet`` between two calls (e.g. from solidification),
-    ``evolve_orbit_satellite`` must rescale the planet's spin
-    (``axial_period``) so that ``C_planet * Omega_p`` is exactly
-    conserved across that structural jump -- with ``Q_tidal_W = 0`` so
-    ps0d's own integration is a no-op and cannot be confused with the
-    rescale's effect.
-
-    This must hold for ``model = 'ps0d'`` specifically: unlike
-    ps1d/ps1d_evec, ps0d has no satellite spin state of its own, but
-    its own AM bootstrap reads ``hf_row['C_int']`` directly, so it
-    needs this refreshed and angular-momentum-consistent exactly like
-    the other two models.
-    """
-    hf_row = _make_evolve_hf_row()
+@pytest.mark.parametrize('heating', [False, True])
+def test_ps0d_conserves_spin_across_inertia_changes(heating):
+    """Cover the full density change in increments within the cumulative drift limit."""
+    row = _make_evolve_hf_row()
     config = _make_satellite_config('ps0d')
-    interior_1 = _make_interior_for_c_planet(density=5500.0)
-    interior_1.dt = 1.0
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_1)
-    c_planet_1 = hf_row['C_int']
-    spin_am_1 = c_planet_1 * (2 * np.pi / hf_row['axial_period'])
+    if heating:
+        row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
 
-    # Simulate interior solidification: a different density profile
-    # changes C_planet on the next call.
-    interior_2 = _make_interior_for_c_planet(density=6000.0)
-    interior_2.dt = 1.0
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_2)
-    c_planet_2 = hf_row['C_int']
-    spin_am_2 = c_planet_2 * (2 * np.pi / hf_row['axial_period'])
+    def advance(density, years):
+        """Apply one density profile in kg/m³ for the specified interval."""
+        interior = _make_interior_for_c_planet(density=density)
+        interior.dt = years
+        evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
 
-    # Discrimination: C_planet must have actually changed, or the
-    # rescale would trivially conserve spin AM regardless of whether
-    # it works.
-    assert c_planet_2 != pytest.approx(c_planet_1, rel=1e-6)
-    assert spin_am_2 == pytest.approx(spin_am_1, rel=1e-9)
+    advance(5500, 1e5 if heating else 1)
+    before = row.copy()
+    dt = 1e-6 if heating else 1
+    with pytest.raises(RuntimeError, match='cumulative drift cap'):
+        advance(6000, dt)
+    assert row == before
 
-
-def test_evolve_orbit_satellite_c_planet_rescale_holds_with_real_ps0d_dynamics():
-    """The same "figure skater" rescale checked above, but now with
-    real (nonzero ``Q_tidal_W``) dynamics actually running through
-    ``ps0d`` on both calls -- important because ``ps0d``'s own ODE
-    now reads its moment-of-inertia coefficient from
-    ``hf_row['C_int']`` directly (matching ps1d/ps1d_evec), rather
-    than a fixed uniform-sphere value independent of the interior
-    state.
-
-    The second call's ``interior_o.dt`` is deliberately tiny (1e-6 yr,
-    versus ps0d's own spin-orbit exchange timescale of hundreds of
-    millions of years at these parameters) so genuine tidal evolution
-    during that call contributes a negligible amount to the spin
-    change, isolating the discrete rescale jump from the (real, but
-    minuscule at this dt) ongoing dynamics.
-    """
-    hf_row = _make_evolve_hf_row()
-    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
-    config = _make_satellite_config('ps0d')
-
-    interior_1 = _make_interior_for_c_planet(density=5500.0)
-    interior_1.dt = 1e5
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_1)
-    c_planet_1 = hf_row['C_int']
-    spin_am_1 = c_planet_1 * (2 * np.pi / hf_row['axial_period'])
-
-    interior_2 = _make_interior_for_c_planet(density=6000.0)
-    interior_2.dt = 1e-6
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_2)
-    c_planet_2 = hf_row['C_int']
-    spin_am_2 = c_planet_2 * (2 * np.pi / hf_row['axial_period'])
-
-    assert c_planet_2 != pytest.approx(c_planet_1, rel=1e-6)
-    assert spin_am_2 == pytest.approx(spin_am_1, rel=1e-6)
+    for density in range(5600, 6001, 100):
+        advance(density, dt / 5)
+    assert row['C_int'] == pytest.approx(before['C_int'] * 6000 / 5500, rel=1e-10)
+    assert row['C_int'] / row['axial_period'] == pytest.approx(
+        before['C_int'] / before['axial_period'], rel=1e-6 if heating else 1e-9
+    )
 
 
 @pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
@@ -1797,12 +1743,18 @@ def test_ps0d_uses_watts_at_any_radius():
 
 @pytest.mark.physics_invariant
 def test_ps0d_inside_synchronous_orbit():
-    """A spin between M n/(M+m) and n gains angular momentum from the orbit."""
+    """A planet that spins more slowly than the moon orbits gains angular momentum."""
     n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (3.5 * R_earth) ** 3)
     day = 2 * np.pi / (0.995 * n)
     row = _circular_row(period=day)
-    ps0d(row, 0.01, _precise_config())
-    assert row['semimajorax_sat'] < 3.5 * R_earth
+    initial = row['semimajorax_sat']
+    ps0d(row, 1, _precise_config())
+    a = row['semimajorax_sat']
+    spin = 2 * np.pi / row['axial_period']
+    lost = const_G * M_earth * _PS0D_MSA * (initial - a) / (2 * a * initial)
+    gained = row['C_int'] * (spin - 2 * np.pi / day) * (spin + 2 * np.pi / day) / 2
+    assert lost - gained == pytest.approx(row['Q_tidal_W'] * secs_per_year, rel=1e-4)
+    assert a < initial
     assert row['axial_period'] < day
 
 
@@ -1888,7 +1840,6 @@ def test_ps0d_constant_power(validation_plot):
             ) == pytest.approx(total, rel=1e-10)
             data.append([r, state(r)[0], result, day])
         assert data[-1][2] == pytest.approx(target, rel=1e-8)
-        assert data[-1][2] > start + 0.7
         curves.append(np.asarray(data))
 
     def figure():

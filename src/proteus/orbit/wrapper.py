@@ -438,11 +438,11 @@ def run_orbit(
         # Set independent orbital parameters, through the desired method... (Planet-Satellite)
         if config.orbit.planet_satellite_model is not None:
             # set by orbital evolution, based on tidal love number
-            from proteus.orbit.satellite import SynchronousRotationError, evolve_orbit_satellite
+            from proteus.orbit.satellite import SatelliteOrbitError, evolve_orbit_satellite
 
             try:
                 evolve_orbit_satellite(hf_row, config, dirs, tides_o, interior_o)
-            except SynchronousRotationError as err:
+            except SatelliteOrbitError as err:
                 UpdateStatusfile(dirs, 26, detail=str(err))
                 raise
             except Exception as err:

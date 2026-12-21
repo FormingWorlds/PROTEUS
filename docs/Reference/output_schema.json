@@ -493,8 +493,8 @@
     },
     {
       "name": "ps0d_law",
-      "unit": "dimensionless",
-      "description": "1 for the reduced-mass lunar spin law, 0 otherwise",
+      "unit": "1",
+      "description": "1 for ps0d with reduced mass, 0 otherwise",
       "group": "Satellite system",
       "origin": "literal",
       "producers": [
@@ -31525,6 +31525,12 @@
       "kind": "read",
       "reason": "dynamic key key",
       "function": "_get_mix"
+    },
+    {
+      "file": "src/proteus/orbit/satellite.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "evolve_orbit_satellite"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",

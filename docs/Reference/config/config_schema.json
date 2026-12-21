@@ -2047,7 +2047,7 @@
         "ps1d_evec"
       ],
       "bounds": null,
-      "description": "The circular ps0d model uses interior tidal power and reduced mass. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.",
+      "description": "Select the planet-satellite orbit model. The circular ps0d model uses interior tidal power and reduced mass. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
