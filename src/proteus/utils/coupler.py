@@ -2364,7 +2364,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
             env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
         )
     except subprocess.TimeoutExpired as exc:
-        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
+        raise SnapshotCheckError(
+            f'{what} did not finish in {_PROBE_TIMEOUT} s. Check disk access and try again.'
+        ) from exc
     except OSError as exc:
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:

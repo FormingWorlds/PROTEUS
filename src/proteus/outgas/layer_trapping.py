@@ -179,21 +179,28 @@ def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
     return record
 
 
-def _persist_record(dirs: dict | None, hf_row: dict, record) -> None:
-    """Write the per-node record into this step's interior snapshot, if there is one.
-
-    Steps without a snapshot are skipped: a resume only lands on a step that
-    wrote one, and that snapshot carries the record of its own step.
-    """
-    path = _snapshot_for(dirs, float(hf_row.get('Time', 0.0)))
-    if path is None:
+def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
+    """Append the layer record once to the snapshot written for this row."""
+    snapshot = getattr(interior_o, 'trap_snapshot', None)
+    interior_o.trap_snapshot = None
+    record = getattr(interior_o, 'trap_record', None)
+    if snapshot is None or record is None or not dirs:
         return
+    path, time, size, mtime, inode = snapshot
     try:
+        st = os.stat(path)
+        if time != hf_row.get('Time') or (size, mtime, inode) != (
+            st.st_size,
+            st.st_mtime_ns,
+            st.st_ino,
+        ):
+            raise ValueError('snapshot or row changed')
         write_record(path, record)
     except (OSError, RuntimeError, ValueError) as exc:
         log.warning(
-            'Trapping: could not write the per-node record to %s (%s); a resume from '
-            'this step restarts the layer drainage.',
+            'Trapping: could not write the per-node record to %s (%s). A resume skips '
+            'missing snapshots. Without a record it uses the previous melt fraction '
+            'when available or starts a new record.',
             path,
             exc,
         )
@@ -243,18 +250,6 @@ def _seed_from_snapshot(dirs, prev: dict, profiles: dict, rfront_loc: float, phi
         phi_min,
         float(prev['Time']),
     )
-
-
-def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
-    """Write the per-node record into the snapshot for ``hf_row['Time']``.
-
-    For callers outside the trapping step that rewrite that snapshot from the
-    interior solver alone, as the end-of-run write does, which would otherwise
-    drop the record a resume from the last step needs. No-op without a record.
-    """
-    record = getattr(interior_o, 'trap_record', None)
-    if record is not None:
-        _persist_record(dirs, hf_row, record)
 
 
 def _majority(branches: np.ndarray, weights: np.ndarray) -> int:
@@ -583,7 +578,7 @@ def run_layer_trapping(
     interior_o.trap_record = new_record
     record_step(hf_row, step)
     _log(step, layers)
-    _persist_record(dirs, hf_row, new_record)
+    persist_node_record(dirs, hf_row, interior_o)
     return step
 
 

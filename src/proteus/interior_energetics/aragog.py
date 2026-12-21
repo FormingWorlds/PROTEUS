@@ -53,7 +53,7 @@ from proteus.interior_energetics.aragog_phase import (
     solid_rheology_kwargs,
     check_solver_buoyancy,
 )
-from proteus.interior_energetics.common import Interior_t
+from proteus.interior_energetics.common import Interior_t, finish_snapshot
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
@@ -3649,6 +3649,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     hf_row : dict
         Final helpfile row.
     """
+    interior_o.trap_snapshot = None
     if _DIFFRAX_RESEARCH_ONLY:
         # The diffrax runner writes its own snapshots; the numpy solver is stale.
         return
@@ -3668,9 +3669,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     )
     # The rewrite above replaces the file, so restore the fO2 profile that
     # the in-loop step appended to it.
-    from proteus.interior_chem.redox import store_profile_snapshot
-
-    store_profile_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
+    finish_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
 
 
 def infer_mesh_surface_pressure(output_dir: str, time: float, mesh) -> float | None:
