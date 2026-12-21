@@ -508,3 +508,25 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
     assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': 2}
     assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
+
+
+@pytest.mark.parametrize('eccentricity', [0.89, 0.95, np.nextafter(0.95, 1)])
+def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
+    """A wide forecast can precede the high eccentricity in a saved response."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    row['eccentricity_sat'] = eccentricity
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if eccentricity > 0.95:
+        with pytest.raises(hansen.HansenEccentricityError, match='Hansen limit 0.95'):
+            restore_orbit(orbit, tmp_path, row, interior)
+    else:
+        restored = restore_orbit(orbit, tmp_path, row, interior)
+        assert not restored.needs_response
+        for response in restored.interactions:
+            np.testing.assert_array_equal(response.nmk, tides.interactions[0].nmk)
