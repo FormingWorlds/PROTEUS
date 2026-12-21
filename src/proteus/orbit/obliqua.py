@@ -379,7 +379,12 @@ def run_obliqua(
     storage = tides_o.add(primary='planet', perturber=config.orbit.perturber)
     storage.nmk = np.vstack(nmk).astype(int)
     storage.sigma = np.asarray(sigma, dtype=float)
-    storage.LNk = np.asarray(LNk, dtype=complex)
+    storage.LNk = np.array(LNk, dtype=complex, copy=True)
+    # A static tide does no work. Use the degree-two fluid limit only
+    # where the solid response supplies no finite real part for precession.
+    static = storage.sigma == 0
+    storage.LNk.imag[static] = 0.0
+    storage.LNk.real[static & ~np.isfinite(storage.LNk.real)] = 1.5
 
     # Logging
     sync_log_files(dirs['output'])
