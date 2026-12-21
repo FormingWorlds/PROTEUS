@@ -3219,9 +3219,11 @@ def test_ps0d_limits_the_heat_interval(period, flux):
     evolve_orbit_satellite(row, cfg, {}, Tides_t(), interior)
     da = row['semimajorax_sat'] / a - 1
     dw = period / row['axial_period'] - 1
-    assert da * dw < 0 and (da > 0) == (period == 86400.0)
+    assert da * dw < 0 and (da > 0) == (
+        2 * np.pi / period > np.sqrt(const_G * (mass + moon) / a**3)
+    )
     assert 0.89 < max(abs(da) / 0.01, abs(dw) / 0.02) < 0.91
-    if flux == 1e5:
+    if flux > 10:
         assert dt < cfg.params.dt.minimum
     loss = row['C_int'] * 2 * np.pi**2 * (1 / period**2 - 1 / row['axial_period'] ** 2)
     gain = const_G * mass * moon / 2 * (1 / a - 1 / row['semimajorax_sat'])

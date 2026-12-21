@@ -160,7 +160,7 @@ def run_adaptive_orbit_substeps(
     interior_o : Interior_t
         `interior_o.dt` is the total elapsed time to advance by, in years.
     model : str
-        Name of the active model. Only ps0d has a cumulative drift cap.
+        Name of the active model.
     step_fn : callable(attempt, dt_yr, t_elapsed_yr) -> Any
         Advances `attempt` in place by `dt_yr`. May return arbitrary
         "extra" data, forwarded to `on_accept_fn` only if the substep is
@@ -203,10 +203,6 @@ def run_adaptive_orbit_substeps(
     t_elapsed = 0.0
     n_steps = 0
     n_rejected = 0
-
-    # Cumulative drift cap: only ps0d needs it.
-    enable_cumulative_cap = model == 'ps0d'
-    call_start_snapshot = dict(hf_row) if enable_cumulative_cap else None
 
     log.debug(
         '%s: ENTER model=%s Time=%.6e yr t_total_yr=%.6e dt_yr_start=%.3e',
@@ -424,27 +420,6 @@ def run_adaptive_orbit_substeps(
                 n_rejected,
                 dt_yr,
             )
-
-        # Cumulative drift cap.
-        if enable_cumulative_cap:
-            cumulative_changes = rel_change_fn(hf_row, call_start_snapshot)
-            cumulative_tripped = [
-                f'{key}={value:.4g}>{rel_change_limits[key]:.4g}'
-                for key, value in cumulative_changes.items()
-                if value > rel_change_limits[key]
-            ]
-            if cumulative_tripped:
-                exit_reason = 'cumulative drift cap reached'
-                log.debug(
-                    '%s: cumulative drift cap reached at t_elapsed=%.6e/%.6e yr '
-                    '(n_steps=%d), limits exceeded: %s',
-                    log_label,
-                    t_elapsed,
-                    t_total_yr,
-                    n_steps,
-                    ', '.join(cumulative_tripped),
-                )
-                break
 
         # Adaptively grow the timestep once every tracked quantity is
         # comfortably inside its limit.

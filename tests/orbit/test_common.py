@@ -409,7 +409,7 @@ def test_orbit_substeps_cover_full_interval_despite_cumulative_drift():
 
     def run(model):
         hf_row: dict = {'Time': 0.0, 'x': 0.0}
-        run_adaptive_orbit_substeps(
+        incomplete = run_adaptive_orbit_substeps(
             hf_row,
             config,
             {},  # dirs (unused by this test)
@@ -422,6 +422,7 @@ def test_orbit_substeps_cover_full_interval_despite_cumulative_drift():
             {'da': 5.0},
             needs_c_planet=False,
         )
+        assert incomplete is None
         return hf_row['x']
 
     for other_model in ('ps0d', 'sp1d', 'ps1d', 'ps1d_evec'):

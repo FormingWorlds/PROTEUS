@@ -674,6 +674,17 @@ def next_step(
         if interior_o is not None:
             interior_o.timestep_clamped = bool(dt_bolscale <= dtswitch)
 
+    # The first year sets the orbit. Later steps can fall below the normal floor.
+    if (
+        hf_row.get('ps0d_law') == 1
+        and hf_row['Time'] >= 1
+        and interior_o is not None
+        and config.orbit.planet_satellite_model == 'ps0d'
+    ):
+        from proteus.orbit.satellite import ps0d_step_limit
+
+        dtswitch = min(dtswitch, ps0d_step_limit(hf_row, config, interior_o))
+
     # Apply the SPIDER-retry step scale factor uniformly to all branches.
     # In the "static" (Time < 2 yr) and "initial" branches, step_sf is
     # applied so each retry actually shrinks dt rather than reusing the

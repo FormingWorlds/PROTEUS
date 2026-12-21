@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.optimize import brentq
 
-from proteus.interior_energetics.common import Interior_t
+from proteus.interior_energetics.common import Interior_t, get_C_planet
+from proteus.interior_energetics.resolved_mantle import tidal_power
 from proteus.orbit.common import (
     Tides_t,
     kmin_kmax_for_m0_mirror,
@@ -263,12 +264,9 @@ def evolve_orbit_satellite(
             raise SatelliteOrbitError('ps0d requires a finite positive tidal interval.')
         _rescale_ps0d_mass(trial, skipped)
 
-        def step_fn(attempt, dt_yr, t_elapsed_yr):
-            ps0d(attempt, dt_yr, config, skipped=skipped, previous_period=trial['axial_period'])
-            return None
-
-        # No extra action on accept for ps0d
-        on_accept_fn = None
+        interval = _Ps0dInterval(trial, config, skipped)
+        step_fn = interval.step
+        on_accept_fn = interval.accept
 
     elif model == 'ps1d':
         # Define the integrator: ps1d
@@ -436,6 +434,7 @@ def evolve_orbit_satellite(
     if model == 'ps0d':
         if incomplete:
             raise SatelliteOrbitError(f'ps0d cannot complete the tidal step: {incomplete}.')
+        interval.check(t_total_yr)
         hf_row.update(trial)
         hf_row['ps0d_dt_yr'] = tides_o.dt_yr
 
@@ -596,6 +595,133 @@ def _rescale_ps0d_mass(row, skipped):
     row['semimajorax_sat'] = a * ratio
 
 
+class _Ps0dInterval:
+    """Track only accepted tidal transfers during one interior step."""
+
+    def __init__(self, trial, config, skipped):
+        """Start after the orbital adjustment for a change of mass."""
+        self.trial = trial
+        self.config = config
+        self.skipped = skipped
+        self.start_a = trial['semimajorax_sat']
+        self.start_spin = None
+        self.loss = 0.0
+        self.warned = False
+
+    def step(self, attempt, dt_yr, elapsed):
+        """Return the mechanical energy loss [J] at the current inertia."""
+        if self.start_spin is None:
+            self.start_spin = attempt['C_int'] / attempt['axial_period']
+        return ps0d(
+            attempt,
+            dt_yr,
+            self.config,
+            skipped=self.skipped,
+            previous_period=self.trial['axial_period'],
+        )
+
+    def accept(self, row, loss):
+        """Accumulate heat [J] and report the first excess tidal drift."""
+        self.loss += loss
+        if self.warned:
+            return
+        solver = self.config.orbit.solver
+        da = abs(row['semimajorax_sat'] / self.start_a - 1)
+        # Compare spin angular momentum to exclude the change of inertia.
+        dw = abs((row['C_int'] / row['axial_period']) / self.start_spin - 1)
+        if da > solver.max_rel_da or dw > solver.max_rel_dOmega:
+            log.warning(
+                'ps0d cumulative drift at %.9g yr: da/a=%.6g (limit %.6g), '
+                'dOmega/Omega=%.6g at fixed inertia (limit %.6g). Completing the interval.',
+                row['Time'],
+                da,
+                solver.max_rel_da,
+                dw,
+                solver.max_rel_dOmega,
+            )
+            self.warned = True
+
+    def check(self, years):
+        """Require the full interior heat [J] before publication of the orbit."""
+        heat = _ps0d_power(self.trial, self.skipped) * (years * secs_per_year)
+        if not np.isfinite(heat) or not np.isclose(self.loss, heat, rtol=1e-4, atol=0):
+            raise SatelliteOrbitError(
+                f'ps0d energy mismatch: mechanical loss {self.loss} J, tidal heat {heat} J.'
+            )
+
+
+def _energy_drop(x, h, gap, n, slope):
+    """Mechanical loss [J] for fractional orbital momentum gain x at fixed inertia.
+
+    Factor E(0) - E(x) to retain small transfers. Here h is the initial
+    orbital momentum [kg m²/s], gap = Ω - n and slope = h/I [rad/s].
+    """
+    return h * x * (gap + x / 2 * (n * (3 + 2 * x) / (1 + x) ** 2 - slope))
+
+
+def _synchronous_exchange(omega, n, slope):
+    """First fractional momentum change to synchronism, or None (rates in rad/s)."""
+    gap = omega - n
+
+    def frequency(x):
+        """Return Ω minus mean motion in rad/s at fractional change x."""
+        return omega - slope * x - n / (1 + x) ** 3
+
+    # The frequency difference has a single maximum. Search only up to
+    # that maximum on an inward path. Round outwards past zero spin otherwise.
+    limit = np.nextafter(omega / slope, np.inf) if gap > 0 else (3 * n / slope) ** 0.25 - 1
+    pole = None
+    # At tangency compare at the precision of L/I, including the orbital term.
+    if gap > 0 or (limit < 0 and frequency(limit) >= -2 * np.spacing(omega + slope)):
+        pole = (
+            limit
+            if frequency(limit) <= 0 and gap < 0
+            else brentq(frequency, min(0.0, limit), max(0.0, limit), xtol=1e-25)
+        )
+    return pole
+
+
+def ps0d_step_limit(hf_row, config, interior_o):
+    """Estimate the interior interval [yr] to 90% of the first tidal energy limit.
+
+    At fixed mass and inertia the fractional orbital momentum change x
+    gives a'/a = (1+x)² and Ω' = Ω - hx/I. The current heating profile
+    supplies the power for the next step. A separate stop handles synchronism.
+    """
+    if not config.interior_energetics.heat_tidal:
+        return np.inf
+    power = tidal_power(interior_o.tides, interior_o.mass)
+    if not np.any(interior_o.mass):
+        # A restart can load the heat profile before it reconstructs the mesh.
+        power = np.max(interior_o.tides) * hf_row['M_mantle']
+    row = dict(hf_row, Q_tidal_W=power)
+    if _ps0d_power(row, skipped=False) == 0:
+        return np.inf
+    # The orbit solver checks for a crossing with the actual heat input.
+    _rescale_ps0d_mass(row, skipped=True)
+    if not row['C_int']:
+        get_C_planet(row, config, interior_o)
+    planet, moon = row['M_planet'], row['M_sat']
+    a = row['semimajorax_sat']
+    gm = const_G * (planet + moon)
+    n = np.sqrt(gm / a**3)
+    omega = 2 * np.pi / row['axial_period']
+    gap = omega - n
+    if abs(gap) <= 2 * np.spacing(n):
+        return np.inf
+    h = planet * moon / (planet + moon) * np.sqrt(gm * a)
+    slope = h / row['C_int']
+    solver = config.orbit.solver
+    sign = np.sign(gap)
+    da = solver.max_rel_da
+    x_a = da / (1 + np.sqrt(1 + sign * da)) if sign > 0 or da < 1 else np.inf
+    x = sign * min(x_a, solver.max_rel_dOmega * omega / slope)
+    pole = _synchronous_exchange(omega, n, slope)
+    if x <= -1 or (pole is not None and abs(pole) <= abs(x)):
+        return np.inf
+    return 0.9 * _energy_drop(x, h, gap, n, slope) / power / secs_per_year
+
+
 def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
     """Return the fractional change x in circular orbital angular momentum.
 
@@ -614,19 +740,9 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
         """Return Ω minus mean motion in rad/s at fractional change x."""
         return omega - slope * x - n / (1 + x) ** 3
 
-    # The frequency difference has a single maximum. Search only up to
-    # that maximum on an inward path. Round outwards past zero spin otherwise.
-    limit = np.nextafter(omega / slope, np.inf) if gap > 0 else (3 * n / slope) ** 0.25 - 1
-    pole = None
-    # At tangency compare at the precision of L/I, including the orbital term.
-    if gap > 0 or (limit < 0 and frequency(limit) >= -2 * np.spacing(omega + slope)):
-        pole = (
-            limit
-            if frequency(limit) <= 0 and gap < 0
-            else brentq(frequency, min(0.0, limit), max(0.0, limit), xtol=1e-25)
-        )
-        # Factor the energy drop to avoid subtracting the full spin and orbital energies.
-        available = h * pole * (gap + pole / 2 * (n * (3 + 2 * pole) / (1 + pole) ** 2 - slope))
+    pole = _synchronous_exchange(omega, n, slope)
+    if pole is not None:
+        available = _energy_drop(pole, h, gap, n, slope)
         if watts * seconds >= available:
             raise SynchronousRotationError()
 
@@ -679,6 +795,11 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
         A skipped interior solve supplies no work for this step.
     previous_period : float, optional
         Day in seconds before the change of inertia.
+
+    Returns
+    -------
+    float
+        Mechanical energy dissipated at fixed mass and inertia [J].
     """
     power = _ps0d_power(hf_row, skipped)
     planet, moon = hf_row['M_planet'], hf_row['M_sat']
@@ -696,6 +817,7 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
         x = _tidal_exchange(
             omega, n, h, inertia, power, dt * secs_per_year, config.orbit.solver
         )
+        loss = _energy_drop(x, h, omega - n, n, h / inertia)
         a *= (1 + x) ** 2
         omega -= h * x / inertia
     if not np.isclose(inertia * omega + mu * np.sqrt(gm * a), total, rtol=1e-10, atol=0):
@@ -704,6 +826,7 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
         hf_row['semimajorax_sat'] = a
         hf_row['axial_period'] = 2 * np.pi / omega
     hf_row['plan_sat_am'] = total
+    return loss if power > 0 else 0.0
 
 
 def ps1d(hf_row, tides_o, dt, config):

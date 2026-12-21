@@ -75,6 +75,12 @@ def satellite_evolve(instance, attribute, value):
         )
 
 
+def ps0d_requires_satellite(instance, attribute, value):
+    """The circular orbit needs an initial satellite mass and distance."""
+    if value.planet_satellite_model == 'ps0d' and not value.satellite.include_satellite:
+        raise ValueError('ps0d requires orbit.satellite.include_satellite = true')
+
+
 def tides_enabled_orbit(instance, attribute, value):
     """Interior tidal heating requires an tides module to be enabled."""
     if (instance.interior_energetics.heat_tidal) and (instance.orbit.module is None):
@@ -1086,6 +1092,7 @@ class Config:
             instmethod_dummy,
             instmethod_evolve,
             satellite_evolve,
+            ps0d_requires_satellite,
             obliqua_requires_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,
