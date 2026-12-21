@@ -469,7 +469,7 @@ The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The ind
 - The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
 - Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
 - Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
-- If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
+- Near evection, Obliqua can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
 
 **Where this is checked.** The [quadrature test](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity) checks the coefficients. A separate calculation for a uniform solid sphere gave a tidal power error of 0.14% at eccentricity 0.8785.
 
@@ -484,9 +484,9 @@ non-finite spin) and for excessive relative change in tracked quantities
 (`orbit.solver.max_rel_*`), then either merges it in and grows the step, 
 or discards it and shrinks the step (`orbit.solver.growth`/`shrink`).
 
-Radau and LSODA each have a limit of 250,000 rate evaluations per trial, including Jacobian probes and retries at the edge of the Hansen table.
-If one solver needs more evaluations, the other repeats the trial once from the same state with the same tolerances.
-If both reach the limit before they finish, the controller rejects the trial and reduces the step.
+For each call to the orbit integrator, Radau and LSODA can each evaluate the rates 250,000 times, including evaluations for numerical derivatives and retries at the table edge.
+If one solver needs more evaluations, the other repeats the calculation once from the same state with the same tolerances.
+If both exhaust their allowance, the adaptive controller rejects the step and reduces its duration.
 
 The same call also keeps the planet's moment of inertia (`C_int`, from
 [`interior_energetics.common.get_C_planet`](../../src/proteus/interior_energetics/common.py))

@@ -21,8 +21,8 @@ from proteus.orbit.hansen import (
     check_hansen_eccentricity,
     get_all_m_hansen,
     kmin_kmax_for_e,
+    response_bounds,
     response_covers,
-    response_limit,
 )
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
 from proteus.utils.constants import R_earth, const_G, secs_per_year
@@ -215,11 +215,13 @@ def _flush_fine_evection_csv(
     tides_o.fine_csv_last_t_yr = float(t_abs_yr[keep][-1])
 
 
-def _satellite_hansen(e, kmin, kmax, modes, orbit):
+def _satellite_hansen(e, kmin, kmax, spectra, orbit):
     """Check the supplied harmonics before the order-zero mirror fills the negative side."""
     if 0.9 < e <= HANSEN_LIMIT and orbit.module == 'obliqua' and orbit.perturber == 'satellite':
-        check_hansen_eccentricity(e, (0, response_limit()))
-        if not all(response_covers(e, body, orbit.obliqua.m) for body in modes):
+        check_hansen_eccentricity(e, response_bounds())
+        if not all(
+            response_covers(e, body, orbit.obliqua.m, checked) for body, checked in spectra
+        ):
             raise HansenResponseError(f'Incomplete tidal response at eccentricity {e}')
     return get_all_m_hansen(e, 2, kmin, kmax)
 
@@ -238,7 +240,7 @@ def _advance_satellite(solve, start, row, tides, dt, config, dirs, interior, *ar
         wide = copy(config)
         wide.orbit = copy(config.orbit)
         options = wide.orbit.obliqua = copy(config.orbit.obliqua)
-        low, high = kmin_kmax_for_e(response_limit())
+        low, high = kmin_kmax_for_e(response_bounds()[1])
         options.k_min = min(low, options.k_min) if isinstance(options.k_min, int) else low
         options.k_max = max(high, options.k_max) if isinstance(options.k_max, int) else high
         accepted = start.copy()
@@ -749,6 +751,7 @@ def ps1d(hf_row, tides_o, dt, config):
     LNk_p_m2 = _dense_love(nmk_p, LNk_p, 2)
     LNk_s_m0 = _dense_love(nmk_s, LNk_s, 0)
     LNk_s_m2 = _dense_love(nmk_s, LNk_s, 2)
+    spectra = ((nmk_p, set()), (nmk_s, set()))
 
     def domega_dt(I_j, C_j, sum_dOmega):
         """Planar secular tidal spin"""
@@ -770,7 +773,7 @@ def ps1d(hf_row, tides_o, dt, config):
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, (nmk_p, nmk_s), config.orbit)
+        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -805,7 +808,7 @@ def ps1d(hf_row, tides_o, dt, config):
         E_s = n_mm * (p['M_p'] / p['M_s']) * (p['R_s'] / a) ** 5
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, (nmk_p, nmk_s), config.orbit)
+        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
         sigma_0 = -s_arr * n_mm
@@ -1019,6 +1022,7 @@ def ps1d_evec(
     LNk_p_m2 = _dense_love(nmk_p, LNk_p, 2)
     LNk_s_m0 = _dense_love(nmk_s, LNk_s, 0)
     LNk_s_m2 = _dense_love(nmk_s, LNk_s, 2)
+    spectra = ((nmk_p, set()), (nmk_s, set()))
 
     def domega_dt(I_j, C_j, sum_dOmega):
         """Planar secular tidal spin"""
@@ -1067,7 +1071,7 @@ def ps1d_evec(
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, (nmk_p, nmk_s), config.orbit)
+        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -1107,7 +1111,7 @@ def ps1d_evec(
         J2 = p['J_struc'] * (Omega_p / Omega_b) ** 2
         dw_J2 = 1.5 * J2 * n_mm * (p['R_p'] / a) ** 2 / (1.0 - e_safe**2) ** 2
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, (nmk_p, nmk_s), config.orbit)
+        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
 
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)

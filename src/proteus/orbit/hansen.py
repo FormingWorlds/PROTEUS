@@ -264,7 +264,7 @@ def _eccentricity_grid(nodes):
     if (
         grid.ndim != 1
         or not grid.size
-        or not 0 <= grid[0] <= grid[-1] < 1
+        or not 0 <= grid[0] <= grid[-1] <= HANSEN_LIMIT
         or not np.all(np.diff(grid) > 0)
     ):
         raise ValueError('Invalid Hansen eccentricity grid')
@@ -352,13 +352,19 @@ def _bracket(e):
     return table, right if nodes[right] == e else right - 1, right
 
 
-def response_covers(e, modes, orders):
+def response_covers(e, modes, orders, checked=None):
     """Check each active order of a high-eccentricity Obliqua response.
 
     The degree-two tide uses the positive half of order zero and its
     reflection. Order two has independent negative and positive limits.
     """
     table, left, right = _bracket(e)
+    # A spectrum is constant during one solve, including the Jacobian probes.
+    bracket = (left, right)
+    if checked is not None and bracket in checked:
+        return True
+    if modes.dtype.kind not in 'iu':
+        return False
     for m in orders:
         if m not in (0, 2):
             continue
@@ -373,17 +379,28 @@ def response_covers(e, modes, orders):
         k = modes[(modes[:, 0] == 2) & (modes[:, 1] == m), 2]
         if np.unique(k[(k >= low) & (k <= high)]).size != high - low + 1:
             return False
+    if checked is not None:
+        checked.add(bracket)
     return True
 
 
-def response_limit():
-    """Return the largest eccentricity available to both active tables."""
-    limit = HANSEN_LIMIT
-    if _k_range_table is not None:
-        limit = min(limit, _k_range_table.e_grid[-1])
-    if _hansen_table is not None and not _hansen_table.expandable:
-        limit = min(limit, _hansen_table.e_grid[-1])
-    return limit
+def response_bounds():
+    """Return the common eccentricity interval of the active tables."""
+    low, high = 0.0, HANSEN_LIMIT
+    for table in (_k_range_table, _hansen_table):
+        if table is None or (table is _hansen_table and table.expandable):
+            continue
+        low = max(low, table.e_grid[0])
+        high = min(high, table.e_grid[-1])
+    return low, high
+
+
+def snapshot_k_limits():
+    """Restrict the saved harmonic range to the active coefficient table."""
+    low, high = default_k_limits()
+    if _hansen_table is None or _hansen_table.expandable:
+        return low, high
+    return max(low, _hansen_table.kmin), min(high, _hansen_table.kmax)
 
 
 def padded_k_range_for_evection(
@@ -451,6 +468,8 @@ def init_hansen_table(
         if _k_range_table is not None and _k_range_table.e_grid is not _FULL_GRID:
             expandable = False
             e_grid = _k_range_table.e_grid
+    if kmin > kmax:
+        raise ValueError(f'Invalid Hansen harmonic interval [{kmin}, {kmax}]')
     n_k = kmax - kmin + 1
     values = {m: np.zeros((len(e_grid), n_k)) for m in range(-n_deg, n_deg + 1)}
 

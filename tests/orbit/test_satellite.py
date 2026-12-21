@@ -1904,12 +1904,10 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
             else -258
         )
         high = 663 if short == 'positive' else 664
+        start = 0 if short in ('complete', 'stationary') else -485
         stop = 484 if short == 'zero' else 485
         entry.nmk = np.array(
-            [
-                (2, 0, k)
-                for k in range(0 if short in ('complete', 'stationary') else -485, stop + 1)
-            ]
+            [(2, 0, k) for k in range(start, stop + 1)]
             + [(2, 2, k) for k in range(low, high + 1)]
         )
         entry.LNk = np.full(len(entry.nmk), 0j if short == 'stationary' else -1e-3j)

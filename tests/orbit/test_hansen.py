@@ -712,7 +712,6 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
     modes = np.array(
         [-1432, -1062, -592, -485, -258, -40, -2, 0, 2, 40, 258, 485, 592, 664, 1062, 1432]
     )
-    errors = []
     for e in (0.92, 0.95):
         k, values = get_all_m_hansen(e, 2, -1432, 1432)
         for m, coefficients in values.items():
@@ -720,7 +719,8 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
             coarse = _hansen_integral(e, m, modes, 16384)
             np.testing.assert_allclose(coarse, direct, atol=1e-12, rtol=0)
             np.testing.assert_allclose(coefficients[modes - k[0]], direct, atol=1e-12, rtol=0)
-            errors.append(abs(coefficients[modes - k[0]] - direct))
+            if e == 0.95 and m == 2:
+                peak_curve, integral = coefficients, direct
     grid = hansen_mod._hansen_table.e_grid
     midpoints, fractions = [], []
     for mid in (grid[1:] + grid[:-1]) / 2:
@@ -738,18 +738,18 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
         get_all_m_hansen(np.nextafter(0.95, 1), 2, 0, 0)
 
     def figure():
-        """Compare absolute quadrature errors and relative errors between grid points."""
+        """Compare coefficients with quadrature and show the interpolation error."""
         import matplotlib.pyplot as plt
 
         fig, (left, right) = plt.subplots(1, 2, figsize=(7, 3.2), layout='constrained')
-        left.plot(modes, np.max(errors, axis=0) * 1e15, 'o')
+        (line,) = left.plot(k, peak_curve)
+        left.plot(modes, integral, 'o', mfc='none', color=line.get_color())
         left.set_xlabel('Harmonic index k')
-        left.set_ylabel('Peak absolute error ($10^{-15}$)')
+        left.set_ylabel('Hansen coefficient (m = 2)')
         right.plot(midpoints, np.array(fractions) * 1e6)
         right.set_xlabel('Eccentricity')
         right.set_ylabel('Midpoint error (ppm of peak)')
-        for axis in (left, right):
-            axis.set_ylim(bottom=0)
+        right.set_ylim(bottom=0)
         return fig
 
     validation_plot(figure, 'orbit_hansen_errors')
@@ -848,3 +848,17 @@ def test_invalid_hansen_interval(monkeypatch):
         with pytest.raises(ValueError, match='Hansen'):
             init_hansen_table(np.array(grid), low, high)
         assert hansen_mod._hansen_table is None
+
+
+def test_hansen_brackets_keep_separate_response_checks(monkeypatch):
+    """A successful check at one node cannot cover a wider interval or another body."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    init_k_range_table(np.array([0.92, 0.95]))
+    modes = np.array([(2, 2, k) for k in range(-258, 665)])
+    checked = set()
+    assert hansen_mod.response_covers(0.92, modes, [2], checked)
+    assert checked == {(0, 0)}
+    assert hansen_mod.response_covers(0.92, modes, [2], checked)
+    assert not hansen_mod.response_covers(0.93, modes, [2], checked)
+    assert not hansen_mod.response_covers(0.92, modes[:-1], [2], set())
+    assert not hansen_mod.response_covers(0.92, modes.astype(float) + [0, 0, 0.5], [2])

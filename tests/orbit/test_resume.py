@@ -457,7 +457,7 @@ def test_snapshot_hansen_limits_include_the_order_zero_mirror(
     tmp_path, monkeypatch, caplog, order, k, valid
 ):
     """Both endpoints are valid, but order zero also needs the coefficient at -k."""
-    monkeypatch.setattr('proteus.orbit.resume.default_k_limits', lambda: (-2, 4))
+    monkeypatch.setattr('proteus.orbit.resume.snapshot_k_limits', lambda: (-2, 4))
     orbit, row, tides, interior = _case('ps1d')
     modes = np.array([[2, 0, 1], [2, order, k]])
     for entry in tides.interactions:
@@ -524,7 +524,7 @@ def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
     from proteus.orbit import hansen
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
-    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    hansen.init_k_range_table(np.array([0.89, 0.95]))
     orbit, row, tides, interior = _case('ps1d')
     row['eccentricity_sat'] = eccentricity
     for entry in tides.interactions:
@@ -638,6 +638,7 @@ def test_resume_custom_harmonic_window(tmp_path, monkeypatch):
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
     monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.0, 0.9]))
     hansen.init_hansen_table(np.array([0.0, 0.9]), -1, 4)
     orbit, row, tides, interior = _case('ps1d')
     for entry in tides.interactions:

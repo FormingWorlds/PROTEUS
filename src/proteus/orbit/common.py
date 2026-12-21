@@ -116,9 +116,13 @@ def _orbit_jacobian(fun, t, y, *params):
         probe[j] += step
         try:
             rate = fun(t, probe, *params)
-        except (HansenEccentricityError, HansenResponseError):
+        except (HansenEccentricityError, HansenResponseError) as outside:
             probe[j] = y[j] - step
-            rate = fun(t, probe, *params)
+            try:
+                rate = fun(t, probe, *params)
+            except HansenEccentricityError:
+                # The positive probe can require more modes at the lowest grid node.
+                raise outside from None
         jac[:, j] = (rate - base) / (probe[j] - y[j])
     return jac
 
@@ -152,7 +156,7 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
             self._advance(t0, state, initial=True)
 
         def _counted_rate(self, t, y):
-            """Count Jacobian probes and retain the count across grid retries."""
+            """Count all rate evaluations, including Jacobian probes and grid retries."""
             if self._calls >= _MAX_RATE_CALLS:
                 raise _RateLimit(f'{method} exhausted {self._calls} rate evaluations')
             self._calls += 1
@@ -162,21 +166,7 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
             """Record the trial interval, including probes of the initial slope."""
             if t != self._start:
                 self._interval = abs(t - self._start)
-            try:
-                value = self._rhs(t, y)
-            except HansenResponseError:
-                # A Jacobian probe at the accepted orbit can cross a harmonic boundary.
-                if (
-                    t == self._start
-                    and self._valid_start
-                    and solver in (integrate.Radau, integrate.BDF)
-                    and self._options.get('jac') is None
-                ):
-                    self._interval = 0
-                    raise HansenEccentricityError(
-                        'Jacobian probe outside tidal response'
-                    ) from None
-                raise
+            value = self._rhs(t, y)
             self._valid_start = True
             return value
 
@@ -216,17 +206,19 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
                     if initial:
                         return
                     return super().step()
-                except HansenEccentricityError:
+                except (HansenEccentricityError, HansenResponseError) as exc:
                     if not self._valid_start:
                         raise
                     if (
-                        solver in (integrate.Radau, integrate.BDF)
+                        solver in (integrate.Radau, integrate.BDF, integrate.LSODA)
                         and self._options.get('jac') is None
                     ):
                         self._options['jac'] = self._jacobian
-                        if not self._interval:
+                        if not self._interval or isinstance(exc, HansenResponseError):
                             restart = True
                             continue
+                    if isinstance(exc, HansenResponseError):
+                        raise
                     if not self._interval or self._retries == 8:
                         raise
                     first = min(self._interval / 2, self._max_step, abs(self._bound - t))

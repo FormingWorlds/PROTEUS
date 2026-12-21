@@ -12,5 +12,5 @@ def snapshot_hansen_limits():
     """Snapshots need only the widest harmonic range, at the largest grid eccentricity."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hansen, '_k_range_table', None)
-        hansen.init_k_range_table(e_grid=hansen._FULL_GRID[-1:])
+        hansen.init_k_range_table(e_grid=hansen._FULL_GRID[[0, -1]])
         yield
