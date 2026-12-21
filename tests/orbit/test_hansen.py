@@ -125,27 +125,14 @@ def test_kepler_newton_satisfies_equation_residual(M, e):
     assert abs(np.mod(residual + np.pi, 2 * np.pi) - np.pi) < 1e-9
 
 
-def test_kepler_newton_returns_finite_result_when_iteration_cap_is_hit():
-    """At extreme eccentricity near periapsis (e=0.999, small M), the
-    fixed 10-iteration cap is exhausted without reaching the 1e-13
-    convergence threshold -- this is well beyond the e<=0.95 range the
-    module's own docstring says the application targets, but the
-    solver must still return a finite value (its best estimate after
-    10 iterations) rather than exiting the loop with a stale/undefined
-    E, silently truncating, or raising.
-    """
-    M = np.array([0.001])
-    e = 0.999
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('e', [0.9, 0.92, 0.95, 0.99, 0.999])
+def test_kepler_near_periapsis(e):
+    """Check both sides of periapsis on a uniform grid in mean anomaly."""
+    M = np.arange(8192) * (2 * np.pi / 8192)
     E = kepler_newton(M, e)
-    assert np.all(np.isfinite(E))
-    # The residual is not machine-precision here (that's the point --
-    # the cap was hit before full convergence), but it must still be
-    # much smaller than a non-iterating guess (E=M) would leave: a
-    # regression that broke the Newton step entirely (e.g. returned M
-    # unchanged) would leave a residual of order e ~ 1, not the ~1e-2
-    # this partially-converged case actually achieves.
-    residual = abs(E[0] - e * np.sin(E[0]) - M[0])
-    assert residual < 1e-1
+    assert np.all((0 <= E) & (E < 2 * np.pi))
+    np.testing.assert_allclose(E - e * np.sin(E), M, rtol=0, atol=2e-14)
 
 
 # ---------------------------------------------------------------------------
@@ -640,11 +627,11 @@ def _hansen_integral(e, m, modes, samples):
 
     The Jacobian dM/dE = r/a changes the power of r/a from -3 to -2.
     """
-    E = np.arange(samples) * (2 * np.pi / samples)
+    E = np.arange(-samples // 2, samples // 2) * (2 * np.pi / samples)
     M = E - e * np.sin(E)
     v = 2 * np.arctan2(np.sqrt(1 + e) * np.sin(E / 2), np.sqrt(1 - e) * np.cos(E / 2))
     phase = m * v - modes[:, None] * M
-    return np.mean(np.cos(phase) / (1 - e * np.cos(E)) ** 2, axis=1)
+    return np.mean(np.cos(phase) / ((1 - e) + 2 * e * np.sin(E / 2) ** 2) ** 2, axis=1)
 
 
 @pytest.mark.reference_pinned
@@ -686,3 +673,55 @@ def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation
         return fig
 
     validation_plot(figure, 'orbit_hansen_integral')
+
+
+@pytest.mark.physics_invariant
+def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
+    """Exercise the real high nodes and both signed ends of the spectrum."""
+    select = hansen_mod._select_k_range
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(
+        hansen_mod, '_select_k_range', lambda e: select(e) if e >= 0.9 else (-4, 6)
+    )
+    assert kmin_kmax_for_e(0.9) == (-333, 460)
+    assert kmin_kmax_for_e(0.92) == (-485, 664)
+    assert padded_k_range_for_evection(0.89, 0.2, 1) == (-1062, 1432)
+    assert padded_k_range_for_evection(0.89, 0.2, 1, e_cap=0.92) == (-485, 664)
+    assert hansen_mod.default_k_limits() == (-1432, 1432)
+    with pytest.raises(hansen_mod.HansenEccentricityError, match='Hansen limit 0.95'):
+        padded_k_range_for_evection(np.nextafter(0.95, 1), 0, 0, e_cap=0.9)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.timeout(60)
+def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch):
+    """Use Eq. 49 at the outer nodes and test interpolation against a direct FFT."""
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    init_k_range_table(np.array([0.9, 0.92, 0.95]))
+    # Keep one full low node to compare its coefficients before and after extension.
+    monkeypatch.setattr(hansen_mod, '_DEFAULT_E_GRID', np.array([0.0, 0.9]))
+    init_hansen_table()
+    prior = get_all_m_hansen(0.9, 2, -460, 460)[1]
+    modes = np.array([-1432, -1062, -485, -40, -2, 0, 2, 40, 485, 664, 1062, 1432])
+    for e in (0.92, 0.95):
+        k, values = get_all_m_hansen(e, 2, -1432, 1432)
+        for m, coefficients in values.items():
+            direct = _hansen_integral(e, m, modes, 32768)
+            coarse = _hansen_integral(e, m, modes, 16384)
+            np.testing.assert_allclose(coarse, direct, atol=1e-12, rtol=0)
+            np.testing.assert_allclose(coefficients[modes - k[0]], direct, atol=1e-12, rtol=0)
+    grid = hansen_mod._hansen_table.e_grid
+    for mid in (grid[1:] + grid[:-1]) / 2:
+        if mid <= 0.9:
+            continue
+        _, interpolated = get_all_m_hansen(mid, 2, -1432, 1432)
+        reference = np.array([hansen_fft(-3, m, mid, -1432, 1432)[1] for m in range(-2, 3)])
+        assert np.max(abs(np.array(list(interpolated.values())) - reference)) < 4e-5 * np.max(
+            abs(reference)
+        )
+    for m, old in prior.items():
+        np.testing.assert_array_equal(get_all_m_hansen(0.9, 2, -460, 460)[1][m], old)
+    with pytest.raises(hansen_mod.HansenEccentricityError, match='Hansen limit 0.95'):
+        get_all_m_hansen(np.nextafter(0.95, 1), 2, 0, 0)
