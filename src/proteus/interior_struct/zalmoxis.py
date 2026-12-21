@@ -3238,6 +3238,9 @@ def generate_spider_tables(config: Config, outdir: str):
             **lowt_kw,
         )
 
+        if not _has_phase_masks(gen_dir):
+            raise RuntimeError('Zalmoxis must write both solid and melt validity masks.')
+
         # Publish staged tables into the shared cache with atomic renames.
         if gen_dir != spider_eos_dir:
             _publish_ps_tables(gen_dir, spider_eos_dir)
