@@ -56,15 +56,16 @@ def check_ps0d_restart(orbit, output):
         if (
             'ps0d_law' in rows
             and rows['ps0d_law'].eq(1).all()
-            and 'M_planet_ps0d' in rows
-            and np.isfinite(rows['M_planet_ps0d']).all()
-            and rows['M_planet_ps0d'].gt(0).all()
+            and all(
+                key in rows and np.isfinite(rows[key]).all() and rows[key].gt(0).all()
+                for key in ('M_planet_ps0d', 'ps0d_dt_yr')
+            )
         ):
             if not requested:
                 raise RuntimeError('Cannot resume ps0d with a different satellite model.')
             return
     raise RuntimeError(
-        'Cannot resume ps0d without the reduced-mass spin law and a valid orbital mass. '
+        'Cannot resume ps0d without the reduced-mass spin law and a valid orbital mass and substep. '
         'Start a new run at t = 0.'
     )
 
@@ -216,6 +217,8 @@ def restore_orbit(orbit, folder, row, interior):
             'can belong to a different step. The orbit substep resets to orbit.solver.dt0_yr.'
         )
         return Tides_t(needs_response=True)
+    if orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite:
+        return Tides_t(dt_yr=row['ps0d_dt_yr'])
     if not _active(orbit):
         return Tides_t()
     path = _path(folder, row)

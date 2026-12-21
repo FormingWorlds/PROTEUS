@@ -1083,6 +1083,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         'ps0d_law',
+        'ps0d_dt_yr',
         'M_planet_ps0d',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
@@ -1169,6 +1170,7 @@ def GetHelpfileKeys():
         'ecc_dot_sat',      # eccentricity derivative [1 s-1]
         'plan_sat_am',      # angular momentum of satellite+planet [kg m2 s-1]
         'M_planet_ps0d',    # planet mass at the last accepted ps0d orbit [kg]
+        'ps0d_dt_yr',       # next orbital substep for ps0d [yr]
         'ps0d_law',         # 1 for ps0d with reduced mass, 0 otherwise [1]
         'axial_period_sat', # day length of satellite around its axis [s]
 

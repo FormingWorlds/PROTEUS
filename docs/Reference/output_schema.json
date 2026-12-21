@@ -513,6 +513,27 @@
       "consumers_possible": []
     },
     {
+      "name": "ps0d_dt_yr",
+      "unit": "yr",
+      "description": "next orbital substep for ps0d",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/satellite.py",
+          "condition": "orbit.satellite = true"
+        },
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "orbit"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "ps0d_law",
       "unit": "1",
       "description": "1 for ps0d with reduced mass, 0 otherwise",

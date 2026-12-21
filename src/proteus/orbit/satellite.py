@@ -435,6 +435,7 @@ def evolve_orbit_satellite(
         if incomplete:
             raise SatelliteOrbitError(f'ps0d cannot complete the tidal step: {incomplete}.')
         hf_row.update(trial)
+        hf_row['ps0d_dt_yr'] = tides_o.dt_yr
 
     # After the adaptive substep controller has completed, update the evection resonance state
     in_band = bool(resonance_state.get('active', False))
