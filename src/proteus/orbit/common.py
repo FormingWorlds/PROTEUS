@@ -299,7 +299,10 @@ def run_adaptive_orbit_substeps(
     # Loop until the requested total time has been advanced, or until the
     # maximum number of substeps has been reached.
     while t_elapsed < t_total_yr and n_steps < solver.max_substeps:
-        dt_yr = min(dt_yr, t_total_yr - t_elapsed)
+        remaining = t_total_yr - t_elapsed
+        dt_yr = min(dt_yr, remaining)
+        # Adding the rounded remainder can fall one ulp short of the end.
+        end_yr = t_total_yr if model == 'ps0d' and dt_yr == remaining else t_elapsed + dt_yr
 
         # Stage this substep's tentative changes in an overlay rather than
         # mutating hf_row directly, so a rejected attempt costs nothing to
@@ -311,7 +314,7 @@ def run_adaptive_orbit_substeps(
                 # If ramping C_planet, compute the linearly-interpolated target for
                 # this substep and rescale the planet's spin to conserve AM.
                 if ramp_c_planet:
-                    frac = min(1.0, (t_elapsed + dt_yr) / t_total_yr)
+                    frac = min(1.0, end_yr / t_total_yr)
                     target_this_substep = (
                         C_p_call_start + (C_p_call_target - C_p_call_start) * frac
                     )
@@ -408,7 +411,7 @@ def run_adaptive_orbit_substeps(
             on_accept_fn(hf_row, extra)
 
         # Update the elapsed time and step count, and log progress every 5000 accepted steps.
-        t_elapsed += dt_yr
+        t_elapsed = end_yr
         n_steps += 1
 
         if n_steps % 5000 == 0:
@@ -434,8 +437,7 @@ def run_adaptive_orbit_substeps(
                 exit_reason = 'cumulative drift cap reached'
                 log.debug(
                     '%s: cumulative drift cap reached at t_elapsed=%.6e/%.6e yr '
-                    '(n_steps=%d) -- tripped: %s. Stopping so the tidal forcing '
-                    'can be refreshed before advancing further.',
+                    '(n_steps=%d), limits exceeded: %s',
                     log_label,
                     t_elapsed,
                     t_total_yr,
@@ -449,7 +451,9 @@ def run_adaptive_orbit_substeps(
         if all(value < 0.3 * rel_change_limits[key] for key, value in rel_changes.items()):
             dt_yr = min(dt_yr * solver.growth, dt_max)
 
-    if t_elapsed < t_total_yr - 1e-9:
+    complete = t_elapsed >= (t_total_yr if model == 'ps0d' else t_total_yr - 1e-9)
+    if not complete:
+        exit_reason = exit_reason or f'hit max_substeps={solver.max_substeps}'
         log.warning(
             '%s: only advanced %.3e of the requested %.3e yr (%d accepted / '
             '%d rejected internal steps); reason: %s',
@@ -458,7 +462,7 @@ def run_adaptive_orbit_substeps(
             t_total_yr,
             n_steps,
             n_rejected,
-            exit_reason or f'hit max_substeps={solver.max_substeps}',
+            exit_reason,
         )
 
     # Log the exit status of this call, including the final elapsed time, number of steps, and whether
@@ -473,11 +477,11 @@ def run_adaptive_orbit_substeps(
         n_steps,
         n_rejected,
         dt_yr,
-        t_elapsed >= t_total_yr - 1e-9,
+        complete,
     )
 
-    if model == 'ps0d' and t_elapsed < t_total_yr:
-        return exit_reason or f'hit max_substeps={solver.max_substeps}'
+    if model == 'ps0d' and not complete:
+        return exit_reason
 
     # Persist the controller's own step-size state for the next call.
     tides_o.dt_yr = dt_yr
