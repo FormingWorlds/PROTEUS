@@ -1000,7 +1000,7 @@ def test_ps0d_prediction_near_synchronism(ratio):
     interior = SimpleNamespace(mass=np.array([4e24]), tides=np.zeros(1))
     gm = const_G * (_PS0D_MPL + _PS0D_MSA)
     row['axial_period'] = 2 * np.pi / (ratio * np.sqrt(gm / _PS0D_SMA**3))
-    for _ in range(8):
+    for _ in range(24):
         n = np.sqrt(gm / row['semimajorax_sat'] ** 3)
         gap = 2 * np.pi / row['axial_period'] / n - 1
         power = 1e18 * gap**2
