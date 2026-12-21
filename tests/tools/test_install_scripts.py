@@ -2704,7 +2704,7 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, state, pip_code, probe_co
         assert 'fwl-aragog' not in install
     if state != 'broken' or probe_code:
         assert (
-            'FormingWorlds/aragog.git@41e7ccd75acc671a67af7da0e180ee7e059d8175' in installs[-1]
+            'FormingWorlds/aragog.git@b7b7511fcbb36536b4712e07a26d231f3abab69f' in installs[-1]
         )
     assert lines[-1] == (install if pip_code else lines[0])
 
