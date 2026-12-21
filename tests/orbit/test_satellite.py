@@ -1938,3 +1938,31 @@ def test_ps0d_constant_power(validation_plot):
         return fig
 
     validation_plot(figure, 'orbit_satellite_power')
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_tangent_synchronism():
+    """At the minimum synchronous momentum the two synchronous radii coincide."""
+    row = _circular_row()
+    mass, moon, inertia = row['M_int'], row['M_sat'], row['C_int']
+    mu = mass * moon / (mass + moon)
+    gm = const_G * (mass + moon)
+    critical = np.sqrt(3 * inertia / mu)
+    synchronous = np.sqrt(gm / critical**3)
+    a = critical * 1.5
+    spin = (
+        inertia * synchronous + mu * np.sqrt(gm * critical) - mu * np.sqrt(gm * a)
+    ) / inertia
+    drop = (
+        inertia * (spin**2 - synchronous**2) / 2
+        + const_G * mass * moon * (1 / critical - 1 / a) / 2
+    )
+    years = drop / (row['Q_tidal_W'] * secs_per_year)
+    assert 0 < spin < np.sqrt(gm / a**3) and years > 0
+    row.update(semimajorax_sat=a, axial_period=2 * np.pi / spin)
+    short = row.copy()
+    ps0d(short, 0.5 * years, _precise_config())
+    assert critical < short['semimajorax_sat'] < a
+    with pytest.raises(RuntimeError, match='synchronism'):
+        ps0d(row, 1.1 * years, _precise_config())
+    assert row['semimajorax_sat'] == a
