@@ -68,6 +68,7 @@ from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
     SatelliteOrbitError,
+    SynchronousRotationError,
     _flush_fine_evection_csv,
     _in_evection_band,
     _solve_e_stationary,
@@ -945,6 +946,7 @@ def test_ps0d_rescale_cannot_cross_synchronism():
     assert row['plan_sat_am'] == 0
 
 
+@pytest.mark.physics_invariant
 def test_ps0d_last_substep_covers_the_remainder():
     """The sum of two accepted steps can round below the requested interval."""
     row = _make_evolve_hf_row()
@@ -955,8 +957,13 @@ def test_ps0d_last_substep_covers_the_remainder():
     interior.dt = 0.46
     assert 0.21 + (interior.dt - 0.21) < interior.dt
     evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
-    assert row['semimajorax_sat'] > _PS0D_SMA
-    assert row['axial_period'] > _PS0D_AXIAL_PERIOD
+    a = row['semimajorax_sat']
+    w0, w1 = 2 * np.pi / _PS0D_AXIAL_PERIOD, 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0 - w1) * (w0 + w1) / 2
+    gain = const_G * _PS0D_MPL * _PS0D_MSA * (a - _PS0D_SMA) / (2 * a * _PS0D_SMA)
+    heat = row['Q_tidal_W'] * secs_per_year * 0.46
+    assert loss > gain > 0
+    assert loss - gain == pytest.approx(heat, rel=1e-4)
 
 
 @pytest.mark.parametrize('limited', [False, True])
@@ -1925,7 +1932,23 @@ def test_ps0d_tangent_synchronism():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('method', ['BDF', 'LSODA'])
+def test_ps0d_solver_failure_far_from_synchronism(monkeypatch):
+    """A short step far from synchronism preserves the solver error."""
+    row = _circular_row()
+    before = row.copy()
+
+    def fail(*args, **kwargs):
+        """Simulate a failed integration."""
+        raise FloatingPointError('solver failed')
+
+    monkeypatch.setattr('proteus.orbit.satellite.solve_ivp', fail)
+    with pytest.raises(FloatingPointError, match='solver failed'):
+        ps0d(row, 1.0, _precise_config())
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['RK45', 'RK23', 'DOP853', 'Radau', 'BDF', 'LSODA'])
 def test_ps0d_stage_overshoot_before_synchronism(method):
     """Distinguish a predictor beyond synchronism from a step with enough heat to reach it."""
     from scipy.optimize import brentq
@@ -1950,11 +1973,45 @@ def test_ps0d_stage_overshoot_before_synchronism(method):
     assert years > 0
     row['axial_period'] = 2 * np.pi / spin
     config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(method=method)))
-    with pytest.raises(RuntimeError, match='synchronism'):
+    with pytest.raises(SynchronousRotationError, match='synchronism'):
         ps0d(row, 1.01 * years, config)
     ps0d(row, 0.9999 * years, config)
     assert a < row['semimajorax_sat'] < limit
     assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / row['semimajorax_sat'] ** 3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['RK45', 'RK23', 'DOP853', 'Radau', 'BDF', 'LSODA'])
+def test_ps0d_near_synchronism_advances_or_stops_without_partial_work(method):
+    """Just below synchronism a failed solve must report the physical stop."""
+    from scipy.optimize import brentq
+
+    row = _circular_row()
+    before = row.copy()
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_int'], row['M_sat'], row['C_int']
+    gm = const_G * (mass + moon)
+    spin = 2 * np.pi / row['axial_period']
+    mu = mass * moon / (mass + moon)
+    total = inertia * spin + mu * np.sqrt(gm * a)
+
+    def difference(radius):
+        """Return the angular momentum excess of a synchronous orbit in kg m²/s."""
+        return (inertia + mu * radius**2) * np.sqrt(gm / radius**3) - total
+
+    limit = brentq(difference, a, 1e3 * a)
+    drop = inertia * (spin**2 - gm / limit**3) / 2
+    drop -= const_G * mass * moon * (1 / a - 1 / limit) / 2
+    years = (1 - 1e-12) * drop / (row['Q_tidal_W'] * secs_per_year)
+    config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(method=method)))
+    try:
+        ps0d(row, years, config)
+    except SynchronousRotationError as exc:
+        assert 'synchronism' in str(exc)
+        assert row == before
+    else:
+        radius = row['semimajorax_sat']
+        assert a < radius < limit
+        assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / radius**3)
 
 
 @pytest.mark.physics_invariant
