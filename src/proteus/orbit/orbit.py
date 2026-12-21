@@ -212,9 +212,11 @@ def evolve_orbit_star(
 
 def sp0d(hf_row: dict, dt: float, config: Config):
     """Evolve the planet's semi-major axis and eccentricity via
-    Driscoll & Barnes (2015), Eqs. 15 and 16. The model has no
-    independent spin state. For negative Imk2, a nonzero eccentricity
-    decays and the orbit shrinks. A circular orbit stays fixed.
+    Driscoll & Barnes (2015), Eq. 15-16. Angular momentum is deliberately
+    not tracked: the model has no spin/rotation state (contrast sp1d), so
+    there is no conserved AM quantity to check. See "Star-planet models"
+    in docs/Explanations/orbit.md for the model's scope and its sign-
+    convention mismatch with PROTEUS's tidal modules.
 
     Parameters
     ----------
@@ -230,8 +232,10 @@ def sp0d(hf_row: dict, dt: float, config: Config):
 
     def de_dt(a, e, params):
         """ODE for orbital eccentricity, Driscoll & Barnes (2015) Eq. 16.
-
-        Negative Imk2 gives a negative derivative for positive eccentricity.
+        Sign convention: PROTEUS's tidal modules feed a positive Imk2,
+        which expands the orbit rather than circularising it (see
+        docs/Explanations/orbit.md); do not invert without checking every
+        Imk2 producer.
         """
         Imk2, Mst, G, Rpl, Mpl = params
         return (21 / 2) * Imk2 * Mst**1.5 * G**0.5 * Rpl**5 / (Mpl * a**6.5) * e
