@@ -533,13 +533,17 @@ def _star_case():
 
 
 @pytest.mark.parametrize('response', ['star', 'satellite'])
-def test_star_checkpoint_requires_stellar_forcing(tmp_path, response):
+def test_star_checkpoint_requires_stellar_forcing(tmp_path, caplog, response):
     """A satellite perturber cannot supply the spectrum for a star orbit."""
     orbit, row, tides, interior = _star_case()
     orbit.perturber = 'satellite'
     tides.interactions[0].perturber = response
     save_orbit(orbit, tmp_path, row, tides, interior)
     assert not list(tmp_path.iterdir())
+    assert caplog.messages == [
+        f"Cannot save {tmp_path}/12p250_orbit.nc (sp1d requires orbit.perturber = 'star')."
+    ]
+    assert caplog.records[0].levelname == 'WARNING'
     assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
 
 
@@ -659,7 +663,11 @@ def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
     assert list(tmp_path.iterdir()) == [good]
     assert good.read_bytes() == original
 
-    damaged = good.rename(tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc'))
+    path = tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc')
+    assert caplog.messages == [f'Cannot save {path} (nonfinite star orbit coordinate {field}).']
+    assert caplog.records[0].levelname == 'WARNING'
+    caplog.clear()
+    damaged = good.rename(path)
     with nc.Dataset(damaged, 'a') as ds:
         ds.setncattr(field, value)
     target = SimpleNamespace(nlev_s=2)
