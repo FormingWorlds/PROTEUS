@@ -545,6 +545,16 @@ def test_a_seed_at_or_below_the_mass_threshold_warns_at_the_seed_call(caplog, th
         for _ in range(2):  # the seed call, then a conserving call
             _outgas(config, row, _Chemistry())
             assert caplog.text.count('outgas.mass_thresh') == int(warns)
+            if warns:
+                (msg,) = [
+                    r.getMessage()
+                    for r in caplog.records
+                    if 'outgas.mass_thresh' in r.getMessage()
+                ]
+                assert f'{O_SEED:.3e} kg' in msg
+                assert f'{thresh:.3e} kg' in msg
+                assert 'too small' in msg and 'IW-4.000' in msg
+                assert 'planet.fO2_source = "user_constant"' in msg and 'fixed' in msg
     assert row['O_kg_seed'] == O_SEED
 
 

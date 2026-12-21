@@ -1781,6 +1781,35 @@ class TestGridFromConfig:
         assert os.listdir(fake_proteus_dir / 'output') == ['unit_grid']
         assert calls == []
 
+    @pytest.mark.parametrize(
+        'axis, sources, warn',
+        [
+            ('outgas.fO2_shift_IW', None, True),
+            ('outgas.fO2_shift_IW', ['user_constant'], False),
+            ('outgas.fO2_shift_IW', ['user_constant', 'from_O_budget'], True),
+            ('planet.mass_tot', None, False),
+        ],
+    )
+    def test_grid_warns_once_for_starting_offset(
+        self, fake_proteus_dir, monkeypatch, axis, sources, warn
+    ):
+        """Report a sweep of the starting offset once, even in a mixed grid."""
+        dims = {axis: {'method': 'direct', 'values': [1.0, 2.0]}}
+        if sources:
+            dims['planet.fO2_source'] = {'method': 'direct', 'values': sources}
+        grid_path = _valid_grid(fake_proteus_dir, monkeypatch, **dims)
+        grid_from_config(str(grid_path), test_run=True)
+        output = fake_proteus_dir / 'output' / 'unit_grid'
+        assert len(list((output / 'cfgs').glob('case_*.toml'))) == 2 * len(sources or [None])
+        messages = [
+            line
+            for line in (output / 'manager.log').read_text().splitlines()
+            if 'outgas.fO2_shift_IW' in line and 'starting offset' in line
+        ]
+        assert len(messages) == int(warn)
+        if warn:
+            assert 'WARNING' in messages[0] and 'from_O_budget' in messages[0]
+
     def test_a_valid_grid_builds_each_case_once_and_logs_its_setup(
         self, fake_proteus_dir, monkeypatch
     ):

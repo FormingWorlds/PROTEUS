@@ -596,7 +596,7 @@ def test_planet_oxygen_mode_explicit_accepts_all_four_documented_modes(mode):
 
 
 # ---------------------------------------------------------------------------
-# planet_fO2_source_compat: four rejection rules + one warning
+# Oxygen source compatibility and the offset in the input file
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
 def test_fO2_source_user_constant_accepts_all_O_modes():
@@ -771,43 +771,43 @@ def test_fO2_source_from_O_budget_rejects_dummy_outgas():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_O_budget_warns_when_fO2_shift_IW_set():
-    """from_O_budget derives the buffer offset from the O budget, so a
-    user-supplied fO2_shift_IW is used only as the solver's initial
-    guess, not as the buffered offset; surface this as a UserWarning at
-    config load.
-    """
-    instance = _make_config_instance(
-        **{
-            'planet.fO2_source': 'from_O_budget',
-            'planet.elements': SimpleNamespace(O_mode='ppmw'),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 4.0,
-        }
-    )
-    with pytest.warns(UserWarning, match=r'used only as the solver initial fO2 guess') as warns:
-        planet_fO2_source_compat(instance, None, None)
-    # Exactly one warning must fire (not two, not zero).
-    assert len(warns) == 1
-    # Discrimination: the warning must echo the offending numeric value so the
-    # user can locate it in their TOML. A regression that emitted a generic
-    # message without the value would fail.
-    msg = str(warns[0].message)
-    assert '4.0' in msg or '4.000' in msg
-
-
-@pytest.mark.unit
-def test_fO2_source_from_O_budget_silent_at_default_offset():
-    """The default offset is only an initial guess for an explicit oxygen mass."""
-    import warnings
-
-    instance = _make_config_instance(**{'planet.elements': SimpleNamespace(O_mode='ppmw')})
-    assert instance.planet.fO2_source == 'from_O_budget'
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')  # any warning becomes an error
-        result = planet_fO2_source_compat(instance, None, None)
-    assert result is None
-    assert instance.outgas.fO2_shift_IW == pytest.approx(2.0)
+@pytest.mark.parametrize(
+    'source, mode, shift, warn',
+    [
+        ('from_O_budget', 'kg', None, False),
+        ('from_O_budget', 'kg', 0.0, False),
+        ('from_O_budget', 'kg', 2.0, True),
+        ('from_O_budget', 'ppmw', 4.0, True),
+        ('from_O_budget', 'kg', -2.0, True),
+        ('from_O_budget', 'ic_chemistry', 2.0, False),
+        ('user_constant', 'kg', 2.0, False),
+    ],
+)
+def test_budget_warning_for_explicit_offset(tmp_path, recwarn, source, mode, shift, warn):
+    """Only a nonzero offset supplied alongside an explicit O budget merits a warning."""
+    path = tmp_path / 'oxygen.toml'
+    budget = 100.0 if mode == 'ppmw' else 1e20
+    lines = [
+        'config_version = "3.3"',
+        f'planet.fO2_source = "{source}"',
+        f'planet.elements.O_mode = "{mode}"',
+    ]
+    if mode != 'ic_chemistry':
+        lines.append(f'planet.elements.O_budget = {budget}')
+    if shift is not None:
+        lines.append(f'outgas.fO2_shift_IW = {shift}')
+    path.write_text('\n'.join(lines))
+    cfg = read_config_object(path)
+    assert cfg.outgas.fO2_shift_IW == pytest.approx(2.0 if shift is None else shift)
+    messages = [
+        str(w.message)
+        for w in recwarn
+        if w.category is UserWarning and 'fO2_shift_IW' in str(w.message)
+    ]
+    assert len(messages) == int(warn)
+    if warn:
+        assert f'outgas.fO2_shift_IW = {shift:.3f}' in messages[0]
+        assert 'initial' in messages[0] and 'guess' in messages[0]
 
 
 # ---------------------------------------------------------------------------
@@ -2634,18 +2634,3 @@ def test_the_config_reader_checks_the_reference_seed_against_t_floor(tmp_path, T
         return
     with pytest.raises(ValueError, match='lies below outgas.T_floor'):
         read_config_object(path)
-
-
-@pytest.mark.parametrize('setting, warn', [('', False), ('outgas.fO2_shift_IW = 0.0', True)])
-def test_budget_warning_distinguishes_the_default_from_zero(tmp_path, setting, warn, recwarn):
-    """The default offset is not a request for a fixed buffer."""
-    from proteus.config import read_config_object
-
-    path = tmp_path / 'oxygen.toml'
-    path.write_text(
-        f'config_version = "3.3"\n{setting}\n'
-        'planet.elements.O_mode = "kg"\nplanet.elements.O_budget = 1e20\n'
-    )
-    cfg = read_config_object(path)
-    assert cfg.planet.fO2_source == 'from_O_budget'
-    assert any('fO2_shift_IW' in str(w.message) for w in recwarn) is warn
