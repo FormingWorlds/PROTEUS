@@ -395,16 +395,8 @@ def test_run_adaptive_orbit_substeps_logs_progress_every_5000_accepted_steps(cap
     assert any('n_steps=5000' in msg for msg in progress_records)
 
 
-def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
-    """The cumulative drift cap must fire for ``model='ps0d'`` but be a
-    complete no-op for every other model (sp1d/ps1d/ps1d_evec), which
-    integrate eccentricity/spin directly and rely on the per-substep
-    check alone (see "Adaptive substep controller" in
-    docs/Explanations/orbit.md). Regression guard for a change that
-    accidentally re-widens the cap to non-ps0d models, which would
-    silently truncate their per-call progress and desync the main loop's
-    ``Time`` advance from what the orbit module actually achieved.
-    """
+def test_orbit_substeps_cover_full_interval_despite_cumulative_drift():
+    """Each model completes the interval if every substep meets the limits."""
     config = _make_solver_config(dt0_yr=1.0, dt_max_yr=1.0, max_rel_da=5.0)
     interior_o = _make_interior_o(dt=20.0)
 
@@ -432,14 +424,7 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
         )
         return hf_row['x']
 
-    # ps0d: the cumulative cap trips once accumulated |dx| exceeds 5.0,
-    # i.e. after 6 accepted 1.0-yr substeps (5.0 itself is not > 5.0).
-    assert run('ps0d') == pytest.approx(6.0, rel=1e-9)
-
-    # Every other model: no cumulative cap, so the full requested 20 yr
-    # is advanced despite the identical (and identically "tripping" once
-    # accumulated) rel_change_fn.
-    for other_model in ('sp1d', 'ps1d', 'ps1d_evec'):
+    for other_model in ('ps0d', 'sp1d', 'ps1d', 'ps1d_evec'):
         assert run(other_model) == pytest.approx(20.0, rel=1e-9)
 
 

@@ -824,8 +824,8 @@ def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('heating', [False, True])
-def test_ps0d_conserves_spin_across_inertia_changes(heating):
-    """Cover the full density change in increments within the cumulative drift limit."""
+def test_ps0d_conserves_spin_across_inertia_changes(heating, caplog):
+    """The inertia ramp alone cannot consume the tidal spin allowance."""
     row = _make_evolve_hf_row()
     config = _make_satellite_config('ps0d')
     if heating:
@@ -837,16 +837,13 @@ def test_ps0d_conserves_spin_across_inertia_changes(heating):
         interior.dt = years
         evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
 
-    advance(5500, 1e5 if heating else 1)
+    advance(5500, 1000)
     before = row.copy()
-    dt = 1e-6 if heating else 1
-    with pytest.raises(SatelliteOrbitError, match='cumulative drift cap'):
-        advance(6000, dt)
-    assert row == before
-
-    for density in range(5600, 6001, 100):
-        advance(density, dt / 5)
-    assert row['C_int'] == pytest.approx(before['C_int'] * 6000 / 5500, rel=1e-10)
+    advance(5800, 1000)
+    assert 'cumulative drift' not in caplog.text
+    assert row['C_int'] == pytest.approx(before['C_int'] * 5800 / 5500, rel=1e-10)
+    if not heating:
+        assert row['semimajorax_sat'] == before['semimajorax_sat']
     assert row['C_int'] / row['axial_period'] == pytest.approx(
         before['C_int'] / before['axial_period'], rel=1e-6 if heating else 1e-9
     )
@@ -968,8 +965,45 @@ def test_ps0d_last_substep_covers_the_remainder():
     assert loss - gain == pytest.approx(heat, rel=1e-4)
 
 
-@pytest.mark.parametrize('limited', [False, True])
-def test_ps0d_refuses_partial_heat_interval(limited):
+@pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (606734.907168143, 1.0)])
+def test_ps0d_completes_excess_drift(years, flux, caplog):
+    """Account for all the heat even if the last substep first exceeds a limit."""
+    row = _make_evolve_hf_row()
+    row['F_tidal'] = flux
+    row['Q_tidal_W'] = flux * 4 * np.pi * _PS0D_RPL**2
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = years
+    config = _make_satellite_config('ps0d')
+    evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+    a = row['semimajorax_sat']
+    w0, w1 = 2 * np.pi / _PS0D_AXIAL_PERIOD, 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0**2 - w1**2) / 2
+    gain = const_G * _PS0D_MPL * _PS0D_MSA * (1 / _PS0D_SMA - 1 / a) / 2
+    assert loss - gain == pytest.approx(row['Q_tidal_W'] * years * secs_per_year, rel=1e-4)
+    assert 1 - w1 / w0 > config.orbit.solver.max_rel_dOmega
+    warnings = [r for r in caplog.records if 'cumulative drift' in r.message]
+    assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
+    assert 'da/a=' in warnings[0].message and 'dOmega/Omega=' in warnings[0].message
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_rejects_wrong_heat_at_fixed_momentum(monkeypatch):
+    """Half the torque conserves momentum but accounts for too little heat."""
+    import proteus.orbit.satellite as satellite
+
+    exchange = satellite._tidal_exchange
+    monkeypatch.setattr(satellite, '_tidal_exchange', lambda *args: 0.5 * exchange(*args))
+    row = _make_evolve_hf_row()
+    row['Q_tidal_W'] = 1e17
+    before = row.copy()
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 10.0
+    with pytest.raises(SatelliteOrbitError, match='energy'):
+        evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    assert row == before
+
+
+def test_ps0d_refuses_partial_heat_interval():
     """Stop if the orbit cannot account for the full interval of prescribed heat."""
     state = dict(
         R_int=6.533829e6,
@@ -989,11 +1023,9 @@ def test_ps0d_refuses_partial_heat_interval(limited):
         radius=np.array([0.0, 3.0e6, 6.533829e6]), density=np.array([6000.0, 5500.0]), dt=3000.0
     )
     tides_o = Tides_t()
-    if limited:
-        config.orbit.solver.max_substeps = 1
+    config.orbit.solver.max_substeps = 1
     before = hf_row.copy()
-    reason = 'max_substeps' if limited else 'cumulative drift cap'
-    with pytest.raises(SatelliteOrbitError, match=reason):
+    with pytest.raises(SatelliteOrbitError, match='max_substeps'):
         evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
     assert hf_row == before
     assert tides_o.dt_yr is None

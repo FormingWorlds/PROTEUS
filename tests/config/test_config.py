@@ -3888,3 +3888,22 @@ def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
     assert 'planet.fO2_source = "user_constant"' in str(exc.value)
     path.write_text(text + '[planet]\nfO2_source = "user_constant"\n')
     assert read_config_object(path).planet.fO2_source == 'user_constant'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('include', [None, False, True])
+def test_ps0d_requires_satellite_at_load(tmp_path, include):
+    """Only an enabled moon supplies a mass and an orbital distance."""
+
+    def select(raw):
+        """Set the model and optionally supply the satellite flag."""
+        raw['orbit']['planet_satellite_model'] = 'ps0d'
+        raw['orbit']['satellite'] = {} if include is None else {'include_satellite': include}
+
+    path = _write_variant(tmp_path, 'moon.toml', select)
+    if include:
+        orbit = read_config_object(path).orbit
+        assert orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite
+    else:
+        with pytest.raises(ValueError, match='include_satellite'):
+            read_config_object(path)
