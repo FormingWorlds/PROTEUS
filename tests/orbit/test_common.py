@@ -1087,18 +1087,20 @@ def test_response_required_at_lower_grid_node(tidal_grid):
 
 
 @pytest.mark.physics_invariant
-def test_orbit_jacobian_at_zero_angle():
-    """A small change in angle must alter a rate with a nonzero offset."""
+@pytest.mark.parametrize('angle', [0.0, 1e-12, -1e-12])
+def test_orbit_jacobian_at_zero_angle(angle):
+    """Resolve small changes in eccentricity and evection angle against a nonzero offset."""
     from proteus.orbit.common import _orbit_jacobian
 
     def rate(t, y):
-        """Use a constant offset that hides the slope at machine precision."""
-        return np.array([1.0 + 0.2 * y[1], -y[1]])
+        """Return rates with independent eccentricity and angle derivatives."""
+        return np.array([1.0 + 0.2 * y[3], 1.0 + 0.2 * y[4], 0.0, -y[3], -y[4]])
 
-    state = np.array([0.5, 0.0])
-    jac = _orbit_jacobian(rate, 0, state)
-    np.testing.assert_array_equal(state, [0.5, 0])
-    np.testing.assert_allclose(jac[:, 1], [0.2, -1.0], rtol=1e-7, atol=0)
+    state = np.array([2e-7, 2e-7, 4e8, abs(angle), angle])
+    jac = _orbit_jacobian(rate, 0, state, atol=1e-9, model='ps1d_evec')
+    np.testing.assert_array_equal(state, [2e-7, 2e-7, 4e8, abs(angle), angle])
+    expected = np.vstack([0.2 * np.eye(2), np.zeros(2), -np.eye(2)])
+    np.testing.assert_allclose(jac[:, 3:], expected, rtol=1e-7, atol=0)
 
 
 def test_orbit_jacobian_uses_spin_tolerance():
