@@ -4823,7 +4823,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
-        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', MagicMock())
+        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', _write_masks)
 
         result = zalmoxis_wrapper.generate_spider_tables(config, str(outdir))
         assert result is not None
@@ -4965,6 +4965,16 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 _UNIFIED = object()
 
 
+def _write_masks(**kw):
+    """Write both phase masks with the EOS properties."""
+    from pathlib import Path
+
+    directory = Path(kw['output_dir'])
+    directory.mkdir(parents=True, exist_ok=True)
+    for phase in ('solid', 'melt'):
+        (directory / f'valid_mask_{phase}.dat').write_text('NEW')
+
+
 def _generate_tables_stubbed(
     tmp_path,
     monkeypatch,
@@ -5017,13 +5027,9 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
+        Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
         for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
             (Path(kw['output_dir']) / name).write_text('NEW')
-
-    def _write_masks(**kw):
-        """Write the masks with the phase properties."""
-        for phase in ('solid', 'melt'):
-            (Path(kw['output_dir']) / f'valid_mask_{phase}.dat').write_text('NEW')
 
     bounds = MagicMock(side_effect=_write_bounds)
     tables = MagicMock(side_effect=_write_masks if write_masks else None)
@@ -5554,15 +5560,11 @@ def _lowt_stubbed_run(
         from pathlib import Path
 
         Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in (
-            'solidus_P-S.dat',
-            'liquidus_P-S.dat',
-            'valid_mask_solid.dat',
-            'valid_mask_melt.dat',
-        ):
+        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables
+    tables.side_effect = _write_masks
     if inputs is not None:
         monkeypatch.setattr(zmod, '_ps_table_inputs', inputs)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', _bounds)
