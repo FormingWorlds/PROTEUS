@@ -330,3 +330,48 @@ def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
     else:
         with nc.Dataset(path) as ds:
             assert 'trap_phase_s' not in ds.variables
+
+
+@pytest.mark.parametrize('fallback', [True, False], ids=['fallback', 'resized'])
+@pytest.mark.physics_invariant
+def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
+    """Trapped mass needs a seed after a fallback without a record or a mesh change."""
+    config = _config(melt_log10visc=30.0)
+    dirs = {'output': str(tmp_path)}
+    first = _hf_row(_X_FREEZE)
+    if fallback:
+        interior = _interior(_X_FREEZE, rho_solid_b=None)
+    else:
+        n = 2 * _N
+        interior = _interior(
+            np.repeat(_X_FREEZE, 2),
+            radius=np.linspace(3.5e6, 6.3e6, n + 1),
+            mass=np.full(n, _M_NODE / 2),
+            density=np.full(n, 4000.0),
+            rho_solid_b=np.linspace(4200.0, 3800.0, n + 1),
+            rho_melt_b=np.linspace(3800.0, 3400.0, n + 1),
+            g_b=np.linspace(10.5, 9.8, n + 1),
+        )
+    _resume_snapshot(str(tmp_path), first['Time'], interior.phi, interior.phi.size)
+    path = snapshot_path_for_time(str(tmp_path / 'data'), first['Time'], '_int.nc')
+    _written(interior, path, first['Time'])
+    run_trapping(config, first, _hf_all(), interior, dirs=dirs)
+    assert first['H2O_kg_trapped'] > 0
+    assert (interior.trap_record is None) == fallback
+
+    x = _X_FREEZE.copy()
+    x[5] = 0.3
+    row = dict(first, Time=3.0e4, Phi_global=float(np.mean(x)))
+    expected = row.copy()
+    vars(interior).update(vars(_interior(x, trap_record=interior.trap_record)))
+    _resume_snapshot(str(tmp_path), row['Time'], x)
+    current = snapshot_path_for_time(str(tmp_path / 'data'), row['Time'], '_int.nc')
+    _written(interior, current, row['Time'])
+    with patch('subprocess.run', wraps=subprocess.run) as probe:
+        run_trapping(config, row, pd.DataFrame([first]), interior, dirs=dirs)
+    checked = _interior(x)
+    run_trapping(config, expected, pd.DataFrame([first]), checked, dirs=dirs)
+    assert row['H2O_kg_trapped'] > first['H2O_kg_trapped']
+    assert row == expected
+    np.testing.assert_array_equal(interior.trap_record.t_entry, checked.trap_record.t_entry)
+    assert probe.call_count == 0, [call.args[0][-1] for call in probe.call_args_list]
