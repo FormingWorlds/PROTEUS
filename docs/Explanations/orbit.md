@@ -539,12 +539,13 @@ Zero power imposes no time limit.
 Let $x$ be the fractional change in orbital angular momentum $h$ after the [mass adjustment](#how-a-change-in-planet-mass-affects-the-moon).
 At fixed inertia $I$, conservation of angular momentum gives $a'=a(1+x)^2$ and $\Omega'=\Omega-hx/I$.
 In the direction of tidal transfer, find the first change that reaches either `orbit.solver.max_rel_da` in distance or `orbit.solver.max_rel_dOmega` in spin.
-If it comes before synchronism, the estimated upper limit for the interior step is $0.9(E-E')/P$ seconds, even below `params.dt.minimum`.
+Use the change to synchronism if it comes first, so that the next step can use an updated power.
+The estimated upper limit for the interior step is $0.9(E-E')/P$ seconds, even below `params.dt.minimum`.
 Here $E-E'$ is the [mechanical energy loss](#how-heat-changes-a-circular-orbit) in joules at that limit. The factor 0.9 leaves a margin for changes in power and inertia.
 
 After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\Omega$.
 The latter measures the fractional spin change due to tides alone.
-If either limit is exceeded, the log gives both changes and the solver continues to the end of the interior step.
+If either limit is exceeded, the solver completes the interior step and logs the largest value of each change.
 The sum of mechanical losses at fixed inertia must match the heat over the full interval to a relative tolerance of $10^{-4}$.
 The heat budget excludes the work due to a change in inertia. A solver failure or synchronism with positive power still stops the calculation.
 

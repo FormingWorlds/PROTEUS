@@ -683,8 +683,12 @@ def next_step(
     ):
         from proteus.orbit.satellite import ps0d_step_limit
 
-        limit = ps0d_step_limit(hf_row, config, interior_o)
-        dtswitch = min(dtswitch, max(1.0 - hf_row['Time'], limit))
+        limit = max(1.0 - hf_row['Time'], ps0d_step_limit(hf_row, config, interior_o))
+        if limit < dtswitch:
+            log.info(
+                'ps0d tidal power limits the step from %.6g yr to %.6g yr', dtswitch, limit
+            )
+            dtswitch = limit
 
     # Apply the SPIDER-retry step scale factor uniformly to all branches.
     # In the "static" (Time < 2 yr) and "initial" branches, step_sf is

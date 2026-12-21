@@ -606,7 +606,7 @@ class _Ps0dInterval:
         self.start_a = trial['semimajorax_sat']
         self.start_spin = None
         self.loss = 0.0
-        self.warned = False
+        self.da = self.dw = 0.0
 
     def step(self, attempt, dt_yr, elapsed):
         """Return the mechanical energy loss [J] at the current inertia."""
@@ -621,32 +621,31 @@ class _Ps0dInterval:
         )
 
     def accept(self, row, loss):
-        """Accumulate heat [J] and report the first excess tidal drift."""
+        """Track the largest fractional drift among accepted transfers."""
         self.loss += loss
-        if self.warned:
-            return
-        solver = self.config.orbit.solver
-        da = abs(row['semimajorax_sat'] / self.start_a - 1)
+        self.da = max(self.da, abs(row['semimajorax_sat'] / self.start_a - 1))
         # Compare spin angular momentum to exclude the change of inertia.
-        dw = abs((row['C_int'] / row['axial_period']) / self.start_spin - 1)
-        if da > solver.max_rel_da or dw > solver.max_rel_dOmega:
-            log.warning(
-                'ps0d cumulative drift at %.9g yr: da/a=%.6g (limit %.6g), '
-                'dOmega/Omega=%.6g at fixed inertia (limit %.6g). Completing the interval.',
-                row['Time'],
-                da,
-                solver.max_rel_da,
-                dw,
-                solver.max_rel_dOmega,
-            )
-            self.warned = True
+        spin = row['C_int'] / row['axial_period']
+        self.dw = max(self.dw, abs(spin / self.start_spin - 1))
 
     def check(self, years):
-        """Require the full interior heat [J] before publication of the orbit."""
+        """Check the heat [J] and report peak drift over the complete interval."""
         heat = _ps0d_power(self.trial, self.skipped) * (years * secs_per_year)
         if not np.isfinite(heat) or not np.isclose(self.loss, heat, rtol=1e-4, atol=0):
             raise SatelliteOrbitError(
-                f'ps0d energy mismatch: mechanical loss {self.loss} J, tidal heat {heat} J.'
+                f'ps0d energy mismatch: mechanical loss {self.loss} J, tidal heat {heat} J. '
+                'Check orbit.solver.rtol and orbit.solver.atol.'
+            )
+        solver = self.config.orbit.solver
+        if self.da > solver.max_rel_da or self.dw > solver.max_rel_dOmega:
+            log.warning(
+                'Peak ps0d cumulative drift over the interval ending at %.9g yr: '
+                'da/a=%.6g (limit %.6g), dOmega/Omega=%.6g at fixed inertia (limit %.6g).',
+                self.trial['Time'],
+                self.da,
+                solver.max_rel_da,
+                self.dw,
+                solver.max_rel_dOmega,
             )
 
 
@@ -659,24 +658,36 @@ def _energy_drop(x, h, gap, n, slope):
     return h * x * (gap + x / 2 * (n * (3 + 2 * x) / (1 + x) ** 2 - slope))
 
 
+def _frequency_gap(x, omega, n, slope):
+    """Return Ω minus mean motion [rad/s] at fractional momentum change x."""
+    # Factor the change in mean motion to retain small transfers near synchronism.
+    if abs(x) < 0.5:
+        return (omega - n) + x * (n * (3 + x * (3 + x)) / (1 + x) ** 3 - slope)
+    return omega - slope * x - n / (1 + x) ** 3
+
+
 def _synchronous_exchange(omega, n, slope):
     """First fractional momentum change to synchronism, or None (rates in rad/s)."""
     gap = omega - n
-
-    def frequency(x):
-        """Return Ω minus mean motion in rad/s at fractional change x."""
-        return omega - slope * x - n / (1 + x) ** 3
 
     # The frequency difference has a single maximum. Search only up to
     # that maximum on an inward path. Round outwards past zero spin otherwise.
     limit = np.nextafter(omega / slope, np.inf) if gap > 0 else (3 * n / slope) ** 0.25 - 1
     pole = None
     # At tangency compare at the precision of L/I, including the orbital term.
-    if gap > 0 or (limit < 0 and frequency(limit) >= -2 * np.spacing(omega + slope)):
+    if gap > 0 or (
+        limit < 0 and _frequency_gap(limit, omega, n, slope) >= -2 * np.spacing(omega + slope)
+    ):
         pole = (
             limit
-            if frequency(limit) <= 0 and gap < 0
-            else brentq(frequency, min(0.0, limit), max(0.0, limit), xtol=1e-25)
+            if _frequency_gap(limit, omega, n, slope) <= 0 and gap < 0
+            else brentq(
+                _frequency_gap,
+                min(0.0, limit),
+                max(0.0, limit),
+                args=(omega, n, slope),
+                xtol=1e-25,
+            )
         )
     return pole
 
@@ -717,9 +728,13 @@ def ps0d_step_limit(hf_row, config, interior_o):
     x_a = da / (1 + np.sqrt(1 + sign * da)) if sign > 0 or da < 1 else np.inf
     x = sign * min(x_a, solver.max_rel_dOmega * omega / slope)
     pole = _synchronous_exchange(omega, n, slope)
-    if x <= -1 or (pole is not None and abs(pole) <= abs(x)):
+    if pole is not None and abs(pole) < abs(x):
+        x = pole
+    if x <= -1:
         return np.inf
-    return 0.9 * _energy_drop(x, h, gap, n, slope) / power / secs_per_year
+    years = 0.9 * _energy_drop(x, h, gap, n, slope) / power / secs_per_year
+    # Leave an unresolved approach to synchronism to the physical stop.
+    return years if row['Time'] + years > row['Time'] else np.inf
 
 
 def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
@@ -736,12 +751,11 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
     if abs(gap) <= 2 * np.spacing(n):
         raise SynchronousRotationError()
 
-    def frequency(x):
-        """Return Ω minus mean motion in rad/s at fractional change x."""
-        return omega - slope * x - n / (1 + x) ** 3
-
     pole = _synchronous_exchange(omega, n, slope)
+    atol = solver.atol
     if pole is not None:
+        # Near synchronism the entire transfer can be smaller than solver.atol.
+        atol = min(atol, abs(pole) * solver.rtol)
         available = _energy_drop(pole, h, gap, n, slope)
         if watts * seconds >= available:
             raise SynchronousRotationError()
@@ -751,7 +765,7 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
         x = state[0]
         if x <= -1:
             raise FloatingPointError('Nonpositive orbital momentum')
-        delta = frequency(x)
+        delta = _frequency_gap(x, omega, n, slope)
         if delta * gap <= 0 or (pole is not None and (x - pole) * gap >= 0):
             raise _StageCrossing('ps0d solver stage crossed synchronism')
         return [watts / (h * delta)]
@@ -764,10 +778,10 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
 
     try:
         try:
-            return integrate(solver.rtol, solver.atol)
+            return integrate(solver.rtol, atol)
         except _StageCrossing:
             # Retry a trial crossing once at the energy test precision.
-            return integrate(min(solver.rtol, 1e-13), min(solver.atol, 1e-18))
+            return integrate(min(solver.rtol, 1e-13), min(atol, 1e-18))
     except FloatingPointError as exc:
         # A stiff solve can fail just short of the pole without crossing it.
         # Use the heat margin only to classify a failed solve.
