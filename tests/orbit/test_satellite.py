@@ -965,6 +965,45 @@ def test_ps0d_last_substep_covers_the_remainder():
     assert loss - gain == pytest.approx(heat, rel=1e-4)
 
 
+def test_ps0d_prediction_on_restart():
+    """Bound the heat before the first mesh update and leave the saved orbit intact."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), M_mantle=4e24, C_int=_PS0D_I, M_planet_ps0d=6e24)
+    interior = SimpleNamespace(mass=np.zeros(2), tides=np.array([0.0, 1e-8]))
+    saved = row.copy()
+    bound = ps0d_step_limit(row, cfg, interior)
+    assert row == saved and 0 < bound < np.inf
+    interior.mass[:] = 2e24
+    assert ps0d_step_limit(row, cfg, interior) == pytest.approx(2 * bound)
+    row['semimajorax_sat'] *= (6e24 + _PS0D_MSA) / (_PS0D_MPL + _PS0D_MSA)
+    row['M_planet_ps0d'] = _PS0D_MPL
+    assert ps0d_step_limit(row, cfg, interior) == pytest.approx(2 * bound)
+    cfg.interior_energetics.heat_tidal = False
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+    cfg.interior_energetics.heat_tidal = True
+    interior.tides[:] = 0
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+
+
+def test_ps0d_prediction_leaves_synchronism_to_solver():
+    """The physical stop takes precedence if neither drift limit comes first."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I)
+    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
+    period = 2 * np.pi * np.sqrt(_PS0D_SMA**3 / (const_G * (_PS0D_MPL + _PS0D_MSA)))
+    for ratio in (1, 1.001, 0.999):
+        row['axial_period'] = period * ratio
+        assert ps0d_step_limit(row, cfg, interior) == np.inf
+    row['axial_period'] = period / 2
+    assert np.isfinite(ps0d_step_limit(row, cfg, interior))
+
+
 @pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (606734.907168143, 1.0)])
 def test_ps0d_completes_excess_drift(years, flux, caplog):
     """Account for all the heat even if the last substep first exceeds a limit."""
