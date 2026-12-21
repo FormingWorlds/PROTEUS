@@ -6537,6 +6537,7 @@ def test_solver_environment_log_names_the_configured_integrator(
     'pressure,installed,available',
     [
         (1e9, False, False),
+        (5e7, True, False),
         (1e8, True, True),
         (1e9, True, True),
         (2e9, True, True),
@@ -6610,6 +6611,7 @@ def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
     assert ('wider temperature' in caplog.text) == (reason == 'hot liquid')
     assert ('validity mask' in caplog.text) == reason.startswith('no window')
     assert ('solver state' in caplog.text) == (reason == 'non-finite entropy')
+    assert ('entropy profile' in caplog.text) == (reason == 'outside the EOS tables')
     assert 'kappah_floor' not in caplog.text and 'lowt_extension' not in caplog.text
 
 
@@ -6641,3 +6643,28 @@ def test_diagnostic_failure_preserves_the_range_exception(
     assert raised.value is failure
     probe.assert_called_once()
     assert 'invalid table path' in caplog.text and 'kappah_floor' not in caplog.text
+    assert 'wider temperature' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'structure,eos,enabled',
+    [
+        ('spider', 'PALEOS-2phase:MgSiO3', False),
+        ('dummy', 'PALEOS-2phase:MgSiO3', True),
+        ('zalmoxis', 'other', False),
+    ],
+)
+def test_inapplicable_extension_skips_table_lookup(monkeypatch, structure, eos, enabled):
+    """Do not suggest a solid extension that is active or unavailable for this model."""
+    from proteus.interior_energetics.aragog import _has_cold_extension
+    from proteus.interior_struct import zalmoxis as zmod
+
+    config = MagicMock()
+    config.interior_struct.module = structure
+    config.interior_struct.zalmoxis.mantle_eos = eos
+    config.interior_struct.zalmoxis.lowt_extension = enabled
+    lookup = MagicMock()
+    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lookup)
+    assert not _has_cold_extension(config, 1e9)
+    lookup.assert_not_called()

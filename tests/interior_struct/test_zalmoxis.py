@@ -5937,8 +5937,8 @@ def test_incomplete_paleos_masks_require_regeneration(
     bounds.assert_called_once()
     tables.assert_called_once()
     assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert 'missing validity mask' in caplog.text
     if resume:
-        assert 'missing validity mask' in caplog.text
         assert 'change the entropy' in caplog.text
 
 
@@ -5987,3 +5987,23 @@ def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeyp
         assert (directory / 'solidus_P-S.dat').read_text() == 'OLD'
     else:
         assert not (directory / '.cache_info.txt').exists()
+
+
+@pytest.mark.parametrize('missing', ['solid', 'melt'])
+def test_partial_masks_leave_shared_cache_empty(tmp_path, monkeypatch, missing):
+    """A writer that omits one mask must leave no tables, marker or temporary directory."""
+    from pathlib import Path
+
+    def write_one_mask(**kw):
+        """Write only the other phase mask."""
+        phase = 'melt' if missing == 'solid' else 'solid'
+        (Path(kw['output_dir']) / f'valid_mask_{phase}.dat').write_text('NEW')
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    monkeypatch.setattr(__name__ + '._write_masks', write_one_mask)
+    with pytest.raises(RuntimeError, match='validity masks'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    assert directory.is_dir() and not directory.name.startswith('.gen-')
+    assert not list(directory.iterdir())
