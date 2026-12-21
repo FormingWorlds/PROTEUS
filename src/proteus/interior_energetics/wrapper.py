@@ -22,6 +22,7 @@ from proteus.interior_energetics.common import (
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
+    finish_snapshot,
 )
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
@@ -2699,6 +2700,7 @@ def run_interior(
             the C binary).
     """
 
+    interior_o.trap_snapshot = None
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2966,14 +2968,14 @@ def run_interior(
 
     # Melt redox tracking (no-op unless planet.fO2_source = 'from_mantle_redox'), after
     # the T_magma clamping so its fO2 uses the T_magma the outgassing uses.
-    from proteus.interior_chem.redox import store_profile_snapshot, update_melt_redox
+    from proteus.interior_chem.redox import update_melt_redox
 
     update_melt_redox(interior_o, hf_row, config, dt=float(sim_time) - float(hf_row['Time']))
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
     if write_data or config.interior_energetics.module == 'spider':
-        store_profile_snapshot(config, dirs, sim_time, interior_o, hf_row)
+        finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 
     # Actual time step size.
     # Use SPIDER's actual sim_time (read from 'time_years' inside the JSON,
@@ -3035,25 +3037,45 @@ def run_interior(
     # equilibration sees the final zalmoxis_output.dat.
 
 
-def _clear_jax_caches_after_resolve(config: Config) -> None:
-    """Free the compiled JAX programs after an accepted structure re-solve.
+def _linux_map_count() -> int:
+    """Count virtual memory areas in the current Linux process."""
+    with open('/proc/self/maps', 'rb') as maps:
+        return sum(1 for _ in maps)
 
-    Aragog, updated in place on the new structure, compiles its programs again, and
-    those of the previous structure stay mapped until the caches are cleared; a run that
-    re-solves often then reaches the per-process memory-map limit of Linux. Only with the
-    Aragog interior and when JAX is imported; a failure is logged, not raised.
+
+def _clear_jax_caches_after_resolve(config: Config) -> None:
+    """Limit JAX memory maps after an accepted Aragog structure update.
+
+    On Linux, clear above half the process map limit. Also clear if either
+    count is unreadable or the limit is zero or nonnumeric. Other systems
+    keep the compiled programs.
     """
     jax = sys.modules.get('jax')
     if jax is None or config.interior_energetics.module != 'aragog':
         return
+    if sys.platform != 'linux':
+        log.debug('Keeping JAX caches outside Linux')
+        return
+    try:
+        with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
+            limit = int(limit_file.read())
+        count = _linux_map_count()
+    except Exception as exc:
+        reason = f'Linux map counts unavailable: {exc}'
+    else:
+        if 2 * count <= limit:
+            return
+        reason = f'{count} of {limit} maps'
     t0 = time.perf_counter()
     try:
         jax.clear_caches()
-    except Exception as e:
-        log.warning('JAX caches not cleared after the structure re-solve: %s', e)
+    except Exception as exc:
+        log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
         return
     log.info(
-        'JAX caches cleared after the structure re-solve (%.2f s)', time.perf_counter() - t0
+        'JAX caches cleared after the structure re-solve (%s, %.2f s)',
+        reason,
+        time.perf_counter() - t0,
     )
 
 

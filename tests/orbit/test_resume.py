@@ -1,0 +1,510 @@
+"""Satellite orbit snapshots, including incomplete and older runs."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import netCDF4 as nc
+import numpy as np
+import pandas as pd
+import pytest
+
+from proteus.config._orbit import OrbitSolver
+from proteus.orbit.common import Tides_t
+from proteus.orbit.resume import restore_orbit, save_orbit
+from proteus.utils import archive
+from proteus.utils.constants import M_earth, R_earth
+from proteus.utils.coupler import SnapshotCheckError, select_resumable_snapshot
+from proteus.utils.helper import format_subyear_time
+
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.timeout(30),
+    pytest.mark.usefixtures('snapshot_hansen_limits'),
+]
+
+
+def _case(model='ps1d_evec'):
+    """Build two distinct spectra sharing the same modes."""
+    orbit = SimpleNamespace(
+        star_planet_model=None,
+        planet_satellite_model=model,
+        module='lovepy',
+        solver=OrbitSolver(),
+        satellite=SimpleNamespace(include_satellite=True),
+    )
+    row = dict(
+        Time=12.25,
+        M_int=M_earth,
+        R_int=R_earth,
+        semimajorax_sat=3.8e8,
+        eccentricity_sat=0.02,
+        axial_period=45000.0,
+        axial_period_sat=2e6,
+        evection_angle=1.0,
+    )
+    interior = SimpleNamespace(
+        nlev_s=2, phi=np.array([0.13, 0.87]), tides=np.array([1.345678912e-6, 1.0e-7])
+    )
+    tides = Tides_t(
+        dt_yr=0.3,
+        fine_csv_last_t_yr=12.0,
+        fine_csv_next_target_yr=13.0,
+        evection_cooldown_remaining=2,
+        evection_zone_active=True,
+        evection_ecc_history=[(11.0, 0.03), (12.25, 0.02)],
+        resonance_state=dict(active=True, hist_d_a_rel=[0.1, 0.2], d_a_rel_now=0.2),
+    )
+    for primary, other, sign in [('planet', 'satellite', 1), ('satellite', 'planet', -1)]:
+        response = tides.add(primary, other)
+        response.nmk = np.array([[2, 0, 1], [2, 2, -2]])
+        response.sigma = sign * np.array([0.003, 0.001])
+        response.LNk = sign * np.array([0.5 + 0.01j, -0.05j])
+    return orbit, row, tides, interior
+
+
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
+    """The selected time can be fractional and the response can have either sign."""
+    orbit, row, tides, interior = _case(model)
+    if model == 'ps1d':
+        tides.resonance_state = {}
+        tides.evection_ecc_history = []
+        tides.dt_yr = None
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    archive.create(str(tmp_path))
+    assert not list(tmp_path.glob('*_orbit.nc'))
+    archive.extract_latest(str(tmp_path))
+    target = SimpleNamespace(nlev_s=2)
+    result = restore_orbit(orbit, tmp_path, row, target)
+    for key in ('phi', 'tides'):
+        np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
+    for entry in tides.interactions:
+        other = result.get(entry.primary, entry.perturber)
+        for key in ('nmk', 'sigma', 'LNk'):
+            np.testing.assert_array_equal(getattr(other, key), getattr(entry, key))
+    assert vars(result) | {'interactions': None} == vars(tides) | {'interactions': None}
+    assert not result.needs_response
+
+
+@pytest.mark.parametrize(
+    'reason',
+    [
+        'missing',
+        'truncated',
+        'grid',
+        'satellite model',
+        'wrong model',
+        'bad spectrum',
+        'bad heat',
+        'masked heat',
+    ],
+)
+def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
+    """A missing or invalid file requires one approximate first step."""
+    orbit, row, tides, interior = _case()
+    if reason != 'missing':
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        path = next(tmp_path.glob('*_orbit.nc'))
+        if reason == 'truncated':
+            path.write_bytes(b'bad')
+        elif reason == 'satellite model':
+            orbit.planet_satellite_model = 'ps1d'
+        elif reason == 'wrong model':
+            orbit.module = 'obliqua'
+        elif reason in ('bad spectrum', 'bad heat'):
+            with nc.Dataset(path, 'a') as ds:
+                ds['satellite_imag' if reason == 'bad spectrum' else 'tides'][0] = np.nan
+        elif reason == 'masked heat':
+            with nc.Dataset(path, 'a') as ds:
+                ds['tides'][0] = np.ma.masked
+                assert np.ma.is_masked(ds['tides'][:])
+    cells = 3 if reason == 'grid' else interior.nlev_s
+    target = SimpleNamespace(nlev_s=cells)
+    result = restore_orbit(orbit, tmp_path, row, target)
+    assert vars(target) == {'nlev_s': cells}
+    assert result == Tides_t(needs_response=True)
+    assert len(caplog.records) == 1
+    if reason == 'masked heat':
+        assert 'bad orbit field tides' in caplog.text
+    assert 'approximate' in caplog.text and 'tides_recent.dat' in caplog.text
+    assert ('cooldown' in caplog.text) == (orbit.planet_satellite_model == 'ps1d_evec')
+
+
+@pytest.mark.parametrize(
+    'key',
+    [
+        'Time',
+        'semimajorax_sat',
+        'eccentricity_sat',
+        'axial_period',
+        'axial_period_sat',
+        'evection_angle',
+    ],
+)
+def test_response_requires_an_exact_orbit(tmp_path, caplog, key):
+    """One representable change in any orbit coordinate invalidates the spectra."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    row[key] = np.nextafter(row[key], np.inf)
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
+    assert 'does not match' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'key,value',
+    [
+        ('cooldown', -1),
+        ('cooldown', 0.5),
+        ('zone', 2),
+        ('active', -1),
+        ('history', [0.1, 0.2, 0.3]),
+    ],
+)
+def test_invalid_evection_controller_requires_fresh_spectra(tmp_path, caplog, key, value):
+    """A bad filter state or a third distance invalidates the entire response."""
+    orbit, row, tides, interior = _case()
+    if key == 'history':
+        tides.resonance_state['hist_d_a_rel'] = value
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if key != 'history':
+        with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+            ds.setncattr(key, value)
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
+    assert 'invalid evection' in caplog.text
+
+
+@pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
+def test_no_checkpoint_without_satellite(model):
+    """A disabled satellite must never open the data directory."""
+    orbit, row, tides, interior = _case(model)
+    orbit.satellite.include_satellite = False
+    assert save_orbit(orbit, None, row, tides, interior) is None
+    assert restore_orbit(orbit, None, row, interior) == Tides_t()
+
+
+def test_drop_later_orbit_with_incomplete_snapshot(tmp_path):
+    """A missing atmosphere selects the previous pair and its orbit."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    orbit, row, tides, interior = _case()
+    for t in (12.25, 13.25):
+        save_orbit(orbit, data, dict(row, Time=t), tides, interior)
+    name = format_subyear_time(row['Time'])
+    with nc.Dataset(data / f'{name}_atm.nc', 'w') as ds:
+        ds.createVariable('time', 'f8', ())[...] = row['Time']
+    table, dropped = select_resumable_snapshot(
+        str(tmp_path),
+        pd.DataFrame({'Time': [12.25, 13.25]}),
+        interior_module='dummy',
+        require_atm=True,
+    )
+    assert dropped == [13]
+    assert [p.name for p in data.glob('*_orbit.nc')] == [f'{name}_orbit.nc']
+    assert restore_orbit(
+        orbit, data, row | table.iloc[-1].to_dict(), interior
+    ).dt_yr == pytest.approx(0.3)
+
+
+def test_unreadable_orbit_uses_fresh_tides(tmp_path, monkeypatch, caplog):
+    """A failed file probe must keep a damaged HDF5 file out of the solver process."""
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: False)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response
+    assert 'unreadable' in caplog.text
+
+
+def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
+    """Invalid substeps must never enter the adaptive loop."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = next(tmp_path.glob('*_orbit.nc'))
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+
+    @settings(max_examples=20, deadline=None)
+    @given(
+        st.one_of(
+            st.floats(max_value=0.0).filter(lambda x: x != -1),
+            st.sampled_from([np.nan, np.inf, -np.inf]),
+        )
+    )
+    def check(value):
+        """Write an invalid substep and check the whole response is rejected."""
+        with nc.Dataset(path, 'a') as ds:
+            ds.dt_yr = value
+        result = restore_orbit(orbit, tmp_path, row, interior)
+        assert result.needs_response
+        assert result.dt_yr is None
+        assert not result.interactions
+
+    check()
+
+
+@pytest.mark.parametrize('angle', [np.nextafter(1.0, 2.0), np.nan])
+def test_orbit_matches_the_helpfile_on_disk(tmp_path, angle):
+    """The selected row must retain each orbit value to the last bit."""
+    from proteus.orbit.resume import _ROW
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, WriteHelpfileToCSV
+
+    orbit, row, tides, interior = _case('ps1d')
+    row = {key: np.nextafter(row[key], np.inf) for key in _ROW}
+    row['evection_angle'] = angle
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    WriteHelpfileToCSV(
+        str(tmp_path), pd.DataFrame([dict.fromkeys(GetHelpfileKeys(), 0.0) | row])
+    )
+    disk = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
+    np.testing.assert_array_equal([disk[k] for k in _ROW], [row[k] for k in _ROW])
+    result = restore_orbit(orbit, tmp_path, disk, interior)
+    assert not result.needs_response
+    assert result.dt_yr == pytest.approx(tides.dt_yr)
+    disk['evection_angle'] = 1.0
+    assert restore_orbit(orbit, tmp_path, disk, interior).needs_response
+
+
+def test_in_band_snapshot_preserves_unscheduled_csv_target(tmp_path):
+    """An in-band first sample precedes the first out-of-band storage target."""
+    from proteus.orbit.satellite import _flush_fine_evection_csv
+
+    orbit, row, tides, interior = _case()
+    tides.fine_csv_next_target_yr = None
+    fields = (
+        'omega_p omega_s sma ecc phi da_planet_tide_cum da_sat_tide_cum '
+        'de_planet_tide_cum de_sat_tide_cum filter'
+    )
+    sample = dict.fromkeys(fields.split(), np.ones(1))
+    sample['t_abs_yr'] = np.array([row['Time']])
+    _flush_fine_evection_csv(tides, tmp_path, sample, True, 1.0)
+    assert tides.fine_csv_next_target_yr == -np.inf
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.fine_csv_next_target_yr == -np.inf
+    assert result.resonance_state == tides.resonance_state
+    assert not result.needs_response
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+@pytest.mark.parametrize('distance', [0.071, 0.319])
+def test_legacy_evection_requires_a_known_band_state(tmp_path, sign, distance):
+    """Inside the neighbourhood a restart needs the saved resonance history."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, tides, interior = _case()
+    orbit.solver = OrbitSolver(resonance_margin_enter=0.07, resonance_margin_exit=0.32)
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + sign * distance)
+    with pytest.raises(ValueError, match=r'\|d\|=.*0.07.*0.32') as exc:
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert 'matching orbit snapshot' in str(exc.value) and 'start again' in str(exc.value)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert (
+        restore_orbit(orbit, tmp_path, row, interior).resonance_state == tides.resonance_state
+    )
+
+
+@pytest.mark.parametrize('distance', [-0.8, 0.8, np.inf, np.nan])
+def test_legacy_evection_outside_the_band_starts_with_filter_off(tmp_path, caplog, distance):
+    """A distant or undefined resonance requires no filter history."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, _, interior = _case()
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response and not result.resonance_state
+    assert len(caplog.records) == 1 and 'approximate' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'distance, previous, active', [(0.0, 0.16, False), (0.7495, 0.2495, True)]
+)
+def test_missing_evection_history_changes_the_filter(tmp_path, distance, previous, active):
+    """The last distance can change the decision on either side of the margins."""
+    from proteus.orbit.satellite import _in_evection_band, compute_a_res_prime
+
+    orbit, row, _, interior = _case()
+    row['eccentricity_sat'] = 0.995
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
+    margins = orbit.solver.resonance_margin_enter, orbit.solver.resonance_margin_exit
+    history = dict(active=active, hist_d_a_rel=[previous])
+    assert _in_evection_band(row, history, *margins) is active
+    assert _in_evection_band(row, {}, *margins) is not active
+    with pytest.raises(ValueError, match=r'\|d\|=.*limit=0\.75'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    orbit.planet_satellite_model = 'ps1d'
+    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('enter, leave', [(0.125, 0.0625), (0.0625, 0.125)])
+@pytest.mark.parametrize('offset_m, inside', [(-1, True), (0, True), (1, False)])
+def test_missing_orbit_uses_live_evection_limit(
+    tmp_path, monkeypatch, enter, leave, offset_m, inside
+):
+    """A missing history can change the filter up to and including the outer limit."""
+    from proteus.orbit.satellite import _in_evection_band
+
+    orbit, row, _, interior = _case()
+    orbit.solver = OrbitSolver(resonance_margin_enter=enter, resonance_margin_exit=leave)
+    monkeypatch.setattr('proteus.orbit.satellite.compute_a_res_prime', lambda row: 1.0)
+    row['semimajorax_sat'] = R_earth * (1 + 0.1875) + offset_m
+
+    try:
+        tides = restore_orbit(orbit, tmp_path, row, interior)
+    except ValueError as exc:
+        assert inside and 'Unknown evection state' in str(exc)
+    else:
+        assert not inside and tides.needs_response
+
+    # Select the larger margin and keep the two-point mean inside it.
+    history = dict(active=leave > enter, hist_d_a_rel=[0.0])
+    assert _in_evection_band(row, history, enter, leave) is inside
+
+
+def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
+    """The larger margin sets the limit, even if it is the entry margin."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, _, interior = _case()
+    monkeypatch.setattr('proteus.orbit.satellite.compute_a_res_prime', lambda row: 1.0)
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.integers(1, 32), st.booleans(), st.sampled_from([-1, 1]))
+    def check(n, swap, sign):
+        """Use binary fractions so that the distance at the limit is exact."""
+        larger = n / 64
+        smaller = larger / 2
+        orbit.solver = OrbitSolver(
+            resonance_margin_enter=larger if swap else smaller,
+            resonance_margin_exit=smaller if swap else larger,
+        )
+        limit = 1.5 * larger
+        row['semimajorax_sat'] = R_earth * (1 + sign * limit)
+        with pytest.raises(ValueError, match='matching orbit snapshot'):
+            restore_orbit(orbit, tmp_path, row, interior)
+        row['semimajorax_sat'] += sign
+        assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+
+    check()
+
+
+@pytest.mark.parametrize('locked', [False, True])
+def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch, locked):
+    """Neither a timeout nor a lock after a successful probe proves file damage."""
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if locked:
+        probe = Mock(return_value=True)
+        monkeypatch.setattr(nc, 'Dataset', Mock(side_effect=OSError(-101, 'HDF error')))
+        reason = 'another process'
+    else:
+        reason = 'probe timeout'
+        probe = Mock(side_effect=SnapshotCheckError(reason))
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', probe)
+    target = SimpleNamespace(nlev_s=2)
+    with pytest.raises(SnapshotCheckError, match=reason):
+        restore_orbit(orbit, tmp_path, row, target)
+    assert vars(target) == {'nlev_s': 2}
+
+
+@pytest.mark.parametrize(
+    'modes,dtype',
+    [
+        *[
+            ([[2, 0, 1], mode], 'i8')
+            for mode in [(0, 0, 0), (1, 0, 1), (2, 3, 1), (2, -3, 0), (2, 2, 500), (2, 0, 500)]
+        ],
+        ([[2, 1, 1], [2, 1, -2]], 'i8'),
+        ([[2, 0, 1], [2, 2, 1]], 'u8'),
+        ([[2, 0, 1], [2, 2, 1]], 'f8'),
+    ],
+)
+def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, modes, dtype):
+    """Require signed indices and at least one mode that supplies planar torque."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+        ds.renameVariable('nmk', 'old')
+        ds.createVariable('nmk', dtype, ('mode', 'index'))[:] = modes
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert 'invalid tidal modes' in caplog.text
+    assert vars(target) == {'nlev_s': 2}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'order,k,valid', [(2, -3, False), (0, 3, False), (2, -2, True), (2, 4, True)]
+)
+def test_snapshot_hansen_limits_include_the_order_zero_mirror(
+    tmp_path, monkeypatch, caplog, order, k, valid
+):
+    """Both endpoints are valid, but order zero also needs the coefficient at -k."""
+    monkeypatch.setattr('proteus.orbit.resume.default_k_limits', lambda: (-2, 4))
+    orbit, row, tides, interior = _case('ps1d')
+    modes = np.array([[2, 0, 1], [2, order, k]])
+    for entry in tides.interactions:
+        entry.nmk = modes
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, SimpleNamespace(nlev_s=2))
+    if valid:
+        assert not result.needs_response
+        for entry in tides.interactions:
+            np.testing.assert_array_equal(result.get(entry.primary, entry.perturber).nmk, modes)
+    else:
+        assert result.needs_response
+        assert 'invalid tidal modes' in caplog.text
+
+
+@pytest.mark.parametrize('bad_mode', [False, True])
+def test_bad_snapshot_stops_near_resonance(tmp_path, bad_mode):
+    """Neither a lost mode nor a lost distance permits a fresh start in the band."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, tides, interior = _case()
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row)
+    if bad_mode:
+        tides.interactions[0].nmk[1] = 0
+    else:
+        tides.resonance_state = dict(active=True, hist_d_a_rel=[])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    target = SimpleNamespace(nlev_s=2)
+    with pytest.raises(ValueError, match='Unknown evection state'):
+        restore_orbit(orbit, tmp_path, row, target)
+    assert vars(target) == {'nlev_s': 2}
+
+
+def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
+    """A full-length file with lost heat data still has a readable header."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = next(tmp_path.glob('*_orbit.nc'))
+    data = path.read_bytes()
+    heat = interior.tides.tobytes()
+    assert data.count(heat) == 1
+    path.write_bytes(data.replace(heat, bytes(len(heat))))
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
+
+
+def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
+    """The first step uses the latest heating file and the initial orbit substep."""
+    orbit, row, tides, interior = _case(None)
+    orbit.star_planet_model = 'sp1d'
+    orbit.satellite.include_satellite = False
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert not list(tmp_path.iterdir())
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
+    assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text

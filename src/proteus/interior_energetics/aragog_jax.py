@@ -161,9 +161,6 @@ class AragogJAXRunner:
                 tidal_np += np.array(tides)
         heating_np = radio_np + tidal_np
         heating = jnp.asarray(heating_np)
-        self._last_heating = heating_np  # combined, used by _write_ncdf
-        self._last_radio = radio_np  # stored for _extract_output
-        self._last_tidal = tidal_np
 
         # Solve. rtol/atol come from the top-level
         # interior_energetics fields.
@@ -212,6 +209,15 @@ class AragogJAXRunner:
                 f'JAX Aragog solver failed: t_final={float(result.t_final):.3e} yr, '
                 f'steps={result.n_steps} at t={t_now:.3e} yr. The wrapper skips this step.'
             )
+
+        # The source is fixed during the step. Report the rate at the accepted endpoint.
+        if self._config.interior_energetics.heat_radiogenic:
+            radio_np.fill(0.0)
+            for r in solver.parameters.radionuclides:
+                radio_np += r.get_heating(result.t_final)
+        self._last_radio = radio_np
+        self._last_tidal = tidal_np
+        self._last_heating = radio_np + tidal_np
 
         # Save entropy for next step
         interior_o._last_entropy = np.asarray(result.S_final)
@@ -282,7 +288,6 @@ class AragogJAXRunner:
         props = evaluate_phase(eos, self._params_jax, P, S)
         visc = np.asarray(props.viscosity)
         Cp_arr = np.asarray(props.heat_capacity)
-        # Mass-weighted mean Cp = sum(mass_i * Cp_i) / M_mantle.
         Cp_eff = float(np.sum(mass * Cp_arr)) / max(M_mantle, 1.0)
 
         # Thermal energy: E_th = sum(mass_i * Cp_i * T_i)
@@ -297,8 +302,8 @@ class AragogJAXRunner:
             np.asarray(self._last_tidal) if hasattr(self, '_last_tidal') else np.zeros_like(T)
         )
         area_surf = 4 * np.pi * float(r_basic[-1]) ** 2
-        F_radio = float(np.dot(radio_np, mass)) / area_surf
-        F_tidal = float(np.dot(tidal_np, mass)) / area_surf
+        Q_radio = float(np.dot(radio_np, mass))
+        Q_tidal = float(np.dot(tidal_np, mass))
 
         # Store arrays on interior_o. Radius in metres (SI), matching
         # SPIDER's convention. See aragog.py:971 for the rationale.
@@ -332,8 +337,10 @@ class AragogJAXRunner:
             'T_cmb_node': T_cmb_node,
             'E_th_mantle': E_th,
             'Cp_eff': Cp_eff,
-            'F_radio': F_radio,
-            'F_tidal': F_tidal,
+            'F_radio': Q_radio / area_surf,
+            'F_tidal': Q_tidal / area_surf,
+            'Q_radio_W': Q_radio,
+            'Q_tidal_W': Q_tidal,
         }
 
     def _write_ncdf(self, output_dir: str, time: float, result):

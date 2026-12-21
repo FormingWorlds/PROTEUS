@@ -253,6 +253,7 @@ def test_the_warned_column_is_the_one_the_structure_target_removes():
     from proteus.interior_struct.zalmoxis import _structure_target_masses
 
     config = read_config_object(QUICK)
+    config.planet.fO2_source = 'user_constant'
     config.interior_struct.zalmoxis.dry_mantle = True
     col, other = 'O_kg_total', 'O_kg_atm'
     row = {'O_kg_total': 2e21, 'O_kg_atm': 1e21, 'H_kg_total': 3e20, 'H_kg_atm': 2e20}
@@ -270,6 +271,7 @@ def test_real_config_reaches_both_warnings(caplog):
     from proteus.config import read_config_object
 
     config = read_config_object(QUICK)
+    config.planet.fO2_source = 'user_constant'
     config.interior_struct.zalmoxis.update_interval = 1e9
     n_o, n_t = _run(config, _rows([0.0, 0.01], T=[2000.0, 3500.0]), caplog)
     assert (n_o, n_t) == (1, 1)
@@ -417,6 +419,32 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
     assert (_OFFSET if effect == _FIXED else _FIXED) not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ('module', 'T_seed', 'named'),
+    [
+        ('calliope', 3000.001, '3000.001 K, outside 1000-3000 K'),
+        ('calliope', 3000.0, None),
+        ('calliope', 999.999, '999.999 K, outside 1000-3000 K'),
+        ('atmodeller', 999.0, None),
+        ('atmodeller', 832.9, '832.9 K, outside 833-3000 K'),
+        ('calliope', 0.0, None),
+        ('calliope', float('nan'), None),
+    ],
+)
+def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
+    caplog, module, T_seed, named
+):
+    """The O seed warns on its own, whatever the row temperature; below 1000 K atmodeller seeds
+    at its own buffer, with data from 833 K. A seed of 0 K or NaN is none."""
+    hf = _rows([0.0] * 3, T=2000.0).assign(T_O_seed=T_seed)
+    config = _config(module=module, source='from_O_budget')
+    assert _run(config, hf.iloc[:1], caplog)[1] == 0
+    first = [m for m in caplog.messages if 'The O seed is made' in m]
+    assert len(first) == (named is not None) and (named is None or named in first[0])
+    _run(config, hf, caplog)
+    assert [m for m in caplog.messages if 'The O seed is made' in m] == first
+
+
 @pytest.mark.physics_invariant
 def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
     caplog, monkeypatch
@@ -554,9 +582,9 @@ def test_resume_from_a_helpfile_without_outgas_called_repeats_the_buffer_warning
 
 @pytest.mark.physics_invariant
 def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
-    """Under from_O_budget with no budget above the threshold in the init stage atmodeller
-    evaluates no buffer, so the row records no call and a hot temperature gives no buffer
-    warning."""
+    """Under from_O_budget with a given O budget (no seed call) and no budget above the
+    threshold in the init stage, atmodeller evaluates no buffer, so the row records no call
+    and a hot temperature gives no buffer warning."""
     from proteus.config import read_config_object
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.coupler import ZeroHelpfileRow
@@ -565,6 +593,7 @@ def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
     config = read_config_object(QUICK)
     object.__setattr__(config.outgas, 'module', 'atmodeller')
     object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
+    object.__setattr__(config.planet.elements, 'O_mode', 'kg')
     row = ZeroHelpfileRow()
     row.update(T_magma=3500.0, outgas_called=1.0)
     run_outgassing({'output': ''}, config, row, initial=True)
@@ -614,6 +643,7 @@ def test_an_o_budget_below_the_trace_minimum_stops_by_stage(initial, stop):
     config = read_config_object(QUICK)
     object.__setattr__(config.outgas, 'module', 'atmodeller')
     object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
+    object.__setattr__(config.planet.elements, 'O_mode', 'kg')  # a given budget, no seed
     row = ZeroHelpfileRow()
     row.update(T_magma=3500.0, H_kg_total=1.2e17, O_kg_total=5.0e5)
     with pytest.raises(Exception) as caught:

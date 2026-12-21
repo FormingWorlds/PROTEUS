@@ -775,13 +775,18 @@ def test_get_petsc_tries_zenodo_then_the_mirror_from_its_pins(tmp_path):
     )
     work = tmp_path / 'work'
     snippet = (
-        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\n{block}\necho DONE\n'
+        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\npetsc_dest="{work}"\n'
+        f'{block}\necho DONE\n'
     )
     env = {**os.environ, 'PATH': f'{stubs}:{os.environ["PATH"]}', 'PIN_MIRROR': ''}
 
     def run(**extra):
         return subprocess.run(
-            ['bash', '-c', snippet], capture_output=True, text=True, env={**env, **extra}
+            ['bash', '-c', snippet],
+            capture_output=True,
+            text=True,
+            env={**env, **extra},
+            cwd=tmp_path,
         )
 
     # Both pinned sources serve a wrong file: the install stops.
@@ -1014,7 +1019,7 @@ def test_petsc_workpath_uses_first_argument(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(custom)
-    assert custom.is_dir()
+    assert not custom.exists()  # the folder is made only after make_room
 
 
 @pytest.mark.unit
@@ -1030,7 +1035,7 @@ def test_petsc_workpath_defaults_to_petsc(tmp_path):
     resolved = result.stdout.strip()
     assert resolved.endswith('/petsc')
     assert resolved == os.path.join(os.path.realpath(tmp_path), 'petsc')
-    assert (tmp_path / 'petsc').is_dir()
+    assert not (tmp_path / 'petsc').exists()  # the folder is made only after make_room
 
 
 # ---------------------------------------------------------------------------
@@ -1625,7 +1630,8 @@ def test_guard_keeps_unpushed_work_on_a_branch_that_is_not_checked_out(tmp_path,
 
 @pytest.mark.unit
 def test_every_refreshing_installer_guards_before_it_deletes():
-    """An installer that deletes and re-clones a checkout guards it first.
+    """An installer that deletes and re-clones a checkout guards it first, or leaves the
+    delete to make_room.
 
     What protects a developer's unpushed work is not that the helper exists
     but that every installer wiping a checkout calls it, and calls it before
@@ -1634,7 +1640,7 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     not its callers.
     """
     # A module script deletes only its temporary clone, which holds no work of the user.
-    deletes = re.compile(r'^\s*rm -rf "\$(?!tmp_clone")[a-z_]+"')
+    deletes = re.compile(r'^\s*rm -rf "?\$(?!tmp_clone\b)[a-z_]+')
     sources = {p.name: p.read_text().splitlines() for p in _get_scripts()}
     refreshing = {
         name: lines
@@ -1645,14 +1651,20 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     # Guard the guard: discovery has to find the installers that replace a
     # sibling checkout, and leave out the one that unpacks an archive and so
     # has no git history to lose.
-    assert set(refreshing) == {
-        'get_boreas.sh',
+    assert set(refreshing) == {'get_boreas.sh'}, sorted(refreshing)
+    # The other installers that replace their folder make room through make_room only.
+    making_room = {
+        n for n, lines in sources.items() if any(ln.startswith('make_room ') for ln in lines)
+    }
+    assert making_room == {
         'get_lavatmos.sh',
+        'get_petsc.sh',
+        'get_prt.sh',
         'get_socrates.sh',
         'get_spider.sh',
         'get_thermoenginelite.sh',
-    }, sorted(refreshing)
-    assert 'get_petsc.sh' not in refreshing, 'the archive installer holds no git history'
+    }, sorted(making_room)
+    assert not any(deletes.search(ln) for n in making_room for ln in sources[n])
     for name in (
         'get_python_module.sh',
         'get_aragog.sh',
@@ -2215,7 +2227,7 @@ def _run_install_path_block(root, argv, stub_resolver: str = '') -> subprocess.C
     unusable host.
     """
     block = _extract_script_block(
-        'get_socrates.sh', '# Separate the --force flag', '# make/Mk_cmd is excluded'
+        'get_socrates.sh', '# Separate the --force flag', '# Resolve the pinned URL + ref'
     )
     body = f'set -u\nroot="{root}"\n' + stub_resolver + block + '\necho "SOCPATH=$socpath"\n'
     return _run_bash(_with_common(body), *argv)

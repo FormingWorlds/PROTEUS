@@ -825,7 +825,7 @@ def _warn_cfg(prf, tides='obliqua', module='aragog', loc=0.4, wid=0.2, v_c=0.6, 
 def test_kervazo_warns_about_the_relaxed_melt_shear_modulus(caplog, monkeypatch):
     """With tides that read the moduli, the Kervazo fits warn that their melt shear modulus
     (10 Pa) is the relaxed one, while the viscoelastic laws take the unrelaxed modulus near
-    1e10 Pa; "nur" is offered only once its tables are available. Without such tides
+    1e10 Pa; "nur" is offered only when the profile is enabled. Without such tides
     nothing is printed."""
     import logging
 
@@ -833,7 +833,7 @@ def test_kervazo_warns_about_the_relaxed_melt_shear_modulus(caplog, monkeypatch)
         msgs = rm.warn_tidal_rheology(_warn_cfg('kervazo', loc=0.2, wid=0.1))
     assert len(msgs) == 1 and 'relaxed modulus' in msgs[0] and '10 Pa' in msgs[0]
     assert '1e10 Pa' in msgs[0] and 'nur' not in msgs[0]
-    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    monkeypatch.setattr('proteus.config._config.NUR_PROFILE_ENABLED', True)
     later = rm.warn_tidal_rheology(_warn_cfg('kervazo', loc=0.2, wid=0.1))
     assert 'rheology_elastic_prf = "nur"' in later[0]
     monkeypatch.undo()

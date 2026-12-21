@@ -6,7 +6,9 @@ interior. The scheme runs on the staggered nodes of the Aragog mesh, the cells
 between its basic nodes: the melt fraction and the node masses are the
 solver's own staggered fields, and the phase-boundary densities and the
 gravity, which the solver writes at the basic nodes, are taken as the mean of
-each node's two boundaries.
+each node's two boundaries. Each node's matrix compacts with the blended
+viscosity the solver writes at the staggered nodes, unless the configuration
+sets one (:func:`~proteus.outgas.trap_bookkeeping.mush_viscosity`).
 
 Each step moves the net mass of every species the record trapped minus what it
 returned from the melt into the solid reservoir. The move goes through the
@@ -31,7 +33,6 @@ from proteus.outgas.compaction import (
     BRANCH_GUARD,
     BRANCH_NONE,
     BRANCH_REMELT,
-    DEFAULT_MUSH_LOG10VISC,
 )
 from proteus.outgas.layer_drainage import node_geometry
 from proteus.outgas.node_record import (
@@ -47,6 +48,7 @@ from proteus.outgas.trap_bookkeeping import (
     critical_melt_fraction,
     front_speed,
     melt_concentration,
+    mush_viscosity,
     partition_coefficients,
     record_step,
     species_carried,
@@ -177,21 +179,28 @@ def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
     return record
 
 
-def _persist_record(dirs: dict | None, hf_row: dict, record) -> None:
-    """Write the per-node record into this step's interior snapshot, if there is one.
-
-    Steps without a snapshot are skipped: a resume only lands on a step that
-    wrote one, and that snapshot carries the record of its own step.
-    """
-    path = _snapshot_for(dirs, float(hf_row.get('Time', 0.0)))
-    if path is None:
+def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
+    """Append the layer record once to the snapshot written for this row."""
+    snapshot = getattr(interior_o, 'trap_snapshot', None)
+    interior_o.trap_snapshot = None
+    record = getattr(interior_o, 'trap_record', None)
+    if snapshot is None or record is None or not dirs:
         return
+    path, time, size, mtime, inode = snapshot
     try:
+        st = os.stat(path)
+        if time != hf_row.get('Time') or (size, mtime, inode) != (
+            st.st_size,
+            st.st_mtime_ns,
+            st.st_ino,
+        ):
+            raise ValueError('snapshot or row changed')
         write_record(path, record)
     except (OSError, RuntimeError, ValueError) as exc:
         log.warning(
-            'Trapping: could not write the per-node record to %s (%s); a resume from '
-            'this step restarts the layer drainage.',
+            'Trapping: could not write the per-node record to %s (%s). A resume skips '
+            'missing snapshots. Without a record it uses the previous melt fraction '
+            'when available or starts a new record.',
             path,
             exc,
         )
@@ -243,18 +252,6 @@ def _seed_from_snapshot(dirs, prev: dict, profiles: dict, rfront_loc: float, phi
     )
 
 
-def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
-    """Write the per-node record into the snapshot for ``hf_row['Time']``.
-
-    For callers outside the trapping step that rewrite that snapshot from the
-    interior solver alone, as the end-of-run write does, which would otherwise
-    drop the record a resume from the last step needs. No-op without a record.
-    """
-    record = getattr(interior_o, 'trap_record', None)
-    if record is not None:
-        _persist_record(dirs, hf_row, record)
-
-
 def _majority(branches: np.ndarray, weights: np.ndarray) -> int:
     """The branch code carrying the largest total weight."""
     codes = np.unique(branches)
@@ -303,6 +300,34 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
     step.v_front = front_speed(step.dm_rm, layers.r_base, layers.rho_solid_base, dt_s)
     if layers.thickness > 0.0 and dt_s > 0.0:
         step.front_courant = step.v_front * dt_s / layers.thickness
+
+
+def _check_record(record, hf_row: dict, rtol=1e-9, *, skip=(), recovering=False) -> set[str]:
+    """Return the species warned about for invalid or inconsistent trapped masses [kg]."""
+    warned = set()
+    for sp in RECORD_SPECIES:
+        if sp in skip:
+            continue
+        raw = float(hf_row.get(f'{sp}_kg_trapped', 0.0))
+        if record is None:
+            if 0.0 <= raw < np.inf:
+                continue
+            log.warning('Trapping: the helpfile holds %.12g kg of %s before burial.', raw, sp)
+        else:
+            held = record.trapped(sp)
+            if recovering and 0.0 <= held < raw < np.inf:
+                continue
+            total = float(hf_row.get(f'{sp}_kg_total', 0.0))
+            scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
+            gap = abs(held - raw)
+            if 0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale:
+                continue
+            log.warning(
+                f'Trapping: the record holds {held:.12g} kg of {sp}, the helpfile '
+                f'{raw:.12g} kg, {gap:.3g} kg apart.'
+            )
+        warned.add(sp)
+    return warned
 
 
 def _log(step: TrappingStep, layers) -> None:
@@ -482,6 +507,7 @@ def run_layer_trapping(
     """
     profiles = layer_profiles(hf_row, interior_o)
     if profiles is None:
+        _check_record(None, hf_row)
         return _fallback(config, hf_row, prev, interior_o, dm_rm, melt_mass)
     tr = config.outgas
     rfront_loc = critical_melt_fraction(config)
@@ -491,8 +517,9 @@ def run_layer_trapping(
         melt_mass = float(prev.get('M_mantle', hf_row.get('M_mantle', 0.0))) * ocean_prev
     record = _usable_record(interior_o, profiles['n'])
     trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
+    frozen = prev.get('trap_branch') == BRANCH_FALLBACK and prev.get('trap_kg_step', 0) > 0
+    warned = _check_record(record, hf_row, recovering=frozen)
     if record is None and any(kg > 0.0 for kg in trapped.values()):
-        # The run trapped before this record: restart it on the previous step.
         record = _seed_from_snapshot(dirs, prev, profiles, rfront_loc, float(tr.trap_phi_min))
     if record is not None:
         adopt_unrecorded(record, profiles['mass'], trapped)
@@ -504,7 +531,6 @@ def run_layer_trapping(
         for sp, kg in liquid.items()
         if kg > 0.0 and species_carried(hf_row, sp)
     }
-    mush_log10 = float(tr.trap_mush_log10visc)
     new_record, layers = advance_record(
         record,
         time_prev=float(prev['Time']),
@@ -519,7 +545,7 @@ def run_layer_trapping(
         phi_min=float(tr.trap_phi_min),
         grain_size=float(config.interior_energetics.grain_size),
         melt_visc=10.0 ** float(config.interior_energetics.melt_log10visc),
-        mush_visc=10.0 ** (mush_log10 if mush_log10 > 0.0 else DEFAULT_MUSH_LOG10VISC),
+        mush_visc=mush_viscosity(config, getattr(interior_o, 'visc', None), profiles['n']),
         buoyancy=config.interior_energetics.aragog.separation_buoyancy,
         concentration=concentration,
         partition=partition_coefficients(config),
@@ -545,15 +571,14 @@ def run_layer_trapping(
         step.branch = BRANCH_REMELT
     apply_to_reservoirs(hf_row, step.trapped_kg)
     if record is None:
-        # A record started this step holds only this step's burials; trapped mass
-        # from before it is assigned now, so it remelts with its nodes.
-        adopt_unrecorded(
-            new_record, profiles['mass'], {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
-        )
+        # Assign older trapped mass after the new record takes this step's burials.
+        trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
+        adopt_unrecorded(new_record, profiles['mass'], trapped)
+    _check_record(new_record, hf_row, skip=warned)
     interior_o.trap_record = new_record
     record_step(hf_row, step)
     _log(step, layers)
-    _persist_record(dirs, hf_row, new_record)
+    persist_node_record(dirs, hf_row, interior_o)
     return step
 
 

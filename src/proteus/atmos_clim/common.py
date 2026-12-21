@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Fewest spectral bands at which JANUS runs without a warning
+JANUS_MIN_BANDS = 256
+
 
 class LevelsSource(Enum):
     """Origin of the fallback level properties held on `Atmos_t`.
@@ -364,6 +367,48 @@ def get_spfile_name_and_bands(config: Config):
     return group, bands
 
 
+def warn_continuum_off(config: Config) -> str | None:
+    """Warn that AGNI runs without the gas continuum, and return the warning.
+
+    Silent for JANUS, which always includes it, and for a grey gas, which has none.
+    """
+    atm = config.atmos_clim
+    if atm.module != 'agni' or atm.continua or str(atm.agni.spectral_file).lower() == 'greygas':
+        return None
+    message = (
+        'atmos_clim.continua = false: AGNI runs without collision-induced absorption and the '
+        'H2O continuum, so thick atmospheres lose too much heat. This setting is for tests '
+        'and comparisons, not for science runs.'
+    )
+    log.warning(message)
+    return message
+
+
+def warn_janus_bands(config: Config) -> str | None:
+    """Warn that JANUS runs with too few spectral bands, and return the warning.
+
+    The JANUS flux depends strongly on the band count in hot atmospheres rich in O2. At the
+    composition of the hottest state in ``tests/data/agni_band_count`` (46 % O2), with
+    the surface temperature fixed at 3242 K, the net upward flux is 64 %, 33 % and 18 %
+    below the 2048-band flux with 64, 128 and 256 bands.
+    """
+    atm = config.atmos_clim
+    # A local spectral file can have a name in place of a band count
+    bands = str(atm.spectral_bands)
+    if atm.module != 'janus' or not (bands.isascii() and bands.isdigit()):
+        return None
+    if int(bands) >= JANUS_MIN_BANDS:
+        return None
+    message = (
+        f'JANUS runs with {bands} spectral bands. With 46 % O2 and the surface '
+        'temperature fixed at 3242 K, 64 bands give 64 % and 256 bands 18 % less flux '
+        'than 2048 bands: set '
+        f'atmos_clim.spectral_bands = "{JANUS_MIN_BANDS}".'
+    )
+    log.warning(message)
+    return message
+
+
 def get_spfile_path(fwl_dir: str, config: Config):
     """
     Get path to spectral file, given name and bands.
@@ -382,7 +427,9 @@ def get_spfile_path(fwl_dir: str, config: Config):
         version_dir = dataset_dir(spectral_file_key(group, bands), data_root=fwl_dir)
     except KeyError:
         path = os.path.join(fwl_dir, 'spectral_files', group, str(bands), group) + '.sf'
-        log.info('Spectral file %s/%s is in no manifest; using %s', group, bands, path)
+        from proteus.utils.data import spectral_pair_note
+
+        log.info('%s; using %s', spectral_pair_note(group, bands), path)
         return path
     return os.path.join(version_dir, group) + '.sf'
 
@@ -395,17 +442,26 @@ def require_spfile_path(dirs: dict, config: Config) -> str:
     FileNotFoundError
         After writing the error status, naming the download command.
     """
-    from proteus.utils.data import RELOCATE_HINT, SPECTRAL_FILE_FOLDERS
+    from proteus.utils.data import (
+        RELOCATE_HINT,
+        SPECTRAL_FILE_FOLDERS,
+        spectral_band_counts,
+        spectral_pair_note,
+    )
 
     path = get_spfile_path(dirs['fwl'], config)
     if not os.path.isfile(path):
         UpdateStatusfile(dirs, 20)
         group, bands = get_spfile_name_and_bands(config)
-        fix = (
-            f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
-            if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS
-            else 'No manifest declares this group and band count, so place the file there.'
-        )
+        if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS:
+            fix = f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
+        elif spectral_band_counts(group):
+            fix = (
+                f'{spectral_pair_note(group, bands)}; set atmos_clim.spectral_bands to one '
+                'of them, or place the file there.'
+            )
+        else:
+            fix = 'No manifest declares this group and band count, so place the file there.'
         raise FileNotFoundError(f"Spectral file does not exist at '{path}'. {fix}")
     return path
 

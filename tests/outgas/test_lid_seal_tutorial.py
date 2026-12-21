@@ -5,9 +5,9 @@ leak starts for each species at the step the floor predicts; replayed over the
 whole held span with the stored escape and melt fraction, the code gives the
 held water, its floor and the atmospheric water of the run on every row, held
 water that leaked ends at or above its floor, and the water in the atmosphere
-lies above the run that holds it and crosses the open run once; the seal effect of the
-printed run and of 5 round-off starts lies in the band the tutorial quotes.
-The data are rows of the tutorial runs that their header names.
+lies above the run that holds it and crosses the open run once.
+The stored PALEOS v1 runs also give the spread in the seal effect over 6 starts.
+See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 """
 
 from __future__ import annotations

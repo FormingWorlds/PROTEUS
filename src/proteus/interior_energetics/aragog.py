@@ -53,7 +53,7 @@ from proteus.interior_energetics.aragog_phase import (
     solid_rheology_kwargs,
     check_solver_buoyancy,
 )
-from proteus.interior_energetics.common import Interior_t
+from proteus.interior_energetics.common import Interior_t, finish_snapshot
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
@@ -1059,6 +1059,7 @@ class AragogRunner:
         """Move the solver to the structure of ``hf_row`` and hand it its entropy again."""
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
+            interior_o.aragog_solver.parameters.energy.tidal_array = interior_o.tides
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -1482,7 +1483,7 @@ class AragogRunner:
             # the 2-phase registry key that matches the requested EOS family
             # so PALEOS-API runs consume API-generated tables (not the
             # shipped-Zenodo ones that live under the PALEOS-2phase key).
-            # The -highres variant (Zenodo 19680050, 600 pts/decade) is
+            # The -highres variant (Zenodo 25242964, 600 pts/decade) is
             # opt-in; default is the 150-pts/decade tables.
             from proteus.interior_struct.zalmoxis import twophase_registry_key
 
@@ -1676,7 +1677,8 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with.
+            the freezing front with. The blended viscosity ``visc`` is the one
+            the trapping step compacts the mush with.
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
@@ -1869,11 +1871,12 @@ class AragogRunner:
                 # JAX trace at the live integrator time, restoring
                 # verify_jax_vs_numpy_rhs parity at all mid-step times.
                 heating_static = jnp.zeros(n_stag)
-                tidal_arr = np.asarray(getattr(solver.parameters.energy, 'tidal_array', [0.0]))
-                if tidal_arr.size == n_stag:
-                    heating_static = jnp.asarray(tidal_arr)
-                elif tidal_arr.size == 1 and tidal_arr[0] != 0.0:
-                    heating_static = jnp.full(n_stag, float(tidal_arr[0]))
+                if config.interior_energetics.heat_tidal:
+                    tidal_arr = np.asarray(solver.parameters.energy.tidal_array)
+                    if tidal_arr.size == n_stag:
+                        heating_static = jnp.asarray(tidal_arr)
+                    elif tidal_arr.size == 1:
+                        heating_static = jnp.full(n_stag, float(tidal_arr.item()))
 
                 radionuclides = getattr(solver.parameters, 'radionuclides', [])
                 if radionuclides:
@@ -3259,9 +3262,7 @@ class AragogRunner:
         hf_row : dict
             Current helpfile row.
         interior_o : Interior_t, optional
-            Interior object. When provided, tidal heating flux is
-            computed from the tidal array (matching SPIDER's
-            Htidal_s * mass_s / area convention).
+            Interior object with the solver settings for the lid onset thickness.
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
@@ -3271,9 +3272,8 @@ class AragogRunner:
             surface flux, so ``F_int`` is taken from the surface heat-flux
             node instead.
         t_end : float, optional
-            End of the step [yr], at which the radiogenic heat ``F_radio`` is
-            sampled. The time of ``hf_row`` when not given, for a state with
-            no step.
+            End of the step [yr] for the mean surface flux through a lid.
+            Omit for a state without a step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3283,31 +3283,9 @@ class AragogRunner:
             out.status,
         )
 
-        # Split total heating into radiogenic and tidal components.
-        # SPIDER reports radio and tidal separately (Hradio_s, Htidal_s
-        # integrated over cell masses). Aragog's ``out.F_heat_total`` is
-        # the combined flux summed over the source terms (radio + tidal).
-        # Compute F_radio analytically from the radionuclides at the
-        # current sim time so the helpfile column for each source is
-        # physically correct rather than recovered by subtraction.
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
-        F_tidal = 0.0
-        if interior_o is not None and hasattr(interior_o, 'tides'):
-            tides = np.asarray(interior_o.tides)
-            if tides.size > 0 and np.any(tides > 0):
-                F_tidal = float(np.dot(tides[: len(out.mass_stag)], out.mass_stag)) / area_surf
-        F_radio = 0.0
-        solver_obj = (
-            getattr(interior_o, 'aragog_solver', None) if interior_o is not None else None
-        )
-        if solver_obj is not None:
-            radionuclides = getattr(solver_obj.parameters, 'radionuclides', [])
-            if radionuclides:
-                # The radiogenic heat is sampled at the time of the row this output goes
-                # to: the end of the step, or the time of ``hf_row`` for a state with no step.
-                t_end_yr = float(hf_row.get('Time', 0.0)) if t_end is None else float(t_end)
-                H_radio_per_kg = sum(float(r.get_heating(t_end_yr)) for r in radionuclides)
-                F_radio = H_radio_per_kg * float(out.M_mantle) / area_surf
+        F_radio = out.Q_radio_total / area_surf
+        F_tidal = out.Q_tidal_total / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
 
         return {
@@ -3458,6 +3436,10 @@ class AragogRunner:
             _add('pres_s', out.P_stag / 1e9, 'staggered', 'GPa')
             _add('radius_b', out.r_basic / 1e3, 'basic', 'km')
             _add('log10visc_s', np.log10(np.maximum(out.visc_stag, 1e-10)), 'staggered', 'Pa s')
+            visc_solid = getattr(out, 'visc_solid_stag', None)
+            if visc_solid is not None:
+                log10_solid = np.log10(np.maximum(visc_solid, 1e-10))
+                _add('log10visc_solid_s', log10_solid, 'staggered', 'Pa s')
             _add('density_s', out.rho_stag, 'staggered', 'kg m-3')
             _add('Ftotal_b', out.heat_flux, 'basic', 'W m-2')
             _add('Htotal_s', out.heating, 'staggered', 'W kg-1')
@@ -3667,6 +3649,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     hf_row : dict
         Final helpfile row.
     """
+    interior_o.trap_snapshot = None
     if _DIFFRAX_RESEARCH_ONLY:
         # The diffrax runner writes its own snapshots; the numpy solver is stale.
         return
@@ -3686,9 +3669,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     )
     # The rewrite above replaces the file, so restore the fO2 profile that
     # the in-loop step appended to it.
-    from proteus.interior_chem.redox import store_profile_snapshot
-
-    store_profile_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
+    finish_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
 
 
 def infer_mesh_surface_pressure(output_dir: str, time: float, mesh) -> float | None:

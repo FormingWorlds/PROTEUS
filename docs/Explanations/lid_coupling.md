@@ -35,7 +35,7 @@ The arrow in the atmosphere is the flux $F_\mathrm{atm}$ of the atmosphere call.
 
 Right: temperature $T$ against depth $z$ in each part; dotted lines: the melt of the top cell. The lid profile uses the shape parameter $s = 1$ of the Aragog lid ([The onset thickness](#the-onset-thickness)), for illustration.
 
-The lid enters at 1 cm, half the onset thickness $\delta_\mathrm{on} = 0.02$ m of the default skin ([The onset thickness](#the-onset-thickness)), while the top cell of the mesh is tens of kilometres thick (65.8 km in the [lid seal tutorial](../Tutorials/lid_seal.md)). Thicknesses are not to scale.
+The lid enters at 1 cm, half the onset thickness $\delta_\mathrm{on} = 0.02$ m of the default skin ([The onset thickness](#the-onset-thickness)), while the top cell of the mesh is tens of kilometres thick (65.6 km in the PALEOS v2 [lid seal tutorial](../Tutorials/lid_seal.md)). Thicknesses are not to scale.
 
 ## Three energy rules
 

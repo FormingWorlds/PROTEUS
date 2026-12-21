@@ -5,11 +5,15 @@ import os
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
+from proteus.orbit.common import (
+    Tides_t,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
 from proteus.orbit.hansen import get_all_m_hansen
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
 from proteus.utils.constants import R_earth, const_G, secs_per_year
@@ -19,6 +23,8 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
+
+EVECTION_NEIGHBOURHOOD_FACTOR = 1.5
 
 
 def _state_is_valid(hf_row):
@@ -91,8 +97,8 @@ def _in_evection_band(hf_row, resonance_state, margin_enter=0.10, margin_exit=0.
 
     # If we have two history points...
     if len(hist) == 2:
-        # ...check if both history points are within 1.5 times the margin
-        both_in_neighbourhood = all(abs(v) <= margin * 1.5 for v in hist)
+        limit = margin * EVECTION_NEIGHBOURHOOD_FACTOR
+        both_in_neighbourhood = all(abs(v) <= limit for v in hist)
     else:
         # ...if we have only one history point, just check that point
         both_in_neighbourhood = smoothed_inside
