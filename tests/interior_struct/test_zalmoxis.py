@@ -6088,6 +6088,7 @@ def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog
     tables.assert_called_once()
     assert mask.is_file()
     assert caplog.text.count('missing validity mask') == 1
+    assert mask.name in caplog.text
 
 
 def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeypatch, caplog):
