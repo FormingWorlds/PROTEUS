@@ -3259,7 +3259,14 @@ def generate_spider_tables(config: Config, outdir: str):
         lock_path = cache_marker.with_name('.publish.lock')
         with lock_path.open('a') if _ps_cache_root else nullcontext() as lock:
             if lock is not None:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                except OSError as exc:
+                    log.warning(
+                        'Cannot lock %s (%s). Publishing P-S tables without a lock.',
+                        spider_eos_dir,
+                        exc,
+                    )
             existing_key = stored_key()
             if _ps_cache_root and existing_key == cache_key and complete_grid():
                 return grid
