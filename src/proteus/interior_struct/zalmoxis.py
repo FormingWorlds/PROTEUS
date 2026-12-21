@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import fcntl
 import functools
 import hashlib
 import importlib.util
@@ -12,6 +13,7 @@ import re
 import shutil
 import tempfile
 from collections import OrderedDict
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -3253,22 +3255,23 @@ def generate_spider_tables(config: Config, outdir: str):
         if _missing_phase_masks(gen_dir):
             raise RuntimeError('Zalmoxis must write both solid and melt validity masks.')
 
-        # Another run can finish the same shared grid while this one builds.
-        existing_key = stored_key()
-        if _ps_cache_root and existing_key == cache_key and complete_grid():
-            return grid
-        if existing_key is not None:
-            cache_marker.unlink(missing_ok=True)
-        _publish_ps_tables(gen_dir, spider_eos_dir)
-
-    # Write the cache marker last, atomically, so a concurrent reader only
-    # trusts the directory once every table file is already in place.
-    try:
-        _atomic_write_text(str(cache_marker), cache_key)
-    except OSError as exc:
-        log.warning(
-            'Cannot write %s. Later runs must rebuild the tables. %s', cache_marker, exc
-        )
+        # Only publication needs to exclude other writers of the same shared grid.
+        lock_path = cache_marker.with_name('.publish.lock')
+        with lock_path.open('a') if _ps_cache_root else nullcontext() as lock:
+            if lock is not None:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            existing_key = stored_key()
+            if _ps_cache_root and existing_key == cache_key and complete_grid():
+                return grid
+            if existing_key is not None:
+                cache_marker.unlink(missing_ok=True)
+            _publish_ps_tables(gen_dir, spider_eos_dir)
+            try:
+                _atomic_write_text(str(cache_marker), cache_key)
+            except OSError as exc:
+                log.warning(
+                    'Cannot write %s. Later runs must rebuild the tables. %s', cache_marker, exc
+                )
 
     return grid
 
