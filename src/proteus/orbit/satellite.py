@@ -583,10 +583,20 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
         return sol.y[0, -1]
 
     try:
-        return integrate(solver.rtol, solver.atol)
-    except _StageCrossing:
-        # The requested heat lies below the pole. Retry once at the energy test precision.
-        return integrate(min(solver.rtol, 1e-13), min(solver.atol, 1e-18))
+        try:
+            return integrate(solver.rtol, solver.atol)
+        except _StageCrossing:
+            # Retry a trial crossing once at the energy test precision.
+            return integrate(min(solver.rtol, 1e-13), min(solver.atol, 1e-18))
+    except FloatingPointError as exc:
+        # A stiff solve can fail just short of the pole without crossing it.
+        # Use the heat margin only to classify a failed solve.
+        if isinstance(exc, _StageCrossing) or (
+            pole is not None
+            and available - watts * seconds <= np.sqrt(np.finfo(float).eps) * available
+        ):
+            raise SynchronousRotationError() from exc
+        raise
 
 
 def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):

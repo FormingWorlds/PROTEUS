@@ -503,9 +503,10 @@ oblateness-driven precession), the controller ramps `C_int` linearly
 across the call's accepted substeps, rescaling `axial_period` at each one
 to conserve `C_int * Omega_p` (angular momentum).
 
-For `ps0d`, the limits `orbit.solver.max_rel_da` and `orbit.solver.max_rel_dOmega` also apply to the total fractional changes in distance and spin since the start of the interior step.
-If the controller stops early, the orbit cannot account for the heat over the entire interval.
-PROTEUS stops with status 26 and discards the partial orbit. Use a shorter interior step.
+After each accepted `ps0d` substep, the controller compares the fractional changes in distance and spin since the start of the interior step with `orbit.solver.max_rel_da` and `orbit.solver.max_rel_dOmega`.
+If either change exceeds its limit, the controller takes no further substeps.
+PROTEUS keeps the orbit if that substep completes the interval.
+If time remains, PROTEUS discards the partial orbit and stops with status 26. Use a shorter interior step.
 
 ## Termination criteria
 
