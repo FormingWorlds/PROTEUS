@@ -1080,3 +1080,36 @@ def test_response_required_at_lower_grid_node(tidal_grid):
     with pytest.raises(tidal_grid.HansenResponseError, match='missing harmonic'):
         solve_ivp(rate, (0, 1), [0.91], method='Radau')
     np.testing.assert_array_equal(rate(0, np.array([0.91])), [0.0])
+
+
+@pytest.mark.physics_invariant
+def test_orbit_jacobian_at_zero_angle():
+    """A small change in angle must alter a rate with a nonzero offset."""
+    from proteus.orbit.common import _orbit_jacobian
+
+    def rate(t, y):
+        """Use a constant offset that hides the slope at machine precision."""
+        return np.array([1.0 + 0.2 * y[1], -y[1]])
+
+    state = np.array([0.5, 0.0])
+    jac = _orbit_jacobian(rate, 0, state)
+    np.testing.assert_array_equal(state, [0.5, 0])
+    np.testing.assert_allclose(jac[:, 1], [0.2, -1.0], rtol=1e-7, atol=0)
+
+
+def test_orbit_jacobian_uses_spin_tolerance():
+    """A zero spin needs a much smaller probe than a zero evection angle."""
+    from proteus.orbit.common import _orbit_jacobian
+
+    probes = []
+
+    def rate(t, y):
+        """Record both spin probes in radians per second."""
+        probes.append(y.copy())
+        return -y
+
+    atol = np.array([1e-9, 1e-10, 1e-6, 1e-9, 1e-9])
+    jac = _orbit_jacobian(rate, 0, np.zeros(5), atol=atol, model='ps1d_evec')
+    steps = np.diag(probes[1:]) / np.sqrt(np.finfo(float).eps)
+    np.testing.assert_allclose(steps, [1e-9, 1e-10, 1e-6, 1, 1], rtol=1e-12, atol=0)
+    np.testing.assert_array_equal(jac, -np.eye(5))
