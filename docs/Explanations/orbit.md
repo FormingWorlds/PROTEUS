@@ -529,10 +529,24 @@ oblateness-driven precession), the controller ramps `C_int` linearly
 across the call's accepted substeps, rescaling `axial_period` at each one
 to conserve `C_int * Omega_p` (angular momentum).
 
-After each accepted `ps0d` substep, the controller compares the fractional changes in distance and spin since the start of the interior step with `orbit.solver.max_rel_da` and `orbit.solver.max_rel_dOmega`.
-If either change exceeds its limit, the controller takes no further substeps.
-PROTEUS keeps the orbit if that substep completes the interval.
-If time remains, PROTEUS discards the partial orbit and stops with status 26. Use a shorter interior step.
+### How tidal heat limits the interior step
+
+With `ps0d`, the mantle can release enough tidal heat in one interior step to change the orbit appreciably.
+PROTEUS estimates the power $P$ (W) from the current heat per unit mass and the mass of each mantle shell.
+If a restart lacks shell masses, it uses the largest heat rate per kg times the mantle mass as an upper bound.
+Zero power imposes no time limit.
+
+Let $x$ be the fractional change in orbital angular momentum $h$ after the [mass adjustment](#how-a-change-in-planet-mass-affects-the-moon).
+At fixed inertia $I$, conservation of angular momentum gives $a'=a(1+x)^2$ and $\Omega'=\Omega-hx/I$.
+In the direction of tidal transfer, find the first change that reaches either `orbit.solver.max_rel_da` in distance or `orbit.solver.max_rel_dOmega` in spin.
+If it comes before synchronism, the estimated upper limit for the interior step is $0.9(E-E')/P$ seconds, even below `params.dt.minimum`.
+Here $E-E'$ is the [mechanical energy loss](#how-heat-changes-a-circular-orbit) in joules at that limit. The factor 0.9 leaves a margin for changes in power and inertia.
+
+After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\Omega$.
+The latter measures the fractional spin change due to tides alone.
+If either limit is exceeded, the log gives both changes and the solver continues to the end of the interior step.
+The sum of mechanical losses at fixed inertia must match the heat over the full interval to a relative tolerance of $10^{-4}$.
+The heat budget excludes the work due to a change in inertia. A solver failure or synchronism with positive power still stops the calculation.
 
 ## Termination criteria
 

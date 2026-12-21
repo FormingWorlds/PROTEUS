@@ -31,6 +31,9 @@ Phi_tide = ">0.0"
 heat_tidal = true
 ```
 
+The circular model requires `include_satellite = true`.
+For strong tides, compare successive values of `Time` (yr) to see how the [tidal power limits the interior step](../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step).
+
 Run `proteus start -c moon.toml --offline`.
 
 In `runtime_helpfile.csv`, compare `axial_period` (s) and `semimajorax_sat` (m) after initialisation.

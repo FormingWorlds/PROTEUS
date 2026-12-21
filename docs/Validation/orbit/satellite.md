@@ -44,11 +44,18 @@ The other 2 tests measure when the Moon enters the evection resonance and how hi
 
 **How to read the plot.** Both panels show time in Myr on the horizontal axis. Panel (a) gives the distance in Earth radii (6,335,439 m here). The lower curve starts at 3.5 radii and the upper one at 5. Panel (b) uses the same colours for the day length in hours. The circles from `ps0d` must lie on the curves from energy conservation.
 
+A separate check starts with a 24 h day and a separation of 384,400 km.
+A flux of 1 W/m² for 1 Myr supplies the same heat as 10 W/m² for 0.1 Myr.
+Both prescribed intervals exceed the spin limit. Each must produce one warning and account for all the heat.
+With the [interior step limit](../../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step) active, the test checks that the orbit stays within both limits for inward and outward motion.
+
 ??? info "Test details"
     - At fixed total momentum $L$, solve $(L-h)^2/(2I)-GMm/(2a)=E_0-Pt$ for the outward orbit. Here $h$ is orbital momentum and $I=0.33MR^2$.
     - The final distances are 4.26475 and 5.72235 Earth radii, rounded for display.
     - Relative tolerances are 1e-8 for distance and day, 1e-10 for momentum, and 1e-4 for the heat over 1 yr at 3.5 radii.
     - `tests/orbit/test_satellite.py::test_ps0d_constant_power` and `test_ps0d_mechanical_loss_equals_heat`
+    - `test_ps0d_completes_excess_drift` checks the heat over the whole step to a relative tolerance of 1e-4. The last substep can be the first to exceed a limit.
+    - `pytest tests/interior_energetics/test_timestep.py -k ps0d_limits_the_heat_interval` checks that the larger of the two changes relative to its limit lies between 0.89 and 0.91.
     - `pytest tests/orbit/test_satellite.py -k ps0d --validation-plots`
 
 ## Slow loss of planet mass
