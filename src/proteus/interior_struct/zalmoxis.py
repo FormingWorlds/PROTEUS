@@ -2585,7 +2585,7 @@ def _resumed_ps_tables(
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
     dropped : list, optional
-        Receives each directory not kept because of its ``P_max``.
+        Receives directories rejected for a different ``P_max`` or a missing phase mask.
 
     Returns
     -------
@@ -2605,6 +2605,10 @@ def _resumed_ps_tables(
         if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
             continue
         if not _has_phase_masks(eos_dir):
+            if current_key is None:
+                continue
+            if dropped is not None:
+                dropped.append(eos_dir)
             log.warning(
                 'Cannot reuse the P-S tables in %s due to a missing validity mask. '
                 'Other tables can change the entropy to temperature relation on resume.',
@@ -3105,7 +3109,7 @@ def generate_spider_tables(config: Config, outdir: str):
         log.info('Using PALEOS-2phase tables for entropy-IC table generation')
     nP = config.interior_struct.zalmoxis.lookup_nP
     nS = config.interior_struct.zalmoxis.lookup_nS
-    # Tables dropped for a mass change were reported by _resumed_ps_tables.
+    # _resumed_ps_tables reports the reason for each rejected grid.
     if config.params.resume and not dropped:
         log.warning(
             'Resumed run has no kept P-S entropy tables in %s or at its shared-cache '
@@ -3240,6 +3244,8 @@ def generate_spider_tables(config: Config, outdir: str):
         if not _has_phase_masks(gen_dir):
             raise RuntimeError('Zalmoxis must write both solid and melt validity masks.')
 
+        # An interrupted replacement must not leave the old key over a mix of grids.
+        Path(cache_marker).unlink(missing_ok=True)
         _publish_ps_tables(gen_dir, spider_eos_dir)
 
     # Write the cache marker last, atomically, so a concurrent reader only

@@ -865,7 +865,7 @@ def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
                 interior.kappah_floor,
             )
         try:
-            if _has_cold_extension(config, error.pressure_pa):
+            if _has_cold_extension(config, getattr(error, 'pressure_pa', None)):
                 log.warning(
                     'The solid extension spans this pressure. Check its entropy range before a new run with '
                     'interior_struct.zalmoxis.lowt_extension = true.'
