@@ -139,7 +139,6 @@ To keep a long run resumable across an upgrade, note the PROTEUS version it was 
 For a `SnapshotCheckError` that names `data/<time>_orbit.nc`, keep the file in place.
 PROTEUS selects the restart row before it checks the orbit snapshot.
 Moving that file cannot select an earlier row.
-If the [orbit snapshot](../Reference/output.md#orbit-snapshots) check remains inconclusive, PROTEUS stops on every restart attempt.
 
 - If the check times out, retry when the machine and file system are less busy.
 - If the file opens in the check but fails to open in the run, check whether another process has it open for writing.
@@ -165,7 +164,8 @@ Then extract the snapshot and resume the copy of the run.
 tar -xf data/data.tar -C data 21p000_orbit.nc
 ```
 
-If you cannot recover the orbit snapshot, the first step depends on the orbit model.
+If the [orbit snapshot](../Reference/output.md#orbit-snapshots) check remains inconclusive, PROTEUS stops before the first step, even without a backup.
+If the snapshot is missing, damaged or inconsistent, the first step depends on the orbit model.
 
 - For [star-planet tides](usage_running.md#resuming-a-run-with-star-planet-tides) with `sp1d`, PROTEUS takes an approximate first step.
 - For [satellite tides](usage_running.md#resuming-a-run-with-a-satellite), PROTEUS takes an approximate first step unless `ps1d_evec` needs the missing history near evection resonance.
