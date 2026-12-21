@@ -282,8 +282,7 @@ phases.
     If your environment contains only `scikits.odes`, run `bash tools/get_cvode.sh` from
     the PROTEUS root with the environment active. The script first checks Aragog.
     If the installed `sundials4py` fails to import, the script reinstalls it and repeats the check.
-    If Aragog still cannot use CVODE, the script installs the Aragog revision
-    in `tools/get_aragog.sh` and `sundials4py==7.9.0`.
+    If Aragog still cannot use CVODE, the script installs Aragog at or above the minimum version in `pyproject.toml`. Aragog requires `sundials4py==7.9.0`.
     This can replace an editable installation but leaves its checkout on disk.
     CI installs a matching Aragog feature branch after this step when one exists.
     To test that branch locally, check the branch in the Aragog clone, run

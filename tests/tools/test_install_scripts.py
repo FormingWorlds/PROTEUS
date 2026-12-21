@@ -2664,12 +2664,15 @@ def test_ci_config_never_pins_user():
         ('binding_only', 0, 0),
     ],
 )
-def test_get_cvode_checks_the_pinned_binding(tmp_path, state, pip_code, probe_code):
+def test_get_cvode_checks_the_binding_at_the_aragog_floor(
+    tmp_path, state, pip_code, probe_code
+):
     """Keep a usable Aragog and repair an installed extension that fails to load."""
     python = tmp_path / 'python'
     log = tmp_path / 'commands'
     python.write_text(
         '#!/bin/bash\n'
+        f'if [[ $1 == */_module_pins.py ]]; then exec "{sys.executable}" "$@"; fi\n'
         f'echo "$*" >> "{log}"\n'
         f'if [[ $* == "-m pip show sundials4py" ]]; then exit {int(state == "missing")}; fi\n'
         f'if [[ $* == "-m pip install "* ]]; then touch "{tmp_path}/ran"; exit {pip_code}; fi\n'
@@ -2697,15 +2700,15 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, state, pip_code, probe_co
         return
     installs = [line for line in lines if line.startswith('-m pip install ')]
     assert len(installs) == (2 if state == 'broken' and probe_code else 1)
-    assert all('sundials4py==7.9.0' in cmd for cmd in installs)
     install = installs[0]
     if state == 'broken':
+        assert 'sundials4py==7.9.0' in install
         assert '--force-reinstall' in install and '--no-deps' in install
         assert 'fwl-aragog' not in install
     if state != 'broken' or probe_code:
-        assert (
-            'FormingWorlds/aragog.git@b7b7511fcbb36536b4712e07a26d231f3abab69f' in installs[-1]
-        )
+        project = tomllib.loads((TOOLS_DIR.parent / 'pyproject.toml').read_text())['project']
+        (requirement,) = (r for r in project['dependencies'] if r.startswith('fwl-aragog>='))
+        assert installs[-1] == f'-m pip install {requirement}'
     assert lines[-1] == (install if pip_code else lines[0])
 
 
@@ -3454,6 +3457,23 @@ def _paired_site(tmp_path: Path, repo: str, dist: str) -> dict:
     )
     site['git_log'] = log
     return site
+
+
+def test_cvode_requires_an_aragog_floor_before_pip(tmp_path):
+    """Stop before pip or a checkout if the Aragog requirement is missing."""
+    site = _floor_tag_site(tmp_path, '[project]\ndependencies = []\n', {})
+    _write_stub(
+        tmp_path / 'stubs',
+        'python',
+        '#!/bin/sh\n'
+        f'if [ "$1" != -m ]; then exec "{sys.executable}" "$@"; fi\n'
+        'echo "$@" >> "$STUB_PIP_LOG"\n',
+    )
+    result = _run_tool(site, 'get_aragog.sh', '--cvode')
+    assert result.returncode == 1
+    assert 'fwl-aragog' in result.stderr
+    assert not (site['root'] / 'aragog').exists()
+    assert site['log'].read_text() == ''
 
 
 @pytest.mark.parametrize('args', [('--cvode', '--force'), ('--force', '--cvode')])

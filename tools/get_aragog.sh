@@ -4,21 +4,20 @@
 # the fwl-aragog floor tag. An existing folder is installed as it is; only --force replaces it.
 
 aragog_https="https://github.com/FormingWorlds/aragog.git"
-# --cvode installs the pinned package without a checkout.
+source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
+
+# --cvode installs the minimum requirement without a checkout.
 for arg in "$@"; do
     [ "$arg" = --cvode ] || continue
     if [ "$#" -ne 1 ]; then
-        echo "Use --cvode alone to install the pinned Aragog package." >&2
+        echo "Use --cvode alone to install Aragog without a checkout." >&2
         exit 2
     fi
-    revision=b7b7511fcbb36536b4712e07a26d231f3abab69f
-    exec python -m pip install "fwl-aragog @ git+${aragog_https}@${revision}" 'sundials4py==7.9.0'
+    floor=$(python "$proteus_tools_dir/_module_pins.py" fwl-aragog floor) || exit 1
+    exec python -m pip install "fwl-aragog>=$floor"
 done
 
 echo "Set up Aragog..."
-
-# Shared helpers: see tools/_get_common.sh.
-source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
 
 # Path to PROTEUS folder
 root="$proteus_root"

@@ -290,8 +290,7 @@ bash tools/get_cvode.sh
 
 The command keeps an editable Aragog installation that can load CVODE.
 If the installed `sundials4py` fails to import, the command reinstalls it and checks again.
-If Aragog still cannot load CVODE, the command installs the Aragog revision
-in `tools/get_aragog.sh` and `sundials4py==7.9.0`. This replaces the editable
+If Aragog still cannot load CVODE, the command installs Aragog at or above the minimum version in `pyproject.toml`. Aragog requires `sundials4py==7.9.0`. This replaces the editable
 installation and leaves the source folder intact.
 Run `proteus doctor` to check which packages Python imports.
 

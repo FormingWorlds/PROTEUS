@@ -156,7 +156,7 @@ Run `bash tools/get_cvode.sh` from the PROTEUS root.
 
 1. If Aragog can load CVODE, the script changes nothing.
 2. If `sundials4py` is installed but fails to import, the script reinstalls `sundials4py==7.9.0` and checks again.
-3. If Aragog still cannot load CVODE, the script installs the Aragog revision in `tools/get_aragog.sh` and `sundials4py==7.9.0`. This replaces an editable installation. The checkout stays on disk, but edits there no longer affect the run.
+3. If Aragog still cannot load CVODE, the script installs Aragog at or above the minimum version in `pyproject.toml`. Aragog requires `sundials4py==7.9.0`. This replaces an editable installation. The checkout stays on disk, but edits there no longer affect the run.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
