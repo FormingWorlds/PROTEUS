@@ -5940,6 +5940,7 @@ def test_incomplete_paleos_masks_require_regeneration(
     assert 'missing validity mask' in caplog.text
     if resume:
         assert 'change the entropy' in caplog.text
+        assert 'no kept P-S entropy tables' not in caplog.text
 
 
 def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
@@ -6007,3 +6008,25 @@ def test_partial_masks_leave_shared_cache_empty(tmp_path, monkeypatch, missing):
     (directory,) = cache.iterdir()
     assert directory.is_dir() and not directory.name.startswith('.gen-')
     assert not list(directory.iterdir())
+
+
+def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypatch):
+    """A partial replacement must not leave the old grid available for resume."""
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def interrupt(src, dest):
+        """Stop after the first boundary file reaches the run directory."""
+        (Path(src) / 'solidus_P-S.dat').replace(Path(dest) / 'solidus_P-S.dat')
+        raise OSError('interrupted publication')
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(directory, 'other grid')
+    monkeypatch.setattr(zmod, '_publish_ps_tables', interrupt)
+    with pytest.raises(OSError, match='interrupted publication'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert (directory / 'liquidus_P-S.dat').read_text() == 'OLD'
+    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None) is None

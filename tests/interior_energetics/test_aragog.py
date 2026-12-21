@@ -6668,3 +6668,15 @@ def test_inapplicable_extension_skips_table_lookup(monkeypatch, structure, eos, 
     monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lookup)
     assert not _has_cold_extension(config, 1e9)
     lookup.assert_not_called()
+
+
+@pytest.mark.unit
+def test_cold_limit_without_pressure_gives_general_advice(caplog):
+    """An unknown pressure gives no information about the extension tables."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics.aragog import _report_eos_limit
+
+    _report_eos_limit(MagicMock(), {}, SimpleNamespace(limit_kind='cold'))
+    assert 'wider temperature' in caplog.text
+    assert 'Could not check' not in caplog.text and 'lowt_extension' not in caplog.text
