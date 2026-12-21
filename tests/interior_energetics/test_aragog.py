@@ -6681,3 +6681,23 @@ def test_cold_limit_without_pressure_gives_general_advice(caplog):
     _report_eos_limit(MagicMock(), {}, SimpleNamespace(limit_kind='cold'))
     assert 'wider temperature' in caplog.text
     assert 'Could not check' not in caplog.text and 'lowt_extension' not in caplog.text
+
+
+def test_each_eos_retry_reports_the_full_surface_error(monkeypatch, caplog):
+    """The first warning must explain the surface error even if the retry succeeds."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    solver, _ = _retry_solver([])
+    runner, interior, row = _retry_runner(solver, monkeypatch)
+    message = (
+        'EOS table guard: basic node 79 at 17368381.1834 Pa, entropy 711.992346799 J/kg/K, '
+        'cold solid, limit 723.200324841 J/kg/K at t=0.000000e+00 yr '
+        '(entropy from adjacent cells, this node sets the surface temperature) '
+        'at the call start, a shorter step does not help'
+    )
+    solver.solve.side_effect = AcceptedStateRangeError(message)
+    with pytest.raises(AcceptedStateRangeError, match='at the call start'):
+        runner._solve_with_retry(row, interior)
+    reports = [msg for msg in caplog.messages if 'left the EOS tables' in msg]
+    assert len(reports) == 6
+    assert all(message in msg for msg in reports)
