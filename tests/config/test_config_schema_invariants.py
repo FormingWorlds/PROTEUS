@@ -230,7 +230,7 @@ def _make_config_instance(**overrides):
     """
     base = SimpleNamespace(
         accretion=SimpleNamespace(module=None),
-        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=0.0),
+        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=2.0),
         escape=SimpleNamespace(module='zephyrus'),
         atmos_chem=SimpleNamespace(module=None),
         atmos_clim=SimpleNamespace(module='agni', surf_state='fixed'),
@@ -255,7 +255,7 @@ def _make_config_instance(**overrides):
             mass_tot=1.0,
             elements=SimpleNamespace(O_mode='ic_chemistry'),
             volatile_mode='elements',
-            fO2_source='user_constant',
+            fO2_source='from_O_budget',
         ),
     )
     for path, value in overrides.items():
@@ -596,11 +596,11 @@ def test_planet_oxygen_mode_explicit_accepts_all_four_documented_modes(mode):
 
 
 # ---------------------------------------------------------------------------
-# planet_fO2_source_compat: four rejection rules + one warning
+# Oxygen source compatibility and the offset in the input file
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
 def test_fO2_source_user_constant_accepts_all_O_modes():
-    """The default fO2_source = "user_constant" accepts every (O_mode,
+    """The fixed offset fO2_source = "user_constant" accepts every (O_mode,
     volatile_mode) combination; this is the legacy-compatible path.
     """
     combos_checked = 0
@@ -771,54 +771,43 @@ def test_fO2_source_from_O_budget_rejects_dummy_outgas():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_O_budget_warns_when_fO2_shift_IW_set():
-    """from_O_budget derives the buffer offset from the O budget, so a
-    user-supplied fO2_shift_IW is used only as the solver's initial
-    guess, not as the buffered offset; surface this as a UserWarning at
-    config load.
-    """
-    instance = _make_config_instance(
-        **{
-            'planet.fO2_source': 'from_O_budget',
-            'planet.elements': SimpleNamespace(O_mode='ppmw'),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 4.0,
-        }
-    )
-    with pytest.warns(UserWarning, match=r'used only as the solver initial fO2 guess') as warns:
-        planet_fO2_source_compat(instance, None, None)
-    # Exactly one warning must fire (not two, not zero).
-    assert len(warns) == 1
-    # Discrimination: the warning must echo the offending numeric value so the
-    # user can locate it in their TOML. A regression that emitted a generic
-    # message without the value would fail.
-    msg = str(warns[0].message)
-    assert '4.0' in msg or '4.000' in msg
-
-
-@pytest.mark.unit
-def test_fO2_source_from_O_budget_silent_when_fO2_shift_IW_zero():
-    """Default fO2_shift_IW = 0 under from_O_budget is silent (no spurious warning)."""
-    import warnings
-
-    instance = _make_config_instance(
-        **{
-            'planet.fO2_source': 'from_O_budget',
-            'planet.elements': SimpleNamespace(O_mode='ppmw'),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 0.0,
-        }
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')  # any warning becomes an error
-        result = planet_fO2_source_compat(instance, None, None)
-    assert (
-        result is None
-    )  # contract: from_O_budget + zero shift is silent (no warning, no raise)
-    # Discriminating check: fO2_shift_IW must be exactly zero. Any non-zero value
-    # under from_O_budget would have produced the solver-initial-guess UserWarning
-    # (which `simplefilter('error')` would have re-raised).
-    assert instance.outgas.fO2_shift_IW == pytest.approx(0.0, abs=1e-12)
+@pytest.mark.parametrize(
+    'source, mode, shift, warn',
+    [
+        ('from_O_budget', 'kg', None, False),
+        ('from_O_budget', 'kg', 0.0, False),
+        ('from_O_budget', 'kg', 2.0, True),
+        ('from_O_budget', 'ppmw', 4.0, True),
+        ('from_O_budget', 'kg', -2.0, True),
+        ('from_O_budget', 'ic_chemistry', 2.0, False),
+        ('user_constant', 'kg', 2.0, False),
+    ],
+)
+def test_budget_warning_for_explicit_offset(tmp_path, recwarn, source, mode, shift, warn):
+    """Only a nonzero offset supplied alongside an explicit O budget merits a warning."""
+    path = tmp_path / 'oxygen.toml'
+    budget = 100.0 if mode == 'ppmw' else 1e20
+    lines = [
+        'config_version = "3.3"',
+        f'planet.fO2_source = "{source}"',
+        f'planet.elements.O_mode = "{mode}"',
+    ]
+    if mode != 'ic_chemistry':
+        lines.append(f'planet.elements.O_budget = {budget}')
+    if shift is not None:
+        lines.append(f'outgas.fO2_shift_IW = {shift}')
+    path.write_text('\n'.join(lines))
+    cfg = read_config_object(path)
+    assert cfg.outgas.fO2_shift_IW == pytest.approx(2.0 if shift is None else shift)
+    messages = [
+        str(w.message)
+        for w in recwarn
+        if w.category is UserWarning and 'fO2_shift_IW' in str(w.message)
+    ]
+    assert len(messages) == int(warn)
+    if warn:
+        assert f'outgas.fO2_shift_IW = {shift:.3f}' in messages[0]
+        assert 'initial' in messages[0] and 'guess' in messages[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1374,7 +1363,7 @@ def _make_combo_toml(combo, tmp_path):
     """Render a TOML string for a given module combo, writing to tmp_path."""
     outgas, ie, ac, achem, escape, star, orbit, struct = combo
     parts = [
-        'config_version = "3.2"',
+        'config_version = "3.3"',
         '[orbit]',
         '    semimajoraxis = 1.0',
         f'    module = "{orbit}"' if orbit is not None else '    module = "none"',
@@ -1420,7 +1409,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
     Additional guards:
     - Every accepted Config must round-trip the (outgas, interior, atmos)
       module names through structuring; a silent module-rename is a bug.
-    - Every accepted Config must validate config_version == "3.2".
+    - Every accepted Config must validate config_version == "3.3".
     - Acceptance count must be > 0 and rejection count must be > 0; if
       every combo accepts the validators are too loose; if every combo
       rejects the test surface is broken.
@@ -1471,7 +1460,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
             assert cfg.outgas.module == combo[0]
             assert cfg.interior_energetics.module == combo[1]
             assert cfg.atmos_clim.module == combo[2]
-            assert cfg.config_version == '3.2'
+            assert cfg.config_version == '3.3'
         except permitted as e:
             rejected += 1
             msg = str(e)

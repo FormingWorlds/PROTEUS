@@ -22,6 +22,7 @@ from proteus.interior_energetics.common import (
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
+    finish_snapshot,
 )
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
@@ -2703,6 +2704,7 @@ def run_interior(
             step the selected snapshot can precede the last row on disk.
     """
 
+    interior_o.trap_snapshot = None
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2977,14 +2979,14 @@ def run_interior(
 
     # Melt redox tracking (no-op unless planet.fO2_source = 'from_mantle_redox'), after
     # the T_magma clamping so its fO2 uses the T_magma the outgassing uses.
-    from proteus.interior_chem.redox import store_profile_snapshot, update_melt_redox
+    from proteus.interior_chem.redox import update_melt_redox
 
     update_melt_redox(interior_o, hf_row, config, dt=float(sim_time) - float(hf_row['Time']))
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
     if write_data or config.interior_energetics.module == 'spider':
-        store_profile_snapshot(config, dirs, sim_time, interior_o, hf_row)
+        finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 
     # Actual time step size.
     # Use SPIDER's actual sim_time (read from 'time_years' inside the JSON,

@@ -10,6 +10,10 @@ While the seal holds, the held volatiles reach the atmosphere only by a leak wit
 The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the pressure of the atmosphere.
 [Volatiles held under a closed crust](../Explanations/lid_seal.md) explains the rule.
 
+!!! note "Oxygen in the example results"
+    For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
+    The tutorial configuration uses the oxygen budget, so the offset can change.
+
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).

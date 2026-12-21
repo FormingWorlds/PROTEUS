@@ -65,6 +65,14 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     return text
 
 
+def _set_explicit_oxygen_request(p, tmp_path):
+    """Supply the input file that each mock resume reads before the first write."""
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text(
+        'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+
+
 def _make_proteus_instance(
     tmp_path,
     *,
@@ -111,6 +119,7 @@ def _make_proteus_instance(
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -849,6 +858,9 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
         repr(overrides)
     )
     with ExitStack() as stack:
+        check_oxygen = stack.enter_context(
+            patch('proteus.outgas.fo2_start.check_resume_oxygen')
+        )
         for target in _START_PATCHES:
             stack.enter_context(patch(target))
         stack.enter_context(patch('proteus.proteus.CleanDir'))
@@ -863,6 +875,7 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
     record = (tmp_path / 'init_coupler.toml').read_text()
     assert "'interior_energetics.aragog.allow_resume_law_change': False" in record
     p.config.write.assert_called_once()
+    check_oxygen.assert_not_called()
 
 
 @pytest.mark.unit
@@ -5144,6 +5157,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -5237,7 +5251,7 @@ def _run_resumed_loop_until_stop(
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1)
+        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1, trap_snapshot=None)
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
         mock_spectrum = stack.enter_context(patch('proteus.star.wrapper.get_new_spectrum'))
@@ -7054,6 +7068,79 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'saved, request_text, mode, expected_seed',
+    [
+        pytest.param(
+            'config_version = "3.3"\n', '', 'start', (4.2e20, 2173.0), id='budget-default'
+        ),
+        pytest.param(
+            '',
+            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n',
+            'start',
+            (4.2e20, 2173.0),
+            id='explicit-law',
+        ),
+        pytest.param(
+            'config_version = "3.2"\n',
+            'planet.fO2_source = "user_constant"\n',
+            'fixed',
+            (0.0, 0.0),
+            id='fixed-offset',
+        ),
+    ],
+)
+def test_resume_restores_oxygen_for_the_requested_law(
+    tmp_path, saved, request_text, mode, expected_seed
+):
+    """Resume with the last oxygen mass after escape and keep the seed only in start mode."""
+    p, laws = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, mode)
+    p.config_path.write_text(request_text)
+    (tmp_path / 'init_coupler.toml').write_text(saved + laws)
+    hf = _seeded_helpfile(tmp_path, 0.6)
+    last_mass = hf['O_kg_total'].iloc[-1]
+
+    error = _resume_to_init_star(p, hf_df=hf)
+
+    assert error is None, repr(error)
+    assert p.hf_row['O_kg_total'] == last_mass < 4.2e20
+    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == expected_seed
+
+
+@pytest.mark.unit
+def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
+    """The implicit oxygen law must match the saved run on every attempt."""
+    p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, 'start')
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text('config_version = "3.3"\n')
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'config_version = "3.2"\n' + record.read_text()
+    record.write_text(saved)
+    status = tmp_path / 'status'
+    status.write_text('1\n')
+    for _ in range(2):
+        error = _resume_to_init_star(p)
+        assert isinstance(error, ValueError), repr(error)
+        assert 'user_constant' in str(error)
+        assert record.read_text() == saved
+        p.config.write.assert_not_called()
+        assert status.read_text() == '1\n'
+
+    p.config_path.write_text(
+        'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+    status.write_text('10\n')
+    error = _resume_to_init_star(p)
+    assert status.read_text() == '10\n'
+    assert isinstance(error, ValueError), repr(error)
+    assert 'O_kg_seed' in str(error)
+    assert record.read_text() == saved
+    p.config.write.assert_not_called()
 
 
 @pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module'])

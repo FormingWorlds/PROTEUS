@@ -100,6 +100,7 @@ def test_generated_cases_match_tutorials_outside_their_deltas():
     nominal = {
         'params.out.path',
         'outgas.fO2_shift_IW',
+        'planet.fO2_source',
         *gen.PROTOCOL_STOP,
         *gen.RUN_SETTINGS,
         *gen.PROTOCOL_ATMOSPHERE,
@@ -114,6 +115,7 @@ def test_a_case_cannot_set_its_own_redox_state():
     """The redox state of the protocol is one value for all cases."""
     gen = _load_generator()
     assert 'outgas.fO2_shift_IW' not in gen.CASE_DELTAS['tr1a']['set']
+    assert gen.case_deltas('tr1a')['planet.fO2_source'] == 'user_constant'
     assert gen.case_deltas('tr1a')['outgas.fO2_shift_IW'] == pytest.approx(4.0)
     gen.CASE_DELTAS['tr1a']['set']['outgas.fO2_shift_IW'] = 3.0
     with pytest.raises(ValueError, match='tr1a: PROTOCOL_FO2_SHIFT_IW'):
@@ -320,6 +322,7 @@ def test_grid_axes_match_standalone_grid_configs():
     for f in files:
         with open(f, 'rb') as hdl:
             cfg = tomllib.load(hdl)
+        assert cfg['planet']['fO2_source'] == 'user_constant', f.name
         assert cfg['outgas']['fO2_shift_IW'] == pytest.approx(gen.PROTOCOL_FO2_SHIFT_IW), f.name
         ele = cfg['planet']['elements']
         budgets.add((float(ele['H_budget']), float(ele['C_budget'])))

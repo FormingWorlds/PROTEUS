@@ -85,6 +85,20 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
+def _check_resume_oxygen(start):
+    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+
+    @functools.wraps(start)
+    def wrapper(self, **kwargs):
+        if kwargs.get('resume', False):
+            from proteus.outgas.fo2_start import check_resume_oxygen
+
+            check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+        return start(self, **kwargs)
+
+    return wrapper
+
+
 def _status_on_exit(start):
     """Record why ``start`` stopped when it raises, so the run does not read as running:
     25 for a stop (`run_was_stopped`: an interrupt, a requested exit or SIGTERM), 20 for any
@@ -732,6 +746,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
+    @_check_resume_oxygen
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -850,7 +865,6 @@ class Proteus:
         self.config.params.resume = resume
         self.config.params.offline = offline
 
-        # Clean output directory if starting fresh
         if not self.config.params.resume:
             CleanDir(self.directories['output'])
             CleanDir(self.directories['output/data'])

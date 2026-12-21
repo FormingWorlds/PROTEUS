@@ -1,6 +1,6 @@
 # Start at a buffer offset and keep the oxygen
 
-This tutorial shows the fO$_2$ start mode: the run starts at a set offset from the iron-wüstite (IW) buffer, and then keeps the oxygen (O) that this start gives.
+This tutorial shows the default fO$_2$ start mode: the run starts at a set offset from the iron-wüstite (IW) buffer, and then keeps the oxygen (O) that this start gives.
 You run the same planet twice, once in the start mode and once at a fixed offset.
 Then you read the seed, follow the offset as the magma ocean freezes, and check the O budget of both runs.
 
@@ -24,7 +24,7 @@ Each run takes about 50 minutes on a workstation, on 1 thread.
 The configuration is `input/tutorials/tutorial_fo2_start.toml`.
 An Earth-mass planet at 1 AU cools from a magma ocean under a grey (dummy) atmosphere, with the Aragog interior and the CALLIOPE chemistry.
 The run stops when the melt fraction of the mantle falls to 0.01.
-Its fO$_2$ settings are:
+The file states the two defaults for the oxygen source and inventory mode explicitly. It sets the start offset to IW$-$2.
 
 ```toml
 [planet]
