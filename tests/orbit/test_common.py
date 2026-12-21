@@ -730,3 +730,60 @@ def test_orbit_retry_uses_the_failed_interval(tidal_grid, method, speed, target)
     assert result.t[-1] == 1
     assert np.all(result.y[0] <= 0.9)
     assert result.y[0, -1] == pytest.approx(target, abs=1e-8)
+
+
+@pytest.mark.physics_invariant
+def test_radau_recovers_after_a_rejected_orbit_step(tidal_grid):
+    """Fast relaxation permits long steps once the eccentricity reaches equilibrium."""
+    from proteus.orbit.common import solve_ivp
+
+    samples = []
+    target = 0.899999
+
+    def rate(t, y):
+        """Count all rate evaluations, including the rejected trials."""
+        samples.append((t, y[0]))
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return 1e4 * (target - y)
+
+    result = solve_ivp(
+        rate, (0, 1), [0.86], method='Radau', rtol=1e-6, atol=1e-9, dense_output=True
+    )
+    failed = next(i for i, (_, e) in enumerate(samples) if e > 0.9)
+    assert result.t[-1] == 1
+    assert result.y[0, -1] == pytest.approx(target, abs=1e-8)
+    assert len(samples) <= 396  # Twice the cost of the unrestricted relaxation.
+    assert samples[failed + 1][0] > 0
+    assert np.max(np.diff(result.t)) > 0.1
+    times = np.array([0.0, 0.0001, 0.01, 1.0])
+    exact = target + (0.86 - target) * np.exp(-1e4 * times)
+    np.testing.assert_allclose(result.sol(times)[0], exact, rtol=1e-6)
+
+
+@pytest.mark.physics_invariant
+def test_radau_retries_an_error_estimate_at_the_start_time(tidal_grid):
+    """An inward Gaussian pulse keeps the exact orbit below the upper limit."""
+    from math import erf, exp, pi, sqrt
+
+    from proteus.orbit.common import solve_ivp
+
+    tidal_grid.init_hansen_table(np.array([0.0, 0.9]), -2, 2, force=True)
+
+    def rate(t, y):
+        """Apply a pulse centred at 0.02 s with a width of 0.005 s."""
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return np.array([-20 * exp(-(((t - 0.02) / 0.005) ** 2))])
+
+    result = solve_ivp(
+        rate,
+        (0, 0.5),
+        [0.9],
+        method='Radau',
+        first_step=0.25,
+        max_step=0.25,
+        rtol=1e-6,
+        atol=1e-9,
+    )
+    exact = 0.9 - 0.05 * sqrt(pi) * (1 + erf(4))
+    assert result.y[0, -1] == pytest.approx(exact, rel=1e-6)
+    assert np.max(np.diff(result.t)) <= 0.25
