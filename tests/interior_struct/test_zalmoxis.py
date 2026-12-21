@@ -6175,15 +6175,20 @@ def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
     lock.assert_called_once()
     (directory,) = cache.iterdir()
     assert result['eos_dir'] == str(directory)
-    assert (directory / '.cache_info.txt').read_text() == key
+    marker = directory / '.cache_info.txt'
+    assert marker.is_file()
+    assert marker.read_text() == key
     for name in (
         'solidus_P-S.dat',
         'liquidus_P-S.dat',
         'valid_mask_solid.dat',
         'valid_mask_melt.dat',
     ):
+        assert (directory / name).is_file()
         assert (directory / name).read_text() == 'NEW'
-    (warning,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    warning = warnings[0]
     assert str(directory) in warning
     assert 'without a lock' in warning
     assert 'No locks available' in warning
