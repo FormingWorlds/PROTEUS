@@ -157,6 +157,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `eccentricity_sat` | `1` | orbital eccentricity of satellite | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot |
 | `ecc_dot_sat` | `1 s-1` | eccentricity derivative | `orbit/satellite.py` | orbit.satellite = true |   |
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
+| `ps0d_law` | `dimensionless` | 1 for the reduced-mass lunar spin law, 0 otherwise | `orbit/wrapper.py` | always |   |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |
@@ -242,7 +243,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
-| `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
+| `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 
@@ -281,7 +282,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `E_state_J` | `J` | state-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `E_state_cons_J` | `J` | frozen-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
 | `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
-| `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
+| `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | orbit |
 | `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
@@ -1357,6 +1358,11 @@ The radius of that mesh can differ from `R_int` if a structure update follows th
 The experimental direct JAX runner (`AragogJAXRunner`) holds the radiogenic heating rate constant at its value at the start of each step.
 It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
 The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
+
+The dummy and boundary interiors also report `Q_tidal_W` in W. The circular satellite model reads that power directly.
+The `ps0d_law` column is 1 on every row of a reduced-mass `ps0d` run and 0 for other models.
+A `ps0d` restart requires the same model in `init_coupler.toml` and the value 1 on every row, since an earlier row can supply the restart.
+If the law is absent, start a new run at zero time.
 
 #### Heat fluxes on resume
 

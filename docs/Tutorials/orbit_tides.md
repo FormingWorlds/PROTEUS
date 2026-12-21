@@ -37,6 +37,38 @@ installed, run `bash tools/get_obliqua.sh` from the PROTEUS folder.
 The [optional modules](../How-to/optionalmodules_installation.md) page
 describes each step.
 
+## Circular orbit
+
+For a short run with prescribed tidal heating, copy `input/dummy.toml` to `moon.toml`.
+Add these keys to the corresponding sections. Keep the existing `module` entries.
+
+```toml
+[params.stop.iters]
+maximum = 10
+
+[orbit]
+axial_period = 4.0
+planet_satellite_model = "ps0d"
+perturber = "satellite"
+
+[orbit.satellite]
+include_satellite = true
+mass_sat = 0.0123
+radius_sat = 0.273
+semimajoraxis_sat = 3.5
+eccentricity_sat = 0.0
+
+[orbit.dummy]
+Phi_tide = ">0.0"
+
+[interior_energetics]
+heat_tidal = true
+```
+
+Run `proteus start -c moon.toml --offline`. In `runtime_helpfile.csv`, compare `axial_period` (s) and `semimajorax_sat` (m) after initialisation.
+The initial day is 4 hours. The planet spins faster than the moon orbits, so positive `Q_tidal_W` lengthens the day and increases the distance.
+Check that `plan_sat_am` stays constant after the first orbital advance. The dummy interior writes no restart snapshot.
+
 ## Physical setup
 
 This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.

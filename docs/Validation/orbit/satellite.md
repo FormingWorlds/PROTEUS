@@ -2,40 +2,57 @@
 
 ## What this page checks
 
-This page checks the planet-satellite tides of `proteus.orbit.satellite`: the angular momentum of the planet and its satellite, and the capture of the satellite into the evection resonance. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the spin of the planet and the orbit of the satellite evolve wrongly. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
-
-| Test id | Reference | Scope |
-|---|---|---|
-| `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023)[^cite-korenaga2023] Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)[^cite-touma1994]) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
-| `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu & Canup (2020)[^cite-rufu2020] Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
-| `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Same source as above (peak e~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr) | Same driver; asserts the eccentricity peak reaches >= 0.6 at a' between `10` and `13` R_earth. Compared against the run recorded in the test file, with its peak at e=0.744, a'=12.33 R_earth, t=5.18e4 yr; the peak a' is about 4% above the reference. The post-peak contraction phase (a' declining to ~10.2 R_earth by t=1e5 yr in the reference) was not reached in that run and is not asserted here. |
+Does the heat that the planet receives equal the mechanical energy that the planet and moon lose?
+The circular orbit tests answer this question at fixed masses and moment of inertia. The other cases test capture into evection.
 
 ## Angular momentum of the Earth-Moon system
 
-**Why this check exists.** The total angular momentum is the spin of the planet plus the orbit of the satellite, and the orbital term must use the satellite mass. The planet mass in its place makes the orbital term about 81 times, and the total about 66 times, too large for the Earth-Moon system, without an error message.
+**Why this check exists.** Both bodies orbit their common centre of mass. Assigning the whole separation to the Moon overestimates the orbital momentum.
 
-**What it tests.** `ps0d` is the satellite model that evolves the orbit of the satellite and the spin of the planet from angular-momentum conservation, Korenaga (2023). On its first step, `ps0d` computes the total angular momentum `plan_sat_am` with Eq. 60 of Korenaga (2023): $L = I \Omega + M_\mathrm{sat} \sqrt{G (M_p + M_\mathrm{sat})\, a}$, with $I$ the moment of inertia and $\Omega$ the spin rate of the planet, $M_p$ and $M_\mathrm{sat}$ the masses and $a$ the semi-major axis of the satellite. The test uses the present Earth-Moon system and compares the result with Eq. 60 evaluated in the test, without a call into the source. It also checks that the planet-mass version differs by more than 50 times, and that $L$ lies between 1e34 and 1e35 kg m$^2$/s.
+**What it tests.** At a separation of 384,400 km and a 24 h day, `ps0d` sets `plan_sat_am` to the spin of Earth plus the angular momentum of the orbit.
 
-**How we know the right answer.** Eq. 60 of Korenaga (2023); its orbital term agrees with the present Earth-Moon value of Touma & Wisdom (1994), about 2.85e34 kg m$^2$/s (see the derivation below).
+**How we know the right answer.** For each body multiply its mass by the square of its distance from the centre of mass and by the orbital frequency. Add both terms and Earth's spin. This is equivalent to using the reduced mass in place of the lunar mass in Korenaga (2023)[^cite-korenaga2023], Eq. 60.
 
-**Why it matters.** `plan_sat_am` is the total angular momentum from which the satellite model starts.
+**Why it matters.** The angular momentum fixes the day length at each lunar distance.
 
-![Angular momentum of the Earth-Moon system from the ps0d bootstrap and from Eq. 60](../../assets/validation/orbit_satellite_earth_moon_am.svg#only-light){ width="80%" }
-![Angular momentum of the Earth-Moon system from the ps0d bootstrap and from Eq. 60](../../assets/validation/orbit_satellite_earth_moon_am_dark.svg#only-dark){ width="80%" }
+![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am.svg#only-light)
+![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am_dark.svg#only-dark)
 
-**How to read the plot.** The y-axis is the total angular momentum of the present Earth-Moon system, on a log scale. The filled circle is the asserted `ps0d` bootstrap value, and the hollow square Eq. 60 of Korenaga (2023), with the satellite mass in the orbital term. The cross is the same sum with the planet mass in the orbital term, which the test rejects. The dashed line is the spin term $I\Omega$ alone (context). The grey band is the asserted range $10^{34}$ to $10^{35}$ kg m$^2$/s. A pass means that the circle sits in the square inside the band, and the cross far above it.
+**How to read the plot.** The first two bars agree. The third uses the Moon's mass alone and is slightly higher.
 
 ??? info "Test details"
-    - Reference: Korenaga (2023) Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)).
-    - Tolerance: relative 1e-6 against Eq. 60; more than 50 times from the planet-mass version; range 1e34 to 1e35 kg m^2/s.
-    - Test id: `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass`
-    - Command: `pytest -m reference_pinned tests/orbit/test_satellite.py --validation-plots`
+    - Reference model from Korenaga (2023), Eq. 60, with both bodies about the centre of mass.
+    - Relative tolerance of 1e-13 on total angular momentum.
+    - `tests/orbit/test_satellite.py::test_ps0d_initial_momentum`
+    - `pytest tests/orbit/test_satellite.py -m reference_pinned --validation-plots`
+
+## Where the spin energy goes
+
+**Why this check exists.** Earth spins down as the Moon recedes. A sign error can give both trends and still leave too little energy for heat.
+
+**What it tests.** Start with a 4 h day and a circular orbit at 3.5 or 5 Earth radii. Prescribe a constant tidal power of $3\times10^{15}$ W for 2 Myr. This is a test of the [orbital equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit), not a reconstruction of lunar history.
+
+**How we know the right answer.** The mechanical energy is the sum of spin energy and orbital energy. Subtract the heat released since the start. At fixed angular momentum the resulting energy gives the new separation and day length independently of the torque solver. The sign follows Zahnle et al. (2015)[^cite-zahnle2015], Eq. 27 of the manuscript.
+
+**Why it matters.** The energy that moves the Moon outwards cannot also heat the mantle.
+
+![Distance and day at constant power](../../assets/validation/orbit_satellite_power.svg#only-light)
+![Distance and day at constant power](../../assets/validation/orbit_satellite_power_dark.svg#only-dark)
+
+**How to read the plot.** Each colour follows one initial orbit. The circles from the solver must lie on the energy curves for distance (a) and day length (b).
+
+??? info "Test details"
+    - At fixed total momentum $L$, solve $(L-h)^2/(2I)-GMm/(2a)=E_0-Pt$ for the outward orbit. Here $h$ is orbital momentum and $I=0.33MR^2$.
+    - The radius unit is 6,335,439 m. The final distances are 4.26475 and 5.72235 in these units, rounded for display.
+    - Relative tolerances are 1e-8 for distance and day, 1e-10 for momentum, and 1e-4 for the heat over 1 yr at 3.5 radii.
+    - `tests/orbit/test_satellite.py::test_ps0d_constant_power` and `test_ps0d_mechanical_loss_equals_heat`
+    - `pytest tests/orbit/test_satellite.py -k ps0d --validation-plots`
 
 ## Capture into the evection resonance
 
 **Why this check exists.** In the evection resonance the precession of the lunar orbit matches the orbital period of the Earth around the Sun, and the eccentricity of the satellite orbit grows. A wrong tidal rate or a wrong resonance term changes when the capture happens, or stops it, without an error message.
 
-**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia & Valente (2022)[^cite-correia2022] with the evection terms of Rufu & Canup (2020), and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu & Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
+**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia & Valente (2022)[^cite-correia2022] with the evection terms of Rufu & Canup (2020)[^cite-rufu2020], and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu & Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
 
 **How we know the right answer.** Rufu & Canup (2020), Figure 3, captures at about 2.4e4 yr. The run recorded in the test file crossed 0.1 at 2.58e4 yr. The window from 2e4 to 4e4 yr is a regression envelope around that run, not a tolerance from the paper.
 
@@ -77,65 +94,10 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
     - Test id: `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location`
     - Command: `pytest -m reference_pinned tests/integration/test_slow_orbit_evection_ctl.py --validation-plots` (slow tier)
 
-## Re-derivation note
-
-The orchestrator populates `plan_sat_am` from
-
-```
-L_total = I_planet * omega_planet + M_satellite * sqrt(G (M_planet + M_sat) a_sat)
-```
-
-with `I_planet = (2/5) M_planet R_planet^2` for a solid sphere. This is the
-Korenaga (2023) Eq. 60 form, equivalent to the textbook reduced-mass
-orbital angular momentum `L_orb = mu * sqrt(G (M_pl + M_sat) a)` in the
-`M_sat << M_planet` limit (where `mu = M_pl M_sat / (M_pl + M_sat) -> M_sat`).
-For the Earth-Moon system the substitution has a 1.2% relative error.
-
-For Earth parameters, the two components evaluate to
-
-| Component | Value (kg m^2 / s) |
-|---|---|
-| Spin term `I_planet * omega_planet` (24-hr rotation, 1 M_earth, R_earth) | ~7.05e33 |
-| Orbital term `M_sat * sqrt(G (M_pl + M_sat) a)` (Earth-Moon distance, lunar mass) | ~2.89e34 |
-| **Total `L_planet+sat`** | **~3.60e34** |
-
-The orbital component agrees with Touma & Wisdom (1994), who report the
-present-day Earth-Moon orbital angular momentum as ~2.85e34 kg m^2 / s.
-The total system angular momentum (spin + orbital) is ~3.6e34 kg m^2 / s,
-which is what `plan_sat_am` starts from; `ps1d` and `ps1d_evec` update it during the run. The
-reference-pinned test brackets the total in `[1e34, 1e35]` kg m^2 / s; a
-regression that swaps `M_sat` for `M_planet` in the orbital prefactor
-would land at ~2.4e36 kg m^2 / s, well outside the bracket.
-
-## Eq. 58-59: rotation and semi-major-axis rate equations
-
-No test on this page checks Eq. 58-59; this section is background for the cases above.
-
-Korenaga (2023) Eq. 58 gives the planet's spin-down rate,
-
-```
-dOmega/dt = -E_tide_dot / (I*Omega + G*M_pl*M_sat*I / (a*(L - I*Omega)))
-```
-
-where `E_tide_dot` is the tidal power dissipated in the planet (positive,
-W) and `L` is the conserved total angular momentum from Eq. 60. The minus
-sign makes the spin slow whenever tidal energy is dissipated, matching
-the expectation that dissipation transfers angular momentum from the
-planet's spin to the satellite's orbit. Eq. 59 for the semi-major axis,
-
-```
-da/dt = -2*I*a / (L - I*Omega) * dOmega/dt
-```
-
-follows directly from differentiating the Eq. 60 closure at constant `L`
-and solving for `da/dt`: whenever the planet's spin slows, the orbit
-expands, provided `L > I*Omega` (the prograde-satellite regime PROTEUS
-targets).
-
 [^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
-
-[^cite-touma1994]: J. Touma, J. Wisdom, *[Evolution of the Earth-Moon system](https://doi.org/10.1086/117209)*, The Astronomical Journal, 108, 1943-1961, 1994. [SciX](https://scixplorer.org/abs/1994AJ....108.1943T/abstract).
 
 [^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019je006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
 
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
+
+[^cite-zahnle2015]: K. J. Zahnle, R. Lupu, A. Dobrovolskis, N. H. Sleep, *[The tethered Moon](https://doi.org/10.1016/j.epsl.2015.06.058)*, Earth and Planetary Science Letters, 427, 74-82, 2015.

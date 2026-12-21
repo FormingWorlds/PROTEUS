@@ -1029,6 +1029,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
         'dt_hysteresis_remaining',
+        'ps0d_law',
         'escape_dt_limit',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
@@ -1166,6 +1167,7 @@ def GetHelpfileKeys():
         'eccentricity_sat', # orbital eccentricity of satellite [1]
         'ecc_dot_sat',      # eccentricity derivative [1 s-1]
         'plan_sat_am',      # angular momentum of satellite+planet [kg m2 s-1]
+        'ps0d_law',         # 1 for the reduced-mass lunar spin law, 0 otherwise [dimensionless]
         'axial_period_sat', # day length of satellite around its axis [s]
 
         'R_sat',            # radius of satellite [m]

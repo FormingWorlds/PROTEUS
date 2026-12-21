@@ -85,14 +85,16 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_resume_laws(start):
+    """Refuse incompatible orbit and oxygen laws before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
+            from proteus.orbit.resume import check_ps0d_restart
             from proteus.outgas.fo2_start import check_resume_oxygen
 
+            check_ps0d_restart(self.config.orbit, self.directories['output'])
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
         return start(self, **kwargs)
 
@@ -746,7 +748,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume_laws
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):

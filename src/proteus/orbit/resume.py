@@ -27,6 +27,37 @@ _ROW = (
 _CLOCKS = ('dt_yr', 'fine_csv_last_t_yr', 'fine_csv_next_target_yr')
 
 
+def check_ps0d_restart(orbit, output):
+    """Refuse an unknown angular momentum convention before any output write.
+
+    Every possible fallback row must use the same law. The orbit
+    snapshots for the two spectral models contain no ps0d state.
+    """
+    import tomllib
+
+    from proteus.utils.coupler import helpfile_path, read_helpfile_table
+
+    requested = orbit.planet_satellite_model == 'ps0d'
+    try:
+        with open(os.path.join(output, 'init_coupler.toml'), 'rb') as stream:
+            stored = tomllib.load(stream).get('orbit', {})
+    except (OSError, ValueError):
+        stored = {}
+    saved = isinstance(stored, dict) and stored.get('planet_satellite_model') == 'ps0d'
+    if not (requested or saved):
+        return
+    if requested and saved:
+        try:
+            rows = read_helpfile_table(helpfile_path(output), min_rows=1)
+            if 'ps0d_law' in rows and rows['ps0d_law'].eq(1).all():
+                return
+        except (OSError, ValueError, RuntimeError):
+            pass
+    raise RuntimeError(
+        'Cannot resume ps0d without the reduced-mass spin law. Start a new run at t = 0.'
+    )
+
+
 def _active(orbit):
     """Return whether the satellite orbit needs both tidal spectra."""
     return (

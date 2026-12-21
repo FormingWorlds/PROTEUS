@@ -656,7 +656,7 @@ def CommentFromStatus(status: int):
 _STATUS_WRITES = itertools.count()
 
 
-def UpdateStatusfile(dirs: dict, status: int):
+def UpdateStatusfile(dirs: dict, status: int, *, detail: str = ''):
     """
     Update the status file with the current state of the program. Once a stop signal is
     recorded (`julia_env.STOP_SIGNAL`), every write records 25, so a later termination
@@ -678,6 +678,8 @@ def UpdateStatusfile(dirs: dict, status: int):
     try:
         with open(tmp, 'w') as hdl:
             hdl.write('%d\n%s\n' % (status, CommentFromStatus(status)))
+            if detail and not stopped:
+                hdl.write(detail + '\n')
         os.replace(tmp, stsfile)
     except BaseException:
         if os.path.exists(tmp):

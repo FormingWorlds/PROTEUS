@@ -160,7 +160,9 @@ def run_dummy_int(
     # Subtract tidal contribution to the total heat flux.
     #    This heat energy is generated only in the mantle, not in the core.
     output['Q_tidal_W'] = (
-        interior_o.tides[0] * output['M_mantle'] if config.interior_energetics.heat_tidal else 0.0
+        interior_o.tides[0] * output['M_mantle']
+        if config.interior_energetics.heat_tidal
+        else 0.0
     )
     output['F_tidal'] = output['Q_tidal_W'] / area
 

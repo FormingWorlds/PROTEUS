@@ -257,8 +257,10 @@ def evolve_orbit_satellite(
             or getattr(interior_o, 'aragog_fail_count', 0)
         )
 
-        def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            ps0d(hf_row, dt_yr, config, skipped=skipped)
+        def step_fn(attempt, dt_yr, t_elapsed_yr):
+            ps0d(
+                attempt, dt_yr, config, skipped=skipped, previous_period=hf_row['axial_period']
+            )
             return None
 
         # No extra action on accept for ps0d
@@ -510,117 +512,105 @@ def _solve_e_stationary(a_prime, s_prime, Lambda, Omega_ratio):
     return brentq(f, lo, hi)
 
 
-def ps0d(hf_row, dt, config, *, skipped=False):
-    """Evolve the Satellite's orbital parameters module.
+class SynchronousRotationError(RuntimeError):
+    """The circular orbit cannot dissipate positive power at synchronism."""
 
-    Updates the semi-major axis and primary spin rate based on angular
-    momentum conservation. The model is based on Korenaga (2023).
+    def __init__(self):
+        super().__init__('ps0d cannot reach or cross synchronism with positive tidal power.')
 
-    DOI: 10.1016/j.icarus.2023.115564
+
+def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
+    """Return the fractional change x in circular orbital angular momentum.
+
+    Frequencies are in rad/s, h in kg m²/s and inertia in kg m². During
+    one substep the masses and inertia stay fixed. Conservation of angular
+    momentum gives a/a₀ = (1+x)² and Ω = Ω₀ − hx/I. The mechanical
+    energy derivative with respect to orbital momentum is n − Ω
+    (Zahnle et al. 2015, Eq. 27, with the two-body reduced mass).
+    """
+    gap = omega - n
+    slope = h / inertia
+    if abs(gap) <= 2 * np.spacing(n):
+        raise SynchronousRotationError()
+
+    def frequency(x):
+        """Return Ω minus mean motion in rad/s at fractional change x."""
+        return omega - slope * x - n / (1 + x) ** 3
+
+    # The frequency difference has a single maximum. Search only up to
+    # that maximum on an inward path, or to zero spin on an outward path.
+    limit = omega / slope if gap > 0 else (3 * n / slope) ** 0.25 - 1
+    pole = None
+    if gap > 0 or (limit < 0 and frequency(limit) >= -2 * np.spacing(omega)):
+        pole = (
+            limit
+            if frequency(limit) <= 0 and gap < 0
+            else brentq(frequency, min(0.0, limit), max(0.0, limit), xtol=1e-25)
+        )
+        # Factor the energy drop to avoid subtracting the full spin and orbital energies.
+        available = h * pole * (gap + pole / 2 * (n * (3 + 2 * pole) / (1 + pole) ** 2 - slope))
+        if watts * seconds >= available:
+            raise SynchronousRotationError()
+
+    def rate(t, state):
+        """Evaluate the tidal torque divided by h in inverse seconds."""
+        x = state[0]
+        if x <= -1:
+            raise FloatingPointError('Nonpositive orbital momentum')
+        delta = frequency(x)
+        if delta * gap <= 0 or (pole is not None and (x - pole) * gap >= 0):
+            raise SynchronousRotationError()
+        return [watts / (h * delta)]
+
+    sol = solve_ivp(
+        rate, [0, seconds], [0.0], method=solver.method, rtol=solver.rtol, atol=solver.atol
+    )
+    rate(seconds, sol.y[:, -1])
+    return sol.y[0, -1]
+
+
+def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
+    """Advance the circular orbit and planetary spin at constant tidal power.
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of current runtime variables
-        dt : float
-            Time interval over which escape is occuring [yr]
-        config : Config
-            Configuration options; reads config.orbit.solver
+    hf_row : dict
+        Planet and satellite state in SI units. The gravitating masses
+        here are M_int and M_sat. The spin inertia is C_int.
+    dt : float
+        Duration in years.
+    config : Config
+        Orbital solver settings.
+    skipped : bool
+        A skipped interior solve supplies no work for this step.
+    previous_period : float, optional
+        Day in seconds before the change of inertia.
     """
-
-    def Ltot(ω, a, params):
-        """Total planet+satellite angular momentum, Korenaga (2023) Eq. 60:
-        spin (I*Omega) plus orbital (M_sat * sqrt(G*(M_pl+M_sat)*a)), the
-        latter using the M_sat << M_pl limit of the reduced-mass formula
-        (~1.2% error for Earth-Moon). Sign convention: positive L is a
-        prograde satellite. See docs/Validation/orbit/satellite.md for the
-        re-derivation and the discrimination guard against the M_planet
-        substitution.
-        """
-        I, _, G, Mpl, Msa, _ = params
-        return I * ω + Msa * (G * (Mpl + Msa) * a) ** 0.5
-
-    def dω_dt(a, ω, params):
-        """Planet-rotation ODE, Korenaga (2023) Eq. 58: spin slows as
-        tidal energy `dE_tidal` [W] is dissipated, transferring angular
-        momentum to the satellite's orbit. See
-        docs/Validation/orbit/satellite.md.
-        """
-        I, L, G, Mpl, Msa, dE_tidal = params
-        return -dE_tidal / (I * ω + (G * Mpl * Msa * I) / (a * (L - I * ω)))
-
-    def da_dt(a, ω, params):
-        """Satellite semi-major-axis ODE, Korenaga (2023) Eq. 59: follows
-        from differentiating the Ltot closure (Eq. 60) at constant L. The
-        orbit expands (da/dt > 0) as spin slows (dOmega/dt < 0), provided
-        L > I*Omega (the prograde regime PROTEUS targets).
-        """
-        I, L, *_ = params
-        return -2 * I * a / (L - I * ω) * dω_dt(a, ω, params)
-
-    def orbitals(t, z, params):
-        """
-        Helper function for solving coupled ODEs.
-        """
-        a, ω = z
-        return [da_dt(a, ω, params), dω_dt(a, ω, params)]
-
-    # Set parameters from helpfile
-    Mpl = hf_row['M_int']
-    Msa = hf_row['M_sat']
-
-    sma = float(hf_row['semimajorax_sat'])
-    omega = 2 * np.pi / float(hf_row['axial_period'])
-
-    L = hf_row['plan_sat_am']
-
-    dE_tidal = 0.0 if skipped else hf_row['Q_tidal_W']
-    if not np.isfinite(dE_tidal) or dE_tidal < 0:
+    power = 0.0 if skipped else hf_row['Q_tidal_W']
+    if not np.isfinite(power) or power < 0:
         raise ValueError('ps0d requires finite nonnegative tidal power in W')
-
-    # Planet's moment-of-inertia coefficient, from the live interior
-    # state (evolve_orbit_satellite's get_C_planet + spin-rescale
-    # block keeps this angular-momentum-consistent across structural
-    # changes, see that function's docstring), not a fixed
-    # uniform-sphere approximation unlike in Korenaga (2023).
-    I = hf_row['C_int']  # kg m^2
-
-    # Convert time to seconds
-    dt = float(dt) * secs_per_year
-
-    # Time step
-    current_time = float(hf_row['Time'])
-
-    # On the first run of this orbital module, instantiate the system angular-momentum
-    if current_time <= 10 and L == 0:
-        # Calculate the system angular-momentum integration constant
-        # via the dedicated ``Ltot`` helper above, which implements
-        # Korenaga (2023) Eq. 60 with the satellite-mass prefactor in
-        # the orbital sqrt. Using the helper avoids duplicating the
-        # formula and keeps any future revision in one place. Uses the
-        # same interior-derived I as the ODE itself just above.
-        L = Ltot(omega, sma, (I, 0, const_G, Mpl, Msa, 0))
-        hf_row['plan_sat_am'] = L
-
-    # Collect system parameters at previous_time
-    params = (I, L, const_G, Mpl, Msa, dE_tidal)
-
-    # Find new satellite semimajor axis and axial frequency using RK5(4) integration method
-    solver = config.orbit.solver
-    log.debug('Integrating the ps0d orbital model with solve_ivp')
-    sol = solve_ivp(
-        orbitals,
-        [0, dt],
-        [sma, omega],
-        args=(params,),
-        method=solver.method,
-        rtol=solver.rtol,
-        atol=solver.atol,
-    )
-
-    # Update semimajor axis and axial period
-    hf_row['semimajorax_sat'] = sol.y[0][-1]
-    hf_row['axial_period'] = 2 * np.pi / sol.y[1][-1]
+    planet, moon = hf_row['M_int'], hf_row['M_sat']
+    a = hf_row['semimajorax_sat']
+    inertia = hf_row['C_int']
+    omega = 2 * np.pi / hf_row['axial_period']
+    mu = planet * moon / (planet + moon)
+    gm = const_G * (planet + moon)
+    h = mu * np.sqrt(gm * a)
+    total = hf_row['plan_sat_am'] or inertia * omega + h
+    if power > 0:
+        n = np.sqrt(gm / a**3)
+        if previous_period is not None and (2 * np.pi / previous_period - n) * (omega - n) <= 0:
+            raise SynchronousRotationError()
+        x = _tidal_exchange(
+            omega, n, h, inertia, power, dt * secs_per_year, config.orbit.solver
+        )
+        a *= (1 + x) ** 2
+        omega -= h * x / inertia
+        if not np.isclose(inertia * omega + mu * np.sqrt(gm * a), total, rtol=1e-10, atol=0):
+            raise RuntimeError('ps0d angular momentum changed at fixed mass')
+        hf_row['semimajorax_sat'] = a
+        hf_row['axial_period'] = 2 * np.pi / omega
+    hf_row['plan_sat_am'] = total
 
 
 def ps1d(hf_row, tides_o, dt, config):

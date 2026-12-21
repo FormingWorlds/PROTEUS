@@ -910,6 +910,7 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_r
         run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
     if model == 'ps0d':
+        assert hf_row['ps0d_law'] == pytest.approx(1.0)
         mock_init_hansen.assert_not_called()
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response
@@ -1675,3 +1676,26 @@ def test_disabled_satellite_skips_hansen_and_initial_response():
         run_orbit(_make_obliqua_hf_row(), config, {}, tides, MagicMock())
     table.assert_not_called()
     response.assert_called_once()
+
+
+def test_ps0d_stop_records_reason(tmp_path):
+    """The orbit stop reaches the caller and the status file."""
+    from proteus.orbit.satellite import SynchronousRotationError
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_init_branch_config(
+        planet_satellite_model='ps0d', satellite=_make_satellite_config_stub()
+    )
+    config.orbit.star_planet_model = None
+    row = dict(_make_init_branch_hf_row(), Time=2.0)
+    with (
+        patch(
+            'proteus.orbit.satellite.evolve_orbit_satellite',
+            side_effect=SynchronousRotationError,
+        ),
+        pytest.raises(SynchronousRotationError, match='synchronous|synchronism') as error,
+    ):
+        run_orbit(row, config, {'output': tmp_path}, MagicMock(), MagicMock())
+    lines = (tmp_path / 'status').read_text().splitlines()
+    assert lines[:2] == ['26', 'Error (Tides/orbit model)']
+    assert lines[2] == str(error.value)

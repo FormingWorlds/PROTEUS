@@ -247,40 +247,34 @@ and `a_f = sma_final`.
 
 | Model | Evolves | Reference | Notes |
 |---|---|---|---|
-| `ps0d` | `semimajorax_sat`, `axial_period` | Korenaga (2023)[^cite-korenaga2023], Eq. 58-60 | No eccentricity evolution, no satellite-side tide. Uses the `M_sat << M_planet` limit of the orbital angular-momentum term (~1.2% error for Earth-Moon). |
+| `ps0d` | `semimajorax_sat`, `axial_period` | Zahnle et al. (2015)[^cite-zahnle2015] | Circular orbit with reduced mass. Only the planet dissipates heat. |
 | `ps1d` | `axial_period`, `axial_period_sat`, `semimajorax_sat`, `eccentricity_sat`, `plan_sat_am` | Correia & Valente (2022)[^cite-correia2022] | Same vectorial approach as `sp1d`, extended to track both planet-raised and satellite-raised tidal contributions separately. Requires satellite-side Love-numbers (see below). |
 | `ps1d_evec` | Everything `ps1d` evolves, plus `evection_angle` | `ps1d` physics plus Rufu & Canup (2020)[^cite-rufu2020] evection-resonance terms | Adds a J2-driven apsidal-precession term and a resonant forcing term. See [Evection resonance](#evection-resonance-ps1d_evec) below. |
 
-??? note "ps0d in a nutshell - Korenaga (2023)"
-    Korenaga (2023) follows the lunar orbit forward in time while
-    Earth's magma ocean solidifies. The tidal heating stays well below
-    the heat that the surface loses, so it does not slow the
-    solidification. In the reference case, the magma ocean stage ends in
-    about 100 000 years, when the melt fraction at the surface falls to
-    about 0.4, and the Moon moves from 5 to about 8 Earth radii. The
-    paper concludes that the Moon was probably still at only about 7 to
-    9 Earth radii at the end of solidification.
+### How heat changes a circular orbit
 
-    `ps0d` uses only the orbit part of that model (Eqs. 58-60): a
-    circular orbit with zero obliquity and inclination, and a fixed
-    total angular momentum L of planet spin plus satellite orbit.
-    For Eq. 58, `ps0d` multiplies the tidal heat flux `F_tidal` (W m$^{-2}$)
-    by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
-    It uses the interior radius `R_int` (m) after any structure update.
-    Aragog and SPIDER calculate the flux at the top of their mesh.
-    If the two radii differ, the power in Eq. 58 can differ from the
-    interior solver's tidal power `Q_tidal_W` (W). With the default
-    `interior_energetics.heat_tidal = false`, all interior modules report
-    zero `F_tidal`. The satellite stays at the same distance and tides
-    exert no torque on the planet. Its spin period can still change
-    with its moment of inertia (`C_int`) to conserve spin angular momentum.
-    Set `interior_energetics.heat_tidal = true` to include tidal heating.
-    Positive tidal power slows the spin by Eq. 58 and expands the orbit so
-    that L stays the same, to the tolerance of the ODE solver, for a
-    planet of constant mass. Eq. 60 writes the orbital term of L with
-    the satellite mass, the `M_sat << M_planet` form; the two-body form
-    with the reduced mass gives an orbital term about 1.2% smaller for
-    Earth-Moon. The eccentricity does not evolve.
+In `ps0d` the spin axis is perpendicular to the orbit. The planet and moon have fixed masses $M$ (`M_int`) and $m$ (`M_sat`).
+Their separation is $a$, their reduced mass is $\mu=Mm/(M+m)$ and the mean motion is $n=\sqrt{G(M+m)/a^3}$.
+The reported `orbital_period_sat` uses `M_planet`, which includes the atmosphere, so it can give a different frequency.
+
+Let $I$ be the planet's moment of inertia (`C_int`) and $\Omega$ its spin rate.
+The moon's spin does not enter the total angular momentum `plan_sat_am`.
+With orbital angular momentum $h=\mu n a^2$, the conserved total is $L=I\Omega+h$.
+At fixed $I$, each unit of angular momentum that the orbit gains costs the spin $\Omega$ units of energy.
+The orbit receives $n$ units. The difference heats the planet.
+
+$$
+\dot h=\frac{P}{\Omega-n},\qquad \dot\Omega=-\frac{\dot h}{I},\qquad \dot a=\frac{2a\dot h}{h}.
+$$
+
+This follows the minus sign in Zahnle et al. (2015), [manuscript Eq. 27](https://arxiv.org/pdf/1508.01467#page=17).
+Korenaga (2023)[^cite-korenaga2023] prints a plus in Eq. 58. Both papers use $m$ in place of $\mu$.
+
+The interior supplies $P$ (`Q_tidal_W`, W). For positive power the orbit expands when $\Omega>n$ and shrinks when $\Omega<n$.
+A step that reaches synchronism stops with status 26. At zero power there is no tidal torque, but a change in $I$ can change the day at fixed $I\Omega$.
+See the [circular example](../Tutorials/orbit_tides.md#circular-orbit) and [energy check](../Validation/orbit/satellite.md#where-the-spin-energy-goes).
+
+### Satellite tides from a spectrum
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -343,7 +337,7 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
 
 **What each tidal module provides:**
 
-| `orbit.module` | `Imk2` | `tides_o` | `hf_row['F_tidal']` |
+| `orbit.module` | `Imk2` | `tides_o` | `hf_row['Q_tidal_W']` |
 |---|---|---|---|
 | `dummy` | Yes | No | Yes |
 | `lovepy` | Yes | Yes | yes |
@@ -356,7 +350,7 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
 | `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
 | `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` |
 | `parameterized` | -- | none (`orbit.module = 'none'` is required) |
-| `ps0d` | `hf_row['F_tidal']` | `dummy`, `lovepy`, `obliqua` |
+| `ps0d` | `hf_row['Q_tidal_W']` | `dummy`, `lovepy`, `obliqua` |
 | `ps1d` | `tides_o`, (both `primary='planet', perturber='satellite'` and `primary='satellite', perturber='planet'`) | `lovepy`, `obliqua` |
 | `ps1d_evec` | Same as `ps1d`, plus `evection_angle` | `lovepy`, `obliqua` (Note that `lovepy` breaks down at high eccentricities, so it is not recommended for this case) |
 
@@ -566,6 +560,8 @@ Orbital and rotational state feed three physical stopping conditions
 [^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
 
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
+
+[^cite-zahnle2015]: K. J. Zahnle, R. Lupu, A. Dobrovolskis, N. H. Sleep, *[The tethered Moon](https://doi.org/10.1016/j.epsl.2015.06.058)*, Earth and Planetary Science Letters, 427, 74-82, 2015.
 
 [^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
 

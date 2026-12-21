@@ -492,6 +492,21 @@
       "consumers_possible": []
     },
     {
+      "name": "ps0d_law",
+      "unit": "dimensionless",
+      "description": "1 for the reduced-mass lunar spin law, 0 otherwise",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "axial_period_sat",
       "unit": "s",
       "description": "day length of satellite around its axis",
@@ -2007,7 +2022,6 @@
       ],
       "consumers": [
         "interior_energetics",
-        "orbit",
         "plot",
         "utils"
       ],
@@ -2759,11 +2773,21 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/boundary.py",
+          "condition": "interior_energetics.module = \"boundary\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/dummy.py",
+          "condition": "interior_energetics.module = \"dummy\""
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "orbit"
+      ],
       "consumers_possible": []
     },
     {

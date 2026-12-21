@@ -508,3 +508,50 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
     assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': 2}
     assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
+
+
+def test_ps0d_law_on_every_candidate_row(tmp_path):
+    """Refuse an earlier unmarked row even when the last snapshot uses reduced mass."""
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    record = tmp_path / 'init_coupler.toml'
+    table = tmp_path / 'runtime_helpfile.csv'
+    record.write_text('orbit.planet_satellite_model="ps0d"\n')
+
+    @given(st.floats().filter(lambda value: value != 1) | st.sampled_from(['true', '', 'bad']))
+    def check(value):
+        """Check malformed and unsupported values without rewriting the header."""
+        text = f'Time\tps0d_law\n2\t{value}\n3\t1\n'
+        table.write_text(text)
+        with pytest.raises(RuntimeError, match='reduced-mass'):
+            check_ps0d_restart(orbit, tmp_path)
+        assert table.read_text() == text
+
+    check()
+    table.write_text('Time\tps0d_law\n2\t1\n3\t1\n')
+    assert check_ps0d_restart(orbit, tmp_path) is None
+    record.write_text('orbit.planet_satellite_model="ps1d"\n')
+    with pytest.raises(RuntimeError, match='reduced-mass'):
+        check_ps0d_restart(orbit, tmp_path)
+    table.write_text('Time\n2\n')
+    orbit.planet_satellite_model = 'ps1d'
+    assert check_ps0d_restart(orbit, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    'config', [None, '[orbit', 'orbit = 1', 'orbit.planet_satellite_model="ps0d"']
+)
+def test_ps0d_needs_both_records(tmp_path, config):
+    """A missing file or malformed model cannot authorise the saved momentum."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    if config is not None:
+        (tmp_path / 'init_coupler.toml').write_text(config)
+    with pytest.raises(RuntimeError, match='Start a new run'):
+        check_ps0d_restart(SimpleNamespace(planet_satellite_model='ps0d'), tmp_path)
+    assert not (tmp_path / 'runtime_helpfile.csv').exists()
+    assert not (tmp_path / 'status').exists()

@@ -6,8 +6,8 @@ any satellite.
 
 For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
 to let tides change the satellite distance and the planet spin.
-The [`ps0d` equations](../../Explanations/orbit.md#planet-satellite-models-orbitplanet_satellite_model) multiply the tidal heat flux `F_tidal` (W m$^{-2}$) by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
-Here `R_int` is the interior radius in metres after any structure update.
+The [`ps0d` equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit) use the interior tidal power `Q_tidal_W` in W. Set satellite eccentricity to zero.
+Positive power at synchronous rotation stops the run (status 26).
 With the default `false`, every interior module reports zero flux.
 The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
 
@@ -88,7 +88,7 @@ parameter studies where stellar evolution is not relevant.
 | `s0_factor` | float | `0.375` | Scale factor applies to incoming stellar radiation to represent planetary rotation. Must be > 0. |
 | `star_planet_model` | str or none | `none` | Select star-planet orbit module to use. Choices: `none`, `"none"`, `"sp0d"`, `"sp1d"`, `"parameterized"`. |
 | `axial_period` | float or none | `none` | Planet initial day length \[hours\], will use orbital period if value is None. Must be None for sp0d and parameterized, which keep the spin locked to the orbit. |
-| `planet_satellite_model` | str or none | `none` | Select planet-satellite orbit module to use. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
+| `planet_satellite_model` | str or none | `none` | The circular ps0d model uses interior tidal power and reduced mass. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
 | `perturber` | str or none | `none` | Select perturber to induce tides on the planet. Options: 'none', 'star', 'satellite'. Choices: `none`, `"none"`, `"star"`, `"satellite"`. |
 | `module` | str or none | `none` | Select tides module to use. Choices: `none`, `"dummy"`, `"lovepy"`, `"obliqua"`. |
 <!-- END GENERATED: config-table [orbit] -->
@@ -259,7 +259,7 @@ Cross-field constraints enforced when the config file loads:
 - Instellation method 'inst' is only available with the dummy star module.
 - Orbital evolution cannot be combined with instellation method 'inst'.
 - The Obliqua tidal-response module requires an explicit perturber.
-- sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the scalar ``Imk2`` instead (which ``dummy`` does provide), so they are unrestricted here; see "Compatibility between orbit models and tidal modules" in docs/Explanations/orbit.md.
+- sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads ``Imk2`` and ``ps0d`` reads the interior tidal power in W, so both are unrestricted here; see "Compatibility between orbit models and tidal modules" in docs/Explanations/orbit.md.
 - The parameterized model prescribes the orbit as a closed-form track and exchanges no energy with the interior, so no tides module can run alongside it; see "Star-planet models" in docs/Explanations/orbit.md.
 - The high-eccentricity law circularises at fixed orbital angular momentum, which can only shrink the orbit, so its final semi-major axis must not exceed the initial one, orbit.semimajoraxis.
 - Star-planet orbital evolution and the planet-satellite model are mutually exclusive.
