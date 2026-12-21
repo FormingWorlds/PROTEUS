@@ -293,7 +293,7 @@ def _written(interior, path, time):
     config.interior_energetics.module = 'aragog'
     dirs = {'output': os.path.dirname(os.path.dirname(path))}
     finish_snapshot(config, dirs, time, interior, {'Time': time})
-    assert interior.trap_snapshot[0] == path
+    assert os.path.realpath(interior.trap_snapshot.path) == os.path.realpath(path)
 
 
 @pytest.mark.parametrize(
@@ -337,12 +337,19 @@ def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
             assert 'trap_phase_s' not in ds.variables
 
 
-@pytest.mark.parametrize('fallback', [True, False], ids=['fallback', 'resized'])
+@pytest.mark.parametrize('case', ['fallback', 'resized', 'symlink'])
 @pytest.mark.physics_invariant
-def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
+def test_seed_from_own_snapshot_needs_no_child(tmp_path, case):
     """Trapped mass needs a seed after a fallback without a record or a mesh change."""
     config = _config(melt_log10visc=30.0)
-    dirs = {'output': str(tmp_path)}
+    fallback = case == 'fallback'
+    output = tmp_path
+    if case == 'symlink':
+        target = tmp_path / 'run'
+        target.mkdir()
+        output = tmp_path / 'link'
+        output.symlink_to(target, target_is_directory=True)
+    dirs = {'output': str(output)}
     first = _hf_row(_X_FREEZE)
     if fallback:
         interior = _interior(_X_FREEZE, rho_solid_b=None)
@@ -357,20 +364,24 @@ def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
             rho_melt_b=np.linspace(3800.0, 3400.0, n + 1),
             g_b=np.linspace(10.5, 9.8, n + 1),
         )
-    _resume_snapshot(str(tmp_path), first['Time'], interior.phi, interior.phi.size)
-    path = snapshot_path_for_time(str(tmp_path / 'data'), first['Time'], '_int.nc')
+    _resume_snapshot(str(output), first['Time'], interior.phi, interior.phi.size)
+    path = snapshot_path_for_time(str(output / 'data'), first['Time'], '_int.nc')
     _written(interior, path, first['Time'])
     run_trapping(config, first, _hf_all(), interior, dirs=dirs)
     assert first['H2O_kg_trapped'] > 0
     assert (interior.trap_record is None) == fallback
+    if not fallback:
+        with nc.Dataset(path) as ds:
+            assert 'trap_phase_s' in ds.variables
+            np.testing.assert_array_equal(ds['trap_phase_s'][:], interior.trap_record.phase)
 
     x = _X_FREEZE.copy()
     x[5] = 0.3
     row = dict(first, Time=3.0e4, Phi_global=float(np.mean(x)))
     expected = row.copy()
     vars(interior).update(vars(_interior(x, trap_record=interior.trap_record)))
-    _resume_snapshot(str(tmp_path), row['Time'], x)
-    current = snapshot_path_for_time(str(tmp_path / 'data'), row['Time'], '_int.nc')
+    _resume_snapshot(str(output), row['Time'], x)
+    current = snapshot_path_for_time(str(output / 'data'), row['Time'], '_int.nc')
     _written(interior, current, row['Time'])
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(config, row, pd.DataFrame([first]), interior, dirs=dirs)
@@ -400,6 +411,22 @@ def test_a_different_snapshot_or_process_needs_the_child(tmp_path, change):
     changed = own._replace(**{change: getattr(own, change) + delta})
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         assert _snapshot_for(dirs, time, changed) == path
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
+
+
+def test_only_the_writer_can_skip_the_snapshot_check(tmp_path):
+    """A different process must check the file even if it inherits the writer's identity."""
+    dirs = {'output': str(tmp_path)}
+    time = 2.0e4
+    path = _snapshot(dirs['output'], time)
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, time)
+    with (
+        patch('os.getpid', return_value=os.getpid() + 1),
+        patch('subprocess.run', wraps=subprocess.run) as probe,
+    ):
+        assert _snapshot_for(dirs, time, interior.trap_snapshot) == path
     assert probe.call_count == 1
     assert probe.call_args.args[0][-1] == path
 
