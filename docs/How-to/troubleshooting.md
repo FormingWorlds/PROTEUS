@@ -106,7 +106,10 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
 Aragog needs `sundials4py==7.9.0` for the default `solver_method = "cvode"`.
-If the binding is missing, incompatible or replaced by `scikits.odes`, PROTEUS stops before it changes the output directory.
+A missing or incompatible binding stops a fresh run before PROTEUS clears the output directory.
+An installation with only `scikits.odes` also fails this check.
+On resume, the same error changes status 0 (started) or 1 (running) to 20 (error).
+The saved history stays intact.
 
 Activate the Python environment that runs PROTEUS. From the PROTEUS root, run
 
@@ -128,8 +131,11 @@ total number of internal steps in one call. This limit belongs to Aragog.
 It is not a PROTEUS config option. PROTEUS stops without a retry.
 
 Read the second line for the time interval, stop time in years and step count.
-If the run accepted any rows, the last row of `runtime_helpfile.csv` gives the
-last accepted state. The failed step contributes no row.
+The failed step contributes no row to `runtime_helpfile.csv`.
+If the first interior step on resume fails, PROTEUS leaves the file unchanged.
+Its last row can be later than the last complete snapshot.
+If the run accepts a new step before the failure, PROTEUS writes the history
+through the last accepted step.
 Keep the status file, the run log and the configuration with the last snapshots.
 Report the failed interval and step count with these files so the solver call can be reproduced.
 
@@ -217,7 +223,7 @@ The resume stops with a `SnapshotCheckError` when it cannot find out whether a f
 | `exited with` and `OSError: [Errno 22] Invalid argument` or `OSError: [Errno 7] Argument list too long` | A netCDF3 file with a damaged header can give these errors. The PROTEUS writers write netCDF4 files, so the current PROTEUS did not write such a file. Follow the last row. |
 | `opens in the check but not in the run` | Another process holds the file open for writing (an HDF5 file lock), for example a second run or a program that edits files in the same folder. Stop that process and resume again. Do not move the file. |
 | `exited with` or `failed:` and another error | No cause is known for these errors. Resume again unchanged, and do not move the file. When the error returns for the same file at every resume, see the last row. |
-| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the row leaves the helpfile. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
+| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the next write to the helpfile omits that row. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
 
 A file of full length whose data were lost after it was written, for example one with a zeroed tail, can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
 

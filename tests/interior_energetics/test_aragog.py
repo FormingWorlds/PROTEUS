@@ -2126,7 +2126,7 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
 
 @pytest.mark.unit
 @pytest.mark.parametrize('method', ['cvode', 'bdf', 'radau'])
-def test_a_stall_names_the_front_when_cvode_is_already_integrating(method):
+def test_a_stall_names_the_remedy_for_the_selected_solver(method):
     """Setup checks the binding. A stall needs the remedy for the selected integrator."""
     from proteus.interior_energetics.aragog import AragogRunner
 

@@ -5572,6 +5572,41 @@ def test_step_bound_on_resume_preserves_the_original_helpfile(tmp_path):
     assert path.read_bytes() == before
 
 
+def test_step_bound_after_a_resumed_step_writes_the_accepted_row(tmp_path):
+    """The first accepted step must reach disk even if the next step fails."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_energetics.heat_tidal = False
+    frame = _make_resume_checkpoint_df()
+    path = tmp_path / 'runtime_helpfile.csv'
+    WriteHelpfileToCSV(str(tmp_path), frame)
+    before = path.read_bytes()
+    error = solver.AragogStepBoundError(500, 600, 550, 500001, 500000)
+
+    def advance(dirs, config, history, row, interior, **kwargs):
+        """Accept one step without a snapshot and fail the next."""
+        if len(history) == 5:
+            return
+        assert path.read_bytes() == before
+        with patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV):
+            run_interior(dirs, config, history, row, interior, **kwargs)
+
+    with (
+        patch('proteus.proteus.is_write_snapshot', return_value=False),
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        _run_resumed_loop_until_stop(
+            p, frame, advance, lambda *args, **kwargs: None, terminate_after=2
+        )
+    assert caught.value is error
+    assert pd.read_csv(path, sep='\t').Time.tolist() == [0, 100, 200, 300, 400, 500]
+
+
 @pytest.mark.parametrize('status', [0, 1])
 def test_resume_without_cvode_marks_interrupted_run_as_failed(tmp_path, cvode_missing, status):
     """An interrupted run keeps its history but loses the running status on setup failure."""

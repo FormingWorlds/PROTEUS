@@ -218,7 +218,7 @@ The installer runs through the following phases automatically:
 3. Environment variables (`FWL_DATA`, `PYTHON_JULIAPKG_EXE`, and in phases 4 and 5 `RAD_DIR` and, for a built FastChem, `FC_DIR`): the installer writes each to `.proteus-env.sh` in the PROTEUS folder as it sets it, and sets them all in the active conda environment in one step at the end of phase 6, after the check that PROTEUS imports and before the further modules of phase 7; a value that holds a single quote stays in `.proteus-env.sh` only. It edits no shell start file
 4. SOCRATES compilation and `RAD_DIR` setup
 5. AGNI and FastChem setup (Julia atmosphere model + equilibrium chemistry); an AGNI folder that is there already stays, and when its Julia manifest names another minor Julia version (1.12 against 1.13, for example) than the one PROTEUS uses, the installer warns and names `proteus update-all`, which instantiates AGNI again. As Julia does, the installer reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13.toml`, `JuliaManifest.toml` and `Manifest.toml` that exists
-6. Python packages, including the pinned Aragog package, its SUNDIALS CVODE binding and an editable install of PROTEUS
+6. Python packages, including Aragog, its SUNDIALS CVODE binding and an editable install of PROTEUS
 7. Further modules (Morrigan, VULCAN, atmodeller and Obliqua): a failed module prints a warning with the command to repeat and the installer goes on; after the four steps the installer checks again that PROTEUS imports, and stops when it does not
 8. Reference data downloads (by default the essential set: the default-config and tutorial k-tables, stellar spectra and tracks, the PHOENIX grid of the default star, and the interior tables)
 9. Verification via `proteus doctor`: when an installed Python module is still below its minimum version in `pyproject.toml`, for example a VULCAN clone that stays, the installer prints the fix command of each such module and stops with exit status 1
@@ -254,10 +254,9 @@ PROTEUS and the setup scripts in `tools/` find Julia 1.13 through `PYTHON_JULIAP
 - An environment with no value of its own keeps the value of the environment it was activated from, as for `FWL_DATA`. The value of another environment that a switch leaves live in `base` reaches a new environment in the same way, and the installer then binds it. To leave it, run `conda deactivate` until no environment is active, then activate the environment.
 - An install from before this rule keeps working on `~/.julia` until you run `bash install.sh` again. That run moves it to its own depot, with no question. It first prints the size and the commands that stay on the old depot: `conda env config vars set -p "$CONDA_PREFIX" JULIA_DEPOT_PATH=$HOME/.julia:`, `conda deactivate`, `conda activate "$CONDA_PREFIX"` and `bash install.sh`. For an old depot in another folder, name that folder in the first command. The installer deletes nothing in `~/.julia`; do not remove its `juliaup` folder.
 
-The installer installs PROTEUS and its Python modules from local clones in editable mode, with 2 exceptions.
+The installer sets up PROTEUS and the local Python module clones in editable mode.
 It installs fwl-io from PyPI to download reference data.
-For Aragog, the CVODE step replaces the editable install with the pinned package.
-Changes in the Aragog clone then have no effect on a run.
+The CVODE step keeps the editable Aragog installation if it can load the binding.
 
 - A new module clone is at the release tag of the module's minimum version in `pyproject.toml`; a new atmodeller or Obliqua clone is at the commit that `pyproject.toml` pins under `[tool.proteus.modules]`.
 - A new Aragog or Zalmoxis clone takes the branch of the same name instead when PROTEUS is on a feature branch that the module also has.
@@ -280,10 +279,12 @@ phases.
 
 !!! note "CVODE is required for Aragog"
     Aragog integrates with SUNDIALS CVODE by default (`solver_method = "cvode"`).
-    The installer uses the Aragog revision and `sundials4py==7.9.0` in `tools/get_aragog.sh`.
     If your environment contains only `scikits.odes`, run `bash tools/get_cvode.sh` from
-    the PROTEUS root with the environment active. This installs the pinned Aragog
-    package in place of an editable install. It leaves the checkout on disk.
+    the PROTEUS root with the environment active. The script first checks Aragog.
+    If the installed `sundials4py` fails to import, the script reinstalls it and repeats the check.
+    If Aragog still cannot use CVODE, the script installs the Aragog revision
+    in `tools/get_aragog.sh` and `sundials4py==7.9.0`.
+    This can replace an editable installation but leaves its checkout on disk.
     CI installs a matching Aragog feature branch after this step when one exists.
     To test that branch locally, check the branch in the Aragog clone, run
     `python -m pip install -e ./aragog` and check the result with `proteus doctor`.

@@ -2671,6 +2671,7 @@ def run_interior(
     atmos_o=None,
     verbose: bool = True,
     write_data: bool = True,
+    save_history_on_error: bool = True,
 ):
     """Run interior mantle evolution model.
 
@@ -2697,6 +2698,9 @@ def run_interior(
             dt_write time guard to prevent excessive output during rapid
             early evolution. SPIDER JSON writes are unaffected (managed by
             the C binary).
+        save_history_on_error : bool
+            Save accepted rows on an Aragog step bound. On the first resumed
+            step the selected snapshot can precede the last row on disk.
     """
 
     # Use the appropriate interior model
@@ -2798,7 +2802,7 @@ def run_interior(
             from proteus.utils.coupler import WriteHelpfileToCSV
 
             UpdateStatusfile(dirs, 21, reason=str(exc))
-            if hf_all is not None and not hf_all.empty:
+            if save_history_on_error and hf_all is not None and not hf_all.empty:
                 WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
         except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):

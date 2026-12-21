@@ -2659,6 +2659,7 @@ def test_ci_config_never_pins_user():
         ('missing', 1, 0),
         ('missing', 0, 1),
         ('broken', 0, 0),
+        ('broken', 0, 1),
         ('broken', 1, 0),
         ('binding_only', 0, 0),
     ],
@@ -2694,13 +2695,17 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, state, pip_code, probe_co
     if state == 'ready':
         assert len(lines) == 1
         return
-    (install,) = [line for line in lines if line.startswith('-m pip install ')]
-    assert 'sundials4py==7.9.0' in install
+    installs = [line for line in lines if line.startswith('-m pip install ')]
+    assert len(installs) == (2 if state == 'broken' and probe_code else 1)
+    assert all('sundials4py==7.9.0' in cmd for cmd in installs)
+    install = installs[0]
     if state == 'broken':
         assert '--force-reinstall' in install and '--no-deps' in install
         assert 'fwl-aragog' not in install
-    else:
-        assert 'FormingWorlds/aragog.git@56842150dc6de04f4f5a1ab58a4ef922101238a9' in install
+    if state != 'broken' or probe_code:
+        assert (
+            'FormingWorlds/aragog.git@41e7ccd75acc671a67af7da0e180ee7e059d8175' in installs[-1]
+        )
     assert lines[-1] == (install if pip_code else lines[0])
 
 

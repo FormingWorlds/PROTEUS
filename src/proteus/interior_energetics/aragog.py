@@ -256,15 +256,6 @@ _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
 
 
-def _cvode_loads() -> bool:
-    """Return whether Aragog can use CVODE for the stall diagnostic."""
-    try:
-        require_aragog_cvode()
-    except ImportError:
-        return False
-    return True
-
-
 def _resolve_step_cap(cap: float) -> float:
     """Map a configured per-call step cap to the value Aragog receives.
 
@@ -3184,23 +3175,8 @@ class AragogRunner:
         )
 
     def _stall_remedy(self) -> str:
-        """Name the remedy that fits the integrator this run actually used.
-
-        Falling back to scipy and stopping at a sharp front are different
-        problems with the same symptom, and only one of them is fixed by
-        installing a solver. Reporting the install remedy to a run that
-        already integrates with CVODE sends the reader after a package that
-        is present, so the two cases are separated here and the message names
-        the front when the solver is not the cause.
-
-        Returns
-        -------
-        str
-            The remedy sentence for the configured and available integrator.
-        """
-        method = str(self._config.interior_energetics.aragog.solver_method or '')
-
-        if method != 'cvode' or not _cvode_loads():
+        """Name the selected integrator. Setup rejects CVODE if its binding cannot load."""
+        if self._config.interior_energetics.aragog.solver_method != 'cvode':
             return (
                 'The scipy integrator does this where SUNDIALS CVODE integrates '
                 'through: check `proteus doctor` for the CVODE solver and install '

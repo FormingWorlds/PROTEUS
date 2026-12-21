@@ -150,9 +150,13 @@ The package check reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13
 
 The `cvode` line checks whether Aragog can load `sundials4py==7.9.0`.
 An environment with only `scikits.odes` gives a warning. A run that requests CVODE
-stops at setup. The repair command installs the pinned Aragog package and its binding.
-Like `install.sh`, `proteus install-all` and `proteus update-all`, it replaces
-the editable Aragog installation and leaves the checkout on disk.
+stops at setup in that environment.
+
+Run `bash tools/get_cvode.sh` from the PROTEUS root.
+
+1. If Aragog can load CVODE, the script changes nothing.
+2. If `sundials4py` is installed but fails to import, the script reinstalls `sundials4py==7.9.0` and checks again.
+3. If Aragog still cannot load CVODE, the script installs the Aragog revision in `tools/get_aragog.sh` and `sundials4py==7.9.0`. This replaces an editable installation. The checkout stays on disk, but edits there no longer affect the run.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
@@ -324,7 +328,7 @@ It does these steps in order:
 
 1. It stops when the disk has 5 GB or less of free space.
 2. It updates the PROTEUS Python package.
-3. It replaces the editable Aragog installation with the pinned package and installs `sundials4py==7.9.0`. A failure gives a warning.
+3. It runs `bash tools/get_cvode.sh` to check and repair [CVODE](#cvode). A failure gives a warning.
 4. It stops when the `FWL_DATA` folder does not exist.
 5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
 6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
@@ -335,7 +339,7 @@ Pass `--export-env` to set the environment variables again in the active conda e
 
 It runs no git command in the Python module clones (MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog, Zalmoxis, Morrigan, VULCAN, atmodeller) and none in Obliqua. It does not touch Morrigan, VULCAN and atmodeller.
 
-As in `bash install.sh`, pip can replace an editable package below its minimum version with a release from PyPI. The CVODE step selects the pinned Aragog package even when the clone meets the minimum version.
+As in `bash install.sh`, pip can replace an editable package below its minimum version with a release from PyPI. The CVODE step replaces an editable Aragog installation only if Aragog cannot load the binding after the checks above.
 
 To move a clone to its release tag after a version change, run the commands that `bash install.sh` prints for a clone that is not at its tag. You can also run the setup script of the module with `--force`.
 

@@ -260,7 +260,6 @@ conda deactivate && conda activate proteus
 
 Run the module setup scripts from the PROTEUS root.
 They make editable installations from local clones.
-The Aragog clone gives you the source code. The CVODE step below selects the package that PROTEUS uses.
 
 ```console
 # MORS - stellar evolution (https://proteus-framework.org/MORS/)
@@ -282,15 +281,19 @@ bash tools/get_aragog.sh
 bash tools/get_zalmoxis.sh
 ```
 
-Aragog uses SUNDIALS CVODE by default. From the PROTEUS root, install the pinned
-Aragog package and its `sundials4py==7.9.0` binding in the active environment.
+Aragog uses SUNDIALS CVODE by default. From the PROTEUS root, check the
+`sundials4py==7.9.0` binding and install it if necessary.
 
 ```console
 bash tools/get_cvode.sh
 ```
 
-This command replaces the editable Aragog installation. It leaves the source
-folder intact. Run `proteus doctor` to check which packages Python imports.
+The command keeps an editable Aragog installation that can load CVODE.
+If the installed `sundials4py` fails to import, the command reinstalls it and checks again.
+If Aragog still cannot load CVODE, the command installs the Aragog revision
+in `tools/get_aragog.sh` and `sundials4py==7.9.0`. This replaces the editable
+installation and leaves the source folder intact.
+Run `proteus doctor` to check which packages Python imports.
 
 !!! warning "A module folder that is already there is kept"
     The editable module installers keep a module folder that is already there,
