@@ -89,6 +89,7 @@ from __future__ import annotations
 import json
 import os
 import types
+from pathlib import Path
 from unittest.mock import MagicMock, call
 
 import netCDF4 as nc
@@ -2147,3 +2148,118 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
     lookup = _obliqua_module_cfg(cfg, module_fluid='fluid0d')
     assert lookup['visc_lus'] == pytest.approx(5e5) and lookup['visc_sus'] == pytest.approx(5e5)
     assert lookup['module_fluid'] == 'fluid1d-relax'  # the configured name is not rewritten
+
+
+def _check_tidal_plot(fig):
+    """Check that the labels and legend clear the data in display coordinates."""
+    for ax in fig.axes:
+        ax.tick_params(labelsize=10)
+        for text in (ax.title, ax.xaxis.label, ax.yaxis.label, *ax.get_legend().get_texts()):
+            text.set_fontsize(10)
+    fig.canvas.draw()
+    for ax in fig.axes:
+        legend = ax.get_legend().get_window_extent()
+        assert legend.y0 > 0 and legend.y1 < ax.xaxis.label.get_window_extent().y0
+        boxes = [
+            legend,
+            *(text.get_window_extent() for text in (ax.xaxis.label, ax.yaxis.label, ax.title)),
+        ]
+        for line in ax.lines:
+            points = line.get_transform().transform(line.get_xydata())
+            assert not any(box.contains(x, y) for box in boxes for x, y in points)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_obliqua_heat_with_depth(validation_plot):
+    """Integrate two Obliqua profiles against shell mass and check the uniform-volume limit."""
+    from proteus.interior_energetics.resolved_mantle import tidal_power
+
+    path = Path(__file__).parents[1] / 'validation/data/tidal_depth.csv'
+    inner, outer, uniform, radial = np.loadtxt(path, delimiter=',', skiprows=1).T
+    np.testing.assert_array_equal(inner[1:], outer[:-1])
+    assert np.all(outer > inner)
+    mass = 4500 * (4 * np.pi / 3) * (outer**3 - inner**3)
+    # Independent work from the imaginary Love numbers in each saved spectrum (W).
+    bulk = 2.0806271203676108e20
+    np.testing.assert_allclose(uniform, bulk / mass.sum(), rtol=1e-10, atol=0)
+    assert tidal_power(uniform, mass) == pytest.approx(bulk, rel=1e-10)
+    assert tidal_power(radial, mass) == pytest.approx(1.3932850153825367e20, rel=1e-10)
+    assert tidal_power(radial[::-1], mass) != pytest.approx(1.3932850153825367e20, rel=1e-10)
+
+    def figure():
+        """Compare specific power at shell centres, from surface to core."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        fig.subplots_adjust(bottom=0.36, left=0.17, right=0.96, top=0.95)
+        depth = (outer[-1] - (outer + inner) / 2) / 1000
+        ax.plot(depth, uniform * 1e6, 'o-', ms=4, label='solid0d')
+        ax.plot(depth, radial * 1e6, 's-', ms=4, label='solid1d-relax')
+        ax.set(xlabel='Depth (km)', ylabel='Specific power ($10^{-6}$ W/kg)', ylim=(0, None))
+        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.32), ncol=2, frameon=False)
+        _check_tidal_plot(fig)
+        return fig
+
+    validation_plot(figure, 'orbit_tidal_depth')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_obliqua_coupled_energy(validation_plot):
+    """Compare integrated surface flux and applied heat with the planetary tidal work."""
+    from proteus.utils.constants import secs_per_year
+
+    path = Path(__file__).parents[1] / 'validation/data/tidal_energy.csv'
+    data = np.genfromtxt(path, delimiter=',', names=True, dtype=None, encoding='utf-8')
+    cases = ('spi_sp', 'spi_ps', 'ara_sp', 'ara_ps')
+    assert set(data['case']) == set(cases)
+    totals = np.empty((4, 2, 3))
+    for i, case in enumerate(cases):
+        for j, step in enumerate((4, 2)):
+            rows = data[(data['case'] == case) & (data['step_yr'] == step)]
+            start, end = rows['start_yr'], rows['end_yr']
+            assert len(rows) == (16 if case.startswith('spi') else 12) // step
+            np.testing.assert_array_equal(start[1:], end[:-1])
+            np.testing.assert_allclose(end - start, step, rtol=0, atol=1e-10)
+            if j == 0:
+                span = (start[0], end[-1])
+            else:
+                np.testing.assert_allclose([start[0], end[-1]], span, rtol=0, atol=1e-10)
+            flux = rows['flux_W_m2'] * rows['area_m2'] * (end - start) * secs_per_year
+            assert np.all(rows['loss_J'] > 0) and np.all(rows['heat_J'] > 0)
+            totals[i, j] = rows['loss_J'].sum(), flux.sum(), rows['heat_J'].sum()
+            # Omitting the last interval must exceed the full error allowance.
+            assert abs(rows['heat_J'][:-1].sum() / totals[i, j, 0] - 1) > 0.01
+
+    error = totals[:, :, 1:] / totals[:, :, :1] - 1
+    change = totals[:, 0] / totals[:, 1] - 1
+    assert np.max(np.abs(error[:, 0])) < 0.01
+    assert np.max(np.abs(error[:, 1])) < 0.005
+    assert np.max(np.abs(change)) < 0.005
+
+    def figure():
+        """Show heat errors and the sensitivity of the energy integrals to step size."""
+        import matplotlib.pyplot as plt
+
+        fig, (a, b) = plt.subplots(1, 2, figsize=(9, 4.7), sharey=True)
+        fig.subplots_adjust(left=0.21, right=0.98, bottom=0.39, top=0.88, wspace=0.17)
+        y = np.arange(4)[::-1]
+        a.plot(100 * error[:, 0, 1], y + 0.09, 'o', label='4 yr')
+        a.plot(100 * error[:, 1, 1], y - 0.09, 's', label='2 yr')
+        b.plot(100 * change[:, 0], y + 0.09, 'o', label='Mechanical loss')
+        b.plot(100 * change[:, 2], y - 0.09, 's', label='Interior heat')
+        a.set_yticks(
+            y, ['SPIDER, star', 'SPIDER, satellite', 'Aragog, star', 'Aragog, satellite']
+        )
+        a.set(title='(a) Heat relative to loss', xlabel='Heat / loss $-1$ (%)')
+        b.set(title='(b) Step size', xlabel='4 yr result / 2 yr result $-1$ (%)')
+        for ax in (a, b):
+            ax.set_ylim(-0.4, 3.4)
+            ax.margins(x=0.12)
+            ax.set_xticks([0, 0.02, 0.04])
+            ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.33), frameon=False)
+        _check_tidal_plot(fig)
+        return fig
+
+    validation_plot(figure, 'orbit_tidal_energy')

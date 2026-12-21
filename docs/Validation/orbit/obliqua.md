@@ -2,11 +2,13 @@
 
 ## What this page checks
 
-This page checks how `proteus.orbit.obliqua` looks up the tidal Love number of a body. The Love number $k(\sigma)$ measures how much a body deforms under a tide of forcing frequency $\sigma$ (in rad s$^{-1}$), and its imaginary part sets the tidal dissipation. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the tidal response at negative forcing frequencies has the wrong sign of dissipation. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case. The `reference_pinned` marker is registered in `pyproject.toml`.
+These tests check how PROTEUS looks up the tidal Love number and how much heat tides supply to the mantle. The imaginary part of the Love number sets the dissipation. We check its sign against a symmetry of the tidal response, then compare heat with mechanical work and integrate two profiles over the mantle. A discrepancy can change the cooling rate of a planet. Each case gives the physical reference and the test limits.
 
 | Test id | Reference | Scope |
 |---|---|---|
 | `tests/orbit/test_obliqua.py::test_ln_from_lookup_enforces_love_number_reality_symmetry` | Reality condition for the frequency response of a real-valued (causal) linear physical system: $k(-\sigma) = k^*(\sigma)$ | Pins that `LN_from_lookup` returns the complex conjugate of a lookup-table node's Love number when queried at the negative of that node's forcing frequency, rather than the same value or its negation. |
+| `tests/orbit/test_obliqua.py::test_obliqua_coupled_energy` | Orbital and spin work | Heat delivered to SPIDER and Aragog |
+| `tests/orbit/test_obliqua.py::test_obliqua_heat_with_depth` | Volume integral of the heat source | Radial distribution and total power |
 
 ## Love number at a negative forcing frequency
 
@@ -34,3 +36,58 @@ This page checks how `proteus.orbit.obliqua` looks up the tidal Love number of a
 ## Re-derivation note
 
 A tidal Love number $k(\sigma)$ is the transfer function from a real-valued input (the tide-raising potential) to a real-valued output (the deformation of the body). This is why the symmetry $k(-\sigma) = k^*(\sigma)$ holds. A lookup that returned the node value unchanged, or flipped only its real part, gives an imaginary part of $-0.03$ and fails both the value pin and the guard `imag > 0`.
+
+## Energy lost to tides in the planet
+
+**Why this check exists.** The orbit solver calculates the loss of mechanical energy. The interior solver reads a heating rate for each shell. If a step loses heat in the transfer, these two energy budgets can disagree.
+
+**What it tests.** We compare saved outputs for a stellar tide (`sp1d`, orbit at 0.05 au) and a satellite tide (`ps1d`, orbit at 10 Earth radii). Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy (`solid0d`). We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
+
+**How we know the right answer.** The reference is the loss of orbital and spin energy due to tides in the planet. Let $G$ denote the gravitational constant, $M_p$ and $M_c$ the masses of the planet and its companion, and $a$ their semimajor axis. With moment of inertia $C_p$ and spin frequency $\Omega_p$ for the planet, the loss in joules is
+
+$$
+E_{\rm loss}=-\int\left[\frac{G M_p M_c}{2a^2}\dot a_p + C_p\Omega_p\dot\Omega_p\right]dt .
+$$
+
+Use only the contribution $\dot a_p$ from the tide in the planet. Hold masses and inertia constant within each accepted orbit substep. Compare the loss with both the time integral of `F_tidal` times the surface area and the heat that reaches the mantle.
+
+SPIDER starts at age 0 while the orbit starts at 1 yr. In the first interval the interior advances by less than a millionth of a year and the orbit advances by 1 yr. The second interval ends at a common age but starts at different ages. We exclude these 2 intervals because the integration times differ. A skipped interior step would leave the interior unchanged while the orbit advances. None occurred here.
+
+Aragog takes the same first 1 yr step in both runs. We omit it from the comparison. On all 7 steps of each run, Zalmoxis rejected the core pressure range. Aragog used the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant.
+
+**Why it matters.** A heat deficit can make the mantle cool too fast even if the orbit evolves as expected.
+
+![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy.svg#only-light){ width="100%" }
+![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy_dark.svg#only-dark){ width="100%" }
+
+**How to read the plot.** Each row represents one interior and one tide. Panel (a) shows the excess heat as a percentage of the mechanical loss for each step size. Panel (b) shows the difference between the 4 yr and 2 yr integrals as a percentage of the 2 yr integral. Zero means agreement. The limits below also apply to the surface flux integral, which the plot omits.
+
+??? info "Test details"
+
+    - Reference: orbital and spin work integrated over the accepted orbit substeps. SPIDER uses shell masses from its density and volume. Aragog uses phase density in its entropy equation. No lid is active.
+    - Data: `tests/validation/data/tidal_energy.csv` contains one row per common-interval step, from about 4 to 20 yr for SPIDER and 2 to 14 yr for Aragog. The test integrates the saved fluxes and compares the stored energy integrals. It does not rerun the coupled models.
+    - Tolerance: less than 1% at 4 yr, less than 0.5% at 2 yr and less than 0.5% change in each integral.
+    - Test id: `tests/orbit/test_obliqua.py::test_obliqua_coupled_energy`
+    - Command: `pytest tests/orbit/test_obliqua.py::test_obliqua_coupled_energy --validation-plots`
+
+## Heat as a function of depth
+
+**Why this check exists.** A bulk model supplies the total power of a layer. It does not specify which part of the layer heats fastest.
+
+**What it tests.** We integrate the saved Obliqua profiles for `solid0d` and `solid1d-relax` in 12 shells of equal thickness at eccentricity 0.05. The solid mantle has a density of 4500 kg/m³. The two models can give different total powers because they calculate different tidal responses.
+
+**How we know the right answer.** For a layer of volume $V$ and power $P$, uniform heat per volume gives specific power $P/(V\rho_i)$ in a shell of density $\rho_i$. With equal densities all shells receive the same power per kilogram. Multiply each specific power by the shell mass and sum over the mantle. Each integral must agree with the work from that model's Love numbers.
+
+**Why it matters.** The radial distribution determines where heat can delay solidification. Reversing the radial profile puts the largest rates in the wrong shells.
+
+![Specific tidal power against depth in a solid mantle](../../assets/validation/orbit_tidal_depth.svg#only-light){ width="80%" }
+![Specific tidal power against depth in a solid mantle](../../assets/validation/orbit_tidal_depth_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Depth in kilometres increases towards the core. The circles give the uniform profile and the squares give the radial model in units of $10^{-6}$ W/kg. The circles must lie on a horizontal line. The total powers are $2.081\times 10^{20}$ W and $1.393\times 10^{20}$ W, respectively.
+
+??? info "Test details"
+
+    - Reference: `tidal_power` integrates the rates in `tests/validation/data/tidal_depth.csv` with spherical shell masses. The independent targets are the two bulk powers from Obliqua.
+    - Tolerance: relative 1e-10 for each integral and for the uniform specific power. There is no limit on the difference between models.
+    - Test id: `tests/orbit/test_obliqua.py::test_obliqua_heat_with_depth`
+    - Command: `pytest tests/orbit/test_obliqua.py::test_obliqua_heat_with_depth --validation-plots`
