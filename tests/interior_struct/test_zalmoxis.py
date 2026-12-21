@@ -5016,7 +5016,12 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+        for name in (
+            'solidus_P-S.dat',
+            'liquidus_P-S.dat',
+            'valid_mask_solid.dat',
+            'valid_mask_melt.dat',
+        ):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     bounds = MagicMock(side_effect=_write_bounds)
@@ -5548,7 +5553,12 @@ def _lowt_stubbed_run(
         from pathlib import Path
 
         Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+        for name in (
+            'solidus_P-S.dat',
+            'liquidus_P-S.dat',
+            'valid_mask_solid.dat',
+            'valid_mask_melt.dat',
+        ):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables
@@ -5922,3 +5932,34 @@ def test_incomplete_paleos_masks_require_regeneration(tmp_path, monkeypatch, res
     bounds.assert_called_once()
     tables.assert_called_once()
     assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+
+
+def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
+    """A cache pointer cannot supply one missing mask to a run directory."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    local = tmp_path / 'data' / 'spider_eos'
+    shared = tmp_path / 'shared'
+    _seed_tables(local, 'local')
+    _seed_tables(shared, 'shared')
+    zmod._write_ps_cache_pointer(str(tmp_path), str(shared))
+
+    @hypothesis.given(st.integers(0, 15))
+    def check(bits):
+        """Check each combination of absent and present phase masks."""
+        for index, directory in enumerate((local, shared)):
+            for phase, name in enumerate(('solid', 'melt')):
+                mask = directory / f'valid_mask_{name}.dat'
+                if bits & (1 << (2 * index + phase)):
+                    mask.touch()
+                else:
+                    mask.unlink(missing_ok=True)
+        result = zmod._resumed_ps_tables(str(tmp_path), None)
+        expected = local if bits & 3 == 3 else shared if bits & 12 == 12 else None
+        assert (result is None) == (expected is None)
+        if expected is not None:
+            assert result['eos_dir'] == str(expected)
+
+    check()

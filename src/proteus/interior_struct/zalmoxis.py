@@ -2550,6 +2550,13 @@ def _ps_p_max(config: Config) -> float:
     return min(1.0e13, 150e9 * float(config.planet.mass_tot or 1.0) + 200e9)
 
 
+def _has_phase_masks(directory: str) -> bool:
+    """Return whether both PALEOS phases have a local entropy window on disk."""
+    from proteus.interior_energetics.common import EOS_MASK_FILES
+
+    return all(os.path.isfile(os.path.join(directory, name)) for name in EOS_MASK_FILES)
+
+
 def _resumed_ps_tables(
     outdir: str, current_key, p_max: float | None = None, dropped: list | None = None
 ) -> dict | None:
@@ -2557,7 +2564,7 @@ def _resumed_ps_tables(
 
     Looks in the per-run ``data/spider_eos`` directory, then in the shared
     cache directory recorded by :func:`_write_ps_cache_pointer`, for a marker
-    with both phase-boundary files. A resumed run continues on these tables
+    with both phase-boundary files and both validity masks. A resumed run continues on these tables
     even when its settings or the table generator changed, so it does not
     switch tables part way through its evolution. Tables built for another
     ``P_max``, that is another planet mass (an impact, or a resume before
@@ -2595,7 +2602,9 @@ def _resumed_ps_tables(
         marker = os.path.join(eos_dir, '.cache_info.txt')
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+        if not _has_phase_masks(eos_dir) or not all(
+            os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)
+        ):
             continue
         try:
             with open(marker) as f:
@@ -3152,7 +3161,11 @@ def generate_spider_tables(config: Config, outdir: str):
             # emits solidus_P-S.dat / liquidus_P-S.dat.
             solidus_path = os.path.join(spider_eos_dir, 'solidus_P-S.dat')
             liquidus_path = os.path.join(spider_eos_dir, 'liquidus_P-S.dat')
-            if os.path.isfile(solidus_path) and os.path.isfile(liquidus_path):
+            if (
+                os.path.isfile(solidus_path)
+                and os.path.isfile(liquidus_path)
+                and _has_phase_masks(spider_eos_dir)
+            ):
                 log.info(
                     'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
                     P_max,

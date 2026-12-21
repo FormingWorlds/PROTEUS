@@ -817,6 +817,54 @@ class RetryLadderExhaustedError(RuntimeError):
     """Every attempt of the retry ladder of one Aragog call failed."""
 
 
+def _has_cold_extension(config: Config) -> bool:
+    """Check for a compatible, unused low-temperature table without generating data."""
+    from proteus.interior_struct import zalmoxis
+    from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
+
+    if config.interior_struct.module != 'zalmoxis':
+        return False
+    zc = config.interior_struct.zalmoxis
+    key = energetics_eos_key(zc.mantle_eos)
+    if (
+        zc.lowt_extension
+        or key not in zalmoxis.PALEOS_REGISTRY_KEYS
+        or lowt_extension_unsupported(key)
+    ):
+        return False
+    tables = zalmoxis.load_zalmoxis_material_dictionaries()
+    solid, liquid = zalmoxis.resolve_2phase_mgsio3_paths(zc.mantle_eos, tables)
+    return bool(
+        solid and liquid and Path(solid).with_name(zalmoxis.LOWT_EXTENSION_FILE).is_file()
+    )
+
+
+def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
+    """Report transport and available EOS data without replacing the solver exception."""
+    interior = config.interior_energetics
+    if 'cold solid' in str(error):
+        if (
+            hf_row.get('Phi_global') == 0
+            and not interior.aragog.rheology.enabled
+            and interior.kappah_floor > 0
+        ):
+            log.warning(
+                'The mantle is solid with solid rheology off. The diffusivity floor '
+                '(kappah_floor=%g m^2/s) can cause unphysical cooling.',
+                interior.kappah_floor,
+            )
+        try:
+            if _has_cold_extension(config):
+                log.warning(
+                    'A colder solid table is available for a new run with '
+                    'interior_struct.zalmoxis.lowt_extension = true.'
+                )
+                return
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            log.warning('Could not check the solid table files: %s', exc)
+    log.warning('Use EOS data with a wider temperature range at this pressure.')
+
+
 class AragogRunner:
     def __init__(
         self,
@@ -2881,8 +2929,9 @@ class AragogRunner:
                             'Aragog left the EOS tables at an accepted state on every attempt '
                             '(%d); stopping. %s',
                             attempt,
-                            str(exc)[:200],
+                            exc,
                         )
+                        _report_eos_limit(self._config, hf_row, exc)
                         raise
                     other_seen += 1
                     dt_new = min(
