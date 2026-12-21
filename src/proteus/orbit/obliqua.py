@@ -380,8 +380,8 @@ def run_obliqua(
     storage.nmk = np.vstack(nmk).astype(int)
     storage.sigma = np.asarray(sigma, dtype=float)
     storage.LNk = np.array(LNk, dtype=complex, copy=True)
-    # A static tide does no work. For a missing real part use the
-    # homogeneous fluid limit of Obliqua's solid0d model at degree n.
+    # A static tide does no work. The solid0d fluid limit supplies a
+    # finite placeholder at degree n when the real part is missing.
     static = storage.sigma == 0
     storage.LNk.imag[static] = 0.0
     missing = static & ~np.isfinite(storage.LNk.real)

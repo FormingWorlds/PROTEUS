@@ -92,6 +92,15 @@ spectrum in `tides_o`).
     self-consistently across the much wider range of thermal and
     orbital states real exoplanets occupy.
 
+A static tide dissipates no energy. At zero forcing frequency PROTEUS
+sets the imaginary part of the planet's Love number to zero and keeps
+any finite real part. For a missing real part it stores zero at degree
+1 and the homogeneous fluid value $3/[2(n-1)]$ at degree $n \geq 2$.
+
+The instantaneous degree-2 rates at zero frequency are independent of
+this stored real part because `ps1d` uses only the imaginary part and
+`ps1d_evec` uses 1.5 for the real part in the precession term.
+
 !!! warning "Dynamic-tide resonances (Obliqua)"
     Setting `orbit.obliqua.solid.inertial_terms` to `true` solves the full 
     finite-frequency problem instead of the quasi-static ($\omega \to 0$) approximation. 
@@ -325,8 +334,6 @@ and `a_f = sma_final`.
     `orbit.module` sets. The satellite tides come from the Obliqua
     lookup table (see [Satellite Love-number
     lookup](#satellite-love-number-lookup-obliqua-only)).
-
-At zero forcing frequency, the static tide dissipates no energy, and the instantaneous rates in `ps1d` and `ps1d_evec` are the same whether the real part of the Love number is zero or its homogeneous fluid limit (1.5 for degree 2 and 0.75 for degree 3).
 
 !!! warning "Satellite Love-number lookup"
     Both `ps1d` and `ps1d_evec` need the satellite's own Love-number spectrum as a
