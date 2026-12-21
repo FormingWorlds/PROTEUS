@@ -41,7 +41,12 @@ from proteus.outgas.node_record import (
     advance_record,
     seed_record,
 )
-from proteus.outgas.node_record_io import read_melt_profile, read_record, write_record
+from proteus.outgas.node_record_io import (
+    read_melt_profile,
+    read_record,
+    snapshot_identity,
+    write_record,
+)
 from proteus.outgas.trap_bookkeeping import (
     TrappingStep,
     apply_to_reservoirs,
@@ -143,7 +148,7 @@ def _node_masses(hf_row: dict, interior_o, r_basic, n: int) -> np.ndarray | None
     return mass
 
 
-def _snapshot_for(dirs: dict | None, time: float) -> str | None:
+def _snapshot_for(dirs: dict | None, time: float, own=None) -> str | None:
     """The interior snapshot written for ``time`` [yr], or ``None`` if there is none."""
     output = (dirs or {}).get('output')
     if not output or not time > 0.0:
@@ -152,9 +157,15 @@ def _snapshot_for(dirs: dict | None, time: float) -> str | None:
     from proteus.utils.helper import snapshot_path_for_time
 
     path = snapshot_path_for_time(os.path.join(output, 'data'), time, '_int.nc')
-    if not os.path.isfile(path) or not _snapshot_belongs_to(path, time):
+    if not os.path.isfile(path):
         return None
-    return path
+    if own is not None:
+        try:
+            if own == snapshot_identity(path, time, os.stat(path)):
+                return path
+        except OSError:
+            pass
+    return path if _snapshot_belongs_to(path, time) else None
 
 
 def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
@@ -179,23 +190,35 @@ def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
     return record
 
 
+def _current_snapshot(dirs, interior_o):
+    """The snapshot written in this output directory, if any."""
+    snapshot = getattr(interior_o, 'trap_snapshot', None)
+    output = (dirs or {}).get('output')
+    if snapshot and output and os.path.dirname(snapshot[0]) == os.path.join(output, 'data'):
+        return snapshot
+    return None
+
+
 def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
     """Append the layer record once to the snapshot written for this row."""
-    snapshot = getattr(interior_o, 'trap_snapshot', None)
+    snapshot = _current_snapshot(dirs, interior_o)
     interior_o.trap_snapshot = None
+    interior_o.trap_seed_snapshot = None
     record = getattr(interior_o, 'trap_record', None)
-    if snapshot is None or record is None or not dirs:
+    if snapshot is None or record is None:
         return
-    path, time, size, mtime, inode = snapshot
+    path, time = snapshot[:2]
     try:
+        if snapshot != snapshot_identity(path, hf_row.get('Time'), os.stat(path)):
+            raise ValueError('snapshot or row changed')
+        written = write_record(path, record)
+        # The atomic rename can change ctime. Check the copy before retaining its new ctime.
         st = os.stat(path)
-        if time != hf_row.get('Time') or (size, mtime, inode) != (
+        if os.path.samestat(written, st) and (written.st_size, written.st_mtime_ns) == (
             st.st_size,
             st.st_mtime_ns,
-            st.st_ino,
         ):
-            raise ValueError('snapshot or row changed')
-        write_record(path, record)
+            interior_o.trap_seed_snapshot = snapshot_identity(path, time, st)
     except (OSError, RuntimeError, ValueError) as exc:
         log.warning(
             'Trapping: could not write the per-node record to %s (%s). A resume skips '
@@ -215,16 +238,20 @@ def restore_node_record(config, dirs: dict | None, hf_row: dict, interior_o) -> 
     """
     if getattr(config.outgas, 'trap_mode', 'none') != 'layers':
         return
+    interior_o.trap_snapshot = None
+    interior_o.trap_seed_snapshot = None
     interior_o.trap_record = _restore_record(dirs, hf_row)
 
 
-def _seed_from_snapshot(dirs, prev: dict, profiles: dict, rfront_loc: float, phi_min: float):
+def _seed_from_snapshot(
+    dirs, prev: dict, profiles: dict, rfront_loc: float, phi_min: float, own
+):
     """A record on the previous step's melt fraction, from its snapshot, or ``None``.
 
     The profile is taken onto this step's nodes by radius, so a mesh that
     changed size since that snapshot still gets one.
     """
-    path = _snapshot_for(dirs, float(prev.get('Time', 0.0)))
+    path = _snapshot_for(dirs, float(prev.get('Time', 0.0)), own)
     if path is None:
         return None
     try:
@@ -505,8 +532,11 @@ def run_layer_trapping(
         Melt mass the dissolved volatiles were last partitioned into [kg], when
         the previous step wrote no ocean melt fraction.
     """
+    own = getattr(interior_o, 'trap_seed_snapshot', None)
     profiles = layer_profiles(hf_row, interior_o)
     if profiles is None:
+        if interior_o is not None:
+            interior_o.trap_seed_snapshot = _current_snapshot(dirs, interior_o)
         _check_record(None, hf_row)
         return _fallback(config, hf_row, prev, interior_o, dm_rm, melt_mass)
     tr = config.outgas
@@ -520,7 +550,9 @@ def run_layer_trapping(
     frozen = prev.get('trap_branch') == BRANCH_FALLBACK and prev.get('trap_kg_step', 0) > 0
     warned = _check_record(record, hf_row, recovering=frozen)
     if record is None and any(kg > 0.0 for kg in trapped.values()):
-        record = _seed_from_snapshot(dirs, prev, profiles, rfront_loc, float(tr.trap_phi_min))
+        record = _seed_from_snapshot(
+            dirs, prev, profiles, rfront_loc, float(tr.trap_phi_min), own
+        )
     if record is not None:
         adopt_unrecorded(record, profiles['mass'], trapped)
     # The melt concentrations of the previous chemistry solve, on the melt it

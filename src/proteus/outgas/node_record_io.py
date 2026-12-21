@@ -7,6 +7,8 @@ dimension, so a resumed run reads it back from the snapshot it resumes from.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
@@ -36,7 +38,21 @@ def _snapshot_name(name: str) -> str:
     return f'trap_{name}_s'
 
 
-def write_record(path: str, record: NodeRecord) -> None:
+def snapshot_identity(path: str, time: float, st: os.stat_result) -> tuple:
+    """Identify a snapshot of this process at time [yr] by its path and file version."""
+    return (
+        path,
+        time,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ino,
+        st.st_dev,
+        st.st_ctime_ns,
+        os.getpid(),
+    )
+
+
+def write_record(path: str, record: NodeRecord) -> os.stat_result:
     """Add the per-node record to an interior snapshot, beside the solver fields.
 
     The snapshot must already hold the ``staggered`` dimension the solver
@@ -44,6 +60,11 @@ def write_record(path: str, record: NodeRecord) -> None:
     the same file are overwritten. The record goes into a copy, which replaces
     the snapshot in one step (``atomic_target``), so a write that fails or is
     stopped leaves the snapshot as it was.
+
+    Returns
+    -------
+    os.stat_result
+        File metadata of the completed copy before it replaces the snapshot.
 
     Raises
     ------
@@ -57,6 +78,7 @@ def write_record(path: str, record: NodeRecord) -> None:
     with atomic_target(path) as partial:
         shutil.copyfile(path, partial)
         _append_record(partial, record)
+        return os.stat(partial)
 
 
 def _append_record(path: str, record: NodeRecord) -> None:

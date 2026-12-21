@@ -375,3 +375,92 @@ def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
     assert row == expected
     np.testing.assert_array_equal(interior.trap_record.t_entry, checked.trap_record.t_entry)
     assert probe.call_count == 0, [call.args[0][-1] for call in probe.call_args_list]
+
+
+@pytest.mark.parametrize(
+    'change', ['pid', 'time', 'path', 'size', 'mtime', 'inode', 'device', 'ctime']
+)
+def test_a_different_snapshot_or_process_needs_the_child(tmp_path, change):
+    """Change one part of the identity at a time, even within a filename time bucket."""
+    from proteus.outgas.layer_trapping import _snapshot_for
+
+    dirs = {'output': str(tmp_path)}
+    time = 2.0e4
+    path = _snapshot(dirs['output'], time)
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, time)
+    own = list(interior.trap_snapshot)
+    keys = ['path', 'time', 'size', 'mtime', 'inode', 'device', 'ctime', 'pid']
+    index = keys.index(change)
+    own[index] = (
+        path + '.old' if change == 'path' else own[index] + (0.0001 if change == 'time' else 1)
+    )
+    with patch('subprocess.run', wraps=subprocess.run) as probe:
+        assert _snapshot_for(dirs, time, tuple(own)) == path
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
+
+
+def test_resume_checks_the_snapshot_and_discards_both_identities(tmp_path):
+    """Even a resume in the writer process must check the file."""
+    dirs = {'output': str(tmp_path)}
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(dirs['output'], row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+    interior.trap_seed_snapshot = interior.trap_snapshot
+    with patch('subprocess.run', wraps=subprocess.run) as probe:
+        restore_node_record(_config(resume=True), dirs, row, interior)
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
+    assert interior.trap_snapshot is None
+    assert interior.trap_seed_snapshot is None
+
+
+@pytest.mark.parametrize('fallback', [False, True])
+def test_a_new_run_directory_cannot_keep_the_old_identity(tmp_path, fallback):
+    """A directory change invalidates both the seed and the append for this row."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+    interior.trap_seed_snapshot = interior.trap_snapshot
+    if fallback:
+        interior.rho_solid_b = None
+    run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path / 'other')})
+    assert interior.trap_seed_snapshot is None
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' not in ds.variables
+
+
+@pytest.mark.parametrize('change', ['inode', 'size', 'mtime'])
+def test_the_seed_requires_the_file_that_replaced_the_snapshot(tmp_path, change):
+    """A change during publication must not give a different file the writer's identity."""
+    from proteus.outgas.node_record_io import write_record
+
+    row = _hf_row(_X_FREEZE)
+    dirs = {'output': str(tmp_path)}
+    path = _snapshot(dirs['output'], row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+
+    def changed(path, record):
+        """Change the target after the writer closes its copy."""
+        import shutil
+
+        st = write_record(path, record)
+        if change == 'inode':
+            os.rename(path, path + '.old')
+            shutil.copy2(path + '.old', path)
+        elif change == 'size':
+            with open(path, 'ab') as stream:
+                stream.write(b' ')
+            os.utime(path, ns=(0, st.st_mtime_ns))
+        else:
+            os.utime(path, ns=(0, 0))
+        return st
+
+    with patch('proteus.outgas.layer_trapping.write_record', side_effect=changed) as write:
+        run_trapping(_config(), row, _hf_all(), interior, dirs=dirs)
+    write.assert_called_once()
+    assert interior.trap_seed_snapshot is None
