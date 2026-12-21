@@ -5920,7 +5920,9 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
 
 @pytest.mark.parametrize('resume', [False, True])
 @pytest.mark.parametrize('missing', [('solid',), ('melt',), ('solid', 'melt')])
-def test_incomplete_paleos_masks_require_regeneration(tmp_path, monkeypatch, resume, missing):
+def test_incomplete_paleos_masks_require_regeneration(
+    tmp_path, monkeypatch, resume, missing, caplog
+):
     """An exact cache key cannot replace either phase mask, even on resume."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     directory = tmp_path / 'run' / 'data' / 'spider_eos'
@@ -5932,6 +5934,9 @@ def test_incomplete_paleos_masks_require_regeneration(tmp_path, monkeypatch, res
     bounds.assert_called_once()
     tables.assert_called_once()
     assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    if resume:
+        assert 'missing validity mask' in caplog.text
+        assert 'change the entropy' in caplog.text
 
 
 def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
