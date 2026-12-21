@@ -6563,5 +6563,49 @@ def test_cold_solid_retry_reports_transport_and_available_data(
     assert solver.solve.call_count == 6 and not solver.get_state.called
     assert 'unphysical' in caplog.text and 'kappah_floor' in caplog.text
     assert ('lowt_extension' in caplog.text) == available
-    assert 'wider' in caplog.text or available
+    assert ('wider' in caplog.text) != available
     assert config.interior_struct.zalmoxis.lowt_extension is False
+
+
+@pytest.mark.parametrize(
+    'reason', ['hot liquid', 'no window for solid', 'no window for liquid']
+)
+def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
+    """A missing pressure window gives no information about the temperature offset."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from proteus.interior_energetics.aragog import _report_eos_limit
+
+    error = AcceptedStateRangeError(f'EOS table guard: basic node 0 at 1e11 Pa, {reason}')
+    _report_eos_limit(MagicMock(), {'Phi_global': 0.0}, error)
+    assert ('wider temperature' in caplog.text) == (reason == 'hot liquid')
+    assert ('validity mask' in caplog.text) == reason.startswith('no window')
+    assert 'kappah_floor' not in caplog.text and 'lowt_extension' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'phi,rheology,floor', [(0.01, False, 10), (0, True, 10), (0, False, 0)]
+)
+def test_diagnostic_failure_preserves_the_range_exception(
+    monkeypatch, caplog, phi, rheology, floor
+):
+    """An unreadable registry cannot replace the last range error with a data error."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from proteus.interior_energetics import aragog
+
+    solver, _ = _retry_solver([])
+    runner, interior, row = _retry_runner(solver, monkeypatch)
+    row['Phi_global'] = phi
+    energy = runner._config.interior_energetics
+    energy.aragog.rheology.enabled = rheology
+    energy.kappah_floor = floor
+    probe = MagicMock(side_effect=TypeError('invalid table path'))
+    monkeypatch.setattr(aragog, '_has_cold_extension', probe)
+    failure = AcceptedStateRangeError('basic node 0 at 1e11 Pa, cold solid')
+    solver.solve.side_effect = failure
+    with pytest.raises(AcceptedStateRangeError) as raised:
+        runner._solve_with_retry(row, interior)
+    assert raised.value is failure
+    probe.assert_called_once()
+    assert 'invalid table path' in caplog.text and 'kappah_floor' not in caplog.text
