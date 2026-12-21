@@ -988,31 +988,57 @@ def test_ps0d_prediction_on_restart():
     assert ps0d_step_limit(row, cfg, interior) == np.inf
 
 
-def test_ps0d_prediction_leaves_synchronism_to_solver():
-    """The physical stop takes precedence if neither drift limit comes first."""
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('ratio', [0.99, 1.01])
+def test_ps0d_prediction_near_synchronism(ratio):
+    """Update a declining power before a constant extrapolation can exhaust the orbit."""
     from proteus.orbit.satellite import ps0d_step_limit
 
     cfg = _make_satellite_config('ps0d')
     cfg.interior_energetics.heat_tidal = True
-    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I)
-    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
-    period = 2 * np.pi * np.sqrt(_PS0D_SMA**3 / (const_G * (_PS0D_MPL + _PS0D_MSA)))
-    for ratio in (1, 1.001, 0.999):
-        row['axial_period'] = period * ratio
-        assert ps0d_step_limit(row, cfg, interior) == np.inf
-    row['axial_period'] = period / 2
-    assert np.isfinite(ps0d_step_limit(row, cfg, interior))
+    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I, M_planet_ps0d=_PS0D_MPL)
+    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.zeros(1))
+    gm = const_G * (_PS0D_MPL + _PS0D_MSA)
+    row['axial_period'] = 2 * np.pi / (ratio * np.sqrt(gm / _PS0D_SMA**3))
+    for _ in range(8):
+        n = np.sqrt(gm / row['semimajorax_sat'] ** 3)
+        gap = 2 * np.pi / row['axial_period'] / n - 1
+        power = 1e18 * gap**2
+        interior.tides[0] = power / interior.mass[0]
+        row['Q_tidal_W'] = power
+        dt = ps0d_step_limit(row, cfg, interior)
+        assert 0 < dt < 5000
+        loss = ps0d(row, dt, cfg)
+        assert loss == pytest.approx(power * dt * secs_per_year, rel=1e-4)
+        row['Time'] += dt
+        n = np.sqrt(gm / row['semimajorax_sat'] ** 3)
+        assert 0 < (2 * np.pi / row['axial_period'] / n - 1) / gap < 0.4
+
+    row['axial_period'] = 2 * np.pi / n
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+    with pytest.raises(SynchronousRotationError):
+        ps0d(row, dt, cfg)
 
 
-@pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (606734.907168143, 1.0)])
+@pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (620000, 1.0)])
 def test_ps0d_completes_excess_drift(years, flux, caplog):
     """Account for all the heat even if the last substep first exceeds a limit."""
     row = _make_evolve_hf_row()
     row['F_tidal'] = flux
     row['Q_tidal_W'] = flux * 4 * np.pi * _PS0D_RPL**2
     interior = _make_interior_for_c_planet(density=5500.0)
-    interior.dt = years
     config = _make_satellite_config('ps0d')
+    if years == 620000:
+        # Two equal transfers put the first excess on the last substep.
+        solver = config.orbit.solver
+        interior.dt = solver.dt0_yr = solver.dt_max_yr = years / 2
+        solver.max_substeps = 2
+        half = row.copy()
+        evolve_orbit_satellite(half, config, {}, Tides_t(), interior)
+        assert 1 - _PS0D_AXIAL_PERIOD / half['axial_period'] < solver.max_rel_dOmega
+        assert half['semimajorax_sat'] / _PS0D_SMA - 1 < solver.max_rel_da
+        assert 'cumulative drift' not in caplog.text
+    interior.dt = years
     evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
     a = row['semimajorax_sat']
     w0, w1 = 2 * np.pi / _PS0D_AXIAL_PERIOD, 2 * np.pi / row['axial_period']
@@ -1022,7 +1048,8 @@ def test_ps0d_completes_excess_drift(years, flux, caplog):
     assert 1 - w1 / w0 > config.orbit.solver.max_rel_dOmega
     warnings = [r for r in caplog.records if 'cumulative drift' in r.message]
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
-    assert 'da/a=' in warnings[0].message and 'dOmega/Omega=' in warnings[0].message
+    assert f'da/a={a / _PS0D_SMA - 1:.6g}' in warnings[0].message
+    assert f'dOmega/Omega={1 - w1 / w0:.6g}' in warnings[0].message
 
 
 @pytest.mark.physics_invariant
@@ -1037,7 +1064,7 @@ def test_ps0d_rejects_wrong_heat_at_fixed_momentum(monkeypatch):
     before = row.copy()
     interior = _make_interior_for_c_planet(density=5500.0)
     interior.dt = 10.0
-    with pytest.raises(SatelliteOrbitError, match='energy'):
+    with pytest.raises(SatelliteOrbitError, match='energy.*rtol.*atol'):
         evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
     assert row == before
 

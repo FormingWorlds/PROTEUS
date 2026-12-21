@@ -3174,7 +3174,7 @@ class TestMetalActivityCap:
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('period', [86400.0, 4.0e6])
 @pytest.mark.parametrize('flux', [1.0, 10.0, 1e5])
-def test_ps0d_limits_the_heat_interval(period, flux):
+def test_ps0d_limits_the_heat_interval(period, flux, caplog):
     """A fresh tidal profile limits inward and outward motion even below the floor."""
     from proteus.config._orbit import OrbitSolver
     from proteus.interior_energetics.timestep import next_step
@@ -3211,7 +3211,9 @@ def test_ps0d_limits_the_heat_interval(period, flux):
         axial_period_sat=2.36e6,
     )
     hist = _make_hf_all(dt_prev=1e6)
-    dt = next_step(cfg, {}, row, hist, 1.0, interior_o=interior)
+    with caplog.at_level('INFO'):
+        dt = next_step(cfg, {}, row, hist, 1.0, interior_o=interior)
+    assert 'ps0d' in caplog.text and f'{dt:.6g} yr' in caplog.text
     assert next_step(cfg, {}, row, hist, 0.5, interior_o=interior) == pytest.approx(dt / 2)
     if dt < 1:
         # A step that ends in the first year only sets the initial orbit.
