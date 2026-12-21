@@ -530,6 +530,32 @@ class TestHysteresis:
         # factor would land there.
         assert abs(dt - 1.1e3) > 100.0
 
+    def test_hysteresis_proposal_is_independent_of_retries(self):
+        """Only the last accepted count determines the limit on each retry."""
+        from hypothesis import given, settings
+        from hypothesis import strategies as st
+
+        from proteus.interior_energetics.timestep import next_step
+
+        history = self._hf_forcing_speed_up(dt_prev=1000.0)
+        row = {'Time': 1e5, 'F_atm': 1e4, 'Phi_global': 1.0}
+
+        @settings(derandomize=True, max_examples=50)
+        @given(count=st.integers(0, 50), attempts=st.integers(1, 8))
+        def check(count, attempts):
+            """Compare repeated requests with the growth law before acceptance."""
+            config = _make_config(hysteresis_iters=count)
+            state = _make_interior_o()
+            state.dt_hysteresis_remaining = count
+            for i in range(attempts):
+                scale = 0.95**i
+                dt = next_step(config, {}, row, history, scale, interior_o=state)
+                assert dt == pytest.approx((1100.0 if count else 1600.0) * scale)
+                assert state.dt_hysteresis_remaining == count
+                assert state.dt_hysteresis_next == max(0, count - 1)
+
+        check()
+
     def test_counter_decrements_to_zero(self):
         """After enough speed-ups the counter returns to 0 and SFINC
         goes back to its full value."""
