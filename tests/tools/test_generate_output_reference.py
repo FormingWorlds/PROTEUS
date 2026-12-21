@@ -216,6 +216,24 @@ def test_render_computed_keys_sections():
     ) in out_both
 
 
+def test_accepted_lunar_orbit_has_explicit_producers(matrix):
+    """The trial row publishes only columns with an identified producer."""
+    satellite = 'src/proteus/orbit/satellite.py'
+    columns = {key['name']: key for key in matrix['keys']}
+    for name in (
+        'axial_period',
+        'semimajorax_sat',
+        'plan_sat_am',
+        'M_planet_ps0d',
+        'ps0d_dt_yr',
+    ):
+        assert satellite in {p['file'] for p in columns[name]['producers']}
+    assert not any(
+        event['file'] == satellite and event['kind'] == 'write'
+        for event in matrix['unresolved_events']
+    )
+
+
 def test_backend_specific_columns_carry_their_condition(matrix):
     """Conditionality pins: ocean coverage is AGNI-only, the per-step energy
     integrals are Aragog-only, and the rock-vapour fO2 column is
