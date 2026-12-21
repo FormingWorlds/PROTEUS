@@ -465,6 +465,7 @@ def run_orbit(
 
     if config.orbit.planet_satellite_model == 'ps0d':
         hf_row['ps0d_law'] = 1.0
+        hf_row['M_planet_ps0d'] = hf_row['M_planet']
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

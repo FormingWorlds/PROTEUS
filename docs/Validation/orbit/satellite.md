@@ -4,6 +4,7 @@
 
 Does the heat that the planet receives equal the mechanical energy that the planet and moon lose?
 The first test checks the initial angular momentum of a circular orbit. The second uses this momentum and the heat loss to predict the day length and the lunar distance at fixed masses and moment of inertia.
+A third test checks the expansion of a circular orbit as gas escapes.
 The other 2 tests measure when the Moon enters the evection resonance and how high its orbital eccentricity rises.
 
 ## Angular momentum of the Earth-Moon system
@@ -48,6 +49,27 @@ The other 2 tests measure when the Moon enters the evection resonance and how hi
     - Relative tolerances are 1e-8 for distance and day, 1e-10 for momentum, and 1e-4 for the heat over 1 yr at 3.5 radii.
     - `tests/orbit/test_satellite.py::test_ps0d_constant_power` and `test_ps0d_mechanical_loss_equals_heat`
     - `pytest tests/orbit/test_satellite.py -k ps0d --validation-plots`
+
+## Slow loss of planet mass
+
+**Why this check exists.** Gas that escapes from the planet takes some of the angular momentum of the pair. Keeping all of it in the orbit makes the moon recede too far.
+
+**What it tests.** A planet loses 5.2077% of its mass at a constant rate. The moon has 0.0123 times the initial planet mass. The orbit starts circular and there is no tidal heating.
+
+**How we know the right answer.** With slow isotropic loss, the [specific orbital angular momentum](../../Explanations/orbit.md#how-a-change-in-planet-mass-affects-the-moon) stays constant. The orbit expands by a factor of 1.05423428. A separate calculation integrates the relative acceleration of the two bodies over 200 and 800 initial orbital periods.
+
+**Why it matters.** The orbit can expand even when the planet supplies no tidal heat. The change in distance affects the orbital period and the next tidal torque.
+
+![Distance during mass loss and excess at fixed orbital momentum](../../assets/validation/orbit_satellite_mass_loss.svg#only-light)
+![Distance during mass loss and excess at fixed orbital momentum](../../assets/validation/orbit_satellite_mass_loss_dark.svg#only-dark)
+
+**How to read the plot.** The horizontal axis gives the fraction of the initial planet mass lost in percent. In (a), the circles show the distance relative to its initial value. They follow the two-body solution for 200 periods. In (b), the curve shows the percentage by which conservation of the full orbital angular momentum would overestimate the distance.
+
+??? info "Test details"
+    - Veras et al. (2011)[^cite-veras2011], Eq. 18, p. 2107. Compare $a/a_0=(M_0+m)/(M+m)$ with `ps0d` to a relative tolerance of $10^{-12}$.
+    - Integrate $\ddot{\mathbf r}=-G(M+m)\mathbf r/r^3$ and infer the instantaneous semimajor axis from the orbital energy. The relative tolerance of $10^{-8}$ allows for small variations within an orbit. At fixed orbital momentum the final ratio would be 1.05564221.
+    - `tests/orbit/test_satellite.py::test_ps0d_mass_loss`
+    - `pytest tests/orbit/test_satellite.py::test_ps0d_mass_loss -m reference_pinned --validation-plots`
 
 ## Capture into the evection resonance
 
@@ -102,3 +124,4 @@ The other 2 tests measure when the Moon enters the evection resonance and how hi
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
 
 [^cite-zahnle2015]: K. J. Zahnle, R. Lupu, A. Dobrovolskis, N. H. Sleep, *[The tethered Moon](https://doi.org/10.1016/j.epsl.2015.06.058)*, Earth and Planetary Science Letters, 427, 74-82, 2015.
+[^cite-veras2011]: D. Veras, M. C. Wyatt, A. J. Mustill, A. Bonsor, J. J. Eldridge, *[The great escape: how exoplanets and smaller bodies desert dying stars](https://doi.org/10.1111/j.1365-2966.2011.19393.x)*, Monthly Notices of the Royal Astronomical Society, 417, 2104-2123, 2011. [SciX](https://scixplorer.org/abs/2011MNRAS.417.2104V/abstract).

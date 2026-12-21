@@ -53,12 +53,19 @@ def check_ps0d_restart(orbit, output):
             raise RuntimeError(
                 'Cannot verify the reduced-mass spin law. Start a new run at t = 0.'
             ) from err
-        if 'ps0d_law' in rows and rows['ps0d_law'].eq(1).all():
+        if (
+            'ps0d_law' in rows
+            and rows['ps0d_law'].eq(1).all()
+            and 'M_planet_ps0d' in rows
+            and np.isfinite(rows['M_planet_ps0d']).all()
+            and rows['M_planet_ps0d'].gt(0).all()
+        ):
             if not requested:
                 raise RuntimeError('Cannot resume ps0d with a different satellite model.')
             return
     raise RuntimeError(
-        'Cannot resume ps0d without the reduced-mass spin law. Start a new run at t = 0.'
+        'Cannot resume ps0d without the reduced-mass spin law and a valid orbital mass. '
+        'Start a new run at t = 0.'
     )
 
 

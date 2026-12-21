@@ -492,6 +492,27 @@
       "consumers_possible": []
     },
     {
+      "name": "M_planet_ps0d",
+      "unit": "kg",
+      "description": "planet mass at the last accepted ps0d orbit",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/satellite.py",
+          "condition": "orbit.satellite = true"
+        },
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "orbit"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "ps0d_law",
       "unit": "1",
       "description": "1 for ps0d with reduced mass, 0 otherwise",

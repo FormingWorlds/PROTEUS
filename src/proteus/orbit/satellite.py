@@ -218,9 +218,9 @@ def evolve_orbit_satellite(
     all three via the shared adaptive substep controller (see
     docs/Explanations/orbit.md).
 
-    TODO: Assumes constant planetary mass, if atmospheric mass loss occurs
-    between steps, escaping angular momentum must be handled as an explicit
-    sink rather than absorbed here.
+    Before the tidal advance, ps0d accounts for a change in planet
+    mass at fixed specific orbital angular momentum. The two spectral
+    models assume constant mass.
 
     Parameters
     ----------
@@ -258,6 +258,8 @@ def evolve_orbit_satellite(
             getattr(interior_o, 'spider_fail_count', 0)
             or getattr(interior_o, 'aragog_fail_count', 0)
         )
+
+        _rescale_ps0d_mass(trial, skipped)
 
         def step_fn(attempt, dt_yr, t_elapsed_yr):
             ps0d(attempt, dt_yr, config, skipped=skipped, previous_period=trial['axial_period'])
@@ -532,6 +534,43 @@ class _StageCrossing(FloatingPointError):
     """A trial stage left the physical branch before the end of the interval."""
 
 
+def _rescale_ps0d_mass(row, skipped):
+    """Adjust the circular orbit once before the tidal substeps.
+
+    Slow isotropic loss preserves specific orbital angular momentum
+    (Veras et al. 2011, Eq. 18). The wind carries the change in orbital
+    momentum due to the reduced mass, with no spin loss in this model.
+
+    Parameters
+    ----------
+    row : dict
+        Trial state with masses in kg, distance in m and momentum in kg m²/s.
+    skipped : bool
+        Whether the interior supplied no new tidal work.
+    """
+    mass, moon = row['M_planet'], row['M_sat']
+    previous = row.get('M_planet_ps0d', 0.0)
+    row['M_planet_ps0d'] = mass
+    if previous == 0 or mass == previous:
+        return
+
+    a = row['semimajorax_sat']
+    ratio = (previous + moon) / (mass + moon)
+    if not skipped and row['Q_tidal_W'] > 0:
+        spin = 2 * np.pi / row['axial_period']
+        old_n = np.sqrt(const_G * (previous + moon) / a**3)
+        new_n = np.sqrt(const_G * (mass + moon) / (a * ratio) ** 3)
+        if (spin - old_n) * (spin - new_n) <= 0:
+            raise SynchronousRotationError()
+
+    if row['plan_sat_am']:
+        specific = np.sqrt(const_G * (previous + moon) * a)
+        old_mu = previous * moon / (previous + moon)
+        new_mu = mass * moon / (mass + moon)
+        row['plan_sat_am'] += (new_mu - old_mu) * specific
+    row['semimajorax_sat'] = a * ratio
+
+
 def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
     """Return the fractional change x in circular orbital angular momentum.
 
@@ -606,7 +645,7 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
     ----------
     hf_row : dict
         Planet and satellite state in SI units. The gravitating masses
-        here are M_int and M_sat. The spin inertia is C_int.
+        here are M_planet and M_sat. The spin inertia is C_int.
     dt : float
         Duration in years.
     config : Config
@@ -619,7 +658,7 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
     power = 0.0 if skipped else hf_row['Q_tidal_W']
     if not np.isfinite(power) or power < 0:
         raise ValueError('ps0d requires finite nonnegative tidal power in W')
-    planet, moon = hf_row['M_int'], hf_row['M_sat']
+    planet, moon = hf_row['M_planet'], hf_row['M_sat']
     a = hf_row['semimajorax_sat']
     inertia = hf_row['C_int']
     omega = 2 * np.pi / hf_row['axial_period']
@@ -636,8 +675,9 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
         )
         a *= (1 + x) ** 2
         omega -= h * x / inertia
-        if not np.isclose(inertia * omega + mu * np.sqrt(gm * a), total, rtol=1e-10, atol=0):
-            raise RuntimeError('ps0d angular momentum changed at fixed mass')
+    if not np.isclose(inertia * omega + mu * np.sqrt(gm * a), total, rtol=1e-10, atol=0):
+        raise RuntimeError('ps0d angular momentum changed at fixed mass')
+    if power > 0:
         hf_row['semimajorax_sat'] = a
         hf_row['axial_period'] = 2 * np.pi / omega
     hf_row['plan_sat_am'] = total

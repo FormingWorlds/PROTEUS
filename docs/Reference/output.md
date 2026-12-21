@@ -43,7 +43,8 @@ pair of files per available source.
 The circular model `ps0d` uses the helpfile for its orbital state.
 To resume, both `init_coupler.toml` and the requested config must select `ps0d`.
 The column `ps0d_law` must be 1 on every row because an earlier row can supply the restart.
-If this column is absent, start a new run at zero time.
+Each row must also contain a positive, finite `M_planet_ps0d` (kg). This is the planet mass at the last accepted orbit. Escape can change `M_planet` later in the same row.
+If either column is absent, start a new run at zero time.
 
 The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
 PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
@@ -162,6 +163,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `eccentricity_sat` | `1` | orbital eccentricity of satellite | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot |
 | `ecc_dot_sat` | `1 s-1` | eccentricity derivative | `orbit/satellite.py` | orbit.satellite = true |   |
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
+| `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always |   |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |

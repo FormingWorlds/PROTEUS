@@ -33,7 +33,10 @@ heat_tidal = true
 
 Run `proteus start -c moon.toml --offline`. In `runtime_helpfile.csv`, compare `axial_period` (s) and `semimajorax_sat` (m) after initialisation.
 The initial day is 4 hours. The planet spins faster than the moon orbits, so positive `Q_tidal_W` lengthens the day and increases the distance.
-Check that `plan_sat_am` stays constant after the first orbital advance. In this example the day increases from 14,400 s to about 14,400.21 s and the distance from 22,174,036.5 m to about 22,177,096 m.
+Check that `plan_sat_am` stays constant after the first orbital advance. In this example the day increases from 14,400 s to about 14,400.21 s and the distance from 22,174,036.5 m to about 22,177,073 m.
+Compare `M_planet_ps0d` with `M_planet`. Both stay constant here.
+To isolate the effect of mass loss, run `pytest tests/orbit/test_satellite.py::test_ps0d_mass_loss -q`.
+The [mass-loss test](../Validation/orbit/satellite.md#slow-loss-of-planet-mass) turns off tidal heat and checks how far the orbit expands.
 The dummy interior writes no snapshot, so this run cannot resume.
 
 ## Prerequisites for the spectral model
@@ -73,7 +76,7 @@ describes each step.
 This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
 Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
 With the default `false`, every interior module reports zero `F_tidal`.
-The satellite distance then stays constant in `ps0d`.
+At constant planet mass the satellite distance then stays constant in `ps0d`.
 The planet can still spin faster or slower as its mass distribution changes.
 
 The physical setup for the orbit and tides tutorial involves defining the 

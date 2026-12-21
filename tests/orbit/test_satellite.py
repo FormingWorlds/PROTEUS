@@ -2185,11 +2185,13 @@ def test_ps0d_mass_loss(validation_plot):
         axes[0].plot(100 * loss, ratios, 'o', mfc='none', label='ps0d')
         axes[0].set_ylabel(r'(a) Distance $a/a_0$')
         axes[1].plot(100 * loss, 100 * (fixed_h / expected - 1))
-        axes[1].set_ylabel(r'(b) Excess at fixed $h$ [%]')
+        axes[1].set_ylabel('(b) Excess [%]')
         axes[1].set_xlabel('Planet mass lost [%]')
         legend = axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5), frameon=False)
         fig.tight_layout()
         fig.canvas.draw()
+        top, bottom = (ax.yaxis.label.get_window_extent() for ax in axes)
+        assert not top.overlaps(bottom)
         boxes = [
             item.get_window_extent(fig.canvas.get_renderer())
             for item in fig.findobj(Text)
@@ -2203,3 +2205,33 @@ def test_ps0d_mass_loss(validation_plot):
         return fig
 
     validation_plot(figure, 'orbit_satellite_mass_loss')
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_resume_after_mass_loss(tmp_path):
+    """Preserve the accepted orbital mass when escape changes the row after the tides."""
+    from proteus.orbit.resume import check_ps0d_restart
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        WriteHelpfileToCSV,
+        ZeroHelpfileRow,
+        read_helpfile_table,
+    )
+
+    row = ZeroHelpfileRow()
+    row.update(_make_evolve_hf_row(), ps0d_law=1.0, Q_tidal_W=3e15)
+    _advance_ps0d(row)
+    row['M_planet'] *= 0.96
+    assert row['M_planet_ps0d'] != row['M_planet']
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    path = WriteHelpfileToCSV(tmp_path, CreateHelpfileFromDict(row))
+    check_ps0d_restart(_make_satellite_config('ps0d').orbit, tmp_path)
+    restored = read_helpfile_table(path).iloc[-1].to_dict()
+    for _ in range(3):
+        for state in (row, restored):
+            _advance_ps0d(state)
+            state['M_planet'] *= 0.999
+        assert (
+            np.array([row[k] for k in restored], dtype='f8').tobytes()
+            == np.array(list(restored.values()), dtype='f8').tobytes()
+        )

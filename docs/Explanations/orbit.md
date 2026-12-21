@@ -257,14 +257,14 @@ How can tides heat a planet while its moon moves outwards?
 The planet loses more spin energy than the moon gains in orbital energy.
 
 In `ps0d` the spin axis is perpendicular to the orbit.
-The planet and moon have fixed masses $M$ (`M_int`) and $m$ (`M_sat`) in kg.
+The masses of the planet and moon are $M$ (`M_planet`) and $m$ (`M_sat`) in kg. Both stay fixed during a tidal step.
 Their separation is $a$ (m) and their reduced mass is $\mu=Mm/(M+m)$.
 The mean motion is $n=\sqrt{G(M+m)/a^3}$ (rad/s).
-The reported `orbital_period_sat` uses `M_planet`, which includes the atmosphere, so it can give a different frequency.
+The reported `orbital_period_sat` is $2\pi/n$ in seconds. With a dry mantle, `M_int` excludes the volatile inventory, including the mass dissolved in magma.
 
 Let $I$ be the planet's moment of inertia (`C_int`, kg m²) and $\Omega$ its spin rate (rad/s).
 The moon's spin does not enter the total angular momentum `plan_sat_am`.
-With orbital angular momentum $h=\mu n a^2$, the conserved total is $L=I\Omega+h$.
+With orbital angular momentum $h=\mu n a^2$, the total during a tidal step is $L=I\Omega+h$.
 At fixed $I$, each unit of angular momentum that the orbit gains costs the spin $\Omega$ units of energy.
 The orbit receives $n$ units. The difference heats the planet.
 For a tidal power $P$ (`Q_tidal_W`, W) from the interior, the rates of change are
@@ -279,6 +279,23 @@ Korenaga (2023)[^cite-korenaga2023] prints a plus in Eq. 58. Both papers use $m$
 For positive power the orbit expands when $\Omega>n$ and shrinks when $\Omega<n$.
 A step that reaches synchronism stops with status 26. At zero power there is no tidal torque, but a change in $I$ can change the day at fixed $I\Omega$.
 See the [circular example](../Tutorials/orbit_tides.md#circular-orbit) and [energy check](../Validation/orbit/satellite.md#where-the-spin-energy-goes).
+
+### How a change in planet mass affects the moon
+
+A slow isotropic wind gives the planet no thrust. Gravity acts along the line between the bodies, so the specific orbital angular momentum $j=h/\mu$ stays constant.
+For a circular orbit $j^2=G(M+m)a$. The orbit expands as the planet loses mass (Veras et al. 2011, Eq. 18)[^cite-veras2011].
+
+Before each tidal advance, `ps0d` compares the current mass $M_1$ with the mass $M_0$ at the last accepted orbit (`M_planet_ps0d`).
+It holds the lunar mass fixed and applies
+
+$$
+a_1=a_0\frac{M_0+m}{M_1+m},\qquad L_1=L_0+(\mu_1-\mu_0)j.
+$$
+
+The gas carries away orbital angular momentum. The model omits the spin angular momentum that the gas takes from the planet.
+This adjustment also applies when the interior step supplies no heat.
+The rule treats every change in the recorded mass as slow and isotropic, including numerical variation in the mass estimate. It does not describe the impulse of a collision.
+See the [comparison with two-body motion](../Validation/orbit/satellite.md#slow-loss-of-planet-mass).
 
 ### Satellite tides from a spectrum
 
@@ -577,3 +594,4 @@ Orbital and rotational state feed three physical stopping conditions
 [^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019je006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
 
 [^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO2- or SO2-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, 2026. Submitted to The Astrophysical Journal. [SciX](https://scixplorer.org/abs/2026arXiv260903144P/abstract).
+[^cite-veras2011]: D. Veras, M. C. Wyatt, A. J. Mustill, A. Bonsor, J. J. Eldridge, *[The great escape: how exoplanets and smaller bodies desert dying stars](https://doi.org/10.1111/j.1365-2966.2011.19393.x)*, Monthly Notices of the Royal Astronomical Society, 417, 2104-2123, 2011. [SciX](https://scixplorer.org/abs/2011MNRAS.417.2104V/abstract).
