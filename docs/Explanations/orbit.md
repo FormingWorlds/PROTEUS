@@ -464,11 +464,11 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The [Hansen coefficients](../../src/proteus/orbit/hansen.py) give the amplitude of each harmonic at a given eccentricity. The code searches up to $|k|=500$ and stores both signs up to $|k|=460$. The tide of order zero needs both signs. For example, a forecast of 0.88 requires both $k=340$ and $k=-340$.
+The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The Hansen coefficients give the amplitude of each harmonic at a given eccentricity. The code searches up to $|k|=500$, and the default table stores both signs up to $|k|=460$. The tide of order zero needs both signs. For example, a forecast of 0.88 requires both $k=340$ and $k=-340$.
 
-The table covers eccentricities from 0 to 0.9 inclusive. The forecast for the next step selects the harmonics and stops at the grid edge. At a grid point the model uses that point's harmonic range. Between grid points it includes both neighbours' ranges and interpolates the coefficients linearly.
+The table covers eccentricities from 0 to 0.9 inclusive. Near evection, Obliqua can use a forecast of the satellite eccentricity to extend the harmonic range for the next step. The forecast stops at the grid edge. At a nominal grid point, the forecast uses that point's range. Between points, it includes both neighbours' ranges. The model interpolates the coefficients linearly on the sampled grid.
 
-If a trial leaves the grid, the solver repeats the integration with a smaller step. An initial eccentricity or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity).
+If a trial leaves the grid, the solver starts again at the last accepted orbit with a smaller step. Later steps can grow up to the requested limit. An initial eccentricity or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity).
 
 ## Adaptive substep controller
 

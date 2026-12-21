@@ -124,61 +124,94 @@ def _orbit_jacobian(fun, t, y, *params):
 
 
 def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
-    """Repeat an out-of-grid trial from the initial orbit with shorter steps.
-
-    A real crossing cannot be integrated within the table. Limit the cost
-    of such a crossing to eight step reductions and propagate the last range error.
-    """
-    start, stop = t_span
-    trial_time = start
-    evaluated = False
+    """Retry a trial outside the Hansen grid from the last accepted orbit."""
     if method not in ('RK23', 'RK45', 'DOP853', 'Radau', 'BDF', 'LSODA'):
         return integrate.solve_ivp(fun, t_span, y0, method, *args, **kwargs)
     solver = getattr(integrate, method)
 
     class OrbitStep(solver):
-        """Track the last accepted time before each call to the selected solver."""
+        """Return to the caller's step limit as the orbit moves past a rejected trial."""
+
+        def __init__(self, rhs, t0, state, bound, **options):
+            """Retain the rates and options after SciPy binds the extra arguments."""
+            self._rhs = rhs
+            self._options = options
+            self._bound = bound
+            self._retries = 0
+            self.nfev = self.njev = self.nlu = 0
+            self._max_step = options.get('max_step', np.inf)
+            self._advance(t0, state, initial=True)
+
+        def _rate(self, t, y):
+            """Record the trial interval, including probes of the initial slope."""
+            if t != self._start:
+                self._interval = abs(t - self._start)
+            value = self._rhs(t, y)
+            self._valid_start = True
+            return value
+
+        def _jacobian(self, t, y):
+            """Use inward differences where a perturbation exceeds the table."""
+            return _orbit_jacobian(self._rhs, t, y)
 
         def step(self):
-            """Record the start of this step, including any internal retries."""
-            nonlocal step_start
-            step_start = self.t
-            return super().step()
+            """Save the accepted orbit before the solver changes its internal state."""
+            message = self._advance(self.t, self.y.copy(), initial=False)
+            if self._retries and solver is not integrate.LSODA:
+                self._hold -= 1
+                if self._hold <= 0:
+                    self.max_step = min(self._max_step, 2 * self.max_step)
+            return message
 
-    def rate(t, y, *params):
-        """Record the time of the trial that requests the tidal response."""
-        nonlocal trial_time, evaluated
-        trial_time = t
-        value = fun(t, y, *params)
-        evaluated = True
-        return value
+        def _restart(self, t, y):
+            """Retain the evaluation counts across a restart at the accepted state."""
+            nfev, njev, nlu = self.nfev, self.njev, self.nlu
+            self._valid_start = False
+            try:
+                super().__init__(self._rate, t, y, self._bound, **self._options)
+            finally:
+                self.nfev += nfev
+                self.njev += njev
+                self.nlu += nlu
 
-    def jacobian(t, y, *params):
-        """Differentiate the same rates with the parameters passed through solve_ivp."""
-        return _orbit_jacobian(fun, t, y, *params)
+        def _advance(self, t, y, initial):
+            """Rebuild the solver history only when a trial leaves the grid."""
+            self._start = t
+            restart = initial
+            while True:
+                self._interval = 0
+                try:
+                    if restart:
+                        self._restart(t, y)
+                    if initial:
+                        return
+                    return super().step()
+                except HansenEccentricityError:
+                    if not self._valid_start:
+                        raise
+                    if (
+                        solver in (integrate.Radau, integrate.BDF)
+                        and self._options.get('jac') is None
+                    ):
+                        self._options['jac'] = self._jacobian
+                        if not self._interval:
+                            restart = True
+                            continue
+                    if not self._interval or self._retries == 8:
+                        raise
+                    first = min(self._interval / 2, self._max_step, abs(self._bound - t))
+                    if first == 0 or t + self.direction * first == t:
+                        raise
+                    self._options['first_step'] = first
+                    # Repeated overshoots need more small steps before growth resumes.
+                    # LSODA controls subsequent steps inside its Fortran integrator.
+                    if solver is not integrate.LSODA:
+                        self._options['max_step'] = first
+                        self._hold = 2**self._retries
+                    self._retries += 1
+                    restart = True
 
-    retries = 0
-    while True:
-        step_start = start
-        try:
-            return integrate.solve_ivp(rate, t_span, y0, OrbitStep, *args, **kwargs)
-        except HansenEccentricityError:
-            if not evaluated:
-                raise
-            interval = abs(trial_time - step_start)
-            if solver in (integrate.Radau, integrate.BDF) and kwargs.get('jac') is None:
-                kwargs['jac'] = jacobian
-                if interval == 0:
-                    continue
-            if interval == 0 or retries == 8:
-                raise
-            retries += 1
-            previous = min(abs(stop - start), kwargs.get('max_step', np.inf))
-            limit = min(interval, previous / 2)
-            # SciPy probes the initial slope before it applies max_step.
-            first = kwargs.get('first_step') or interval
-            kwargs['first_step'] = min(first / 2, limit)
-            kwargs['max_step'] = limit
+    return integrate.solve_ivp(fun, t_span, y0, OrbitStep, *args, **kwargs)
 
 
 def solve_ivp(*args, **kwargs):
