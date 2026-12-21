@@ -139,6 +139,7 @@ To keep a long run resumable across an upgrade, note the PROTEUS version it was 
 For a `SnapshotCheckError` that names `data/<time>_orbit.nc`, keep the file in place.
 PROTEUS selects the restart row before it checks the orbit snapshot.
 Moving that file cannot select an earlier row.
+If the [orbit snapshot](../Reference/output.md#orbit-snapshots) check remains inconclusive, PROTEUS stops on every restart attempt.
 
 - If the check times out, retry when the machine and file system are less busy.
 - If the file opens in the check but fails to open in the run, check whether another process has it open for writing.

@@ -75,7 +75,8 @@ def save_orbit(orbit, folder, row, tides, interior):
     model = _model(orbit)
     if not model or not tides.interactions:
         return
-    if model == 'sp1d' and _star_error(orbit, row):
+    if model == 'sp1d' and (reason := _star_error(orbit, row)):
+        log.warning('Cannot save %s (%s).', _path(folder, row), reason)
         return
     pairs, coordinates, clocks = _fields(model, row)
     planet = tides.get(*pairs[0])
