@@ -632,18 +632,19 @@ def test_resume_custom_lower_bound(tmp_path, monkeypatch, table):
     assert not list(tmp_path.iterdir())
 
 
-def test_resume_custom_harmonic_window(tmp_path, monkeypatch):
+@pytest.mark.parametrize('lower, refresh', [(-1, True), (-2, False)])
+def test_resume_custom_harmonic_window(tmp_path, monkeypatch, lower, refresh):
     """An explicit coefficient window can exclude the mirror of a saved mode."""
     from proteus.orbit import hansen
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
     monkeypatch.setattr(hansen, '_hansen_table', None)
     hansen.init_k_range_table(np.array([0.0, 0.9]))
-    hansen.init_hansen_table(np.array([0.0, 0.9]), -1, 4)
+    hansen.init_hansen_table(np.array([0.0, 0.9]), lower, 4)
     orbit, row, tides, interior = _case('ps1d')
     for entry in tides.interactions:
         entry.nmk = np.array([[2, 0, 2], [2, 2, 1]])
     save_orbit(orbit, tmp_path, row, tides, interior)
     result = restore_orbit(orbit, tmp_path, row, interior)
-    assert result.needs_response
-    assert not result.interactions
+    assert result.needs_response is refresh
+    assert len(result.interactions) == (0 if refresh else 2)

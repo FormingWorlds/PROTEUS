@@ -1045,6 +1045,7 @@ def test_rate_budget_rejection_halves_the_trial(monkeypatch):
     assert row['x'] == pytest.approx(2)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('boundary', ['response', 'grid'])
 def test_lsoda_stiff_jacobian_at_boundary(tidal_grid, boundary):
     """The fast variable relaxes while the orbit stays on the upper boundary."""
@@ -1069,8 +1070,11 @@ def test_response_required_at_lower_grid_node(tidal_grid):
     """The caller can widen the response when only the outward probe lies on the grid."""
     from proteus.orbit.common import solve_ivp
 
+    probes = []
+
     def rate(t, y):
         """Bound the table below the start and the response above it."""
+        probes.append(y[0])
         if y[0] > 0.91:
             raise tidal_grid.HansenResponseError('missing harmonic')
         if y[0] < 0.91:
@@ -1079,7 +1083,7 @@ def test_response_required_at_lower_grid_node(tidal_grid):
 
     with pytest.raises(tidal_grid.HansenResponseError, match='missing harmonic'):
         solve_ivp(rate, (0, 1), [0.91], method='Radau')
-    np.testing.assert_array_equal(rate(0, np.array([0.91])), [0.0])
+    assert min(probes) < 0.91 < max(probes)
 
 
 @pytest.mark.physics_invariant

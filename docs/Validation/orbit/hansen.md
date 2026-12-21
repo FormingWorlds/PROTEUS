@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. We check the table against an independent integral at grid points. Between points we check interpolation against a fresh Fourier transform.
+A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. We check the table against an independent integral at grid points. Between points we check interpolation against a fresh Fourier transform. The first case covers eccentricities through 0.9, the second the extension to 0.95.
 
 ## Hansen coefficients at high eccentricity
 
@@ -27,7 +27,7 @@ A harmonic describes a part of the tide that repeats an integer number of times 
 
 ## Coefficients above eccentricity 0.9
 
-**Why this check exists.** Near closest approach, the tide changes rapidly enough that even a small change in eccentricity can alter the strongest harmonics.
+**Why this check exists.** Above eccentricity 0.9, a coarse grid can miss changes in the strongest harmonics even if the coefficients at the grid points are accurate.
 
 **What it tests.** We compare all five orders with quadrature at eccentricities 0.92 and 0.95 for selected harmonics out to $|k|=1432$. We also test linear interpolation at every interval midpoint above 0.9.
 
@@ -38,9 +38,7 @@ A harmonic describes a part of the tide that repeats an integer number of times 
 ![Order 2 coefficients and interpolation errors](../../assets/validation/orbit_hansen_errors.svg#only-light){ width="95%" }
 ![Order 2 coefficients and interpolation errors](../../assets/validation/orbit_hansen_errors_dark.svg#only-dark){ width="95%" }
 
-**How to read the plot.** On the left, the circles from quadrature must lie on the curve for order 2 at eccentricity 0.95. The horizontal axis gives harmonic index $k$. On the right, the largest absolute difference at each midpoint is in parts per million of the peak coefficient magnitude. It must stay below 40.
-
-**Known limit.** In a separate calculation with Obliqua, we held the tidal response of a uniform sphere with 3 solid layers fixed at each frequency. At eccentricity 0.8785, halfway between 0.877 and 0.880, interpolation gave 0.14% more tidal power than a direct Fourier calculation. The relative difference stayed below $10^{-4}$ at the 141 midpoints above 0.9. The power error depends on the response of the body. The tests below check the coefficients.
+**How to read the plot.** On the left, the circles from quadrature must lie on the curve for order 2 at eccentricity 0.95. The axes give harmonic index $k$ and the dimensionless Hansen coefficient. On the right, the horizontal axis gives eccentricity. The vertical axis gives the largest absolute error across all orders and harmonics in parts per million of the largest absolute reference coefficient at that eccentricity. It must stay below 40.
 
 ??? info "Test details"
     - Reference: Correia & Valente (2022), p. 9, Eq. 49.
@@ -48,5 +46,7 @@ A harmonic describes a part of the tide that repeats an integer number of times 
     - Midpoint tolerance: maximum absolute coefficient difference divided by peak absolute coefficient below $4 \times 10^{-5}$ for $0.9 < e < 0.95$.
     - Test id: `tests/orbit/test_hansen.py::test_hansen_extension_matches_eccentric_anomaly_integral`
     - Command: `pytest tests/orbit/test_hansen.py -m reference_pinned -k extension_matches_eccentric_anomaly_integral --validation-plots`
+
+**Known limit.** In a separate calculation with Obliqua, we held the tidal response of a uniform sphere with 3 solid layers fixed at each frequency. At eccentricity 0.8785, halfway between 0.877 and 0.880, interpolation gave 0.14% more tidal power than a direct Fourier calculation. The relative difference stayed below $10^{-4}$ at the 141 midpoints above 0.9. The power error depends on the response of the body.
 
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).

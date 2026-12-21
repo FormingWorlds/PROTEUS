@@ -469,9 +469,9 @@ The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The ind
 - The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
 - Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
 - Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
-- Near evection, Obliqua can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
+- Near evection, PROTEUS can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
 
-**Where this is checked.** The [quadrature test](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity) checks the coefficients. A separate calculation for a uniform solid sphere gave a tidal power error of 0.14% at eccentricity 0.8785.
+**Where this is checked.** The [Hansen tests](../Validation/orbit/hansen.md) check the coefficients and the interpolation between grid points. A separate calculation for a uniform solid sphere gave a tidal power error of 0.14% at eccentricity 0.8785.
 
 ## Adaptive substep controller
 

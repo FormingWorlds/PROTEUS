@@ -216,7 +216,10 @@ def _flush_fine_evection_csv(
 
 
 def _satellite_hansen(e, kmin, kmax, spectra, orbit):
-    """Check the supplied harmonics before the order-zero mirror fills the negative side."""
+    """Check the supplied harmonics before the order-zero mirror fills the negative side.
+
+    Each entry in spectra pairs one body's modes with its checked grid intervals.
+    """
     if 0.9 < e <= HANSEN_LIMIT and orbit.module == 'obliqua' and orbit.perturber == 'satellite':
         check_hansen_eccentricity(e, response_bounds())
         if not all(

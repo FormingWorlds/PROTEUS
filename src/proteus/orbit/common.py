@@ -105,13 +105,18 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     return kmin, kmax
 
 
-def _orbit_jacobian(fun, t, y, *params):
-    """Estimate the rate Jacobian from the side that lies inside the Hansen grid."""
+def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
+    """Estimate rate derivatives on the side covered by the grid and the tidal response."""
     base = np.asarray(fun(t, y, *params))
     jac = np.empty((y.size, y.size))
-    # A unit scale for the spin rate can span the whole resonance.
-    eps = np.finfo(float).eps
-    for j, step in enumerate(np.maximum(np.sqrt(eps) * np.abs(y), eps)):
+    scale = np.maximum(np.abs(y), atol)
+    # A tolerance-sized scale at zero eccentricity or angle can hide the
+    # slope in round-off. A unit scale for spin can span the resonance.
+    dimensionless = {'sp0d': (1,), 'sp1d': (2,), 'ps0d': (), 'ps1d': (3,), 'ps1d_evec': (3, 4)}
+    for j in dimensionless.get(model, range(y.size)):
+        if j < y.size and y[j] == 0:
+            scale[j] = max(scale[j], 1.0)
+    for j, step in enumerate(np.sqrt(np.finfo(float).eps) * scale):
         probe = y.copy()
         probe[j] += step
         try:
@@ -134,7 +139,7 @@ class _RateLimit(FloatingPointError):
     """One orbit solver exhausted its allowance for this trial."""
 
 
-def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
+def _integrate_orbit(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
     """Retry a trial outside the Hansen grid from the last accepted orbit."""
     if method not in ('RK23', 'RK45', 'DOP853', 'Radau', 'BDF', 'LSODA'):
         return integrate.solve_ivp(fun, t_span, y0, method, *args, **kwargs)
@@ -172,7 +177,9 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
 
         def _jacobian(self, t, y):
             """Use inward differences where a perturbation exceeds the table."""
-            return _orbit_jacobian(self._rhs, t, y)
+            return _orbit_jacobian(
+                self._rhs, t, y, atol=self._options.get('atol', 1e-6), model=model
+            )
 
         def step(self):
             """Save the accepted orbit before the solver changes its internal state."""
@@ -240,11 +247,11 @@ def solve_ivp(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
     """Retry a slow orbit trial once with the other stiff solver from the same state."""
     try:
         try:
-            sol = _integrate_orbit(fun, t_span, y0, method, *args, **kwargs)
+            sol = _integrate_orbit(fun, t_span, y0, method, *args, model=model, **kwargs)
         except _RateLimit as exc:
             alternate = 'LSODA' if method == 'Radau' else 'Radau'
             log.warning('%s over %s s, %s. Retry with %s.', model, t_span, exc, alternate)
-            sol = _integrate_orbit(fun, t_span, y0, alternate, *args, **kwargs)
+            sol = _integrate_orbit(fun, t_span, y0, alternate, *args, model=model, **kwargs)
     except ValueError as exc:
         if str(exc) not in (
             'All components of the initial state `y0` must be finite.',
