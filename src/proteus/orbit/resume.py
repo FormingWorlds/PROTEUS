@@ -46,13 +46,17 @@ def check_ps0d_restart(orbit, output):
     saved = isinstance(stored, dict) and stored.get('planet_satellite_model') == 'ps0d'
     if not (requested or saved):
         return
-    if requested and saved:
+    if saved:
         try:
             rows = read_helpfile_table(helpfile_path(output), min_rows=1)
-            if 'ps0d_law' in rows and rows['ps0d_law'].eq(1).all():
-                return
-        except (OSError, ValueError, RuntimeError):
-            pass
+        except (OSError, ValueError, RuntimeError) as err:
+            raise RuntimeError(
+                'Cannot verify the reduced-mass spin law. Start a new run at t = 0.'
+            ) from err
+        if 'ps0d_law' in rows and rows['ps0d_law'].eq(1).all():
+            if not requested:
+                raise RuntimeError('Cannot resume ps0d with a different satellite model.')
+            return
     raise RuntimeError(
         'Cannot resume ps0d without the reduced-mass spin law. Start a new run at t = 0.'
     )

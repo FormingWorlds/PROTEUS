@@ -551,8 +551,8 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
         return omega - slope * x - n / (1 + x) ** 3
 
     # The frequency difference has a single maximum. Search only up to
-    # that maximum on an inward path, or to zero spin on an outward path.
-    limit = omega / slope if gap > 0 else (3 * n / slope) ** 0.25 - 1
+    # that maximum on an inward path. Round outwards past zero spin otherwise.
+    limit = np.nextafter(omega / slope, np.inf) if gap > 0 else (3 * n / slope) ** 0.25 - 1
     pole = None
     # At tangency compare at the precision of L/I, including the orbital term.
     if gap > 0 or (limit < 0 and frequency(limit) >= -2 * np.spacing(omega + slope)):
