@@ -3183,6 +3183,11 @@ def generate_spider_tables(config: Config, outdir: str):
                     'solidus_path': solidus_path,
                     'liquidus_path': liquidus_path,
                 }
+            if not config.params.resume and not _has_phase_masks(spider_eos_dir):
+                log.warning(
+                    'Regenerating P-S tables in %s due to a missing validity mask.',
+                    spider_eos_dir,
+                )
         else:
             log.info(
                 'Regenerating P-S entropy tables in %s: cache key %s does not match %s',
