@@ -1873,7 +1873,9 @@ def test_saved_orbit_repeats_the_continuous_substeps(
 
 
 @pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
-@pytest.mark.parametrize('short', ['negative', 'positive', 'zero', 'satellite', 'complete'])
+@pytest.mark.parametrize(
+    'short', ['negative', 'positive', 'zero', 'satellite', 'complete', 'custom']
+)
 def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, short):
     """Retry a high orbit with wide modes before the controller accepts the step."""
     from proteus.orbit import hansen, satellite, wrapper
@@ -1881,6 +1883,8 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     monkeypatch.setattr(hansen, '_k_range_table', None)
     monkeypatch.setattr(hansen, '_hansen_table', None)
     grid = np.array([0.91, 0.92, 0.93, 0.95])
+    if short == 'custom':
+        grid = grid[:-1]
     hansen.init_k_range_table(grid)
     hansen.init_hansen_table(grid, -1432, 1432)
     row = _make_ps1d_evec_hf_row(ecc=0.92)
@@ -1894,9 +1898,13 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     spin = row['axial_period']
     row['C_int'] *= 1.01
     for i, entry in enumerate(tides.interactions):
-        low = -258 + (short == 'negative' or (short == 'satellite' and i == 1))
-        high = 664 - (short == 'positive')
-        stop = 485 - (short == 'zero')
+        low = (
+            -257
+            if short in ('negative', 'custom') or (short == 'satellite' and i == 1)
+            else -258
+        )
+        high = 663 if short == 'positive' else 664
+        stop = 484 if short == 'zero' else 485
         entry.nmk = np.array(
             [(2, 0, k) for k in range(0 if short == 'complete' else -485, stop + 1)]
             + [(2, 2, k) for k in range(low, high + 1)]
@@ -1926,6 +1934,6 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     assert len(calls) == 1
     e, low, high = calls[0]
     np.testing.assert_equal(e, 0.92)
-    assert low <= -485 and high >= 664
+    assert (low, high) == ((-607, 827) if short == 'custom' else (-1062, 1432))
     assert config.orbit.obliqua.k_min == config.orbit.obliqua.k_max == 'none'
     assert row['eccentricity_sat'] == pytest.approx(e)

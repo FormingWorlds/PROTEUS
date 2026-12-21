@@ -731,7 +731,7 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
         difference = np.array([interpolated[m] for m in range(-2, 3)]) - reference
         midpoints.append(mid)
         fractions.append(np.max(abs(difference)) / np.max(abs(reference)))
-    assert len(midpoints) > 100 and max(fractions) < 4e-5
+    assert len(midpoints) == len(hansen_mod._EXTENSION) and max(fractions) < 4e-5
     for m, old in prior.items():
         np.testing.assert_array_equal(get_all_m_hansen(0.9, 2, -460, 460)[1][m], old)
     with pytest.raises(hansen_mod.HansenEccentricityError, match='Hansen limit 0.95'):
@@ -783,6 +783,8 @@ def test_bracketed_kepler_returns_a_finite_wrapped_angle():
     assert kepler_newton(-1e-25, 0.95) == 0
     with pytest.raises(ValueError, match='anomaly'):
         kepler_newton(np.nan, 0.95)
+    with pytest.raises(ValueError, match='anomaly'):
+        kepler_newton(np.nan, 0.9)
 
 
 @pytest.mark.parametrize('bad', [-0.001, 1.0, np.nan, np.inf])
@@ -805,3 +807,24 @@ def test_single_eccentricity_grid(monkeypatch):
     np.testing.assert_allclose(values[2], hansen_fft(-3, 2, 0.5, -4, 4)[1][2:8])
     with pytest.raises(hansen_mod.HansenEccentricityError):
         get_all_m_hansen(0.49, 2, -2, 3)
+
+
+def test_response_across_custom_hansen_interval(monkeypatch):
+    """The order-zero mirror cannot set the negative limit for order two."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    init_k_range_table(np.array([0.89, 0.905]))
+    modes = np.array([(2, 0, k) for k in range(365)] + [(2, 2, k) for k in range(-189, 501)])
+    assert hansen_mod.response_covers(0.902, modes, [0, 2])
+    assert not hansen_mod.response_covers(0.902, modes[:-1], [0, 2])
+
+
+@pytest.mark.parametrize('builder', [init_k_range_table, init_hansen_table])
+def test_invalid_hansen_grid(builder, monkeypatch):
+    """Interpolation requires at least one node and strictly increasing eccentricities."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    for grid in ([], [0.4, 0.3], [0.8, 0.8], [np.nan]):
+        with pytest.raises(ValueError, match='grid'):
+            builder(np.array(grid))
+    assert hansen_mod._hansen_table is None
+    assert hansen_mod._k_range_table is None

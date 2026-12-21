@@ -31,6 +31,7 @@ def _case(model='ps1d_evec'):
         star_planet_model=None,
         planet_satellite_model=model,
         module='lovepy',
+        perturber='satellite',
         solver=OrbitSolver(),
         satellite=SimpleNamespace(include_satellite=True),
     )
@@ -565,3 +566,49 @@ def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch):
     save_orbit(orbit, tmp_path, row, tides, interior)
     assert restore_orbit(orbit, tmp_path, row, interior).needs_response
     assert len(list(tmp_path.iterdir())) == 1
+
+
+@pytest.mark.parametrize('omit', [None, (0, 1), (0, 1062), (2, -592), (2, 1432), (2, -7)])
+def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
+    """Restore both spectra only if each required harmonic is present."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    orbit.module = 'obliqua'
+    orbit.obliqua = SimpleNamespace(m=[0, 2])
+    row['eccentricity_sat'] = 0.95
+    modes = [(2, 0, k) for k in range(1063)] + [(2, 2, k) for k in range(-592, 1433)]
+    if omit:
+        modes.remove((2, *omit))
+    for entry in tides.interactions:
+        entry.nmk = np.array(modes)
+        entry.sigma = np.full(len(modes), 1.0e-4)
+        entry.LNk = np.full(len(modes), -1.0e-3j)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    restored = restore_orbit(orbit, tmp_path, row, interior)
+    assert restored.needs_response == (omit is not None)
+    if not omit:
+        assert len(restored.interactions) == 2
+        for response in restored.interactions:
+            np.testing.assert_array_equal(response.nmk, modes)
+
+
+@pytest.mark.parametrize('table', ['range', 'values'])
+def test_resume_respects_custom_limit_without_snapshot(tmp_path, monkeypatch, table):
+    """A fresh response cannot extend an explicit grid."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    if table == 'range':
+        hansen.init_k_range_table(np.array([0.0, 0.905]))
+    else:
+        hansen.init_hansen_table(np.array([0.0, 0.905]), -4, 4)
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = 0.95
+    with pytest.raises(hansen.HansenEccentricityError, match='0.905'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())

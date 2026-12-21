@@ -1293,3 +1293,17 @@ def test_sp1d_synchronous_spin_derivative(_fast_hansen_table, monkeypatch):
     sp1d(row, tides, dt=1e-5, config=_SOLVER_CONFIG)
     assert expected < 0
     np.testing.assert_allclose(slopes, [expected], rtol=1e-6, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_rate_budget_preserves_stationary_orbit(_fast_hansen_table, monkeypatch, caplog):
+    """A star tide with zero lag stays stationary when Radau exhausts its budget."""
+    from proteus.orbit import common
+
+    row = _make_sp1d_hf_row()
+    before = row.copy()
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 8)
+    sp1d(row, _make_planet_star_tides(0j), dt=1e5, config=_SOLVER_CONFIG)
+    assert any('sp1d' in s and 'LSODA' in s for s in caplog.messages)
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert row[key] == pytest.approx(before[key], rel=1e-14)

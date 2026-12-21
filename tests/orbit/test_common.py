@@ -932,3 +932,114 @@ def test_radau_retries_an_error_estimate_at_the_start_time(tidal_grid):
     exact = 0.9 - 0.05 * sqrt(pi) * (1 + erf(4))
     assert result.y[0, -1] == pytest.approx(exact, rel=1e-6)
     assert np.max(np.diff(result.t)) <= 0.25
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'first,second,budget', [('Radau', 'LSODA', 180), ('LSODA', 'Radau', 70)]
+)
+def test_orbit_rate_budget_restarts_state_and_heat(
+    tidal_grid, monkeypatch, caplog, first, second, budget
+):
+    """Compare a repeated trial with the unrestricted second method, including dissipated heat."""
+    from proteus.orbit import common
+
+    calls = []
+
+    def rate(t, y):
+        """Relax towards a prescribed eccentricity and integrate a power proportional to e squared."""
+        calls.append((t, y.copy()))
+        e = y[0]
+        tidal_grid.get_all_m_hansen(e, 2, -2, 2)
+        if first == 'Radau':
+            slope = 1e4 * (0.899999 - e)
+        else:
+            slope = 0.02 * t + 1e6 * (0.86 + 0.01 * t * t - e)
+        return np.array([slope, e**2])
+
+    options = dict(rtol=1e-6, atol=1e-9)
+    start = np.array([0.86, 0.0])
+    reference = common.solve_ivp(rate, (0, 1), start.copy(), second, **options)
+    count = len(calls)
+    calls.clear()
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', budget)
+    with caplog.at_level(logging.WARNING, logger=common.log.name):
+        result = common.solve_ivp(rate, (0, 1), start, first, model='ps1d', **options)
+    assert len(calls) == budget + count
+    assert calls[budget][0] == 0
+    np.testing.assert_array_equal(calls[budget][1], [0.86, 0.0])
+    np.testing.assert_array_equal(result.t, reference.t)
+    np.testing.assert_array_equal(result.y, reference.y)
+    assert result.y[1, -1] > 0
+    switches = [s for s in caplog.messages if 'ps1d' in s]
+    assert len(switches) == 1
+    assert all(s in switches[0] for s in [first, second, str(budget), '(0, 1)'])
+
+
+@pytest.mark.parametrize('method', ['Radau', 'LSODA'])
+def test_orbit_rate_budget_rejects_only_after_both_methods(monkeypatch, method):
+    """Each solver gets the full allowance, including probes at the initial state."""
+    from proteus.orbit import common
+
+    calls = []
+
+    def rate(t, y):
+        """Count calls outside SciPy's nfev, including its numerical Jacobian."""
+        calls.append(t)
+        return -y
+
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 4)
+    with pytest.raises(FloatingPointError, match='rate'):
+        common.solve_ivp(rate, (0, 1), [1.0], method)
+    assert len(calls) == 8
+    assert calls[0] == calls[4] == 0
+    result = common.solve_ivp(rate, (0, 1), [1.0], 'BDF', rtol=1.0e-7)
+    assert result.y[0, -1] == pytest.approx(np.exp(-1), abs=1.0e-5)
+
+
+def test_rate_budget_counts_restarts_at_hansen_edge(monkeypatch, tidal_grid):
+    """A rejected slope and its retries draw from the same allowance."""
+    from proteus.orbit import common
+
+    calls = []
+
+    def rate(t, y):
+        """Force the first trial outside the table."""
+        calls.append(y[0])
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return 1e4 * (0.899999 - y)
+
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 50)
+    with pytest.raises(FloatingPointError):
+        common.solve_ivp(rate, (0, 1), [0.86], 'Radau', first_step=1.0, rtol=1e-6, atol=1e-9)
+    assert max(calls[:50]) > 0.9
+    assert len(calls) == 100
+    with pytest.raises(HansenEccentricityError):
+        common.solve_ivp(rate, (0, 1), [0.91], 'Radau')
+    assert len(calls) == 101
+
+
+def test_rate_budget_rejection_halves_the_trial(monkeypatch):
+    """Only accepted half steps contribute to the elapsed time."""
+    from proteus.orbit import common
+
+    attempts = []
+
+    def step(row, dt, elapsed):
+        """Make the long trial exceed both limits with a stiff decay."""
+        attempts.append((dt, elapsed))
+        result = common.solve_ivp(
+            lambda t, y: -1e4 * y if dt > 0.5 else np.ones_like(y),
+            (0, dt),
+            [row['x']],
+            method='LSODA',
+            rtol=1e-6,
+            atol=1e-9,
+        )
+        row['x'] = result.y[0, -1]
+
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 20)
+    row = {'Time': 10.0, 'x': 1.0}
+    _try_one_year(row, step)
+    assert attempts == [(1, 0), (0.5, 0), (0.5, 0.5)]
+    assert row['x'] == pytest.approx(2)
