@@ -528,6 +528,10 @@ class SynchronousRotationError(SatelliteOrbitError):
         super().__init__('ps0d cannot reach or cross synchronism with positive tidal power.')
 
 
+class _StageCrossing(FloatingPointError):
+    """A trial stage left the physical branch before the end of the interval."""
+
+
 def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
     """Return the fractional change x in circular orbital angular momentum.
 
@@ -569,14 +573,20 @@ def _tidal_exchange(omega, n, h, inertia, watts, seconds, solver):
             raise FloatingPointError('Nonpositive orbital momentum')
         delta = frequency(x)
         if delta * gap <= 0 or (pole is not None and (x - pole) * gap >= 0):
-            raise SynchronousRotationError()
+            raise _StageCrossing('ps0d solver stage crossed synchronism')
         return [watts / (h * delta)]
 
-    sol = solve_ivp(
-        rate, [0, seconds], [0.0], method=solver.method, rtol=solver.rtol, atol=solver.atol
-    )
-    rate(seconds, sol.y[:, -1])
-    return sol.y[0, -1]
+    def integrate(rtol, atol):
+        """Check the final state as well as each trial stage."""
+        sol = solve_ivp(rate, [0, seconds], [0.0], method=solver.method, rtol=rtol, atol=atol)
+        rate(seconds, sol.y[:, -1])
+        return sol.y[0, -1]
+
+    try:
+        return integrate(solver.rtol, solver.atol)
+    except _StageCrossing:
+        # The requested heat lies below the pole. Retry once at the energy test precision.
+        return integrate(min(solver.rtol, 1e-13), min(solver.atol, 1e-18))
 
 
 def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
