@@ -63,7 +63,7 @@ class _Holder:
 
 
 _MINIMAL_VALID = {
-    'config_version': '3.1',
+    'config_version': '3.3',
     'star': {'module': 'dummy', 'dummy': {'radius': 1.0}},
     'planet': {
         'mass_tot': 1.0,
@@ -167,7 +167,7 @@ def test_orphans_find_key_problems_valid_top_level_keys():
     """
     from proteus.config._config import Config
 
-    data = {'star': {}, 'planet': {}, 'orbit': {}, 'config_version': '3.1'}
+    data = {'star': {}, 'planet': {}, 'orbit': {}, 'config_version': '3.3'}
     result = find_key_problems(data, Config)[0]
     assert result == []
 
@@ -726,6 +726,8 @@ def test_orphans_proteus_init_refuses_a_section_written_as_an_array_of_tables(tm
     source = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
     # A value distinct from the schema default, so a dropped section would be
     # visible rather than having to be inferred.
+    # Dropping the planet table also drops the explicit oxygen law required by dummy outgassing.
+    source = source.replace('module       = "dummy"', 'module       = "calliope"')
     source = source.replace('mass_tot      = 1.0', 'mass_tot      = 3.7')
     assert 'mass_tot      = 3.7' in source, 'fixture no longer matches dummy.toml'
     assert source.count('path = "auto"') == 1, 'fixture no longer matches dummy.toml'

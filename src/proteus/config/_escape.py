@@ -84,7 +84,7 @@ class Zephyrus:
         dispatcher and off under "el".
     base_method: str
         Dispatcher wind base: "lopez" (where the base is optically thick to
-        XUV, Lopez 2017[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``).
+        XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``).
     base_out_of_range: str
         Dispatcher wind base above the top of the atmosphere profile: "clamp"
         to the top level, or "extend" the profile above it with the Bates upper

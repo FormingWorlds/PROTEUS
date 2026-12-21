@@ -152,6 +152,7 @@ def expected_keys():
         'M_vaps',
         'atm_kg_per_mol',
         'fO2_shift_IW_derived',
+        'fO2_shift_uncertainty',
         'O_res',
     ]
 
