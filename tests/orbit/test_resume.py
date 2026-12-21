@@ -553,7 +553,23 @@ def test_ps0d_needs_both_records(tmp_path, config):
 
     if config is not None:
         (tmp_path / 'init_coupler.toml').write_text(config)
+    table = tmp_path / 'runtime_helpfile.csv'
+    missing_table = config == 'orbit.planet_satellite_model="ps0d"'
+    if not missing_table:
+        table.write_text('Time\tps0d_law\n2\t1\n')
     with pytest.raises(RuntimeError, match='Start a new run'):
         check_ps0d_restart(SimpleNamespace(planet_satellite_model='ps0d'), tmp_path)
-    assert not (tmp_path / 'runtime_helpfile.csv').exists()
+    assert table.exists() != missing_table
     assert not (tmp_path / 'status').exists()
+
+
+def test_ps0d_marked_restart_requires_same_model(tmp_path):
+    """Report a change of model when the saved angular momentum law is known."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    table = tmp_path / 'runtime_helpfile.csv'
+    table.write_text('Time\tps0d_law\n2\t1\n')
+    with pytest.raises(RuntimeError, match='different satellite model'):
+        check_ps0d_restart(SimpleNamespace(planet_satellite_model=None), tmp_path)
+    assert table.read_text() == 'Time\tps0d_law\n2\t1\n'

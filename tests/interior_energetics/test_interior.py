@@ -616,6 +616,7 @@ def test_run_dummy_int_heat_tidaling_enabled():
     area = 4 * np.pi * R_int**2
     expected_F_tidal = interior_o.tides[0] * output['M_mantle'] / area
 
+    assert output['Q_tidal_W'] == pytest.approx(interior_o.tides[0] * output['M_mantle'])
     assert output['F_tidal'] == pytest.approx(expected_F_tidal, rel=1e-8)
     # Positivity: non-zero tidal specific power must produce a strictly
     # positive F_tidal (positivity, tests/AGENTS.md, Physics modules).
@@ -645,6 +646,7 @@ def test_run_dummy_int_heat_tidaling_disabled():
 
     _, output = run_dummy_int(config, dirs, hf_row, hf_all, interior_o)
 
+    assert output['Q_tidal_W'] == pytest.approx(0.0, abs=1e-15)
     assert output['F_tidal'] == pytest.approx(0.0, abs=1e-15)
     # Discrimination: re-enabling the gate at the same tides[0] must
     # produce a strictly positive F_tidal. A regression that ignored

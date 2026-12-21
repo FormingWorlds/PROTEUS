@@ -1940,3 +1940,14 @@ def test_ps0d_stage_overshoot_before_synchronism(method):
     ps0d(row, 0.9999 * years, config)
     assert a < row['semimajorax_sat'] < limit
     assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / row['semimajorax_sat'] ** 3)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_synchronous_bracket_for_small_moon():
+    """The synchronous radius stays bracketed when spin dominates the total."""
+    row = _circular_row(watts=1e12)
+    row['M_sat'] = 1.2589254117941714e17
+    initial = row['semimajorax_sat']
+    ps0d(row, 1, _precise_config())
+    assert initial < row['semimajorax_sat'] < initial * 1.01
+    assert row['axial_period'] > 14400
