@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,9 +30,11 @@ import pytest
 
 from proteus.outgas.layer_drainage import PHASE_MUSH
 from proteus.outgas.layer_trapping import (
+    _snapshot_for,
     persist_node_record,
     restore_node_record,
 )
+from proteus.outgas.node_record_io import write_record
 from proteus.outgas.trapping import run_trapping
 from proteus.utils.helper import snapshot_path_for_time
 
@@ -201,7 +204,9 @@ def test_an_unreadable_snapshot_restarts_the_record_with_a_warning(tmp_path, cap
     with open(path, 'wb') as handle:
         handle.write(b'not a netCDF file')
     _written(interior, path, hf_row['Time'])
+    interior.trap_seed_snapshot = interior.trap_snapshot
     run_trapping(_config(), hf_row, _hf_all(), interior, dirs={'output': output})
+    assert interior.trap_seed_snapshot is None
     assert any('could not write' in r.getMessage() for r in caplog.records)
     assert hf_row['H2O_kg_trapped'] == pytest.approx(_C_H2O * 0.6 * _M_NODE, rel=1e-10)
 
@@ -370,11 +375,14 @@ def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(config, row, pd.DataFrame([first]), interior, dirs=dirs)
     checked = _interior(x)
-    run_trapping(config, expected, pd.DataFrame([first]), checked, dirs=dirs)
+    with patch('subprocess.run', wraps=subprocess.run) as control:
+        run_trapping(config, expected, pd.DataFrame([first]), checked, dirs=dirs)
     assert row['H2O_kg_trapped'] > first['H2O_kg_trapped']
     assert row == expected
     np.testing.assert_array_equal(interior.trap_record.t_entry, checked.trap_record.t_entry)
     assert probe.call_count == 0, [call.args[0][-1] for call in probe.call_args_list]
+    assert control.call_count == 1
+    assert control.call_args.args[0][-1] == path
 
 
 @pytest.mark.parametrize(
@@ -382,8 +390,6 @@ def test_seed_from_own_snapshot_needs_no_child(tmp_path, fallback):
 )
 def test_a_different_snapshot_or_process_needs_the_child(tmp_path, change):
     """Change one part of the identity at a time, even within a filename time bucket."""
-    from proteus.outgas.layer_trapping import _snapshot_for
-
     dirs = {'output': str(tmp_path)}
     time = 2.0e4
     path = _snapshot(dirs['output'], time)
@@ -429,6 +435,7 @@ def test_a_new_run_directory_cannot_keep_the_old_identity(tmp_path, fallback):
         interior.rho_solid_b = None
     run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path / 'other')})
     assert interior.trap_seed_snapshot is None
+    assert interior.trap_snapshot is None
     with nc.Dataset(path) as ds:
         assert 'trap_phase_s' not in ds.variables
 
@@ -436,8 +443,6 @@ def test_a_new_run_directory_cannot_keep_the_old_identity(tmp_path, fallback):
 @pytest.mark.parametrize('change', ['inode', 'size', 'mtime'])
 def test_the_seed_requires_the_file_that_replaced_the_snapshot(tmp_path, change):
     """A change during publication must not give a different file the writer's identity."""
-    from proteus.outgas.node_record_io import write_record
-
     row = _hf_row(_X_FREEZE)
     dirs = {'output': str(tmp_path)}
     path = _snapshot(dirs['output'], row['Time'])
@@ -446,8 +451,6 @@ def test_the_seed_requires_the_file_that_replaced_the_snapshot(tmp_path, change)
 
     def changed(path, record):
         """Change the target after the writer closes its copy."""
-        import shutil
-
         st = write_record(path, record)
         if change == 'inode':
             os.rename(path, path + '.old')
@@ -464,3 +467,81 @@ def test_the_seed_requires_the_file_that_replaced_the_snapshot(tmp_path, change)
         run_trapping(_config(), row, _hf_all(), interior, dirs=dirs)
     write.assert_called_once()
     assert interior.trap_seed_snapshot is None
+
+
+def test_equivalent_directory_keeps_the_layer_record(tmp_path):
+    """An equivalent spelling of the output path still identifies the writer's file."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+    run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path) + '/.'})
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' in ds.variables
+        np.testing.assert_array_equal(ds['trap_phase_s'][:], interior.trap_record.phase)
+
+
+@pytest.mark.parametrize('other_time', [False, True])
+def test_fallback_consumes_the_append_permission(tmp_path, other_time):
+    """Only this row's snapshot can supply the next melt profile after fallback."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    interior = _interior(_X_FREEZE, rho_solid_b=None)
+    _written(interior, path, row['Time'] + (0.0001 if other_time else 0))
+    run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    assert (interior.trap_seed_snapshot is None) == other_time
+    assert interior.trap_snapshot is None
+
+
+def test_metadata_change_preserves_the_layer_record(tmp_path):
+    """A permissions change alone does not remove a record from a resumed run."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+    before = os.stat(path)
+    os.chmod(path, before.st_mode ^ 0o040)
+    assert os.stat(path).st_ctime_ns != before.st_ctime_ns
+    run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' in ds.variables
+        np.testing.assert_array_equal(ds['trap_phase_s'][:], interior.trap_record.phase)
+
+
+def test_unknown_version_needs_the_child(tmp_path):
+    """Loss of the version after the file check requires the separate read."""
+    dirs = {'output': str(tmp_path)}
+    time = 2.0e4
+    path = _snapshot(dirs['output'], time)
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, time)
+    with (
+        patch('proteus.outgas.layer_trapping.snapshot_identity', side_effect=OSError) as stat,
+        patch('subprocess.run', wraps=subprocess.run) as probe,
+    ):
+        assert _snapshot_for(dirs, time, interior.trap_snapshot) == path
+    stat.assert_called_once()
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
+
+
+def test_a_changed_file_with_the_wrong_time_gets_no_layer_record(tmp_path):
+    """A matching size and modification time cannot identify a file from another row."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    with nc.Dataset(path, mode='a') as ds:
+        ds.createVariable('time', 'f8')[...] = row['Time']
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+    before = os.stat(path)
+    with nc.Dataset(path, mode='a') as ds:
+        ds['time'][...] = row['Time'] + 0.1
+    os.utime(path, ns=(0, before.st_mtime_ns))
+    assert os.stat(path).st_size == before.st_size
+    with patch('subprocess.run', wraps=subprocess.run) as probe:
+        run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
+    assert interior.trap_seed_snapshot is None
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' not in ds.variables
