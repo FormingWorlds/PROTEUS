@@ -395,14 +395,15 @@ def test_a_different_snapshot_or_process_needs_the_child(tmp_path, change):
     path = _snapshot(dirs['output'], time)
     interior = _interior(_X_FREEZE)
     _written(interior, path, time)
-    own = list(interior.trap_snapshot)
-    keys = ['path', 'time', 'size', 'mtime', 'inode', 'device', 'ctime', 'pid']
-    index = keys.index(change)
-    own[index] = (
-        path + '.old' if change == 'path' else own[index] + (0.0001 if change == 'time' else 1)
+    own = interior.trap_snapshot
+    value = (
+        path + '.old'
+        if change == 'path'
+        else getattr(own, change) + (0.0001 if change == 'time' else 1)
     )
+    changed = own._replace(**{change: value})
     with patch('subprocess.run', wraps=subprocess.run) as probe:
-        assert _snapshot_for(dirs, time, tuple(own)) == path
+        assert _snapshot_for(dirs, time, changed) == path
     assert probe.call_count == 1
     assert probe.call_args.args[0][-1] == path
 

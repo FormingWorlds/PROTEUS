@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 import numpy as np
 
@@ -42,6 +42,7 @@ from proteus.outgas.node_record import (
     seed_record,
 )
 from proteus.outgas.node_record_io import (
+    SnapshotIdentity,
     read_melt_profile,
     read_record,
     snapshot_identity,
@@ -148,8 +149,10 @@ def _node_masses(hf_row: dict, interior_o, r_basic, n: int) -> np.ndarray | None
     return mass
 
 
-def _snapshot_for(dirs: dict | None, time: float, own=None) -> str | None:
-    """The interior snapshot written for ``time`` [yr], or ``None`` if there is none."""
+def _snapshot_for(
+    dirs: dict | None, time: float, own: SnapshotIdentity | None = None
+) -> str | None:
+    """Find the snapshot at ``time`` [yr]. Only an exact match to ``own`` skips the child."""
     output = (dirs or {}).get('output')
     if not output or not time > 0.0:
         return None
@@ -159,12 +162,9 @@ def _snapshot_for(dirs: dict | None, time: float, own=None) -> str | None:
     path = snapshot_path_for_time(os.path.join(output, 'data'), time, '_int.nc')
     if not os.path.isfile(path):
         return None
-    if own is not None:
-        try:
-            if own == snapshot_identity(path, time, os.stat(path)):
-                return path
-        except OSError:
-            pass
+    with suppress(OSError):
+        if own is not None and own == snapshot_identity(path, time, os.stat(path)):
+            return path
     return path if _snapshot_belongs_to(path, time) else None
 
 
@@ -190,35 +190,35 @@ def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
     return record
 
 
-def _current_snapshot(dirs, interior_o):
-    """The snapshot written in this output directory, if any."""
+def _take_snapshot(dirs, interior_o) -> SnapshotIdentity | None:
+    """Consume the right to append once, even on fallback or a change of directory."""
     snapshot = getattr(interior_o, 'trap_snapshot', None)
     output = (dirs or {}).get('output')
-    if snapshot and output and os.path.dirname(snapshot[0]) == os.path.join(output, 'data'):
-        return snapshot
-    return None
+    interior_o.trap_snapshot = None
+    if not snapshot or not output:
+        return None
+    directory = os.path.realpath(os.path.join(output, 'data'))
+    return snapshot if os.path.dirname(snapshot.path) == directory else None
 
 
 def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
     """Append the layer record once to the snapshot written for this row."""
-    snapshot = _current_snapshot(dirs, interior_o)
-    interior_o.trap_snapshot = None
+    snapshot = _take_snapshot(dirs, interior_o)
     interior_o.trap_seed_snapshot = None
     record = getattr(interior_o, 'trap_record', None)
     if snapshot is None or record is None:
         return
-    path, time = snapshot[:2]
+    path = snapshot.path
     try:
-        if snapshot != snapshot_identity(path, hf_row.get('Time'), os.stat(path)):
+        current = snapshot_identity(path, hf_row.get('Time'), os.stat(path))
+        if current != snapshot._replace(ctime=current.ctime):
             raise ValueError('snapshot or row changed')
+        if current.ctime != snapshot.ctime:
+            from proteus.utils.coupler import _snapshot_belongs_to
+
+            if not _snapshot_belongs_to(path, snapshot.time):
+                raise ValueError('snapshot metadata changed')
         written = write_record(path, record)
-        # The atomic rename can change ctime. Check the copy before retaining its new ctime.
-        st = os.stat(path)
-        if os.path.samestat(written, st) and (written.st_size, written.st_mtime_ns) == (
-            st.st_size,
-            st.st_mtime_ns,
-        ):
-            interior_o.trap_seed_snapshot = snapshot_identity(path, time, st)
     except (OSError, RuntimeError, ValueError) as exc:
         log.warning(
             'Trapping: could not write the per-node record to %s (%s). A resume skips '
@@ -227,6 +227,14 @@ def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
             path,
             exc,
         )
+        return
+
+    # Atomic replacement can change ctime. Retain the new version only for the same copy.
+    with suppress(OSError):
+        st = os.stat(path)
+        unchanged = (written.st_size, written.st_mtime_ns) == (st.st_size, st.st_mtime_ns)
+        if unchanged and os.path.samestat(written, st):
+            interior_o.trap_seed_snapshot = snapshot_identity(path, snapshot.time, st)
 
 
 def restore_node_record(config, dirs: dict | None, hf_row: dict, interior_o) -> None:
@@ -249,7 +257,8 @@ def _seed_from_snapshot(
     """A record on the previous step's melt fraction, from its snapshot, or ``None``.
 
     The profile is taken onto this step's nodes by radius, so a mesh that
-    changed size since that snapshot still gets one.
+    changed size since that snapshot still gets one. Only the writer can
+    supply the previous file version in ``own``.
     """
     path = _snapshot_for(dirs, float(prev.get('Time', 0.0)), own)
     if path is None:
@@ -536,7 +545,10 @@ def run_layer_trapping(
     profiles = layer_profiles(hf_row, interior_o)
     if profiles is None:
         if interior_o is not None:
-            interior_o.trap_seed_snapshot = _current_snapshot(dirs, interior_o)
+            snapshot = _take_snapshot(dirs, interior_o)
+            interior_o.trap_seed_snapshot = (
+                snapshot if snapshot and snapshot.time == hf_row.get('Time') else None
+            )
         _check_record(None, hf_row)
         return _fallback(config, hf_row, prev, interior_o, dm_rm, melt_mass)
     tr = config.outgas

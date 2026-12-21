@@ -8,6 +8,7 @@ dimension, so a resumed run reads it back from the snapshot it resumes from.
 from __future__ import annotations
 
 import os
+from typing import NamedTuple
 
 import numpy as np
 
@@ -38,10 +39,23 @@ def _snapshot_name(name: str) -> str:
     return f'trap_{name}_s'
 
 
-def snapshot_identity(path: str, time: float, st: os.stat_result) -> tuple:
+class SnapshotIdentity(NamedTuple):
+    """Writer and version of a layer snapshot at model time [yr]."""
+
+    path: str
+    time: float
+    size: int
+    mtime: int
+    inode: int
+    device: int
+    ctime: int
+    pid: int
+
+
+def snapshot_identity(path: str, time: float, st: os.stat_result) -> SnapshotIdentity:
     """Identify a snapshot of this process at time [yr] by its path and file version."""
-    return (
-        path,
+    return SnapshotIdentity(
+        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)),
         time,
         st.st_size,
         st.st_mtime_ns,
