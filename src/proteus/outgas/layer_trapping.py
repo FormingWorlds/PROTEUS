@@ -208,17 +208,16 @@ def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
     record = getattr(interior_o, 'trap_record', None)
     if snapshot is None or record is None:
         return
+    from proteus.utils.coupler import _snapshot_time
+
     path = snapshot.path
     try:
         current = snapshot_identity(path, hf_row.get('Time'), os.stat(path))
         if current != snapshot._replace(ctime=current.ctime):
             raise ValueError('snapshot or row changed')
-        if current.ctime != snapshot.ctime:
-            from proteus.utils.coupler import _snapshot_belongs_to
-
-            if not _snapshot_belongs_to(path, snapshot.time):
-                raise ValueError('snapshot metadata changed')
-        written = write_record(path, record)
+        if current.ctime != snapshot.ctime and _snapshot_time(path) != snapshot.time:
+            raise ValueError('snapshot time missing or changed')
+        written = write_record(path, record, current)
     except (OSError, RuntimeError, ValueError) as exc:
         log.warning(
             'Trapping: could not write the per-node record to %s (%s). A resume skips '

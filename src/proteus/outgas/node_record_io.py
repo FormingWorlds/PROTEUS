@@ -66,7 +66,9 @@ def snapshot_identity(path: str, time: float, st: os.stat_result) -> SnapshotIde
     )
 
 
-def write_record(path: str, record: NodeRecord) -> os.stat_result:
+def write_record(
+    path: str, record: NodeRecord, expected: SnapshotIdentity | None = None
+) -> os.stat_result:
     """Add the per-node record to an interior snapshot, beside the solver fields.
 
     The snapshot must already hold the ``staggered`` dimension the solver
@@ -74,6 +76,15 @@ def write_record(path: str, record: NodeRecord) -> os.stat_result:
     the same file are overwritten. The record goes into a copy, which replaces
     the snapshot in one step (``atomic_target``), so a write that fails or is
     stopped leaves the snapshot as it was.
+
+    Parameters
+    ----------
+    path : str
+        Interior snapshot to update.
+    record : NodeRecord
+        Layer state for the same row.
+    expected : SnapshotIdentity, optional
+        File version the layer step accepted before the copy.
 
     Returns
     -------
@@ -83,7 +94,7 @@ def write_record(path: str, record: NodeRecord) -> os.stat_result:
     Raises
     ------
     ValueError
-        If the snapshot has no ``staggered`` dimension of the record's size.
+        If the source changed or lacks a ``staggered`` dimension of the record's size.
     """
     import shutil
 
@@ -91,6 +102,11 @@ def write_record(path: str, record: NodeRecord) -> os.stat_result:
 
     with atomic_target(path) as partial:
         shutil.copyfile(path, partial)
+        if (
+            expected is not None
+            and snapshot_identity(path, expected.time, os.stat(path)) != expected
+        ):
+            raise ValueError('snapshot changed during the copy')
         _append_record(partial, record)
         return os.stat(partial)
 

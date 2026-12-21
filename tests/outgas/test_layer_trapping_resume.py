@@ -396,12 +396,8 @@ def test_a_different_snapshot_or_process_needs_the_child(tmp_path, change):
     interior = _interior(_X_FREEZE)
     _written(interior, path, time)
     own = interior.trap_snapshot
-    value = (
-        path + '.old'
-        if change == 'path'
-        else getattr(own, change) + (0.0001 if change == 'time' else 1)
-    )
-    changed = own._replace(**{change: value})
+    delta = '.old' if change == 'path' else 0.0001 if change == 'time' else 1
+    changed = own._replace(**{change: getattr(own, change) + delta})
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         assert _snapshot_for(dirs, time, changed) == path
     assert probe.call_count == 1
