@@ -839,3 +839,12 @@ def test_explicit_modes_keep_custom_eccentricity_grid(monkeypatch):
     with pytest.raises(hansen_mod.HansenEccentricityError, match='0.1'):
         get_all_m_hansen(0.2, 2, -1, 1)
     np.testing.assert_array_equal(hansen_mod._hansen_table.e_grid, [0.0, 0.1])
+
+
+def test_invalid_hansen_interval(monkeypatch):
+    """An empty harmonic table or a node beyond the supported limit cannot be installed."""
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    for grid, low, high in [([0.0, 0.1], 1, 0), ([0.0, np.nextafter(0.95, 1)], 0, 1)]:
+        with pytest.raises(ValueError, match='Hansen'):
+            init_hansen_table(np.array(grid), low, high)
+        assert hansen_mod._hansen_table is None

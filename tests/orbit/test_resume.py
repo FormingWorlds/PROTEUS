@@ -612,3 +612,37 @@ def test_resume_respects_custom_limit_without_snapshot(tmp_path, monkeypatch, ta
     with pytest.raises(hansen.HansenEccentricityError, match='0.905'):
         restore_orbit(orbit, tmp_path, row, interior)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('table', ['range', 'values'])
+def test_resume_custom_lower_bound(tmp_path, monkeypatch, table):
+    """Reject an eccentricity below the smallest node before requesting new modes."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    if table == 'range':
+        hansen.init_k_range_table(np.array([0.2, 0.3]))
+    else:
+        hansen.init_hansen_table(np.array([0.2, 0.3]), -4, 4)
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = 0.1
+    with pytest.raises(hansen.HansenEccentricityError, match='0.2'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())
+
+
+def test_resume_custom_harmonic_window(tmp_path, monkeypatch):
+    """An explicit coefficient window can exclude the mirror of a saved mode."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_hansen_table(np.array([0.0, 0.9]), -1, 4)
+    orbit, row, tides, interior = _case('ps1d')
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 2], [2, 2, 1]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response
+    assert not result.interactions
