@@ -2210,7 +2210,7 @@ def test_ps0d_mass_loss(validation_plot):
 @pytest.mark.physics_invariant
 def test_ps0d_resume_after_mass_loss(tmp_path):
     """Preserve the accepted orbital mass when escape changes the row after the tides."""
-    from proteus.orbit.resume import check_ps0d_restart
+    from proteus.orbit.resume import check_ps0d_restart, restore_orbit
     from proteus.utils.coupler import (
         CreateHelpfileFromDict,
         WriteHelpfileToCSV,
@@ -2220,16 +2220,25 @@ def test_ps0d_resume_after_mass_loss(tmp_path):
 
     row = ZeroHelpfileRow()
     row.update(_make_evolve_hf_row(), ps0d_law=1.0, Q_tidal_W=3e15)
-    _advance_ps0d(row)
+    config = _make_satellite_config('ps0d')
+    config.orbit.star_planet_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    tides = Tides_t()
+    evolve_orbit_satellite(row, config, {}, tides, interior)
+    assert tides.dt_yr > config.orbit.solver.dt0_yr
     row['M_planet'] *= 0.96
     assert row['M_planet_ps0d'] != row['M_planet']
     (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
     path = WriteHelpfileToCSV(tmp_path, CreateHelpfileFromDict(row))
-    check_ps0d_restart(_make_satellite_config('ps0d').orbit, tmp_path)
+    check_ps0d_restart(config.orbit, tmp_path)
     restored = read_helpfile_table(path).iloc[-1].to_dict()
+    resumed = restore_orbit(config.orbit, tmp_path, restored, interior)
+    assert resumed.dt_yr == tides.dt_yr
     for _ in range(3):
-        for state in (row, restored):
-            _advance_ps0d(state)
+        for state, clock in ((row, tides), (restored, resumed)):
+            evolve_orbit_satellite(state, config, {}, clock, interior)
             state['M_planet'] *= 0.999
         assert (
             np.array([row[k] for k in restored], dtype='f8').tobytes()

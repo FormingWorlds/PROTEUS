@@ -856,6 +856,7 @@ def _make_init_branch_config(*, planet_satellite_model, satellite):
     config.orbit.instellation_method = 'sep'
     config.orbit.axial_period = None
     config.orbit.planet_satellite_model = planet_satellite_model
+    config.orbit.solver.dt0_yr = 0.125
     config.orbit.satellite = satellite
     config.star.module = 'mors'
     config.params.stop.disint.offset_spin = 0.0
@@ -912,6 +913,7 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_r
     if model == 'ps0d':
         assert hf_row['ps0d_law'] == pytest.approx(1.0)
         assert hf_row['M_planet_ps0d'] == hf_row['M_planet']
+        assert hf_row['ps0d_dt_yr'] == config.orbit.solver.dt0_yr
         mock_init_hansen.assert_not_called()
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response

@@ -527,14 +527,16 @@ def test_ps0d_law_on_every_candidate_row(tmp_path):
     @given(st.floats().filter(lambda value: value != 1) | st.sampled_from(['true', '', 'bad']))
     def check(value):
         """Check malformed and unsupported values without rewriting the header."""
-        text = f'Time\tps0d_law\tM_planet_ps0d\n2\t{value}\t5e24\n3\t1\t6e24\n'
+        text = f'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t{value}\t5e24\t0.5\n3\t1\t6e24\t0.3\n'
         table.write_text(text)
         with pytest.raises(RuntimeError, match='reduced-mass'):
             check_ps0d_restart(orbit, tmp_path)
         assert table.read_text() == text
 
     check()
-    table.write_text('Time\tps0d_law\tM_planet_ps0d\n2\t1\t5e24\n3\t1\t6e24\n')
+    table.write_text(
+        'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n3\t1\t6e24\t0.3\n'
+    )
     assert check_ps0d_restart(orbit, tmp_path) is None
     record.write_text('orbit.planet_satellite_model="ps1d"\n')
     with pytest.raises(RuntimeError, match='reduced-mass'):
@@ -569,14 +571,15 @@ def test_ps0d_marked_restart_requires_same_model(tmp_path):
 
     (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
     table = tmp_path / 'runtime_helpfile.csv'
-    table.write_text('Time\tps0d_law\tM_planet_ps0d\n2\t1\t5e24\n')
+    table.write_text('Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n')
     with pytest.raises(RuntimeError, match='different satellite model'):
         check_ps0d_restart(SimpleNamespace(planet_satellite_model=None), tmp_path)
-    assert table.read_text() == 'Time\tps0d_law\tM_planet_ps0d\n2\t1\t5e24\n'
+    assert table.read_text() == 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n'
 
 
-def test_ps0d_restart_needs_orbital_mass(tmp_path):
-    """Reject an absent or invalid mass even on an earlier fallback row."""
+@pytest.mark.parametrize('field', ['M_planet_ps0d', 'ps0d_dt_yr'])
+def test_ps0d_restart_needs_orbital_state(tmp_path, field):
+    """Reject an absent or invalid mass or substep on any fallback row."""
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
     from hypothesis import strategies as st
@@ -586,7 +589,8 @@ def test_ps0d_restart_needs_orbital_mass(tmp_path):
     orbit = SimpleNamespace(planet_satellite_model='ps0d')
     (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
     table = tmp_path / 'runtime_helpfile.csv'
-    table.write_text('Time\tps0d_law\n2\t1\n')
+    other = 'M_planet_ps0d' if field == 'ps0d_dt_yr' else 'ps0d_dt_yr'
+    table.write_text(f'Time\tps0d_law\t{other}\n2\t1\t1\n')
     with pytest.raises(RuntimeError, match='Start a new run'):
         check_ps0d_restart(orbit, tmp_path)
 
@@ -594,7 +598,7 @@ def test_ps0d_restart_needs_orbital_mass(tmp_path):
     @given(st.floats(max_value=0) | st.sampled_from(['nan', 'inf', 'true', '', 'bad']))
     def invalid(value):
         """Check malformed and nonpositive values before any restore."""
-        table.write_text(f'Time\tps0d_law\tM_planet_ps0d\n2\t1\t{value}\n3\t1\t5e24\n')
+        table.write_text(f'Time\tps0d_law\t{field}\t{other}\n2\t1\t{value}\t1\n3\t1\t1\t1\n')
         with pytest.raises(RuntimeError, match='Start a new run'):
             check_ps0d_restart(orbit, tmp_path)
 
