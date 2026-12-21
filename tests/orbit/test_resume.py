@@ -532,10 +532,12 @@ def _star_case():
     )
 
 
-def test_star_checkpoint_requires_stellar_forcing(tmp_path):
+@pytest.mark.parametrize('response', ['star', 'satellite'])
+def test_star_checkpoint_requires_stellar_forcing(tmp_path, response):
     """A satellite perturber cannot supply the spectrum for a star orbit."""
     orbit, row, tides, interior = _star_case()
     orbit.perturber = 'satellite'
+    tides.interactions[0].perturber = response
     save_orbit(orbit, tmp_path, row, tides, interior)
     assert not list(tmp_path.iterdir())
     assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
@@ -636,22 +638,34 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': cells}
     assert caplog.text.count('dt0_yr') == 1 and 'tides_recent.dat' in caplog.text
-    reason = {'missing': 'missing orbit snapshot', 'cells': 'bad orbit field phi'}
+    reason = {
+        'missing': 'missing orbit snapshot',
+        'cells': 'bad orbit field phi',
+        'perturber': "sp1d requires orbit.perturber = 'star'",
+    }
     assert reason.get(bad, 'does not match') in caplog.text
 
 
 @pytest.mark.parametrize('field', ['Time', 'semimajorax', 'eccentricity', 'axial_period'])
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_star_coordinates_must_be_finite(tmp_path, monkeypatch, field, value):
-    """Matching nonfinite coordinates cannot identify a valid star orbit."""
+def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
+    """Reject nonfinite star orbits on write and on restart from a damaged file."""
     orbit, row, tides, interior = _star_case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    good = tmp_path / '12p250_orbit.nc'
+    original = good.read_bytes()
     row[field] = value
     save_orbit(orbit, tmp_path, row, tides, interior)
-    assert (tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc')).is_file()
-    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+    assert list(tmp_path.iterdir()) == [good]
+    assert good.read_bytes() == original
+
+    damaged = good.rename(tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc'))
+    with nc.Dataset(damaged, 'a') as ds:
+        ds.setncattr(field, value)
     target = SimpleNamespace(nlev_s=2)
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': 2}
+    assert f'nonfinite star orbit coordinate {field}' in caplog.text
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
