@@ -2957,7 +2957,7 @@ class AragogRunner:
                         'Retrying with dt=%.3e yr.',
                         attempt,
                         max_attempts,
-                        str(exc)[:200],
+                        exc,
                         dt_new,
                     )
                     # a shorter step at the base controls, not looser ones of an earlier attempt
