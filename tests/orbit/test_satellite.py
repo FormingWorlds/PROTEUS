@@ -1873,7 +1873,8 @@ def test_saved_orbit_repeats_the_continuous_substeps(
 
 
 @pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
-def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model):
+@pytest.mark.parametrize('short', ['negative', 'positive', 'zero', 'satellite', 'complete'])
+def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, short):
     """Retry a high orbit with wide modes before the controller accepts the step."""
     from proteus.orbit import hansen, satellite, wrapper
 
@@ -1890,22 +1891,38 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model):
     config.orbit.perturber = 'satellite'
     config.orbit.obliqua = SimpleNamespace(k_min='none', k_max='none')
     tides = _make_ps1d_tides(0j)
+    spin = row['axial_period']
+    row['C_int'] *= 1.01
+    for i, entry in enumerate(tides.interactions):
+        low = -258 + (short == 'negative' or (short == 'satellite' and i == 1))
+        high = 664 - (short == 'positive')
+        stop = 485 - (short == 'zero')
+        entry.nmk = np.array(
+            [(2, 0, k) for k in range(0 if short == 'complete' else -485, stop + 1)]
+            + [(2, 2, k) for k in range(low, high + 1)]
+        )
+        entry.LNk = np.full(len(entry.nmk), -1e-3j)
     calls = []
 
     def refresh(start, cfg, dirs, spectra, structure):
-        """Supply a zero lag response across the requested range."""
+        """Supply a nonzero lag response across the requested range."""
+        assert start['axial_period'] == pytest.approx(spin, rel=1e-14)
         bounds = cfg.orbit.obliqua
         calls.append((start['eccentricity_sat'], bounds.k_min, bounds.k_max))
         for entry in spectra.interactions:
             entry.nmk = np.array(
                 [(2, m, k) for m in (0, 2) for k in range(bounds.k_min, bounds.k_max + 1)]
             )
-            entry.LNk = np.zeros(len(entry.nmk), dtype=complex)
+            entry.LNk = np.full(len(entry.nmk), -1e-3j)
 
     monkeypatch.setattr(wrapper, '_update_tides', refresh)
     satellite.evolve_orbit_satellite(
         row, config, {'output/data': str(tmp_path)}, tides, interior
     )
+    assert abs(row['eccentricity_sat'] - 0.92) > 1e-14
+    if short == 'complete':
+        assert not calls
+        return
     assert len(calls) == 1
     e, low, high = calls[0]
     np.testing.assert_equal(e, 0.92)

@@ -330,7 +330,7 @@ def test_missing_evection_history_changes_the_filter(tmp_path, distance, previou
     from proteus.orbit.satellite import _in_evection_band, compute_a_res_prime
 
     orbit, row, _, interior = _case()
-    row['eccentricity_sat'] = 0.995
+    row['eccentricity_sat'] = 0.95
     row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
     margins = orbit.solver.resonance_margin_enter, orbit.solver.resonance_margin_exit
     history = dict(active=active, hist_d_a_rel=[previous])
@@ -537,3 +537,30 @@ def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
         assert not restored.needs_response
         for response in restored.interactions:
             np.testing.assert_array_equal(response.nmk, tides.interactions[0].nmk)
+
+
+def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path):
+    """Check the orbit before a missing snapshot can request a fresh response."""
+    from proteus.orbit.hansen import HansenEccentricityError
+
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = np.nextafter(0.95, 1)
+    with pytest.raises(HansenEccentricityError, match='Hansen limit 0.95'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())
+
+
+def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch):
+    """A wide order zero cannot supply a missing prograde order-two mode."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    orbit.module = 'obliqua'
+    row['eccentricity_sat'] = 0.95
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+    assert len(list(tmp_path.iterdir())) == 1

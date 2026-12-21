@@ -759,3 +759,21 @@ def test_order_two_sets_independent_harmonic_bounds(monkeypatch):
     monkeypatch.setattr(hansen_mod, '_resolved_spectrum', spectrum)
     assert _select_k_range(0.95) == (-51, 75)
     assert _select_k_range(0.95, pad=0) == (-49, 73)
+
+
+def test_custom_harmonic_grid_limits_implicit_table(monkeypatch):
+    """A custom range cannot silently serve a wider eccentricity interval."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_k_range_table(np.array([0.0, 0.1]))
+    init_hansen_table()
+    with pytest.raises(hansen_mod.HansenEccentricityError, match='0.1'):
+        get_all_m_hansen(0.2, 2, -1, 1)
+    assert not hansen_mod._hansen_table.expandable
+
+
+def test_bracketed_kepler_returns_a_finite_wrapped_angle():
+    """The upper endpoint of a full revolution maps to zero."""
+    assert kepler_newton(-1e-25, 0.95) == 0
+    with pytest.raises(ValueError, match='anomaly'):
+        kepler_newton(np.nan, 0.95)
