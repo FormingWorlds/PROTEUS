@@ -31569,12 +31569,6 @@
       "function": "_get_mix"
     },
     {
-      "file": "src/proteus/orbit/satellite.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "evolve_orbit_satellite"
-    },
-    {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
       "reason": "dynamic key k",
