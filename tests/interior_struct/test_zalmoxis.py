@@ -4975,6 +4975,7 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
+    write_masks=True,
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
@@ -5016,16 +5017,16 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        for name in (
-            'solidus_P-S.dat',
-            'liquidus_P-S.dat',
-            'valid_mask_solid.dat',
-            'valid_mask_melt.dat',
-        ):
+        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
+    def _write_masks(**kw):
+        """Write the masks with the phase properties."""
+        for phase in ('solid', 'melt'):
+            (Path(kw['output_dir']) / f'valid_mask_{phase}.dat').write_text('NEW')
+
     bounds = MagicMock(side_effect=_write_bounds)
-    tables = MagicMock()
+    tables = MagicMock(side_effect=_write_masks if write_masks else None)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', bounds)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
 
@@ -5968,3 +5969,12 @@ def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
             assert result['eos_dir'] == str(expected)
 
     check()
+
+
+def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeypatch):
+    """A writer without masks cannot publish an apparently complete cache."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    with pytest.raises(RuntimeError, match='validity masks'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, write_masks=False)
+    assert not (directory / '.cache_info.txt').exists()

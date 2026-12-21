@@ -6532,9 +6532,13 @@ def test_solver_environment_log_names_the_configured_integrator(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('available', [False, True])
+@pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
+@pytest.mark.parametrize(
+    'pressure,installed,available',
+    [(1e9, False, False), (1e9, True, True), (1.2e11, True, False), (None, True, False)],
+)
 def test_cold_solid_retry_reports_transport_and_available_data(
-    monkeypatch, tmp_path, caplog, available
+    monkeypatch, tmp_path, caplog, structure, pressure, installed, available
 ):
     """The last refusal reports the solid floor and only an installed extension."""
     from aragog.solver.entropy_solver import AcceptedStateRangeError
@@ -6547,17 +6551,23 @@ def test_cold_solid_retry_reports_transport_and_available_data(
     config = runner._config
     config.interior_energetics.aragog.rheology.enabled = False
     config.interior_energetics.kappah_floor = 10.0
-    config.interior_struct.module = 'zalmoxis'
+    config.interior_struct.module = structure
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
     config.interior_struct.zalmoxis.lowt_extension = False
     pair = (str(tmp_path / 'solid'), str(tmp_path / 'liquid'))
     for name in ('solid', 'liquid'):
         (tmp_path / name).touch()
-    if available:
-        (tmp_path / zmod.LOWT_EXTENSION_FILE).touch()
+    if installed:
+        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text(
+            '# P T rho u s cp cv alpha nabla_ad phase\n'
+            '1e8 100 1 1 1 1 1 1 1 solid\n2e9 100 1 1 1 1 1 1 1 solid\n'
+        )
     monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', dict)
     monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *args: pair)
-    solver.solve.side_effect = AcceptedStateRangeError('cold solid at basic node 79')
+    error = AcceptedStateRangeError('basic node 79')
+    error.limit_kind = 'cold'
+    error.pressure_pa = pressure
+    solver.solve.side_effect = error
     with pytest.raises(AcceptedStateRangeError, match='basic node 79'):
         runner._solve_with_retry(row, interior)
     assert solver.solve.call_count == 6 and not solver.get_state.called
@@ -6584,6 +6594,11 @@ def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
     from proteus.interior_energetics.aragog import _report_eos_limit
 
     error = AcceptedStateRangeError(f'EOS table guard: basic node 0 at 1e11 Pa, {reason}')
+    error.limit_kind = {
+        'hot liquid': 'hot',
+        'non-finite entropy': 'nonfinite',
+        'outside the EOS tables': None,
+    }.get(reason, 'missing')
     _report_eos_limit(MagicMock(), {'Phi_global': 0.0}, error)
     assert ('wider temperature' in caplog.text) == (reason == 'hot liquid')
     assert ('validity mask' in caplog.text) == reason.startswith('no window')
@@ -6611,6 +6626,8 @@ def test_diagnostic_failure_preserves_the_range_exception(
     probe = MagicMock(side_effect=TypeError('invalid table path'))
     monkeypatch.setattr(aragog, '_has_cold_extension', probe)
     failure = AcceptedStateRangeError('basic node 0 at 1e11 Pa, cold solid')
+    failure.limit_kind = 'cold'
+    failure.pressure_pa = 1e11
     solver.solve.side_effect = failure
     with pytest.raises(AcceptedStateRangeError) as raised:
         runner._solve_with_retry(row, interior)
