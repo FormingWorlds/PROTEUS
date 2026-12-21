@@ -159,10 +159,10 @@ def run_dummy_int(
 
     # Subtract tidal contribution to the total heat flux.
     #    This heat energy is generated only in the mantle, not in the core.
-    tidal_flux = 0.0
-    if config.interior_energetics.heat_tidal:
-        tidal_flux = interior_o.tides[0] * output['M_mantle'] / area
-    output['F_tidal'] = tidal_flux
+    output['Q_tidal_W'] = (
+        interior_o.tides[0] * output['M_mantle'] if config.interior_energetics.heat_tidal else 0.0
+    )
+    output['F_tidal'] = output['Q_tidal_W'] / area
 
     # Radiogenic heating constant with time
     output['F_radio'] = (

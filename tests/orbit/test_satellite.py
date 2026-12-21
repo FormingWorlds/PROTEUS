@@ -510,7 +510,7 @@ def _make_ps0d_hf_row(
         'semimajorax_sat': sma,
         'axial_period': axial_period,
         'plan_sat_am': L,
-        'F_tidal': F_tidal,
+        'Q_tidal_W': F_tidal * 4 * np.pi * _PS0D_RPL**2,
         'Time': time,
         # get_C_planet's fallback for a missing hf_row entry.
         'core_density': 5500.0,
@@ -562,7 +562,7 @@ def test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass(validation_plot):
         'semimajorax_sat': _PS0D_SMA,
         'axial_period': _PS0D_AXIAL_PERIOD,
         'plan_sat_am': 0,  # triggers the bootstrap
-        'F_tidal': 0.0,
+        'Q_tidal_W': 0.0,
         'Time': 0.0,
         # In production, evolve_orbit_satellite populates this via
         # get_C_planet before calling ps0d; seeded directly here since
@@ -616,7 +616,7 @@ def test_ps0d_bootstrap_only_fires_once_am_is_populated():
         'semimajorax_sat': _PS0D_SMA,
         'axial_period': _PS0D_AXIAL_PERIOD,
         'plan_sat_am': 0,
-        'F_tidal': 0.0,
+        'Q_tidal_W': 0.0,
         'Time': 0.0,
         'C_int': _PS0D_I,  # see comment in the test above
     }
@@ -901,7 +901,7 @@ def _make_satellite_config(model) -> Any:
 def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat_am=1.0):
     return {
         'Time': time,
-        'F_tidal': 0.0,
+        'Q_tidal_W': 0.0,
         'semimajorax_sat': _PS0D_SMA,
         'eccentricity_sat': 0.05,
         'axial_period': axial_period,
@@ -973,7 +973,7 @@ def test_evolve_orbit_satellite_c_planet_rescale_holds_with_real_ps0d_dynamics()
     minuscule at this dt) ongoing dynamics.
     """
     hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
+    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
     config = _make_satellite_config('ps0d')
 
     interior_1 = _make_interior_for_c_planet(density=5500.0)
@@ -1040,7 +1040,7 @@ def test_evolve_orbit_satellite_unrecognized_model_raises_immediately(tmp_path):
     here (not ``{}``) since ``UpdateStatusfile`` writes to it.
     """
     hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
+    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
     sma_before = hf_row['semimajorax_sat']
     config = _make_satellite_config('not-a-real-model')
     interior_o = _make_interior_for_c_planet(density=5500.0)
@@ -1066,7 +1066,7 @@ def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
     nonzero tidal power, the semimajor axis must change over the
     call."""
     hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
+    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
     sma_before = hf_row['semimajorax_sat']
     config = _make_satellite_config('ps0d')
     interior_o = _make_interior_for_c_planet(density=5500.0)
@@ -1086,7 +1086,7 @@ def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
         semimajorax_sat=2.972962e7,
         axial_period=14899.0,
         plan_sat_am=3.874459e34,
-        F_tidal=9.581937e5,
+        Q_tidal_W=9.581937e5 * 4 * np.pi * 6.533829e6**2,
         core_density=5500.0,
         C_int=7.326364e37,
     )
@@ -1131,7 +1131,7 @@ def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
         semimajorax_sat=2.972962e7,
         axial_period=14899.0,
         plan_sat_am=3.874459e34,
-        F_tidal=9.581937e5,
+        Q_tidal_W=9.581937e5 * 4 * np.pi * 6.533829e6**2,
         core_density=5500.0,
         C_int=7.326364e37,
     )
@@ -1954,3 +1954,28 @@ def test_ps0d_stops_at_synchronism(factor):
     ps0d(row, 100, _precise_config())
     assert row['axial_period'] == before['axial_period']
     assert row['semimajorax_sat'] == before['semimajorax_sat']
+
+
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, -np.inf])
+def test_ps0d_invalid_power(bad):
+    """Refuse invalid watts before the first change of state."""
+    row = _circular_row(watts=bad)
+    before = row.copy()
+    with pytest.raises(ValueError, match='tidal power'):
+        ps0d(row, 1, _SOLVER_CONFIG)
+    assert row == before
+    assert row['plan_sat_am'] == 0
+
+
+@pytest.mark.parametrize('counter', ['spider_fail_count', 'aragog_fail_count'])
+def test_ps0d_skipped_interior_keeps_rate_without_work(counter):
+    """The last heat rate cannot drive a second orbital advance after a skipped solve."""
+    row = _make_evolve_hf_row(plan_sat_am=0.0)
+    row.update(Q_tidal_W=3e15, Time=2.0)
+    interior = _make_interior_for_c_planet(5500.0)
+    setattr(interior, counter, 1)
+    interior.dt = 10.0
+    evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    assert row['Q_tidal_W'] == pytest.approx(3e15)
+    assert row['semimajorax_sat'] == _PS0D_SMA
+    assert row['plan_sat_am'] > 0

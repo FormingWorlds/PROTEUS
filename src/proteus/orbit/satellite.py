@@ -251,9 +251,14 @@ def evolve_orbit_satellite(
     last_in_band = [None]  # mutable box: tracks band transitions for logging only
 
     if model == 'ps0d':
-        # Define the integrator: ps0d.
+        # A skipped solve retains the last power in the row but supplies no new heat.
+        skipped = bool(
+            getattr(interior_o, 'spider_fail_count', 0)
+            or getattr(interior_o, 'aragog_fail_count', 0)
+        )
+
         def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            ps0d(hf_row, dt_yr, config)
+            ps0d(hf_row, dt_yr, config, skipped=skipped)
             return None
 
         # No extra action on accept for ps0d
@@ -505,7 +510,7 @@ def _solve_e_stationary(a_prime, s_prime, Lambda, Omega_ratio):
     return brentq(f, lo, hi)
 
 
-def ps0d(hf_row, dt, config):
+def ps0d(hf_row, dt, config, *, skipped=False):
     """Evolve the Satellite's orbital parameters module.
 
     Updates the semi-major axis and primary spin rate based on angular
@@ -561,7 +566,6 @@ def ps0d(hf_row, dt, config):
         return [da_dt(a, ω, params), dω_dt(a, ω, params)]
 
     # Set parameters from helpfile
-    Rpl = hf_row['R_int']
     Mpl = hf_row['M_int']
     Msa = hf_row['M_sat']
 
@@ -570,8 +574,9 @@ def ps0d(hf_row, dt, config):
 
     L = hf_row['plan_sat_am']
 
-    # Calculate bulk tidal power
-    dE_tidal = hf_row['F_tidal'] * 4 * np.pi * Rpl**2  # Js-1
+    dE_tidal = 0.0 if skipped else hf_row['Q_tidal_W']
+    if not np.isfinite(dE_tidal) or dE_tidal < 0:
+        raise ValueError('ps0d requires finite nonnegative tidal power in W')
 
     # Planet's moment-of-inertia coefficient, from the live interior
     # state (evolve_orbit_satellite's get_C_planet + spin-rescale
