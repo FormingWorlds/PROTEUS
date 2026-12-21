@@ -551,7 +551,8 @@ def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch):
+@pytest.mark.parametrize('eccentricity', [0.9, 0.95])
+def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch, eccentricity):
     """A wide order zero cannot supply a missing prograde order-two mode."""
     from proteus.orbit import hansen
 
@@ -560,11 +561,12 @@ def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch):
     orbit, row, tides, interior = _case('ps1d')
     orbit.module = 'obliqua'
     orbit.obliqua = SimpleNamespace(m=[0, 2])
-    row['eccentricity_sat'] = 0.95
+    row['eccentricity_sat'] = eccentricity
     for entry in tides.interactions:
         entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
     save_orbit(orbit, tmp_path, row, tides, interior)
-    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+    restored = restore_orbit(orbit, tmp_path, row, interior)
+    assert restored.needs_response == (eccentricity > 0.9)
     assert len(list(tmp_path.iterdir())) == 1
 
 
@@ -590,6 +592,9 @@ def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
     save_orbit(orbit, tmp_path, row, tides, interior)
     restored = restore_orbit(orbit, tmp_path, row, interior)
     assert restored.needs_response == (omit is not None)
+    if omit and omit[0] == 2:
+        orbit.obliqua.m = [0]
+        assert not restore_orbit(orbit, tmp_path, row, interior).needs_response
     if not omit:
         assert len(restored.interactions) == 2
         for response in restored.interactions:

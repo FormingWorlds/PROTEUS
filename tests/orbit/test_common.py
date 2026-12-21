@@ -963,8 +963,12 @@ def test_orbit_rate_budget_restarts_state_and_heat(
     count = len(calls)
     calls.clear()
     monkeypatch.setattr(common, '_MAX_RATE_CALLS', budget)
-    with caplog.at_level(logging.WARNING, logger=common.log.name):
+    with (
+        caplog.at_level(logging.WARNING, logger=common.log.name),
+        patch.object(common, '_integrate_orbit', wraps=common._integrate_orbit) as integrate,
+    ):
         result = common.solve_ivp(rate, (0, 1), start, first, model='ps1d', **options)
+    assert [call.kwargs.get('model') for call in integrate.call_args_list] == ['ps1d', 'ps1d']
     assert len(calls) == budget + count
     assert calls[budget][0] == 0
     np.testing.assert_array_equal(calls[budget][1], [0.86, 0.0])
@@ -1119,3 +1123,84 @@ def test_orbit_jacobian_uses_spin_tolerance():
     steps = np.diag(probes[1:]) / np.sqrt(np.finfo(float).eps)
     np.testing.assert_allclose(steps, [1e-9, 1e-10, 1e-6, 1, 1], rtol=1e-12, atol=0)
     np.testing.assert_array_equal(jac, -np.eye(5))
+
+    probes.clear()
+    _orbit_jacobian(rate, 0, np.zeros(5), atol=atol)
+    np.testing.assert_array_equal(np.diag(probes[1:]), np.full(5, np.sqrt(np.finfo(float).eps)))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'model,unit_scale',
+    [('sp0d', (1,)), ('sp1d', (2,)), ('ps0d', ()), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
+)
+def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
+    """Only eccentricity and evection angle need unit probes in a circular orbit."""
+    from proteus.orbit import common, hansen, orbit, satellite
+
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_hansen_table(np.array([0.0, 0.1]), -2, 2)
+    row = dict(
+        M_star=1.989e30,
+        R_star=6.96e8,
+        M_int=5.972e24,
+        R_int=6.371e6,
+        M_sat=7.34e22,
+        R_sat=1.737e6,
+        C_int=8e37,
+        C_sat=9e34,
+        axial_period=86400.0,
+        axial_period_sat=2.36e6,
+        semimajorax=1.5e11,
+        semimajorax_sat=3.844e8,
+        eccentricity=0.0,
+        eccentricity_sat=0.0,
+        evection_angle=0.0,
+        Time=0.0,
+        plan_sat_am=0.0,
+        Imk2=0.0,
+        F_tidal=0.0,
+    )
+    config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver()))
+    tides = Tides_t()
+    for primary, other in [
+        ('planet', 'star'),
+        ('planet', 'satellite'),
+        ('satellite', 'planet'),
+    ]:
+        entry = tides.add(primary, other)
+        entry.nmk = np.array([[2, 0, 0], [2, 2, 2]])
+        entry.LNk = np.zeros(2, dtype=complex)
+    evolve = getattr(orbit if model.startswith('sp') else satellite, model)
+    args = () if model.endswith('0d') else (tides,)
+    with patch.object(common, '_integrate_orbit', wraps=common._integrate_orbit) as integrate:
+        evolve(row, *args, dt=1e-7, config=config)
+    call = integrate.call_args
+    assert call.kwargs.get('model') == model
+    state = np.array(call.args[2])
+    np.testing.assert_array_equal(state[list(unit_scale)], 0)
+    probes = []
+
+    def rate(t, y):
+        """Record each perturbed orbit."""
+        probes.append(y.copy())
+        return -y
+
+    common._orbit_jacobian(rate, 0, state, model=model, atol=1e-9)
+    steps = np.diag(np.array(probes[1:]) - state) / np.sqrt(np.finfo(float).eps)
+    expected = np.where(state == 0, 1e-9, abs(state))
+    expected[list(unit_scale)] = 1
+    np.testing.assert_allclose(steps, expected, rtol=1e-7, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_radau_budget_for_a_long_stationary_orbit():
+    """Radau can take 8192 short steps without a switch to LSODA."""
+    from proteus.orbit import common
+
+    step = 2**-13
+    result = common.solve_ivp(
+        lambda t, y: np.zeros_like(y), (0, 1), [0.5], 'Radau', first_step=step, max_step=step
+    )
+    assert result.nfev > 25_000
+    np.testing.assert_array_equal(result.y[0], np.full(result.t.size, 0.5))

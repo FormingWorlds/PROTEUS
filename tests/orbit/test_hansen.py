@@ -36,6 +36,8 @@ See also:
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 from scipy import integrate
@@ -817,6 +819,8 @@ def test_response_across_custom_hansen_interval(monkeypatch):
     modes = np.array([(2, 0, k) for k in range(365)] + [(2, 2, k) for k in range(-189, 501)])
     assert hansen_mod.response_covers(0.902, modes, [0, 2])
     assert not hansen_mod.response_covers(0.902, modes[:-1], [0, 2])
+    modes[modes[:, 2] == -189, 0] = 3
+    assert not hansen_mod.response_covers(0.902, modes, [0, 2])
 
 
 @pytest.mark.parametrize('builder', [init_k_range_table, init_hansen_table])
@@ -863,3 +867,26 @@ def test_hansen_brackets_keep_separate_response_checks(monkeypatch):
     assert not hansen_mod.response_covers(0.93, modes, [2], checked)
     assert not hansen_mod.response_covers(0.92, modes[:-1], [2], set())
     assert not hansen_mod.response_covers(0.92, modes.astype(float) + [0, 0, 0.5], [2])
+
+
+@pytest.mark.physics_invariant
+def test_harmonic_search_at_eccentricity_threshold():
+    """At 0.9 the fixed search interval and Newton iteration still apply."""
+    h = hansen_mod
+    with (
+        patch.object(h, '_bracketed_kepler', wraps=h._bracketed_kepler) as bisect,
+        patch.object(h, '_resolved_spectrum', wraps=h._resolved_spectrum) as resolve,
+    ):
+        assert hansen_mod._select_k_range(0.9, k_search_max=50) == (-52, 52)
+    assert not bisect.called and not resolve.called
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('eccentricity, max_transforms', [(0.93, 2), (0.95, 1)])
+def test_periapsis_spectrum_energy(eccentricity, max_transforms):
+    """Resolve the order-two tail with one transform at the upper limit."""
+    with patch.object(hansen_mod, 'fft', wraps=hansen_mod.fft) as transform:
+        k, x = hansen_mod._resolved_spectrum(-3, 2, eccentricity)
+    energy = abs(x) ** 2
+    assert energy[abs(k) > len(k) // 4].sum() <= 1e-13 * energy.sum()
+    assert 1 <= transform.call_count <= max_transforms

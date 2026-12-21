@@ -1942,3 +1942,74 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     assert (low, high) == ((-607, 827) if short == 'custom' else (-1062, 1432))
     assert config.orbit.obliqua.k_min == config.orbit.obliqua.k_max == 'none'
     assert row['eccentricity_sat'] == pytest.approx(e)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'limits,wide', [((-10, 1600), (-1062, 1600)), ((-1200, 12), (-1200, 1432))]
+)
+def test_satellite_response_retry(monkeypatch, limits, wide):
+    """A missing harmonic needs a fresh response at the accepted spin and a full step."""
+    from proteus.orbit import common, satellite, wrapper
+
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(np.array([0.91, 0.95]))
+    config = _make_satellite_config('ps1d')
+    config.orbit.obliqua = SimpleNamespace(k_min=limits[0], k_max=limits[1])
+    start = _make_ps1d_evec_hf_row(ecc=0.92)
+    row = dict(start, axial_period=2 * start['axial_period'])
+    refreshes, failures = [], []
+
+    def refresh(accepted, cfg, dirs, tides, interior):
+        """Record the orbit and harmonics sent to Obliqua."""
+        options = cfg.orbit.obliqua
+        refreshes.append((accepted['axial_period'], options.k_min, options.k_max))
+
+    def rate(t, y):
+        """Damp eccentricity by 0.01 per year once the response covers the trial."""
+        if t > 0 and not refreshes:
+            failures.append(t)
+            raise hansen_mod.HansenResponseError('Missing harmonic')
+        return np.array([-0.01])
+
+    def solve(trial, tides, dt, cfg):
+        """Advance the orbit for dt years."""
+        result = common.solve_ivp(rate, (0, dt), [trial['eccentricity_sat']], first_step=dt)
+        trial['eccentricity_sat'] = result.y[0, -1]
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    satellite._advance_satellite(solve, start, row, Tides_t(), 0.5, config, {}, interior)
+    assert refreshes == [(start['axial_period'], *wide)]
+    assert len(failures) == 1
+    assert row['eccentricity_sat'] == pytest.approx(0.915, abs=1e-14)
+    assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == limits
+
+
+@pytest.mark.physics_invariant
+def test_satellite_orders_at_hansen_limit(monkeypatch):
+    """Only Obliqua needs the configured orders at the upper limit."""
+    from proteus.orbit.satellite import _satellite_hansen
+
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    grid = np.array([0.94, 0.95])
+    hansen_mod.init_k_range_table(grid)
+    hansen_mod.init_hansen_table(grid, -1062, 1062)
+    modes = np.array([(2, 0, k) for k in range(1063)])
+
+    def covered(module, orders):
+        """Try an order-zero spectrum for a satellite."""
+        orbit = SimpleNamespace(
+            module=module, perturber='satellite', obliqua=SimpleNamespace(m=orders)
+        )
+        try:
+            _satellite_hansen(0.95, -1062, 1062, [(modes, set())], orbit)
+        except hansen_mod.HansenResponseError:
+            return False
+        return True
+
+    assert not covered('obliqua', [0, 2])
+    assert covered('obliqua', [0])
+    assert covered('lovepy', [0, 2])

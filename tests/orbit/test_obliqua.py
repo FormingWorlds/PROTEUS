@@ -2162,3 +2162,8 @@ def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatc
     row['eccentricity_sat'] = np.nextafter(0.95, 1)
     with pytest.raises(hansen.HansenEccentricityError, match='Hansen limit 0.95'):
         _padded_obliqua_k_range(row, interior, tides, config)
+    row['eccentricity_sat'] = 0.9
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+    config.orbit.planet_satellite_model = 'ps0d'
+    row['eccentricity_sat'] = 0.95
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
