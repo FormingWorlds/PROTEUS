@@ -2206,20 +2206,20 @@ def test_obliqua_heat_with_depth(validation_plot):
 
 
 def _interval_heat(profiles, case, step, rows):
-    """Integrate SPIDER shell rates or Aragog phase powers over each interval (J)."""
+    """Integrate constant SPIDER shell rates or sampled Aragog phase power to get heat (J)."""
     from proteus.interior_energetics.resolved_mantle import tidal_power
     from proteus.utils.constants import secs_per_year
 
     heat = []
     for i, row in enumerate(rows):
-        x, y = profiles[f'{case}_{step}_{i}']
+        profile = profiles[f'{case}_{step}_{i}']
         start, end = row['start_yr'], row['end_yr']
         if case.startswith('spi'):
-            rates, masses = x, y
+            rates, masses = profile  # W/kg and kg
             assert np.all(masses > 0)
             energy = tidal_power(rates, masses) * (end - start) * secs_per_year
         else:
-            years, watts = x, y
+            years, watts = profile
             np.testing.assert_allclose(years[[0, -1]], [start, end], rtol=0, atol=1e-10)
             assert np.all(np.diff(years) > 0)
             energy = np.trapezoid(watts, years) * secs_per_year
@@ -2230,7 +2230,7 @@ def _interval_heat(profiles, case, step, rows):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_obliqua_coupled_energy(validation_plot):
-    """Compare integrated surface flux and applied heat with the planetary tidal work."""
+    """Compare the flux integral at the mantle top and applied heat with tidal work (J)."""
     from proteus.utils.constants import secs_per_year
 
     path = Path(__file__).parents[1] / 'validation/data/tidal_energy.csv'

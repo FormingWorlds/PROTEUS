@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s. Its imaginary part sets the dissipation. We check the sign at negative frequency, compare heat with mechanical work and integrate two profiles over the mantle. A discrepancy can change the cooling rate of a planet. Each case gives the physical reference and the tolerance that the result must meet. The heat tests use saved model outputs.
+A tidal Love number $k(\sigma)$ describes how a body deforms under a tide of angular frequency $\sigma$ in rad/s. Its imaginary part sets the dissipation. We check the sign at negative frequency, compare heat with mechanical work and integrate two profiles over the mantle. A discrepancy can change the cooling rate of a planet. Validation compares the result with a physical reference. Each case explains the comparison and gives the tolerance in the test details. The heat tests use saved model outputs.
 
 | Test id | Reference | Scope |
 |---|---|---|
@@ -41,7 +41,7 @@ A tidal Love number $k(\sigma)$ is the transfer function from a real-valued inpu
 
 **Why this check exists.** The orbit solver calculates the loss of mechanical energy. The interior solver reads a heating rate for each shell. If a step loses heat in the transfer, these two energy budgets can disagree.
 
-**What it tests.** We compare saved outputs for a stellar tide (`sp1d`, orbit at 0.05 au) and a satellite tide (`ps1d`, orbit at 10 Earth radii). Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy (`solid0d`). We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
+**What it tests.** We compare saved outputs for a stellar tide (`sp1d`, orbit at 0.05 au) and a satellite tide (`ps1d`, orbit at 10 Earth radii). Each orbit starts at eccentricity 0.05. The planet rotates once in 4 hours. Only the solid layer dissipates energy. Its model (`solid0d`) spreads the power uniformly over the layer volume. We repeat each case with SPIDER and Aragog and halve the time step from 4 yr to 2 yr.
 
 **How we know the right answer.** The reference is the loss of orbital and spin energy due to tides in the planet. Let $G$ denote the gravitational constant, $M_p$ and $M_c$ the masses of the planet and its companion, and $a$ their semimajor axis. With moment of inertia $C_p$ and spin frequency $\Omega_p$ for the planet, the loss in joules is
 
@@ -49,18 +49,18 @@ $$
 E_{\rm loss}=-\int\left[\frac{G M_p M_c}{2a^2}\dot a_p + C_p\Omega_p\dot\Omega_p\right]dt .
 $$
 
-Use only the contribution $\dot a_p$ from the tide in the planet. Hold masses and inertia constant within each accepted orbit substep. Compare the loss with both the time integral of `F_tidal` times the area at the top of the mantle and the heat that reaches the mantle. SPIDER derives the flux from the same shell power. Aragog uses the table density for the flux and the phase density for the entropy equation.
+The calculation uses only the contribution $\dot a_p$ from the tide in the planet. Masses and inertia stay constant within each accepted orbit substep. We compare the loss with both the time integral of `F_tidal` times the area at the top of the mantle and the heat that reaches the mantle. SPIDER derives the flux from the same shell power. Aragog uses the table density for the flux and the phase density for the entropy equation. These give the same power to round-off here. The flux integral uses the final power of each step. The heat integral also uses the power within the step.
 
 SPIDER starts at age 0 while the orbit starts at 1 yr. In the first interval the interior advances by less than a millionth of a year and the orbit advances by 1 yr. The second interval ends at a common age but starts at different ages. We exclude these 2 intervals because the integration times differ. A skipped interior step would leave the interior unchanged while the orbit advances. None occurred here.
 
-Aragog takes the same first 1 yr step in both runs. We omit it from the comparison. Zalmoxis rejected the core pressure range on steps 1 to 7 of each run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant.
+Each Aragog run has 7 steps. The first takes 1 yr. We compare the next 3 steps of 4 yr with the next 6 steps of 2 yr. Zalmoxis rejected the core pressure range on steps 1 to 7 of each run, so Aragog kept the last accepted structure. Its radius and shell masses enter the heat budget and its inertia enters the spin work. This comparison cannot measure the error from holding that structure constant.
 
 **Why it matters.** A heat deficit can make the mantle cool too fast even if the orbit evolves as expected.
 
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy.svg#only-light){ width="100%" }
 ![Heat errors at two time steps and differences in integrated energies](../../assets/validation/orbit_tidal_energy_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Each row represents one interior and one tide. Panel (a) shows the excess heat as a percentage of the mechanical loss for each step size. Panel (b) shows the difference between the 4 yr and 2 yr integrals as a percentage of the 2 yr integral. Zero means agreement. The limits below also apply to the flux integral at the top of the mantle, which the plot omits.
+**How to read the plot.** Each row represents one interior and one tide. Panel (a) shows the excess heat as a percentage of the mechanical loss for each step size. Panel (b) shows the difference between the 4 yr and 2 yr integrals as a percentage of the 2 yr integral. Circles and squares denote 4 and 2 yr in (a), and work and heat in (b). Zero means agreement. The limits of 1% at 4 yr and 0.5% at 2 yr lie outside the plot. They also apply to the flux integral at the top of the mantle.
 
 ??? info "Test details"
 
@@ -73,22 +73,24 @@ Aragog takes the same first 1 yr step in both runs. We omit it from the comparis
 
 ## Heat as a function of depth
 
-**Why this check exists.** A bulk model supplies the total power of a layer. It does not specify which part of the layer heats fastest.
+**Why this check exists.** A bulk model supplies the total power of a layer. The wrong shell mass can give the wrong total power even if the specific rates are right.
 
 **What it tests.** We integrate the saved Obliqua profiles for `solid0d` and `solid1d-relax` in 12 shells of equal thickness at eccentricity 0.05. The solid mantle has a density of 4500 kg/m³. The two models can give different total powers because they calculate different tidal responses.
 
-**How we know the right answer.** For a layer of volume $V$ and power $P$, uniform heat per volume gives specific power $P/(V\rho_i)$ in a shell of density $\rho_i$. With equal densities all shells receive the same power per kilogram. Multiply each specific power by the shell mass and sum over the mantle. Each integral must agree with the work from that model's Love numbers.
+**How we know the right answer.** For a layer of volume $V$ and power $P$, uniform heat per volume gives specific power $P/(V\rho_i)$ in a shell of density $\rho_i$. With equal densities all shells receive the same power per kilogram. Multiply each specific power by the shell mass and sum over the mantle. Each integral must agree with the power from that model's Love numbers.
+
+**Known limit.** At constant density this case cannot distinguish uniform power per mass from uniform power per volume.
 
 **Why it matters.** The radial distribution determines where heat can delay solidification. Reversing the radial profile puts the largest rates in the wrong shells.
 
 ![Specific tidal power against depth in a solid mantle](../../assets/validation/orbit_tidal_depth.svg#only-light){ width="80%" }
 ![Specific tidal power against depth in a solid mantle](../../assets/validation/orbit_tidal_depth_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Depth in kilometres increases towards the core. The circles give the uniform profile and the squares give the radial model in units of $10^{-6}$ W/kg. The circles must lie on a horizontal line. The total powers are $2.081\times 10^{20}$ W and $1.393\times 10^{20}$ W, respectively.
+**How to read the plot.** Depth in kilometres increases towards the core. The circles give the uniform profile and the squares give `solid1d-relax` in units of $10^{-6}$ W/kg. The circles must lie on a horizontal line. The total powers are $2.081\times 10^{20}$ W and $1.393\times 10^{20}$ W, respectively.
 
 ??? info "Test details"
 
-    - Reference: the Obliqua output field `P_T_blk` gives the bulk work in W for each model. The shell boundaries in `tests/validation/data/tidal_depth.csv` come from `radius` in m. The two rates in W/kg follow the radial order from core to surface and match the sum of `P_T_s_prf` over modes divided by density. The test uses `tidal_power` to integrate them. At constant density this case cannot distinguish uniform power per mass from uniform power per volume.
+    - Reference: the Obliqua output field `P_T_blk` gives the bulk power in W for each model. The shell boundaries in `tests/validation/data/tidal_depth.csv` come from `radius` in m. The two rates in W/kg follow the radial order from core to surface and match the sum of `P_T_s_prf` over modes divided by density. The test uses `tidal_power` to integrate them.
     - Tolerance: relative 1e-10 for each integral and for the uniform specific power. There is no limit on the difference between models.
     - Test id: `tests/orbit/test_obliqua.py::test_obliqua_heat_with_depth`
     - Command: `pytest tests/orbit/test_obliqua.py::test_obliqua_heat_with_depth --validation-plots`
