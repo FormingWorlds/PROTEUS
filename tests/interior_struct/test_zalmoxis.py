@@ -6157,3 +6157,33 @@ def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
     assert checks == [False, 'read', 'write']
     assert not locked()
     assert marker.is_file()
+
+
+def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
+    """Warn once and publish the shared grid when the filesystem has no locks."""
+    import errno
+    import fcntl
+    import logging
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    lock = MagicMock(side_effect=OSError(errno.ENOLCK, 'No locks available'))
+    monkeypatch.setattr(fcntl, 'flock', lock)
+    with caplog.at_level(logging.WARNING):
+        result, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+
+    lock.assert_called_once()
+    (directory,) = cache.iterdir()
+    assert result['eos_dir'] == str(directory)
+    assert (directory / '.cache_info.txt').read_text() == key
+    for name in (
+        'solidus_P-S.dat',
+        'liquidus_P-S.dat',
+        'valid_mask_solid.dat',
+        'valid_mask_melt.dat',
+    ):
+        assert (directory / name).read_text() == 'NEW'
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert str(directory) in warning
+    assert 'without a lock' in warning
+    assert 'No locks available' in warning
