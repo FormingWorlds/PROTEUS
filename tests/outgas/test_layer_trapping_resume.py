@@ -450,9 +450,9 @@ def test_the_seed_requires_the_file_that_replaced_the_snapshot(tmp_path, change)
     interior = _interior(_X_FREEZE)
     _written(interior, path, row['Time'])
 
-    def changed(path, record):
+    def changed(path, record, *args, **kwargs):
         """Change the target after the writer closes its copy."""
-        st = write_record(path, record)
+        st = write_record(path, record, *args, **kwargs)
         if change == 'inode':
             os.rename(path, path + '.old')
             shutil.copy2(path + '.old', path)
@@ -489,8 +489,9 @@ def test_fallback_consumes_the_append_permission(tmp_path, other_time):
     path = _snapshot(str(tmp_path), row['Time'])
     interior = _interior(_X_FREEZE, rho_solid_b=None)
     _written(interior, path, row['Time'] + (0.0001 if other_time else 0))
+    expected = None if other_time else interior.trap_snapshot
     run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
-    assert (interior.trap_seed_snapshot is None) == other_time
+    assert interior.trap_seed_snapshot == expected
     assert interior.trap_snapshot is None
 
 
@@ -498,12 +499,17 @@ def test_metadata_change_preserves_the_layer_record(tmp_path):
     """A permissions change alone does not remove a record from a resumed run."""
     row = _hf_row(_X_FREEZE)
     path = _snapshot(str(tmp_path), row['Time'])
+    with nc.Dataset(path, mode='a') as ds:
+        ds.createVariable('time', 'f8')[...] = row['Time']
     interior = _interior(_X_FREEZE)
     _written(interior, path, row['Time'])
     before = os.stat(path)
     os.chmod(path, before.st_mode ^ 0o040)
     assert os.stat(path).st_ctime_ns != before.st_ctime_ns
-    run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    with patch('subprocess.run', wraps=subprocess.run) as probe:
+        run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    assert probe.call_count == 1
+    assert probe.call_args.args[0][-1] == path
     with nc.Dataset(path) as ds:
         assert 'trap_phase_s' in ds.variables
         np.testing.assert_array_equal(ds['trap_phase_s'][:], interior.trap_record.phase)
@@ -526,23 +532,54 @@ def test_unknown_version_needs_the_child(tmp_path):
     assert probe.call_args.args[0][-1] == path
 
 
-def test_a_changed_file_with_the_wrong_time_gets_no_layer_record(tmp_path):
+@pytest.mark.parametrize('time', [2.0e4, 3.0e9, None])
+def test_a_changed_file_with_the_wrong_time_gets_no_layer_record(tmp_path, time):
     """A matching size and modification time cannot identify a file from another row."""
     row = _hf_row(_X_FREEZE)
+    if time is not None:
+        row['Time'] = time
     path = _snapshot(str(tmp_path), row['Time'])
-    with nc.Dataset(path, mode='a') as ds:
-        ds.createVariable('time', 'f8')[...] = row['Time']
+    if time is not None:
+        with nc.Dataset(path, mode='a') as ds:
+            ds.createVariable('time', 'f8')[...] = time
     interior = _interior(_X_FREEZE)
     _written(interior, path, row['Time'])
     before = os.stat(path)
     with nc.Dataset(path, mode='a') as ds:
-        ds['time'][...] = row['Time'] + 0.1
+        if time is None:
+            ds['phi'][:] = 0.5
+        else:
+            ds['time'][...] = time + 0.1
     os.utime(path, ns=(0, before.st_mtime_ns))
     assert os.stat(path).st_size == before.st_size
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
     assert probe.call_count == 1
     assert probe.call_args.args[0][-1] == path
+    assert interior.trap_seed_snapshot is None
+    with nc.Dataset(path) as ds:
+        assert 'trap_phase_s' not in ds.variables
+
+
+def test_replacement_before_the_copy_cannot_inherit_the_layer_record(tmp_path):
+    """The writer must check the file it copies before it opens the copy as netCDF."""
+    row = _hf_row(_X_FREEZE)
+    path = _snapshot(str(tmp_path), row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, row['Time'])
+
+    def replace_before_copy(*args, **kwargs):
+        """Replace the snapshot between the row check and the copy."""
+        os.rename(path, path + '.old')
+        shutil.copy2(path + '.old', path)
+        assert not os.path.samefile(path, path + '.old')
+        return write_record(*args, **kwargs)
+
+    with patch(
+        'proteus.outgas.layer_trapping.write_record', side_effect=replace_before_copy
+    ) as write:
+        run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
+    write.assert_called_once()
     assert interior.trap_seed_snapshot is None
     with nc.Dataset(path) as ds:
         assert 'trap_phase_s' not in ds.variables
