@@ -33,8 +33,6 @@ def _bracketed_kepler(M, e):
     Obliqua's kepler_safe bracket follows from 0 <= E - M = e sin(E) <= e
     between periapsis and apoapsis. Reflect the second half about apoapsis.
     """
-    if not np.all(np.isfinite(M)):
-        raise ValueError('Mean anomaly must be finite')
     M = np.mod(M, 2 * np.pi)
     reflect = M > np.pi
     M = np.where(reflect, 2 * np.pi - M, M)
@@ -75,6 +73,8 @@ def kepler_newton(M, e):
     """
     if not 0 <= e < 1:
         raise ValueError(f'Invalid elliptic eccentricity {e}')
+    if not np.all(np.isfinite(M)):
+        raise ValueError('Mean anomaly must be finite')
     if e > 0.9:
         return _bracketed_kepler(M, e)
 
@@ -91,7 +91,7 @@ def kepler_newton(M, e):
         fp = 1 - e * np.cos(E)
         dE = -f / fp
         E += dE
-        if np.max(np.abs(dE)) < 1e-13:
+        if np.max(np.abs(dE), initial=0.0) < 1e-13:
             break
 
     return np.mod(E, 2 * np.pi)
@@ -254,6 +254,23 @@ class HansenEccentricityError(HansenRangeError):
     """The eccentricity lies outside the active table."""
 
 
+class HansenResponseError(HansenRangeError):
+    """The trial needs harmonics outside the current tidal response."""
+
+
+def _eccentricity_grid(nodes):
+    """Require one or more increasing elliptic eccentricities."""
+    grid = np.asarray(nodes, dtype=float)
+    if (
+        grid.ndim != 1
+        or not grid.size
+        or not 0 <= grid[0] <= grid[-1] < 1
+        or not np.all(np.diff(grid) > 0)
+    ):
+        raise ValueError('Invalid Hansen eccentricity grid')
+    return grid
+
+
 def check_hansen_eccentricity(e: float, grid: NDArray[np.floating] = _FULL_GRID) -> None:
     """Require a dimensionless eccentricity inside the closed interval of the grid."""
     if not grid[0] <= e <= grid[-1]:
@@ -296,14 +313,11 @@ def init_k_range_table(
     if _k_range_table is not None and not force:
         return
 
-    e_grid = _FULL_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
+    e_grid = _FULL_GRID if e_grid is None else _eccentricity_grid(e_grid)
     bounds = {m: np.empty((len(e_grid), 2), dtype=int) for m in (0, 2)}
     for i, e in enumerate(e_grid):
-        if e < 0.9:
-            bounds[0][i] = bounds[2][i] = _select_k_range(e)
-        else:
-            for m in bounds:
-                bounds[m][i] = _select_k_range(e, orders=(m,))
+        for m in bounds:
+            bounds[m][i] = _select_k_range(e, orders=(m,))
     kmins = np.minimum(bounds[0][:, 0], bounds[2][:, 0])
     kmaxs = np.maximum(bounds[0][:, 1], bounds[2][:, 1])
     _k_range_table = _KRangeTable(e_grid, kmins, kmaxs, bounds)
@@ -348,19 +362,25 @@ def response_covers(e, modes, orders):
     for m in orders:
         if m not in (0, 2):
             continue
-        limits = table.by_order[m]
-        low = min(limits[left, 0], limits[right, 0])
-        high = max(limits[left, 1], limits[right, 1])
+        if table.by_order is None:
+            low, high = kmin_kmax_for_e(e)
+        else:
+            limits = table.by_order[m]
+            low = min(limits[left, 0], limits[right, 0])
+            high = max(limits[left, 1], limits[right, 1])
+        if m == 0:
+            low = 0
         k = modes[(modes[:, 0] == 2) & (modes[:, 1] == m), 2]
-        if not k.size or k.max() < high or (m == 2 and k.min() > low):
+        if np.unique(k[(k >= low) & (k <= high)]).size != high - low + 1:
             return False
     return True
 
 
 def response_limit():
     """Return the largest eccentricity available to both active tables."""
-    init_k_range_table()
-    limit = min(HANSEN_LIMIT, _k_range_table.e_grid[-1])
+    limit = HANSEN_LIMIT
+    if _k_range_table is not None:
+        limit = min(limit, _k_range_table.e_grid[-1])
     if _hansen_table is not None and not _hansen_table.expandable:
         limit = min(limit, _hansen_table.e_grid[-1])
     return limit
@@ -419,15 +439,18 @@ def init_hansen_table(
         return
 
     expandable = e_grid is None and kmin is None and kmax is None
+    if e_grid is not None:
+        e_grid = _eccentricity_grid(e_grid)
     if kmin is None or kmax is None:
         low, high = default_k_limits(base=expandable)
         kmin = low if kmin is None else kmin
         kmax = high if kmax is None else kmax
 
-    e_grid = _DEFAULT_E_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
-    if expandable and _k_range_table is not None and _k_range_table.e_grid is not _FULL_GRID:
-        expandable = False
-        e_grid = _k_range_table.e_grid
+    if e_grid is None:
+        e_grid = _DEFAULT_E_GRID
+        if _k_range_table is not None and _k_range_table.e_grid is not _FULL_GRID:
+            expandable = False
+            e_grid = _k_range_table.e_grid
     n_k = kmax - kmin + 1
     values = {m: np.zeros((len(e_grid), n_k)) for m in range(-n_deg, n_deg + 1)}
 
@@ -494,19 +517,15 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
         )
 
     check_hansen_eccentricity(e, table.e_grid)
+    lo, hi = kmin - table.kmin, kmax - table.kmin + 1
+    k_range = np.arange(kmin, kmax + 1)
     if len(table.e_grid) == 1:
-        lo, hi = kmin - table.kmin, kmax - table.kmin + 1
-        return np.arange(kmin, kmax + 1), {
-            m: v[0, lo:hi].copy() for m, v in table.values.items()
-        }
+        return k_range, {m: v[0, lo:hi].copy() for m, v in table.values.items()}
     idx = np.searchsorted(table.e_grid, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 2)
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]
     w = 0.0 if e1 == e0 else (e - e0) / (e1 - e0)
 
-    lo = kmin - table.kmin
-    hi = kmax - table.kmin + 1
-    k_range = np.arange(kmin, kmax + 1)
     results = {
         m: (1.0 - w) * values[idx, lo:hi] + w * values[idx + 1, lo:hi]
         for m, values in table.values.items()

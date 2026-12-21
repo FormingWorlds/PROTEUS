@@ -13,7 +13,7 @@ from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
-from proteus.orbit.hansen import HansenEccentricityError
+from proteus.orbit.hansen import HansenEccentricityError, HansenResponseError
 from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
@@ -116,11 +116,18 @@ def _orbit_jacobian(fun, t, y, *params):
         probe[j] += step
         try:
             rate = fun(t, probe, *params)
-        except HansenEccentricityError:
+        except (HansenEccentricityError, HansenResponseError):
             probe[j] = y[j] - step
             rate = fun(t, probe, *params)
         jac[:, j] = (rate - base) / (probe[j] - y[j])
     return jac
+
+
+_MAX_RATE_CALLS = 250_000
+
+
+class _RateLimit(FloatingPointError):
+    """One orbit solver exhausted its allowance for this trial."""
 
 
 def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
@@ -134,7 +141,9 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
 
         def __init__(self, rhs, t0, state, bound, **options):
             """Retain the rates and options after SciPy binds the extra arguments."""
-            self._rhs = rhs
+            self._calls = 0
+            self._raw_rate = rhs
+            self._rhs = self._counted_rate if method in ('Radau', 'LSODA') else rhs
             self._options = options
             self._bound = bound
             self._retries = 0
@@ -142,11 +151,32 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
             self._max_step = options.get('max_step', np.inf)
             self._advance(t0, state, initial=True)
 
+        def _counted_rate(self, t, y):
+            """Count Jacobian probes and retain the count across grid retries."""
+            if self._calls >= _MAX_RATE_CALLS:
+                raise _RateLimit(f'{method} exhausted {self._calls} rate evaluations')
+            self._calls += 1
+            return self._raw_rate(t, y)
+
         def _rate(self, t, y):
             """Record the trial interval, including probes of the initial slope."""
             if t != self._start:
                 self._interval = abs(t - self._start)
-            value = self._rhs(t, y)
+            try:
+                value = self._rhs(t, y)
+            except HansenResponseError:
+                # A Jacobian probe at the accepted orbit can cross a harmonic boundary.
+                if (
+                    t == self._start
+                    and self._valid_start
+                    and solver in (integrate.Radau, integrate.BDF)
+                    and self._options.get('jac') is None
+                ):
+                    self._interval = 0
+                    raise HansenEccentricityError(
+                        'Jacobian probe outside tidal response'
+                    ) from None
+                raise
             self._valid_start = True
             return value
 
@@ -214,10 +244,15 @@ def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
     return integrate.solve_ivp(fun, t_span, y0, OrbitStep, *args, **kwargs)
 
 
-def solve_ivp(*args, **kwargs):
-    """Reject failed solves and non-finite states before the orbit advances."""
+def solve_ivp(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
+    """Retry a slow orbit trial once with the other stiff solver from the same state."""
     try:
-        sol = _integrate_orbit(*args, **kwargs)
+        try:
+            sol = _integrate_orbit(fun, t_span, y0, method, *args, **kwargs)
+        except _RateLimit as exc:
+            alternate = 'LSODA' if method == 'Radau' else 'Radau'
+            log.warning('%s over %s s, %s. Retry with %s.', model, t_span, exc, alternate)
+            sol = _integrate_orbit(fun, t_span, y0, alternate, *args, **kwargs)
     except ValueError as exc:
         if str(exc) not in (
             'All components of the initial state `y0` must be finite.',

@@ -10,7 +10,7 @@ Your browser does not support the video tag.
 
 # Orbital dynamics
 
-Tides change the spin of a planet and the orbit of its satellite. The energy dissipated by tides heats the interior. This page explains which tidal response each orbit model uses and how to check the result. For the input fields, see
+Tides change the spin of a planet, its orbit around the star and the orbit of a satellite. The interior gains heat as tides dissipate energy. This page explains how the orbit models use the tidal response of each body. For the input fields, see
 [Star and orbit configuration](../Reference/config/star_orbit.md). For the
 one-paragraph summaries of each tidal module, see
 [Tidal evolution: Obliqua, Lovepy](model.md#tidal-evolution-obliqua-lovepy)
@@ -464,15 +464,14 @@ distinguish three different notions of "step":
 
 **Why does an eccentric orbit need more harmonics?** Most of the tide acts near closest approach. The shorter that passage, the more frequencies the model needs to describe it.
 
-The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics with index $k$. A Hansen coefficient gives the amplitude of each harmonic. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately. The default window includes amplitudes of at least 0.001 in either order and two extra harmonics at each end.
+The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The index $k$ counts cycles per orbit. A Hansen coefficient gives the amplitude of each harmonic. The order $m$ describes the variation with longitude. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately.
 
-- Through eccentricity 0.9 the default table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
-- Above 0.9 the Kepler solver bisects the bracket if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
-- Between grid points the code interpolates linearly and includes both neighbours' harmonic ranges. At 0.8785 the example in the [quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity) gives a power error of 0.1356%. Only the midpoints above 0.9 in that example meet the $10^{-4}$ target as a group.
+- The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
+- Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
+- Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+- If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
 
-Near evection, Obliqua can use a forecast up to 0.95. If a satellite trial above 0.9 needs a wider response, the model recomputes it at the accepted orbit and retries once. If a trial leaves the grid, the orbit solver reduces the step. An initial orbit outside the table raises `HansenRangeError`.
-
-At eccentricity 0.95, an Obliqua `solid1d` calculation with 3 layers and 4990 modes took 43.9 s per call (median of 3 warm calls), and the 5 maps alone would need 3.31 GiB for 99 layers.
+**Where this is checked.** The [quadrature test](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity) checks the coefficients. A separate calculation for a uniform solid sphere gave a tidal power error of 0.14% at eccentricity 0.8785.
 
 ## Adaptive substep controller
 
@@ -484,6 +483,10 @@ for unphysical values (negative semi-major axis, eccentricity outside `[0, 1)`,
 non-finite spin) and for excessive relative change in tracked quantities 
 (`orbit.solver.max_rel_*`), then either merges it in and grows the step, 
 or discards it and shrinks the step (`orbit.solver.growth`/`shrink`).
+
+Radau and LSODA each have a limit of 250,000 rate evaluations per trial, including Jacobian probes and retries at the edge of the Hansen table.
+If one solver needs more evaluations, the other repeats the trial once from the same state with the same tolerances.
+If both reach the limit before they finish, the controller rejects the trial and reduces the step.
 
 The same call also keeps the planet's moment of inertia (`C_int`, from
 [`interior_energetics.common.get_C_planet`](../../src/proteus/interior_energetics/common.py))

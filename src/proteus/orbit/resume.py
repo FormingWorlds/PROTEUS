@@ -15,6 +15,7 @@ from proteus.orbit.hansen import (
     check_hansen_eccentricity,
     default_k_limits,
     response_covers,
+    response_limit,
 )
 from proteus.utils.helper import atomic_target, format_subyear_time
 
@@ -136,7 +137,11 @@ def _read(ds, orbit, row, cells):
         or not ((order == 0) | (order == 2)).any()
     ):
         raise ValueError('invalid tidal modes')
-    if orbit.module == 'obliqua' and row['eccentricity_sat'] > 0.9:
+    if (
+        row['eccentricity_sat'] > 0.9
+        and orbit.module == 'obliqua'
+        and orbit.perturber == 'satellite'
+    ):
         if not response_covers(row['eccentricity_sat'], nmk, orbit.obliqua.m):
             raise ValueError('incomplete tidal response')
     low, high = default_k_limits()
@@ -184,7 +189,7 @@ def restore_orbit(orbit, folder, row, interior):
         return Tides_t(needs_response=True)
     if not _active(orbit):
         return Tides_t()
-    check_hansen_eccentricity(row['eccentricity_sat'])
+    check_hansen_eccentricity(row['eccentricity_sat'], (0, response_limit()))
     path = _path(folder, row)
     try:
         if not os.path.isfile(path):

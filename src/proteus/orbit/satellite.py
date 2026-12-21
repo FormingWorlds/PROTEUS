@@ -17,7 +17,7 @@ from proteus.orbit.common import (
 )
 from proteus.orbit.hansen import (
     HANSEN_LIMIT,
-    HansenRangeError,
+    HansenResponseError,
     check_hansen_eccentricity,
     get_all_m_hansen,
     kmin_kmax_for_e,
@@ -215,28 +215,24 @@ def _flush_fine_evection_csv(
     tides_o.fine_csv_last_t_yr = float(t_abs_yr[keep][-1])
 
 
-class _NarrowResponse(HansenRangeError):
-    """The trial needs more harmonics than the current satellite response."""
-
-
 def _satellite_hansen(e, kmin, kmax, modes, orbit):
     """Check the supplied harmonics before the order-zero mirror fills the negative side."""
     if 0.9 < e <= HANSEN_LIMIT and orbit.module == 'obliqua' and orbit.perturber == 'satellite':
         check_hansen_eccentricity(e, (0, response_limit()))
         if not all(response_covers(e, body, orbit.obliqua.m) for body in modes):
-            raise _NarrowResponse(f'Incomplete tidal response at eccentricity {e}')
+            raise HansenResponseError(f'Incomplete tidal response at eccentricity {e}')
     return get_all_m_hansen(e, 2, kmin, kmax)
 
 
 def _advance_satellite(solve, start, row, tides, dt, config, dirs, interior, *args, **kwargs):
     """Retry once from the accepted satellite orbit if a trial exceeds the forecast.
 
-    The response uses the accepted eccentricity and period. Only its harmonic
-    window expands to the maximum supported range. The time step is in years.
+    Obliqua uses the current interior, the last accepted orbit and the
+    widest supported harmonic range. The time step is in years.
     """
     try:
         return solve(row, tides, dt, config, *args, **kwargs)
-    except _NarrowResponse:
+    except HansenResponseError:
         from proteus.orbit.wrapper import _update_tides, update_period_sat
 
         wide = copy(config)
@@ -248,7 +244,7 @@ def _advance_satellite(solve, start, row, tides, dt, config, dirs, interior, *ar
         accepted = start.copy()
         update_period_sat(accepted)
         _update_tides(accepted, wide, dirs, tides, copy(interior))
-    solve(row, tides, dt, config, *args, **kwargs)
+    return solve(row, tides, dt, config, *args, **kwargs)
 
 
 def evolve_orbit_satellite(
@@ -283,6 +279,7 @@ def evolve_orbit_satellite(
     model = config.orbit.planet_satellite_model
     solver = config.orbit.solver
 
+    # The controller updates this row in place after each accepted substep.
     accepted_row = hf_row
     # Get the evection resonance state from tides_o
     resonance_state = tides_o.resonance_state
@@ -660,6 +657,7 @@ def ps0d(hf_row, dt, config):
         [0, dt],
         [sma, omega],
         args=(params,),
+        model='ps0d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -861,6 +859,7 @@ def ps1d(hf_row, tides_o, dt, config):
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='ps1d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -1204,6 +1203,7 @@ def ps1d_evec(
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='ps1d_evec',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
