@@ -2143,3 +2143,46 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
     lookup = _obliqua_module_cfg(cfg, module_fluid='fluid0d')
     assert lookup['visc_lus'] == pytest.approx(5e5) and lookup['visc_sus'] == pytest.approx(5e5)
     assert lookup['module_fluid'] == 'fluid1d-relax'  # the configured name is not rewritten
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('model', ['sp0d', 'sp1d'])
+def test_solid_star_static_modes(monkeypatch, tmp_path, model):
+    """The synchronous solid has no static dissipation, even at a spin resonance."""
+    from proteus.orbit import obliqua
+
+    _patch_identity_conversions(monkeypatch, obliqua)
+    cfg = _make_config(module='aragog', perturber='star', star_planet_model=model)
+    assert cfg.orbit.obliqua.module_solid == 'solid0d'
+    row = dict(
+        Time=0.0,
+        axial_period=86400.0,
+        orbital_period=86400.0,
+        eccentricity=0.1,
+        semimajorax=3e9,
+        M_star=2e30,
+    )
+    freq = 2 * np.pi / row['orbital_period']
+    modes = [(2, 0, 1), (2, 2, 1), (2, 2, 3)]
+    sigma = [freq] * 3
+    response = [0.36 - 0.005j] * 3
+    expected = response.copy()
+    if model == 'sp1d':
+        modes.extend([(2, 0, 0), (2, 2, 2), (2, 2, 4)])
+        sigma.extend([0.0, -0.0, -1e-30])
+        response.extend([complex(np.nan, np.nan), 0.8 + 0.1j, 0.25 - 0.02j])
+        expected.extend([1.5 + 0j, 0.8 + 0j, 0.25 - 0.02j])
+    raw = np.array(response)
+    raw.flags.writeable = False
+    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, modes, sigma, raw)
+    monkeypatch.setattr(obliqua, 'jl', jl)
+    tides = Tides_t()
+    mean = obliqua.run_obliqua(
+        row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=_make_interior_t(3),
+        tides_o=tides,
+        config=cfg,
+    )
+    np.testing.assert_array_equal(tides.get('planet', 'star').LNk, expected)
+    assert mean == pytest.approx(-np.mean(np.abs(np.imag(expected))))
