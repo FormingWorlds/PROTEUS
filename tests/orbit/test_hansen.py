@@ -828,3 +828,14 @@ def test_invalid_hansen_grid(builder, monkeypatch):
             builder(np.array(grid))
     assert hansen_mod._hansen_table is None
     assert hansen_mod._k_range_table is None
+
+
+def test_explicit_modes_keep_custom_eccentricity_grid(monkeypatch):
+    """The harmonic window does not widen a custom grid in eccentricity."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_k_range_table(np.array([0.0, 0.1]))
+    init_hansen_table(kmin=-4, kmax=4)
+    with pytest.raises(hansen_mod.HansenEccentricityError, match='0.1'):
+        get_all_m_hansen(0.2, 2, -1, 1)
+    np.testing.assert_array_equal(hansen_mod._hansen_table.e_grid, [0.0, 0.1])

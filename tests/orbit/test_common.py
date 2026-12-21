@@ -998,25 +998,25 @@ def test_orbit_rate_budget_rejects_only_after_both_methods(monkeypatch, method):
 
 
 def test_rate_budget_counts_restarts_at_hansen_edge(monkeypatch, tidal_grid):
-    """A rejected slope and its retries draw from the same allowance."""
+    """A rejected Jacobian probe and its retries draw from the same allowance."""
     from proteus.orbit import common
 
     calls = []
 
     def rate(t, y):
-        """Force the first trial outside the table."""
+        """Hold the orbit at the upper node."""
         calls.append(y[0])
         tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
-        return 1e4 * (0.899999 - y)
+        return 1e4 * (0.9 - y)
 
-    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 50)
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 3)
     with pytest.raises(FloatingPointError):
-        common.solve_ivp(rate, (0, 1), [0.86], 'Radau', first_step=1.0, rtol=1e-6, atol=1e-9)
-    assert max(calls[:50]) > 0.9
-    assert len(calls) == 100
+        common.solve_ivp(rate, (0, 1), [0.9], 'Radau', rtol=1e-6, atol=1e-9)
+    assert max(calls[:3]) > 0.9
+    assert len(calls) == 6
     with pytest.raises(HansenEccentricityError):
         common.solve_ivp(rate, (0, 1), [0.91], 'Radau')
-    assert len(calls) == 101
+    assert len(calls) == 7
 
 
 def test_rate_budget_rejection_halves_the_trial(monkeypatch):

@@ -1874,7 +1874,7 @@ def test_saved_orbit_repeats_the_continuous_substeps(
 
 @pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
 @pytest.mark.parametrize(
-    'short', ['negative', 'positive', 'zero', 'satellite', 'complete', 'custom']
+    'short', ['negative', 'positive', 'zero', 'satellite', 'complete', 'stationary', 'custom']
 )
 def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, short):
     """Retry a high orbit with wide modes before the controller accepts the step."""
@@ -1906,10 +1906,13 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
         high = 663 if short == 'positive' else 664
         stop = 484 if short == 'zero' else 485
         entry.nmk = np.array(
-            [(2, 0, k) for k in range(0 if short == 'complete' else -485, stop + 1)]
+            [
+                (2, 0, k)
+                for k in range(0 if short in ('complete', 'stationary') else -485, stop + 1)
+            ]
             + [(2, 2, k) for k in range(low, high + 1)]
         )
-        entry.LNk = np.full(len(entry.nmk), -1e-3j)
+        entry.LNk = np.full(len(entry.nmk), 0j if short == 'stationary' else -1e-3j)
     calls = []
 
     def refresh(start, cfg, dirs, spectra, structure):
@@ -1927,6 +1930,10 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     satellite.evolve_orbit_satellite(
         row, config, {'output/data': str(tmp_path)}, tides, interior
     )
+    if short == 'stationary':
+        assert not calls
+        assert row['eccentricity_sat'] == pytest.approx(0.92, abs=1.0e-14)
+        return
     assert abs(row['eccentricity_sat'] - 0.92) > 1e-14
     if short == 'complete':
         assert not calls
