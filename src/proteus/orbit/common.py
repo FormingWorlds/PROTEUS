@@ -109,12 +109,19 @@ def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
     """Estimate rate derivatives on the side covered by the grid and the tidal response."""
     base = np.asarray(fun(t, y, *params))
     jac = np.empty((y.size, y.size))
-    scale = np.maximum(np.abs(y), atol)
-    # A tolerance-sized scale at zero eccentricity or angle can hide the
-    # slope in round-off. A unit scale for spin can span the resonance.
-    dimensionless = {'sp0d': (1,), 'sp1d': (2,), 'ps0d': (), 'ps1d': (3,), 'ps1d_evec': (3, 4)}
-    for j in dimensionless.get(model, range(y.size)):
-        if j < y.size and y[j] == 0:
+    # A probe based on atol can span the resonance of a slow, nonzero spin.
+    scale = np.where(y == 0, atol, np.abs(y))
+    # Eccentricity and evection angle need a unit scale near zero to
+    # resolve small rate differences against a nonzero offset.
+    dimensionless = {
+        'sp0d': (1,),
+        'sp1d': (2,),
+        'ps0d': (),
+        'ps1d': (3,),
+        'ps1d_evec': (3, 4),
+    }
+    for j in dimensionless.get(model, np.flatnonzero(y == 0)):
+        if j < y.size:
             scale[j] = max(scale[j], 1.0)
     for j, step in enumerate(np.sqrt(np.finfo(float).eps) * scale):
         probe = y.copy()
