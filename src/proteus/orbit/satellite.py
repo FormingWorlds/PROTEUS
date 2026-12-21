@@ -259,6 +259,8 @@ def evolve_orbit_satellite(
             or getattr(interior_o, 'aragog_fail_count', 0)
         )
 
+        if not np.isfinite(t_total_yr) or t_total_yr <= 0:
+            raise SatelliteOrbitError('ps0d requires a finite positive tidal interval.')
         _rescale_ps0d_mass(trial, skipped)
 
         def step_fn(attempt, dt_yr, t_elapsed_yr):
@@ -535,6 +537,14 @@ class _StageCrossing(FloatingPointError):
     """A trial stage left the physical branch before the end of the interval."""
 
 
+def _ps0d_power(hf_row, skipped):
+    """Return the tidal power in W available to this step."""
+    power = 0.0 if skipped else hf_row['Q_tidal_W']
+    if not np.isfinite(power) or power < 0:
+        raise ValueError('ps0d requires finite nonnegative tidal power in W')
+    return power
+
+
 def _rescale_ps0d_mass(row, skipped):
     """Adjust the circular orbit once before the tidal substeps.
 
@@ -548,27 +558,41 @@ def _rescale_ps0d_mass(row, skipped):
         Trial state with masses in kg, distance in m and momentum in kg m²/s.
     skipped : bool
         Whether the interior supplied no new tidal work.
+
+    Raises
+    ------
+    SatelliteOrbitError
+        If either mass or the distance is invalid.
+    SynchronousRotationError
+        If the mass change reaches or crosses synchronism with positive power.
     """
     mass, moon = row['M_planet'], row['M_sat']
-    previous = row.get('M_planet_ps0d', 0.0)
+    accepted = row.get('M_planet_ps0d', 0.0)
+    if accepted == 0 and not row['plan_sat_am']:
+        accepted = mass
+    if not all(np.isfinite(v) and v > 0 for v in (mass, accepted, moon)):
+        raise SatelliteOrbitError('ps0d requires finite positive planet and moon masses.')
+    a = row['semimajorax_sat']
+    if not np.isfinite(a) or a <= 0:
+        raise SatelliteOrbitError('ps0d requires a finite positive orbital distance.')
     row['M_planet_ps0d'] = mass
-    if previous == 0 or mass == previous:
+    if mass == accepted:
         return
 
-    a = row['semimajorax_sat']
-    ratio = (previous + moon) / (mass + moon)
-    if not skipped and row['Q_tidal_W'] > 0:
+    ratio = (accepted + moon) / (mass + moon)
+    if _ps0d_power(row, skipped) > 0:
         spin = 2 * np.pi / row['axial_period']
-        old_n = np.sqrt(const_G * (previous + moon) / a**3)
+        old_n = np.sqrt(const_G * (accepted + moon) / a**3)
         new_n = np.sqrt(const_G * (mass + moon) / (a * ratio) ** 3)
         if (spin - old_n) * (spin - new_n) <= 0:
             raise SynchronousRotationError()
 
+    # On the first advance ps0d derives the total from the adjusted orbit.
     if row['plan_sat_am']:
-        specific = np.sqrt(const_G * (previous + moon) * a)
-        old_mu = previous * moon / (previous + moon)
-        new_mu = mass * moon / (mass + moon)
-        row['plan_sat_am'] += (new_mu - old_mu) * specific
+        specific = np.sqrt(const_G * (accepted + moon) * a)
+        # Subtract the reduced masses algebraically to retain small changes.
+        delta_mu = (mass - accepted) * (moon / (accepted + moon)) * (moon / (mass + moon))
+        row['plan_sat_am'] += delta_mu * specific
     row['semimajorax_sat'] = a * ratio
 
 
@@ -656,9 +680,7 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
     previous_period : float, optional
         Day in seconds before the change of inertia.
     """
-    power = 0.0 if skipped else hf_row['Q_tidal_W']
-    if not np.isfinite(power) or power < 0:
-        raise ValueError('ps0d requires finite nonnegative tidal power in W')
+    power = _ps0d_power(hf_row, skipped)
     planet, moon = hf_row['M_planet'], hf_row['M_sat']
     a = hf_row['semimajorax_sat']
     inertia = hf_row['C_int']

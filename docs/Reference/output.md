@@ -40,12 +40,14 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-The circular model `ps0d` uses the helpfile for its orbital state.
-To resume, both `init_coupler.toml` and the requested config must select `ps0d`.
-The column `ps0d_law` must be 1 on every row because an earlier row can supply the restart.
-Each row must also contain a positive, finite `M_planet_ps0d` (kg). This is the planet mass at the last accepted orbit. Escape can change `M_planet` later in the same row.
-The next orbital substep, `ps0d_dt_yr` (yr), must also be positive and finite. It lets the adaptive solver continue with the same sequence of steps.
-If any of these columns is absent, start a new run at zero time.
+The circular model `ps0d` stores its orbit in the helpfile. A restart requires all of the following.
+
+- Both `init_coupler.toml` and the requested config select `ps0d`.
+- Every row has `ps0d_law = 1`.
+- Every row has a positive, finite planet mass `M_planet_ps0d` (kg) and next orbital substep `ps0d_dt_yr` (yr).
+
+An earlier row can supply the restart. Escape can change `M_planet` after the orbital advance, so the solver uses the mass at the last accepted orbit and its saved substep.
+If a required column is missing or invalid, start a new run at zero time.
 
 The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
 PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.

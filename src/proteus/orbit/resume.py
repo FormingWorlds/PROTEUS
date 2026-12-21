@@ -218,7 +218,10 @@ def restore_orbit(orbit, folder, row, interior):
         )
         return Tides_t(needs_response=True)
     if orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite:
-        return Tides_t(dt_yr=row['ps0d_dt_yr'])
+        dt = row.get('ps0d_dt_yr')
+        if not isinstance(dt, (float, np.floating)) or not np.isfinite(dt) or dt <= 0:
+            raise ValueError('Invalid ps0d_dt_yr in the selected orbit.')
+        return Tides_t(dt_yr=dt)
     if not _active(orbit):
         return Tides_t()
     path = _path(folder, row)

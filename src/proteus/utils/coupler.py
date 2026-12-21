@@ -1075,6 +1075,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_desiccated',
         'M_dissolved_target',
         'M_int_struct',
+        'M_planet_ps0d',
         'M_volatile_change',
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
@@ -1082,9 +1083,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
-        'ps0d_law',
         'ps0d_dt_yr',
-        'M_planet_ps0d',
+        'ps0d_law',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
