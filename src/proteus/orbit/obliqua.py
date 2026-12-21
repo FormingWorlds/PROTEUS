@@ -362,7 +362,8 @@ def run_obliqua(
         raise RuntimeError('Encountered problem when running Obliqua module')
 
     if config.interior_energetics.module == 'dummy':
-        interior_o.tides[0] = power_prf[1]
+        # Both shells have the same density, so their masses scale with the difference in r³.
+        interior_o.tides[0] = np.average(power_prf, weights=np.diff(np.asarray(radius) ** 3))
 
     else:
         # Store result, flipping for SPIDER
