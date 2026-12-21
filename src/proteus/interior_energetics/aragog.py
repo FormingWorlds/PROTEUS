@@ -841,11 +841,15 @@ def _has_cold_extension(config: Config) -> bool:
 
 def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
     """Report transport and available EOS data without replacing the solver exception."""
-    if 'no window' in str(error):
+    reason = str(error)
+    if 'non-finite entropy' in reason:
+        log.warning('Check the solver state for non-finite entropy.')
+        return
+    if 'no window' in reason:
         log.warning('Check the EOS pressure columns and the validity mask for this phase.')
         return
-    interior = config.interior_energetics
-    if 'cold solid' in str(error):
+    if 'cold solid' in reason:
+        interior = config.interior_energetics
         if (
             hf_row.get('Phi_global') == 0
             and not interior.aragog.rheology.enabled
@@ -865,6 +869,9 @@ def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
                 return
         except Exception as exc:  # Keep the range error if the data check fails.
             log.warning('Could not check the solid table files: %s', exc)
+    elif 'hot liquid' not in reason:
+        log.warning('Check the entropy profile against the EOS table range.')
+        return
     log.warning('Use EOS data with a wider temperature range at this pressure.')
 
 
