@@ -256,14 +256,15 @@ PROTEUS and the setup scripts in `tools/` find Julia 1.13 through `PYTHON_JULIAP
 
 The installer sets up PROTEUS and the local Python module clones in editable mode.
 It installs fwl-io from PyPI to download reference data.
-The CVODE step keeps the editable Aragog installation if it can load the binding.
+If Aragog can load the binding, the CVODE step keeps the editable installation.
+When pip installs PROTEUS afterwards, it still replaces an editable Aragog installation below the minimum version with a release from PyPI.
 
 - A new module clone is at the release tag of the module's minimum version in `pyproject.toml`; a new atmodeller or Obliqua clone is at the commit that `pyproject.toml` pins under `[tool.proteus.modules]`.
 - A new Aragog or Zalmoxis clone takes the branch of the same name instead when PROTEUS is on a feature branch that the module also has.
 - Running the installer again does not update a module clone that is already there. It installs the clone as it is and names each one that is not at its tag or pinned commit, with the commands that move it there and reinstall it, and the command that replaces it with a new clone, for example `bash tools/get_python_module.sh MORS --force`.
 
 !!! note "A clone older than the minimum version"
-    If a clone of MORS, JANUS, CALLIOPE, ZEPHYRUS or Zalmoxis that stays is older than the minimum version, the PROTEUS install that follows replaces its editable install with the release from PyPI. PROTEUS then imports that release, not the clone, and `proteus doctor` shows the version without the `[editable @ ...]` mark. To use the clone again, move it to its tag and reinstall it, or replace it with a new clone, with the commands that the installer prints.
+    The minimum version in `pyproject.toml` also applies to an existing clone of MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog or Zalmoxis. If the clone is older, pip replaces its editable installation with a release from PyPI when it installs PROTEUS. PROTEUS then imports that release, not the clone, and `proteus doctor` shows the version without the `[editable @ ...]` mark. To use the clone again, move it to its tag and reinstall it, or replace it with a new clone, with the commands that the installer prints.
 
 !!! note "Developing a module"
     To develop a module, switch its clone to a branch and install it again, for example:

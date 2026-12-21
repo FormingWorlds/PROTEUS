@@ -311,6 +311,9 @@ Run `proteus doctor` to check which packages Python imports.
 python -m pip install -e ".[develop]"
 ```
 
+If the Aragog clone is below the minimum version in `pyproject.toml`, pip replaces its editable installation with a release from PyPI.
+This applies even if Aragog can load CVODE.
+
 VULCAN, atmodeller, Morrigan, Obliqua and the parameter-inference stack are not part of this
 install, and the tests of VULCAN, atmodeller and the inference stack skip without them. To
 set up the four modules as `bash install.sh` does:
