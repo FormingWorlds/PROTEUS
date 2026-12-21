@@ -316,10 +316,22 @@ def test_kmin_kmax_for_e_builds_once_and_rejects_outside_grid(monkeypatch):
     assert kmin_kmax_for_e(0.0) == (-6, 14)
 
     assert kmin_kmax_for_e(0.5) == (-10, 12)
+    assert issubclass(hansen_mod.HansenRangeError, ValueError)
     for e in (-0.01, np.nextafter(0.5, 1), np.nan, np.inf):
-        with pytest.raises(hansen_mod.HansenRangeError, match='eccentricity'):
+        with pytest.raises(hansen_mod.HansenEccentricityError, match='eccentricity'):
             kmin_kmax_for_e(e)
     assert built['n_calls'] == 1
+
+
+@pytest.mark.physics_invariant
+def test_harmonic_window_includes_the_lower_nodes_negative_modes(monkeypatch):
+    """A negative mode can set both the lower bound and its positive mirror."""
+    table = _KRangeTable(
+        e_grid=np.array([0.0, 0.5]), kmin=np.array([-16, -10]), kmax=np.array([8, 12])
+    )
+    monkeypatch.setattr(hansen_mod, '_k_range_table', table)
+    assert kmin_kmax_for_e(0.25) == (-16, 12)
+    assert hansen_mod.default_k_limits() == (-16, 16)
 
 
 def test_init_hansen_table_is_a_noop_on_repeat_call_without_force(monkeypatch):
@@ -468,6 +480,15 @@ def _fast_k_range_table(monkeypatch):
     """
     monkeypatch.setattr('proteus.orbit.hansen._k_range_table', None)
     init_k_range_table(e_grid=np.array([0.0, 0.2, 0.4, 0.6, 0.8]), force=True)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt, cap', [(-1.0, None), (1.0, 0.0)])
+def test_evection_forecast_keeps_the_current_window(_fast_k_range_table, dt, cap):
+    """A backward interval or a zero cap leaves the current orbit in the window."""
+    current = kmin_kmax_for_e(0.4)
+    assert kmin_kmax_for_e(0.2) != current != kmin_kmax_for_e(0.6)
+    assert padded_k_range_for_evection(0.4, 0.2, dt, e_cap=cap) == current
 
 
 @pytest.mark.physics_invariant

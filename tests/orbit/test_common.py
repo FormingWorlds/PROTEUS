@@ -32,6 +32,7 @@ import pytest
 
 from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
+from proteus.orbit.hansen import HansenEccentricityError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -622,7 +623,8 @@ def test_orbit_solver_retries_a_hansen_trial(tidal_grid, first_step):
     assert result.y[0, -1] == pytest.approx(0.8995 - 0.0005 * np.exp(-10), abs=1e-9)
 
 
-def test_orbit_solver_stops_on_invalid_initial_eccentricity_or_modes(tidal_grid):
+@pytest.mark.parametrize('method', ['RK45', 'Radau', 'BDF'])
+def test_orbit_solver_stops_on_invalid_initial_eccentricity_or_modes(tidal_grid, method):
     """A smaller trial cannot change the initial state or supply missing harmonics."""
     from proteus.orbit.common import solve_ivp
 
@@ -635,11 +637,11 @@ def test_orbit_solver_stops_on_invalid_initial_eccentricity_or_modes(tidal_grid)
         return -y
 
     with pytest.raises(tidal_grid.HansenRangeError, match=r'eccentricity 0\.91 .*0\.9\]'):
-        solve_ivp(rate, (0, 1), [0.91])
+        solve_ivp(rate, (0, 1), [0.91], method=method)
     assert calls == [0]
     calls.clear()
     with pytest.raises(tidal_grid.HansenRangeError, match='k range'):
-        solve_ivp(rate, (0, 1), [0.88])
+        solve_ivp(rate, (0, 1), [0.88], method=method)
     assert len(calls) == 2
 
 
@@ -660,6 +662,141 @@ def test_orbit_solver_cannot_integrate_past_the_hansen_limit(tidal_grid):
         solve_ivp(rate, (0, 0.02), [0.89], first_step=0.02)
     assert 1 < len(starts) <= 10
     np.testing.assert_array_equal(starts, np.full(len(starts), 0.89))
+
+
+@pytest.mark.parametrize('failures', [8, 9])
+def test_orbit_retry_budget(failures):
+    """Allow the eighth retry and propagate a failure on that attempt."""
+    from proteus.orbit.common import solve_ivp
+
+    starts = []
+    rejected = []
+
+    def rate(t, y):
+        """Reject the first trial of each attempt at the same initial orbit."""
+        if t == 0:
+            starts.append(y[0])
+        elif len(rejected) < failures:
+            rejected.append(t)
+            raise HansenEccentricityError
+        return np.zeros_like(y)
+
+    try:
+        result = solve_ivp(rate, (0, 1), [0.89], first_step=1.0)
+    except HansenEccentricityError:
+        assert failures == 9
+    else:
+        assert failures == 8
+        assert result.t[-1] == 1
+    assert len(rejected) == failures
+    assert np.all(np.diff(rejected) < 0)
+    assert starts == [0.89] * 9
+
+
+@pytest.mark.physics_invariant
+def test_orbit_retry_respects_max_step(tidal_grid):
+    """The initial slope probe can exceed the caller's step limit."""
+    from proteus.orbit.common import solve_ivp
+
+    rejected = []
+    limit = 1e-4
+
+    def rate(t, y):
+        """Relax towards an orbit just below the table edge."""
+        if y[0] > 0.9:
+            rejected.append(t)
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return 1e3 * (0.8995 - y)
+
+    result = solve_ivp(rate, (0, 0.01), [0.899], max_step=limit)
+    assert rejected and rejected[0] > 2 * limit
+    assert result.t[-1] == pytest.approx(0.01)
+    assert np.all(result.y[0] <= 0.9)
+    assert np.max(np.diff(result.t)) <= limit * (1 + 1e-12)
+
+
+def test_orbit_retry_stops_below_time_resolution():
+    """The first DOP853 stage is one float above the initial time."""
+    from proteus.orbit.common import solve_ivp
+
+    times = []
+
+    def rate(t, y):
+        """Reject every trial beyond the accepted orbit."""
+        times.append(t)
+        if t > 1:
+            raise HansenEccentricityError
+        return -y
+
+    with pytest.raises(HansenEccentricityError):
+        solve_ivp(rate, (1, 2), [0.89], method='DOP853', first_step=np.spacing(1.0))
+    assert times == [1, np.nextafter(1.0, 2.0)]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['Radau', 'LSODA'])
+def test_orbit_restart_preserves_solver_options_and_counts(method):
+    """A rejected trial contributes to the cost and leaves later steps free to grow."""
+    from proteus.orbit.common import solve_ivp
+
+    times = []
+    jacobians = []
+
+    def rate(t, y):
+        """Reject only the first nonzero trial time."""
+        times.append(t)
+        if t > 0 and len(times) == 2:
+            raise HansenEccentricityError
+        return -y
+
+    def jacobian(t, y):
+        """Record each request for the supplied derivative."""
+        jacobians.append(t)
+        return -np.eye(1)
+
+    options = {'jac': jacobian} if method == 'Radau' else {}
+    result = solve_ivp(
+        rate, (0, 1), [0.89], method=method, first_step=0.01, rtol=1e-8, atol=1e-11, **options
+    )
+    assert times[0] == times[2] == 0 < times[1]
+    assert result.nfev == len(times)
+    if method == 'Radau':
+        assert result.njev == len(jacobians) >= 2
+    assert np.max(np.diff(result.t)) > 0.01
+    assert result.y[0, -1] == pytest.approx(0.89 * np.exp(-1), rel=1e-7)
+
+
+@pytest.mark.physics_invariant
+def test_orbit_jacobian_couples_retrograde_spin_and_eccentricity(tidal_grid):
+    """Check the column order and the direction of the probe at the lower edge."""
+    from proteus.orbit.common import _orbit_jacobian
+
+    def rate(t, y):
+        """Use unequal slopes with a nonzero offset in each rate."""
+        spin, e = y
+        assert e >= 0.85
+        tidal_grid.get_all_m_hansen(e, 2, -2, 2)
+        return np.array([3.1 * spin + 2 * e, spin - 0.7 * e])
+
+    jac = _orbit_jacobian(rate, 0, np.array([-0.2, 0.85]))
+    np.testing.assert_allclose(jac, [[3.1, 2], [1, -0.7]], rtol=1e-7, atol=0)
+
+
+def test_orbit_jacobian_propagates_missing_harmonics(tidal_grid):
+    """A different probe direction cannot supply a missing harmonic."""
+    from proteus.orbit.common import _orbit_jacobian
+
+    calls = []
+
+    def rate(t, y):
+        """Request a missing mode on any perturbation."""
+        calls.append(y[0])
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2 if len(calls) == 1 else 3)
+        return -y
+
+    with pytest.raises(tidal_grid.HansenRangeError, match='k range'):
+        _orbit_jacobian(rate, 0, np.array([0.88]))
+    assert len(calls) == 2
 
 
 @pytest.mark.physics_invariant
@@ -685,7 +822,8 @@ def test_orbit_jacobian_resolves_synchronous_spin_at_the_hansen_limit(tidal_grid
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', ['Radau', 'BDF'])
-def test_orbit_jacobian_at_hansen_edge(tidal_grid, method):
+@pytest.mark.parametrize('first_step', [None, 0.01])
+def test_orbit_jacobian_at_hansen_edge(tidal_grid, method, first_step):
     """The eccentricity stays at the upper limit while a second coordinate decays."""
     from proteus.orbit.common import solve_ivp
 
@@ -698,7 +836,14 @@ def test_orbit_jacobian_at_hansen_edge(tidal_grid, method):
         return np.array([limit - y[0], y[0] - y[1]])
 
     result = solve_ivp(
-        rate, (0, 1), [0.9, 0.4], method=method, args=(0.9,), rtol=1e-9, atol=1e-12
+        rate,
+        (0, 1),
+        [0.9, 0.4],
+        method=method,
+        args=(0.9,),
+        rtol=1e-9,
+        atol=1e-12,
+        first_step=first_step,
     )
     assert any(t == 0 and e < 0.9 for t, e in samples)
     np.testing.assert_array_equal(result.y[0], 0.9)
