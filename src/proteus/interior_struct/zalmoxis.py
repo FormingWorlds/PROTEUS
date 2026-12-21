@@ -3043,6 +3043,7 @@ def generate_spider_tables(config: Config, outdir: str):
         PALEOS-API or ``-highres`` (raised before any table is resolved or built).
     RuntimeError
         When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``.
+        Also when Zalmoxis omits either phase mask from the generated tables.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3190,18 +3191,11 @@ def generate_spider_tables(config: Config, outdir: str):
                 cache_key,
             )
 
-    # Choose where to generate. For a shared PROTEUS_PS_CACHE_DIR the tables are
-    # written into a private staging directory on the same filesystem and then
-    # published into spider_eos_dir with per-file atomic renames, so two cluster
-    # runs that miss the cache marker at the same moment cannot interleave
-    # partial writes into the shared table directory. For a per-run directory
-    # there is no sharing, so tables are generated in place as before.
-    if _ps_cache_root:
-        gen_dir = tempfile.mkdtemp(prefix='.gen-', dir=os.path.dirname(spider_eos_dir))
-    else:
-        gen_dir = spider_eos_dir
-
-    try:
+    # Stage each build separately so that masks from an older grid cannot pass the check.
+    os.makedirs(spider_eos_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix='.gen-', dir=os.path.dirname(spider_eos_dir)
+    ) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
@@ -3241,12 +3235,7 @@ def generate_spider_tables(config: Config, outdir: str):
         if not _has_phase_masks(gen_dir):
             raise RuntimeError('Zalmoxis must write both solid and melt validity masks.')
 
-        # Publish staged tables into the shared cache with atomic renames.
-        if gen_dir != spider_eos_dir:
-            _publish_ps_tables(gen_dir, spider_eos_dir)
-    finally:
-        if gen_dir != spider_eos_dir:
-            shutil.rmtree(gen_dir, ignore_errors=True)
+        _publish_ps_tables(gen_dir, spider_eos_dir)
 
     # Write the cache marker last, atomically, so a concurrent reader only
     # trusts the directory once every table file is already in place.
