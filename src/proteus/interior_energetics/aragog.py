@@ -841,6 +841,9 @@ def _has_cold_extension(config: Config) -> bool:
 
 def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
     """Report transport and available EOS data without replacing the solver exception."""
+    if 'no window' in str(error):
+        log.warning('Check the EOS pressure columns and the validity mask for this phase.')
+        return
     interior = config.interior_energetics
     if 'cold solid' in str(error):
         if (
@@ -860,7 +863,7 @@ def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
                     'interior_struct.zalmoxis.lowt_extension = true.'
                 )
                 return
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        except Exception as exc:  # Keep the range error if the data check fails.
             log.warning('Could not check the solid table files: %s', exc)
     log.warning('Use EOS data with a wider temperature range at this pressure.')
 
