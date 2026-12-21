@@ -67,6 +67,7 @@ from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
+    SatelliteOrbitError,
     _flush_fine_evection_csv,
     _in_evection_band,
     _solve_e_stationary,
@@ -836,7 +837,7 @@ def test_ps0d_conserves_spin_across_inertia_changes(heating):
     advance(5500, 1e5 if heating else 1)
     before = row.copy()
     dt = 1e-6 if heating else 1
-    with pytest.raises(RuntimeError, match='cumulative drift cap'):
+    with pytest.raises(SatelliteOrbitError, match='cumulative drift cap'):
         advance(6000, dt)
     assert row == before
 
@@ -944,6 +945,20 @@ def test_ps0d_rescale_cannot_cross_synchronism():
     assert row['plan_sat_am'] == 0
 
 
+def test_ps0d_last_substep_covers_the_remainder():
+    """The sum of two accepted steps can round below the requested interval."""
+    row = _make_evolve_hf_row()
+    row['Q_tidal_W'] = 3e15
+    config = _make_satellite_config('ps0d')
+    config.orbit.solver = OrbitSolver(dt0_yr=0.21, growth=2.0, max_substeps=2)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 0.46
+    assert 0.21 + (interior.dt - 0.21) < interior.dt
+    evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
+    assert row['semimajorax_sat'] > _PS0D_SMA
+    assert row['axial_period'] > _PS0D_AXIAL_PERIOD
+
+
 @pytest.mark.parametrize('limited', [False, True])
 def test_ps0d_refuses_partial_heat_interval(limited):
     """Stop if the orbit cannot account for the full interval of prescribed heat."""
@@ -968,7 +983,7 @@ def test_ps0d_refuses_partial_heat_interval(limited):
         config.orbit.solver.max_substeps = 1
     before = hf_row.copy()
     reason = 'max_substeps' if limited else 'cumulative drift cap'
-    with pytest.raises(RuntimeError, match=reason):
+    with pytest.raises(SatelliteOrbitError, match=reason):
         evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
     assert hf_row == before
     assert tides_o.dt_yr is None
