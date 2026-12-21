@@ -36,6 +36,8 @@ runs the same modules with a grey atmosphere in place of AGNI. It takes about
 45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
 rows. The wall time of both runs is shorter on a machine with several free
 cores.
+Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
+oxygen budget, then conserve oxygen apart from losses to space.
 
 **Where to find the default for each parameter.** The configuration reference
 pages listed above give the default value of every parameter in their

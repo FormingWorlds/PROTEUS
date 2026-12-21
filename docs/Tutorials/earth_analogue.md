@@ -254,6 +254,8 @@ to ~0.5%.
   and `orbit.semimajoraxis = 0.723`, to explore the effect of higher
   instellation on solidification. The config stops that run at 3 Myr, where
   its mantle is still ~9% molten.
+  The reference solve at IW+2 sets the initial oxygen budget, which the Venus run
+  conserves apart from oxygen lost to space.
 - **CHILI comparison**: See the
   [CHILI intercomparison tutorial](chili_intercomparison.md) for
   multi-model comparison plots.
