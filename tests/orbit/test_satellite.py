@@ -1907,3 +1907,36 @@ def test_ps0d_tangent_synchronism():
     with pytest.raises(RuntimeError, match='synchronism'):
         ps0d(row, 1.1 * years, _precise_config())
     assert row['semimajorax_sat'] == a
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['BDF', 'LSODA'])
+def test_ps0d_stage_overshoot_before_synchronism(method):
+    """Distinguish a predictor beyond synchronism from a step with enough heat to reach it."""
+    from scipy.optimize import brentq
+
+    row = _circular_row(20)
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_int'], row['M_sat'], row['C_int']
+    mu = mass * moon / (mass + moon)
+    gm = const_G * (mass + moon)
+    spin = 1.001 * np.sqrt(gm / a**3)
+    total = inertia * spin + mu * np.sqrt(gm * a)
+
+    def remaining(distance):
+        """Return the spin rate minus the orbital frequency in rad/s."""
+        return (total - mu * np.sqrt(gm * distance)) / inertia - np.sqrt(gm / distance**3)
+
+    limit = brentq(remaining, a, 1.1 * a)
+    drop = (
+        inertia * (spin**2 - gm / limit**3) / 2
+        + const_G * mass * moon * (1 / limit - 1 / a) / 2
+    )
+    years = drop / (row['Q_tidal_W'] * secs_per_year)
+    assert years > 0
+    row['axial_period'] = 2 * np.pi / spin
+    config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(method=method)))
+    with pytest.raises(RuntimeError, match='synchronism'):
+        ps0d(row, 1.01 * years, config)
+    ps0d(row, 0.9999 * years, config)
+    assert a < row['semimajorax_sat'] < limit
+    assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / row['semimajorax_sat'] ** 3)
