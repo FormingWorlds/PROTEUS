@@ -1081,14 +1081,10 @@ def test_run_obliqua_rejects_an_unrecognized_perturber(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_run_obliqua_dummy_interior_writes_single_tide_from_second_profile_entry(
-    monkeypatch, tmp_path
-):
-    """Under ``interior_energetics.module == 'dummy'``, the two-cell
-    profile hack writes ``interior_o.tides[0] = power_prf[1]``
-    (not ``power_prf[0]``). The asymmetric mock profile below
-    discriminates an off-by-one index regression.
-    """
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rates', [(1e-9, 7e-7), (1e-9, 0.0), (0.0, 0.0)])
+def test_run_obliqua_dummy_interior_conserves_shell_power(monkeypatch, tmp_path, rates):
+    """The dummy mantle must absorb the power of both equal-thickness shells."""
     from proteus.orbit import obliqua as obliqua_mod
 
     _patch_identity_conversions(monkeypatch, obliqua_mod)
@@ -1104,7 +1100,10 @@ def test_run_obliqua_dummy_interior_writes_single_tide_from_second_profile_entry
         'M_star': 2.0e30,
     }
 
-    power_prf = np.array([1e-9, 7e-7])  # [0]=1e-9, [1]=7e-7: distinguishable
+    # Radii of 1, 2 and 3 Mm give shell volumes in the ratio 7 to 19.
+    interior_o.radius = np.array([1e6, 3e6])
+    power_prf = np.array(rates)
+    expected = (7 * rates[0] + 19 * rates[1]) / 26
     fake_jl = _make_fake_jl(
         power_prf=power_prf,
         power_blk=1.0,
@@ -1123,9 +1122,11 @@ def test_run_obliqua_dummy_interior_writes_single_tide_from_second_profile_entry
         config=cfg,
     )
 
-    assert interior_o.tides[0] == pytest.approx(7e-7, rel=1e-12)
-    # Discrimination: not the first profile entry.
-    assert interior_o.tides[0] != pytest.approx(1e-9, rel=1e-6)
+    assert interior_o.tides.shape == (1,)
+    assert interior_o.tides[0] == pytest.approx(expected, rel=1e-12, abs=0)
+    if rates[0] != rates[1]:
+        assert expected != pytest.approx(rates[1], rel=1e-12, abs=0)
+        assert expected != pytest.approx(np.mean(rates), rel=1e-12, abs=0)
 
 
 def test_run_obliqua_spider_interior_reverses_and_conserves_total_power(monkeypatch, tmp_path):
