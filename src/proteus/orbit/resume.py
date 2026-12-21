@@ -14,6 +14,7 @@ from proteus.orbit.hansen import (
     HansenEccentricityError,
     check_hansen_eccentricity,
     default_k_limits,
+    response_covers,
 )
 from proteus.utils.helper import atomic_target, format_subyear_time
 
@@ -113,7 +114,6 @@ def _read(ds, orbit, row, cells):
         )
     ):
         raise ValueError('orbit snapshot does not match the model, time or orbit')
-    check_hansen_eccentricity(row['eccentricity_sat'])
     tides = Tides_t()
     for key in _CLOCKS:
         value = ds.getncattr(key)
@@ -136,6 +136,9 @@ def _read(ds, orbit, row, cells):
         or not ((order == 0) | (order == 2)).any()
     ):
         raise ValueError('invalid tidal modes')
+    if orbit.module == 'obliqua' and row['eccentricity_sat'] > 0.9:
+        if not response_covers(row['eccentricity_sat'], nmk, orbit.obliqua.m):
+            raise ValueError('incomplete tidal response')
     low, high = default_k_limits()
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk)
     if kmin < low or kmax > high:
@@ -181,6 +184,7 @@ def restore_orbit(orbit, folder, row, interior):
         return Tides_t(needs_response=True)
     if not _active(orbit):
         return Tides_t()
+    check_hansen_eccentricity(row['eccentricity_sat'])
     path = _path(folder, row)
     try:
         if not os.path.isfile(path):

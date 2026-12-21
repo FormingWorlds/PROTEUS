@@ -33,6 +33,8 @@ def _bracketed_kepler(M, e):
     Obliqua's kepler_safe bracket follows from 0 <= E - M = e sin(E) <= e
     between periapsis and apoapsis. Reflect the second half about apoapsis.
     """
+    if not np.all(np.isfinite(M)):
+        raise ValueError('Mean anomaly must be finite')
     M = np.mod(M, 2 * np.pi)
     reflect = M > np.pi
     M = np.where(reflect, 2 * np.pi - M, M)
@@ -49,7 +51,7 @@ def _bracketed_kepler(M, e):
         )
         E = np.where(f == 0, E, trial)
         if done.all():
-            return np.where(reflect, 2 * np.pi - E, E)
+            return np.mod(np.where(reflect, 2 * np.pi - E, E), 2 * np.pi)
         lo, hi = np.where(done, E, lo), np.where(done, E, hi)
     raise ArithmeticError(f'Kepler iteration failed at eccentricity {e}')
 
@@ -99,6 +101,8 @@ def _resolved_spectrum(n, m, e, minimum=0):
     """Resolve the periapsis passage with Obliqua's spectral energy criterion.
 
     The passage time in units of orbital period scales as (1-e)**1.5.
+    The half-angle identity gives 1 - cos(E) without cancellation. The
+    real and imaginary parts of phase are cos(v) and sin(v) at true anomaly v.
     The signal at negative mean anomaly is the complex conjugate at positive M.
     """
     if not 0 <= e < 1:
@@ -107,9 +111,9 @@ def _resolved_spectrum(n, m, e, minimum=0):
     for exponent in range(power, 27):
         N = 2**exponent
         E = kepler_newton(np.arange(N // 2 + 1) * (2 * np.pi / N), e)
-        d = 2 * np.sin(E / 2) ** 2
-        radius = (1 - e) + e * d
-        phase = ((1 - e) - d + 1j * np.sqrt((1 - e) * (1 + e)) * np.sin(E)) / radius
+        one_minus_cos = 2 * np.sin(E / 2) ** 2
+        radius = (1 - e) + e * one_minus_cos
+        phase = ((1 - e) - one_minus_cos + 1j * np.sqrt((1 - e) * (1 + e)) * np.sin(E)) / radius
         signal = radius**n * phase**m
         X = fftshift(fft(np.r_[signal, signal[-2:0:-1].conj()])).real / N
         k = np.arange(-N // 2, N // 2)
@@ -135,7 +139,8 @@ def hansen_fft(n, m, e, kmin, kmax, N=None):
     kmax : int
         Maximum k value for which to compute the coefficient.
     N : int, optional
-        Number of points for FFT. If None, it will be chosen adaptively.
+        Number of Fourier samples. Above 0.9 this is a minimum. The
+        spectral energy criterion determines the final sample count.
 
     Returns
     -------
@@ -211,6 +216,7 @@ class _KRangeTable:
     e_grid: NDArray[np.floating]
     kmin: NDArray[np.integer]
     kmax: NDArray[np.integer]
+    by_order: dict[int, NDArray[np.integer]] | None = None
 
 
 _hansen_table: Optional[_HansenTable] = None
@@ -257,13 +263,11 @@ def check_hansen_eccentricity(e: float, grid: NDArray[np.floating] = _FULL_GRID)
 
 
 def _select_k_range(
-    e: float, threshold: float = 0.001, k_search_max: int = 500, pad: int = 2
+    e: float, threshold: float = 0.001, k_search_max: int = 500, pad: int = 2, orders=(0, 2)
 ) -> tuple[int, int]:
-    """Widest [kmin, kmax] (padded) such that the m=0 and m=2 Hansen
-    branches (the dissipative/heating-relevant ones) both have |X_k| below
-    `threshold` everywhere outside it."""
+    """Pad the union of harmonic ranges above the amplitude threshold for the selected orders."""
     lo_all, hi_all = [], []
-    for m in (0, 2):
+    for m in orders:
         if e > 0.9:
             k, X = _resolved_spectrum(-3, m, e)
         else:
@@ -293,11 +297,16 @@ def init_k_range_table(
         return
 
     e_grid = _FULL_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
-    kmins = np.empty(len(e_grid), dtype=int)
-    kmaxs = np.empty(len(e_grid), dtype=int)
+    bounds = {m: np.empty((len(e_grid), 2), dtype=int) for m in (0, 2)}
     for i, e in enumerate(e_grid):
-        kmins[i], kmaxs[i] = _select_k_range(e)
-    _k_range_table = _KRangeTable(e_grid=e_grid, kmin=kmins, kmax=kmaxs)
+        if e < 0.9:
+            bounds[0][i] = bounds[2][i] = _select_k_range(e)
+        else:
+            for m in bounds:
+                bounds[m][i] = _select_k_range(e, orders=(m,))
+    kmins = np.minimum(bounds[0][:, 0], bounds[2][:, 0])
+    kmaxs = np.maximum(bounds[0][:, 1], bounds[2][:, 1])
+    _k_range_table = _KRangeTable(e_grid, kmins, kmaxs, bounds)
     log.info(
         f'k-range table built: {len(e_grid)} grid points'
         f'(e in [{e_grid.min():.3f}, {e_grid.max():.3f}], '
@@ -311,18 +320,50 @@ def kmin_kmax_for_e(e: float) -> tuple[int, int]:
     At a grid point use its own range. Between points include both ranges
     because a harmonic can exceed the cutoff before the next grid point.
     """
+    table, left, right = _bracket(e)
+    return (
+        int(min(table.kmin[left], table.kmin[right])),
+        int(max(table.kmax[left], table.kmax[right])),
+    )
+
+
+def _bracket(e):
+    """Select the grid point or the two neighbours around eccentricity e."""
     if _k_range_table is None:
         init_k_range_table()
     table = _k_range_table
     check_hansen_eccentricity(e, table.e_grid)
     nodes = _DEFAULT_K_BOUNDARIES if table.e_grid is _FULL_GRID else table.e_grid
     right = np.searchsorted(nodes, e)
-    if nodes[right] == e:
-        return int(table.kmin[right]), int(table.kmax[right])
-    return (
-        int(min(table.kmin[right - 1], table.kmin[right])),
-        int(max(table.kmax[right - 1], table.kmax[right])),
-    )
+    return table, right if nodes[right] == e else right - 1, right
+
+
+def response_covers(e, modes, orders):
+    """Check each active order of a high-eccentricity Obliqua response.
+
+    The degree-two tide uses the positive half of order zero and its
+    reflection. Order two has independent negative and positive limits.
+    """
+    table, left, right = _bracket(e)
+    for m in orders:
+        if m not in (0, 2):
+            continue
+        limits = table.by_order[m]
+        low = min(limits[left, 0], limits[right, 0])
+        high = max(limits[left, 1], limits[right, 1])
+        k = modes[(modes[:, 0] == 2) & (modes[:, 1] == m), 2]
+        if not k.size or k.max() < high or (m == 2 and k.min() > low):
+            return False
+    return True
+
+
+def response_limit():
+    """Return the largest eccentricity available to both active tables."""
+    init_k_range_table()
+    limit = min(HANSEN_LIMIT, _k_range_table.e_grid[-1])
+    if _hansen_table is not None and not _hansen_table.expandable:
+        limit = min(limit, _hansen_table.e_grid[-1])
+    return limit
 
 
 def padded_k_range_for_evection(
@@ -341,6 +382,8 @@ def padded_k_range_for_evection(
     init_k_range_table()
     grid = _k_range_table.e_grid
     check_hansen_eccentricity(e_now, grid)
+    if padding_factor == 0:
+        return kmin_kmax_for_e(e_now)
     e_pad = e_now + abs(padding_factor * de_dt_yr) * max(dt_next_yr, 0.0)
     if e_cap is not None:
         e_pad = min(e_pad, max(e_now, e_cap))
@@ -351,11 +394,7 @@ def default_k_limits(*, base=False) -> tuple[int, int]:
     """Cover both signs of every selected harmonic for the order-zero tide."""
     init_k_range_table()
     table = _k_range_table
-    stop = (
-        np.searchsorted(table.e_grid, 0.9, side='right')
-        if base and table.e_grid is _FULL_GRID
-        else None
-    )
+    stop = len(_DEFAULT_E_GRID) if base and table.e_grid is _FULL_GRID else None
     limit = max(-int(table.kmin[:stop].min()), int(table.kmax[:stop].max()))
     return -limit, limit
 
@@ -386,6 +425,9 @@ def init_hansen_table(
         kmax = high if kmax is None else kmax
 
     e_grid = _DEFAULT_E_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
+    if expandable and _k_range_table is not None and _k_range_table.e_grid is not _FULL_GRID:
+        expandable = False
+        e_grid = _k_range_table.e_grid
     n_k = kmax - kmin + 1
     values = {m: np.zeros((len(e_grid), n_k)) for m in range(-n_deg, n_deg + 1)}
 
@@ -452,6 +494,11 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
         )
 
     check_hansen_eccentricity(e, table.e_grid)
+    if len(table.e_grid) == 1:
+        lo, hi = kmin - table.kmin, kmax - table.kmin + 1
+        return np.arange(kmin, kmax + 1), {
+            m: v[0, lo:hi].copy() for m, v in table.values.items()
+        }
     idx = np.searchsorted(table.e_grid, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 2)
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]

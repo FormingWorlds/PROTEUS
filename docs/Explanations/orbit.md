@@ -10,9 +10,7 @@ Your browser does not support the video tag.
 
 # Orbital dynamics
 
-This page describes the orbital dynamics included within PROTEUS, how
-its config options combine, and how the physics is validated. For the
-config field tables themselves, see
+Tides change the spin of a planet and the orbit of its satellite. The energy dissipated by tides heats the interior. This page explains which tidal response each orbit model uses and how to check the result. For the input fields, see
 [Star and orbit configuration](../Reference/config/star_orbit.md). For the
 one-paragraph summaries of each tidal module, see
 [Tidal evolution: Obliqua, Lovepy](model.md#tidal-evolution-obliqua-lovepy)
@@ -464,13 +462,17 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The Hansen coefficients give the amplitude of each harmonic at a given eccentricity. For order 0, the coefficients at $k$ and $-k$ are equal. The calculation needs both signs even if the response contains only positive harmonics. For order 2, the two coefficients differ. The code checks both ends of this spectrum independently. It includes every harmonic with amplitude at least 0.001 in either order and adds two harmonics at each end.
+**Why does an eccentric orbit need more harmonics?** Most of the tide acts near closest approach. The shorter that passage, the more frequencies the model needs to describe it.
 
-The default table covers eccentricities up to 0.9 and stores both signs up to $|k|=460$. A higher eccentricity or a wider harmonic request extends it to 0.95 and $|k|=1432$. Above 0.9 the solver brackets the eccentric anomaly and bisects the interval if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics with index $k$. A Hansen coefficient gives the amplitude of each harmonic. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately. The default window includes amplitudes of at least 0.001 in either order and two extra harmonics at each end.
 
-Near evection, Obliqua can use a forecast of the satellite eccentricity to select the harmonics for the next step. The forecast stops at 0.95. At a grid point the model uses that point's range. Between points it includes both neighbours' ranges and interpolates the coefficients linearly. If a satellite trial above 0.9 needs a wider Obliqua response, the model recomputes the response at the start of the substep with the full harmonic range and retries once.
+- Through eccentricity 0.9 the default table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
+- Above 0.9 the Kepler solver bisects the bracket if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+- Between grid points the code interpolates linearly and includes both neighbours' harmonic ranges. At 0.8785 the example in the [quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity) gives a power error of 0.1356%. Only the midpoints above 0.9 in that example meet the $10^{-4}$ target as a group.
 
-If a trial leaves the grid, the solver starts again at the last accepted orbit with a smaller step. Later steps can grow up to the requested limit. An initial eccentricity or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity).
+Near evection, Obliqua can use a forecast up to 0.95. If a satellite trial above 0.9 needs a wider response, the model recomputes it at the accepted orbit and retries once. If a trial leaves the grid, the orbit solver reduces the step. An initial orbit outside the table raises `HansenRangeError`.
+
+At eccentricity 0.95, an Obliqua `solid1d` calculation with 3 layers and 4990 modes took 43.9 s per call (median of 3 warm calls), and the 5 maps alone would need 3.31 GiB for 99 layers.
 
 ## Adaptive substep controller
 

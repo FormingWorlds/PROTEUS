@@ -579,7 +579,7 @@ def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
 def test_harmonic_window_at_nominal_grid_node(monkeypatch):
     """Retain the sectoral harmonic k = 327 above the cutoff just below e = 0.88."""
 
-    def window(e):
+    def window(e, **kwargs):
         """Compute the windows at the node and its two neighbours."""
         return _select_k_range(e) if 0.876 < e < 0.884 else (-2, 4)
 
@@ -681,7 +681,7 @@ def test_evection_forecast_spans_the_high_eccentricity_spectrum(monkeypatch):
     select = hansen_mod._select_k_range
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(
-        hansen_mod, '_select_k_range', lambda e: select(e) if e >= 0.9 else (-4, 6)
+        hansen_mod, '_select_k_range', lambda e, **kw: select(e, **kw) if e >= 0.9 else (-4, 6)
     )
     assert kmin_kmax_for_e(0.9) == (-333, 460)
     assert kmin_kmax_for_e(0.92) == (-485, 664)
@@ -700,12 +700,18 @@ def test_hansen_extension_matches_eccentric_anomaly_integral(monkeypatch, valida
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_FULL_GRID', np.array([0.0, 0.9, 0.92, 0.95]))
+    monkeypatch.setattr(hansen_mod, '_DEFAULT_K_BOUNDARIES', hansen_mod._FULL_GRID)
     init_k_range_table()
     # Keep one full low node to compare its coefficients before and after extension.
     monkeypatch.setattr(hansen_mod, '_DEFAULT_E_GRID', np.array([0.0, 0.9]))
     init_hansen_table()
     prior = get_all_m_hansen(0.9, 2, -460, 460)[1]
-    modes = np.array([-1432, -1062, -485, -40, -2, 0, 2, 40, 485, 664, 1062, 1432])
+    k, wide = get_all_m_hansen(0.9, 2, -461, 461)
+    np.testing.assert_array_equal(k[[0, -1]], [-461, 461])
+    np.testing.assert_array_equal(wide[2][1:-1], prior[2])
+    modes = np.array(
+        [-1432, -1062, -592, -485, -258, -40, -2, 0, 2, 40, 258, 485, 592, 664, 1062, 1432]
+    )
     errors = []
     for e in (0.92, 0.95):
         k, values = get_all_m_hansen(e, 2, -1432, 1432)
@@ -777,3 +783,25 @@ def test_bracketed_kepler_returns_a_finite_wrapped_angle():
     assert kepler_newton(-1e-25, 0.95) == 0
     with pytest.raises(ValueError, match='anomaly'):
         kepler_newton(np.nan, 0.95)
+
+
+@pytest.mark.parametrize('bad', [-0.001, 1.0, np.nan, np.inf])
+def test_invalid_elliptic_orbit(bad):
+    """Only finite elliptic eccentricities define the Fourier spectrum."""
+    with pytest.raises(ValueError, match='eccentricity'):
+        kepler_newton(0.0, bad)
+    with pytest.raises(ValueError, match='eccentricity'):
+        hansen_fft(-3, 2, bad, -2, 4)
+    with pytest.raises(ValueError, match='eccentricity'):
+        hansen_mod._resolved_spectrum(-3, 2, bad)
+
+
+def test_single_eccentricity_grid(monkeypatch):
+    """Use one custom node only at its own eccentricity."""
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_hansen_table(np.array([0.5]), -4, 4)
+    k, values = get_all_m_hansen(0.5, 2, -2, 3)
+    np.testing.assert_array_equal(k, np.arange(-2, 4))
+    np.testing.assert_allclose(values[2], hansen_fft(-3, 2, 0.5, -4, 4)[1][2:8])
+    with pytest.raises(hansen_mod.HansenEccentricityError):
+        get_all_m_hansen(0.49, 2, -2, 3)

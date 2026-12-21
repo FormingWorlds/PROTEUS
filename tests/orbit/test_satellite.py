@@ -1889,7 +1889,7 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
     config = _make_satellite_config(model)
     config.orbit.module = 'obliqua'
     config.orbit.perturber = 'satellite'
-    config.orbit.obliqua = SimpleNamespace(k_min='none', k_max='none')
+    config.orbit.obliqua = SimpleNamespace(k_min='none', k_max='none', m=[0, 2])
     tides = _make_ps1d_tides(0j)
     spin = row['axial_period']
     row['C_int'] *= 1.01

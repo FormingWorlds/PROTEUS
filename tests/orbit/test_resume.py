@@ -558,6 +558,7 @@ def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch):
     hansen.init_k_range_table(np.array([0.9, 0.95]))
     orbit, row, tides, interior = _case('ps1d')
     orbit.module = 'obliqua'
+    orbit.obliqua = SimpleNamespace(m=[0, 2])
     row['eccentricity_sat'] = 0.95
     for entry in tides.interactions:
         entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])

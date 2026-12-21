@@ -15,7 +15,7 @@ from scipy.interpolate import interp1d
 
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
-from proteus.orbit.hansen import padded_k_range_for_evection
+from proteus.orbit.hansen import kmin_kmax_for_e, padded_k_range_for_evection
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
 
@@ -56,30 +56,22 @@ def _padded_obliqua_k_range(
 
     e_now = float(hf_row['eccentricity_sat'])
     padding_factor = float(config.orbit.obliqua.evection_padding_factor)
-    forecast = tides_o.evection_zone_active and padding_factor > 0
-    if not forecast:
-        if e_now <= 0.9 or config.orbit.planet_satellite_model not in ('ps1d', 'ps1d_evec'):
-            return k_min_cfg, k_max_cfg
-        padding_factor = 0.0
-
-    t_now = float(hf_row['Time'])
-    e_prev = hf_row.get('_obliqua_prev_ecc')
-    t_prev = hf_row.get('_obliqua_prev_time')
-
-    de_dt_yr = 0.0
-    if e_prev is not None and t_prev is not None and t_now > t_prev:
-        de_dt_yr = (e_now - float(e_prev)) / (t_now - float(t_prev))
-
-    dt_next_yr = float(getattr(interior_o, 'dt', 0.0))
-
-    # Compute the padded k-range for the next macro-step
-    k_min_pad, k_max_pad = padded_k_range_for_evection(
-        e_now, de_dt_yr, dt_next_yr, padding_factor=padding_factor
-    )
-
-    if forecast:
+    if tides_o.evection_zone_active and padding_factor > 0:
+        t_now = float(hf_row['Time'])
+        e_prev = hf_row.get('_obliqua_prev_ecc')
+        t_prev = hf_row.get('_obliqua_prev_time')
+        de_dt_yr = 0.0
+        if e_prev is not None and t_prev is not None and t_now > t_prev:
+            de_dt_yr = (e_now - float(e_prev)) / (t_now - float(t_prev))
+        k_min_pad, k_max_pad = padded_k_range_for_evection(
+            e_now, de_dt_yr, float(interior_o.dt), padding_factor=padding_factor
+        )
         hf_row['_obliqua_prev_ecc'] = e_now
         hf_row['_obliqua_prev_time'] = t_now
+    elif e_now > 0.9 and config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        k_min_pad, k_max_pad = kmin_kmax_for_e(e_now)
+    else:
+        return k_min_cfg, k_max_cfg
 
     # Enforce user-supplied k_min/k_max
     if isinstance(k_min_cfg, int):
