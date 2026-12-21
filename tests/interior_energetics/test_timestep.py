@@ -3213,6 +3213,15 @@ def test_ps0d_limits_the_heat_interval(period, flux):
     hist = _make_hf_all(dt_prev=1e6)
     dt = next_step(cfg, {}, row, hist, 1.0, interior_o=interior)
     assert next_step(cfg, {}, row, hist, 0.5, interior_o=interior) == pytest.approx(dt / 2)
+    if dt < 1:
+        # A step that ends in the first year only sets the initial orbit.
+        start = dict(row, Time=0.0)
+        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(1.0)
+        start['Time'] = 0.6
+        step = next_step(cfg, {}, start, hist, 1.0, interior_o=interior)
+        assert step == pytest.approx(max(0.4, dt))
+        start['Time'] = 1 - dt / 2
+        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(dt)
     assert row['C_int'] == 0.0 and row['Q_tidal_W'] == 0.0
     interior.dt = dt
     row['Q_tidal_W'] = power
