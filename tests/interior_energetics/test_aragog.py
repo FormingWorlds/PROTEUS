@@ -6582,6 +6582,7 @@ def test_cold_solid_retry_reports_transport_and_available_data(
     assert 'unphysical' in caplog.text and 'kappah_floor' in caplog.text
     assert ('lowt_extension' in caplog.text) == available
     assert ('wider' in caplog.text) != available
+    assert 'Could not check' not in caplog.text
     assert config.interior_struct.zalmoxis.lowt_extension is False
 
 
