@@ -1946,9 +1946,14 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'limits,wide', [((-10, 1600), (-1062, 1600)), ((-1200, 12), (-1200, 1432))]
+    'limits,wide,complete',
+    [
+        ((-10, 1600), (-1062, 1600), True),
+        ((-1200, 12), (-1200, 1432), True),
+        ((-10, 12), (-1062, 1432), False),
+    ],
 )
-def test_satellite_response_retry(monkeypatch, limits, wide):
+def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     """A missing harmonic needs a fresh response at the accepted spin and a full step."""
     from proteus.orbit import common, satellite, wrapper
 
@@ -1968,7 +1973,7 @@ def test_satellite_response_retry(monkeypatch, limits, wide):
 
     def rate(t, y):
         """Damp eccentricity by 0.01 per year once the response covers the trial."""
-        if t > 0 and not refreshes:
+        if t > 0 and not (refreshes and complete):
             failures.append(t)
             raise hansen_mod.HansenResponseError('Missing harmonic')
         return np.array([-0.01])
@@ -1980,10 +1985,15 @@ def test_satellite_response_retry(monkeypatch, limits, wide):
 
     monkeypatch.setattr(wrapper, '_update_tides', refresh)
     interior = _make_interior_for_c_planet(density=5500.0)
-    satellite._advance_satellite(solve, start, row, Tides_t(), 0.5, config, {}, interior)
+    try:
+        satellite._advance_satellite(solve, start, row, Tides_t(), 0.5, config, {}, interior)
+    except hansen_mod.HansenResponseError:
+        assert not complete
+    else:
+        assert complete
     assert refreshes == [(start['axial_period'], *wide)]
-    assert len(failures) == 1
-    assert row['eccentricity_sat'] == pytest.approx(0.915, abs=1e-14)
+    assert len(failures) == (1 if complete else 2)
+    assert row['eccentricity_sat'] == pytest.approx(0.915 if complete else 0.92, abs=1e-14)
     assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == limits
 
 

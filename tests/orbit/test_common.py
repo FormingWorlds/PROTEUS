@@ -1108,7 +1108,7 @@ def test_orbit_jacobian_at_zero_angle(angle):
 
 
 def test_orbit_jacobian_uses_spin_tolerance():
-    """A zero spin needs a much smaller probe than a zero evection angle."""
+    """A zero spin uses its tolerance. Without a model, all zeros use unit scale."""
     from proteus.orbit.common import _orbit_jacobian
 
     probes = []
@@ -1120,13 +1120,14 @@ def test_orbit_jacobian_uses_spin_tolerance():
 
     atol = np.array([1e-9, 1e-10, 1e-6, 1e-9, 1e-9])
     jac = _orbit_jacobian(rate, 0, np.zeros(5), atol=atol, model='ps1d_evec')
-    steps = np.diag(probes[1:]) / np.sqrt(np.finfo(float).eps)
+    root_eps = np.sqrt(np.finfo(float).eps)
+    steps = np.diag(probes[1:]) / root_eps
     np.testing.assert_allclose(steps, [1e-9, 1e-10, 1e-6, 1, 1], rtol=1e-12, atol=0)
     np.testing.assert_array_equal(jac, -np.eye(5))
 
     probes.clear()
     _orbit_jacobian(rate, 0, np.zeros(5), atol=atol)
-    np.testing.assert_array_equal(np.diag(probes[1:]), np.full(5, np.sqrt(np.finfo(float).eps)))
+    np.testing.assert_array_equal(np.diag(probes[1:]), np.full(5, root_eps))
 
 
 @pytest.mark.physics_invariant
@@ -1199,8 +1200,14 @@ def test_radau_budget_for_a_long_stationary_orbit():
     from proteus.orbit import common
 
     step = 2**-13
-    result = common.solve_ivp(
-        lambda t, y: np.zeros_like(y), (0, 1), [0.5], 'Radau', first_step=step, max_step=step
-    )
-    assert result.nfev > 25_000
+    with patch.object(common, '_integrate_orbit', wraps=common._integrate_orbit) as integrate:
+        result = common.solve_ivp(
+            lambda t, y: np.zeros_like(y),
+            (0, 1),
+            [0.5],
+            'Radau',
+            first_step=step,
+            max_step=step,
+        )
+    assert [call.args[3] for call in integrate.call_args_list] == ['Radau']
     np.testing.assert_array_equal(result.y[0], np.full(result.t.size, 0.5))

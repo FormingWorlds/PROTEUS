@@ -877,7 +877,7 @@ def test_harmonic_search_at_eccentricity_threshold():
         patch.object(h, '_bracketed_kepler', wraps=h._bracketed_kepler) as bisect,
         patch.object(h, '_resolved_spectrum', wraps=h._resolved_spectrum) as resolve,
     ):
-        assert hansen_mod._select_k_range(0.9, k_search_max=50) == (-52, 52)
+        assert h._select_k_range(0.9, k_search_max=50) == (-52, 52)
     assert not bisect.called and not resolve.called
 
 
@@ -889,4 +889,5 @@ def test_periapsis_spectrum_energy(eccentricity, max_transforms):
         k, x = hansen_mod._resolved_spectrum(-3, 2, eccentricity)
     energy = abs(x) ** 2
     assert energy[abs(k) > len(k) // 4].sum() <= 1e-13 * energy.sum()
+    assert len(k) <= 8192
     assert 1 <= transform.call_count <= max_transforms

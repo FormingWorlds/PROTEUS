@@ -551,9 +551,9 @@ def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize('eccentricity', [0.9, 0.95])
+@pytest.mark.parametrize('eccentricity', [0.9, 0.95], ids=['threshold', 'limit'])
 def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch, eccentricity):
-    """A wide order zero cannot supply a missing prograde order-two mode."""
+    """Only above 0.9 does a missing order-two mode require a fresh response."""
     from proteus.orbit import hansen
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
