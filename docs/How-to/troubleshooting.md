@@ -166,8 +166,9 @@ tar -xf data/data.tar -C data 21p000_orbit.nc
 
 If you cannot recover the orbit snapshot, the first step depends on the orbit model.
 
-- [Star-planet tides](usage_running.md#resuming-a-run-with-star-planet-tides) with `sp1d` give an approximate first step.
-- For [satellite tides](usage_running.md#resuming-a-run-with-a-satellite), PROTEUS can take an approximate step or stop near evection resonance.
+- For [star-planet tides](usage_running.md#resuming-a-run-with-star-planet-tides) with `sp1d`, PROTEUS takes an approximate first step.
+- For [satellite tides](usage_running.md#resuming-a-run-with-a-satellite), PROTEUS takes an approximate first step unless `ps1d_evec` needs the missing history near evection resonance.
+  In that case, PROTEUS stops.
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 

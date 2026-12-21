@@ -40,10 +40,10 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-The orbit snapshot supplies the tidal state for the first step after a restart.
+The orbit snapshot supplies the tidal response, heat source, melt fraction and orbit substep for the first step after a restart.
 PROTEUS writes `data/<time>_orbit.nc` in NetCDF format once the tidal responses are available.
 
-- For [star-planet tides](../How-to/usage_running.md#resuming-a-run-with-star-planet-tides) (`orbit.star_planet_model = 'sp1d'`), the file holds the response of the planet to the star. The star has no tidal response in this model.
+- For [star-planet tides](../How-to/usage_running.md#resuming-a-run-with-star-planet-tides) (`orbit.star_planet_model = 'sp1d'` and `orbit.perturber = 'star'`), the file holds the response of the planet to the star. The star has no tidal response in this model.
 - For [satellite tides](../How-to/usage_running.md#resuming-a-run-with-a-satellite) (`orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`), the file holds the response of the planet to the satellite and that of the satellite to the planet.
 
 NetCDF checks the Fletcher32 checksum of each array chunk on read.
@@ -76,7 +76,7 @@ In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 | `planet_real`, `planet_imag` | All | Real and imaginary parts of the planet's dimensionless Love numbers per mode |
 | `satellite_sigma` | Satellite | Forcing frequencies on the satellite (rad/s) |
 | `satellite_real`, `satellite_imag` | Satellite | Real and imaginary parts of the satellite's dimensionless Love numbers per mode |
-| `ecc_history` | Satellite | Pairs of time (yr) and eccentricity |
+| `ecc_history` | Satellite | Recent pairs of time (yr) and satellite eccentricity |
 | `band_history` | Satellite | Up to 2 relative distances from resonance |
 
 ## Status codes

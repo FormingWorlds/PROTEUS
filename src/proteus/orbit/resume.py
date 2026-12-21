@@ -40,6 +40,16 @@ def _model(orbit):
     return None
 
 
+def _star_error(orbit, row):
+    """Return the reason a star orbit cannot identify a snapshot, if any."""
+    if orbit.perturber != 'star':
+        return "sp1d requires orbit.perturber = 'star'"
+    for key in _STAR_ROW:
+        if not np.isfinite(row[key]):
+            return f'nonfinite star orbit coordinate {key}'
+    return None
+
+
 def _fields(model, row):
     """Select the interactions, orbit coordinates and clocks for this model."""
     if model == 'sp1d':
@@ -65,7 +75,7 @@ def save_orbit(orbit, folder, row, tides, interior):
     model = _model(orbit)
     if not model or not tides.interactions:
         return
-    if model == 'sp1d' and orbit.perturber != 'star':
+    if model == 'sp1d' and _star_error(orbit, row):
         return
     pairs, coordinates, clocks = _fields(model, row)
     planet = tides.get(*pairs[0])
@@ -124,14 +134,14 @@ def _array(ds, name, shape):
 def _read(ds, orbit, model, row, cells):
     """Read into fresh objects so an incomplete file cannot supply half a response."""
     pairs, coordinates, clocks = _fields(model, row)
-    values = list(coordinates.values())
+    if model == 'sp1d' and (reason := _star_error(orbit, row)):
+        raise ValueError(reason)
     if (
         ds.model != model
-        or (model == 'sp1d' and (orbit.perturber != 'star' or not np.isfinite(values).all()))
         or ds.module != orbit.module
         or not np.array_equal(
             [ds.getncattr(k) for k in coordinates],
-            values,
+            list(coordinates.values()),
             equal_nan=True,
         )
     ):

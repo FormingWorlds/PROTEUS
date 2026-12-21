@@ -67,13 +67,15 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 ### Resuming a run with star-planet tides
 
 For `orbit.star_planet_model = 'sp1d'`, set `orbit.perturber = 'star'`.
+PROTEUS needs the response of the planet to the star to save and restore this orbit.
 Keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
 PROTEUS checks the orbit model and tidal module against the configuration.
 The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
-The solver uses the saved substep if available and `orbit.solver.dt0_yr` otherwise.
+The adaptive orbit solver uses the saved substep.
+If the snapshot has no substep (`dt_yr = -1`), the solver starts from `orbit.solver.dt0_yr`.
 PROTEUS then computes the response for the next step.
 
 **If the file is missing, damaged or inconsistent**, PROTEUS warns you that the first step is approximate.
@@ -132,7 +134,7 @@ The selected row can precede the last helpfile row.
 
 PROTEUS schedules snapshots by step count (`params.out.write_mod`) and elapsed time (`params.out.dt_write_rel`).
 If the last accepted step fell between scheduled snapshots, it can have a final atmosphere snapshot but no orbit snapshot.
-The restart checks for [star-planet tides](#resuming-a-run-with-star-planet-tides) and [satellite tides](#resuming-a-run-with-a-satellite) still apply.
+If PROTEUS selects that row, follow the instructions for a missing orbit snapshot under [star-planet tides](#resuming-a-run-with-star-planet-tides) or [satellite tides](#resuming-a-run-with-a-satellite).
 For `ps1d_evec`, the default `params.out.write_mod = 1` saves the orbit at each accepted step once both responses are available.
 
 !!! note "The resumed run can stop again"
