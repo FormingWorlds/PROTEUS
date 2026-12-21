@@ -663,6 +663,27 @@ def test_orbit_solver_cannot_integrate_past_the_hansen_limit(tidal_grid):
 
 
 @pytest.mark.physics_invariant
+def test_orbit_jacobian_resolves_synchronous_spin_at_the_hansen_limit(tidal_grid):
+    """Resolve the k = 2 torque slope at synchronism and the inward eccentricity slope."""
+    from proteus.orbit.common import _orbit_jacobian
+
+    n = 2.0e-7  # mean motion [rad/s]
+    scale = 1.0e-4 * n
+
+    def rate(t, y):
+        """Return the spin acceleration, eccentricity rate and accumulated change rate."""
+        spin, e, change = y
+        tidal_grid.get_all_m_hansen(e, 2, -2, 2)
+        return np.array([-(n**2) * np.tanh(2 * (spin - n) / scale), n * (0.9 - e), -n * change])
+
+    state = np.array([n, 0.9, 0.0])
+    jac = _orbit_jacobian(rate, 0.0, state)
+    np.testing.assert_array_equal(state, [n, 0.9, 0.0])
+    expected = np.diag([-2 * n**2 / scale, -n, -n])
+    np.testing.assert_allclose(jac, expected, rtol=1e-7, atol=0.0)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', ['Radau', 'BDF'])
 def test_orbit_jacobian_at_hansen_edge(tidal_grid, method):
     """The eccentricity stays at the upper limit while a second coordinate decays."""
