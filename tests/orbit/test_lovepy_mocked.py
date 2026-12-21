@@ -23,7 +23,7 @@ Module scope:
   - dummy / boundary: fully-liquid early return when ``visc[0] <
     visc_thresh`` returns 0.0 and writes no tides.
   - dummy / boundary: heated branch builds the two-cell three-edge
-    arrays, calls ``calc_lovepy_tides``, writes the per-cell power
+    arrays, calls ``calc_lovepy_tides``, writes the mass mean of the rates
     into ``interior_o.tides[0]``, and returns Imk2.
   - spider / aragog: fully-liquid early return when ``i_top <= 1``.
   - spider / aragog: heated branch builds per-cell arrays up to
@@ -263,20 +263,10 @@ def test_run_lovepy_aragog_returns_zero_when_full_mantle_below_visc_thresh(monke
 # ---------------------------------------------------------------------------
 
 
-def test_run_lovepy_dummy_heated_branch_writes_tides_and_returns_imk2(monkeypatch):
-    """Heated dummy / boundary path: ``run_lovepy`` packages the
-    two-cell three-edge arrays, calls ``calc_lovepy_tides``, writes
-    the per-cell power into ``interior_o.tides[0]``, and returns
-    ``float(Imk2)``.
-
-    Discrimination: per-cell tides slot is populated; return value
-    matches the Imk2 mock; calc_lovepy_tides called once. Also
-    covers the ``tides_o`` storage block reached on this path: the
-    hardcoded mode table, and the per-mode reality-condition mirror
-    for ``sigma``/``LNk`` -- (2,0,1) and (2,2,3) share the same sign
-    (forcing frequency -omega), (2,2,1) gets the opposite sign
-    (+omega) -- get written under ``primary='planet', perturber='star'``.
-    """
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['dummy', 'boundary'])
+def test_run_lovepy_single_layer_conserves_power_and_stores_modes(monkeypatch, module):
+    """The mantle absorbs the integrated profile even when only the outer shell heats."""
     from proteus.orbit import lovepy as lovepy_mod
 
     fake_jl = MagicMock(name='jl')
@@ -285,8 +275,9 @@ def test_run_lovepy_dummy_heated_branch_writes_tides_and_returns_imk2(monkeypatc
     monkeypatch.setattr(lovepy_mod, '_jlarr', lambda a: a)
     monkeypatch.setattr(lovepy_mod, '_jlsca', lambda s: s)
 
-    interior_o = _make_interior_t(module='dummy', nlev_s=3)
-    cfg = _make_config(module='dummy', visc_thresh=1e9, ncalc=1000)
+    interior_o = _make_interior_t(module=module, nlev_s=1)
+    interior_o.radius = np.array([1e6, 3e6])
+    cfg = _make_config(module=module, visc_thresh=1e9, ncalc=1000)
     hf_row = {'orbital_period': 1e7, 'eccentricity': 0.1}
     tides_o = Tides_t()
 
@@ -294,8 +285,11 @@ def test_run_lovepy_dummy_heated_branch_writes_tides_and_returns_imk2(monkeypatc
         hf_row, dirs={}, interior_o=interior_o, tides_o=tides_o, config=cfg
     )
     assert fake_jl.calc_lovepy_tides.call_count == 1
-    # Tides slot 0 populated from power_prf[1].
-    assert interior_o.tides[0] == pytest.approx(1.5e-6, rel=1e-12)
+    # The midpoint at 2 Mm leaves 19/26 of the mass in the outer shell.
+    expected = 1.5e-6 * 19 / 26
+    assert interior_o.tides[0] == pytest.approx(expected, rel=1e-12, abs=0)
+    assert expected != pytest.approx(1.5e-6)
+    assert expected != pytest.approx(0.75e-6)
     # Imk2 returned as Python float.
     assert isinstance(out, float)
     assert out == pytest.approx(-0.0125, rel=1e-12)
