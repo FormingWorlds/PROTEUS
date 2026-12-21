@@ -129,13 +129,13 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     `tools/chili_generate.py` derives the full intercomparison set
     under `input/chili/intercomp/` from the tutorial configs (nominal
     Earth and Venus, TRAPPIST-1 b/e/&alpha;, and the H/C inventory grid
-    specs). A nominal case equals its tutorial config in every field
-    except the output path, the redox state, which the generator sets to
-    the protocol value IW+4, the stop rule above, which the generator
-    sets for every case, the separation buoyancy described below, the
-    spectral file (Dayspring 48), the atmosphere grid (45 levels up to
-    10$^{-4}$ bar, without atmospheric conduction) and the energy-limited escape
-    scheme; unit tests keep the two in lockstep.
+    specs).
+    The generator changes the output path and holds the offset at IW+4
+    (`planet.fO2_source = "user_constant"`). It sets the stop rule above,
+    the separation buoyancy below and energy-limited escape.
+    It selects Dayspring 48 and 45 atmospheric levels up to 10$^{-4}$ bar
+    without atmospheric conduction. Tests compare all other settings of
+    each nominal case with the tutorial configuration.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of
     the star [^cite-lichtenberg2026]. PROTEUS runs this case and warns

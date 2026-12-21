@@ -2831,6 +2831,7 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = ic
+    interior_o.trap_snapshot = object()
     atmos_o = MagicMock()
 
     with (
@@ -2840,7 +2841,10 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
         ),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
+        run_interior(
+            {}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False, write_data=False
+        )
+    assert interior_o.trap_snapshot is None
     return hf_row
 
 

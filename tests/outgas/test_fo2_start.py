@@ -545,6 +545,16 @@ def test_a_seed_at_or_below_the_mass_threshold_warns_at_the_seed_call(caplog, th
         for _ in range(2):  # the seed call, then a conserving call
             _outgas(config, row, _Chemistry())
             assert caplog.text.count('outgas.mass_thresh') == int(warns)
+            if warns:
+                (msg,) = [
+                    r.getMessage()
+                    for r in caplog.records
+                    if 'outgas.mass_thresh' in r.getMessage()
+                ]
+                assert f'{O_SEED:.3e} kg' in msg
+                assert f'{thresh:.3e} kg' in msg
+                assert 'too small' in msg and 'IW-4.000' in msg
+                assert 'planet.fO2_source = "user_constant"' in msg and 'fixed' in msg
     assert row['O_kg_seed'] == O_SEED
 
 
@@ -804,3 +814,227 @@ def test_a_fallback_at_a_start_temperature_equal_to_t_ref_still_warns(caplog):
     assert len(caplog.messages) == 1 and 'seeding at the start state' in caplog.messages[0]
     assert row['T_O_seed'] == T_REF
     assert chem.calls[-1] == ('user_constant', T_REF, 0.6, True)
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+def test_resume_requires_the_original_implicit_source(tmp_path, version):
+    """A fixed offset must not become an oxygen inventory by omission."""
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
+    path = tmp_path / 'config.toml'
+    path.write_text('config_version = "3.3"\n')
+    with pytest.raises(ValueError, match='user_constant') as exc:
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'O_mode' not in str(exc.value)
+    path.write_text('[planet]\nfO2_source = "user_constant"\n')
+    fo2_start.check_resume_oxygen(_config(source='user_constant'), path, tmp_path)
+    path.write_text('[planet]\nfO2_source = "from_O_budget"\n')
+    with pytest.raises(ValueError, match='O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+@pytest.mark.parametrize('record', [None, '[bad', '', 'planet = 1', 'config_version = "9"'])
+def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, record):
+    """Both settings must be explicit without a readable oxygen record."""
+    if record is not None:
+        (tmp_path / 'init_coupler.toml').write_text(record)
+    path = tmp_path / 'config.toml'
+    source = 'planet.fO2_source = "from_O_budget"\n'
+    mode = 'planet.elements.O_mode = "ic_chemistry"\n'
+    for text, key in [('', 'fO2_source'), (source, 'O_mode'), (mode, 'fO2_source')]:
+        path.write_text(text)
+        with pytest.raises(ValueError, match=key) as exc:
+            fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+        assert str(tmp_path / 'init_coupler.toml') in str(exc.value)
+    path.write_text(source + mode)
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+@pytest.mark.parametrize('version', ['3.2', '3.3'])
+def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
+    """An explicit oxygen mass must not turn into a chemistry seed by omission."""
+    saved = tmp_path / 'init_coupler.toml'
+    source = 'planet.fO2_source = "from_O_budget"\n'
+    saved.write_text(f'config_version = "{version}"\n{source}planet.elements.O_mode = "kg"')
+    path = tmp_path / 'config.toml'
+    path.write_text(source)
+    with pytest.raises(ValueError, match='kg') as exc:
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'fO2_source' not in str(exc.value)
+    path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
+    with pytest.raises(ValueError, match='O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    saved.write_text('config_version = "3.3"\n')
+    path.write_text('')
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
+    """Distinguish a change by default from a request for a missing oxygen seed."""
+    sources = st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox'])
+    modes = st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
+    record = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+
+    @given(sources, modes, sources, modes, st.booleans(), st.booleans())
+    @settings(deadline=None)
+    def compare(old, old_mode, new, new_mode, set_source, set_mode):
+        """Compare a saved law with the choices in a resume file."""
+        record.write_text(
+            f'config_version = "3.3"\nplanet.fO2_source = "{old}"\n'
+            f'planet.elements.O_mode = "{old_mode}"\n'
+        )
+        source = f'planet.fO2_source = "{new}"\n' if set_source else ''
+        mode = f'planet.elements.O_mode = "{new_mode}"\n' if set_mode else ''
+        request.write_text(source + mode)
+        config = _config(
+            source=new if set_source else 'from_O_budget',
+            O_mode=new_mode if set_mode else 'ic_chemistry',
+        )
+        original = record.read_bytes()
+        seeded = old == 'from_O_budget' and old_mode == 'ic_chemistry'
+        wants_seed = (not set_source or new == 'from_O_budget') and (
+            not set_mode or new_mode == 'ic_chemistry'
+        )
+        if (not set_source and old != 'from_O_budget') or (
+            not set_mode and old_mode != 'ic_chemistry'
+        ):
+            with pytest.raises(ValueError, match='requested defaults change'):
+                fo2_start.check_resume_oxygen(config, request, tmp_path)
+        elif wants_seed and not seeded:
+            with pytest.raises(ValueError, match='supplies no initial O_kg_seed'):
+                fo2_start.check_resume_oxygen(config, request, tmp_path)
+        else:
+            fo2_start.check_resume_oxygen(config, request, tmp_path)
+        assert record.read_bytes() == original
+
+    compare()
+
+
+@pytest.mark.parametrize('header', ['', 'config_version = "3.4"\n'])
+def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
+    """The version supplies missing values only."""
+    saved = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    text = header + 'planet.elements.O_mode = "ic_chemistry"\n'
+    saved.write_text(text + 'planet.fO2_source = "from_O_budget"')
+    fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    saved.write_text(text + 'planet.fO2_source = "user_constant"')
+    with pytest.raises(ValueError, match='user_constant'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    saved.write_text(text)
+    with pytest.raises(ValueError, match='Cannot determine'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+
+
+@pytest.mark.parametrize('version', ['3.2', '"3.2"'])
+def test_unreadable_request_cannot_authorise_a_change(tmp_path, version):
+    """Both version spellings supply the fixed offset when the request is absent."""
+    (tmp_path / 'init_coupler.toml').write_text(f'config_version = {version}\n')
+    with pytest.raises(ValueError, match='user_constant') as exc:
+        fo2_start.check_resume_oxygen(_config(), tmp_path / 'missing.toml', tmp_path)
+    assert 'O_mode' not in str(exc.value)
+
+
+@pytest.mark.parametrize('text', ['planet = 1', 'planet.elements = 1'])
+def test_bad_request_tables_cannot_authorise_a_change(tmp_path, text):
+    """Name the malformed request before any write to the saved run."""
+    request = tmp_path / 'request.toml'
+    request.write_text(text)
+    with pytest.raises(ValueError, match='request.toml') as exc:
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    assert 'planet.elements' in str(exc.value)
+
+
+@pytest.mark.parametrize('key, value', [('fO2_source', '"bogus"'), ('elements.O_mode', '999')])
+def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
+    """An invalid oxygen setting cannot serve as advice for a restart."""
+    saved = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    saved.write_text(f'config_version = "3.3"\nplanet.{key} = {value}\n')
+    with pytest.raises(ValueError, match='Cannot determine') as exc:
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    message = str(exc.value).replace(str(saved), '')
+    assert value.strip('"') not in message
+    request.write_text(
+        'planet.' + key + ' = "' + ('user_constant' if key == 'fO2_source' else 'kg') + '"'
+    )
+    config = _config(source='user_constant') if key == 'fO2_source' else _config(O_mode='kg')
+    fo2_start.check_resume_oxygen(config, request, tmp_path)
+
+
+def test_malformed_elements_preserve_the_recorded_oxygen_source(tmp_path):
+    """A fixed offset supplies no seed even if the elements table is unreadable."""
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'planet.fO2_source = "user_constant"\nplanet.elements = 1\n'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text(
+        'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+    with pytest.raises(ValueError, match='supplies no initial O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    assert record.read_text() == saved
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('temperature', [0.0, -1.0, np.nan, np.inf, -np.inf])
+def test_invalid_start_temperature_never_reaches_the_seed_solve(temperature):
+    """The magma temperature must be finite and above 0 K before the first solve."""
+    row = _start_row(T_magma=temperature)
+    solve = MagicMock()
+    with pytest.raises(RuntimeError, match='T_magma must be finite and above 0 K') as exc:
+        fo2_start.seed_call(_config(), row, solve)
+    assert f'got {temperature} K' in str(exc.value)
+    solve.assert_not_called()
+
+
+def test_malformed_saved_elements_cannot_supply_a_default_mode(tmp_path):
+    """An invalid elements table leaves the oxygen mode unknown even with a version."""
+    saved = (
+        'config_version = "3.2"\nplanet.fO2_source = "user_constant"\nplanet.elements = false\n'
+    )
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    with pytest.raises(ValueError, match='Cannot determine the oxygen law') as exc:
+        fo2_start.check_resume_oxygen(_config(source='user_constant'), request, tmp_path)
+    assert 'planet.elements.O_mode' in str(exc.value)
+    assert record.read_text() == saved
+
+
+@pytest.mark.parametrize(
+    'source, mode, text',
+    [
+        ('user_constant', 'ic_chemistry', '['),
+        ('from_mantle_redox', 'ic_chemistry', ''),
+        ('user_constant', 'ppmw', ''),
+        ('user_constant', 'FeO_mantle_wt_pct', ''),
+    ],
+)
+def test_resume_accepts_the_recorded_law_without_an_override(tmp_path, source, mode, text):
+    """An empty or unreadable request cannot override an explicit saved oxygen law."""
+    saved = f'planet.fO2_source = "{source}"\nplanet.elements.O_mode = "{mode}"\n'
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text(text)
+    config = _config(source=source, O_mode=mode)
+    fo2_start.check_resume_oxygen(config, request, tmp_path)
+    assert (config.planet.fO2_source, config.planet.elements.O_mode) == (source, mode)
+    assert record.read_text() == saved
+
+
+@pytest.mark.physics_invariant
+def test_positive_temperature_below_one_kelvin_seeds_at_the_floor():
+    """A positive magma temperature below the floor still permits a seed solve."""
+    config = _config()
+    row = _start_row(T_magma=0.5)
+    solve = MagicMock(side_effect=lambda state: state.update(O_kg_total=O_SEED))
+    fo2_start.seed_call(config, row, solve)
+    solve.assert_called_once_with(row)
+    assert row['T_O_seed'] == config.outgas.T_floor
+    assert row['O_kg_seed'] == O_SEED

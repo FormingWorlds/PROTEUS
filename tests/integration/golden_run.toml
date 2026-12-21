@@ -22,7 +22,7 @@
 # recorded again in the same commit. Running the golden-run test with
 # --record-golden does that, and the comparison refuses a reference recorded
 # against different text.
-config_version = "3.2"
+config_version = "3.3"
 
 [params]
     [params.out]
@@ -111,6 +111,7 @@ config_version = "3.2"
         Imk2   = -0.01           # Im(k2) love number
 
 [planet]
+    fO2_source = "user_constant"
     mass_tot         = 1.0       # [M_earth]
     # The initial condition the whole trajectory hangs from, well above the
     # liquidus so the run starts wholly molten.

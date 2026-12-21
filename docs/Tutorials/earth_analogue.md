@@ -3,7 +3,7 @@
 This tutorial simulates the thermal and atmospheric evolution of an
 Earth-mass planet at 1 AU from a Sun-like star. It follows the nominal
 Earth case from the CHILI intercomparison [^cite-lichtenberg2026], with a
-more reduced mantle (oxygen fugacity IW+2 instead of IW+4).
+reference oxygen fugacity of IW+2. The PROTEUS intercomparison runs hold the offset at IW+4.
 
 It uses the production-quality module combination:
 [Aragog](https://proteus-framework.org/aragog/) (interior energetics),
@@ -29,7 +29,7 @@ required for offline use.
 
 This case takes its orbit, albedo, volatile inventories and initial thermal
 state from Table 2 of the CHILI protocol paper. It departs from the protocol in
-the following points. The oxygen fugacity is IW+2. Zalmoxis solves the interior
+the following points. IW+2 determines the initial oxygen inventory. Zalmoxis solves the interior
 structure from a core mass fraction instead of the fixed planet radius and core
 radius fraction of the protocol, with the MgSiO$_3$ equation of state of PALEOS
 for the mantle, where the protocol names a bulk silicate Earth (BSE)
@@ -52,7 +52,7 @@ is the value of the protocol for models with a constant luminosity. Radiogenic h
 | Radiogenic heating (CHILI baseline: none) | On |
 | Semi-major axis | 1 AU |
 | Bond albedo | 0.1 |
-| Oxygen fugacity | IW+2 (CHILI case: IW+4) |
+| Oxygen fugacity | IW+2 in the reference solve (the PROTEUS intercomparison runs hold IW+4) |
 | Hydrogen inventory | 4.7 $\times$ 10$^{20}$ kg (3 Earth oceans H$_2$O) |
 | Carbon inventory | 2.73 $\times$ 10$^{20}$ kg (10$^{21}$ kg CO$_2$) |
 | Initial thermal state | Fully molten |
@@ -100,7 +100,9 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   grid using SUNDIALS CVODE with JAX Jacobian. Zalmoxis computes the
   hydrostatic structure using PALEOS EOS tables.
 - **Outgassing**: CALLIOPE partitions H$_2$O, CO$_2$, H$_2$, CH$_4$, and CO
-  between atmosphere and melt at the fO$_2$ = IW+2 buffer.
+  between atmosphere and melt. A [reference solve](../Explanations/fo2_start.md)
+  at IW+2 and 2173 K sets the oxygen inventory for a fully molten mantle.
+  The oxygen fugacity then follows the available oxygen.
 - **Atmosphere**: AGNI solves the radiative-convective equilibrium with
   Proudspire 64-band correlated-k opacities, a conductive skin layer at the
   surface, and real-gas corrections.
@@ -149,11 +151,10 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
 
 !!! note "Settings of the reference run"
     The PALEOS data directory for this example contains PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
-    The figure and the numbers below come from a run without the
-    [gas continuum](../Explanations/model.md#the-gas-continuum)
-    (`atmos_clim.continua = false`) and with `solution_rtol = 0.03`. The config
-    keeps the defaults of both, with the continuum and a tighter tolerance, so a
-    run of it gives numbers and figures that differ from those below.
+    The figure and the numbers below use a fixed IW+2 offset
+    (`planet.fO2_source = "user_constant"`), no [gas continuum](../Explanations/model.md#the-gas-continuum)
+    (`atmos_clim.continua = false`) and `solution_rtol = 0.03`.
+    The tutorial configuration uses the oxygen budget, the continuum and a tighter tolerance.
 
 <figure markdown="span">
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }
@@ -253,6 +254,8 @@ to ~0.5%.
   and `orbit.semimajoraxis = 0.723`, to explore the effect of higher
   instellation on solidification. The config stops that run at 3 Myr, where
   its mantle is still ~9% molten.
+  The reference solve at IW+2 sets the initial oxygen budget, which the Venus run
+  conserves apart from oxygen lost to space.
 - **CHILI comparison**: See the
   [CHILI intercomparison tutorial](chili_intercomparison.md) for
   multi-model comparison plots.

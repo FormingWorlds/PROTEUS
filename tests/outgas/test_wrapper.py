@@ -1856,7 +1856,7 @@ def test_config_load_defaults_O_mode_to_ic_chemistry(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1899,7 +1899,7 @@ def _minimal_valid_toml(extra_planet: str = '', extra_elements: str = '') -> str
     backend, so pinning the module here keeps the fixture portable.
     """
     return f"""
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2014,7 +2014,7 @@ def test_config_rejects_from_O_budget_with_gas_prs(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2065,7 +2065,7 @@ def test_config_accepts_from_O_budget_with_concrete_O_mode(tmp_path, o_mode, o_b
     from proteus.config import read_config_object
 
     toml_text = f"""
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2108,7 +2108,7 @@ def test_config_accepts_from_O_budget_with_atmodeller_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2145,7 +2145,7 @@ def test_config_rejects_from_O_budget_with_dummy_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2177,15 +2177,8 @@ config_version = "3.2"
 
 
 @pytest.mark.unit
-def test_config_fO2_source_default_is_user_constant(tmp_path):
-    """Configs that omit fO2_source default to 'user_constant', preserving
-    the legacy behaviour for the 108 already-migrated TOMLs without
-    requiring a second migration pass.
-
-    Strong-form assertion: also confirm the rest of the minimal config
-    parsed correctly (mass_tot, O_mode), so a regression that breaks the
-    TOML parse but leaves fO2_source readable does not pass silently.
-    """
+def test_config_fO2_source_defaults_to_the_oxygen_budget(tmp_path):
+    """An omitted source seeds the free oxygen inventory from chemistry."""
     from proteus.config import read_config_object
 
     cfg_path = _write_toml(
@@ -2195,7 +2188,7 @@ def test_config_fO2_source_default_is_user_constant(tmp_path):
     )
     cfg = read_config_object(str(cfg_path))
 
-    assert cfg.planet.fO2_source == 'user_constant'
+    assert cfg.planet.fO2_source == 'from_O_budget'
     assert cfg.planet.elements.O_mode == 'ic_chemistry'
     assert cfg.planet.mass_tot == pytest.approx(1.0)
 
@@ -2248,7 +2241,7 @@ def test_config_warns_when_fO2_shift_IW_set_with_from_O_budget(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.2"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
