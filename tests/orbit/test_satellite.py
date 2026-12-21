@@ -998,8 +998,9 @@ def test_ps0d_rescale_cannot_cross_synchronism():
     assert row['plan_sat_am'] == 0
 
 
-def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
-    """Limit cumulative migration while a single power estimate drives all substeps."""
+@pytest.mark.parametrize('limited', [False, True])
+def test_ps0d_refuses_partial_heat_interval(limited):
+    """Stop if the orbit cannot account for the full interval of prescribed heat."""
     state = dict(
         R_int=6.533829e6,
         M_int=5.971455e24,
@@ -1017,25 +1018,14 @@ def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
         radius=np.array([0.0, 3.0e6, 6.533829e6]), density=np.array([6000.0, 5500.0]), dt=3000.0
     )
     tides_o = Tides_t()
-    sma_before = hf_row['semimajorax_sat']
-
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
-
-    rel_change = abs(hf_row['semimajorax_sat'] - sma_before) / sma_before
-    # Primary pin: cumulative drift since call-entry must be capped near
-    # solver.max_rel_da (0.01 by default), generous slack (5x) for the
-    # single substep that pushed it just over the line before the check
-    # fired, but nowhere near the ~24x (2400%) the unguarded model reaches
-    # from this exact state.
-    assert rel_change < 5.0 * config.orbit.solver.max_rel_da
-    # Discrimination: this is not merely "nothing happened"; real,
-    # bounded migration occurred.
-    assert rel_change > 0.0
-    # The controller stopped well short of the true singularity (unlike
-    # the pre-cumulative-cap fix, where it collapsed dt_yr toward zero
-    # fighting the pole): the persisted step size stays a normal,
-    # order-few-tenths-of-a-year value, not the ~1e-10 floor.
-    assert tides_o.dt_yr > 1e-5
+    if limited:
+        config.orbit.solver.max_substeps = 1
+    before = hf_row.copy()
+    reason = 'max_substeps' if limited else 'cumulative drift cap'
+    with pytest.raises(RuntimeError, match=reason):
+        evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
+    assert hf_row == before
+    assert tides_o.dt_yr is None
 
 
 def _make_ps1d_evolve_hf_row():
