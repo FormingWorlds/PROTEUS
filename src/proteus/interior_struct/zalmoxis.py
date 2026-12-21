@@ -2591,7 +2591,7 @@ def _resumed_ps_tables(
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
-        location holds a marker with both phase-boundary files.
+        location holds a marker with both phase boundaries and both masks.
     """
 
     candidates = [os.path.join(outdir, 'data', 'spider_eos')]
@@ -2602,9 +2602,14 @@ def _resumed_ps_tables(
         marker = os.path.join(eos_dir, '.cache_info.txt')
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not _has_phase_masks(eos_dir) or not all(
-            os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)
-        ):
+        if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+            continue
+        if not _has_phase_masks(eos_dir):
+            log.warning(
+                'Cannot reuse the P-S tables in %s due to a missing validity mask. '
+                'Other tables can change the entropy to temperature relation on resume.',
+                eos_dir,
+            )
             continue
         try:
             with open(marker) as f:
