@@ -404,6 +404,22 @@ class TestHysteresis:
             'Time-stepping intent: hold' if carried[-1] else 'Time-stepping intent: speed up'
         )
 
+    @pytest.mark.physics_invariant
+    def test_static_step_keeps_the_accepted_hysteresis_count(self):
+        """The static step of 1 yr replaces a stale proposal with the accepted count."""
+        from proteus.interior_energetics.timestep import next_step
+
+        interior = _make_interior_o()
+        interior.dt_hysteresis_remaining = 2
+        interior.dt_hysteresis_next = 1
+        row = {'Time': 1.0, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        dt = next_step(
+            _make_config(hysteresis_iters=3), {}, row, _make_hf_all(n_rows=1), 1.0, interior
+        )
+        assert dt == pytest.approx(1.0)
+        assert interior.dt_hysteresis_remaining == 2
+        assert interior.dt_hysteresis_next == 2
+
     def test_held_step_keeps_the_hysteresis_counter(self):
         """A held step is no speed-up, so the gentler window after a slow-down
         is not used up on carried rows."""

@@ -212,6 +212,7 @@ def _resume_with_patches(p, hf_df, *extra):
         mock_int = MagicMock()
         mock_int.ic = 1
         mock_int.dt_hysteresis_remaining = 0
+        mock_int.dt_hysteresis_next = 0
         mock_int.escape_dt_limit = np.inf
         mock_interior_t.return_value = mock_int
 
@@ -713,6 +714,21 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         assert dt == max(limit, floor)
     assert p.interior_o.dt_hysteresis_remaining == expected
     assert p.hf_row[key] == expected
+
+
+def test_resume_preserves_hysteresis_without_a_timestep_request(tmp_path):
+    """A first interior step without a controller call keeps the count from the helpfile."""
+    p = _make_proteus_instance(tmp_path)
+    p.config.params.dt.hysteresis_iters = 3
+    frame = _make_hf_df()
+    frame['dt_hysteresis_remaining'] = 2
+    advance = MagicMock(return_value=None)
+
+    error = _resume_through_first_interior_step(p, advance, hf_df=frame)
+    assert error is None
+    advance.assert_called_once()
+    assert p.interior_o.dt_hysteresis_remaining == 2
+    assert p.hf_row['dt_hysteresis_remaining'] == 2
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, -1, 0.5])
