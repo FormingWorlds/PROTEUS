@@ -1791,7 +1791,7 @@ class TestGridFromConfig:
         ],
     )
     def test_grid_warns_once_for_starting_offset(
-        self, fake_proteus_dir, monkeypatch, axis, sources, warn
+        self, fake_proteus_dir, monkeypatch, caplog, axis, sources, warn
     ):
         """Report a sweep of the starting offset once, even in a mixed grid."""
         dims = {axis: {'method': 'direct', 'values': [1.0, 2.0]}}
@@ -1808,7 +1808,12 @@ class TestGridFromConfig:
         ]
         assert len(messages) == int(warn)
         if warn:
-            assert 'WARNING' in messages[0] and 'from_O_budget' in messages[0]
+            assert 'from_O_budget' in messages[0]
+            assert any(
+                r.levelno == logging.WARNING and r.getMessage() in messages[0]
+                for r in caplog.records
+                if r.name == gm.log.name
+            )
 
     def test_a_valid_grid_builds_each_case_once_and_logs_its_setup(
         self, fake_proteus_dir, monkeypatch

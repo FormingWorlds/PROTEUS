@@ -14474,13 +14474,11 @@
       ],
       "touches": [
         "interior_energetics.module",
-        "outgas.fO2_shift_IW",
         "outgas.module",
-        "planet.elements.O_mode",
         "planet.fO2_source",
         "planet.volatile_mode"
       ],
-      "doc": "Validate planet.fO2_source against O_mode, volatile_mode, and against availability."
+      "doc": "Check planet.fO2_source against the volatile mode and the selected modules."
     },
     {
       "validator": "planet_liquidus_super_needs_tables",

@@ -166,7 +166,7 @@ by surface partial pressure for each gas species, in bar.
 Cross-field constraints enforced when the config file loads:
 
 - Reject a non-finite ``ini_dsdr``, and a positive one with liquidus_super.
-- Validate planet.fO2_source against O_mode, volatile_mode, and against availability.
+- Check planet.fO2_source against the volatile mode and the selected modules.
 - Require a P-S table route for ``temperature_mode = "liquidus_super"``.
 - Validate that mass_tot is within range.
 - The reference seed of the fO2 start mode lies at or above outgas.T_floor.

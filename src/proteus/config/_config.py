@@ -4,7 +4,7 @@ import logging
 import os
 
 import tomlkit
-from attrs import asdict, define, field, fields
+from attrs import asdict, define, field
 
 from ._accretion import Accretion
 from ._atmos_chem import AtmosChem
@@ -889,8 +889,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
 
 
 def planet_fO2_source_compat(instance, attribute, value):
-    """Validate planet.fO2_source against O_mode, volatile_mode, and
-    against availability.
+    """Check planet.fO2_source against the volatile mode and the selected modules.
 
     Rejection rules:
 
@@ -927,17 +926,8 @@ def planet_fO2_source_compat(instance, attribute, value):
     ``fO2_source = "user_constant"`` accepts every O_mode and
     every volatile_mode. ``fO2_source = "from_mantle_redox"`` is likewise
     unconstrained by O_mode/volatile_mode; only rule 1 above applies to it.
-
-    Warning rule:
-
-    - ``fO2_source = "from_O_budget"`` with an explicit O budget and a
-      non-default ``outgas.fO2_shift_IW`` emits a UserWarning. With this
-      source the buffer offset is *derived*, so a user-supplied value is
-      only the solver start. In the fO2 start mode the offset sets the
-      O budget, so no warning is given.
     """
     fO2_source = instance.planet.fO2_source
-    O_mode = instance.planet.elements.O_mode
     volatile_mode = instance.planet.volatile_mode
 
     if fO2_source == 'from_mantle_redox':
@@ -967,21 +957,6 @@ def planet_fO2_source_compat(instance, attribute, value):
             f'"{instance.outgas.module}". {reason} Set planet.fO2_source = "user_constant" '
             'or use "calliope" or "atmodeller" with element inventories.'
         )
-
-    if fO2_source == 'from_O_budget' and O_mode != 'ic_chemistry':
-        import warnings
-
-        fO2_shift_IW = instance.outgas.fO2_shift_IW
-        if fO2_shift_IW != fields(Outgas).fO2_shift_IW.default:
-            warnings.warn(
-                'outgas.fO2_shift_IW = %.3f is set but '
-                'planet.fO2_source = "from_O_budget" derives the buffer '
-                'offset from the O budget. The configured value is used '
-                'only as the solver initial fO2 guess, not as the buffered '
-                'offset.' % fO2_shift_IW,
-                UserWarning,
-                stacklevel=2,
-            )
 
 
 def planet_o_seed_above_t_floor(instance, attribute, value):
