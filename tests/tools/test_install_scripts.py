@@ -2651,21 +2651,35 @@ def test_ci_config_never_pins_user():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('pip_code, probe_code', [(0, 0), (1, 0), (0, 1)])
-def test_get_cvode_checks_the_pinned_binding(tmp_path, pip_code, probe_code):
-    """Both the install and the solver probe must succeed in the active Python."""
+@pytest.mark.parametrize(
+    'state, pip_code, probe_code',
+    [
+        ('ready', 0, 0),
+        ('missing', 0, 0),
+        ('missing', 1, 0),
+        ('missing', 0, 1),
+        ('broken', 0, 0),
+        ('broken', 1, 0),
+        ('binding_only', 0, 0),
+    ],
+)
+def test_get_cvode_checks_the_pinned_binding(tmp_path, state, pip_code, probe_code):
+    """Keep a usable Aragog and repair an installed extension that fails to load."""
     python = tmp_path / 'python'
     log = tmp_path / 'commands'
     python.write_text(
         '#!/bin/bash\n'
         f'echo "$*" >> "{log}"\n'
-        f'if [ "$1" = -m ]; then exit {pip_code}; fi\n'
-        f'exit {probe_code}\n'
+        f'if [[ $* == "-m pip show sundials4py" ]]; then exit {int(state == "missing")}; fi\n'
+        f'if [[ $* == "-m pip install "* ]]; then touch "{tmp_path}/ran"; exit {pip_code}; fi\n'
+        f'if [[ $* == *"from sundials4py"* ]]; then exit {int(state == "broken")}; fi\n'
+        f'if [[ -f "{tmp_path}/ran" ]]; then exit {probe_code}; fi\n'
+        f'exit {int(state != "ready")}\n'
     )
     python.chmod(0o755)
     result = subprocess.run(
         ['bash', 'tools/get_cvode.sh'],
-        cwd=Path(__file__).resolve().parents[2],
+        cwd=TOOLS_DIR.parent,
         env={
             **os.environ,
             'CONDA_PREFIX': '',
@@ -2676,13 +2690,18 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, pip_code, probe_code):
     )
     lines = log.read_text().splitlines()
     assert result.returncode == (pip_code or probe_code)
-    assert lines[0].startswith('-m pip install ')
-    assert 'sundials4py==7.9.0' in lines[0]
-    assert 'FormingWorlds/aragog.git@56842150dc6de04f4f5a1ab58a4ef922101238a9' in lines[0]
-    if pip_code:
+    assert 'aragog.solver.cvode import available' in lines[0]
+    if state == 'ready':
         assert len(lines) == 1
+        return
+    (install,) = [line for line in lines if line.startswith('-m pip install ')]
+    assert 'sundials4py==7.9.0' in install
+    if state == 'broken':
+        assert '--force-reinstall' in install and '--no-deps' in install
+        assert 'fwl-aragog' not in install
     else:
-        assert 'aragog.solver.cvode import available' in lines[1]
+        assert 'FormingWorlds/aragog.git@56842150dc6de04f4f5a1ab58a4ef922101238a9' in install
+    assert lines[-1] == (install if pip_code else lines[0])
 
 
 def _install_sh_block(marker: str) -> str:
