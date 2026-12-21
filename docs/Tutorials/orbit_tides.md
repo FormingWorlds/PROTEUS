@@ -1,14 +1,11 @@
 # Orbit and tides
 
-This tutorial demonstrates how to use PROTEUS to model the orbital and 
-tidal evolution of a planet with a satellite. It covers the setup of the 
-planet-satellite system, the configuration of tidal parameters, and the 
-execution of simulations to study the effects of tides on planetary orbits.
+In the first example, the mantle melt fraction sets the tidal power for a circular orbit. In the second, Obliqua computes the tidal response of the planet and moon.
 
 ## Circular orbit
 
 This example uses the dummy modules. It needs no SPIDER or Obliqua installation.
-For a short run with prescribed tidal heating, copy `input/dummy.toml` to `moon.toml`.
+Copy `input/dummy.toml` to `moon.toml`. For the choice `Phi_tide = ">0.0"` below, the heat source per kg of mantle equals the melt fraction times `orbit.dummy.H_tide` ($10^{-9}$ W/kg).
 Create the missing sections below. In existing sections, add only the listed keys and keep the `module` entries.
 
 ```toml

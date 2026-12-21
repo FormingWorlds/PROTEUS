@@ -267,6 +267,7 @@ The moon's spin does not enter the total angular momentum `plan_sat_am`.
 With orbital angular momentum $h=\mu n a^2$, the conserved total is $L=I\Omega+h$.
 At fixed $I$, each unit of angular momentum that the orbit gains costs the spin $\Omega$ units of energy.
 The orbit receives $n$ units. The difference heats the planet.
+For a tidal power $P$ (`Q_tidal_W`, W) from the interior, the rates of change are
 
 $$
 \dot h=\frac{P}{\Omega-n},\qquad \dot\Omega=-\frac{\dot h}{I},\qquad \dot a=\frac{2a\dot h}{h}.
@@ -275,13 +276,13 @@ $$
 This follows the minus sign in Zahnle et al. (2015), [manuscript Eq. 27](https://arxiv.org/pdf/1508.01467#page=17).
 Korenaga (2023)[^cite-korenaga2023] prints a plus in Eq. 58. Both papers use $m$ in place of $\mu$.
 
-The interior supplies $P$ (`Q_tidal_W`, W). For positive power the orbit expands when $\Omega>n$ and shrinks when $\Omega<n$.
+For positive power the orbit expands when $\Omega>n$ and shrinks when $\Omega<n$.
 A step that reaches synchronism stops with status 26. At zero power there is no tidal torque, but a change in $I$ can change the day at fixed $I\Omega$.
 See the [circular example](../Tutorials/orbit_tides.md#circular-orbit) and [energy check](../Validation/orbit/satellite.md#where-the-spin-energy-goes).
 
 ### Satellite tides from a spectrum
 
-The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evolve the eccentricity and the spin of the moon.
+The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evolve the separation, the orbital eccentricity and both spin rates.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -502,7 +503,7 @@ oblateness-driven precession), the controller ramps `C_int` linearly
 across the call's accepted substeps, rescaling `axial_period` at each one
 to conserve `C_int * Omega_p` (angular momentum).
 
-For `ps0d`, the total change in distance and spin across the substeps also has a limit.
+For `ps0d`, the limits `orbit.solver.max_rel_da` and `orbit.solver.max_rel_dOmega` also apply to the total fractional changes in distance and spin since the start of the interior step.
 If the controller stops early, the orbit cannot account for the heat over the entire interval.
 PROTEUS stops with status 26 and discards the partial orbit. Use a shorter interior step.
 

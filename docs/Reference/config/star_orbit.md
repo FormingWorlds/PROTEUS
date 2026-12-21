@@ -88,7 +88,7 @@ parameter studies where stellar evolution is not relevant.
 
 For `ps0d`, set `orbit.satellite.eccentricity_sat = 0` and `interior_energetics.heat_tidal = true`.
 The [circular orbit equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit) use the interior tidal power `Q_tidal_W` in W.
-Positive power at synchronous rotation stops the run with status 26.
+Status 26 signals an orbit error. The run stops if positive tidal power would bring the spin to or across synchronism, or if the orbit cannot cover the full interior step.
 With the default `heat_tidal = false`, the tidal power is zero.
 The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
 

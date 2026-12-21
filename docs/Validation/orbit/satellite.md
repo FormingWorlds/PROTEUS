@@ -3,7 +3,8 @@
 ## What this page checks
 
 Does the heat that the planet receives equal the mechanical energy that the planet and moon lose?
-The circular orbit tests answer this question at fixed masses and moment of inertia. They compare the day length and the lunar distance with values from energy and angular momentum conservation. The last case tests capture into evection, a resonance that can increase the eccentricity of the lunar orbit.
+The first test checks the initial angular momentum of a circular orbit. The second uses this momentum and the heat loss to predict the day length and the lunar distance at fixed masses and moment of inertia.
+The other 2 tests measure when the Moon enters the evection resonance and how high its orbital eccentricity rises.
 
 ## Angular momentum of the Earth-Moon system
 
@@ -18,7 +19,7 @@ The circular orbit tests answer this question at fixed masses and moment of iner
 ![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am.svg#only-light)
 ![Initial angular momentum](../../assets/validation/orbit_satellite_earth_moon_am_dark.svg#only-dark)
 
-**How to read the plot.** The first bar sums the motion of both bodies. The second shows the same total from `ps0d`. The higher third bar shows the error if the Moon alone orbits at the full separation.
+**How to read the plot.** The vertical axis gives total angular momentum in units of $10^{34}$ kg m²/s. The first bar includes the motion of both bodies about their common centre of mass. The second bar, from `ps0d`, must match it. The third bar shows the excess if the Moon alone orbits at the full separation.
 
 ??? info "Test details"
     - Reference model from Korenaga (2023), Eq. 60, with both bodies about the centre of mass.
@@ -39,11 +40,11 @@ The circular orbit tests answer this question at fixed masses and moment of iner
 ![Distance and day at constant power](../../assets/validation/orbit_satellite_power.svg#only-light)
 ![Distance and day at constant power](../../assets/validation/orbit_satellite_power_dark.svg#only-dark)
 
-**How to read the plot.** The lower distance curve starts at 3.5 Earth radii and the upper one at 5. The same colours identify the two cases in both panels. The circles from the solver must lie on the energy curves for distance (a) and day length (b).
+**How to read the plot.** Both panels show time in Myr on the horizontal axis. Panel (a) gives the distance in Earth radii (6,335,439 m here). The lower curve starts at 3.5 radii and the upper one at 5. Panel (b) uses the same colours for the day length in hours. The circles from `ps0d` must lie on the curves from energy conservation.
 
 ??? info "Test details"
     - At fixed total momentum $L$, solve $(L-h)^2/(2I)-GMm/(2a)=E_0-Pt$ for the outward orbit. Here $h$ is orbital momentum and $I=0.33MR^2$.
-    - The radius unit is 6,335,439 m. The final distances are 4.26475 and 5.72235 in these units, rounded for display.
+    - The final distances are 4.26475 and 5.72235 Earth radii, rounded for display.
     - Relative tolerances are 1e-8 for distance and day, 1e-10 for momentum, and 1e-4 for the heat over 1 yr at 3.5 radii.
     - `tests/orbit/test_satellite.py::test_ps0d_constant_power` and `test_ps0d_mechanical_loss_equals_heat`
     - `pytest tests/orbit/test_satellite.py -k ps0d --validation-plots`
