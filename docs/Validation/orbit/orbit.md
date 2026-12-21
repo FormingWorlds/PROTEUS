@@ -88,6 +88,8 @@ For an eccentric orbit, a negative `Imk2` reduces the eccentricity in `sp0d`. Th
 - **LovePy** returns zero if the mantle fails the viscosity check against `orbit.lovepy.visc_thresh`. Otherwise `run_lovepy` returns the signed imaginary part from `calc_lovepy_tides`, which is negative for positive tidal dissipation. For individual modes, `store_lovepy_tides` in `orbit/lovepy.py` uses `-sign(omega)` and reverses the sign for the 2 modes at frequency $-\omega$. These signs do not change the scalar that `sp0d` reads.
 - **Obliqua** supplies a Love number for each mode. For a positive orbital period, `run_obliqua` returns minus the mean of the absolute values of their imaginary parts. The orbit wrapper stores this value in `Imk2` for `orbit.obliqua.n = [2]` and zero for other degrees.
 
-In 3 coupled runs based on the [Earth and Moon tutorial](../../Tutorials/orbit_tides.md) with Zalmoxis and Aragog, `Imk2` is negative in every row of `runtime_helpfile.csv`. The stellar case (`sp1d`) and the satellite cases (`ps1d` and `ps1d_evec`) use the adaptive spectrum. They check the scalar output of Obliqua. They do not test `sp0d` with its legacy spectrum. To check the scalar formula with prescribed Love numbers, run `pytest tests/orbit/test_obliqua.py -k returns_a_genuine_scalar`.
+To check the scalar formula with prescribed Love numbers, run `pytest tests/orbit/test_obliqua.py -k returns_a_genuine_scalar`.
+
+To check that a negative `Imk2` reduces both eccentricity and semi-major axis in `sp0d`, run `pytest tests/orbit/test_orbit.py -k sp0d_negative_imk2`.
 
 [^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).

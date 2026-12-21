@@ -106,7 +106,7 @@ from proteus.orbit.orbit import (
     sp0d,
     sp1d,
 )
-from proteus.utils.constants import AU, const_G, secs_per_year
+from proteus.utils.constants import AU, M_sun, const_G, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -372,6 +372,18 @@ def _make_hf_row(
         # these tests don't need a full config.interior_struct stand-in.
         'core_density': 5500.0,
     }
+
+
+@pytest.mark.physics_invariant
+def test_sp0d_negative_imk2_reduces_eccentricity_and_semimajor_axis():
+    """A negative Imk2 damps eccentricity and shrinks the orbit of a close-in planet."""
+    a0, e0 = 0.02 * AU, 0.1
+    hf_row = _make_hf_row(sma_m=a0, ecc=e0, Imk2=-1e-3, M_star=0.1 * M_sun)
+
+    sp0d(hf_row, dt=1e3, config=_SOLVER_CONFIG)
+
+    assert 0 < hf_row['eccentricity'] < e0
+    assert 0 < hf_row['semimajorax'] < a0
 
 
 @pytest.mark.physics_invariant
