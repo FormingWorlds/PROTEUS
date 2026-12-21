@@ -441,3 +441,142 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
     # accumulated) rel_change_fn.
     for other_model in ('sp1d', 'ps1d', 'ps1d_evec'):
         assert run(other_model) == pytest.approx(20.0, rel=1e-9)
+
+
+def _try_one_year(row, step):
+    """Advance a scalar for one year and halve the step after each rejection."""
+    run_adaptive_orbit_substeps(
+        row,
+        _make_solver_config(dt0_yr=1.0, shrink=0.5),
+        {},
+        Tides_t(),
+        _make_interior_o(1.0),
+        'ps1d',
+        step,
+        lambda row: True,
+        lambda *args: {},
+        {},
+        needs_c_planet=False,
+    )
+
+
+@pytest.mark.parametrize(
+    'error', [KeyError('planet <- satellite'), ValueError('bad mode'), TypeError('bad type')]
+)
+def test_substep_stops_on_invalid_input(error, caplog):
+    """Smaller steps cannot supply a missing interaction or repair an invalid input."""
+    attempts = []
+
+    def step(row, dt, elapsed):
+        """Fail after a tentative change."""
+        attempts.append(dt)
+        row['x'] = 2.0
+        raise error
+
+    row = {'Time': 10.0, 'x': 1.0}
+    with pytest.raises(type(error), match=error.args[0]):
+        _try_one_year(row, step)
+    assert attempts == [1.0]
+    assert row['x'] == 1
+    assert any(
+        r.levelno == logging.ERROR and error.args[0] in r.message for r in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    'error', [FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError]
+)
+def test_substep_retries_a_numerical_failure(error):
+    """Reject the failed trial and cover the full interval with smaller steps."""
+    attempts = []
+
+    def step(row, dt, elapsed):
+        """Simulate a numerical failure at the largest step."""
+        attempts.append(dt)
+        row['x'] += dt
+        if dt > 0.5:
+            raise error()
+
+    row = {'Time': 10.0, 'x': 0.0}
+    _try_one_year(row, step)
+    assert attempts == [1.0, 0.5, 0.5]
+    assert row['x'] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize('method', ['Radau', 'BDF'])
+def test_nonfinite_trial_rate_retries_the_orbit_step(method):
+    """The implicit solver samples an invalid rate on the long trial only."""
+    from proteus.orbit.satellite import solve_ivp
+
+    attempts = []
+    accepted = []
+
+    def step(row, dt, elapsed):
+        """Integrate a unit rate with an invalid trial outside the short step."""
+        attempts.append(dt)
+
+        def rate(t, y):
+            """Reject a perturbed state during the long step."""
+            return np.array([np.nan if dt > 0.5 and y[0] != 1 else 1.0])
+
+        result = solve_ivp(rate, (0, dt), [row['x']], method=method)
+        assert result.success
+        row['x'] = result.y[0, -1]
+        accepted.append(dt)
+
+    row = {'Time': 10.0, 'x': 1.0}
+    _try_one_year(row, step)
+    assert attempts == [1.0, 0.5, 0.5]
+    assert accepted == [0.5, 0.5]
+    assert row['x'] == pytest.approx(2.0)
+
+
+def test_orbit_solver_distinguishes_nonfinite_input_from_bad_method():
+    """Only a numerical failure can trigger a shorter orbit step."""
+    from proteus.orbit.orbit import solve_ivp
+
+    with pytest.raises(FloatingPointError, match='finite'):
+        solve_ivp(lambda t, y: y, (0, 1), [np.nan])
+    with pytest.raises(ValueError, match='method'):
+        solve_ivp(lambda t, y: y, (0, 1), [1.0], method='unknown')
+
+
+@pytest.mark.physics_invariant
+def test_short_radau_solution_does_not_count_as_a_full_step():
+    """A finite prefix of a failed trial contributes no elapsed time or displacement."""
+    from proteus.orbit.common import solve_ivp
+
+    attempts = []
+    accepted = []
+
+    def step(row, dt, elapsed):
+        """Limit the local interval over which the unit rate is defined."""
+        attempts.append(dt)
+        result = solve_ivp(
+            lambda t, y: np.array([1.0 if t <= 0.3 else np.nan]),
+            (0, dt),
+            [row['x']],
+            method='Radau',
+        )
+        row['x'] = result.y[0, -1]
+        accepted.append((elapsed, result.t[-1]))
+
+    row = {'Time': 10.0, 'x': 1.0}
+    _try_one_year(row, step)
+    assert attempts[:3] == [1.0, 0.5, 0.25]
+    assert sum(duration for _, duration in accepted) == pytest.approx(1.0)
+    assert row['x'] == pytest.approx(2.0)
+
+
+def test_terminal_orbit_event_is_a_success():
+    """A terminal event can stop the solver before the requested end time."""
+    from proteus.orbit.common import solve_ivp
+
+    def stop(t, y):
+        """Stop when the integrated coordinate reaches 1.3."""
+        return y[0] - 1.3
+
+    stop.terminal = True
+    result = solve_ivp(lambda t, y: np.ones_like(y), (0, 1), [1.0], events=stop, method='Radau')
+    assert result.status == 1
+    assert result.t[-1] == pytest.approx(0.3)

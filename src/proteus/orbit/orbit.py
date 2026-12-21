@@ -5,10 +5,14 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
+from proteus.orbit.common import (
+    Tides_t,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
 from proteus.orbit.hansen import get_all_m_hansen
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
