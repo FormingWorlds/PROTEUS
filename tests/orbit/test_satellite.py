@@ -2098,6 +2098,38 @@ def test_ps0d_mass_before_tides(monkeypatch):
     assert calls[4][0] == pytest.approx(2 * np.pi / period, rel=1e-13)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('field', ['M_planet', 'M_planet_ps0d', 'M_sat', 'semimajorax_sat'])
+@pytest.mark.parametrize('value', [0.0, -1.0, np.inf, np.nan])
+def test_ps0d_mass_and_distance_domain(field, value):
+    """Reject invalid masses and distances before changing an accepted orbit."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row[field] = value
+    before = row.copy()
+    with pytest.raises(SatelliteOrbitError, match='mass|distance'):
+        _advance_ps0d(row)
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt', [0.0, -1.0, np.nan, np.inf])
+def test_ps0d_requires_a_positive_interval(dt):
+    """Do not publish an adjusted mass without an accepted substep."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row['M_planet'] *= 0.96
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = dt
+    config = _make_satellite_config('ps0d')
+    config.orbit.solver.max_substeps = 3
+    with pytest.raises(SatelliteOrbitError, match='interval'):
+        evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+    assert row == before
+
+
+@pytest.mark.physics_invariant
 def test_ps0d_mass_change_rejects_stale_total():
     """A mass change cannot erase a discrepancy in the saved angular momentum."""
     row = _make_evolve_hf_row()
@@ -2110,17 +2142,30 @@ def test_ps0d_mass_change_rejects_stale_total():
     assert row == before
 
 
-def test_ps0d_mass_change_cannot_cross_synchronism():
-    """A positive heat rate cannot cross synchronism during the mass adjustment."""
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'power, skipped', [(3e15, False), (0.0, False), (3e15, True), (np.inf, False)]
+)
+def test_ps0d_mass_change_cannot_cross_synchronism(power, skipped):
+    """Only a step with tidal work must stop at a mass-driven crossing."""
     row = _make_evolve_hf_row()
     _advance_ps0d(row)
     n = np.sqrt(const_G * (row['M_planet'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
-    row.update(axial_period=2 * np.pi / (0.98 * n), plan_sat_am=0.0, Q_tidal_W=3e15)
+    row.update(axial_period=2 * np.pi / (0.98 * n), plan_sat_am=0.0, Q_tidal_W=power)
     row['M_planet'] *= 0.95
     before = row.copy()
-    with pytest.raises(SynchronousRotationError):
-        _advance_ps0d(row)
-    assert row == before
+    if not np.isfinite(power):
+        with pytest.raises(ValueError, match='tidal power'):
+            _advance_ps0d(row)
+        assert row == before
+    elif power and not skipped:
+        with pytest.raises(SynchronousRotationError):
+            _advance_ps0d(row)
+        assert row == before
+    else:
+        _advance_ps0d(row, skipped=skipped)
+        assert row['axial_period'] == pytest.approx(before['axial_period'], rel=1e-12)
+        assert row['semimajorax_sat'] > before['semimajorax_sat']
 
 
 def _wind_orbit(periods, loss, moon_fraction):
@@ -2210,7 +2255,7 @@ def test_ps0d_mass_loss(validation_plot):
 @pytest.mark.physics_invariant
 def test_ps0d_resume_after_mass_loss(tmp_path):
     """Preserve the accepted orbital mass when escape changes the row after the tides."""
-    from proteus.orbit.resume import check_ps0d_restart, restore_orbit
+    from proteus.orbit.resume import check_ps0d_restart
     from proteus.utils.coupler import (
         CreateHelpfileFromDict,
         WriteHelpfileToCSV,

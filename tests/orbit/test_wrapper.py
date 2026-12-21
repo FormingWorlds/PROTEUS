@@ -1702,3 +1702,33 @@ def test_ps0d_stop_records_reason(tmp_path):
     lines = (tmp_path / 'status').read_text().splitlines()
     assert lines[:2] == ['26', 'Error (Tides/orbit model)']
     assert lines[2] == str(error.value)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_keeps_the_accepted_substep():
+    """Use the accepted mass and next substep after the initial orbit."""
+    from proteus.config._orbit import OrbitSolver
+    from proteus.orbit.common import Tides_t
+
+    satellite = _make_satellite_config_stub()
+    satellite.include_satellite = True
+    satellite.semimajoraxis_sat = 3.5
+    cfg = _make_init_branch_config(planet_satellite_model='ps0d', satellite=satellite)
+    cfg.orbit.star_planet_model = None
+    cfg.orbit.solver = OrbitSolver()
+    cfg.params.dt.evection_maximum = 0.0
+    cfg.interior_energetics.module = 'aragog'
+    row = dict(_make_init_branch_hf_row(), core_density=5500.0, Q_tidal_W=0.0)
+    interior = types.SimpleNamespace(
+        dt=1.0, radius=np.linspace(0, R_earth, 4), density=np.full(3, 5500.0), phi=np.ones(3)
+    )
+    tides = Tides_t()
+    run_orbit(row, cfg, {}, tides, interior)
+    product = row['semimajorax_sat'] * (row['M_planet'] + row['M_sat'])
+    row.update(Time=2.0, M_planet=0.95 * row['M_planet'])
+    run_orbit(row, cfg, {}, tides, interior)
+    assert row['M_planet_ps0d'] == row['M_planet']
+    assert row['ps0d_dt_yr'] == tides.dt_yr > cfg.orbit.solver.dt0_yr
+    assert row['semimajorax_sat'] * (row['M_planet'] + row['M_sat']) == pytest.approx(
+        product, rel=1e-12
+    )

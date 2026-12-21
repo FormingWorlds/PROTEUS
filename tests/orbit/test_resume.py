@@ -558,7 +558,7 @@ def test_ps0d_needs_both_records(tmp_path, config):
     table = tmp_path / 'runtime_helpfile.csv'
     missing_table = config == 'orbit.planet_satellite_model="ps0d"'
     if not missing_table:
-        table.write_text('Time\tps0d_law\n2\t1\n')
+        table.write_text('Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n')
     with pytest.raises(RuntimeError, match='Start a new run'):
         check_ps0d_restart(SimpleNamespace(planet_satellite_model='ps0d'), tmp_path)
     assert table.exists() != missing_table
@@ -603,3 +603,27 @@ def test_ps0d_restart_needs_orbital_state(tmp_path, field):
             check_ps0d_restart(orbit, tmp_path)
 
     invalid()
+
+
+def test_ps0d_restore_rejects_an_invalid_substep():
+    """A missing or invalid controller step cannot advance a restored orbit."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, _, interior = _case('ps0d')
+    with pytest.raises(ValueError, match='ps0d_dt_yr'):
+        restore_orbit(orbit, None, row, interior)
+
+    @settings(deadline=None)
+    @given(st.floats() | st.booleans() | st.none() | st.text())
+    def check(value):
+        """Keep exactly the finite positive floating point steps."""
+        saved = dict(row, ps0d_dt_yr=value)
+        if isinstance(value, float) and np.isfinite(value) and value > 0:
+            assert restore_orbit(orbit, None, saved, interior).dt_yr == value
+        else:
+            with pytest.raises(ValueError, match='ps0d_dt_yr'):
+                restore_orbit(orbit, None, saved, interior)
+
+    check()
