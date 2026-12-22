@@ -752,6 +752,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         seen['run'] = (_dirs, _config, _hf_row) == (dirs, config, hf_row)
         seen['row_times'] = list(row_times)
         seen['T_surf'] = _hf_row['T_surf']
+        seen['P_surf'] = _hf_row['P_surf']
         seen['use_cache'] = use_cache
         seen['star_file'] = star_file and os.path.relpath(star_file, tmp_path / 'data')
         raise _StopAfterInit
@@ -782,6 +783,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         'run': True,
         'row_times': [1000.0, 1200.7],
         'T_surf': 1800.0 if first_build and not resume else 0.0,
+        'P_surf': p_surf,
         'use_cache': use_cache,
         'star_file': '1200.sflux',
     }

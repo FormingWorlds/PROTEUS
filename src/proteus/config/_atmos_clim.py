@@ -134,8 +134,9 @@ def _check_agni_pressure_grid(instance):
     log_top, log_gap = math.log10(top), math.log10(1.0001)
     # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
     span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
-    first_centre_fits = (log_top + 5 + span) / 0.9999 - 5
-    minimum = max(first_centre_fits, log_top + 2 * levels * log_gap)
+    min_from_first_centre = (log_top + 5 + span) / 0.9999 - 5
+    min_from_spacing = log_top + 2 * levels * log_gap
+    minimum = max(min_from_first_centre, min_from_spacing)
     if minimum > math.log10(sys.float_info.max) - 5:
         raise ValueError(
             'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'

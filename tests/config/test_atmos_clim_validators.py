@@ -720,13 +720,15 @@ def test_agni_default_transparent_pressure():
         (50, 1e-4, 1.049830),
         (15, 1e-4, 1.013707),
         (15, 1e-100, 1.0001**30),
+        (16, 1e-100, 1.0001**32),
     ],
-    ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top'],
+    ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top', 'vanishing-top-16-levels'],
 )
 def test_agni_grid_preserves_top(levels, top, ratio):
-    """Bracket the first undistorted grid for a top in bar to 1 part per million.
+    """Bracket the smallest bottom to top pressure ratio that keeps both boundaries.
 
-    Far below 1 Pa, the 30 pressure ratios of 1.0001 across 15 cells set the smallest span.
+    The bracket is 1 part per million wide. At 1e-100 bar, 2 gaps of ratio 1.0001 for each
+    of the levels set the bound exactly, so the accepted ratio is 1e-9 above it.
     """
 
     def column(factor):

@@ -4872,10 +4872,22 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
     ],
 )
 def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
-    """The full column includes the stated limit and reaches the supplied pressure in Pa."""
+    """The full column includes the stated limit and reaches the supplied pressure in Pa.
+
+    A transparent column goes to AGNI with the limit as its bottom pressure, and AGNI
+    collapses it to 1.1 times the top pressure.
+    """
     from proteus.config._atmos_clim import Agni
 
     solver = _ProfileAGNI()
+    sent = []
+
+    def collapse(atmos):
+        """Record the bottom pressure and collapse it as make_transparent! does."""
+        sent.append(atmos.p_boa)
+        atmos.p_boa = 1.1 * atmos.p_toa
+
+    solver.atmosphere.make_transparent_b = collapse
     _install_profile_fakes(monkeypatch, solver)
     cfg = _build_profile_config()
     cfg.atmos_clim.agni = Agni(psurf_thresh=limit)
@@ -4883,9 +4895,9 @@ def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
     row['P_surf'] = pressure
     column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
     agni_mod.update_agni_atmos(column, row, {}, cfg)
-    assert ('make_transparent' in solver.calls) is thin
+    assert sent == ([pytest.approx(limit * 1e5, rel=1e-13, abs=0)] if thin else [])
     assert ('generate_pgrid' in solver.calls) is not thin
-    expected_pa = (limit if thin else pressure) * 1e5
+    expected_pa = 1.1 * column.p_toa if thin else pressure * 1e5
     assert column.p_boa == pytest.approx(expected_pa, rel=1e-13, abs=0)
 
 
@@ -4906,7 +4918,8 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
             atmos.p_toa = atmos.pl[edge]
 
     agni_mod._apply_surface_pressure(column, 1e-4)
-    assert column.pl[0] == column.p_toa and column.pl[-1] == column.p_boa
+    ends = pytest.approx([column.p_toa, column.p_boa], rel=1e-13, abs=0)
+    assert [column.pl[0], column.pl[-1]] == ends
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)
