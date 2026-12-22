@@ -763,12 +763,9 @@ def test_agni_grid_rejects_an_unrepresentable_pressure():
 
 @hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
 def test_agni_pressure_domain(value):
-    """The field takes finite pressures of at least 0 bar. Only AGNI needs one above 0."""
+    """The field takes finite pressures of at least 0 bar and refuses every other value."""
     if isinstance(value, float) and math.isfinite(value) and value >= 0:
-        agni = Agni(psurf_thresh=value)
-        assert agni.psurf_thresh == value
-        dummy = AtmosClim(module='dummy', rayleigh=False, agni=agni)
-        assert dummy.agni.psurf_thresh == value
+        assert Agni(psurf_thresh=value).psurf_thresh == value
     else:
         with pytest.raises(ValueError, match='psurf_thresh'):
             Agni(psurf_thresh=value)

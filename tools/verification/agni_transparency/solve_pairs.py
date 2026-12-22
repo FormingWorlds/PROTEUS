@@ -22,7 +22,7 @@ cfg.params.out.path = 'agni_transparency'
 cfg.star.module, cfg.star.mors.spectrum_source = 'mors', 'phoenix'
 cfg.orbit.s0_factor, cfg.orbit.zenith_angle = 0.375, 48.19
 column.module, column.surf_state, column.agni.real_gas = 'agni', 'skin', True
-column.agni.rainout = column.agni.oceans = False
+column.rayleigh = column.agni.rainout = column.agni.oceans = False
 column.agni.dx_max, column.agni.max_steps, column.agni.perturb_all = 15.0, 70, True
 run.init_directories()
 run.loops = {'total': 0}
@@ -35,7 +35,7 @@ star = run.directories['output/data'] + '/1.sflux'
 os.makedirs(run.directories['output/data'], exist_ok=True)
 init_star(run)
 run._run_stellar_step()
-row['F_ins'] = 64588.009054288326  # the row at 122 yr
+row['F_ins'] = 64588.009054288326  # [W/m2], a fixed input of the stored data
 agni.activate_julia(run.directories, 1)
 
 
@@ -54,6 +54,6 @@ def solve(pressure, limit, fixed=False):
     return atmos.tmp_surf, flux[0], cost, tolerance, all(atmos.layer_isbound)
 
 
-row['T_magma'] += solve(0.1, 1.0, fixed=True) * 0.01 / 2.0
-for p in pressures:
+row['T_magma'] += solve(0.1, 1.0, fixed=True) * 0.01 / 2.0  # T_ref + F d / k of the skin [K]
+for p in pressures:  # limit 1 bar: transparent column, 1e-5 bar: full column
     print(gas, T_ref, p, row['T_magma'], *solve(p, 1.0), *solve(p, 1.0e-5), sep=',', flush=True)

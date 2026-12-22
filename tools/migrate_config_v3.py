@@ -114,7 +114,7 @@ def migrate(doc) -> list[str]:
     return pinned
 
 
-def grid_problem(doc) -> str | None:
+def limit_problem(doc) -> str | None:
     """Return why PROTEUS refuses the pressure limit of a translated document, or None."""
     from migrate_config_v2_to_v3 import _stub_pipeline
 
@@ -122,8 +122,6 @@ def grid_problem(doc) -> str | None:
     from proteus.config._atmos_clim import Agni, AtmosClim, _check_agni_pressure_grid
 
     clim, default = doc.get('atmos_clim', {}), AtmosClim()
-    if 'ref_config' in doc:
-        return None
     stated = clim.get('agni', {}).get('psurf_thresh', default.agni.psurf_thresh)
     levels = clim.get('num_levels', default.num_levels)
     try:
@@ -224,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             'For element budgets with CALLIOPE or atmodeller, the default chemistry solve sets the initial oxygen inventory. '
             'This file keeps the fixed offset with planet.fO2_source = "user_constant".'
         )
-    if problem := grid_problem(doc):
+    if problem := limit_problem(doc):
         print(f'PROTEUS refuses the new file: {problem}')
     for line in pinned:
         print(f'  pinned {line}')

@@ -310,13 +310,19 @@ def test_migrate_agni_limit(tmp_path, version, limit):
 
 
 @pytest.mark.parametrize(
-    'module, top, refused',
-    [('agni', 0.1, True), ('agni', 0.09, False), ('janus', 0.1, False)],
+    'keys, top, refused',
+    [
+        ('module = "agni"', 0.1, True),
+        ('', 0.1, True),
+        ('module = "agni"', 0.09, False),
+        ('module = "agni"\nnum_levels = 500', 0.09, True),
+        ('module = "janus"', 0.1, False),
+    ],
 )
-def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, module, top, refused):
+def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, keys, top, refused):
     """A 3.3 file with p_top at the old limit of 0.1 bar translates. The tool then says that
     the file does not load and gives the smallest limit that does."""
-    body = f'config_version = "3.3"\n[atmos_clim]\nmodule = "{module}"\np_top = {top}\np_obs = 1.0\n'
+    body = f'config_version = "3.3"\n[atmos_clim]\n{keys}\np_top = {top}\np_obs = 1.0\n'
     target = tmp_path / 'current.toml'
     assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
     printed = capsys.readouterr().out
