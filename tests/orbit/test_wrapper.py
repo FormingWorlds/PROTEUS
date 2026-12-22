@@ -1815,7 +1815,7 @@ def test_ps0d_refuses_initial_surface_contact(tmp_path):
     config.orbit.star_planet_model = None
     row = _make_init_branch_hf_row()
     with pytest.raises(SatelliteOrbitError, match='surface') as error:
-        run_orbit(row, config, {'output': str(tmp_path)}, MagicMock(), MagicMock())
+        run_orbit(row, config, {'output': str(tmp_path)}, MagicMock(), MagicMock(ic=1))
     lines = (tmp_path / 'status').read_text().splitlines()
     assert lines[0] == '26' and lines[2] == str(error.value)
     assert 'orbit.satellite.semimajoraxis_sat' in lines[2] and 'step ending' not in lines[2]

@@ -359,9 +359,9 @@ def run_orbit(
         tides_o.needs_response = False
 
     # Use config parameters as initial guess. The ps0d orbit pays for every solve after the
-    # initial loops, also within the first year.
+    # initial loops (ic = 1), also within the first year.
     circular = config.orbit.planet_satellite_model == 'ps0d'
-    initial = current_time <= 1 and not (circular and interior_o.ic == 2)
+    initial = interior_o.ic == 1 if circular else current_time <= 1
     if initial:
         # Set independent orbital parameters from config.
         hf_row['semimajorax'] = config.orbit.semimajoraxis * AU

@@ -2578,7 +2578,7 @@ def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     if suffix is None:
         return []
     if suffix == '.json':
-        return [f'{int(time) + (time % 1 >= 0.5)}.json']
+        return ['%.0f.json' % (time + 0.5 if time % 1 == 0.5 else time)]
     return [format_subyear_time(time) + suffix, '%.3f' % time + suffix, '%.0f' % time + suffix]
 
 
@@ -2830,10 +2830,13 @@ def select_resumable_snapshot(
                 if archived is None:
                     archived = archive.member_names(data_dir)
                 stamp = format_subyear_time(t)
-                redox = format_subyear_time(state_times[i]) + '_redox.nc'
-                names = [*int_paths, *atm_paths, redox]
-                names += [stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
-                if wanted := archived.intersection(map(os.path.basename, names)):
+                names = {
+                    *map(os.path.basename, int_paths + atm_paths),
+                    format_subyear_time(state_times[i]) + '_redox.nc',
+                    stamp + '_zalmoxis.dat',
+                    stamp + '_orbit.nc',
+                }
+                if wanted := archived & names:
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this

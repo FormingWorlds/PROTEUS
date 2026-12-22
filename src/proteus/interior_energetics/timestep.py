@@ -674,16 +674,11 @@ def next_step(
         if interior_o is not None:
             interior_o.timestep_clamped = bool(dt_bolscale <= dtswitch)
 
-    # The first year sets the orbit. Later steps can fall below the normal floor.
-    if (
-        hf_row.get('ps0d_law') == 1
-        and hf_row['Time'] + dtswitch > 1
-        and interior_o is not None
-        and config.orbit.planet_satellite_model == 'ps0d'
-    ):
+    # The initial loops set the orbit. Later steps can fall below the normal floor.
+    if hf_row.get('ps0d_law') == 1 and interior_o is not None and interior_o.ic == 2:
         from proteus.orbit.satellite import ps0d_step_limit
 
-        limit = max(1.0 - hf_row['Time'], ps0d_step_limit(hf_row, config, interior_o))
+        limit = ps0d_step_limit(hf_row, config, interior_o)
         if limit < dtswitch:
             log.info(
                 'ps0d tidal power limits the step from %.6g yr to %.6g yr', dtswitch, limit
