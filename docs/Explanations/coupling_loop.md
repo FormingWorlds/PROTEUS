@@ -149,15 +149,20 @@ normally, escape becomes active, and the deadlock detector is armed.
 
 PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 
-- **`adaptive`** (default): The timestep grows or shrinks based on how much
-  key quantities (temperature, melt fraction, surface pressure) changed in the
-  previous step. If changes exceed the tolerance (`params.dt.atol`,
-  `params.dt.rtol`), the step shrinks by `scale_decr`; if changes are small,
-  the step grows by `scale_incr`. A lookback window (`params.dt.window`)
-  smooths the adaptation. After a row that takes its fluxes from the last converged
-  atmosphere solve, the step does not grow: where the controller would grow it, it
-  keeps the previous step size; see
-  [Fluxes from a column that cannot set the energy balance](#fluxes-from-a-column-that-cannot-set-the-energy-balance).
+- **`adaptive`** (default): The controller compares the latest atmospheric flux
+  (`F_atm`) and global melt fraction (`Phi_global`) with their median values
+  over an earlier window (`params.dt.window`). If both changes fall below
+  the tolerances set by `params.dt.atol` and `params.dt.rtol`, it requests a
+  longer step, unless the row [reuses atmospheric fluxes](#fluxes-from-a-column-that-cannot-set-the-energy-balance),
+  which holds the step size. If either change reaches or exceeds its
+  tolerance, the controller multiplies the step by `scale_decr`.
+
+  After a slowdown, `params.dt.hysteresis_iters` sets how many requests for
+  a longer step use the smaller of `scale_incr` and `hysteresis_sfinc`.
+  Zero disables this limit. A hold preserves the count. Another slowdown resets it.
+  Each accepted step that requests an increase uses one count, even if a retry
+  or another limit shortens the step. This includes a fallback step that keeps
+  the previous interior state. Failed attempts use no counts.
 
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
