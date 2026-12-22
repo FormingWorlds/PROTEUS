@@ -111,12 +111,11 @@ def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
     jac = np.empty((y.size, y.size))
     # A probe based on atol can span the resonance of a slow, nonzero spin.
     scale = np.where(y == 0, atol, np.abs(y))
-    # A unit scale near zero resolves rate differences for eccentricity,
-    # evection angle and the fractional transfer of orbital momentum.
+    # Eccentricity and evection angle need a unit scale near zero to
+    # resolve small rate differences against a nonzero offset.
     dimensionless = {
         'sp0d': (1,),
         'sp1d': (2,),
-        'ps0d': (0,),
         'ps1d': (3,),
         'ps1d_evec': (3, 4),
     }
@@ -285,8 +284,9 @@ def run_adaptive_orbit_substeps(
     needs_c_planet: bool,
     on_accept_fn=None,
     log_label: str = 'run_adaptive_orbit_substeps',
+    duration_yr: float | None = None,
 ):
-    """Advance an orbital-evolution model by `interior_o.dt` yr using an
+    """Advance an orbital-evolution model over one interval using an
     adaptive accept/reject substep controller, shared by sp1d/ps0d/ps1d/
     ps1d_evec. Each call site supplies the model-specific ODE step, state-validity
     check, and relative-change metrics as callables; this function owns the
@@ -334,6 +334,9 @@ def run_adaptive_orbit_substeps(
         must not run on a rejected trial (e.g. ps1d_evec's fine-CSV write).
     log_label : str, optional
         Prefix for log messages, to distinguish the two call sites.
+    duration_yr : float, optional
+        Integration interval [yr]. Defaults to the model step. The circular
+        satellite can instead follow the elapsed time in the interior solver.
 
     Returns
     -------
@@ -346,7 +349,7 @@ def run_adaptive_orbit_substeps(
     dt_yr = tides_o.dt_yr if tides_o.dt_yr is not None else solver.dt0_yr
 
     # Setup the solver clock timescales
-    t_total_yr = interior_o.dt
+    t_total_yr = interior_o.dt if duration_yr is None else duration_yr
     dt_max = solver.dt_max_yr if solver.dt_max_yr is not None else t_total_yr
     dt_yr = min(dt_yr, t_total_yr) if t_total_yr > 0 else dt_yr
 

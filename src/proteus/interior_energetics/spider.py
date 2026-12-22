@@ -1,7 +1,6 @@
 # Function and classes used to run SPIDER
 from __future__ import annotations
 
-import glob
 import json
 import logging
 import os
@@ -24,7 +23,7 @@ from proteus.interior_energetics.timestep import next_step
 from proteus.interior_struct.common import solvus_radius
 from proteus.utils.constants import radnuc_data
 from proteus.utils.data import RELOCATE_HINT, find_lookup_table_dir
-from proteus.utils.helper import MissingDataError, UpdateStatusfile, natural_sort, recursive_get
+from proteus.utils.helper import MissingDataError, UpdateStatusfile, recursive_get
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -728,6 +727,9 @@ def _try_spider(
             UpdateStatusfile(dirs, 21)
             raise ValueError("JSON file '%s' could not be loaded" % json_path)
         step = json_file.get_dict(['step'])
+        if interior_o is not None:
+            # SPIDER starts at the time inside this file, in unrounded years.
+            interior_o.tidal_start_yr = float(json_file.get_dict(['time_years']))
 
         # Get new time-step (pass interior_o for stiffness hysteresis parity
         # with Aragog's compute_time_step, which always passes interior_o)
@@ -857,15 +859,10 @@ def _try_spider(
 
     # Initial condition
     if IC_INTERIOR == 2:
-        # get last JSON File
-        last_filename = natural_sort(
-            [os.path.basename(x) for x in glob.glob(dirs['output/data'] + '/*.json')]
-        )[-1]
-        last_filename = os.path.join(dirs['output/data'], last_filename)
         call_sequence.extend(
             [
                 '-ic_interior_filename',
-                str(last_filename),
+                json_path,
                 '-activate_poststep',
                 '-activate_rollback',
             ]

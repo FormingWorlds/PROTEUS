@@ -460,10 +460,17 @@ def run_orbit(
         update_period_sat(hf_row)
 
     if config.orbit.planet_satellite_model == 'ps0d':
-        hf_row['ps0d_law'] = 1.0
         if current_time <= 1:
+            from proteus.orbit.satellite import SatelliteOrbitError, check_ps0d_surface
+
+            try:
+                check_ps0d_surface(hf_row)
+            except SatelliteOrbitError as err:
+                UpdateStatusfile(dirs, 26, detail=str(err))
+                raise
             hf_row['M_planet_ps0d'] = hf_row['M_planet']
             hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
+        hf_row['ps0d_law'] = 1.0
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

@@ -76,9 +76,16 @@ def satellite_evolve(instance, attribute, value):
 
 
 def ps0d_requires_satellite(instance, attribute, value):
-    """The circular orbit needs an initial satellite mass and distance."""
-    if value.planet_satellite_model == 'ps0d' and not value.satellite.include_satellite:
+    """Require a circular satellite and exclude tides raised by the star."""
+    if value.planet_satellite_model != 'ps0d':
+        return
+    if not value.satellite.include_satellite:
         raise ValueError('ps0d requires orbit.satellite.include_satellite = true')
+    eccentricity = value.satellite.eccentricity_sat
+    if isinstance(eccentricity, bool) or eccentricity != 0:
+        raise ValueError('ps0d requires orbit.satellite.eccentricity_sat = 0')
+    if value.module in ('obliqua', 'lovepy') and value.perturber != 'satellite':
+        raise ValueError(f"ps0d with {value.module} requires orbit.perturber = 'satellite'")
 
 
 def tides_enabled_orbit(instance, attribute, value):

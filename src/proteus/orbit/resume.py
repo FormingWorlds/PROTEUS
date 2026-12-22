@@ -47,33 +47,38 @@ def check_ps0d_restart(orbit, output):
     try:
         with open(os.path.join(output, 'init_coupler.toml'), 'rb') as stream:
             stored = tomllib.load(stream).get('orbit', {})
-    except (OSError, ValueError):
-        stored = {}
-    saved = isinstance(stored, dict) and stored.get('planet_satellite_model') == 'ps0d'
-    if not (requested or saved):
-        return
-    if saved:
-        try:
-            rows = read_helpfile_table(helpfile_path(output), min_rows=1)
-        except (OSError, ValueError, RuntimeError) as err:
+    except (OSError, ValueError) as err:
+        if requested:
             raise RuntimeError(
-                'Cannot verify the reduced-mass spin law. Start a new run at t = 0.'
+                f'Cannot read init_coupler.toml ({err}). Start a new run at t = 0.'
             ) from err
-        if (
-            'ps0d_law' in rows
-            and rows['ps0d_law'].eq(1).all()
-            and all(
-                key in rows and np.isfinite(rows[key]).all() and rows[key].gt(0).all()
-                for key in ('M_planet_ps0d', 'ps0d_dt_yr')
+        return
+    model = stored.get('planet_satellite_model') if isinstance(stored, dict) else None
+    if model != 'ps0d':
+        if requested:
+            raise RuntimeError(
+                f'init_coupler.toml records satellite model {model!r}, but the run requests '
+                'ps0d. Start a new run at t = 0.'
             )
-        ):
-            if not requested:
-                raise RuntimeError('Cannot resume ps0d with a different satellite model.')
-            return
-    raise RuntimeError(
-        'Cannot resume ps0d without the reduced-mass spin law and a valid orbital mass and substep. '
-        'Start a new run at t = 0.'
-    )
+        return
+    if not requested:
+        raise RuntimeError('Cannot resume ps0d with a different satellite model.')
+    try:
+        rows = read_helpfile_table(helpfile_path(output), min_rows=1)
+    except (OSError, ValueError, RuntimeError) as err:
+        raise RuntimeError(
+            f'Cannot verify the reduced-mass spin law in the helpfile ({err}). '
+            'Start a new run at t = 0.'
+        ) from err
+    if 'ps0d_law' not in rows or not rows['ps0d_law'].eq(1).all():
+        raise RuntimeError(
+            'The helpfile lacks the reduced-mass spin law. Start a new run at t = 0.'
+        )
+    for key in ('M_planet_ps0d', 'ps0d_dt_yr'):
+        if key not in rows or not np.isfinite(rows[key]).all() or not rows[key].gt(0).all():
+            raise RuntimeError(
+                f'Missing or invalid {key} in the helpfile. Start a new run at t = 0.'
+            )
 
 
 def _active(orbit):

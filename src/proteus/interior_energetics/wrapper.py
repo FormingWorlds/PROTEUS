@@ -2705,6 +2705,8 @@ def run_interior(
     """
 
     interior_o.trap_snapshot = None
+    interior_o.tidal_start_yr = float(hf_row['Time'])
+    interior_o.tidal_dt_yr = 0.0
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2996,6 +2998,7 @@ def run_interior(
     # approach (always using dtswitch) caused PROTEUS's clock to race
     # ahead of SPIDER's internal state by hundreds to thousands of years
     # when the poststep change limit was hit every step.
+    interior_o.tidal_dt_yr = float(sim_time) - interior_o.tidal_start_yr
     interior_o.dt = float(sim_time) - hf_row['Time']
     if interior_o.dt <= 0:
         # sim_time <= hf_row['Time'] happens for every backend at the first

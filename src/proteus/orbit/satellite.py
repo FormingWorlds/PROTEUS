@@ -260,8 +260,8 @@ def evolve_orbit_satellite(
     tides_o: Tides_t,
     interior_o: Interior_t,
 ):
-    """Advance the satellite's orbital parameters over `interior_o.dt`
-    years. Dispatches to the requested model (`ps0d`, `ps1d`, `ps1d_evec`),
+    """Advance the orbit over the interior heat interval for ps0d or the
+    model step for the spectral models. Dispatches to the requested model (`ps0d`, `ps1d`, `ps1d_evec`),
     all three via the shared adaptive substep controller (see
     docs/Explanations/orbit.md).
 
@@ -280,7 +280,7 @@ def evolve_orbit_satellite(
         tides_o : Tides_t
             Container for tidal interaction parameters.
         interior_o : Interior_t
-            Interior model state; `interior_o.dt` defines total elapsed integration time (years).
+            Interior state with model and tidal intervals in years.
     """
     model = config.orbit.planet_satellite_model
     solver = config.orbit.solver
@@ -302,15 +302,17 @@ def evolve_orbit_satellite(
     if model == 'ps0d':
         # Publish the orbit only when it accounts for the entire heat interval.
         trial = hf_row.copy()
-        # A skipped solve retains the last power in the row but supplies no new heat.
-        skipped = bool(
-            getattr(interior_o, 'spider_fail_count', 0)
-            or getattr(interior_o, 'aragog_fail_count', 0)
-        )
+        # A standalone orbit step has no separate interior clock. A skipped
+        # solve still updates the mass and inertia, with zero tidal work.
+        heat_years = getattr(interior_o, 'tidal_dt_yr', None)
+        skipped = heat_years == 0
+        if heat_years is not None and not skipped:
+            t_total_yr = heat_years
 
         if not np.isfinite(t_total_yr) or t_total_yr <= 0:
             raise SatelliteOrbitError('ps0d requires a finite positive tidal interval.')
         _rescale_ps0d_mass(trial, skipped)
+        check_ps0d_surface(trial)
 
         interval = _Ps0dInterval(trial, config, skipped)
         step_fn = interval.step
@@ -483,6 +485,7 @@ def evolve_orbit_satellite(
         needs_c_planet=True,
         on_accept_fn=on_accept_fn,
         log_label='evolve_orbit_satellite',
+        duration_yr=t_total_yr,
     )
 
     if model == 'ps0d':
@@ -582,8 +585,27 @@ class SatelliteOrbitError(RuntimeError):
 class SynchronousRotationError(SatelliteOrbitError):
     """The circular orbit cannot dissipate positive power at synchronism."""
 
-    def __init__(self):
-        super().__init__('ps0d cannot reach or cross synchronism with positive tidal power.')
+    def __init__(self, row=None):
+        """Give the attempted time in years and both periods in seconds."""
+        message = 'ps0d cannot reach or cross synchronism with positive tidal power.'
+        if row is not None:
+            gm = const_G * (row['M_planet'] + row['M_sat'])
+            period = 2 * np.pi * np.sqrt(row['semimajorax_sat'] ** 3 / gm)
+            message += (
+                f' For the step ending at {row["Time"]:.12g} yr'
+                f' the trial day is {row["axial_period"]:.12g} s'
+                f' and the orbital period is {period:.12g} s.'
+            )
+        super().__init__(message)
+
+
+def check_ps0d_surface(row):
+    """Stop when the circular orbit reaches the surface (both radii in m)."""
+    if row['semimajorax_sat'] <= row['R_int']:
+        raise SatelliteOrbitError(
+            f'ps0d reached the planet surface at {row["Time"]:.12g} yr. '
+            f'Distance {row["semimajorax_sat"]:.12g} m, radius {row["R_int"]:.12g} m.'
+        )
 
 
 class _StageCrossing(FloatingPointError):
@@ -638,7 +660,7 @@ def _rescale_ps0d_mass(row, skipped):
         old_n = np.sqrt(const_G * (accepted + moon) / a**3)
         new_n = np.sqrt(const_G * (mass + moon) / (a * ratio) ** 3)
         if (spin - old_n) * (spin - new_n) <= 0:
-            raise SynchronousRotationError()
+            raise SynchronousRotationError(row)
 
     # On the first advance ps0d derives the total from the adjusted orbit.
     if row['plan_sat_am']:
@@ -676,6 +698,7 @@ class _Ps0dInterval:
 
     def accept(self, row, loss):
         """Track the largest fractional drift among accepted transfers."""
+        check_ps0d_surface(row)
         self.loss += loss
         self.da = max(self.da, abs(row['semimajorax_sat'] / self.start_a - 1))
         # Compare spin angular momentum to exclude the change of inertia.
@@ -883,10 +906,13 @@ def ps0d(hf_row, dt, config, *, skipped=False, previous_period=None):
     if power > 0:
         n = np.sqrt(gm / a**3)
         if previous_period is not None and (2 * np.pi / previous_period - n) * (omega - n) <= 0:
-            raise SynchronousRotationError()
-        x = _tidal_exchange(
-            omega, n, h, inertia, power, dt * secs_per_year, config.orbit.solver
-        )
+            raise SynchronousRotationError(hf_row)
+        try:
+            x = _tidal_exchange(
+                omega, n, h, inertia, power, dt * secs_per_year, config.orbit.solver
+            )
+        except SynchronousRotationError as exc:
+            raise SynchronousRotationError(hf_row) from exc
         loss = _energy_drop(x, h, omega - n, n, h / inertia)
         a *= (1 + x) ** 2
         omega -= h * x / inertia
