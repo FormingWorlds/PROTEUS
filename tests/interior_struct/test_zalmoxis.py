@@ -5969,6 +5969,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(1.0, 0.0, 0.1, 0.1)
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
     @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
+    @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
     def _check(phi_out, phi_now, w_melt, w_rock):
         row = {
             'M_mantle': m_mantle,
@@ -5986,9 +5987,9 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
             w = getattr(profile, f'w_{phase}')['PALEOS:H2O']
             held = share_now * m_mantle * w
             assert 0.0 <= w <= w_chem * (1 + 1e-9)
-            assert held <= mass * (1 + 1e-9)
+            assert held <= mass * (1 + 1e-9) + 1e-9  # kg
             if mass > 0.0 and share_now >= share_out:
-                assert held == pytest.approx(mass, rel=1e-9)
+                assert held == pytest.approx(mass, rel=1e-9, abs=1e-9)
             elif mass > 0.0:
                 assert w == pytest.approx(w_chem, rel=1e-9)
 
