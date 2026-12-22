@@ -915,6 +915,14 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    if hasattr(energy, 'mlt_switch_width'):
+        from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+
+        assert (
+            energy.mlt_switch_width == jax_params.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
+        )
+        assert jax_params.cmb_from_node_1 is False
+        handled |= {'mlt_switch_width', 'cmb_from_node_1'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []
@@ -1948,10 +1956,9 @@ def _cvode_config(*, module='aragog', solver_method='cvode'):
 
 @pytest.fixture
 def cvode_missing(monkeypatch):
-    """Make ``import scikits_odes_sundials.cvode`` fail as on a machine without CVODE."""
-    # aragog reads its CVODE flag once, at first import: load it before hiding the module.
-    pytest.importorskip('aragog.solver.entropy_solver')
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    """The solver cannot use the extension even if another CVODE package imports."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    monkeypatch.setattr(cvode, 'IMPORT_ERROR', 'sundials4py==7.9.0 required')
 
 
 @pytest.mark.unit
@@ -1969,7 +1976,7 @@ def test_require_cvode_stops_an_aragog_cvode_run_without_cvode(cvode_missing):
         require_cvode(_cvode_config())
 
     msg = str(info.value)
-    assert 'scikits_odes_sundials.cvode cannot be imported' in msg
+    assert 'sundials4py==7.9.0' in msg
     assert 'bash tools/get_cvode.sh' in msg
     assert 'solver_method = "radau" or "bdf"' in msg
     assert isinstance(info.value.__cause__, ImportError)
@@ -1997,19 +2004,15 @@ def test_require_cvode_allows_every_run_that_does_not_need_it(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('missing', ['CVODE', 'CV_RootFunction', 'StatusEnum'])
-def test_require_cvode_stops_when_the_module_lacks_a_name_aragog_imports(monkeypatch, missing):
-    """A cvode module without one of the three names makes Aragog fall back, so the guard stops."""
-    pytest.importorskip('aragog.solver.entropy_solver')
-    partial = types.ModuleType('scikits_odes_sundials.cvode')
-    for name in ('CVODE', 'CV_RootFunction', 'StatusEnum'):
-        if name != missing:
-            setattr(partial, name, object)
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', partial)
+def test_require_cvode_refuses_an_aragog_without_the_binding(monkeypatch):
+    """A scikits installation cannot supply the Aragog interface."""
     from proteus.interior_energetics.aragog import require_cvode
 
-    with pytest.raises(ImportError, match=missing):
+    monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
+    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', types.ModuleType('legacy'))
+    with pytest.raises(ImportError, match='bash tools/get_cvode.sh') as info:
         require_cvode(_cvode_config())
+    assert 'sundials4py==7.9.0' in str(info.value)
 
 
 @pytest.mark.unit
@@ -2026,19 +2029,15 @@ def test_require_cvode_stops_a_real_tutorial_config_without_cvode(cvode_missing,
 
 
 @pytest.mark.unit
-def test_require_cvode_passes_when_cvode_imports():
-    """With CVODE importable the check returns and Aragog's own flag agrees.
-
-    The guard imports ``scikits_odes_sundials.cvode`` itself; aragog decides
-    between CVODE and Radau from its private ``_CVODE_AVAILABLE`` flag. If a
-    later aragog renames that flag or changes the import, the two could
-    disagree and the silent fallback would return, so pin them together.
-    """
-    pytest.importorskip('scikits_odes_sundials.cvode')
-    import aragog.solver.entropy_solver as entropy_solver
-
+def test_require_cvode_passes_when_cvode_imports(monkeypatch):
+    """The Aragog wheel alone supplies the CVODE interface."""
+    entropy_solver = pytest.importorskip('aragog.solver.entropy_solver')
     from proteus.interior_energetics.aragog import require_cvode
 
+    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     assert require_cvode(_cvode_config()) is None
     assert entropy_solver._CVODE_AVAILABLE is True
 
@@ -2127,88 +2126,20 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
 
 
 @pytest.mark.unit
-def test_a_stall_names_the_front_when_cvode_is_already_integrating():
-    """The stall remedy matches the integrator the run actually used.
-
-    Physical scenario: a mantle re-melted by a giant impact cools back down
-    through the solidus, and the interior stops at that front step after step.
-    On the scipy fallback the same symptom means the production integrator is
-    missing; on CVODE it means the front itself is the limit.
-
-    Contract clause: the two cases have the same symptom and different
-    remedies, so the message has to separate them. Reporting the install
-    remedy to a run that already integrates with CVODE sends the reader after
-    a package that is present, and the front goes unnamed.
-
-    Verifies:
-    - With CVODE configured and loading, the message names the front and does
-      not tell the reader to install a solver they already have.
-    - With the scipy integrator configured, the install remedy is kept.
-    - With CVODE configured but the package absent, the install remedy is
-      kept, since that run really did fall back.
-    - With the package present but its compiled extension failing to import,
-      the install remedy is kept too. A version or ABI mismatch is found by a
-      package lookup and still drops Aragog to scipy, so treating the lookup
-      as proof of a working solver would withhold the one remedy that fixes
-      it, in exactly the case this message exists to separate.
-    """
+@pytest.mark.parametrize('method', ['cvode', 'bdf', 'radau'])
+def test_a_stall_names_the_remedy_for_the_selected_solver(method):
+    """Setup checks the binding. A stall needs the remedy for the selected integrator."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    def remedy(method, *, found=True, imports=True):
-        runner = AragogRunner.__new__(AragogRunner)
-        runner._config = SimpleNamespace(
-            interior_energetics=SimpleNamespace(aragog=SimpleNamespace(solver_method=method))
-        )
-        with (
-            patch(
-                'proteus.interior_energetics.aragog.importlib.util.find_spec',
-                return_value=object() if found else None,
-            ),
-            patch(
-                'proteus.interior_energetics.aragog.importlib.import_module',
-                side_effect=None
-                if imports
-                else ImportError('libsundials_cvode.so.6: cannot open'),
-            ),
-        ):
-            return runner._stall_remedy()
-
-    on_cvode = remedy('cvode')
-    assert 'get_cvode.sh' not in on_cvode, (
-        'the stop tells a run that already has CVODE to install it, which '
-        'sends the reader after a package that is present'
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(solver_method=method))
     )
-    assert 'solidus' in on_cvode, (
-        'the stop does not name the front, so a run on the production solver '
-        'is left with no cause at all'
-    )
-
-    on_scipy = remedy('bdf')
-    assert 'get_cvode.sh' in on_scipy, (
-        'a run on the scipy integrator lost the remedy that actually fixes it'
-    )
-
-    # Configured for CVODE but the wrapper is missing: Aragog falls back to
-    # scipy, so this run is the install case however it was configured.
-    absent = remedy('cvode', found=False)
-    assert 'get_cvode.sh' in absent, (
-        'a run configured for CVODE without the wrapper installed silently '
-        'falls back to scipy, and the install remedy is the one it needs'
-    )
-
-    # Found but broken: the discriminating case. A package lookup alone
-    # cannot tell this apart from a working build, and Aragog runs scipy
-    # either way.
-    broken = remedy('cvode', found=True, imports=False)
-    assert 'get_cvode.sh' in broken, (
-        'a CVODE wrapper whose compiled extension fails to load reads as a '
-        'working solver, so the stall is blamed on the front while the run '
-        'is actually on scipy and the install remedy is withheld'
-    )
-    assert broken == absent, (
-        'a broken build and a missing one both drop Aragog to scipy, so they '
-        'have to reach the same remedy'
-    )
+    with patch('proteus.interior_energetics.aragog.require_aragog_cvode') as check:
+        message = runner._stall_remedy()
+    check.assert_not_called()
+    assert ('get_cvode.sh' in message) == (method != 'cvode')
+    assert ('solidus' in message) == (method == 'cvode')
 
 
 @pytest.mark.unit
