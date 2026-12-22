@@ -936,7 +936,8 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
     hf_row = _make_init_branch_hf_row()
     hf_row['Time'] = time_yr
     tides = MagicMock(needs_response=needs_response)
-    interior_o = MagicMock(tidal_end_yr=0.0)
+    # Only ps0d ends its start with the initial loops (ic = 1), the others at 1 yr.
+    interior_o = MagicMock(tidal_end_yr=0.0, ic=1 if model == 'ps0d' else 2)
     interior_o.dt = 1.0
     interior_o.phi = np.zeros(3)
 
