@@ -473,10 +473,10 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
 
     In a time step the structure solve runs after the interior and before the outgassing, so
     the dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing
-    solve. The mass of each phase is divided by ``M_mantle`` times the larger of its share at
-    that solve and its share now: a phase that shrank keeps the mass fraction of that solve,
-    and a phase that grew (remelt, giant impact) dilutes its inventory. An absent phase holds
-    nothing.
+    solve. The volatile mass of each phase is divided by ``M_mantle`` times the larger of the
+    share of that phase at that solve and now. A phase that shrank keeps the mass fraction of
+    that solve, a phase that grew (remelt, giant impact) dilutes its inventory, and an absent
+    phase holds nothing.
 
     Parameters
     ----------

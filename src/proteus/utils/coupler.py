@@ -1453,7 +1453,7 @@ def GetHelpfileKeys():
 
     # Outgassing call of the step
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
-    keys.append('Phi_outgas')  # Phi_global of the last outgassing solve, the melt that holds the dissolved masses [1]
+    keys.append('Phi_outgas')  # Phi_global at the last outgassing solve; a step without a solve keeps the value [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
@@ -2164,7 +2164,7 @@ def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
     phi = hf_all['Phi_global']
     if 'outgas_called' in hf_all:
         phi = phi.where(hf_all['outgas_called'] == 1).ffill().fillna(phi)
-    return hf_all.assign(Phi_outgas=phi)
+    return pd.concat([hf_all, phi.rename('Phi_outgas')], axis=1)
 
 
 def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None = None):

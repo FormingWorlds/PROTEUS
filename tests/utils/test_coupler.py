@@ -7895,11 +7895,11 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
 @pytest.mark.parametrize(
     'called, expected',
     [
-        ([1, 1, 0, 0], [0.4, 0.3, 0.3, 0.3]),
-        ([0, 0, 1, 0], [0.4, 0.3, 0.2, 0.2]),
-        (None, [0.4, 0.3, 0.2, 0.05]),
+        ([1, 1, 1, 0], [0.4, 0.1, 0.3, 0.3]),
+        ([0, 1, 0, 0], [0.4, 0.1, 0.1, 0.1]),
+        (None, [0.4, 0.1, 0.3, 0.05]),
     ],
-    ids=['no outgassing after row 2', 'no record before row 3', 'no record of the calls'],
+    ids=['last solve after a remelt', 'no record before row 2', 'no record of the calls'],
 )
 def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_solve(
     tmp_path, called, expected
@@ -7910,13 +7910,16 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
     melt = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 1.2e23, 'H2O_kg_solid': 2.8e22}
-    rows = [ZeroHelpfileRow() | melt | {'Phi_global': phi} for phi in (0.4, 0.3, 0.2, 0.05)]
-    old = pd.DataFrame(rows).drop(columns=['Phi_outgas', 'outgas_called'])
+    columns = ZeroHelpfileRow() | melt | {'Phi_global': [0.4, 0.1, 0.3, 0.05]}
+    del columns['Phi_outgas'], columns['outgas_called']
     if called:
-        old['outgas_called'] = called
-    old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+        columns['outgas_called'] = called
 
-    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    def resume(data):
+        pd.DataFrame(data).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+        return ReadHelpfileFromCSV(str(tmp_path))
+
+    loaded = resume(columns)
     assert loaded['Phi_outgas'].tolist() == pytest.approx(expected, rel=1e-12)
     profile = build_volatile_profile(
         dict(loaded.iloc[-1]) | {'Phi_global': 0.01}, 'PALEOS:MgSiO3'
@@ -7926,6 +7929,4 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.007 / 0.99, rel=1e-12)
 
     # Edge case: a stored column is read back as it is.
-    old['Phi_outgas'] = 0.6
-    old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
-    assert ReadHelpfileFromCSV(str(tmp_path))['Phi_outgas'].tolist() == [0.6] * 4
+    assert resume(columns | {'Phi_outgas': 0.6})['Phi_outgas'].tolist() == [0.6] * 4

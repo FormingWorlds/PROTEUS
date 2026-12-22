@@ -262,7 +262,8 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
-- The structure solve of a step runs before its outgassing, so the dissolved masses are those of the last outgassing solve. Their mass fraction in the melt is the dissolved mass over `M_mantle` times the larger of `Phi_outgas` (the melt fraction at that solve) and `Phi_global`. When the melt shrinks in the step, the fraction stays as at that solve; when it grows, the same mass is diluted. With `outgas.trap_mode = "layers"` the outgassing dissolves into the ocean only, and the structure spreads that mass over all the melt. A solid mantle (`Phi_global` = 0) holds no dissolved mass in the structure.
+- In a time step the structure solve runs before the outgassing, so it takes the dissolved masses of the last outgassing solve. The mass fraction of a volatile in the melt is its dissolved mass divided by `M_mantle * max(Phi_outgas, Phi_global)`. `Phi_outgas` is the melt fraction at that solve, `Phi_global` the present one. A melt that shrinks keeps its mass fraction. In a melt that grows, the same mass is spread over more melt. A solid mantle (`Phi_global` = 0) holds no dissolved mass in the structure.
+- With `outgas.trap_mode = "layers"` the outgassing dissolves volatiles into the magma ocean only, and the structure solve spreads that mass over all the melt.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 

@@ -6006,17 +6006,13 @@ def test_volatile_profile_of_a_row_without_the_outgassing_melt_fraction():
     """A row without ``Phi_outgas``, or with the value of the row, divides by the phase masses
     of the row to the last bit; round-off below 0 or above 1 is a solid or a molten mantle,
     and a value that is not finite stops the solve."""
-    row = {
-        'M_mantle': 4.0e24,
-        'Phi_global': 0.27,
-        'H2O_kg_liquid': 6.1e22,
-        'H2O_kg_solid': 4e22,
-    }
-    w_melt, w_rock = 6.1e22 / (0.27 * 4.0e24), 4e22 / ((1.0 - 0.27) * 4.0e24)
-    for extra in ({}, {'Phi_outgas': 0.27}):
-        profile = _paleos_profile(row | extra)
-        assert profile.w_liquid['PALEOS:H2O'] == w_melt
-        assert profile.w_solid['PALEOS:H2O'] == w_rock
+    row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22}
+    for phi in (0.27, 0.4):
+        row['Phi_global'] = phi
+        for extra in ({}, {'Phi_outgas': phi}):
+            profile = _paleos_profile(row | extra)
+            assert profile.w_liquid['PALEOS:H2O'] == 6.1e22 / (phi * 4.0e24)
+            assert profile.w_solid['PALEOS:H2O'] == 4e22 / ((1.0 - phi) * 4.0e24)
     molten = _paleos_profile(row | {'Phi_outgas': 1.0 + 1e-9})
     assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
     solid = _paleos_profile(row | {'Phi_outgas': -1e-9})

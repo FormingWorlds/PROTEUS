@@ -45,14 +45,7 @@ from proteus.outgas.wrapper import (
     run_outgassing,
     run_outgassing_and_vapourisation,
 )
-from proteus.utils.constants import (
-    element_list,
-    gas_list,
-    noble_gases,
-    secs_per_year,
-    vap_list,
-    vol_list,
-)
+from proteus.utils.constants import element_list, gas_list, noble_gases, vap_list, vol_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1803,6 +1796,7 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
     solve writes the whole melt also when the layer scheme shows the solver the ocean alone,
     and a call that runs no solve, or escape over a frozen mantle, keeps the value of the last
     solve. The solve at the start of a run writes it too."""
+    from proteus.utils.constants import secs_per_year
 
     def outgas(row, solved=True, initial=False):
         config = MagicMock()
@@ -1812,8 +1806,10 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
         config.outgas.fO2_shift_IW = 2.0
 
         def solve(dirs, cfg, hf_row, initial):
-            hf_row['outgas_called'] = float(solved)
+            if not solved:
+                hf_row['outgas_called'] = 0.0
 
+        row['outgas_called'] = 0.0  # as the main loop does before each call
         with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
             run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
 
@@ -1830,10 +1826,11 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
     assert row['M_atm'] == pytest.approx(90.0, rel=1e-12)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
 
-    # Edge case: a mantle without melt.
-    row['Phi_global'] = 0.0
-    outgas(row)
-    assert row['Phi_outgas'] == pytest.approx(0.0, abs=1e-15)
+    # Edge case: a mantle without melt, and a remelt after it.
+    for phi in (0.0, 0.8):
+        row['Phi_global'] = phi
+        outgas(row)
+        assert row['Phi_outgas'] == pytest.approx(phi, abs=1e-15)
 
 
 @pytest.mark.unit

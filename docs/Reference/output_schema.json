@@ -23556,7 +23556,7 @@
     {
       "name": "Phi_outgas",
       "unit": "1",
-      "description": "Phi_global of the last outgassing solve, the melt that holds the dissolved masses",
+      "description": "Phi_global at the last outgassing solve; a step without a solve keeps the value",
       "group": "Outgassing call of the step",
       "origin": "literal",
       "producers": [
