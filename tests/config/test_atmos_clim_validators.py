@@ -712,26 +712,33 @@ def test_agni_default_transparent_pressure():
     assert AtmosClim(module='agni').p_top < 1e-4
 
 
-@pytest.mark.parametrize('levels, ratio', [(45, 1.044593), (50, 1.049830)])
-def test_agni_grid_preserves_top(levels, ratio):
-    """Bracket the first undistorted grid for a 10 Pa top to 1 part per million."""
+@pytest.mark.parametrize(
+    'levels, top, ratio',
+    [(45, 1e-4, 1.044593), (50, 1e-4, 1.049830), (15, 1e-4, 1.013707), (15, 1e-100, 1.0001**30)],
+    ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top'],
+)
+def test_agni_grid_preserves_top(levels, top, ratio):
+    """Bracket the first undistorted grid for a top in bar to 1 part per million.
+
+    Far below 1 Pa, the 30 pressure ratios of 1.0001 across 15 cells set the smallest span.
+    """
 
     def column(factor):
         """Set the bottom to top pressure ratio at the transition."""
         return AtmosClim(
-            module='agni', num_levels=levels, p_top=1e-4, agni=Agni(psurf_thresh=factor * 1e-4)
+            module='agni', num_levels=levels, p_top=top, agni=Agni(psurf_thresh=factor * top)
         )
 
     for factor in (1.0, ratio - 1e-6):
         with pytest.raises(ValueError, match='psurf_thresh'):
             column(factor)
-    assert column(ratio).p_top == pytest.approx(1e-4, rel=0, abs=0)
+    assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
 
 
 @pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
 def test_agni_top_requires_a_finite_pressure(top):
     """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
-    with pytest.raises(ValueError, match='p_top'):
+    with pytest.raises(ValueError, match='finite positive p_top'):
         AtmosClim(module='agni', p_top=top)
     assert AtmosClim(module='agni', p_top=1e-6).p_top == pytest.approx(1e-6, rel=1e-12)
 
