@@ -332,6 +332,14 @@ def test_load_ps_table_invalid_filename(tmp_path):
     assert not os.path.exists(os.path.join(eos_subdir, 'this_file_does_not_exist.dat'))
 
 
+@pytest.mark.physics_invariant
+def test_new_interior_has_no_hysteresis_limit():
+    """A fresh interior starts with zero accepted and proposed hysteresis counts."""
+    interior = Interior_t(nlev_b=3)
+    assert interior.dt_hysteresis_remaining == 0
+    assert interior.dt_hysteresis_next == 0
+
+
 def test_interior_t_stale_struct_steps_init():
     """Interior_t initialises ``_stale_struct_steps`` to 0.
 
