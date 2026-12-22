@@ -118,7 +118,7 @@ def test_the_pressure_of_a_frozen_planet_follows_the_loss_law(run, validation_pl
         fig, ax = plt.subplots(figsize=(6, 3.8))
         ax.plot(t_law, p, '-', label='law at $F$')
         ax.plot(t_slow[i:], p[i:], '--', label=r'law at $0.75\,F$')
-        ax.plot(t, p, 'o', label='PROTEUS')
+        ax.plot(t, p, 'o', mfc='none', label='PROTEUS')
         ax.axhline(P_STOP, ls=':', label='stop pressure')
         ax.set_yscale('log')
         ax.set_xlabel('Time [yr]')
