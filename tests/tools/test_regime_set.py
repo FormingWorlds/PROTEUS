@@ -368,7 +368,7 @@ def test_submission_variants(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='positive'):
         suite.main([*base, '2', '--positive'])
     with pytest.raises(SystemExit):
-        suite.main(['collect', '--ledger', str(ledger), '--case', '3'])
+        suite.main(['collect', '--sha', 'a' * 40, '--ledger', str(ledger), '--case', '3'])
 
 
 def test_shifts_and_cost():
@@ -405,7 +405,7 @@ def test_earth_mass_canary(monkeypatch):
     start['M_planet'] = target(cfg, {})[0]
     changed = suite.landmarks(start, [1.0])
     delta = suite.compare(changed, reference, dict.fromkeys(reference, 0.0))
-    assert set(delta) == {'M_planet'}
+    assert set(delta) == {'M_planet', 'M_planet_initial'}
     assert delta['M_planet']['percent'] == pytest.approx(2)
 
 
@@ -457,33 +457,12 @@ def test_two_comparators_and_scatter(tmp_path):
         suite.snapshot(records, [1.0, 2.0], True)
 
 
-def test_surface_history():
-    """Exclude early drops and count clipped rises on the accepted time grid."""
-    frame = pd.DataFrame(dict(Time=np.arange(33) ** 2, T_magma=3000.0, T_magma_clipped=0))
-    frame.loc[29, 'T_magma'] = 2500
-    frame.loc[30:, 'T_magma'] = [2450, 2500, 2420]
-    frame.loc[[0, 31], 'T_magma_clipped'] = 1
-    assert suite.surface_history(frame) == {
-        'clipped_rows': 2,
-        'first_clip_yr': 0.0,
-        'last_clip_yr': 961.0,
-        'max_fall_K': 80.0,
-    }
-    assert suite.surface_history(frame.iloc[:31])['max_fall_K'] == pytest.approx(50)
-    assert suite.surface_history(frame.iloc[:30])['max_fall_K'] is None
-    clear = suite.surface_history(frame.assign(T_magma_clipped=0, T_magma=3000.0))
-    assert clear == dict(clipped_rows=0, first_clip_yr=None, last_clip_yr=None, max_fall_K=0)
-    for invalid in (-1, 2, np.nan, np.inf):
-        with pytest.raises(ValueError, match='T_magma_clipped'):
-            suite.surface_history(frame.assign(T_magma_clipped=invalid))
-
-
 def test_submit_collect(tmp_path, monkeypatch):
     """Simulate only the scheduler and verify failures before and after a complete fetch."""
     ledger = tmp_path / 'trial'
     args = ['--case', '3', '--ledger', str(ledger)]
     send = ['submit', *args, '--ref', 'main', '--host', 'norma2', '--install', 'test']
-    get = ['collect', *args, '--measure', '--local']
+    get = ['collect', '--sha', 'a' * 40, *args, '--measure', '--local']
 
     def command(*cmd, **kwargs):
         """Stand in for git and the external Norma client."""
@@ -519,14 +498,15 @@ def test_submit_collect(tmp_path, monkeypatch):
         folder / 'result.json',
         dict(
             machine=['norma', 'cpu', 1],
+            scheduler_id='123',
             code=10,
             phi_crit=0.01,
             wall_s=12.0,
             prepare_s=0.0,
             flags=dict(
                 max_abs_residual=0.01,
-                clipped_rows=2,
-                marks=['many_internal_steps', 'T_magma_clipped'],
+                unconverged_rows=1,
+                marks=['atm_unconverged'],
                 aragog_version='26.12.20',
             ),
             diagnostics={},
@@ -583,7 +563,16 @@ def test_submit_collect(tmp_path, monkeypatch):
         assert '/exit_code' in cmd
 
     monkeypatch.setattr(suite, 'run', fetch)
-    compare = ['collect', *args, '--reference', str(refs), '--previous', str(refs)]
+    compare = [
+        'collect',
+        '--sha',
+        'a' * 40,
+        *args,
+        '--reference',
+        str(refs),
+        '--previous',
+        str(refs),
+    ]
     assert suite.main([*compare[:-1], str(tmp_path / 'absent')])
     failed = json.loads((ledger / 'report.json').read_text())['03']
     assert failed['state'] == 'REVIEW'
@@ -604,15 +593,14 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert (ledger / '03.csv').is_file()
     assert not suite.main(compare)
     row = json.loads((ledger / 'report.json').read_text())['03']
-    assert row['state'] == 'PASS' and row['flags']['clipped_rows'] == 2
-    assert 'T_magma_clipped' in row['flags']['marks']
+    assert row['state'] == 'PASS' and row['flags']['unconverged_rows'] == 1
+    assert 'atm_unconverged' in row['flags']['marks']
     assert row['end_states'] == ['solid']
     assert row['comparison_end_yr'] == pytest.approx(8.0)
     assert row['flags']['aragog_version'] == base['aragog_version'] == '26.12.20'
-    unmarked = original['flags'] | dict(marks=[])
-    suite.write(folder / 'result.json', original | dict(flags=unmarked))
+    suite.write(folder / 'result.json', original | dict(scheduler_id='777'))
     assert suite.main(get)
-    assert 'clip' in json.loads((ledger / 'report.json').read_text())['03']['reason']
+    assert 'scheduler' in json.loads((ledger / 'report.json').read_text())['03']['reason']
     suite.write(folder / 'result.json', original)
     (folder / 'exit_code').write_text('2')
     assert suite.main(get)
@@ -693,14 +681,9 @@ def test_invalid_restart_prefix(tmp_path, monkeypatch, field, index, value, code
     suite.main(['submit', *args, '--host', 'habrok', '--ref', 'HEAD'])
     job = tmp_path / 'ledger' / '04-r8-s0'
     monkeypatch.chdir(job)
-    status = suite.main(['execute'])
-    (job / 'exit_code').write_text(str(status))
-    assert suite.main(['collect', *args, '--local', '--measure'])
-    report = json.loads((job.parent / 'report.json').read_text())['04-r8']
     reason = 'invalid run time' if field == 'runtime' else 'invalid melt fraction'
-    assert report == dict(
-        state='FAIL', reason=f'{reason} before restart', end_states=['failure']
-    )
+    with pytest.raises(ValueError, match=reason + ' before restart'):
+        suite.main(['execute'])
     assert not (job / 'planet-resume.toml').exists()
 
 
@@ -750,6 +733,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
     path.write_text(source)
     job = dict(
         case=case,
+        host='habrok',
         short=False,
         seed=0,
         config=suite.digest(path),
@@ -798,7 +782,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
             E_state_cons_J=10.0,
             step_solver_residual_J=0.0,
             runtime=np.arange(count, dtype=float),
-            T_magma_clipped=(frame.Time == 3).astype(float),
+            atm_converged=1,
             T_cmb=4000.0,
             R_core=3e6,
             M_planet=1.0e24,
@@ -858,13 +842,11 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         assert calls == [('planet', prefix_rows, False)]
         assert not (tmp_path / 'result.json').exists()
         return
-    monkeypatch.setattr(
-        suite, 'julia_manifest_digest', lambda: 'active' if calls else 'initial'
-    )
+    monkeypatch.setenv('SLURM_JOB_ID', '123')
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
     manifest_path = tmp_path / 'manifest.json'
-    assert json.loads(manifest_path.read_text()).get('julia_manifest_sha256') == 'active'
+    assert result['scheduler_id'] == '123'
     assert result['manifest'] == suite.digest(manifest_path)
     assert result['code'] == code
     assert agni.write_atmos_ncdf is save
@@ -892,9 +874,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
     assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
     assert result['flags']['max_row_s'] == pytest.approx(4.0)
-    assert result['flags']['clipped_rows'] == 1
-    assert result['flags']['first_clip_yr'] == pytest.approx(3)
-    assert result['flags']['marks'] == ['T_magma_clipped']
+    assert 'restart_T_magma' in result['flags']['marks']
     assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
     assert result['diagnostics']['restart_R_int'] == 0
     assert pd.read_csv(tmp_path / 'rows.csv.gz').Time.tolist() == list(range(8, 21))
@@ -1029,9 +1009,7 @@ def test_compute_manifest(tmp_path, monkeypatch):
         suite.provenance(job | dict(sha='def'), cfg)
     with pytest.raises(ValueError, match='empty dataset'):
         suite.provenance(job, cfg)
-    import sys
     from importlib.metadata import version
-    from types import SimpleNamespace
 
     for i in (2, 1):
         info = tmp_path / str(i) / f'probe_pkg-{i}.dist-info'
@@ -1039,17 +1017,6 @@ def test_compute_manifest(tmp_path, monkeypatch):
         (info / 'METADATA').write_text(f'Name: Probe_Pkg\nVersion: {i}\n')
         monkeypatch.syspath_prepend(str(info.parent))
     monkeypatch.setenv('RAD_DIR', str(root / 'socrates'))
-    manifest = tmp_path / 'Manifest.toml'
-    manifest.write_text('manifest_format = "2.0"')
-    versioned = tmp_path / 'Manifest-v1.13.toml'
-    versioned.write_text('manifest_format = "2.0"\n')
-    base = SimpleNamespace(
-        active_project=lambda: str(tmp_path / 'Project.toml'),
-        project_file_manifest_path=lambda _: str(versioned),
-    )
-    monkeypatch.setitem(
-        sys.modules, 'juliacall', SimpleNamespace(Main=SimpleNamespace(Base=base))
-    )
     (folder / 'solid').write_bytes(b'abc')
     (folder / 'solid.cache.pkl').write_bytes(b'cache')
     (folder / 'solid.cache.pkl.tmp.123').write_bytes(b'partial')
@@ -1060,9 +1027,6 @@ def test_compute_manifest(tmp_path, monkeypatch):
     assert result['modules'] == dict(proteus='abc', aragog='abc')
     assert result['packages']['probe-pkg'] == version('probe-pkg') == '1'
     assert result['rad_dir'] == str(root / 'socrates')
-    assert suite.julia_manifest_digest() == suite.digest(versioned)
-    monkeypatch.delitem(sys.modules, 'juliacall')
-    assert suite.julia_manifest_digest() is None
     for name in ('socrates', 'prt', 'AGNI.kept-20261222-1'):
         (root / name / '.git').mkdir(parents=True)
 
@@ -1139,12 +1103,23 @@ def test_reject_incomplete_jobs(tmp_path):
             suite.load_csv(file)
     args = ['--case', '3', '--ledger', str(tmp_path)]
     with pytest.raises(SystemExit):
-        suite.main(['collect', *args, '--measure', '--previous', str(tmp_path)])
+        suite.main(
+            ['collect', '--sha', 'a' * 40, *args, '--measure', '--previous', str(tmp_path)]
+        )
     with pytest.raises(SystemExit):
-        suite.main(['collect', *args, '--hysteresis', '3'])
+        suite.main(['collect', '--sha', 'a' * 40, *args, '--hysteresis', '3'])
     with pytest.raises(SystemExit):
         suite.main(
-            ['collect', '--case', '3', '--ledger', str(tmp_path / 'missing'), '--measure']
+            [
+                'collect',
+                '--sha',
+                'a' * 40,
+                '--case',
+                '3',
+                '--ledger',
+                str(tmp_path / 'missing'),
+                '--measure',
+            ]
         )
 
 
@@ -1281,20 +1256,27 @@ def test_stale_snapshot(tmp_path):
 
 
 def test_escape_across_impact():
-    """Exclude the delivery step and check the escape ledger on both sides."""
+    """Charge the dry impact row for escape without inventing delivered carbon."""
+    from proteus.utils.constants import secs_per_year
+
     cfg = read_config_object(CASES[21])
+    mass = pd.read_csv(suite.INPUT / 'impact.csv').M_impactor.iloc[0]
     rows = inventory().assign(
         n_impacts_applied=[0, 0, 1, 1, 1],
-        esc_kg_cumulative=[0, 0, 5, 5, 5],
-        C_kg_total=[10, 10, 20, 20, 20],
-        C_kg_atm=[3, 3, 13, 13, 13],
+        esc_kg_cumulative=[0, 0, 1, 1, 1],
+        esc_step_kg=[0, 0, 1, 0, 0],
+        esc_rate_total=np.array([0, 0, 0.5, 0, 0]) / secs_per_year,
+        C_kg_total=[10, 10, 9, 9, 9],
+        C_kg_atm=[3, 3, 2, 2, 2],
     )
-    result = suite.closure(rows, cfg)
-    assert result['C_kg_escaped_after_impact_1'] == 0
-    for i in [1, 4]:
+    rows['esc_rate_C'] = rows.esc_rate_total
+    rows['M_accreted_rock'] = mass * rows.n_impacts_applied
+    rows['M_planet'] += rows.M_accreted_rock
+    assert suite.closure(rows, cfg)['C_kg_escaped'] == pytest.approx(1)
+    for i in [1, 2, 4]:
         bad = rows.copy()
         bad.loc[i, 'C_kg_total'] -= 1
-        with pytest.raises(ValueError, match='escape'):
+        with pytest.raises(ValueError, match='impact|escape'):
             suite.closure(bad, cfg)
 
 
@@ -1379,23 +1361,16 @@ def test_malformed_snapshot_text(tmp_path):
 
 
 def test_impact_counter():
-    """Disjoint intervals must not share an escape ledger."""
-    from proteus.utils.constants import secs_per_year
-
+    """Refuse extra impacts and invalid sequences of impact counts."""
     cfg = read_config_object(CASES[21])
-    rate = np.array([0, 0, 0.5, 0, 1]) / secs_per_year
-    rows = inventory().assign(
-        esc_rate_total=rate,
-        esc_rate_C=rate,
-        esc_step_kg=[0, 0, 1, 0, 2],
-        esc_kg_cumulative=[0, 0, 1, 1, 3],
-        C_kg_total=[10, 12, 11, 15, 13],
-        C_kg_atm=[3, 5, 4, 8, 6],
-    )
-    separate = suite.closure(rows.assign(n_impacts_applied=[0, 1, 1, 2, 2]), cfg)
-    assert separate['C_kg_escaped_after_impact_1'] == pytest.approx(1.0)
-    assert separate['C_kg_escaped_after_impact_2'] == pytest.approx(2.0)
+    rows = inventory()
+    with pytest.raises(ValueError, match='unexpected impact'):
+        suite.closure(
+            rows.assign(n_impacts_applied=[0, 0, 1, 1, 1]), read_config_object(CASES[12])
+        )
     for counter in (
+        [0, 1, 1, 2, 2],
+        [0, 0, 0, 0, 0],
         [1, 2, 2, 3, 3],
         [0, 1, 1, 3, 3],
         [0, 1, 1, 0, 0],
@@ -1446,76 +1421,28 @@ def test_solver_mass_tolerance():
         suite.closure(rows, cfg)
 
 
-def _case17_rows():
-    """Add a constant surface temperature to the stored core flux example."""
-    return pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv').assign(
-        T_magma=3000.0, T_magma_clipped=0
-    )
-
-
-def test_booked_heat_at_smooth_temperature(tmp_path):
-    """Distinguish a single booked spike in case 17 from sustained or thermal changes."""
-    rows = _case17_rows()
-    flags = suite.run_flags(rows.assign(F_cmb=0.0), tmp_path)
-    assert flags['max_abs_residual'] == pytest.approx(0.345053888)
-    assert flags['first_excess_yr'] == pytest.approx(6914.57464)
-    assert flags['max_row_s'] == pytest.approx(736.101895)
-    assert flags['marks'] == ['slow_row']
-    assert flags['ledger_misses'] is None and flags['max_internal_steps'] is None
-    (spike,) = flags['booked_cmb_flux_spikes']
-    assert spike['time_yr'] == pytest.approx(6914.57464)
-    assert spike['flux_W_m2'] == pytest.approx(780270.35)
-    # A structure update at the end of the step affects only the next call.
-    updated = rows.copy()
-    updated.loc[2, 'R_core'] = rows.R_core.iloc[3]
-    assert suite.booked_spikes(updated) == [spike]
-    for column, value in [('T_cmb', 8050), ('step_dE_F_cmb_J', 5e30)]:
-        other = rows.copy()
-        other.loc[3, column] = value
-        assert not suite.run_flags(other, tmp_path)['booked_cmb_flux_spikes']
-
-
 @pytest.mark.parametrize('sign', [-1, 1])
 def test_report_limits(tmp_path, sign):
-    """Exclude the initial state and include the first crossing of either sign."""
-    rows = _case17_rows().assign(
-        E_residual_cons_frac=[2, 0, 0.01 * sign, 0], runtime=[0, 300, 450, 600]
+    """Exclude the initial state and include the first excess of either sign."""
+    rows = inventory().assign(
+        E_residual_cons_J=[2, 0, 0.01 * sign, 0, 0],
+        E_state_heat_cons_J=0.0,
+        runtime=[0, 300, 450, 600, 601],
     )
     log = tmp_path / 'proteus_00.log'
-    first = (
-        'EntropySolver: integrating from 1 to 3 yr (Phi_init=0.999, atol=1e-8)\n'
-        'EntropySolver: 20000 internal steps, 70000 RHS evals\n'
-    )
-    log.write_text('[ INFO  ] Interior module   aragog version 26.12.18+g1234\n' + first)
+    log.write_text('[ INFO  ] Interior module   aragog version 26.12.18+g1234\n')
     flags = suite.run_flags(rows, tmp_path)
     assert flags['first_excess_yr'] is None and flags['marks'] == []
-    assert flags['ledger_misses'] == 0 and flags['max_internal_steps'] == 20000
     assert flags['aragog_version'] == '26.12.18+g1234'
-    log.write_text(
-        first + 'EntropySolver: integrating from 3 to 5 yr (Phi_init=0.7, rtol=1e-8)\n'
-    )
-    (tmp_path / 'proteus_01.log').write_text(
-        'EntropySolver: 999999 internal steps, missing start\n'
-        'EntropySolver: integrating from 3 to 6 yr (Phi_init=0.6, rtol=1e-8)\n'
-        'EntropySolver: 20001 internal steps, 93000 RHS evals\n'
-        'EntropySolver: integration failed\n'
-        'EntropySolver: CMB ledger miss -3.91852e+26 above 10x the bound 3.46043e+25\n'
-        'EntropySolver: CMB closure ledger miss 1 above the bound\n' + first
-    )
-    rows.loc[1, 'E_residual_cons_frac'] = sign * 0.011
-    rows.loc[3, 'E_residual_cons_frac'] = sign * 0.4
+    rows.loc[1, 'E_residual_cons_J'] = sign * 0.011
+    rows.loc[3, 'E_residual_cons_J'] = sign * 0.4
     flags = suite.run_flags(rows, tmp_path)
     assert flags['first_excess_yr'] == pytest.approx(rows.Time[1])
     assert flags['max_abs_residual'] == pytest.approx(0.4)
-    assert flags['marks'] == ['many_internal_steps']
-    assert flags['ledger_misses'] == 2 and flags['max_internal_steps'] == 20001
-    assert flags['call_start_yr'] == pytest.approx(3)
-    assert flags['call_end_yr'] == pytest.approx(6)
-    assert flags['phi_init'] == pytest.approx(0.6)
     with pytest.raises(ValueError, match='non-finite'):
-        suite.run_flags(rows.assign(E_residual_cons_frac=np.nan), tmp_path)
+        suite.run_flags(rows.assign(E_residual_cons_J=np.nan), tmp_path)
     with pytest.raises(ValueError, match='runtime'):
-        suite.run_flags(rows.assign(runtime=[0, 9, 3, 5]), tmp_path)
+        suite.run_flags(rows.assign(runtime=[0, 9, 3, 5, 6]), tmp_path)
 
 
 def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
@@ -1524,14 +1451,22 @@ def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
     def sample(folder, fetch):
         """Return a single excess in the third perturbation."""
         seed = int(folder.name[-1])
-        flags = dict(
-            max_abs_residual=0.1 if seed == 3 else 0, max_row_s=420, clipped_rows=0, marks=[]
-        )
-        return dict(case=3, seed=seed, key='03'), dict(flags=flags), track()
+        flags = dict(max_abs_residual=0.1 if seed == 3 else 0, max_row_s=420, marks=[])
+        return dict(case=3, seed=seed, key='03', sha='a' * 40), dict(flags=flags), track()
 
     monkeypatch.setattr(suite, 'collect_run', sample)
     assert suite.main(
-        ['collect', '--case', '3', '--ledger', str(tmp_path), '--measure', '--scatter']
+        [
+            'collect',
+            '--sha',
+            'a' * 40,
+            '--case',
+            '3',
+            '--ledger',
+            str(tmp_path),
+            '--measure',
+            '--scatter',
+        ]
     )
     report = json.loads((tmp_path / 'report.json').read_text())['03']
     assert report['state'] == 'FAIL' and 'seed 3' in report['reason']
@@ -1539,17 +1474,9 @@ def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
     assert not (tmp_path / '03.csv').exists()
 
 
-def test_invalid_measurements(tmp_path):
-    """Reject invalid areas, solver times and unbounded mass tolerances."""
-    rows = _case17_rows()
-    with pytest.raises(ValueError, match='radius'):
-        suite.run_flags(rows.assign(R_core=0), tmp_path)
-    (tmp_path / 'proteus_00.log').write_text(
-        'EntropySolver: integrating from nan to 3 yr (Phi_init=0.6, rtol=1e-8)\n'
-        'EntropySolver: 12 internal steps, 99 RHS evals\n'
-    )
-    with pytest.raises(ValueError, match='non-finite solver call'):
-        suite.run_flags(rows, tmp_path)
+def test_invalid_measurements():
+    """Reject unbounded mass tolerances."""
+    assert suite.closure(inventory(), read_config_object(CASES[14]))['N_kg_error'] == 0
     for name in ('solver_rtol', 'mass_thresh'):
         for value in (np.inf, True):
             cfg = read_config_object(CASES[14])
@@ -1576,7 +1503,7 @@ def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
         case=case,
         key=f'{case:02}',
         seed=seed,
-        sha='abc',
+        sha='a' * 40,
         config='c',
         tool='t',
         install='i',
@@ -1625,6 +1552,11 @@ def test_compare_every_start_at_the_same_model_age():
     ref = suite.snapshot(runs, [1.0, 2.0, 4.0], True)
     assert ref['values']['end_yr'] == pytest.approx(3.0)
     assert ref['spread']['T_magma'] == pytest.approx(7.0)
+    with pytest.raises(ValueError, match='unstable reference'):
+        suite.evaluate({0: _cooling_record()}, ref)
+    runs = {i: _cooling_record(seed=i, end=3.0, frozen=False) for i in range(4)}
+    runs[2][2].loc[3, 'T_magma'] += 7.0
+    ref = suite.snapshot(runs, [], True)
     previous = suite.snapshot({0: _cooling_record(end=2.5, frozen=False)}, [], False)
     current, changes = suite.evaluate({0: _cooling_record(end=6.0)}, ref, previous)
     assert current['values']['end_yr'] == pytest.approx(2.5)
@@ -1705,6 +1637,14 @@ def test_solid_endpoints_do_not_create_partial_crossings():
     assert not ref['mixed_crossings']
     assert ref['spread']['solid_yr'] == pytest.approx(3.0)
     assert 'first_0.01_yr' not in ref['values']
+    with pytest.raises(ValueError, match='unstable reference'):
+        suite.evaluate({0: _cooling_record()}, ref)
+    runs = {i: _cooling_record(seed=i, end=4.0 + 0.001 * i) for i in range(4)}
+    for _, _, frame in runs.values():
+        frame.loc[2, 'Phi_global'] = 0.04
+        frame['P_surf'] = frame['F_atm'] = 1.0
+    ref = suite.snapshot(runs, [], True)
+    assert ref['spread']['solid_yr'] == pytest.approx(0.003)
     later = _cooling_record(end=9.0)
     later[2].loc[2, 'Phi_global'] = 0.04
     current, changes = suite.evaluate({0: later}, ref, ref)
@@ -1728,7 +1668,7 @@ def test_shared_age_diagnostic_scatter_and_trajectory_checks():
     assert base['values']['solver_residual_J'] == 0
     assert base['spread']['solver_residual_J'] == pytest.approx(3.0)
     assert trial['values']['solver_residual_J'] == pytest.approx(8.0)
-    assert 'solver_residual_J' in suite.evaluate({0: short}, ref, sample)[1]['reference']
+    assert 'solver_residual_J' not in suite.evaluate({0: short}, ref, sample)[1]['reference']
     with pytest.raises(ValueError, match='trajectory'):
         suite.evaluate({0: short}, ref, sample | dict(key='17'))
     with pytest.raises(ValueError, match='trajectory'):
@@ -1746,7 +1686,11 @@ def test_case12_accepted_peaks(tmp_path):
     data = pd.read_csv(Path(__file__).with_name('regime_case12.csv'))
     samples = []
     for run in ('longer', 'shorter'):
-        rows = data.loc[data.run == run].drop(columns='run')
+        rows = (
+            data.loc[data.run == run]
+            .drop(columns='run')
+            .assign(**dict.fromkeys(suite.TOTALS, 0.0))
+        )
         job, meta, _ = _cooling_record(case=12)
         meta['diagnostics'] = {
             k.removeprefix('peak_'): rows[k].max() for k in rows if k.startswith('peak_')
@@ -1816,9 +1760,10 @@ def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, c
     """Keep the pair intact when the extra starts increase the common-age spread."""
     runs = {i: _cooling_record(seed=i, end=3.99 if i == 1 else 4.0) for i in range(4)}
     for seed, (_, sample, frame) in runs.items():
-        sample['flags'].update(max_abs_residual=0, clipped_rows=0, marks=[])
+        sample['flags'].update(max_abs_residual=0, marks=[])
         sample['prepare_s'] = 1.0
-        frame.T_magma += [0, 20, -45, 10][seed]
+        frame['P_surf'] = frame['F_atm'] = 1.0
+        frame.T_magma += [0, 5, -12, 10][seed]
     seen = []
 
     def sample_run(folder, fetch):
@@ -1826,13 +1771,13 @@ def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, c
         seen.append(int(folder.name[-1]))
         if folder.parent == weekly:
             frame = runs[0][2]
-            return *runs[0][:2], frame.assign(T_magma=frame.T_magma + 30)
+            return *runs[0][:2], frame.assign(T_magma=frame.T_magma + 9)
         return runs[seen[-1]]
 
     monkeypatch.setattr(suite, 'collect_run', sample_run)
     weekly = tmp_path / 'week'
     weekly.mkdir()
-    collect = ['collect', '--case', '12', '--ledger']
+    collect = ['collect', '--sha', 'a' * 40, '--case', '12', '--ledger']
     args = [*collect, str(tmp_path), '--measure', '--scatter']
     assert not suite.main([*args, '2'])
     assert seen == [0, 1]
@@ -1841,10 +1786,10 @@ def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, c
     snap = suite.load_csv(pair)
     assert snap['starts'] == len(snap['tracks']) == 2
     assert snap['values']['end_yr'] == pytest.approx(3.99)
-    assert snap['spread']['T_magma'] == pytest.approx(20.0)
+    assert snap['spread']['T_magma'] == pytest.approx(5.0)
     report = json.loads((tmp_path / 'report.json').read_text())['12-pair']
     assert set(report['seed_flags']) == {'1'}
-    assert report['above_half_percent'] == [f'T_magma@{age}' for age in snap['ages']]
+    assert report['above_half_percent'] == []
     sources = ['--reference', str(tmp_path), '--previous', str(tmp_path)]
     compare = [*collect, str(weekly), *sources]
     with pytest.raises(SystemExit):
@@ -1865,7 +1810,7 @@ def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, c
     assert not suite.main(args)
     assert suite.load_csv(pair) == snap
     full = suite.load_csv(tmp_path / '12.csv')
-    assert full['starts'] == 4 and full['spread']['T_magma'] == pytest.approx(45)
+    assert full['starts'] == 4 and full['spread']['T_magma'] == pytest.approx(12)
     assert json.loads((tmp_path / 'report.json').read_text())['12-pair'] == report
     assert not suite.main(compare)
     second = json.loads((weekly / 'report.json').read_text())['12']
@@ -1878,7 +1823,7 @@ def test_pair_scatter_rejects_partial_or_mixed_runs(tmp_path, monkeypatch):
     """One failed seed or a different installation must prevent a reference."""
     runs = {i: _cooling_record(seed=i) for i in range(2)}
     for _, sample, _ in runs.values():
-        sample['flags'].update(max_abs_residual=0, clipped_rows=0, marks=[])
+        sample['flags'].update(max_abs_residual=0, marks=[])
 
     def read_seed(path, fetch):
         """Reject a missing seed directory."""
@@ -1888,7 +1833,17 @@ def test_pair_scatter_rejects_partial_or_mixed_runs(tmp_path, monkeypatch):
         return runs[seed]
 
     monkeypatch.setattr(suite, 'collect_run', read_seed)
-    args = ['collect', '--case', '12', '--ledger', str(tmp_path), '--measure', '--scatter']
+    args = [
+        'collect',
+        '--sha',
+        'a' * 40,
+        '--case',
+        '12',
+        '--ledger',
+        str(tmp_path),
+        '--measure',
+        '--scatter',
+    ]
     with pytest.raises(SystemExit):
         suite.main([*args, '3'])
     missing = runs.pop(1)
@@ -1899,6 +1854,8 @@ def test_pair_scatter_rejects_partial_or_mixed_runs(tmp_path, monkeypatch):
     assert suite.main(
         [
             'collect',
+            '--sha',
+            'a' * 40,
             '--case',
             '12',
             '--ledger',
@@ -1927,7 +1884,9 @@ def test_pair_scatter_at_half_percent(delta, expected):
     values = {'T_magma@1.0': 2000, 'wall_s': 10, 'Phi_global@1.0': 0}
     spread = {'T_magma@1.0': abs(delta), 'wall_s': 30, 'Phi_global@1.0': 0}
     assert suite.above_half_percent(dict(values=values, spread=spread)) == expected
-    spread['Phi_global@1.0'] = 1e-8
+    spread['Phi_global@1.0'] = 0.005
+    assert suite.above_half_percent(dict(values=values, spread=spread)) == expected
+    spread['Phi_global@1.0'] = 0.0051
     assert 'Phi_global@1.0' in suite.above_half_percent(dict(values=values, spread=spread))
 
 
@@ -2005,7 +1964,19 @@ def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
     path = tmp_path / 'case.toml'
     path.write_bytes(CASES[21].read_bytes())
     (tmp_path / 'impact.csv').write_bytes((suite.INPUT / 'impact.csv').read_bytes())
-    job = dict(case=21, seed=0, config=suite.digest(path), method=None, data=None, restart=0)
+    ad = tmp_path / 'job.ad'
+    ad.write_text('ProcId = 0\nClusterId = 123\n')
+    monkeypatch.setenv('_CONDOR_JOB_AD', str(ad))
+    job = dict(
+        case=21,
+        host='norma2',
+        impact=suite.digest(tmp_path / 'impact.csv'),
+        seed=0,
+        config=suite.digest(path),
+        method=None,
+        data=None,
+        restart=0,
+    )
     suite.write(tmp_path / 'job.json', job)
     suite.write(tmp_path / 'manifest.json', {})
     monkeypatch.setattr(suite, 'inspect_run', lambda *_: ({}, {}, None))
@@ -2040,7 +2011,12 @@ def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
         assert 'expected one impact' in outcome
         return
     assert outcome == 'accepted'
-    assert json.loads(Path('result.json').read_text())['offset'] == 5
+    result = json.loads(Path('result.json').read_text())
+    assert result['offset'] == 5 and result['scheduler_id'] == '123'
+    ad.write_text('ProcId = 0\n')
+    assert 'scheduler' in _outcome(suite.scheduler_id, 'norma2')
+    (tmp_path / 'impact.csv').write_text('changed')
+    assert 'impact file changed' in _outcome(suite.execute)
 
 
 @pytest.mark.parametrize('case', [20, 21])
@@ -2129,24 +2105,14 @@ def test_energy_cancellation_and_initial_row():
     assert _outcome(suite.closure, frame, cfg) == 'invalid element mass tolerance'
 
 
-@pytest.mark.parametrize(
-    ('peak', 'clips', 'marks', 'expected'),
-    [
-        (0.015, 0, [], 'energy residual'),
-        (0, 1, [], 'inconsistent surface clip'),
-        (0, 1, ['T_magma_clipped'], 'accepted'),
-    ],
-)
-def test_sample_verdict(peak, clips, marks, expected):
-    """Exercise a single clip and a residual between one and two percent."""
-    flags = dict(max_abs_residual=peak, clipped_rows=clips, marks=marks)
-    assert expected in _outcome(suite.check_sample, dict(flags=flags), 0)
-    rising = (
-        track()
-        .reindex(range(32))
-        .assign(Time=np.arange(32), T_magma=np.arange(32) + 2500, T_magma_clipped=0)
+def test_sample_verdict():
+    """Reject an energy residual between one and two percent."""
+    for peak in [0.015, np.nan, -1.0]:
+        flags = dict(max_abs_residual=peak)
+        assert 'energy residual' in _outcome(suite.check_sample, dict(flags=flags), 0)
+    assert (
+        _outcome(suite.check_sample, dict(flags=dict(max_abs_residual=0.01)), 0) == 'accepted'
     )
-    assert suite.surface_history(rising)['max_fall_K'] == 0
 
 
 @pytest.mark.parametrize(
@@ -2319,7 +2285,7 @@ def _starts(case):
     records = {i: _cooling_record(case=case, seed=i) for i in range(2)}
     for seed, (job, result, frame) in records.items():
         result.update(prepare_s=1.0)
-        result['flags'].update(max_abs_residual=0.0, marks=[], clipped_rows=0)
+        result['flags'].update(max_abs_residual=0.0, marks=[])
         if case == 1:
             result['code'] = 14
             records[seed] = job, result, track()
@@ -2333,7 +2299,7 @@ def _starts(case):
 def test_scalar_comparators(fault):
     """Keep the reference scatter when the previous batch has no spread."""
     records = _starts(1)
-    records[1][2]['T_magma'] += 10
+    records[1][2]['T_magma'] += 8
     ref = suite.snapshot(records, [1.0, 2.0, 3.0], True)
     prior = suite.snapshot(records, ref['ages'], False)
     records[0][2]['T_magma'] += 5
@@ -2368,7 +2334,7 @@ def test_measurement_verdict(tmp_path, monkeypatch, fault, expected):
     monkeypatch.setattr(
         suite, 'collect_run', lambda folder, fetch: records[int(folder.name[-1])]
     )
-    args = ['collect', '--case', str(case), '--ledger', str(tmp_path)]
+    args = ['collect', '--sha', 'a' * 40, '--case', str(case), '--ledger', str(tmp_path)]
     args += ['--measure', '--scatter', '2']
     if fault == 'ledger':
         assert not suite.main(args)
@@ -2407,26 +2373,26 @@ def test_shorter_previous_interval(tmp_path, monkeypatch):
     starts = _starts(12)
     for seed, (job, result, _) in list(starts.items()):
         frame = _cooling_record(frozen=False)[2].assign(P_surf=1.0, F_atm=1.0)
-        frame.loc[2, 'Phi_global'] = 0.41 if seed else 0.39
+        frame.loc[2, 'Phi_global'] = 0.4001 if seed else 0.3999
         starts[seed] = job, result | {'code': 11}, frame
     ref = suite.snapshot(starts, [], True)
     assert not ref['mixed_crossings']
     job, result, frame = starts[0]
-    shortened = suite.interval(frame, 0, 2.0625)
+    shortened = suite.interval(frame, 0, 2.0005)
     elapsed = shortened.runtime.iloc[-1]
     shortened.loc[3, 'runtime'] = suite.LIMIT
     prior = job, result, shortened
     suite.save_csv(refs / '12.csv', ref)
     suite.save_csv(previous / '12.csv', suite.snapshot({0: prior}, [], False))
     monkeypatch.setattr(suite, 'collect_run', lambda *_: starts[0])
-    args = ['collect', '--ledger', str(tmp_path), '--case', '12']
+    args = ['collect', '--sha', 'a' * 40, '--ledger', str(tmp_path), '--case', '12']
     args += ['--reference', str(refs), '--previous', str(previous)]
     assert suite.main(args)
     row = json.loads((tmp_path / 'report.json').read_text())['12']
     assert row['changes']['reference'] == {}
     assert row['state'] == 'REVIEW' and 'crossings' in row['changes']['previous']
     assert row['comparison_end_yr'] == pytest.approx(4.0)
-    assert row['previous_end_yr'] == pytest.approx(2.0625)
+    assert row['previous_end_yr'] == pytest.approx(2.0005)
     assert row['previous_wall_s'] == pytest.approx(elapsed)
 
 
@@ -2446,7 +2412,7 @@ def test_publish_each_case(tmp_path, monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(suite, 'collect_run', fetch)
-    args = ['collect', '--ledger', str(tmp_path), '--case', '1', '2']
+    args = ['collect', '--sha', 'a' * 40, '--ledger', str(tmp_path), '--case', '1', '2']
     args += ['--reference', str(refs), '--previous', str(refs)]
     with pytest.raises(KeyboardInterrupt):
         suite.main(args)
@@ -2529,7 +2495,7 @@ def test_previous_batch(tmp_path, monkeypatch, fault, cause):
         monkeypatch.setattr(suite, 'load_csv', unreadable)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(suite, 'collect_run', lambda *_: records[0])
-    args = ['collect', '--case', '1', '--ledger', str(ledger)]
+    args = ['collect', '--sha', 'a' * 40, '--case', '1', '--ledger', str(ledger)]
     args += ['--reference', str(refs), '--previous', prev.name]
     assert _outcome(suite.main, [*args[:-1], str(ledger)]) == '2'
     original = suite.reference_path
@@ -2621,9 +2587,6 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
             step_dE_F_int_J=-100.0,
             dE_predicted_cons_J=-96 * np.arange(5),
             E_residual_cons_J=101 * np.arange(5),
-            T_magma_clipped=0,
-            T_cmb=4000.0,
-            R_core=3e6,
             atm_converged=1,
         )
         meta['flags'].update(suite.run_flags(rows, tmp_path))
@@ -2635,9 +2598,6 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
     elif fault == 'atmosphere':
         rows = inventory().assign(
             runtime=np.arange(5),
-            T_magma_clipped=0,
-            T_cmb=4000.0,
-            R_core=3e6,
             atm_converged=[1, 1, -1, -1, 1],
         )
         meta['flags'].update(suite.run_flags(rows, tmp_path))
@@ -2852,6 +2812,7 @@ def test_job_identity(tmp_path, monkeypatch):
         )
         names.append(json.loads((ledger / '05-s0/job.json').read_text())['name'])
     assert len(set(names)) == 2
+    assert all(name.startswith('week01-05-s0-') for name in names)
 
 
 @pytest.mark.parametrize('bad', [None, 'b' * 40, 'a' * 40])
@@ -2893,7 +2854,7 @@ def test_workflow_case_commit(tmp_path, monkeypatch, bad):
 
 def test_atmosphere_status(tmp_path):
     """Mark each isolated failure and distinguish consecutive failures on advances."""
-    rows = inventory().assign(runtime=np.arange(5), T_magma_clipped=0, T_cmb=4000.0, R_core=3e6)
+    rows = inventory().assign(runtime=np.arange(5), T_cmb=4000.0, R_core=3e6)
     for values, marks in [
         ([-1, 1, 1, 1, 1], []),
         ([-1, -1, 1, -1, 1], ['atm_unconverged']),
@@ -2902,3 +2863,20 @@ def test_atmosphere_status(tmp_path):
         flags = suite.run_flags(rows.assign(atm_converged=values), tmp_path)
         assert flags['marks'] == marks
         assert flags['unconverged_rows'] == values[1:].count(-1)
+
+
+def test_mixed_ledger(tmp_path):
+    """Reject the entire comparison before retrieval if jobs use different commits."""
+    for key in ['05', '16']:
+        folder = tmp_path / (key + '-s0')
+        folder.mkdir()
+        suite.write(folder / 'job.json', dict(sha=('a' if key == '05' else 'b') * 40))
+    args = ['collect', '--case', '5', '16', '--ledger', str(tmp_path), '--measure']
+    with pytest.raises(SystemExit):
+        suite.main(args)
+    with pytest.raises(SystemExit):
+        suite.main([*args, '--sha', 'a'])
+    assert suite.main([*args, '--sha', 'a' * 40])
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert set(report) == {'05', '16'}
+    assert all(r['state'] == 'FAIL' and 'wrong commit' in r['reason'] for r in report.values())

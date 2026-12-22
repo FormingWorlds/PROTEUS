@@ -26,6 +26,7 @@ jobs:
           request = {
               'sha': os.environ['GITHUB_SHA'],
               'run_id': os.environ['GITHUB_RUN_ID'],
+              'collect_args': ['--sha', os.environ['GITHUB_SHA']],
               'github': github,
               'norma': sorted(cases.difference(github, known_failures)),
               'known_failures': known_failures,
@@ -69,6 +70,8 @@ jobs:
           allowed = {'pass', 'review', 'fail', 'missing'}
           if set(results) != expected or any(r['verdict'] not in allowed for r in results.values()):
               raise ValueError('Incomplete regime report')
+          if any('sha' in r and r['sha'] != request['sha'] for r in results.values()):
+              raise ValueError('Case commit differs from the request')
           Path('results.json').write_text(json.dumps(reply, allow_nan=False))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
               print('Regimes on', reply['sha'], file=summary)
@@ -77,6 +80,16 @@ jobs:
                   print('|', case, '|', results[case]['verdict'], '|', file=summary)
           if any(r['verdict'] != 'pass' for r in results.values()):
               Path('attention').touch()
+      - name: Require a commit for every pass
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path('results.json').read_text())
+          for case, result in report['cases'].items():
+              if result['verdict'] == 'pass' and result.get('sha') != report['sha']:
+                  raise ValueError(f'Unverified commit for case {case}')
       - uses: actions/upload-artifact@v6
         with:
           name: regime-results

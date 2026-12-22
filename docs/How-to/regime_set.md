@@ -88,19 +88,21 @@ installation in `manifest.json`.
 | `packages` | First distribution of each name on the Python package search path | Yes |
 | `tables` | Data checksums, excluding generated Zalmoxis caches | Yes |
 | `rad_dir` | Value of `RAD_DIR` | No |
-| `julia_manifest_sha256` | SHA-256 checksum of the active Julia project's `Manifest.toml` after the run, when available | No |
 
 The tool does not compare individual Julia packages or SOCRATES compiler
-settings.
+settings. It checks the import path of PROTEUS only, so a module imported
+from another directory can differ from the checkout in the manifest.
 
 Populate the data directory first. Each job runs offline on one CPU.
 Choose a new ledger directory for each batch. The ledger contains each
 input, job ID and command. Keep the same host class and CPU model for
-each case.
+each case. Habrok has no CPU constraint in this submission, so a different
+CPU model can give `FAIL`.
 
 ```bash
-python tools/regime_set.py submit --ref origin/main --install main \
-    --host norma2 --ledger output_files/week01 --case 1 3 6
+sha=$(git rev-parse origin/main)
+python tools/regime_set.py submit --ref "$sha" --install main \
+    --host norma2 --ledger output_files/week01 --case 17
 ```
 
 The Norma command needs the site's `norma` client. On Habrok, run the command
@@ -112,7 +114,11 @@ directory, pass its absolute path on the compute node with `--data`.
 A second submission to the same case directory fails.
 A duplicate case, incompatible options or
 an existing job folder stops the entire request before submission. Inspect the scheduler before retrying a submission
-that lost its connection. Use a new directory for the retry.
+that lost its connection. After an eviction, check that the job has
+stopped. A partial `planet/` directory can prevent a repeat on the worker.
+Submit the case again in a new ledger. Each job name has a unique suffix.
+The collector matches the worker's Slurm job ID or HTCondor cluster ID
+against the number from submission.
 
 ### Stop at 1 Myr
 
@@ -155,10 +161,17 @@ previous batch. Prepare a [reference](#measure-the-scatter-for-a-new-reference)
 in `output_files/reference` first. For the first comparison, give that
 directory to both options. For later weeks, set `--previous` to the last
 comparison directory. Repeat the first comparison procedure if the new
-reference uses different sample ages.
+reference uses different sample ages. A ledger with measurements at
+other ages gives `FAIL`, so use a new ledger for that comparison.
+
+Pass the full commit saved at submission as `--sha`. A different commit
+in any job in the ledger invalidates the batch. The collector marks all
+requested cases `REVIEW` before the first fetch. If collection stops,
+repeat the same command. The collector publishes the trajectory before
+the CSV and accepts a matching trajectory after an interruption.
 
 ```bash
-python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 \
+python tools/regime_set.py collect --sha "$sha" --ledger output_files/week01 --case 17 \
     --reference output_files/reference --previous output_files/reference
 ```
 
@@ -167,18 +180,22 @@ without a pass verdict, use a separate ledger. Its `-plain.csv` files
 cannot serve as a reference or a previous batch.
 
 ```bash
-python tools/regime_set.py collect --ledger output_files/trial --case 1 3 6 --measure
+python tools/regime_set.py collect --sha "$sha" --ledger output_files/trial --case 1 3 6 --measure
 ```
 
 Read `report.json` and the case CSV files. Times use years, elapsed time
 uses seconds, temperature uses K, radius uses m, pressure uses bar and
 flux uses W m⁻². The tool interpolates at common ages and at downward
 crossings of melt fractions 0.95, 0.40, 0.05 and 0.01. It excludes jumps
-from impacts. It checks the mass reservoirs and reconstructs the heat
+from impacts. An excursion between samples can escape detection if it
+changes no recorded extremum, crossing or endpoint.
+The tool checks the mass reservoirs and reconstructs the heat
 ledger. With fixed oxygen fugacity the oxygen inventory can change.
 For case 6, the fields with the prefix `restart_` give the maximum
 absolute differences from an uninterrupted 20-step run over the 12
-resumed advances.
+resumed advances. A difference above 0.5% of the uninterrupted value
+at any resumed step gives `REVIEW`. For melt fraction the limit is 0.005
+in absolute units.
 
 ### Measure the scatter for a new reference
 
@@ -186,22 +203,34 @@ The scatter of a metric is its largest absolute departure from the plain
 run (seed 0). Each positive seed perturbs the initial state of the CVODE
 time integrator with Gaussian relative noise of standard deviation 10⁻¹⁴.
 
-Each seed gives one start. This example uses case 12.
+Check for [water saturation](#select-the-weekly-reference) before you
+choose a reference. Use the same installation for both starts. For
+example, to measure case 17 on an installation named `main`, submit both
+jobs and wait for them to finish before the last command.
 
-1. Submit the plain run and repeat it with `--seed 1` in the same ledger.
-2. Collect with `--measure --scatter 2`. This writes `12-pair.csv`.
-   Only full cases 3, 4, 12 and 17 also write trajectories (`12-pair.npz`).
-3. Read `12-pair` in `report.json`. The list `above_half_percent` names
-   equal-age samples where the difference exceeds 0.5% of the absolute
-   plain value. When the plain value is zero, any difference counts.
-   If the state is `MEASURED` and the list is empty, the pair suffices.
-   Investigate a `REVIEW` even if the list is empty.
-4. If the list contains samples, submit one run with `--seed 2` and one
-   with `--seed 3` in the same ledger. The collector submits no jobs.
-   Collect with `--measure --scatter 4` or `--measure --scatter`.
-   The collector compares the first 2 starts with the saved pair.
-   A mismatch fails the case. The pair files and report entry stay intact.
-   For case 12 the 4 starts give `12.csv` and `12.npz`.
+```bash
+sha=$(git rev-parse origin/main)
+python tools/regime_set.py submit --ref "$sha" --install main \
+    --host norma2 --ledger output_files/reference --case 17 --seed 0
+python tools/regime_set.py submit --ref "$sha" --install main \
+    --host norma2 --ledger output_files/reference --case 17 --seed 1
+python tools/regime_set.py collect --sha "$sha" --ledger output_files/reference \
+    --case 17 --measure --scatter 2
+```
+
+Read `17-pair` in `report.json`. The CSV contains the measurements.
+Full cooling cases and 12-step cases also have a compressed trajectory.
+The list `above_half_percent` names physical metrics whose scatter exceeds
+0.5% of the absolute plain value. The melt fraction limit is 0.005 in
+absolute units. Any excess gives `REVIEW`, and the collector refuses
+that reference. For a zero plain value outside the melt fraction, the
+relative limit permits no scatter. Use only a `MEASURED` set.
+
+To investigate the spread, repeat the submission with `--seed 2` and
+`--seed 3` in the same ledger. Collect with `--measure --scatter 4`.
+The same limits apply to all 4 starts. The collector checks the first
+2 starts against the saved pair, then writes `17.csv` and `17.npz`.
+A larger set cannot cancel an excess in a start. The pair stays on disk.
 
 ### Request a weekly comparison
 
@@ -216,10 +245,17 @@ the additional variants separately. The workflow submits no simulations.
 | Norma | 01, 02, 03, 04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 21 |
 | Norma, known failures | 19, 20, 26 |
 
-An external controller must return a `regime-report` event with the
+The external controller must arrange separate GitHub Linux jobs for
+the 8 cases in that group. The submission tool accepts only Norma and
+Habrok. Without those separate jobs, report the GitHub cases as `missing`.
+
+The controller must pass the request's `collect_args` to `collect` and
+return a `regime-report` event with the
 original `run_id` and `sha` strings. Its `cases` object needs a result for
 each two-digit case and for `22-plus`, `03-short`, `09-short` and `13-short`.
 Each result needs a `verdict` of `pass`, `review`, `fail` or `missing`.
+For each pass, copy the case's `sha` from the collector report. The
+workflow checks each commit against the request before upload.
 Use lower case for `PASS`, `REVIEW` and `FAIL`. Report a `TIMEOUT` as
 `fail` and an absent result as `missing`. A measurement alone gives no
 verdict. Only `pass` clears a case, including a known failure.
@@ -228,7 +264,13 @@ The report does not block a merge.
 ### Select the weekly reference
 
 Do not store reference values for a case with a saturated atmosphere
-until the treatment of condensation heat is settled.
+until the treatment of condensation heat is settled. Water reaches
+saturation in sampled profiles of CHILI Earth and Venus (01 and 02),
+both live-core planets (03 and 04), the small core (06), the low-flux
+case (12) and both redox cases (13 and 14). This list is incomplete.
+For every case, check the water partial pressure against the AGNI
+saturation pressure at each level below the critical temperature.
+An unsaturated snapshot cannot exclude saturation at another age.
 
 A reference needs 2 or 4 starts. For the weekly check, use a separate
 ledger and only seed 0. The collector rejects either input folder as
@@ -240,7 +282,7 @@ For case 12, for example, the collector reads `12.csv` in each input
 directory if present and otherwise reads `12-pair.csv`. The report gives
 `reference_file` and `reference_starts` once the collector reads the
 reference. It gives `previous_file` and `previous_starts` after the second
-comparison succeeds. The reference scatter sets both tolerances.
+comparison succeeds. Both comparisons use the same reference.
 
 ### When an earlier result cannot be used
 
@@ -269,25 +311,42 @@ the restart or exit code 124 gives `TIMEOUT`. Exit code 137 gives
 a measurement.
 
 Read `state` in `report.json`. A successful measurement gives
-`MEASURED`. For a full cooling track, different end states or melt
-crossings between starts give `REVIEW`. In all other cases, including
-the balance stop in case 01, different melt crossings give `FAIL`.
+`MEASURED`. For cooling tracks and 12-step cases, different end
+states or melt crossings between starts give `REVIEW`. For the other
+cases, different crossings between starts give `FAIL`.
 
-A comparison gives `PASS` when both comparisons agree within scatter and
-cost limits. For `REVIEW`, read `reason` for a file or compatibility
-problem and `changes` for differences in the measurements. The
-tool reports shifts outside scatter and costs above 1.5 times either
-comparison. It marks shifts above 1% in temperature, melt fraction,
+A comparison gives `PASS` when both comparisons agree within the
+tolerances and cost limits. For `REVIEW`, read `reason` for a file or
+compatibility problem and `changes` for differences in the measurements.
+
+Use the larger of the reference scatter and these minimum tolerances.
+
+| Quantity | Minimum tolerance |
+|---|---|
+| Mantle temperature | 0.1 K |
+| Melt fraction | 0.0001 absolute |
+| Radius, pressure, flux, mass and age | 0.01% of the comparison value |
+| Counts of crossings and remelts | Exact |
+
+Mass and energy errors have separate checks below. A smaller residual
+within those limits does not require review. The tool flags a step count
+or wall time above 1.5 times either comparison value.
+It marks shifts above 1% in temperature, melt fraction,
 radius and melt crossing times for the owner. Record the commit range,
 cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
 in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
-### Compare cooling histories before solidification
+### Compare trajectories at common ages
 
 For full cases 3, 4, 12 and 17, a trajectory contains the accepted steps
 through the first solid row or the 24 h stop. A later remelt cannot
 extend it. Different end states give `REVIEW`.
+
+For 12-step cases, compare the physical state over the same interval
+even if the step sizes differ. Compare cost over the full 12 steps.
+An age one floating-point step from a stored row uses that row,
+including at an impact.
 
 Each comparison starts at the latest initial age and ends at the
 earliest endpoint among the trajectories in its row.
@@ -315,8 +374,7 @@ trajectory, an empty interval or a peak without accepted samples gives
 `FAIL` for the current batch or reference. If only the previous batch
 causes the problem, the verdict is `REVIEW`.
 The tool never extrapolates or interpolates across impacts.
-An impact in the trajectory fails the
-[mass check](#how-the-tool-checks-masses-and-atmosphere-files).
+Only case 21 permits an impact.
 
 ### Read the report for the 4 cooling cases
 
@@ -342,57 +400,31 @@ Read `flags` in `report.json` for the run without a seed. With
 `--scatter`, read `seed_flags` for each perturbed start. The checks
 include the rows before a restart.
 
-### Surface temperature
+### Atmosphere convergence
 
-When PROTEUS limits a rise in surface temperature, the row has
-`T_magma_clipped = 1`. The report adds `T_magma_clipped` to `marks`
-if any row has this flag. The mark alone does not fail a case.
-`clipped_rows` counts these rows. `first_clip_yr` and `last_clip_yr`
-give their first and last ages in years, or `null` if there are none.
+A negative `atm_converged` on an advance adds `atm_unconverged` to
+`marks`. Read `unconverged_rows` for the count. Two consecutive negative
+advances add `atm_repeated` and give `REVIEW` for any start.
+Isolated failures remain visible even when the case passes.
 
-`max_fall_K` gives the largest decrease in `T_magma` over one step,
-from rows 30 to 31 onwards. Row 1 is the last state at age zero.
-The value is zero if the temperature never falls over these steps
-and `null` if there are fewer than 31 rows.
 `aragog_version` gives the version in the run log, or `null` if the
 log lacks a version. The case CSV records it with the PROTEUS commit.
 
 ### Energy residual
 
-`E_residual_cons_frac` measures the difference between the cumulative
-heat change and the predicted change, relative to the magnitude of the
-heat change. The [output reference](../Reference/output.md#energy-conservation-columns)
+The tool recomputes `E_residual_cons_frac` from `E_residual_cons_J`
+and `E_state_heat_cons_J` on each advance. The [output reference](../Reference/output.md#energy-conservation-columns)
 gives the formula and its 1 J lower bound on the denominator.
 After the rows at age zero, an absolute residual above 0.01 fails the case,
 even during measurement. `max_abs_residual` gives the peak magnitude.
 `first_excess_yr` gives the first age above the limit or `null` if the
 residual stays within it.
 
-### Peaks in core heat flux
-
-`booked_cmb_flux_spikes` lists the age (`time_yr`) and flux (`flux_W_m2`)
-of isolated peaks at the core-mantle boundary (CMB). The tool divides the energy
-recorded in `step_dE_F_cmb_J` by the step duration in seconds and the core
-area in square metres at the start of the step. The flux magnitude must
-exceed 1 W m⁻² and 10 times both neighbouring magnitudes. The rates of
-change of CMB temperature in the peak step and the next step must have
-the same sign and agree within a factor of 2, or both be zero. A peak
-in the recorded energy alone cannot establish a change in core cooling.
-
-### Solver cost and wall time
-
-In the Aragog entropy solver logs under `planet`, `ledger_misses` counts
-CMB closure warnings, including refused calls that the solver repeats at
-a tighter tolerance. `max_internal_steps` gives the largest step count
-with a matching start line, even for an attempt that failed.
-`call_start_yr`, `call_end_yr` and `phi_init` give its start, requested end
-and initial melt fraction. Missing logs give `null`.
+### Wall time
 
 `max_row_s` measures elapsed wall time between accepted rows. The first
 row after a restart includes the time to initialise the new process.
-More than 20,000 internal steps in one call adds `many_internal_steps`
-to `marks`. More than 300 s for one row adds `slow_row`. Neither mark
-fails the case.
+More than 300 s for one row adds `slow_row` without changing the verdict.
 
 ## How the tool checks masses and atmosphere files
 
@@ -416,9 +448,13 @@ duration in seconds to obtain the requested mass. The tool estimates the loss of
 element can change that share. The tool adds this loss
 and any mass deleted at the reservoir floor to the final mass. The sum
 must agree with the initial inventory to within 1%. For an initially
-absent element the tool uses the absolute limit of 10,000 kg. An impact
-can supply or strip material, so the escape check excludes the impact step.
-The 4 full cooling cases also require an uninterrupted trajectory.
+absent element the tool uses the absolute limit of 10,000 kg. The comparison includes
+the initial and final planet mass and the final totals of all 5 elements.
+Case 21 uses one dry impact without atmospheric stripping. The mass
+added as rock must agree with the difference between the merged and
+target masses in `impact.csv`. The planet must gain that mass within
+0.01% after losses. Each element must retain its inventory across the
+impact after escape and deletion at the floor.
 If the budget fails, check for a cap on an individual element or mass
 removed at desiccation before attributing the difference to escape.
 
