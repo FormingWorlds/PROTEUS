@@ -69,6 +69,7 @@ class Run:
     def __init__(self, monkeypatch, loss, spin, ecc, module='aragog'):
         self.loss = sampled(loss)
         self.row = planet_row(spin, ecc, tidal_heat_owed=0.0, Q_tidal_W=0.0)
+        self.row['step_dE_Q_tidal_J'] = 0.0  # SPIDER leaves it at 0
         self.config = orbit_config()
         self.config.interior_energetics = SimpleNamespace(module=module, heat_tidal=True)
         self.interior = Interior_t(4)
@@ -114,7 +115,7 @@ class Run:
     def step(self, dt, solved=1.0):
         """Take a step of dt years, of which the interior solves the given fraction.
 
-        Returns the power [W] in the interior and the energy [J] that spin and orbit lose.
+        Returns the mean power [W] in the interior and the energy [J] that spin and orbit lose.
         """
         heat, before = self.plan(dt), self.energy()
         interior, row = self.interior, self.row
@@ -122,15 +123,20 @@ class Run:
         if self.config.interior_energetics.module == 'aragog' and not solved:
             self.clock += dt  # Aragog has no time of its own
         interior.tidal_end_yr, interior.tidal_dt_yr = end, end - interior.tidal_start_yr
+        power = tidal_power(heat, LAYERS)
+        taken = power * interior.tidal_dt_yr * secs_per_year
         if solved:
-            row['Q_tidal_W'], self.clock = tidal_power(heat, LAYERS), end
+            row['Q_tidal_W'], self.clock = power, end
+        if self.config.interior_energetics.module == 'aragog':
+            # A hot layer expands in the step, so the power at its end is below the mean
+            row['Q_tidal_W'], row['step_dE_Q_tidal_J'] = 0.9 * power, taken
         interior.dt = end - row['Time'] if solved and end > row['Time'] else dt
         row['Time'] += interior.dt
-        self.given += tidal_power(heat, LAYERS) * interior.tidal_dt_yr * secs_per_year
+        self.given += taken
         orbit_mod.evolve_orbit_star(row, self.config, {}, self.tides, interior)
         lost = before - self.energy()
         self.call()
-        return row['Q_tidal_W'], lost
+        return power, lost
 
 
 # ---------------------------------------------------------------------------
