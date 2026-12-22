@@ -650,6 +650,8 @@ def test_aragog_on_the_dummy_structure_is_checked_at_its_own_pressure(
         pytest.raises(expected, match='reaches 398 GPa' if stops else 'solve'),
     ):
         wrapper.run_interior(dirs, config, None, row, interior)
+    assert runner.run_solver.called != stops
+    assert dirs['mantle_pressure_max'] == pytest.approx(P_aragog * GPA)
 
 
 def test_a_structure_without_zalmoxis_does_not_read_its_mantle_mixture(tmp_path):

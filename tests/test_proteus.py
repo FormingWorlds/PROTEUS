@@ -6911,11 +6911,14 @@ def test_resume_checks_the_mesh_that_a_stopped_structure_update_left(tmp_path, m
     limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
     (eos_dir / 'melting_curve_limits.json').write_text(limits)
     np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', [[4e6, 3.98e11], [7e6, 1e5]])
+    steps = MagicMock()
     error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
     with error if stops else nullcontext():
         _run_resumed_loop_until_stop(
-            p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
+            p, _make_resume_checkpoint_df(), steps, _StopAfterAtmosphereCall
         )
+    assert steps.call_count == int(not stops)
+    assert p.directories['spider_eos_dir'] == str(eos_dir)
 
 
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
