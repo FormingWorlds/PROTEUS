@@ -1253,18 +1253,14 @@ def _resolve_proteus_root() -> Path:
     return root
 
 
-_CVODE_IMPORT = 'from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum'
+_CVODE_IMPORT = 'from aragog.solver.cvode import available; raise SystemExit(not available())'
 
 
 def _install_cvode(root: Path) -> None:
     """Install the SUNDIALS CVODE solver, or warn and let the command go on.
 
-    CVODE lives outside the pip dependency tree because it needs the SUNDIALS C
-    library. Only a run with Aragog on ``solver_method = "cvode"`` needs it, and
-    that run stops at setup without it, so a failed install is a warning here:
-    SPIDER, ``radau`` and ``bdf`` users can finish the installation. The helper
-    script is idempotent and returns early when CVODE already imports. Its own
-    Python may not be the one running PROTEUS, so the import is checked again here.
+    Only the Aragog CVODE path requires the binding. Check it in the
+    interpreter that runs PROTEUS as well as in the install script.
 
     Parameters
     ----------
@@ -1277,7 +1273,7 @@ def _install_cvode(root: Path) -> None:
         subprocess.run([sys.executable, '-c', _CVODE_IMPORT], check=True, capture_output=True)
     except subprocess.CalledProcessError:
         click.secho(
-            '[!] CVODE (scikits-odes-sundials) is not installed or does not import in '
+            '[!] CVODE (sundials4py==7.9.0) is not installed or does not import in '
             f'{sys.executable}. Aragog with solver_method = "cvode" stops at setup until it '
             'does: fix the error above and run "bash tools/get_cvode.sh". Other interior '
             'modules, and Aragog with solver_method = "radau" or "bdf", do not need it.',

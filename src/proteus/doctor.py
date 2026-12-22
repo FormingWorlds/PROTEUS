@@ -976,47 +976,27 @@ def check_julia_depot() -> CheckResult:
 
 
 def check_cvode() -> CheckResult:
-    """Check that the SUNDIALS CVODE solver is available to Aragog.
-
-    Aragog integrates the interior with CVODE when
-    ``interior_energetics.aragog.solver_method = "cvode"``, the production
-    setting and the same solver SPIDER uses. Without the wrapper it falls
-    back to scipy Radau, which stops on its own melt-fraction cap at the
-    crystallization front and so takes far shorter steps through it. The
-    fallback is reported here rather than only in the run log, where it is
-    a per-solve warning that is easy to miss until a long coupled run has
-    already spent hours on it.
-    """
-    if importlib.util.find_spec('scikits_odes_sundials') is None:
-        return CheckResult(
-            name='cvode',
-            category='environment',
-            status=WARN,
-            message='not installed; Aragog integrates with scipy Radau instead',
-            fix_cmd='bash tools/get_cvode.sh',
-        )
+    """Report whether Aragog can use its default solver."""
+    # Run the helper by path so the fresh interpreter does not start Julia.
+    probe = Path(__file__).parent / 'utils' / 'install_env.py'
     try:
-        importlib.import_module('scikits_odes_sundials.cvode')
-    except Exception as exc:
-        # Installed but not loadable is its own failure: the wrapper is
-        # compiled against the SUNDIALS C library, so a version or ABI
-        # mismatch imports the package and then fails on the extension.
-        return CheckResult(
-            name='cvode',
-            category='environment',
-            status=WARN,
-            message=(
-                f'installed but does not load ({type(exc).__name__}); '
-                'Aragog integrates with scipy Radau instead'
-            ),
-            fix_cmd='bash tools/get_cvode.sh',
+        result = subprocess.run(
+            [sys.executable, '-P', str(probe)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
-    return CheckResult(
-        name='cvode',
-        category='environment',
-        status=PASS,
-        message='available for the Aragog interior',
-    )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {exc}')
+    if result.returncode == 0:
+        return CheckResult('cvode', 'environment', PASS, 'available for the Aragog interior')
+    if result.returncode == 3 and result.stdout.strip():
+        return CheckResult(
+            'cvode', 'environment', WARN, result.stdout.strip(), 'bash tools/get_cvode.sh'
+        )
+    message = result.stderr.strip() or f'exit code {result.returncode}'
+    return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {message}')
 
 
 def _installed_version(name: str) -> Version | None:

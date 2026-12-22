@@ -1557,7 +1557,7 @@ def test_cli_does_not_convert_unrelated_value_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'Proteus', boom)
 
     cfg = tmp_path / 'cfg.toml'
-    cfg.write_text('config_version = "3.1"\n')
+    cfg.write_text('config_version = "3.3"\n')
 
     res = runner.invoke(cli.cli, ['start', '-c', str(cfg), '--offline'])
     assert res.exit_code != 0
@@ -1593,7 +1593,7 @@ def test_grid_reports_an_unknown_key_in_the_base_config_cleanly(tmp_path, monkey
 
     grid_toml = tmp_path / 'run.grid.toml'
     grid_toml.write_text(
-        'config_version = "3.1"\n'
+        'config_version = "3.3"\n'
         'output = "cli_typo_grid"\n'
         'symlink = ""\n'
         f'ref_config = "{base_path}"\n'
@@ -4344,7 +4344,7 @@ def test_a_failed_cvode_install_warns_and_the_command_goes_on(
 
     out = res.output.replace('\n', ' ')
     assert res.exit_code == 0, res.output
-    assert '[!] CVODE (scikits-odes-sundials)' in out
+    assert '[!] CVODE (sundials4py==7.9.0)' in out
     assert 'stops at setup until it does' in out
     assert 'bash tools/get_cvode.sh' in out
     assert 'radau' in out and 'bdf' in out

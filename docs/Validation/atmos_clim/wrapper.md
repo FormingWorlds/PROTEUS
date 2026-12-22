@@ -24,7 +24,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 ![Upward longwave flux at the top per band for the failed steam column and the control column](../../assets/validation/atmos_clim_steam_fill_column.svg#only-light){ width="80%" }
 ![Upward longwave flux at the top per band for the failed steam column and the control column](../../assets/validation/atmos_clim_steam_fill_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the band of the Proudspire 64-band file and the y-axis the upward longwave flux at the top of the atmosphere, on a log scale. The thick flat line is the failed column: every band holds the fill value, 1 W m$^{-2}$. The thin line is the control column, with fluxes from about $10^{-7}$ to about 200 W m$^{-2}$. A pass means that the failed column lies on the fill value in all 64 bands and that the control column has no band on it.
+**How to read the plot.** The x-axis is the band of the Proudspire 64-band file and the y-axis the upward longwave flux at the top of the atmosphere, on a log scale. The thick flat line is the failed column: every band holds the fill value, 1 W m$^{-2}$. The thin line is the control column, with fluxes from about $10^{-7}$ to about $10^3$ W m$^{-2}$. A pass means that the failed column lies on the fill value in all 64 bands and that the control column has no band on it.
 
 ??? info "Test details"
     - Reference: AGNI constant `FILL_FINITE_FLUX` and the recorded converged fluxes (exact).

@@ -258,10 +258,8 @@ conda deactivate && conda activate proteus
 
 ## 7. Install Python submodules
 
-Clone and install each submodule in editable mode. Each command clones the
-module at the release tag that matches its minimum version in
-`pyproject.toml` and installs it editable, the same code that `install.sh`
-installs.
+Run the module setup scripts from the PROTEUS root.
+They make editable installations from local clones.
 
 ```console
 # MORS - stellar evolution (https://proteus-framework.org/MORS/)
@@ -283,22 +281,21 @@ bash tools/get_aragog.sh
 bash tools/get_zalmoxis.sh
 ```
 
-Aragog integrates with the SUNDIALS CVODE solver by default, so install it
-too (this needs the active conda environment); only Aragog on its default
-`solver_method = "cvode"` needs it:
+Aragog uses SUNDIALS CVODE by default. From the PROTEUS root, check the
+`sundials4py==7.9.0` binding and install it if necessary.
 
 ```console
 bash tools/get_cvode.sh
 ```
 
-!!! info "Editable checkouts override PyPI versions"
-    `fwl-aragog` and `fwl-zalmoxis` are listed as PyPI dependencies in
-    `pyproject.toml` as a fallback for users who install PROTEUS without
-    cloning submodules. The editable sibling checkouts take precedence on
-    `sys.path`. Run `proteus doctor` to confirm which versions are active.
+The command keeps an editable Aragog installation that can load CVODE.
+If the installed `sundials4py` fails to import, the command reinstalls it and checks again.
+If Aragog still cannot load CVODE, the command installs Aragog at or above the minimum version in `pyproject.toml`. Aragog requires `sundials4py==7.9.0`. This replaces the editable
+installation and leaves the source folder intact.
+Run `proteus doctor` to check which packages Python imports.
 
 !!! warning "A module folder that is already there is kept"
-    Run again, these commands keep a module folder that is already there,
+    The editable module installers keep a module folder that is already there,
     whatever it holds: they run no git command that changes it, delete or
     replace nothing in it, install it as it is and print the commands that
     move it to its release tag by hand. The editable install can still
@@ -313,6 +310,9 @@ bash tools/get_cvode.sh
 ```console
 python -m pip install -e ".[develop]"
 ```
+
+If the Aragog clone is below the minimum version in `pyproject.toml`, pip replaces its editable installation with a release from PyPI.
+This applies even if Aragog can load CVODE.
 
 VULCAN, atmodeller, Morrigan, Obliqua and the parameter-inference stack are not part of this
 install, and the tests of VULCAN, atmodeller and the inference stack skip without them. To
@@ -345,7 +345,7 @@ tutorial k-tables, stellar spectra, the PHOENIX grid of the default star,
 and the interior tables, including the structure-solver EOS):
 
 ```console
-proteus get spectral -n Honeyside -b 48
+proteus get spectral -n Proudspire -b 64
 proteus get spectral -n Dayspring -b 48
 proteus get stellar
 proteus get phoenix --feh 0.0 --alpha 0.0
@@ -354,6 +354,12 @@ proteus get interiordata
 
 The PHOENIX grid is in the essential set because the default star, which a
 config without a `[star]` section uses, takes its spectrum from it.
+
+The post-processing of a run computes its emission spectra with Proudspire 2048. A run with AGNI or JANUS and with network downloads this file when it starts; on a machine without network, download it now:
+
+```console
+proteus get spectral -n Proudspire -b 2048
+```
 
 Running `proteus get spectral` without arguments downloads every
 spectral file group (~7.5 GB).

@@ -96,7 +96,7 @@ Commit messages, pull-request text, code comments, docstrings, test names, test 
 
 ### Oxygen and mass accounting
 
-`planet.elements.O_mode` defaults to `'ic_chemistry'` (the initial O budget from the fO2-buffered chemistry); `'kg'` sets it from `O_budget` in kg, `'ppmw'` as a fraction of the volatile reservoir mass, `'FeO_mantle_wt_pct'` from the mantle FeO content. With the default `planet.fO2_source = 'user_constant'`, oxygen is buffered at the fO2 set by `outgas.fO2_shift_IW` and tracked in the PROTEUS mass accounting; `'from_O_budget'` inverts this, and the O budget sets fO2. With `outgas.vapourise = true`, rock vapour enters `M_atm` without leaving the interior: the `M_atm <= M_planet` half of the check becomes a logged warning when the excess is larger than `M_vaps`, and the species-sum half and `atol_frac` stay unchanged. That non-conservation is intended. The aggregation sites and the initial-condition check: `.github/agent-rules/code-review.md`.
+By default `planet.fO2_source = 'from_O_budget'` derives fO2 from free oxygen. `planet.elements.O_mode` defaults to `'ic_chemistry'`, which seeds the budget at `outgas.fO2_shift_IW`. Other modes take `O_budget` in kg (`'kg'`), ppm by mass of the volatile reservoir (`'ppmw'`) or mantle FeO wt% (`'FeO_mantle_wt_pct'`). Use `'user_constant'` for a fixed IW offset, dummy outgassing or initial partial pressures. With `outgas.vapourise = true`, rock vapour enters `M_atm` without leaving the interior: the `M_atm <= M_planet` half of the check becomes a logged warning when the excess is larger than `M_vaps`, and the species-sum half and `atol_frac` stay unchanged. That non-conservation is intended. The aggregation sites and the initial-condition check: `.github/agent-rules/code-review.md`.
 
 ## Review
 

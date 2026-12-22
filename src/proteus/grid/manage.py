@@ -489,6 +489,7 @@ class Grid:
         base_config = read_config_object(self.conf)
         # A module set per case takes that module's default rtol when nothing sets one.
         rtol_unset = not rtol_is_set(read_config(self.conf).get('interior_energetics', {}))
+        warned_offset = False
         for i, gp in enumerate(self.flat):
             thisconf: Config = deepcopy(base_config)
             thisconf.params.out.path = self.name + '/' + str(self.CONFIG_BASENAME % i) + '/'
@@ -504,6 +505,19 @@ class Grid:
             elif rtol_unset and 'interior_energetics.module' in gp:
                 ie = thisconf.interior_energetics
                 ie.rtol = default_rtol(ie.module)
+
+            if (
+                not warned_offset
+                and 'outgas.fO2_shift_IW' in gp
+                and thisconf.planet.fO2_source == 'from_O_budget'
+            ):
+                log.warning(
+                    'With planet.fO2_source = "from_O_budget" and O_mode = "ic_chemistry", '
+                    'the outgas.fO2_shift_IW axis varies the starting offset. The oxygen '
+                    'budget then determines the offset. With an explicit oxygen budget, '
+                    'this axis varies only the initial guess for the solver.'
+                )
+                warned_offset = True
 
             # Write this configuration file and read it back, so an invalid case stops here
             case_path = os.path.join(folder, os.path.basename(self._get_tmpcfg(i)))
