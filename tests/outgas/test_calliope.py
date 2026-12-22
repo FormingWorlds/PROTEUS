@@ -627,7 +627,7 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
         pytest.raises(RuntimeError, match='stop'),
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
-    assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('fO2_model') == 'sastre27'
 
 
 @pytest.mark.physics_invariant
@@ -710,8 +710,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
         with pytest.raises(RuntimeError, match='stop after the call'):
             calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
 
-    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
-    fO2_calliope = OxygenFugacity(kwargs['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
+    opts = solve.call_args.args[1]
+    fO2_calliope = OxygenFugacity(opts['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
     fO2_fischer = OxygenFugacity('fischer')(opts['T_magma'], opts['fO2_shift_IW'])
 
     assert opts['T_magma'] == pytest.approx(T_magma)
