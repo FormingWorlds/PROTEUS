@@ -696,8 +696,8 @@ def init_agni_atmos(
             UpdateStatusfile(dirs, 20)
             raise ValueError(
                 f'{base_sf} and {companion} resolve to {input_sf} and '
-                f'{os.path.realpath(companion)}, which are not a pair of regular files in '
-                'one folder. Put real copies of both files in one folder.'
+                f'{os.path.realpath(companion)}, which are not a matching pair of '
+                'regular files in one folder. Put real copies of both files in one folder.'
             )
         input_star = star_file
 
