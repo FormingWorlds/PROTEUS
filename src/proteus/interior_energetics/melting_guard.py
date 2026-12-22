@@ -53,11 +53,11 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def last_valid(P: np.ndarray, bad: np.ndarray) -> float:
-    """Pressure of the last row before the first bad row, for ascending ``P``.
-
-    The last pressure when no row is bad, and the first when the first row is bad.
-    """
-    return float(P[max(int(np.argmax(bad)) - 1, 0)] if np.any(bad) else P[-1])
+    """Pressure [Pa] before the first bad row in ascending order, clamped to row zero."""
+    if not np.any(bad):
+        return float(P[-1])
+    first_bad = int(np.argmax(bad))
+    return float(P[max(first_bad - 1, 0)])
 
 
 def lower_end(limits: dict, valid_to: float, reason: str) -> None:
@@ -90,17 +90,10 @@ def file_range(name: str, solidus_path, liquidus_path) -> dict:
 
 
 def check_range(limits: dict, P_max: float, P_min: float | None = None) -> None:
-    """Raise MeltingCurveRangeError when the mantle leaves the range ``limits``.
+    """Raise MeltingCurveRangeError if mantle pressures [Pa] exceed the set's range.
 
-    Parameters
-    ----------
-    limits : dict
-        Range of a set, see the module docstring.
-    P_max : float
-        Highest mantle pressure [Pa].
-    P_min : float or None
-        Lowest mantle pressure [Pa] of a reader that gives no value above the first row; None for
-        a reader that holds the first value there.
+    Always check the deepest pressure, ``P_max``. Pass the shallowest pressure as
+    ``P_min`` only for readers that give no value below the first tabulated pressure.
     """
     name = f'melting curves {limits["set"]!r}'
     if P_max > limits['valid_to']:
@@ -154,10 +147,9 @@ def reads_entropy_curves(config) -> bool:
     struct, energetics = config.interior_struct, config.interior_energetics
     if energetics.module not in ('spider', 'aragog') or energetics.const_properties:
         return False
-    paleos = struct.module != 'spider' and (
-        energetics_eos_key(struct.zalmoxis.mantle_eos) in PALEOS_REGISTRY_KEYS
+    return struct.module == 'spider' or (
+        energetics_eos_key(struct.zalmoxis.mantle_eos) not in PALEOS_REGISTRY_KEYS
     )
-    return not paleos
 
 
 def warn_resumed_limits(config, eos_dir: str) -> None:
@@ -198,17 +190,19 @@ def mantle_pressures(hf_row: dict, dirs: dict) -> tuple[float, float]:
     ValueError
         No finite pressure above 0.
     """
-    mesh = os.path.join(dirs['output'], 'data', 'zalmoxis_output.dat')
-    P = np.loadtxt(mesh, ndmin=2)[:, 1] if os.path.isfile(mesh) else np.zeros(1)
+    from proteus.interior_energetics.adiabat import mesh_path
+
+    mesh = mesh_path(dirs['output'])
+    P = np.loadtxt(mesh, ndmin=2)[:, 1] if os.path.isfile(mesh) else np.empty(0)
     P = P[~(P <= 0.0)]
     P_max = np.max(
-        [hf_row.get('P_cmb') or 0.0, dirs.get('mantle_pressure_max') or 0.0, *P], initial=0.0
+        [hf_row.get('P_cmb') or 0.0, dirs.get('mantle_pressure_max') or 0.0, P.max(initial=0.0)]
     )
     if not np.isfinite(P_max) or P_max == 0.0:
         raise ValueError(
             f'the highest mantle pressure must be finite and above 0, got {P_max} Pa'
         )
-    return float(P_max), float(P.min(initial=P_max)) if P.size else 0.0
+    return float(P_max), float(P.min()) if P.size else 0.0
 
 
 def check_structure(dirs: dict, hf_row: dict, config) -> None:
@@ -224,9 +218,14 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
 
     struct = config.interior_struct
     limits = read_limits(dirs.get('spider_eos_dir')) if reads_entropy_curves(config) else None
+    reads_files = struct.module == 'zalmoxis' and (
+        (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES)
+    )
+    if limits is None and not reads_files:
+        return
+    P_max, P_min = mantle_pressures(hf_row, dirs)
     if limits is not None:
-        check_range(limits, mantle_pressures(hf_row, dirs)[0])
-    mantle = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
-    if struct.module == 'zalmoxis' and mantle.startswith(TDEP_EOS_PREFIXES):
+        check_range(limits, P_max)
+    if reads_files:
         paths = resolve_melting_curve_files(struct.melting_dir, data_root=FWL_DATA_DIR)
-        check_files(struct.melting_dir, paths, *mantle_pressures(hf_row, dirs))
+        check_files(struct.melting_dir, paths, P_max, P_min)

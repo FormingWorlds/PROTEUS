@@ -54,7 +54,7 @@ def _pair(folder: Path, P_gpa, T_sol, T_liq) -> tuple[Path, Path]:
     )
 
 
-def _grid_pair(folder: Path, cross_gpa: float = np.inf) -> tuple[Path, Path]:
+def _grid_pair(folder: Path, cross_gpa: float) -> tuple[Path, Path]:
     """Curves 600 K apart on rows 0 to 999 GPa; the solidus is 50 K too high from ``cross_gpa``."""
     P = np.arange(1000.0)
     T_liq = 2000.0 + 2.0 * P
@@ -304,16 +304,16 @@ def test_the_derivation_ends_the_range_at_the_edge_of_the_eos_table(tmp_path):
     P = np.linspace(0.0, 900.0, 10)
     ceiling = _table_T(P * GPA, S_MAX)
     cases = {
-        'above': (P, np.where(P >= 600.0, ceiling + 10.0, ceiling - 500.0), 500.0),
-        'on': (P, np.where(P >= 700.0, ceiling * (1.0 - 1e-12), ceiling - 500.0), 600.0),
+        'above': (np.where(P >= 600.0, ceiling + 10.0, ceiling - 500.0), 500.0, 4),
+        'on': (np.where(P >= 700.0, ceiling * (1.0 - 1e-12), ceiling - 500.0), 600.0, 0),
     }
-    for case, (P_gpa, T, valid_to) in cases.items():
-        pt = _write_pt(tmp_path / 'c.dat', P_gpa * GPA, T)
+    for case, (T, valid_to, clipped) in cases.items():
+        pt = _write_pt(tmp_path / 'c.dat', P * GPA, T)
         summary = wrapper._derive_ps_melting_curve(
             str(pt), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat'), label=case
         )
         assert summary['P_valid_to'] == pytest.approx(valid_to * GPA, rel=1e-12), case
-        assert summary['n_clipped_above'] == (4 if case == 'above' else 0), case
+        assert summary['n_clipped_above'] == clipped, case
 
 
 @pytest.mark.physics_invariant
@@ -409,7 +409,7 @@ def test_equilibration_checks_its_last_structure(monkeypatch):
 
 
 @pytest.mark.usefixtures('_no_core_table')
-def test_a_structure_update_checks_the_new_structure(tmp_path, monkeypatch):
+def test_a_structure_update_checks_the_new_structure(tmp_path):
     """The range error of a re-solve ends the run; it is not kept as a failed re-solve."""
     from tests.interior_energetics.test_wrapper import (
         _mock_config,
@@ -417,15 +417,13 @@ def test_a_structure_update_checks_the_new_structure(tmp_path, monkeypatch):
         _mock_interior_o,
     )
 
-    def stop(dirs, hf_row, config):
-        raise mg.MeltingCurveRangeError('beyond')
-
-    monkeypatch.setattr(wrapper, 'check_structure', stop)
+    error = mg.MeltingCurveRangeError('beyond')
     row = {'Time': 1100.0, 'T_magma': 3000.0, 'Phi_global': 0.8}
     row |= {'R_int': 6.371e6, 'gravity': 9.81, 'M_int': 5.972e24, 'struct_ref_time': 0.0}
     row |= {'struct_ref_T_magma': 3000.0, 'struct_ref_Phi': 0.8}
     interior = _mock_interior_o()
     with (
+        patch.object(wrapper, 'check_structure', side_effect=error, autospec=True),
         patch(
             'proteus.interior_struct.zalmoxis.zalmoxis_solver',
             return_value=(3.504e6, str(tmp_path / 'mesh.dat')),
@@ -435,7 +433,7 @@ def test_a_structure_update_checks_the_new_structure(tmp_path, monkeypatch):
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
         pytest.raises(mg.MeltingCurveRangeError, match='beyond'),
     ):
-        config = _mock_config(update_interval=1000.0, update_min_interval=100.0)
+        config = _mock_config()
         wrapper.update_structure_from_interior(_mock_dirs(), config, row, interior, True)
     assert interior.structure_stale is False
 
@@ -450,7 +448,6 @@ def test_the_spider_structure_stores_its_deepest_pressure(monkeypatch, solver, e
     for name in ('calculate_core_mass', 'update_gravity', 'update_planet_mass', 'run_interior'):
         monkeypatch.setattr(wrapper, name, lambda *a, **k: None)
     monkeypatch.setattr(wrapper, 'calc_target_elemental_inventories', lambda *a: None)
-    monkeypatch.setattr(wrapper, '_provide_spider_eos_tables', lambda *a: None)
     monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 10)
     interior = SimpleNamespace(pres=np.linspace(1.0e5, 380.0e9, 10), aragog_solver=solver)
     monkeypatch.setattr(wrapper, 'Interior_t', lambda *a, **k: interior)
@@ -494,17 +491,14 @@ def test_the_melt_model_checks_its_mesh(
     paths = _pair(folder, P, 1500.0 + P, 2000.0 + P)
     monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, data_root: paths)
     pressure = np.linspace(deep_gpa, top_gpa, 5) * GPA
-    monkeypatch.setattr(adiabat, 'mesh_identity', lambda outdir: ('id',))
     monkeypatch.setattr(
         adiabat, 'read_mantle_mesh', lambda *a: SimpleNamespace(pressure=pressure)
     )
-    curve = SimpleNamespace(x=np.array([0.0, 1.0e12]), y=np.array([2000.0, 3000.0]))
-    monkeypatch.setattr(adiabat, 'load_melting_curves', lambda config: (curve, curve))
-    monkeypatch.setattr(adiabat, 'evaluate_melting_curve', lambda curve, P, name: P)
+    monkeypatch.setattr(adiabat, 'load_melting_curves', lambda config: (np.asarray, np.asarray))
     monkeypatch.setattr(adiabat, 'zalmoxis_nabla_ad', lambda *a: None)
     module = 'zalmoxis' if eos == 'PALEOS:MgSiO3' else 'dummy'
     config = _run_config(module, eos, energetics='boundary', melting_dir=melting_dir)
-    message = _stop(adiabat.AdiabatMeltModel, config, 'out', {}, None)
+    message = _stop(adiabat.AdiabatMeltModel, config, str(tmp_path), {}, None)
     assert (message == '') == (match is None), message
     assert (match or '') in message
 
@@ -523,10 +517,7 @@ def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, s
         for k, d in (('s', 0), ('l', 300))
     ]
     monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, **k: pair)
-    (tmp_path / 'data').mkdir()
-    mesh = np.zeros((5, 2))
-    mesh[:, 1] = [140.0 * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa]
-    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh)
+    _write_mesh(tmp_path, [140.0 * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa])
     args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}, _run_config('zalmoxis', mantle)
     message = _stop(mg.check_structure, *args)
     assert (message != '') == stops, message

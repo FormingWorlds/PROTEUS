@@ -670,7 +670,7 @@ def _override_melting_curves_from_pt(
     reason = 'the liquidus reaches the highest temperature of its EOS table'
     lower_end(limits, summary_liq['P_valid_to'], reason)
     write_limits(eos_dir, limits)
-    if limits['valid_from'] > 1e5:
+    if limits['valid_from'] > 1e5:  # 1 bar in Pa, the surface anchor of the adiabat
         log.warning(
             'melting curves %r start at %.6g GPa; the solver holds the first value at lower pressure',
             name,

@@ -684,19 +684,10 @@ def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
 
 
 def check_mesh_range(config: Config, pressure: np.ndarray) -> None:
-    """
-    Stop a mesh that leaves the valid range of the `melting_dir` curves.
+    """Check mesh pressures [Pa] against the configured melting curves.
 
-    Above the first row of a file the melt fraction holds the first value, but the
-    adiabatic gradient of a 2-phase mantle EOS takes the solid table, so that EOS stops
-    there too.
-
-    Parameters
-    ----------
-        config : Config
-            Model configuration.
-        pressure : np.ndarray
-            Pressure at each level [Pa].
+    Below the first tabulated pressure the melt fraction holds its first value,
+    but a two-phase gradient would use the solid table, so stop that reader.
     """
     from proteus.interior_energetics.melting_guard import check_files
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
