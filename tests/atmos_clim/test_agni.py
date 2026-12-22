@@ -976,10 +976,10 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
 
 
 @pytest.mark.parametrize('linked', [False, True])
-def test_agni_copies_the_real_spectral_pair_under_the_configured_cache_key(
+def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     monkeypatch, tmp_path, linked
 ):
-    """AGNI copies links as links and inserts the stellar spectrum into its copy."""
+    """AGNI receives the resolved path while the cache uses the configured name."""
     cache = tmp_path / 'cache'
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     source = ctx.base_sf
@@ -987,8 +987,8 @@ def test_agni_copies_the_real_spectral_pair_under_the_configured_cache_key(
         source = tmp_path / 'original.sf'
         for suffix in ('.sf', '.sf_k'):
             link = ctx.base_sf.with_suffix(suffix)
-            link.rename(source.with_suffix(suffix))
-            link.symlink_to(source.with_suffix(suffix))
+            target = link.rename(source.with_suffix(suffix))
+            link.symlink_to(target)
 
     key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
     init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
@@ -998,30 +998,37 @@ def test_agni_copies_the_real_spectral_pair_under_the_configured_cache_key(
     assert (cache / f'{key}.sf').is_file()
 
 
-@pytest.mark.parametrize('defect', ['missing', 'split', 'linked_companion'])
+@pytest.mark.parametrize('defect', ['missing', 'dangling', 'split', 'linked_companion'])
 def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
     """A second table beside the source must not hide a link to a different one."""
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     source = tmp_path / 'original.sf'
-    ctx.base_sf.rename(source)
-    ctx.base_sf.symlink_to(source)
-    companion = source.with_suffix('.sf_k')
-    link = ctx.base_sf.with_suffix('.sf_k')
-    if defect == 'linked_companion':
-        companion.symlink_to(link)
-    else:
-        link.unlink()
-        if defect == 'split':
-            companion.write_bytes(b'different opacity')
-            other = tmp_path / 'other' / companion.name
-            other.parent.mkdir()
-            other.write_bytes(b'opacity')
-            link.symlink_to(other)
-        else:
-            link.symlink_to(companion)
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if defect != 'missing':
+        ctx.base_sf.rename(source)
+        ctx.base_sf.symlink_to(source)
 
-    with pytest.raises(ValueError, match='original.sf_k'):
+    if defect == 'missing':
+        configured_k.unlink()
+    elif defect == 'dangling':
+        configured_k.unlink()
+        configured_k.symlink_to(source_k)
+    elif defect == 'split':
+        source_k.write_bytes(b'different opacity')
+        other = tmp_path / 'other' / source_k.name
+        other.parent.mkdir()
+        configured_k.rename(other)
+        configured_k.symlink_to(other)
+    else:
+        source_k.symlink_to(configured_k)
+
+    missing = defect in ('missing', 'dangling')
+    error = FileNotFoundError if missing else ValueError
+    message = 'Missing opacity file' if missing else 'original.sf_k'
+    with pytest.raises(error, match=message) as exc:
         init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert str(configured_k) in str(exc.value)
     assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
     assert ctx.fake_agni.last_setup_args is None
 
