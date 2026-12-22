@@ -721,10 +721,8 @@ _PS1D_CPL = 0.33 * _PS1D_MPL * _PS1D_RPL**2
 _PS1D_CSA = 0.33 * _PS1D_MSA * _PS1D_RSA**2
 
 
-def _make_ps1d_tides(lnk_value: complex) -> Tides_t:
-    nmk = [(2, 0, k) for k in range(_FAST_KMIN, _FAST_KMAX + 1)] + [
-        (2, 2, k) for k in range(_FAST_KMIN, _FAST_KMAX + 1)
-    ]
+def _make_ps1d_tides(lnk_value: complex, k_limit: int = _FAST_KMAX) -> Tides_t:
+    nmk = [(2, m, k) for m in (0, 2) for k in range(-k_limit, k_limit + 1)]
     tides_o = Tides_t()
     for primary, perturber in (('planet', 'satellite'), ('satellite', 'planet')):
         entry = tides_o.add(primary=primary, perturber=perturber)
@@ -1360,7 +1358,7 @@ def _elastic_precession_law(e):
     return 7.5 * (1 + 1.5 * e**2 + e**4 / 8) / (1 - e**2) ** 5
 
 
-def _elastic_precession_factor(monkeypatch, e):
+def _elastic_precession_factor(monkeypatch, e, k_limit=_FAST_KMAX):
     """Return the tidal precession that ps1d_evec integrates, in the unit of the law.
 
     A remote star and a planet without spin leave only the tidal terms. The
@@ -1376,8 +1374,9 @@ def _elastic_precession_factor(monkeypatch, e):
     monkeypatch.setattr('proteus.orbit.satellite.solve_ivp', first_rate)
     row = _make_ps1d_evec_hf_row(ecc=e)
     row.update(axial_period=1e30, semimajorax=1e30)
+    tides = _make_ps1d_tides(1.5 + 0j, k_limit)
     with pytest.raises(StopIteration):
-        ps1d_evec(row, _make_ps1d_tides(1.5 + 0j), 1.0, _SOLVER_CONFIG, filter_value=0.0)
+        ps1d_evec(row, tides, 1.0, _SOLVER_CONFIG, filter_value=0.0)
     sma = row['semimajorax_sat']
     motion = np.sqrt(const_G * (_PS1D_MPL + _PS1D_MSA) / sma**3)
     ratio = _PS1D_MSA / _PS1D_MPL
@@ -1396,6 +1395,49 @@ def test_elastic_tide_precession_near_a_circular_orbit(monkeypatch, e):
     factor = _elastic_precession_factor(monkeypatch, e)
     assert factor == pytest.approx(_elastic_precession_law(e), rel=1e-4)
     assert factor == pytest.approx(7.5, rel=1e-3)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_elastic_tide_precession_follows_the_closed_form(monkeypatch, validation_plot):
+    """Ragozzine & Wolf (2009), Eqs. 6 and 7, from a circular orbit to e = 0.3."""
+    grid = hansen_mod._DEFAULT_E_GRID
+    nodes = grid[(grid > 0) & (grid <= 0.3)]
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_hansen_table(grid[: nodes.size + 2], -20, 20)
+    below = np.geomspace(1e-6, 0.0019, 12)
+    between = (nodes[1:] + nodes[:-1]) / 2
+    error = {}
+    for name, e in (('below', below), ('nodes', nodes), ('between', between)):
+        factor = np.array([_elastic_precession_factor(monkeypatch, x, 20) for x in e])
+        error[name] = np.abs(factor / _elastic_precession_law(e) - 1)
+    assert error['below'].max() < 1e-4
+    assert error['nodes'].max() < 1e-4
+    assert error['between'].max() < 0.02
+    assert error['between'][between > 0.01].max() < 2e-3
+
+    def figure():
+        """Show the relative error against the three asserted limits."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4.5), layout='constrained')
+        ax.loglog(below, error['below'], 'o', ms=5, label='below the first node')
+        shown = np.unique(np.geomspace(1, between.size, 12).astype(int)) - 1
+        ax.loglog(between[shown], error['between'][shown], 's', ms=5, label='between nodes')
+        limits = [((1e-6, 0.002), 1e-4), ((0.002, 0.01), 0.02), ((0.01, 0.3), 2e-3)]
+        for i, (span, limit) in enumerate(limits):
+            label = 'asserted limit' if i == 0 else None
+            ax.plot(span, (limit, limit), '--', color=plt.rcParams['text.color'], label=label)
+        # A straight line from e = 0 gives X_2 of order 0 as 9/4 e_1 e, not 9/4 e^2.
+        ax.loglog(below, 0.15 * (0.002 / below - 1), ':', label='straight line from e = 0')
+        ax.set_xlabel('Eccentricity')
+        ax.set_ylabel('Relative error')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
+        return fig
+
+    validation_plot(figure, 'orbit_satellite_elastic_precession')
 
 
 def test_ps1d_evec_default_filter_value_matches_explicit_filter_one(_fast_hansen_table):

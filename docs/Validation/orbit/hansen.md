@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. At selected grid points through eccentricity 0.95, we compare the coefficients with an independent integral. Only above 0.9 do we also test the interpolated values. At each interval midpoint we compute the coefficients directly with a Fourier transform.
+A harmonic describes a part of the tide that repeats an integer number of times per orbit. A [Hansen coefficient](../../Explanations/orbit.md#hansen-coefficients) gives its amplitude. At selected grid points through eccentricity 0.95, we compare the coefficients with an independent integral. Above 0.9 we also test the interpolated values: at each interval midpoint we compute the coefficients directly with a Fourier transform. Below the first grid point after a circular orbit, a unit test compares the scaled coefficients with the same integral. The [tidal precession of a nearly circular orbit](satellite.md#tidal-precession-of-a-nearly-circular-orbit) depends on them.
 
 ## Hansen coefficients at high eccentricity
 
