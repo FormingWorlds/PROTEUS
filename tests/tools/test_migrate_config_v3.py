@@ -390,18 +390,20 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('planet = "earth"', 'planet '),
         ('escape = 1', 'escape '),
         ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
+        ('orbit = 1', 'orbit '),
+        ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
+        ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
         ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),
         ('[atmos_clim]\nmodule = "janus"\np_top = false', 'atmos_clim.p_top '),
     ],
 )
 def test_migration_refuses_a_key_of_the_wrong_type(tmp_path, capsys, version, body, key):
-    """A value where a section belongs, or a boolean top pressure, ends the tool with status 1
-    and the name of the key. No file is written. A boolean must not count as 1 bar."""
+    """The tool names a value that stands where a section belongs and writes no file. The same
+    holds for a boolean top pressure, which would count as 1 bar or 0 bar."""
     target = tmp_path / 'current.toml'
     source = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
     assert mig.main([str(source), '-o', str(target)]) == 1
-    message = capsys.readouterr().err
-    assert f'old.toml: {key}must be' in message
+    assert f'old.toml: {key}must be' in capsys.readouterr().err
     assert not target.exists()
 
 
