@@ -1771,10 +1771,10 @@ def test_ps0d_keeps_the_accepted_substep():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('module,clock', [('spider', 0.25), ('aragog', None), ('dummy', None)])
+@pytest.mark.parametrize('module', ['spider', 'aragog', 'dummy'])
 @pytest.mark.parametrize('time_yr', [1.0, 1000.0])
 @pytest.mark.parametrize('heated', [True, False])
-def test_ps0d_records_the_time_of_the_interior_state(module, clock, time_yr, heated):
+def test_ps0d_records_the_time_of_the_interior_state(module, time_yr, heated):
     """SPIDER restarts from its own state, and the other modules at the model time."""
     satellite = _make_satellite_config_stub()
     satellite.include_satellite = True
@@ -1792,7 +1792,7 @@ def test_ps0d_records_the_time_of_the_interior_state(module, clock, time_yr, hea
     with patch('proteus.orbit.satellite.evolve_orbit_satellite') as evolve:
         run_orbit(row, config, {}, MagicMock(), interior)
     assert evolve.called == (time_yr > 1)
-    assert row['ps0d_time_yr'] == (time_yr if clock is None else clock)
+    assert row['ps0d_time_yr'] == (0.25 if module == 'spider' else time_yr)
 
 
 @pytest.mark.physics_invariant

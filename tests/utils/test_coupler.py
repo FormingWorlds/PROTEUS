@@ -7712,7 +7712,12 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
 def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
     tmp_path, rows, states, atm, kept, left
 ):
-    """The kept row holds the state whose heat the orbit has lost, and no later state stays."""
+    """The kept row holds the state whose heat the orbit has lost, and no later state stays.
+
+    ``rows`` are (Time, ps0d_time_yr) [yr], ``states`` maps a JSON name to the time it
+    records [yr], ``atm`` counts the rows with a readable atmosphere file, ``kept`` is the
+    ``Time`` of the kept row [yr] and ``left`` the largest JSON name that stays.
+    """
     data = tmp_path / 'data'
     data.mkdir()
     for name, time in states.items():

@@ -643,15 +643,12 @@ def test_ps0d_restart_names_a_missing_column(tmp_path, missing):
         'eccentricity_sat': 0,
     }
     table = tmp_path / 'runtime_helpfile.csv'
-    for keys in (row.keys(), row.keys() - {missing}):
-        names = sorted(keys)
-        text = '\n'.join('\t'.join(map(str, line)) for line in (names, [row[n] for n in names]))
-        table.write_text(text + '\n')
-        if missing in keys:
-            assert check_ps0d_restart(orbit, tmp_path) is None
-        else:
-            with pytest.raises(RuntimeError, match=f'{missing}.*Start a new run'):
-                check_ps0d_restart(orbit, tmp_path)
+    complete = pd.DataFrame([row])
+    complete.to_csv(table, sep='\t', index=False)
+    assert check_ps0d_restart(orbit, tmp_path) is None
+    complete.drop(columns=missing).to_csv(table, sep='\t', index=False)
+    with pytest.raises(RuntimeError, match=f'{missing}.*Start a new run'):
+        check_ps0d_restart(orbit, tmp_path)
 
 
 def test_ps0d_restart_needs_a_solver_time_on_every_row(tmp_path):

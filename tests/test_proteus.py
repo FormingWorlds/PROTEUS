@@ -275,9 +275,11 @@ def test_resume_reads_the_redox_tracker_at_the_time_of_the_interior_state(
     """A lagging SPIDER with ps0d resumes from the state at ``ps0d_time_yr``."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module=module)
     history = _make_hf_df().assign(ps0d_law=law, ps0d_time_yr=300)
-    tracker = patch('proteus.interior_chem.redox.restore_tracker_state')
     seen = []
-    tracker.new = lambda config, dirs, at, interior: seen.append(at)
+    tracker = patch(
+        'proteus.interior_chem.redox.restore_tracker_state',
+        lambda config, dirs, at, interior: seen.append(at),
+    )
     _resume_with_patches(p, history, tracker)
     assert seen == [time]
     assert p.hf_row['Time'] == 400

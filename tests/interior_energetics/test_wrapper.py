@@ -9642,11 +9642,10 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
     interior, tides, rows, removed = start(1), Tides_t(), [], 0
     for token in ['s1', *script.split()]:
         if token == 'restart':
-            table = pd.DataFrame(rows)
-            kept, _ = select_resumable_snapshot(
-                dirs['output'], table, require_atm=False, interior_module='spider'
+            kept, gone = select_resumable_snapshot(
+                dirs['output'], pd.DataFrame(rows), require_atm=False, interior_module='spider'
             )
-            removed = len(table) - len(kept)
+            removed = len(gone)
             rows = kept.to_dict('records')
             row = rows[-1].copy()
             interior = start(2)

@@ -2527,7 +2527,7 @@ def _snapshot_belongs_to(path: str, time: float, exact: bool = False) -> bool:
     time : float
         Simulation time of the helpfile row [yr].
     exact : bool, optional
-        Require a recorded time within 1 rounding unit, at any age.
+        Replace the rules above: require a recorded time within 1 rounding unit, at any age.
 
     Returns
     -------
@@ -2795,7 +2795,7 @@ def select_resumable_snapshot(
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     own_clock = has_solver_clock(hf_all.iloc[-1] if times else {}, interior_module)
-    int_times = hf_all['ps0d_time_yr'].tolist() if own_clock else times
+    state_times = hf_all['ps0d_time_yr'].tolist() if own_clock else times
     dropped: list[int] = []
     impacts: list[float] = []
     ledger = None
@@ -2810,7 +2810,7 @@ def select_resumable_snapshot(
             t = times[i]
             int_paths = [
                 os.path.join(data_dir, n)
-                for n in _interior_snapshot_names(int_times[i], interior_module)
+                for n in _interior_snapshot_names(state_times[i], interior_module)
             ]
             atm_paths = (
                 [os.path.join(data_dir, n) for n in _atm_snapshot_names(t)]
@@ -2839,7 +2839,7 @@ def select_resumable_snapshot(
             int_ok = (not int_paths) or any(
                 p not in claimed
                 and _snapshot_readable(p)
-                and _snapshot_belongs_to(p, int_times[i], exact=own_clock)
+                and _snapshot_belongs_to(p, state_times[i], exact=own_clock)
                 for p in int_paths
             )
             atm_ok = (not require_atm) or any(
@@ -2940,7 +2940,7 @@ def select_resumable_snapshot(
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
     if own_clock:
-        set_aside_interior_after(data_dir, int_times[keep_idx], interior_module)
+        set_aside_interior_after(data_dir, state_times[keep_idx], interior_module)
     if not dropped:
         return hf_all, []
     if impacts:
