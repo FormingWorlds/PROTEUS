@@ -957,3 +957,63 @@ def test_the_critical_rayleigh_number_is_a_law_of_core_module_runs_only(
     # the setting (the default law by phase) differs from the record, so a core_module pair
     # would compare it
     assert config.interior_energetics.aragog.core_module.ra_crit_cmb == 'phase'
+
+
+def _law_config(folder, name, law, allow=False):
+    """A core_module config with the given lines in its core_module table; returns (Config, path)."""
+    path = Path(folder) / name
+    path.write_text(
+        MINIMAL.read_text()
+        + "\n[interior_energetics.aragog]\n    core_bc = 'core_module'\n"
+        + ('    allow_resume_law_change = true\n' if allow else '')
+        + '\n[interior_energetics.aragog.core_module]\n'
+        + law
+    )
+    return read_config_object(path), path
+
+
+POWER = "    adiabat_mode = 'power_law'\n"
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('run', 'resume', 'field', 'old', 'new'),
+    [
+        ('', POWER, 'adiabat_mode', 'exact', 'power_law'),
+        (POWER, '', 'adiabat_mode', 'power_law', 'exact'),
+        (POWER, POWER + '    adiabat_exponent = 0.33\n', 'adiabat_exponent', 0.37, 0.33),
+        (POWER, POWER + '    adiabat_pressure_shift = 0\n', 'adiabat_pressure_shift', 21e9, 0),
+    ],
+    ids=['to the pressure law', 'to constant expansivity', 'exponent', 'shift'],
+)
+def test_a_resume_keeps_the_core_temperature_law(tmp_path, run, resume, field, old, new):
+    """Another core temperature law changes the heat content of the core [J] at the same
+    temperature [K], so a resume refuses it unless the allow switch is set."""
+    out = tmp_path / 'run'
+    out.mkdir()
+    config, _ = _law_config(out, 'user.toml', run)
+    config.write(out / 'init_coupler.toml')
+    config, path = _law_config(tmp_path, 'same.toml', run)
+    assert check_resume_separation_laws(config, path, out) == []
+    config, path = _law_config(tmp_path, 'other.toml', resume)
+    with pytest.raises(ResumeSeparationLawError, match=f'core_module.{field} is'):
+        check_resume_separation_laws(config, path, out)
+    config, path = _law_config(tmp_path, 'allowed.toml', resume, allow=True)
+    switches = check_resume_separation_laws(config, path, out)
+    assert switches == [(f'core_module.{field}', old, new)]
+
+
+def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivity(tmp_path):
+    """A core_module record without the 3 settings resumes under 'exact' and refuses the law
+    of pressure."""
+    out = _core_run(tmp_path)
+    record = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    core = record['interior_energetics']['aragog']['core_module']
+    for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
+        del core[key]
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
+    config, path = _law_config(tmp_path, 'same.toml', '')
+    assert check_resume_separation_laws(config, path, out) == []
+    config, path = _law_config(tmp_path, 'other.toml', POWER)
+    with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
+        check_resume_separation_laws(config, path, out)

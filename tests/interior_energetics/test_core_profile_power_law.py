@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import attrs
 import numpy as np
 import pytest
+from aragog.core.profiles import DEFAULT_ADIABAT_EXPONENT, DEFAULT_ADIABAT_PRESSURE_SHIFT
 
 from proteus.config import read_config_object
 from proteus.config._interior import AragogCoreModule
@@ -46,6 +47,9 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
     assert core.adiabat_pressure_shift is None
     power = AragogCoreModule(adiabat_mode='power_law')
     assert power.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
+    # The defaults repeat the fit of Aragog and must follow it.
+    assert core.adiabat_exponent == DEFAULT_ADIABAT_EXPONENT
+    assert power.adiabat_pressure_shift == DEFAULT_ADIABAT_PRESSURE_SHIFT
     for bad in (0.0, -0.35, True, '0.37', np.inf, np.nan):
         with pytest.raises(ValueError, match='adiabat_exponent'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=bad)
@@ -159,6 +163,36 @@ def test_exact_refuses_a_pressure_shift(shift):
     assert power.adiabat_pressure_shift == shift
     with pytest.raises(ValueError, match='adiabat_pressure_shift'):
         AragogCoreModule(adiabat_mode='exact', adiabat_pressure_shift=shift)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resume', [False, True])
+def test_the_solver_setup_builds_a_core_on_the_configured_law(monkeypatch, resume):
+    """The settings a solver starts with give a core budget on the pressure law [K, Pa], for the
+    profile fitted at the start and for the profile a resume restores."""
+    from aragog.core import build_core_module_budget
+
+    from proteus.interior_energetics import aragog_core
+
+    core = AragogCoreModule(
+        adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=7e9
+    )
+    config = SimpleNamespace(
+        params=SimpleNamespace(resume=resume),
+        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(core_module=core)),
+    )
+    stored = dict(rho_cen=13559.79, length_scale=6281400.0, m_core=1.9e24, p_cen=3.4e11)
+    monkeypatch.setattr(aragog_core, '_snapshot_frozen_profile', lambda *_: stored)
+    params = aragog_core.core_module_params(
+        config, {**ROW, 'Time': 200.0}, SimpleNamespace(), ''
+    )
+    assert ('rho_cen' in params) is resume
+    params = {k: v for k, v in params.items() if k not in SOLVER_ONLY_KEYS}
+    prof = build_core_module_budget(
+        params, r_cmb=ROW['R_core'], p_cmb_fallback=ROW['P_cmb']
+    ).profiles
+    ratio = (float(prof.pressure(0.0)) + 7e9) / (float(prof.p_cmb) + 7e9)
+    assert float(prof.adiabat(0.0, T_CMB)) == pytest.approx(T_CMB * ratio**0.33, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
