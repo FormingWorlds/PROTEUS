@@ -346,7 +346,8 @@ def test_the_state_at_the_end_of_the_step_continues_the_last_rows(rows, dt, expe
 def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     """The jump of a giant impact is no trend: the row of the impact is taken as it is, and the
     row after it follows the impact row. A value that is not finite, in the row or in the row
-    before, stops the run: the bounds of the prediction must not hide it."""
+    before, and a surface pressure below 0 stop the run: the bounds of the prediction must not
+    hide them."""
     rows = [(0.0, 0.1, 100.0), (1e5, 0.09, 101.0), (2e5, 0.9, 900.0), (3e5, 0.8, 800.0)]
     table, _ = _rows(*rows, impacts=[0.0, 0.0, 1.0, 1.0])
     assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (0.9, 900.0)
@@ -357,6 +358,9 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
         bad.loc[i, name] = value
         with pytest.raises(RuntimeError, match='No grid for the step'):
             state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
+    negative = {**table.iloc[0].to_dict(), 'P_surf': -1.0}
+    with pytest.raises(RuntimeError, match='with P_surf = -1.0 bar'):
+        state_at_step_end(negative, None, 1e5)
 
 
 class _Run:
