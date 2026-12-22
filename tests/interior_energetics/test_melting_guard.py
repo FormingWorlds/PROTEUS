@@ -276,7 +276,6 @@ def test_mantle_pressures_refuse_a_mantle_without_a_finite_positive_pressure(
         ({}, True),
         ({'energetics': 'spider'}, True),
         ({'energetics': 'boundary'}, False),
-        ({'melting_dir': None}, False),
         ({'const_properties': True}, False),
         ({'module': 'zalmoxis'}, True),
         ({'module': 'zalmoxis', 'mantle': 'PALEOS:MgSiO3'}, False),
@@ -512,8 +511,9 @@ def test_the_melt_model_checks_its_mesh(
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('mantle', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
 @pytest.mark.parametrize('pad_pa, stops', [(0.0, False), (5.0e4, True)])
-def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, stops):
+def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, stops, mantle):
     """Mesh nodes at P = 0 past a surface stop are padding: a set from 1 bar passes under a
     1 bar surface. A real node at 0.5 bar, where the set has no value, stops the run."""
     from proteus.utils import data as data_mod
@@ -528,7 +528,7 @@ def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, s
     mesh = np.zeros((5, 2))
     mesh[:, 1] = [140.0 * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa]
     np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh)
-    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}, _run_config('zalmoxis')
+    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}, _run_config('zalmoxis', mantle)
     message = _stop(mg.check_structure, *args)
     assert (message != '') == stops, message
     assert ('first row at 0 GPa' in message) == stops

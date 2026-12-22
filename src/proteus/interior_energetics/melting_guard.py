@@ -157,7 +157,7 @@ def reads_entropy_curves(config) -> bool:
     paleos = struct.module != 'spider' and (
         energetics_eos_key(struct.zalmoxis.mantle_eos) in PALEOS_REGISTRY_KEYS
     )
-    return struct.melting_dir is not None and not paleos
+    return not paleos
 
 
 def warn_resumed_limits(config, eos_dir: str) -> None:
@@ -222,14 +222,11 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
     from proteus.utils.helper import energetics_eos_key
 
-    struct, name = config.interior_struct, config.interior_struct.melting_dir
+    struct = config.interior_struct
     limits = read_limits(dirs.get('spider_eos_dir')) if reads_entropy_curves(config) else None
     if limits is not None:
         check_range(limits, mantle_pressures(hf_row, dirs)[0])
-    if (
-        struct.module == 'zalmoxis'
-        and name is not None
-        and (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES)
-    ):
-        paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-        check_files(name, paths, *mantle_pressures(hf_row, dirs))
+    mantle = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
+    if struct.module == 'zalmoxis' and mantle.startswith(TDEP_EOS_PREFIXES):
+        paths = resolve_melting_curve_files(struct.melting_dir, data_root=FWL_DATA_DIR)
+        check_files(struct.melting_dir, paths, *mantle_pressures(hf_row, dirs))
