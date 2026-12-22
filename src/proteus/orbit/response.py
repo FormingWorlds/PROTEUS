@@ -59,11 +59,12 @@ def response_outdated(spin, mean_motion, modes) -> bool:
     spin, mean_motion = np.atleast_1d(spin), np.atleast_1d(mean_motion)
     modes = modes[np.isin(modes[:, 1], (0, 2))]
     sigma = np.outer(spin, modes[:, 1]) - np.outer(mean_motion, modes[:, 2])
-    static = np.abs(sigma) <= STATIC_FRACTION * mean_motion[:, None]
+    magnitude = np.abs(sigma)
+    static = magnitude <= STATIC_FRACTION * mean_motion[:, None]
     # tanh(5) = 0.9999: beyond 5 widths the kept loss is not smoothed
-    smoothed = ~static & (np.abs(sigma) < 5 * sign_width(mean_motion)[:, None])
+    smoothed = ~static & (magnitude < 5 * sign_width(mean_motion)[:, None])
     left_zero = static[0] & ~static
-    shifted = ~static[0] & (np.abs(sigma - sigma[0]) > MAX_FREQUENCY_SHIFT * np.abs(sigma[0]))
+    shifted = ~static[0] & (np.abs(sigma - sigma[0]) > MAX_FREQUENCY_SHIFT * magnitude[0])
     return bool(np.any(smoothed | left_zero | shifted))
 
 
@@ -72,7 +73,8 @@ class ResponseTable:
 
     Between the samples the logarithm of the loss is a monotone cubic in the logarithm of
     the frequency. Below the lowest sample the loss is proportional to the frequency (the
-    viscous limit), and above the highest sample it keeps its last logarithmic slope.
+    viscous limit). Above the highest sample it keeps its last logarithmic slope, limited to
+    the range from -1 to 1 of a relaxing body.
 
     Parameters
     ----------
@@ -98,7 +100,7 @@ class ResponseTable:
             raise ValueError('The frequencies of a tidal response must increase')
         self._x = np.log(self.sigma)
         self._log_loss = PchipInterpolator(self._x, np.log(self.loss))
-        self._top_slope = float(self._log_loss.derivative()(self._x[-1]))
+        self._top_slope = np.clip(self._log_loss.derivative()(self._x[-1]), -1, 1)
 
     def __call__(self, sigma):
         """Loss [1] at the forcing frequencies sigma [rad/s], with the sign of sigma."""
@@ -137,7 +139,7 @@ def lowest_frequencies(
         Lowest frequency to sample [rad/s].
     unsafe : float
         Frequency [rad/s] at which the softest solid layer has a complex rigidity
-        visc * sigma of 1e9 Pa; 0 without a solid layer.
+        visc * sigma of 1e8 Pa; 0 without a solid layer.
     """
     solid = (visc > visc_solid) & (shear > 0)
     if not solid.any():
@@ -145,9 +147,7 @@ def lowest_frequencies(
     visc, shear = visc[solid], shear[solid]
     ratio = 38 * np.pi * radius**4 * shear / (3 * const_G * mass**2)
     relaxation = np.min(shear / (visc * (1 + ratio)))
-    # a complex rigidity below 1e5 Pa gives only noise
-    lowest = max(0.01 * relaxation, 1e5 / visc.min())
-    return float(min(lowest, 1e-4 * mean_motion)), float(1e9 / visc.min())
+    return float(min(0.01 * relaxation, 1e-4 * mean_motion)), float(1e8 / visc.min())
 
 
 def first_trusted_sample(sigma, loss, unsafe: float) -> int:
@@ -156,7 +156,8 @@ def first_trusted_sample(sigma, loss, unsafe: float) -> int:
     A layer solver returns noise when the complex rigidity of a layer is far below its bulk
     modulus. The power sigma * loss of a relaxing body rises with frequency at a fixed
     amplitude, so a sample below the frequency ``unsafe`` with more power than the next one
-    is noise. The sample next to the noise is dropped too.
+    is noise. The sample next to the noise is dropped too. The power of a Maxwell layer is
+    constant above its loss maximum, so a rise below 1 % is not noise.
 
     Parameters
     ----------
@@ -169,7 +170,7 @@ def first_trusted_sample(sigma, loss, unsafe: float) -> int:
     """
     noise = ~(np.isfinite(loss) & (loss > 0))
     power = np.where(noise, np.inf, sigma * loss)
-    noise[:-1] |= (sigma[:-1] < unsafe) & (power[:-1] > power[1:])
+    noise[:-1] |= (sigma[:-1] < unsafe) & (power[:-1] > 1.01 * power[1:])
     return int(np.flatnonzero(noise)[-1]) + 2 if noise.any() else 0
 
 
@@ -199,7 +200,8 @@ def planet_response(
     from proteus.orbit.obliqua import run_love_spectrum
 
     spin, mean_motion = (2 * np.pi / hf_row[key] for key in ('axial_period', 'orbital_period'))
-    highest = 2 * np.max(np.abs(modes[:, 1] * spin - modes[:, 2] * mean_motion))
+    fastest = np.max(np.abs(modes[:, 1] * spin - modes[:, 2] * mean_motion))
+    highest = 2 * max(fastest, mean_motion)
     lowest, unsafe = lowest_frequencies(
         np.atleast_1d(interior_o.visc),
         np.atleast_1d(interior_o.shear),
@@ -208,10 +210,13 @@ def planet_response(
         hf_row['R_int'],
         mean_motion,
     )
+    if config.orbit.obliqua.module_solid == 'solid0d':
+        unsafe = 0.0  # a homogeneous body has a closed form without noise
     samples = int(np.ceil(SAMPLES_PER_DECADE * np.log10(highest / lowest))) + 1
     sigma, love = run_love_spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples)
     first = first_trusted_sample(sigma, -love.imag, unsafe)
-    if first > len(sigma) - 2:
+    sigma, loss = sigma[first:], -love.imag[first:]
+    if len(sigma) < 2:
         return None
-    log.debug('Tidal response sampled from %.3e to %.3e rad/s', sigma[first], sigma[-1])
-    return ResponseTable(sigma[first:], -love.imag[first:])
+    log.debug('Tidal response sampled from %.3e to %.3e rad/s', sigma[0], sigma[-1])
+    return ResponseTable(sigma, loss)
