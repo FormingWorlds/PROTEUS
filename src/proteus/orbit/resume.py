@@ -176,9 +176,10 @@ def _read(ds, orbit, model, row, cells):
     ):
         raise ValueError('invalid tidal modes')
     if (
-        orbit.perturber == 'satellite'
-        and orbit.module == 'obliqua'
+        model != 'sp1d'
         and row['eccentricity_sat'] > 0.9
+        and orbit.module == 'obliqua'
+        and orbit.perturber == 'satellite'
     ):
         if not response_covers(row['eccentricity_sat'], nmk, orbit.obliqua.m):
             raise ValueError('incomplete tidal response')
