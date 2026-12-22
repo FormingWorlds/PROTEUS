@@ -542,10 +542,20 @@ def test_ps0d_law_on_every_candidate_row(tmp_path):
         assert table.read_text() == text
 
     check()
-    table.write_text(
-        'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n3\t1\t6e24\t0.3\n'
-    )
-    assert check_ps0d_restart(orbit, tmp_path) is None
+    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\teccentricity_sat\n'
+
+    @settings(deadline=None)
+    @given(st.floats() | st.just(0.0))
+    def circular(eccentricity):
+        """Check the eccentricity of every possible resume row."""
+        table.write_text(header + f'2\t1\t5e24\t0.5\t{eccentricity}\n3\t1\t6e24\t0.3\t0\n')
+        if eccentricity == 0:
+            assert check_ps0d_restart(orbit, tmp_path) is None
+        else:
+            with pytest.raises(RuntimeError, match='eccentricity_sat'):
+                check_ps0d_restart(orbit, tmp_path)
+
+    circular()
     record.write_text('orbit.planet_satellite_model="ps1d"\n')
     with pytest.raises(RuntimeError, match='ps1d.*ps0d'):
         check_ps0d_restart(orbit, tmp_path)

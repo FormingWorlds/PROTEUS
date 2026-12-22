@@ -2348,8 +2348,12 @@ def test_ps0d_mass_change_cannot_cross_synchronism(power, skipped):
             _advance_ps0d(row)
         assert row == before
     elif power and not skipped:
-        with pytest.raises(SynchronousRotationError):
+        with pytest.raises(SynchronousRotationError) as error:
             _advance_ps0d(row)
+        ratio = (row['M_planet_ps0d'] + row['M_sat']) / (row['M_planet'] + row['M_sat'])
+        period = (2 * np.pi / n) * ratio**2
+        assert f'orbital period is {period:.12g} s' in str(error.value)
+        assert f'day is {row["axial_period"]:.12g} s' in str(error.value)
         assert row == before
     else:
         _advance_ps0d(row, skipped=skipped)
@@ -2584,10 +2588,12 @@ def test_ps0d_inertia_crossing_in_controller():
 def test_ps0d_stops_at_surface(offset):
     """Stop at contact or on an inward step through the surface."""
     row = _make_evolve_hf_row()
+    if offset == 0:
+        row['axial_period'] = 1000.0  # An outward torque cannot release a moon at contact.
     row.update(semimajorax_sat=row['R_int'] + offset, Q_tidal_W=3e15)
     before = row.copy()
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1e4
-    with pytest.raises(SatelliteOrbitError, match='surface'):
+    with pytest.raises(SatelliteOrbitError, match='surface.*step ending at 100 yr'):
         evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
     assert row == before
