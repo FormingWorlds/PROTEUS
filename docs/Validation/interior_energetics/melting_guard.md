@@ -2,7 +2,8 @@
 
 ## What this page checks
 
-This page checks the guard that stops a run when the mantle is deeper than the valid pressure range of its melting curves (`src/proteus/interior_energetics/melting_guard.py`).
+At what pressure do the melting curves of a run stop giving usable temperatures?
+PROTEUS stops a run whose mantle is deeper than that pressure (`src/proteus/interior_energetics/melting_guard.py`).
 A melting-curve set is a solidus file and a liquidus file, each a list of pressure and temperature rows.
 Validation here means that we run the code on the 3 served sets and compare the range it finds with what the rows of the records show.
 If this part of the code is wrong, a run uses melting temperatures that are clipped or swapped without a message, or a run stops on a set that is valid.
@@ -10,9 +11,9 @@ The range is described in [Valid pressure range of a melting-curve set](../../Re
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` | The rows of the served record [15728072](https://doi.org/10.5281/zenodo.15728072) (`Wolf_Bower+2018`), mapped with the 1 TPa EOS tables of record [19473625](https://doi.org/10.5281/zenodo.19473625) | The valid range of the set, from the P-T files through the derivation of the entropy curves that a run uses, and its stored limit. Pressures match to `rel=1e-9` (the rows lie on a 1 GPa grid). | 2026-12-22 |
-| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_minus_600_ends_at_its_liquidus_table_edge` | The rows of the served record [15728138](https://doi.org/10.5281/zenodo.15728138) (`Monteux-600`), with the same EOS tables | As above, for `Monteux-600` | 2026-12-22 |
-| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_plus_600_has_no_valid_pressure` | The rows of the served record [15728091](https://doi.org/10.5281/zenodo.15728091) (`Monteux+600`), with the same EOS tables | As above, for `Monteux+600` | 2026-12-22 |
+| `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` | The rows of the served record [15728072](https://doi.org/10.5281/zenodo.15728072) (`Wolf_Bower+2018`), mapped with the 1 TPa EOS tables of record [19473625](https://doi.org/10.5281/zenodo.19473625) | The end of the range with and without the EOS table to `rel=1e-9` (the rows lie on a 1 GPa grid), the reason of each, and that the stored limit equals the derived one. | 2026-12-22 |
+| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_minus_600_ends_at_its_liquidus_table_edge` | The rows of the served record [15728138](https://doi.org/10.5281/zenodo.15728138) (`Monteux-600`), with the same EOS tables | The end of the range with and without the EOS table to `rel=1e-9`, and the reason of the first. | 2026-12-22 |
+| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_plus_600_has_no_valid_pressure` | The rows of the served record [15728091](https://doi.org/10.5281/zenodo.15728091) (`Monteux+600`), with the same EOS tables | A range that ends at exactly 0 GPa, and the stop of a run for the order of the curves. | 2026-12-22 |
 
 ### Terms used on this page
 
@@ -46,7 +47,7 @@ The range is described in [Valid pressure range of a melting-curve set](../../Re
 
 ??? info "Test details"
     - Reference: the rows of records 15728072, 15728091 and 15728138, with the EOS tables of record 19473625.
-    - Tolerance: `rel=1e-9` on each pressure.
+    - Tolerance: `rel=1e-9` on each end of a range above 0; the start of the range, the end at 0 GPa and the stored limit are compared exactly.
     - Test ids: `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` (the plot), `::test_monteux_minus_600_ends_at_its_liquidus_table_edge` and `::test_monteux_plus_600_has_no_valid_pressure`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_slow_melting_guard_served.py --validation-plots`
     - CI: the misc shard of the nightly slow tier, on Linux and macOS.
