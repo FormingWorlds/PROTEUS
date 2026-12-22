@@ -6859,6 +6859,24 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
 
 
 @pytest.mark.unit
+def _resumed_run_with_melting_curves(
+    tmp_path, stored, energetics, module, melting_dir='my_set'
+):
+    """A resumed run whose folder holds entropy curves with the range of the set ``stored``, valid
+    to 397 GPa, or without a range for None."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
+    p.config.interior_struct.module = module
+    p.config.interior_struct.melting_dir = melting_dir
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    p.config.interior_energetics.const_properties = False
+    eos_dir = tmp_path / 'data' / 'spider_eos'
+    eos_dir.mkdir(parents=True)
+    if stored:
+        limits = '{"set": "%s", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
+        (eos_dir / 'melting_curve_limits.json').write_text(limits % stored)
+    return p
+
+
 @pytest.mark.parametrize(
     'stored, mantle, message',
     [
@@ -6877,15 +6895,8 @@ def test_resume_names_melting_curves_without_matching_limits(
 ):
     """A resumed run warns once when its folder holds no pressure limits for the curves it
     reads, or those of another set; a PALEOS mantle reads no melting_dir and gives no warning."""
-    p = _make_resume_main_loop_proteus(tmp_path)
-    p.config.interior_struct.melting_dir = 'my_set'
+    p = _resumed_run_with_melting_curves(tmp_path, stored, 'spider', 'dummy')
     p.config.interior_struct.zalmoxis.mantle_eos = mantle
-    p.config.interior_energetics.const_properties = False
-    eos_dir = tmp_path / 'data' / 'spider_eos'
-    eos_dir.mkdir(parents=True)
-    if stored:
-        limits = '{"set": "%s", "valid_to": 7e11, "reason": "table edge"}' % stored
-        (eos_dir / 'melting_curve_limits.json').write_text(limits)
     with caplog.at_level('WARNING'):
         _run_resumed_loop_until_stop(
             p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
@@ -6912,15 +6923,9 @@ def test_resume_checks_the_mesh_that_the_solver_reads(
     in the run folder count, not those that another melting_dir names (a set without files here)."""
     from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
 
-    p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
-    p.config.interior_struct.module = 'zalmoxis'
-    p.config.interior_struct.melting_dir = melting_dir
-    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
-    p.config.interior_energetics.const_properties = False
-    eos_dir = tmp_path / 'data' / 'spider_eos'
-    eos_dir.mkdir(parents=True)
-    limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
-    (eos_dir / 'melting_curve_limits.json').write_text(limits)
+    p = _resumed_run_with_melting_curves(
+        tmp_path, 'my_set', energetics, 'zalmoxis', melting_dir
+    )
 
     def mesh(P_gpa):
         np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', [[4e6, P_gpa * 1e9], [7e6, 1e5]])
@@ -6936,7 +6941,7 @@ def test_resume_checks_the_mesh_that_the_solver_reads(
             p, _make_resume_checkpoint_df(), steps, _StopAfterAtmosphereCall
         )
     assert steps.call_count == int(not stops)
-    assert p.directories['spider_eos_dir'] == str(eos_dir)
+    assert p.directories['spider_eos_dir'] == str(tmp_path / 'data' / 'spider_eos')
 
 
 @pytest.mark.parametrize('P_gpa, stops', [(398.0, True), (390.0, False)])
@@ -6944,14 +6949,7 @@ def test_the_loop_checks_the_pressure_of_the_solver_after_its_step(tmp_path, P_g
     """On the dummy structure Aragog integrates its own pressure, first known in its step."""
     from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
 
-    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
-    p.config.interior_struct.melting_dir = 'my_set'
-    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
-    p.config.interior_energetics.const_properties = False
-    eos_dir = tmp_path / 'data' / 'spider_eos'
-    eos_dir.mkdir(parents=True)
-    limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
-    (eos_dir / 'melting_curve_limits.json').write_text(limits)
+    p = _resumed_run_with_melting_curves(tmp_path, 'my_set', 'aragog', 'dummy')
 
     def step(*args, **kwargs):
         p.interior_o.aragog_solver = MagicMock(_P_basic_flat=np.array([P_gpa * 1e9, 0.0]))

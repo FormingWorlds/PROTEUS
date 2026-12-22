@@ -351,7 +351,7 @@ def test_the_ceiling_is_that_of_the_row_pressure(tmp_path):
     summary = wrapper._derive_ps_melting_curve(
         str(pt), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat'), label='c'
     )
-    assert summary['P_valid_to'] == 0.0
+    assert summary['P_valid_to'] == pytest.approx(0.0)
     assert summary['n_clipped_above'] == 1
 
 
@@ -604,19 +604,25 @@ def test_the_mesh_of_zalmoxis_stays_in_the_range_of_its_files(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['dummy', 'spider'])
-@pytest.mark.parametrize('P_aragog, stops', [(398.0, True), (300.0, False), (None, True)])
+@pytest.mark.parametrize(
+    'P_cmb, P_aragog, reached', [(302.0, 398.0, 398), (400.0, 300.0, None), (400.0, None, 400)]
+)
 def test_a_solver_that_integrates_its_own_pressure_is_checked_at_that_pressure(
-    tmp_path, module, P_aragog, stops
+    tmp_path, module, P_cmb, P_aragog, reached
 ):
     """Aragog gives its basic nodes, whatever P_cmb the row holds; SPIDER writes P_cmb."""
     limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': 397.0 * GPA, 'reason': 'r'}
     mg.write_limits(str(tmp_path), limits)
     solver = P_aragog and SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA)
-    row = {'P_cmb': (302.0 if P_aragog == 398.0 else 400.0) * GPA}
-    args = {'spider_eos_dir': str(tmp_path)}, row, _run_config(module), solver
+    args = (
+        {'spider_eos_dir': str(tmp_path)},
+        {'P_cmb': P_cmb * GPA},
+        _run_config(module),
+        solver,
+    )
     message = _stop(mg.check_solver, *args)
-    assert (message != '') == stops, message
-    assert stops is False or f'reaches {P_aragog or 400.0:.0f} GPa' in message
+    assert (message == '') == (reached is None), message
+    assert reached is None or f'reaches {reached} GPa' in message
 
 
 @pytest.mark.parametrize('const_properties', [True, False])
