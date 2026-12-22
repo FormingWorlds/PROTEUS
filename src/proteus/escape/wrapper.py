@@ -150,8 +150,8 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
     return rate * secs_per_year * float(dt)
 
 
-def refuse_escape_step(hf_row: dict) -> None:
-    """Record a step on which escape removes nothing: no clamp fraction and zero rates."""
+def clear_escape_rates(hf_row: dict) -> None:
+    """Record a step on which escape removes nothing: zero rates and clamp fraction."""
     hf_row['esc_clamp_frac'] = 0.0
     hf_row['esc_rate_total'] = 0.0
     for e in element_list:
@@ -178,32 +178,32 @@ def limit_escape_step(
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only. Gains
-            ``esc_clamp_frac``, the requested loss as a fraction of the
-            reservoir, which stays above ``max_frac`` on a capped step. Its
-            escape rates become 0 when the step is refused.
-        dt : float
-            Time interval over which escape is occuring [yr]
-        reservoir : str
-            Reservoir the per-element loss is drawn from.
-        max_frac : float
-            Largest share of the reservoir one step may remove.
-        min_thresh : float
-            Reservoir mass [kg] below which the step is refused.
-        config : Config or None
-            Run configuration; with ``outgas.prevent_desaturation`` on, condensed
-            mass is excluded from what escape can reach. None excludes only
-            trapped mass.
-        elements : list of str or None
-            Elements escape can remove. None means all of them, and the request
-            is the bulk rate; otherwise it is the sum of their rates.
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only. Gains
+        ``esc_clamp_frac``, the requested loss as a fraction of the
+        reservoir, which stays above ``max_frac`` on a capped step. Its
+        escape rates become 0 when the step is refused.
+    dt : float
+        Time interval over which escape is occuring [yr]
+    reservoir : str
+        Reservoir the per-element loss is drawn from.
+    max_frac : float
+        Largest share of the reservoir one step may remove.
+    min_thresh : float
+        Reservoir mass [kg] below which the step is refused.
+    config : Config or None
+        Run configuration; with ``outgas.prevent_desaturation`` on, condensed
+        mass is excluded from what escape can reach. None excludes only
+        trapped mass.
+    elements : list of str or None
+        Elements escape can remove. None means all of them, and the request
+        is the bulk rate; otherwise it is the sum of their rates.
 
     Returns
     -------
-        esc_mass : float
-            Mass to remove over this step [kg], capped at ``max_frac`` of the
-            reservoir.
+    esc_mass : float
+        Mass to remove over this step [kg], capped at ``max_frac`` of the
+        reservoir.
     """
     requested = requested_loss(hf_row, dt, elements)
     if not np.isfinite(requested) or requested <= 0.0:
@@ -214,7 +214,7 @@ def limit_escape_step(
     if not np.isfinite(escapable):
         # An upstream failure has left the reservoir unreadable. Sizing a loss
         # against it would spread the non-finite value through every inventory.
-        refuse_escape_step(hf_row)
+        clear_escape_rates(hf_row)
         log.warning(
             'Escapable reservoir is not finite, so this step removes nothing; '
             'the inventories it is drawn from need checking.'
@@ -223,7 +223,7 @@ def limit_escape_step(
     if escapable <= 0.0 or escapable < min_thresh:
         # calc_new_elements declines the debit below the same threshold. A clamp
         # fraction here would shorten the next step for a loss of nothing.
-        refuse_escape_step(hf_row)
+        clear_escape_rates(hf_row)
         log.warning(
             "Escape removes nothing: the '%s' reservoir holds %.3e kg, and escape stops "
             'below %.3e kg. The reported rate is 0.',
@@ -383,10 +383,7 @@ def run_escape(
         # Keep a minimal, dependency-free disabled path for unit tests. The
         # per-step records are cleared alongside the rates so a step that ran
         # before escape was switched off cannot read as the current one.
-        hf_row['esc_rate_total'] = 0.0
-        for e in element_list:
-            hf_row[f'esc_rate_{e}'] = 0.0
-        hf_row['esc_clamp_frac'] = 0.0
+        clear_escape_rates(hf_row)
         hf_row['esc_step_kg'] = 0.0
         if interior_o is not None:
             interior_o.escape_dt_limit = float('inf')

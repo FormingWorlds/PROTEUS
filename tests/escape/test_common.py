@@ -259,7 +259,8 @@ def test_the_mass_threshold_stays_at_mass_thresh(stop, planet):
     from proteus.escape.common import mass_threshold
 
     row = _PLANET | {'M_atm': 1.0e16} | planet
-    assert mass_threshold(_stop_config(**stop), row) == 1.0e16
+    config = _stop_config(**stop)
+    assert mass_threshold(config, row) == config.outgas.mass_thresh
     # Control: the same atmosphere on the reference planet lowers the threshold.
     assert mass_threshold(_stop_config(), _PLANET | {'M_atm': 1.0e16}) < 1.0e14
 

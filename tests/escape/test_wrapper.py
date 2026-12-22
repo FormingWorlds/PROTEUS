@@ -2597,7 +2597,7 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
         asked, rel=1e-3
     )
     assert hf['esc_kg_floor_deleted'] == 0.0
-    assert hf['esc_rate_total'] == 1.0e5
+    assert hf['esc_rate_total'] == config.escape.dummy.rate
 
 
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])

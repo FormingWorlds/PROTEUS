@@ -70,13 +70,13 @@ def calc_unfract_fluxes(hf_row: dict, reservoir: str, min_thresh: float):
 
     Parameters
     ----------
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        reservoir: str
-            Element reservoir representing the escaping composition (bulk, outgas)
-        min_thresh: float
-            The :func:`mass_threshold` [kg]. Below this reservoir total no
-            per-element escape rates are computed.
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    reservoir: str
+        Element reservoir representing the escaping composition (bulk, outgas)
+    min_thresh: float
+        The :func:`mass_threshold` [kg]. Below this reservoir total no
+        per-element escape rates are computed.
     """
 
     # which composition sets bulk escape?

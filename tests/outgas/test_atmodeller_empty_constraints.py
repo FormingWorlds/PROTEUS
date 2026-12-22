@@ -265,6 +265,7 @@ def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
     kg = {'He': 1e12, 'Ar': 1e13}
     hf_row = make_row(2200.0, C=2e7, O=o_kg, **kg)
     hf_row.update({f'{s}_{f}': 1.0 for s in vol_list for f in _FIELDS})
+    left = {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'}
     model = FakeModel()
     run(make_config('from_O_budget'), hf_row, model, initial=False)
     assert model.solves == 0 and model.parameters == []
@@ -280,7 +281,7 @@ def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
     assert {hf_row[f'{s}_kg_atm'] for s in vol_list} == {0.0}
     assert {g: hf_row[f'{g}_kg_atm'] for g in kg} == kg
     assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
-    assert hf_row['O_kg_total'] == o_kg and hf_row['C_kg_total'] == 2e7
+    assert {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'} == left
 
 
 def test_noble_gases_alone_in_the_init_stage_are_an_error():
