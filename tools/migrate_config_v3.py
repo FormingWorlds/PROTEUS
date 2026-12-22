@@ -114,6 +114,16 @@ def migrate(doc) -> list[str]:
     return pinned
 
 
+def wrong_type(doc) -> str | None:
+    """Return which key that this tool reads has the wrong type, or None."""
+    for path in ('atmos_clim', 'atmos_clim.agni', 'escape', 'escape.zephyrus', 'planet'):
+        if _has(doc, path) and not hasattr(_table(doc, path.split('.')), 'keys'):
+            return f'{path} must be a [section]'
+    if isinstance(doc.get('atmos_clim', {}).get('p_top'), bool):
+        return 'atmos_clim.p_top must be a pressure in bar, not a boolean'
+    return None
+
+
 def limit_problem(doc) -> str | None:
     """Return why PROTEUS refuses the pressure limit of a translated document, or None."""
     from migrate_config_v2_to_v3 import _stub_pipeline
@@ -187,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     text = args.input.read_text()
     doc = tomlkit.parse(text)
     version = str(doc.get('config_version', OLDEST_VERSION))
+    if problem := wrong_type(doc):
+        print(f'{args.input}: {problem}. Nothing was written.', file=sys.stderr)
+        return 1
     try:
         pinned = migrate(doc)
     except ValueError as exc:
