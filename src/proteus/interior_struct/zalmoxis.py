@@ -472,13 +472,14 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     it is deliberately not used here.
 
     In a time step the structure solve runs after the interior and before the outgassing, so
-    the dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing
-    solve. The volatile mass of each phase is divided by ``M_mantle`` times the larger of the
-    share of that phase at that solve and now. A phase that shrank keeps the mass fraction of
-    that solve, a phase that grew dilutes its inventory, and an absent phase holds nothing.
-    Rock that melted since that solve gives its volatiles to the melt, so a remelt (e.g. a
-    giant impact) conserves the inventory. Melt that froze gives nothing to the solid: the
-    trapping of the step does that.
+    the masses of melt and solid belong to the melt fraction ``Phi_outgas``: that of the last
+    outgassing solve or of a later release of trapped volatiles. The volatile mass of each
+    phase is divided by ``M_mantle`` times the larger of the share of that phase then and now,
+    so a phase that shrank keeps its mass fraction, and an absent phase holds nothing.
+    Rock that melted since then gives the melt its volatiles in proportion to its mass, so a
+    remelt (e.g. a giant impact) keeps the inventory, up to the cap of 0.95 on the volatile
+    fraction of a phase. The trapping of the step releases from the burial history instead.
+    Melt that froze gives nothing to the solid: the trapping of the step does that.
 
     Parameters
     ----------
@@ -539,7 +540,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
             continue
 
         # Mass fraction in liquid phase
-        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
+        kg_melt = kg_liq + remelted * kg_sol if remelted > 0 else kg_liq
+        w_l = kg_melt / M_liq if M_liq > 0 else 0.0
         # Mass fraction in solid phase
         w_s = kg_sol / M_sol if M_sol > 0 else 0.0
 

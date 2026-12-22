@@ -23556,17 +23556,22 @@
     {
       "name": "Phi_outgas",
       "unit": "1",
-      "description": "Phi_global at the last outgassing solve; a step without a solve keeps the value",
+      "description": "Phi_global at the last outgassing solve, or at a later release of trapped volatiles if larger; any other step keeps the value",
       "group": "Outgassing call of the step",
       "origin": "literal",
       "producers": [
+        {
+          "file": "src/proteus/outgas/trapping.py",
+          "condition": "always"
+        },
         {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
       ],
       "consumers": [
-        "interior_struct"
+        "interior_struct",
+        "outgas"
       ],
       "consumers_possible": []
     },
