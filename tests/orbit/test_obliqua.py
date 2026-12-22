@@ -274,6 +274,88 @@ def _patch_identity_conversions(monkeypatch, obliqua_mod):
 
 
 # ---------------------------------------------------------------------------
+# run_love_spectrum: the Love number over a range of frequencies.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.physics_invariant
+def test_love_spectrum_covers_the_range_and_leaves_the_heating(monkeypatch, tmp_path):
+    """One Obliqua call samples degree 2 from the lowest to the highest frequency. The result
+    comes back with increasing frequency, and the heating of the interior stays."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    interior_o = _make_interior_t(3)
+    interior_o.tides[:] = 4e-9
+    hf_row = {
+        'Time': 10.0,
+        'axial_period': 2.0e5,
+        'orbital_period': 8.0e5,
+        'eccentricity': 0.1,
+        'semimajorax': 1.5e10,
+        'M_star': 2.0e30,
+        'core_density': 1.1e4,
+    }
+    # Obliqua returns the shortest period, the highest frequency, first
+    fake_jl = _make_fake_jl(
+        power_prf=np.full(3, 7.0),
+        power_blk=1.0,
+        nmk=[(2, 2, 1)] * 3,
+        sigma=[1e-4, 1e-8, 1e-12],
+        lnk=[0.3 - 0.01j, 0.5 - 0.2j, 0.9 - 0.05j],
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+
+    sigma, love = obliqua_mod.run_love_spectrum(
+        hf_row,
+        {'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o,
+        _make_config(module='aragog', perturber='star', star_planet_model='sp1d'),
+        1e-12,
+        1e-4,
+        3,
+    )
+
+    np.testing.assert_array_equal(sigma, [1e-12, 1e-8, 1e-4])
+    np.testing.assert_array_equal(love, [0.9 - 0.05j, 0.5 - 0.2j, 0.3 - 0.01j])
+    np.testing.assert_array_equal(interior_o.tides, np.full(3, 4e-9))
+    arguments = fake_jl.Obliqua.run_tides.call_args[0]
+    np.testing.assert_allclose(
+        arguments[:5], [2 * np.pi / 8.0e5, 2 * np.pi / 2.0e5, 0.1, 1.5e10, 2.0e30]
+    )
+    options = arguments[-1]['orbit']['obliqua']
+    assert (options['spectrum'], options['n'], options['m']) == ('full', [2], [2])
+    assert options['N_sigma'] == 3
+    # Periods in kyr give back the requested range in rad/s
+    periods = 10 ** np.array([options['p_max'], options['p_min']]) * 3.15576e10
+    np.testing.assert_allclose(2 * np.pi / periods, [1e-12, 1e-4], rtol=1e-12)
+
+
+def test_love_spectrum_stops_when_obliqua_fails(monkeypatch, tmp_path):
+    """A Julia error during the spectrum writes status 26 and stops the run."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    class FakeJuliaError(Exception):
+        """Stand-in for the exception of juliacall."""
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    monkeypatch.setattr(obliqua_mod.juliacall, 'JuliaError', FakeJuliaError)
+    status = MagicMock()
+    monkeypatch.setattr(obliqua_mod, 'UpdateStatusfile', status)
+    fake_jl = _make_fake_jl(None, None, None, None, None)
+    fake_jl.Obliqua.run_tides.side_effect = FakeJuliaError('singular matrix')
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    hf_row = dict.fromkeys(('axial_period', 'orbital_period'), 8e5)
+    hf_row |= {'Time': 1.0, 'eccentricity': 0.1, 'semimajorax': 1.5e10, 'M_star': 2e30}
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    with pytest.raises(RuntimeError, match='Obliqua'):
+        obliqua_mod.run_love_spectrum(
+            hf_row, dirs, _make_interior_t(3), _make_config('aragog', 'star'), 1e-9, 1e-5, 4
+        )
+    status.assert_called_once_with(dirs, 26)
+
+
+# ---------------------------------------------------------------------------
 # run_obliqua: spectrum selection (sp0d -> legacy, else adaptive).
 # ---------------------------------------------------------------------------
 

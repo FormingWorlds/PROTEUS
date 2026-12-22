@@ -485,7 +485,11 @@ def test_state_is_valid_star_rejects_nonfinite_axial_period_when_present():
 def _make_star_planet_config(model) -> Any:
     return cast(
         Any,
-        SimpleNamespace(orbit=SimpleNamespace(star_planet_model=model, solver=OrbitSolver())),
+        SimpleNamespace(
+            orbit=SimpleNamespace(
+                star_planet_model=model, module='lovepy', solver=OrbitSolver()
+            )
+        ),
     )
 
 
@@ -553,7 +557,7 @@ def test_evolve_orbit_star_skips_domega_p_when_axial_period_hits_zero(monkeypatc
     """
     from proteus.orbit import orbit as orbit_mod
 
-    def fake_sp1d(hf_row, tides_o, dt_yr, config):
+    def fake_sp1d(hf_row, tides_o, dt_yr, config, *_):
         hf_row['axial_period'] = 0.0
 
     monkeypatch.setattr(orbit_mod, 'sp1d', fake_sp1d)
@@ -899,7 +903,9 @@ def test_evolve_orbit_star_sp1d_model_calls_get_c_planet_and_evolves_hf_row(
     config = cast(
         Any,
         SimpleNamespace(
-            orbit=SimpleNamespace(star_planet_model='sp1d', solver=OrbitSolver()),
+            orbit=SimpleNamespace(
+                star_planet_model='sp1d', module='lovepy', solver=OrbitSolver()
+            ),
             interior_energetics=SimpleNamespace(module='aragog'),
         ),
     )
@@ -1222,6 +1228,8 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     config.orbit.satellite = SimpleNamespace(include_satellite=False)
     config.orbit.module = 'obliqua'
     config.orbit.obliqua = SimpleNamespace(n=[2])
+    # The call mocks the tidal model, so there is no loss at other frequencies
+    monkeypatch.setattr('proteus.orbit.orbit.planet_response', lambda *_: None)
     config.params = SimpleNamespace(
         stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
     )
