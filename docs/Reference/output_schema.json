@@ -258,13 +258,13 @@
     {
       "name": "tidal_heat_owed",
       "unit": "J",
-      "description": "energy lost by the sp1d orbit and the spin, less the tidal heat the interior took",
+      "description": "cumulative energy lost by the sp1d orbit and the spin, less the tidal heat the interior took",
       "group": "Orbital and spin parameters of planet",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/orbit/heat.py",
-          "condition": "orbit.star_planet_model = \"sp1d\", orbit.module = \"obliqua\""
+          "condition": "orbit.star_planet_model = \"sp1d\", orbit.module = \"obliqua\", interior_energetics.module = \"aragog\" or \"spider\", interior_energetics.heat_tidal = true"
         }
       ],
       "consumers": [

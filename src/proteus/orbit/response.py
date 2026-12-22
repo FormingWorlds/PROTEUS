@@ -118,7 +118,7 @@ def lowest_frequencies(
     """Lowest frequency to sample, and the one below which a layer solver can fail.
 
     A homogeneous Maxwell body loses most at shear / (visc (1 + A)), with
-    A = 38 pi R^4 shear / (3 G M^2) (Makarov 2015, Eqs. 11 and 12). The samples start a
+    A = 38 pi R^4 shear / (3 G M^2) from Makarov (2015), Eqs. 11 and 12. The samples start a
     factor 100 below the lowest such frequency of the solid layers and at 1e-4 of the mean
     motion or less, where the loss is proportional to the frequency.
 

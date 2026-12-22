@@ -63,8 +63,15 @@ The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
 
 With `sp1d` and `obliqua`, the file also holds the interior profiles from which PROTEUS computes the response again.
-The helpfile column `tidal_heat_owed` holds the heat that the mantle must still take.
-With SPIDER, a restart also needs the interior snapshot of the time `ps0d_time_yr`; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat)
+The helpfile column `tidal_heat_owed` holds the heat in J that the mantle must still take. A negative value means that it took too much.
+
+With SPIDER, a restart also needs the interior snapshot of the time that the row gives; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat) A time of 0 yr is valid.
+
+| `ps0d_law` | Orbit model | Time of the SPIDER snapshot (yr) |
+|---|---|---|
+| 0 | Every other case | `Time` |
+| 1 | `ps0d` | `ps0d_time_yr` |
+| 2 | `sp1d` with planned heat | `ps0d_time_yr` |
 
 In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 *Satellite* means `ps1d` and `ps1d_evec`.
@@ -172,7 +179,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
 | `plan_star_am` | `kg m2 s-1` | angular momentum of star+planet | `orbit/orbit.py` | orbit.evolve = true |   |
-| `tidal_heat_owed` | `J` | energy lost by the sp1d orbit and the spin, less the tidal heat the interior took | `orbit/heat.py` | orbit.star_planet_model = "sp1d", orbit.module = "obliqua" | orbit |
+| `tidal_heat_owed` | `J` | cumulative energy lost by the sp1d orbit and the spin, less the tidal heat the interior took | `orbit/heat.py` | orbit.star_planet_model = "sp1d", orbit.module = "obliqua", interior_energetics.module = "aragog" or "spider", interior_energetics.heat_tidal = true | orbit |
 | `axial_period` | `s` | day length of planet around its axis | `orbit/common.py`<br>`orbit/orbit.py`<br>`orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true; orbit.satellite = true | atmos_clim, orbit, plot, utils |
 | `Imk2` | `1` | Imaginary part of k2 Love Number | `orbit/wrapper.py` | always | orbit |
 | `longitude` | `deg` | column longitude relative to substellar point | `atmos_clim/agni.py`<br>`orbit/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim |
@@ -1397,7 +1404,7 @@ The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also u
 
 The dummy and boundary interiors also report `Q_tidal_W` in W. The circular satellite model reads that power directly.
 
-For [the heat of a repeated step](../Explanations/orbit.md#heat-of-a-repeated-step), PROTEUS needs the tidal heat in J that the interior took.
+For [the heat of a repeated step](../Explanations/orbit.md#heat-of-a-repeated-step), PROTEUS needs the tidal heat in J that the interior took. The column `tidal_heat_owed` adds up the energy that orbit and spin lost, less this heat, over all steps.
 Aragog integrates its tidal power over the step (`step_dE_Q_tidal_J`), because the heated mass changes as the mantle expands or shrinks.
 For SPIDER, the heat is `Q_tidal_W` times the time that SPIDER solved.
 

@@ -77,7 +77,7 @@ The time, semi-major axis, eccentricity and spin period must be finite and match
 The first orbit step uses the saved response of the planet to the star.
 With `obliqua`, the snapshot also holds the interior profiles, so PROTEUS can [repeat the step](../Explanations/orbit.md#heat-of-a-repeated-step) after the restart.
 The trial of this first step can change the power of the saved heating, but not its depth profile.
-With SPIDER, also keep the interior snapshot of the time `ps0d_time_yr` in the selected row. It can be earlier than `Time`.
+With SPIDER, the selected row gives the time of the interior snapshot to keep. It is `ps0d_time_yr` if `ps0d_law` is 2, and `Time` if `ps0d_law` is 0. The time `ps0d_time_yr` can be earlier than `Time`, or zero.
 The adaptive orbit solver uses the saved substep.
 If the snapshot has no substep (`dt_yr = -1`), the solver starts from `orbit.solver.dt0_yr`.
 PROTEUS then computes the response for the next step.

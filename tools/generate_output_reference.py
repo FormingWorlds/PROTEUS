@@ -84,7 +84,10 @@ FILE_CONDITIONS = {
     'interior_struct/dummy.py': 'interior_struct.module = "dummy"',
     'outgas/lavatmos.py': 'outgas.vapourise = true',
     'outgas/binodal.py': 'h2 binodal enabled',
-    'orbit/heat.py': 'orbit.star_planet_model = "sp1d", orbit.module = "obliqua"',
+    'orbit/heat.py': (
+        'orbit.star_planet_model = "sp1d", orbit.module = "obliqua", '
+        'interior_energetics.module = "aragog" or "spider", interior_energetics.heat_tidal = true'
+    ),
     'orbit/orbit.py': 'orbit.evolve = true',
     'orbit/satellite.py': 'orbit.satellite = true',
     'escape/common.py': 'escape enabled',

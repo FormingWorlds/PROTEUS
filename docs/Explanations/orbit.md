@@ -290,7 +290,7 @@ Limits of a repeated step:
 
 ### Heat of a repeated step
 
-How much tidal heat does the mantle take in a repeated step? The tide turns energy of the orbit and the spin into heat, so the mantle must take the energy that they lose.
+How much tidal heat does the mantle take in a repeated step? It must take the energy that orbit and spin lose.
 
 The interior solves its step before the orbit advances, so it cannot know this energy. The heating rate of the last `obliqua` call is a poor estimate: a magma ocean that starts at 1.5 orbital frequencies can lose its extra spin in less than 1 step. PROTEUS therefore first tries the orbit step on a copy. The interior then heats with the constant power $P$ in W:
 
@@ -298,26 +298,27 @@ $$
 P = \frac{\max(E_\mathrm{trial} + D,\ 0)}{\max(\Delta t,\ t_\mathrm{lag})}
 $$
 
-- $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial.
-- $D$ is the heat in J that the mantle must still take from earlier steps.
 - $\Delta t$ is the planned interior step in s.
-- $t_\mathrm{lag}$ is the time in s by which the interior is behind the orbit. It is zero, except after a failed SPIDER solve. With a lag of 4 yr, a step of 1 yr takes a quarter of $D$.
+- $t_\mathrm{lag}$ is the time in s by which the interior is behind the orbit. It is zero for Aragog. SPIDER starts a run 1 yr behind and falls back further after a failed solve.
+- $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial. The trial covers the part of the step that the orbit has not made yet, $\max(\Delta t - t_\mathrm{lag},\ 0)$.
+- $D$ is the heat in J that the mantle must still take from earlier steps. With a lag of 4 yr, a step of 1 yr takes a quarter of $D$.
 
 The heat keeps the depth profile of the last `obliqua` call. If that call gave no heat, each kg takes the same power. When a solver fails and tries a shorter step, PROTEUS plans the heat again for that step.
 
-The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that orbit and spin really lost, and subtracts the heat $Q$ that the interior took, both in J:
+The interior can stop early or fail. After the real step, PROTEUS adds the energy $E$ that orbit and spin lost, and subtracts the heat $Q$ that the interior took, both in J:
 
 $$
 D \leftarrow D + E - Q
 $$
 
-The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took too much. It then takes less heat, or none, until the orbit has lost as much. The tide never cools the mantle.
+The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took too much heat. It then takes less, or none, until the orbit has lost as much. The tide never cools the mantle.
 
 **Where this is checked.** [Energy balance of a despinning planet](../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
 
 ### Limits of the planned heat
 
-- PROTEUS plans the heat only for `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the `obliqua` call for the whole step.
+- PROTEUS plans the heat only for `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the `obliqua` call for the whole step. So does a step whose trial covers no time while $D$ is zero, as at the start of a SPIDER run.
+- The run stops if the trial breaks a conservation law or if `obliqua` fails in it.
 - A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small while no forcing frequency moves by more than 2 %. With fewer than 2 good samples a frequency can move more, and the error grows.
 - The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
 - After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). The heat then waits in $D$, and the mantle lacks it until SPIDER catches up.

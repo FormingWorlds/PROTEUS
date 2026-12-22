@@ -1,6 +1,10 @@
 # `proteus.orbit.heat`
 
-The tidal heat of the interior, from the energy that the orbit and the spin of the planet lose in the same step.
+The interior solves its step before the orbit advances. This module sets the tidal heat of each interior step from the energy that orbit and spin will lose, and keeps the difference for the next step.
+
+- `keep_call_heat` stores the heating profile (W/kg) of a tidal call and the heated mass (kg) of each layer.
+- `plan_heat` sets the heating profile for one attempt of the interior solver, with the length of that attempt in yr.
+- `settle_heat` updates the heat still owed, `tidal_heat_owed` (J), after the orbit has advanced.
 
 For how this part works, see [Heat of a repeated step](../../Explanations/orbit.md#heat-of-a-repeated-step). For its check, see [Energy balance of a despinning planet](../../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
 

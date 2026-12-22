@@ -1,4 +1,4 @@
-# Validation: `src/proteus/orbit/response.py`
+# Validation: `src/proteus/orbit/response.py` and `src/proteus/orbit/heat.py`
 
 ## What this page checks
 
@@ -30,6 +30,7 @@ Each case says what can go wrong, how we know the right answer and how to read i
     - Tolerance: 2 % of $6e^2$ for both reads of the figure.
     - Test id: `tests/orbit/test_response.py::test_spin_of_titan_matches_makarov_2015`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 ## Spin of a planet with a constant time lag
 
@@ -60,6 +61,7 @@ Each case says what can go wrong, how we know the right answer and how to read i
     - Tolerance: 1e-4 orbital frequencies.
     - Test id: `tests/orbit/test_response.py::test_spin_settles_at_the_constant_time_lag_equilibrium`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 ## Resonance that stops a planet that spins down
 
@@ -86,6 +88,7 @@ Each case says what can go wrong, how we know the right answer and how to read i
     - Tolerance: 0.3 dex in viscosity; the final spin is within 0.02 of the expected resonance, or within 0.05 of 1:1.
     - Test id: `tests/orbit/test_response.py::test_despinning_planet_stops_at_the_resonance_of_walterova_2020`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 ## Capture of a cold planet at 3:2
 
@@ -107,6 +110,7 @@ Each case says what can go wrong, how we know the right answer and how to read i
     - Tolerance: 1e-4 orbital frequencies on the final spin, and 0.02 with the kept Love numbers.
     - Test id: `tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 ## Torque and heat for a constant time lag
 
@@ -128,12 +132,13 @@ Each case says what can go wrong, how we know the right answer and how to read i
     - Tolerance: relative 2e-4.
     - Test id: `tests/orbit/test_response.py::test_torque_and_power_match_hut_1981`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 ## Energy balance of a despinning planet
 
 **Why this check exists.** The mantle takes its tidal heat before the orbit advances. If the code uses the heating rate of the last tidal call, or forgets a step that the interior did not finish, the mantle gets more or less heat than the tide releases.
 
-**What it tests.** A liquid planet starts at 1.5 orbital frequencies and takes 8 steps of 300 yr. A cold planet starts at 1.7 orbital frequencies and takes 8 steps of 700 yr. The eccentricity is 0.1. The interior stops early after 30 % of step 2 and 60 % of step 6, and it fails in step 4. The sum of the heat taken and the heat still owed must equal the energy lost after every step. At the end, the heat alone must equal it too.
+**What it tests.** A liquid planet starts at 1.5 orbital frequencies and plans 8 steps of 300 yr. A cold planet starts at 1.7 orbital frequencies and plans 8 steps of 700 yr. The eccentricity is 0.1. The interior stops after 30 % of step 2 and 60 % of step 6, which shortens these steps, and it fails in step 4. The sum of the heat taken and the heat still owed must equal the energy lost after every step. At the end, the heat alone must equal it too.
 
 **How we know the right answer.** Energy is conserved. The energy of the spin is $C\omega^2/2$, and the energy of the orbit is $-G M_\star M / (2a)$. Here, $C$ is the moment of inertia (kg m$^2$), $\omega$ the spin (rad/s), $G$ the gravitational constant, $M_\star$ and $M$ the masses of the star and the planet (kg), and $a$ the semi-major axis (m). The test takes the energy lost from these 2 terms, so it does not use the tidal power of the code.
 
@@ -148,9 +153,11 @@ Each case says what can go wrong, how we know the right answer and how to read i
 
 ??? info "Test details"
     - Reference: conservation of energy (closed form).
-    - Tolerance: relative 1e-6 for the heat taken plus the heat owed after each step, and 1 % for the heat taken at the end.
+    - Tolerance: relative 1e-6 for the heat taken plus the heat owed after each step, and for the heat taken after step 5; 1 % for the heat taken at the end.
+    - The test must also see the errors: the heat taken after the failed step 4 is below 95 % of the energy lost, and the heat of the last tidal call misses the heat taken by more than 10 % in at least 1 step.
     - Test id: `tests/orbit/test_heat.py::test_interior_of_a_despinning_planet_takes_the_energy_lost`
     - Command: `pytest -m reference_pinned tests/orbit/test_heat.py --validation-plots`
+    - Last compared: 2026-12-22.
 
 [^cite-makarov2015]: V. V. Makarov, *[Equilibrium rotation of semiliquid exoplanets and satellites](https://doi.org/10.1088/0004-637X/810/1/12)*, The Astrophysical Journal, 810, 12, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...810...12M/abstract).
 
