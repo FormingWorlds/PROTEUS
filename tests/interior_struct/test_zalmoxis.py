@@ -6129,10 +6129,10 @@ def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
     checks = []
 
     def locked():
-        """Try to take the same lock through an independent file descriptor."""
+        """A shared probe succeeds unless the publisher holds an exclusive lock."""
         with (directory / '.publish.lock').open('a') as other:
             try:
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
                 return True
             return False
