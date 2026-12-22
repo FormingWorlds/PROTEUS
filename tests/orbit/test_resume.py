@@ -658,6 +658,24 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
     assert reason.get(bad, 'does not match') in caplog.text
 
 
+@pytest.mark.parametrize('eccentricity_sat', [np.nan, 0.96])
+def test_star_restart_ignores_the_satellite_eccentricity(tmp_path, caplog, eccentricity_sat):
+    """The Hansen limit of a satellite orbit does not apply to a run without a moon."""
+    orbit, row, tides, interior = _star_case()
+    orbit.module = 'obliqua'
+    row['eccentricity_sat'] = eccentricity_sat
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    reason = None
+    try:
+        result = restore_orbit(orbit, tmp_path, row, interior)
+    except ValueError as exc:
+        reason = str(exc)
+    assert reason is None and not caplog.messages
+    np.testing.assert_array_equal(
+        result.get('planet', 'star').LNk, tides.get('planet', 'star').LNk
+    )
+
+
 @pytest.mark.parametrize('field', ['Time', 'semimajorax', 'eccentricity', 'axial_period'])
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
 def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
