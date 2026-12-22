@@ -146,7 +146,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency.svg#only-light){ width="100%" }
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The leftmost points mark the default limit. The upper panels show the difference in net upward flux (full minus transparent) as a percentage of the transparent net flux; a positive value means a larger outward flux. The lower panels show full minus transparent surface temperature in kelvin; a positive value means a hotter surface in the full solution. The vertical scales are linear near zero and logarithmic farther away. The test checks the energy balance of each column. For steam at 800 K, it also checks that the full column cools the planet at 0.0001 bar and heats it at 0.1 bar.
+**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The leftmost points mark the default limit. The upper panels show the difference in net upward flux (full minus transparent) as a percentage of the transparent net flux; a positive value means a larger outward flux, and a value below -100% means that the full column heats the planet. The lower panels show full minus transparent surface temperature in kelvin; a positive value means a hotter surface in the full solution. The vertical scales are linear near zero and logarithmic farther away. The test checks the energy balance of each column. For steam at 800 K, it also checks that the full column cools the planet at 0.0001 bar and heats it at 0.1 bar.
 
 **Known limit.** These pairs cannot give a pressure at which every gas is transparent.
 
@@ -167,7 +167,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 An Earth-mass planet at 0.1 au from a solar-mass star loses its atmosphere through escape. The runs use Proudspire 64, a hydrogen inventory of 0.01 ppm by mass in the mantle and an escape stop pressure of 0.0000999 bar. These numbers were measured once, not by a test.
 
-**Limit at 0.0001 bar.** Two runs start from the same state at 2082 yr and use the same time steps of at most 40 yr. One run has the default limit, so its column is full until the surface pressure falls below 0.0001 bar. The other run has `psurf_thresh = 0.1`, so its column is transparent at every step. The atmosphere is oxygen with some helium. All solves converged.
+**Limit at 0.0001 bar.** Two runs start from the same state at 2082 yr and use the same time steps of at most 40 yr. One run has the default limit, so its column is full until the surface pressure falls below 0.0001 bar. The other run has `psurf_thresh = 0.1`, so its column is transparent at every step. The atmosphere is oxygen with some helium. After 2082 yr each full column passes the acceptance test of AGNI, and the flux of each transparent column equals the flux through the surface skin to 9 W/m².
 
 | Time [yr] | Surface pressure [bar] | `F_atm`, default limit [W/m²] | `F_atm`, transparent [W/m²] | `T_surf`, default limit [K] | `T_surf`, transparent [K] |
 |---|---|---|---|---|---|
@@ -176,7 +176,7 @@ An Earth-mass planet at 0.1 au from a solar-mass star loses its atmosphere throu
 | 2193.8 | 0.000102 | 221010 | 221110 | 1464.17 | 1463.67 |
 | 2233.8 | 0.000090 | 218795 | 218795 | 1460.04 | 1460.04 |
 
-At the last step above the limit the full column has a flux 0.05% lower and a surface 0.50 K hotter than the transparent column. This is the size of the jump at the limit. The flux difference of 100 W/m² is smaller than the solver tolerance of about 660 W/m², so its sign has no physical meaning. Over the step across the limit the planet itself cools: `F_atm` falls by 1.0% in both runs.
+At the last step above the limit the full column has a flux 0.05% lower and a surface 0.50 K hotter than the transparent column. The flux difference of 100 W/m² is smaller than the solver tolerance of about 660 W/m², so its sign has no physical meaning. Over the step across the limit the planet itself cools: `F_atm` falls by 1.0% in both runs. The change of solver at the limit is too small to see in these runs. They do not give its value at exactly 0.0001 bar.
 
 **Limit at 0.1 bar.** With `psurf_thresh = 0.1` the surface pressure falls from 0.114 to 0.0814 bar between 122 and 282 yr. `F_atm` falls by 2.4% and `T_surf` falls by 10.5 K. The atmosphere solve at 122 yr did not converge (`atm_converged = -1`). These differences include the evolution of the planet over the step and the error in the first atmosphere, so they cannot isolate the effect of the solver change.
 

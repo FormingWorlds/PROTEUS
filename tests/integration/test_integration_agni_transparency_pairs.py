@@ -83,8 +83,10 @@ def test_agni_transparency_pairs(validation_plot):
             assert np.allclose(tolerance, exact, rtol=0, atol=1e-6)
         else:  # Hoelder bound on the sum of 51 residuals from their fourth norm
             assert (mismatch <= 51**0.75 * cost).all()
-            # The deepest 4 levels differ from the skin flux by at most 4 residuals.
-            assert (tolerance <= 0.5 + 0.003 * (abs(skin) + 4**0.75 * cost)).all()
+            # Largest flux of the deepest 4 levels: 1 to 4 residuals from the skin flux.
+            largest = (tolerance - 0.5) / 0.003
+            assert (largest <= abs(skin) + 4**0.75 * cost).all()
+            assert (largest >= abs(skin) - cost).all()
 
     hot_hydrogen = (pairs.gas == 'H2') & (pairs.reference_K == 1680)
     assert (~pairs.bound_full == (hot_hydrogen & pairs.pressure_bar.isin([0.03, 0.01]))).all()

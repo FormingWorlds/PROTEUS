@@ -4906,8 +4906,9 @@ def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('stored', [False, True], ids=['edge-only', 'edge-and-stored-value'])
 @pytest.mark.parametrize('edge', [0, -1])
-def test_displaced_pressure_boundary(monkeypatch, edge):
+def test_displaced_pressure_boundary(monkeypatch, edge, stored):
     """A full column must retain both boundary pressures after the grid update."""
     solver = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, solver)
@@ -4915,10 +4916,11 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
     column.p_toa = solver.P_TOP = 1e-5  # Pa, the default top pressure
 
     def displace(atmos):
-        """Move one edge and its stored pressure by a relative error of 1e-12."""
+        """Move one edge by a relative error of 1e-12, with or without p_toa or p_boa."""
         solver._generate_pgrid_b(atmos)
         atmos.pl[edge] *= 1.0 - 1e-12
-        setattr(atmos, 'p_toa' if edge == 0 else 'p_boa', atmos.pl[edge])
+        if stored:
+            setattr(atmos, 'p_toa' if edge == 0 else 'p_boa', atmos.pl[edge])
 
     agni_mod._apply_surface_pressure(column, 1e-4)
     assert [column.pl[0], column.pl[-1]] == pytest.approx([1e-5, 10.0], rel=1e-13, abs=0)
