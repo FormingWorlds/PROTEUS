@@ -2159,16 +2159,17 @@ def GetPostprocessingKeys():
 def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
     """Add ``Phi_outgas`` [1], ``Phi_global`` at the last recorded outgassing solve.
 
-    In a run that trapped volatiles, a later and larger ``Phi_global`` released some of them
-    into the melt and replaces it. Until the first recorded solve it is the ``Phi_global`` of
+    With volatile trapping, a later and larger ``Phi_global`` replaces it: the rock that melted
+    gave its volatiles to the melt. Until the first recorded solve it is the ``Phi_global`` of
     each row.
     """
     phi = hf_all['Phi_global']
     if 'outgas_called' in hf_all:
         called = hf_all['outgas_called'] == 1
-        solved = phi.where(called).ffill()
-        if hf_all.filter(regex='_kg_trapped$').to_numpy().any():
+        if 'trap_dM_RM' in hf_all and (hf_all['trap_dM_RM'] < 0.0).any():
             solved = phi.groupby(called.cumsum()).cummax().where(called.cummax())
+        else:
+            solved = phi.where(called).ffill()
         phi = solved.fillna(phi)
     return pd.concat([hf_all, phi.rename('Phi_outgas')], axis=1)
 
