@@ -195,21 +195,35 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.1'
+CURRENT_CONFIG_VERSION = '3.3'
+
+# Earlier format version -> the settings whose defaults changed in the step after it
+_CHANGED_DEFAULTS = {
+    '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
+    '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
+    '3.2': 'planet.fO2_source = "user_constant"',
+}
 
 
 def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
-    A 3.0 file is refused with the migration command, because 3.1 changed two defaults that a 3.0 file relies on without stating them: the escape scheme (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir, Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
+    The migration tool pins the implicit settings for escape, top pressure,
+    spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
     """
-    if value == '3.0':
+    if value in _CHANGED_DEFAULTS:
+        versions = list(_CHANGED_DEFAULTS)
+        pins = ' and '.join(_CHANGED_DEFAULTS[v] for v in versions[versions.index(value) :])
+        warning = (
+            'For AGNI with a spectral file, the gas continuum can change the results of a translated file. '
+            if value in ('3.0', '3.1')
+            else ''
+        )
         raise ValueError(
-            'Config file version "3.0" predates the escape dispatcher defaults of '
-            f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
-            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which sets '
-            'escape.zephyrus.scheme = "el" and '
-            'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
+            f'Config file version "{value}" predates defaults of version '
+            f'"{CURRENT_CONFIG_VERSION}". Translate it with '
+            f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
+            f'for omitted settings. {warning}'
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
@@ -469,9 +483,8 @@ def trapping_requires_aragog(instance, attribute, value):
         )
 
 
-# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
-# check) with the PALEOS release that adds the K_T K_S mu columns.
-NUR_TABLES_AVAILABLE = False
+# PALEOS v2 supplies the elastic moduli. The Nur profile remains disabled.
+NUR_PROFILE_ENABLED = False
 
 
 def tides_need_elastic_moduli(instance, attribute, value):
@@ -487,14 +500,14 @@ def tides_need_elastic_moduli(instance, attribute, value):
 
 def _elastic_choices() -> str:
     """The elastic profiles a tides run can select now."""
-    return '"nur" (PALEOS end members) or "kervazo"' if NUR_TABLES_AVAILABLE else '"kervazo"'
+    return '"nur" (PALEOS end members) or "kervazo"' if NUR_PROFILE_ENABLED else '"kervazo"'
 
 
 def two_phase_tides_need_nur_moduli(instance, attribute, value):
     """The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
 
     The Kervazo et al. (2021) fits treat the mush as one phase and leave those moduli at
-    zero, so while ``NUR_TABLES_AVAILABLE`` is False the solvers in
+    zero, so while ``NUR_PROFILE_ENABLED`` is False the solvers in
     ``OBLIQUA_TWO_PHASE_SOLVERS`` are refused with every profile.
     """
     from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
@@ -514,10 +527,10 @@ def two_phase_tides_need_nur_moduli(instance, attribute, value):
         f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
         'drained and melt bulk moduli of interior_energetics.rheology_elastic_prf = "nur"'
     )
-    if not NUR_TABLES_AVAILABLE:
+    if not NUR_PROFILE_ENABLED:
         raise ValueError(
-            f'{what}, which is not available yet (the PALEOS tables with elastic moduli are '
-            'not released). Select a one-phase Obliqua solver.'
+            f'{what}, which is not available yet because the Nur profile is disabled. '
+            'Select a one-phase Obliqua solver.'
         )
     if value.rheology_elastic_prf != 'nur':
         raise ValueError(
@@ -529,7 +542,7 @@ def two_phase_tides_need_nur_moduli(instance, attribute, value):
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 
-    It is refused outright while ``NUR_TABLES_AVAILABLE`` is False.
+    It is refused outright while ``NUR_PROFILE_ENABLED`` is False.
 
     The Nur profile also needs its critical melt volume fraction. The scheme reads the
     per-layer pressure and temperature that only the Aragog interior resolves, and takes
@@ -544,11 +557,11 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     prf = getattr(value, 'rheology_elastic_prf', 'none')
     if prf != 'nur':
         return
-    if not NUR_TABLES_AVAILABLE:
+    if not NUR_PROFILE_ENABLED:
         raise ValueError(
-            'interior_energetics.rheology_elastic_prf = "nur" is not available yet: it needs '
-            'the PALEOS MgSiO3 tables with elastic moduli (K_T K_S mu columns), which the '
-            'registered PALEOS release does not include. Select "kervazo" or "none".'
+            'interior_energetics.rheology_elastic_prf = "nur" is not available yet. '
+            'The profile is disabled even with the PALEOS v2 tables. '
+            'Select "kervazo" or "none".'
         )
     if value.rheology.nur_critical_melt_volume_fraction is None:
         raise ValueError(
@@ -876,8 +889,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
 
 
 def planet_fO2_source_compat(instance, attribute, value):
-    """Validate planet.fO2_source against O_mode, volatile_mode, and
-    against availability.
+    """Check planet.fO2_source against the volatile mode and the selected modules.
 
     Rejection rules:
 
@@ -895,40 +907,27 @@ def planet_fO2_source_compat(instance, attribute, value):
        partition-coefficient regime and track a fictitious one-cell
        "profile" instead of real fractional crystallization.
 
-    2. ``fO2_source = "from_O_budget"`` requires the O budget to be
-       authoritative. ``O_mode = "ic_chemistry"`` defers the O inventory
-       to the chemistry solver, so there is nothing to invert against.
-       Require a concrete O budget
-       ("ppmw" / "kg" / "FeO_mantle_wt_pct") instead.
+    2. ``fO2_source = "from_O_budget"`` with ``O_mode = "ic_chemistry"`` is
+       the fO2 start mode (``proteus.outgas.fo2_start``): the first
+       outgassing call solves at ``outgas.fO2_shift_IW`` and its O mass is
+       the budget from then on. It is accepted; rules 3 and 4 apply.
 
     3. ``fO2_source = "from_O_budget"`` requires the volatile budget to
-       be set element-wise. ``volatile_mode = "gas_prs"`` supplies
-       partial pressures directly and makes ``planet.elements.O_mode``
-       inoperative, so there is nothing to invert against. Switch
+       be set element-wise: the solve holds the O target (the budget, or
+       the seed in the fO2 start mode) together with the element budgets
+       of the other volatiles from ``planet.elements``. Under
+       ``volatile_mode = "gas_prs"`` those budgets come from the initial
+       partial pressures, which this source does not support. Switch
        ``volatile_mode`` to ``"elements"`` or pick a different fO2_source.
 
-    4. ``fO2_source = "from_O_budget"`` requires an outgassing backend
-       with an authoritative-O implementation: CALLIOPE
-       (``equilibrium_atmosphere_authoritative_O``) and atmodeller
-       (native mass-constraint API) both qualify; the ``dummy`` backend
-       does not. The runtime dispatch echoes this rejection too, but
-       failing at config-load saves the user from burning interior IC
-       and structure setup before hitting the wall.
+    4. The default ``fO2_source = "from_O_budget"`` requires CALLIOPE or
+       atmodeller to solve for the oxygen fugacity from the free oxygen mass.
 
-    ``fO2_source = "user_constant"`` (default) accepts every O_mode and
+    ``fO2_source = "user_constant"`` accepts every O_mode and
     every volatile_mode. ``fO2_source = "from_mantle_redox"`` is likewise
     unconstrained by O_mode/volatile_mode; only rule 1 above applies to it.
-
-    Warning rule:
-
-    - ``fO2_source = "from_O_budget"`` with a non-default
-      ``outgas.fO2_shift_IW`` emits a UserWarning. With this source the
-      buffer offset is *derived*, so a user-supplied value is silently
-      ignored. The warning surfaces the misconfiguration without
-      blocking the run.
     """
     fO2_source = instance.planet.fO2_source
-    O_mode = instance.planet.elements.O_mode
     volatile_mode = instance.planet.volatile_mode
 
     if fO2_source == 'from_mantle_redox':
@@ -943,52 +942,42 @@ def planet_fO2_source_compat(instance, attribute, value):
                 '"from_O_budget".'
             )
 
-    if fO2_source == 'from_O_budget' and O_mode == 'ic_chemistry':
+    if fO2_source == 'from_O_budget' and (
+        volatile_mode == 'gas_prs' or instance.outgas.module == 'dummy'
+    ):
+        reason = (
+            'The dummy module has no chemistry to invert against.'
+            if instance.outgas.module == 'dummy'
+            else 'To use the O seed or budget, replace initial partial pressures with element budgets.'
+        )
         raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires an authoritative '
-            'O budget but planet.elements.O_mode = "ic_chemistry" defers '
-            'the O inventory to the chemistry solver. Pick an explicit O '
-            'budget mode ("ppmw", "kg", or "FeO_mantle_wt_pct") or switch '
-            'fO2_source back to "user_constant".'
+            'planet.fO2_source = "from_O_budget" requires planet.volatile_mode = "elements" '
+            'and a chemistry solver for the oxygen inventory. '
+            f'Got planet.volatile_mode = "{volatile_mode}" and outgas.module = '
+            f'"{instance.outgas.module}". {reason} Set planet.fO2_source = "user_constant" '
+            'or use "calliope" or "atmodeller" with element inventories.'
         )
 
-    if fO2_source == 'from_O_budget' and volatile_mode == 'gas_prs':
+
+def planet_o_seed_above_t_floor(instance, attribute, value):
+    """The reference seed of the fO2 start mode lies at or above outgas.T_floor.
+
+    The outgassing clips its temperature to T_floor, so a lower O_seed_T would seed at
+    another temperature than the one set.
+    """
+    planet, elements = instance.planet, instance.planet.elements
+    if (
+        planet.fO2_source == 'from_O_budget'
+        and elements.O_mode == 'ic_chemistry'
+        and elements.O_seed_at == 'reference'
+        and elements.O_seed_T < instance.outgas.T_floor
+    ):
         raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'planet.volatile_mode = "elements" so the O inventory is '
-            'derived from planet.elements.O_budget. Under '
-            'volatile_mode = "gas_prs" the user supplies partial '
-            'pressures directly and the element budgets are inert, so '
-            'there is no O target to invert against. Either switch '
-            'volatile_mode to "elements" or set fO2_source back to '
-            '"user_constant".'
+            f'planet.elements.O_seed_T = {elements.O_seed_T} K lies below '
+            f'outgas.T_floor = {instance.outgas.T_floor} K, to which the outgassing clips '
+            'its temperature. Raise O_seed_T within 1000 to 3000 K, lower T_floor, '
+            'or set planet.elements.O_seed_at = "start".'
         )
-
-    if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires an '
-            'outgassing backend with an authoritative-O '
-            'implementation. outgas.module = "dummy" has no '
-            'chemistry to invert against. Switch outgas.module to '
-            '"calliope" or '
-            '"atmodeller", or set fO2_source back to '
-            '"user_constant".'
-        )
-
-    if fO2_source == 'from_O_budget':
-        import warnings
-
-        fO2_shift_IW = instance.outgas.fO2_shift_IW
-        if fO2_shift_IW != 0.0:
-            warnings.warn(
-                'outgas.fO2_shift_IW = %.3f is set but '
-                'planet.fO2_source = "from_O_budget" derives the buffer '
-                'offset from the O budget. The configured value is used '
-                'only as the solver initial fO2 guess, not as the buffered '
-                'offset.' % fO2_shift_IW,
-                UserWarning,
-                stacklevel=2,
-            )
 
 
 def boundary_melting_dir_advisory(instance, attribute, value):
@@ -1111,6 +1100,7 @@ class Config:
             planet_mass_valid,
             planet_oxygen_mode_explicit,
             planet_fO2_source_compat,
+            planet_o_seed_above_t_floor,
             planet_liquidus_super_needs_tables,
         ),
     )

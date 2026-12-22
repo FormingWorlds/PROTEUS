@@ -9,9 +9,11 @@ from typing import Any, List, Optional
 import netCDF4 as nc
 import numpy as np
 from numpy.typing import NDArray
+from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
+from proteus.orbit.hansen import HansenEccentricityError, HansenResponseError
 from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
@@ -51,6 +53,7 @@ class Tides_t:
     evection_ecc_history: List[tuple] = field(default_factory=list)
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
+    needs_response: bool = False
 
     def add(self, primary, perturber):
         """Add a new tidal interaction between the primary and the perturber.
@@ -102,6 +105,172 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     return kmin, kmax
 
 
+def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
+    """Estimate rate derivatives on the side covered by the grid and the tidal response."""
+    base = np.asarray(fun(t, y, *params))
+    jac = np.empty((y.size, y.size))
+    # A probe based on atol can span the resonance of a slow, nonzero spin.
+    scale = np.where(y == 0, atol, np.abs(y))
+    # Eccentricity and evection angle need a unit scale near zero to
+    # resolve small rate differences against a nonzero offset.
+    dimensionless = {
+        'sp0d': (1,),
+        'sp1d': (2,),
+        'ps0d': (),
+        'ps1d': (3,),
+        'ps1d_evec': (3, 4),
+    }
+    for j in dimensionless.get(model, np.flatnonzero(y == 0)):
+        if j < y.size:
+            scale[j] = max(scale[j], 1.0)
+    for j, step in enumerate(np.sqrt(np.finfo(float).eps) * scale):
+        probe = y.copy()
+        probe[j] += step
+        try:
+            rate = fun(t, probe, *params)
+        except (HansenEccentricityError, HansenResponseError) as outside:
+            probe[j] = y[j] - step
+            try:
+                rate = fun(t, probe, *params)
+            except HansenEccentricityError:
+                # The positive probe can require more modes at the lowest grid node.
+                raise outside from None
+        jac[:, j] = (rate - base) / (probe[j] - y[j])
+    return jac
+
+
+_MAX_RATE_CALLS = 250_000
+
+
+class _RateLimit(FloatingPointError):
+    """One orbit solver exhausted its allowance for this trial."""
+
+
+def _integrate_orbit(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
+    """Retry a trial outside the Hansen grid from the last accepted orbit."""
+    if method not in ('RK23', 'RK45', 'DOP853', 'Radau', 'BDF', 'LSODA'):
+        return integrate.solve_ivp(fun, t_span, y0, method, *args, **kwargs)
+    solver = getattr(integrate, method)
+
+    class OrbitStep(solver):
+        """Return to the caller's step limit as the orbit moves past a rejected trial."""
+
+        def __init__(self, rhs, t0, state, bound, **options):
+            """Retain the rates and options after SciPy binds the extra arguments."""
+            self._calls = 0
+            self._raw_rate = rhs
+            self._rhs = self._counted_rate if method in ('Radau', 'LSODA') else rhs
+            self._options = options
+            self._bound = bound
+            self._retries = 0
+            self.nfev = self.njev = self.nlu = 0
+            self._max_step = options.get('max_step', np.inf)
+            self._advance(t0, state, initial=True)
+
+        def _counted_rate(self, t, y):
+            """Count all rate evaluations, including Jacobian probes and grid retries."""
+            if self._calls >= _MAX_RATE_CALLS:
+                raise _RateLimit(f'{method} exhausted {self._calls} rate evaluations')
+            self._calls += 1
+            return self._raw_rate(t, y)
+
+        def _rate(self, t, y):
+            """Record the trial interval, including probes of the initial slope."""
+            if t != self._start:
+                self._interval = abs(t - self._start)
+            value = self._rhs(t, y)
+            self._valid_start = True
+            return value
+
+        def _jacobian(self, t, y):
+            """Use inward differences where a perturbation exceeds the table."""
+            return _orbit_jacobian(
+                self._rhs, t, y, atol=self._options.get('atol', 1e-6), model=model
+            )
+
+        def step(self):
+            """Save the accepted orbit before the solver changes its internal state."""
+            message = self._advance(self.t, self.y.copy(), initial=False)
+            if self._retries and solver is not integrate.LSODA:
+                self._hold -= 1
+                if self._hold <= 0:
+                    self.max_step = min(self._max_step, 2 * self.max_step)
+            return message
+
+        def _restart(self, t, y):
+            """Retain the evaluation counts across a restart at the accepted state."""
+            nfev, njev, nlu = self.nfev, self.njev, self.nlu
+            self._valid_start = False
+            try:
+                super().__init__(self._rate, t, y, self._bound, **self._options)
+            finally:
+                self.nfev += nfev
+                self.njev += njev
+                self.nlu += nlu
+
+        def _advance(self, t, y, initial):
+            """Rebuild the solver history only when a trial leaves the grid."""
+            self._start = t
+            restart = initial
+            while True:
+                self._interval = 0
+                try:
+                    if restart:
+                        self._restart(t, y)
+                    if initial:
+                        return
+                    return super().step()
+                except (HansenEccentricityError, HansenResponseError) as exc:
+                    if not self._valid_start:
+                        raise
+                    if (
+                        solver in (integrate.Radau, integrate.BDF, integrate.LSODA)
+                        and self._options.get('jac') is None
+                    ):
+                        self._options['jac'] = self._jacobian
+                        if not self._interval or isinstance(exc, HansenResponseError):
+                            restart = True
+                            continue
+                    if isinstance(exc, HansenResponseError):
+                        raise
+                    if not self._interval or self._retries == 8:
+                        raise
+                    first = min(self._interval / 2, self._max_step, abs(self._bound - t))
+                    if first == 0 or t + self.direction * first == t:
+                        raise
+                    self._options['first_step'] = first
+                    # Repeated overshoots need more small steps before growth resumes.
+                    # LSODA controls subsequent steps inside its Fortran integrator.
+                    if solver is not integrate.LSODA:
+                        self._options['max_step'] = first
+                        self._hold = 2**self._retries
+                    self._retries += 1
+                    restart = True
+
+    return integrate.solve_ivp(fun, t_span, y0, OrbitStep, *args, **kwargs)
+
+
+def solve_ivp(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
+    """Retry a slow orbit trial once with the other stiff solver from the same state."""
+    try:
+        try:
+            sol = _integrate_orbit(fun, t_span, y0, method, *args, model=model, **kwargs)
+        except _RateLimit as exc:
+            alternate = 'LSODA' if method == 'Radau' else 'Radau'
+            log.warning('%s over %s s, %s. Retry with %s.', model, t_span, exc, alternate)
+            sol = _integrate_orbit(fun, t_span, y0, alternate, *args, model=model, **kwargs)
+    except ValueError as exc:
+        if str(exc) not in (
+            'All components of the initial state `y0` must be finite.',
+            'array must not contain infs or NaNs',
+        ):
+            raise
+        raise FloatingPointError(str(exc)) from exc
+    if not sol.success:
+        raise FloatingPointError(sol.message)
+    return sol
+
+
 def run_adaptive_orbit_substeps(
     hf_row: dict,
     config: Config,
@@ -148,8 +317,8 @@ def run_adaptive_orbit_substeps(
         "extra" data, forwarded to `on_accept_fn` only if the substep is
         accepted.
     state_is_valid_fn : callable(attempt) -> bool
-        Whether the state `step_fn` produced is physical; False (or an
-        exception from `step_fn`) rejects and shrinks the substep.
+        Whether the state `step_fn` produced is physical; False or a numerical
+        failure rejects the trial. Other exceptions stop the integration.
     rel_change_fn : callable(attempt, hf_row) -> dict[str, float]
         Named relative-change metrics; keys must match `rel_change_limits`.
     rel_change_limits : dict[str, float]
@@ -317,7 +486,7 @@ def run_adaptive_orbit_substeps(
                     dt_yr,
                     bad_fields,
                 )
-        except Exception:
+        except (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError):
             log.warning(
                 '%s: substep raised (model=%s, dt_yr=%.3e, t_elapsed=%.6e/%.6e yr)',
                 log_label,
@@ -329,6 +498,11 @@ def run_adaptive_orbit_substeps(
             )
             ok = False
             extra = None
+        except Exception as exc:
+            log.error(
+                '%s: cannot advance %s at t=%.6e yr: %s', log_label, model, t_elapsed, exc
+            )
+            raise
 
         # Check the tracked quantities' relative change against their limits.
         rel_changes = {}

@@ -13,7 +13,12 @@ from __future__ import annotations
 
 import pytest
 
-from proteus.config._planet import InteriorChem, Planet
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.config._planet import Elements, InteriorChem, Planet  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -214,3 +219,77 @@ def test_unknown_metal_saturation_relaxation_is_rejected(bad):
         InteriorChem(metal_saturation_relaxation=bad)
     assert 'metal_saturation_relaxation' in str(exc.value)
     assert tuple(exc.value.args[2]) == RELAXATION_MODES
+
+
+@pytest.mark.parametrize('value', ['reference', 'start'])
+def test_o_seed_at_choices_are_accepted_and_reference_is_the_default(value):
+    """The fO2 start mode seeds at the reference temperature by default, or at the start state."""
+    assert Elements(O_seed_at=value).O_seed_at == value
+    assert Elements().O_seed_at == 'reference'
+
+
+@pytest.mark.parametrize('bad', ['Reference', 'ref', 'T0', ''])
+def test_unknown_o_seed_at_is_rejected(bad):
+    """Only the two seed states exist; the message names the field."""
+    with pytest.raises(ValueError, match='O_seed_at') as exc:
+        Elements(O_seed_at=bad)
+    assert repr(bad) in str(exc.value)
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.floats(min_value=1000.0, max_value=3000.0))
+def test_o_seed_t_inside_the_buffer_calibration_is_accepted(T):
+    """Any finite T_ref [K] in the calibrated 1000-3000 K range of the IW fit is kept as given."""
+    try:
+        assert Elements(O_seed_T=T).O_seed_T == T
+    except ValueError as err:
+        pytest.fail(f'a calibrated temperature was refused: {err}')
+    assert Elements().O_seed_T == pytest.approx(2173.0, rel=1e-15)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.one_of(
+        st.floats(max_value=1000.0, exclude_max=True),
+        st.floats(min_value=3000.0, exclude_min=True),
+        st.just(float('nan')),
+    )
+)
+def test_o_seed_t_outside_the_calibration_or_not_finite_is_rejected(T):
+    """Zero, negative, NaN, infinite and out-of-range temperatures are refused with the range."""
+    with pytest.raises(ValueError, match='O_seed_T') as exc:
+        Elements(O_seed_T=T)
+    assert '1000' in str(exc.value) and '3000' in str(exc.value)
+
+
+@pytest.mark.parametrize('bad', [True, False, '2173', None])
+def test_o_seed_t_of_the_wrong_type_is_rejected(bad):
+    """A TOML boolean or a string is not a temperature, even where it would compare as one."""
+    with pytest.raises((TypeError, ValueError), match='O_seed_T') as err:
+        Elements(O_seed_T=bad)
+    assert err.type is TypeError
+    assert Elements(O_seed_T=2173).O_seed_T == 2173
+
+
+def test_oxygen_start_defaults():
+    """The offset sets the initial free oxygen at the reference temperature."""
+    planet = Planet()
+    assert planet.fO2_source == 'from_O_budget'
+    assert planet.elements.O_mode == 'ic_chemistry'
+    assert planet.elements.O_seed_at == 'reference'
+    assert planet.elements.O_seed_T == 2173
+
+
+@given(
+    st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox']),
+    st.one_of(st.none(), st.booleans(), st.floats(), st.integers(), st.text()),
+)
+def test_invalid_oxygen_source(valid, value):
+    """Only the three named oxygen laws are valid."""
+    planet = Planet(fO2_source=valid)
+    if value not in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
+        with pytest.raises((TypeError, ValueError), match='fO2_source'):
+            planet.fO2_source = value
+        assert planet.fO2_source == valid
+        with pytest.raises((TypeError, ValueError), match='fO2_source'):
+            Planet(fO2_source=value)

@@ -1,17 +1,24 @@
-# Validation: the mixing length at the core-mantle boundary
+# Aragog heat fluxes
 
 ## What this page checks
 
-This page checks how the mixing length of the Aragog interior solver sets the heat flux out of the core (`interior_energetics.mixing_length`, read in `src/proteus/interior_energetics/aragog.py`).
-The mixing length is the distance a hot or cold parcel of mantle rock moves before it mixes with its surroundings; a longer length gives stronger convection.
-PROTEUS uses the `constant` length by default, and `nearest` on request; [Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) in the Aragog documentation explains both.
-The same setting selects the mixing length of SPIDER (`-mixing_length 1` for `nearest`, 2 for `constant`); this page checks Aragog only.
-A resume that changes the setting is refused unless `interior_energetics.aragog.allow_resume_law_change` is true; this field of the Aragog table also covers a SPIDER run.
-Validation here means that we run the code on cases where physics gives a clear requirement, and check that the runs meet it.
-The requirement is that heat leaves a hot core while the mantle above it convects, and that the result does not depend on the mesh.
-If this part of the model is wrong, the core stops cooling for tens of thousands of years, while the mantle above it cools too fast.
-Each case below says why the check exists, what it tests, how we know the right answer and why it matters.
-The box "Test details" at the end of each case gives the reference, the tolerance, the test id and the command.
+The first 4 cases check how the mixing length sets the heat flux out of the core (`interior_energetics.mixing_length`).
+The last case checks the [radiogenic flux](#radiogenic-power-and-surface-flux) that enters the radiative equilibrium test.
+
+The mixing length sets how far mantle rock moves before it mixes with its surroundings.
+We check whether heat leaves a hot core under a convecting mantle on meshes of different resolutions.
+If the core loses too little heat, the mantle can cool too fast.
+Each case compares stored fluxes or temperatures with a physical requirement or a reference run.
+The test details give the tolerance and the command to repeat the check.
+
+### Which settings apply
+
+PROTEUS uses `interior_energetics.mixing_length = "constant"` by default.
+Aragog requires this choice for `core_bc = "energy_balance"` and `core_bc = "gradient"`, because `nearest` gives zero length at the core boundary.
+[Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) explains both choices.
+The same field selects the SPIDER mixing length (`-mixing_length 1` for `nearest`, 2 for `constant`).
+For either solver, a change at resume requires `interior_energetics.aragog.allow_resume_law_change = true`.
+This permission does not override the restriction on the Aragog core boundary.
 
 ## Terms of this page
 
@@ -28,11 +35,14 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 
 ## How the runs were made
 
-All runs use the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the last case, which uses a planet of 1.5 Earth masses for 300 kyr.
+The 4 mixing-length cases use PALEOS v1 and the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the fourth case, which uses a planet of 1.5 Earth masses for 300 kyr.
 Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
-The tests read this file; they do not run PROTEUS.
-The table lists the 4 `reference_pinned` tests of this page.
+The 4 mixing-length tests read this file.
+When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
+The radiogenic power test uses `input/dummy.toml` with Aragog and PALEOS v2.
+It runs PROTEUS from the initial state and from 2 restarts.
+The table lists the 5 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -40,6 +50,7 @@ The table lists the 4 `reference_pinned` tests of this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
+| `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power` | Bower et al. (2018)[^cite-bower2018] Eq. 1 and radioactive decay | Compare the cell integral with the power and the flux times area on every row to relative $10^{-9}$. | 2026-12-20 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
 
@@ -76,7 +87,8 @@ The y-axis is $|F_\mathrm{cmb}|$ in W m$^{-2}$ on a log scale, one line per mesh
 The dashed line marks 100 W m$^{-2}$.
 The lines stay above it, apart from single rows on the 2 meshes with a CMB cell.
 A triangle marks a row with $F_\mathrm{cmb} < 0$: the log axis shows its absolute value, so such a row can lie above the dashed line and is still a dip.
-A pass means that no line stays below the dashed line for 2 rows.
+The test counts the signed flux, including negative values marked by triangles.
+After 10 kyr, 3 consecutive rows below 100 W m$^{-2}$ fail the flux check.
 
 **Known limit.**
 With a CMB cell, `constant` gives single dips: 3 rows on the 3000 m cell, at 22.0, 28.4 and 38.1 kyr, and 2 rows on the 1500 m cell.
@@ -148,7 +160,7 @@ A pass means exactly this pattern: the 2 meshes of 80 nodes lose the heat flux f
 
 **Known limit.**
 The `constant` length departs from published models, because it does not go to 0 at the boundaries.
-Abe (1997)[^cite-abe1997] and Bower et al. (2018)[^cite-bower2018] use the distance to the nearest boundary as the mixing length; Bower et al. (2018) take a constant length only in their simplified model: 1/4 of the planetary radius.
+Abe (1997)[^cite-abe1997] and Bower et al. (2018) use the distance to the nearest boundary as the mixing length; Bower et al. (2018) take a constant length only in their simplified model: 1/4 of the planetary radius.
 For the Earth this is about half the thickness of the mantle, so about twice the length of `constant`.
 Tachinami et al. (2011)[^cite-tachinami2011] use 0.82 times this distance, and Wagner et al. (2019)[^cite-wagner2019] calibrate a profile that also goes to 0 at both boundaries.
 The Aragog issue [#113](https://github.com/FormingWorlds/aragog/issues/113) tracks a CMB treatment for `nearest`.
@@ -185,7 +197,7 @@ The default must keep the heat flux with the rheology on as well as off.
 The axes are as in the plots above.
 The `constant` line stays above the dashed line, apart from 2 single rows; a triangle marks a row with $F_\mathrm{cmb} < 0$.
 The `nearest` line falls below it for 30.3 kyr, as on the 3000 m cell without the rheology.
-A pass means that the `constant` line never stays below the dashed line for 2 rows.
+For `constant`, 3 consecutive rows with signed flux below 100 W m$^{-2}$ after 10 kyr fail the flux check.
 
 ??? info "Test details"
     - Reference: the requirement of the first case.
@@ -236,6 +248,62 @@ The run without the key and the reference run resolve to the same configuration,
     - Tolerance: 1 K at 300 kyr on the uniform mesh; on both meshes 0 rows with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row after 10 kyr.
     - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
+
+## Radiogenic power and surface flux
+
+**Why this check exists.** The structure model and the interior solver can assign different masses to the same shell.
+A heat source in watts per kilogram then gives different powers.
+
+**What it tests.** A coupled run uses Aragog with the PALEOS v2 tables and the dummy structure. It has no tides or lid.
+The test checks whether the power still agrees with the cell integral after a restart.
+It compares an uninterrupted run with 2 restarts, with and without the saved entropy gradient at the core boundary.
+It records the radius $R$ in metres at the top of the solver mesh before any structure update.
+On every row, including initialisation, the radiogenic flux `F_radio` in W m$^{-2}$ times $4\pi R^2$ must give `Q_radio_W` in watts.
+
+**How we know the right answer.** Equation 1 of Bower et al. (2018) gives the source as the volume integral of density times heat production per kilogram.
+The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the recorded end time $t$ of each solve.
+The test calculates this rate independently of Aragog.
+For each cell $i$, Aragog supplies the density $\rho_i$ and the radii that enclose its volume $V_i$.
+The last initialisation solve ends at 0 yr, but its row shows 1 yr.
+A separate test checks the rate at the actual end of each solve.
+Multiply the sum of $\rho_i V_i$ by $H(t)$ to obtain the expected power.
+
+**Why it matters.** The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) compares atmospheric heat loss with interior heat production.
+An error in the radiogenic flux can change the step size or the time at which the run stops.
+
+![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
+![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
+
+**How to read the plot.** The graph shows radiogenic power in terawatts ($10^{12}$ W) against model time in years for the uninterrupted run.
+Several initialisation rows share time zero.
+The circles show the sum over cells.
+The test compares the reported power with this sum and the flux times area with the reported power.
+Each comparison has a relative tolerance of $10^{-9}$.
+The squares use the same rate with the structural mantle mass.
+At the first point, the cell integral gives 108.46 TW and the structural mass gives 132.35 TW.
+This difference reflects the choice of mass, while the table below compares 2 ways to evaluate density on the same cells.
+
+**Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
+The 1 Earth mass snapshots below use PALEOS v1 with a fixed Zalmoxis structure, a grey atmosphere and no tides.
+The 3 Earth mass snapshots come from a separate run with two-phase tables of unknown version.
+The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
+The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
+The table gives the absolute difference as a percentage of the power from the table density.
+The melt fraction refers to the whole mantle.
+The last column compares the sums over all cells.
+
+| Mass (Earth masses) | Melt fraction (%) | Largest cell difference (%) | Total power difference (%) |
+| ---: | ---: | ---: | ---: |
+| 1 | 49.48 | 0.000067 | 0.000002 |
+| 1 | 4.88 | 0.002947 | 0.001203 |
+| 3 | 49.79 | 0.000802 | 0.000151 |
+| 3 | 4.99 | 0.001046 | 0.000505 |
+
+??? info "Test details"
+    - Reference: $Q = H(t)\sum_i \rho_i V_i$ from Bower et al. (2018) Eq. 1 and $F = Q/(4\pi R^2)$.
+    - Tolerance: relative $10^{-9}$ for power and flux. The structural estimate must differ by more than 0.1% on at least 1 row. The plot shows powers to the nearest 0.01 TW, while the test compares unrounded values.
+    - Test id: `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`
+    - Command: `pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots`
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

@@ -30,6 +30,40 @@
       "consumers_possible": []
     },
     {
+      "name": "dt_hysteresis_remaining",
+      "unit": "1",
+      "description": "adaptive speed-up decisions still subject to the growth limit after this step",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "escape_dt_limit",
+      "unit": "yr",
+      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "semimajorax",
       "unit": "m",
       "description": "semi-major axis",
@@ -56,6 +90,7 @@
       "consumers": [
         "accretion",
         "escape",
+        "observe",
         "orbit",
         "plot",
         "star"
@@ -130,6 +165,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "orbit",
         "plot"
       ],
@@ -1770,6 +1806,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "plot",
         "star"
       ],
@@ -1806,6 +1843,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "star"
       ],
       "consumers_possible": []
@@ -1942,7 +1980,7 @@
     {
       "name": "F_tidal",
       "unit": "W m-2",
-      "description": "tidal heat flux arising at surface",
+      "description": "tidal power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1978,7 +2016,7 @@
     {
       "name": "F_radio",
       "unit": "W m-2",
-      "description": "radiogenic heat flux arising at surface",
+      "description": "radiogenic power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -2685,13 +2723,21 @@
     {
       "name": "Q_radio_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated radiogenic power",
+      "description": "instantaneous radiogenic power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],
@@ -2700,13 +2746,21 @@
     {
       "name": "Q_tidal_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated tidal power",
+      "description": "instantaneous tidal power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],
@@ -3127,7 +3181,7 @@
     {
       "name": "Cp_eff",
       "unit": "J kg-1 K-1",
-      "description": "effective mantle heat capacity",
+      "description": "mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -3259,6 +3313,7 @@
       "consumers": [
         "atmos_clim",
         "main loop",
+        "observe",
         "utils"
       ],
       "consumers_possible": []
@@ -3293,7 +3348,8 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "main loop",
+        "observe"
       ],
       "consumers_possible": []
     },
@@ -3345,6 +3401,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "orbit",
         "plot"
       ],
@@ -3801,6 +3858,31 @@
       "consumers_possible": []
     },
     {
+      "name": "fO2_shift_uncertainty",
+      "unit": "dex",
+      "description": "derived IW offset change inside the solver tolerance, 0 if not computed",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "fO2_vapourise_derived",
       "unit": "log10 bar",
       "description": "rock-vapour fO2",
@@ -3835,6 +3917,27 @@
       "consumers_possible": []
     },
     {
+      "name": "O_kg_seed",
+      "unit": "kg",
+      "description": "O budget seeded at the start offset, fO2 start mode",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "O_res",
       "unit": "kg",
       "description": "O mass-balance residual",
@@ -3858,7 +3961,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -3874,6 +3979,23 @@
         }
       ],
       "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_O_seed",
+      "unit": "K",
+      "description": "temperature of the O seed, fO2 start mode; 0 before it",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -4453,7 +4575,7 @@
     {
       "name": "trap_n_substeps",
       "unit": "1",
-      "description": "drainage sub-steps of the layer scheme this step",
+      "description": "drainage attempts this step, including rejected sub-steps",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
@@ -22789,6 +22911,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -31363,6 +31489,12 @@
       "kind": "read",
       "reason": "dynamic key f'{element}{key}'",
       "function": "reservoir_mass"
+    },
+    {
+      "file": "src/proteus/interior_struct/common.py",
+      "kind": "read",
+      "reason": "dynamic key f'{e}_kg_{r}'",
+      "function": "warn_dry_gravity"
     },
     {
       "file": "src/proteus/observe/petitRADTRANS.py",

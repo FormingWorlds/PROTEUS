@@ -24,6 +24,7 @@ import os
 import re
 import sys
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -32,6 +33,7 @@ import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
 
+from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import (
@@ -2336,13 +2338,15 @@ def test_a_fresh_run_recovers_after_a_failed_first_resolve(tmp_path):
 
 
 # ============================================================================
-# JAX caches cleared after an accepted re-solve
+# JAX cache lifetime after an accepted re-solve
 # ============================================================================
 
 
-def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
-    """Run one ceiling-triggered re-solve with a mocked Zalmoxis solver; return the
-    Interior_t it updated."""
+_ACCEPTED_RADIUS_M = 6.36e6
+
+
+def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
+    """Run successive structure updates and return the interior and its final row."""
     config = _mock_config(update_interval=1e3, update_min_interval=0.0)
     config.interior_struct.zalmoxis.update_stale_ceiling = 0.0
     config.interior_energetics.module = module
@@ -2350,10 +2354,10 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
     dirs['output'] = str(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     interior_o = Interior_t(50)
+    interior_o.structure_stale = True  # Only an accepted update resets this flag.
     interior_o.radius = np.linspace(6.371e6, 3.504e6, 50)
     interior_o.temp = np.full(49, 3000.0)
     hf_row = {
-        'Time': 7e4,
         'T_magma': 3000.0,
         'Phi_global': 0.8,
         'R_int': 6.371e6,
@@ -2368,8 +2372,11 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
-        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
-    return interior_o
+        refs = (0.0, 3000.0, 0.8)
+        for step in range(updates):
+            hf_row['Time'] = 7e4 + step * 2e3
+            refs = _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    return interior_o, hf_row
 
 
 def _success_side(tmp_path, mass_factor=1.0):
@@ -2378,7 +2385,7 @@ def _success_side(tmp_path, mass_factor=1.0):
     def side(config, outdir, hf_row, **kwargs):
         hf_row['M_int'] = mass_factor * 5.972e24
         hf_row['M_int_target'] = 5.972e24
-        hf_row['R_int'] = 6.371e6
+        hf_row['R_int'] = _ACCEPTED_RADIUS_M
         return (3.504e6, str(tmp_path / 'mesh.dat'))
 
     return side
@@ -2396,29 +2403,106 @@ class _StubJax:
             raise self.error
 
 
+@pytest.fixture
+def linux_maps(monkeypatch):
+    """Supply binary proc files to the wrapper without changing the host platform."""
+    files = {'/proc/self/maps': b'a\nb\nc\n', '/proc/sys/vm/max_map_count': b'5\n'}
+
+    def proc_open(path, mode='r', *args, **kwargs):
+        """Open a simulated proc file, including the missing-file case."""
+        if path not in ('/proc/self/maps', '/proc/sys/vm/max_map_count'):
+            return open(path, mode, *args, **kwargs)
+        assert mode == 'rb'
+        if path not in files:
+            raise FileNotFoundError(path)
+        return BytesIO(files[path])
+
+    monkeypatch.setattr(wrapper, 'sys', SimpleNamespace(**vars(sys)))
+    wrapper.sys.platform = 'linux'
+    monkeypatch.setattr(wrapper, 'open', proc_open, raising=False)
+    return files
+
+
+def _cache_records(caplog):
+    """Include cache diagnostics attributed to the caller by the logging stack level."""
+    return [
+        r
+        for r in caplog.records
+        if r.name == wrapper.log.name
+        and (r.funcName == '_clear_jax_caches_after_resolve' or 'JAX caches' in r.getMessage())
+    ]
+
+
 @pytest.mark.unit
-def test_an_accepted_resolve_frees_the_compiled_jax_programs(tmp_path, caplog):
-    """An accepted re-solve of an Aragog run empties the JAX compile caches, so the
-    programs built for the previous structure no longer hold memory; one INFO line."""
+@pytest.mark.skipif(sys.platform != 'linux', reason='Requires the Linux process map')
+def test_jax_clear_releases_linux_maps(jit_jax):
+    """Compiled programs add real process maps and a cache clear releases some."""
+    x = jit_jax.numpy.arange(32, dtype=float)
+    jit_jax.jit(jit_jax.numpy.sin)(x).block_until_ready()
+    jit_jax.clear_caches()
+    before = wrapper._linux_map_count()
+    programs = [jit_jax.jit(lambda x, i=i: jit_jax.numpy.sin(x + i)) for i in range(50)]
+    for program in programs:
+        program(x).block_until_ready()
+    compiled = wrapper._linux_map_count()
+    jit_jax.clear_caches()
+    assert compiled > before
+    assert wrapper._linux_map_count() < compiled
+
+
+@pytest.mark.unit
+def test_skipped_structure_update_neither_counts_maps_nor_clears_jax(monkeypatch, linux_maps):
+    """Disabled updates skip both proc reads and the clear even above half the limit."""
+    config = _mock_config(update_interval=0)
+    config.interior_energetics.module = 'aragog'
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    row = {'Time': 500.0, 'T_magma': 3000.0, 'Phi_global': 0.8}
+    with patch.object(wrapper, 'open', wraps=wrapper.open) as reader:
+        refs = _update_from_refs(
+            _mock_dirs(), config, row, _mock_interior_o(), 0.0, 3000.0, 0.8
+        )
+    assert refs == (0.0, 3000.0, 0.8)
+    assert stub.calls == 0
+    reader.assert_not_called()
+
+
+@pytest.fixture
+def jit_jax():
+    """Enable JIT for cache probes even when the host disables it."""
     jax = pytest.importorskip('jax')
-    program = jax.jit(lambda x: 2.0 * x + 1.0)
-    program(1.0)
+    with jax.disable_jit(False):
+        yield jax
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('limit', [6, 7, 8])
+def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(
+    tmp_path, linux_maps, jit_jax, limit
+):
+    """Three maps at or below half the limit leave an unrelated JIT program warm."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
+    program = jit_jax.jit(lambda x: 2.0 * x + 1.0)
+    assert float(program(1.0)) == pytest.approx(3.0)
     assert program._cache_size() == 1
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
-    assert interior_o.structure_stale is False  # written on the success path only
-    assert program._cache_size() == 0
-    assert sum('JAX caches cleared' in r.getMessage() for r in caplog.records) == 1
-    assert float(program(1.0)) == pytest.approx(3.0)  # it compiles again on its next call
+    interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert program._cache_size() == 1
+    assert float(program(2.0)) == pytest.approx(5.0)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('side', 'module'),
-    [('failure', 'aragog'), ('mass anchor', 'aragog'), ('accepted', 'spider')],
+    [
+        ('failure', 'aragog'),
+        ('mass anchor', 'aragog'),
+        ('accepted', 'spider'),
+        ('accepted', 'boundary'),
+    ],
 )
 def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
-    tmp_path, monkeypatch, caplog, side, module
+    tmp_path, monkeypatch, caplog, side, module, linux_maps
 ):
     """A re-solve that fails, one whose result misses the mass anchor after the solver
     returned, and an accepted re-solve of a run without Aragog keep the JAX caches."""
@@ -2429,8 +2513,12 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
         'mass anchor': _success_side(tmp_path, 1.01),
         'accepted': _success_side(tmp_path),
     }[side]
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, effect, module=module)
+    with (
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
+        interior_o, _ = _resolve_call(tmp_path, effect, module=module)
+    reader.assert_not_called()
     fell_back = any(
         'Falling back to previous structure' in r.getMessage() for r in caplog.records
     )
@@ -2440,13 +2528,151 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
 
 
 @pytest.mark.unit
-def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch, caplog):
-    """A clear that raises is logged as a warning; the accepted structure stays accepted."""
-    stub = _StubJax(RuntimeError('mock clear failure'))
+def test_each_accepted_update_checks_the_current_map_count(tmp_path, monkeypatch, linux_maps):
+    """Cross half the limit in both directions on the same interior."""
+    stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    counts = iter((2, 3, 2, 4))
+    calls = []
+
+    def solve(*args, **kwargs):
+        """Set the number of maps for this update and record the preceding clears."""
+        calls.append(stub.calls)
+        linux_maps['/proc/self/maps'] = b'x\n' * next(counts)
+        return _success_side(tmp_path)(*args, **kwargs)
+
+    interior_o, row = _resolve_call(tmp_path, solve, updates=4)
+    assert calls == [0, 0, 1, 1] and stub.calls == 2
+    assert not interior_o.structure_stale
+    assert row['struct_ref_time'] == row['Time']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('limit', [4, 5])
+def test_an_accepted_resolve_clears_once_above_half(
+    tmp_path, linux_maps, jit_jax, caplog, limit
+):
+    """Three maps exceed half of either limit and clear a compiled program once."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
+    program = jit_jax.jit(lambda x: x + 1)
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
+    with (
+        patch.object(jit_jax, 'clear_caches', wraps=jit_jax.clear_caches) as clear,
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+    ):
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    clear.assert_called_once_with()
+    assert program._cache_size() == 0
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
+    records = [r for r in caplog.records if 'JAX caches cleared' in r.getMessage()]
+    assert [r.levelno for r in records] == [logging.INFO]
+    assert f'3 of {limit} maps' in records[0].getMessage()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('case', ['darwin', 'missing maps', 'missing limit', b'', b'0', b'NaN'])
+def test_unavailable_map_counts_keep_the_accepted_structure(
+    tmp_path, linux_maps, monkeypatch, caplog, case
+):
+    """Only Linux clears on missing counters, zero or a nonnumeric limit."""
+    if case == 'darwin':
+        wrapper.sys.platform = case
+    elif case == 'missing maps':
+        del linux_maps['/proc/self/maps']
+    elif case == 'missing limit':
+        del linux_maps['/proc/sys/vm/max_map_count']
+    else:
+        linux_maps['/proc/sys/vm/max_map_count'] = case
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
+    assert interior_o.structure_stale is False
+    assert interior_o.zalmoxis_fail_count == 0
+    assert stub.calls == int(case != 'darwin')
+    (record,) = _cache_records(caplog)
+    assert record.levelno == (logging.DEBUG if case == 'darwin' else logging.INFO)
+    assert (
+        'outside Linux' if case == 'darwin' else 'JAX caches cleared'
+    ) in record.getMessage()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, PermissionError, LookupError])
+def test_map_read_errors_keep_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
+):
+    """An interrupted scan clears even when the partial count is below half."""
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+
+    def interrupted_scan():
+        """Stop after the first mapping."""
+        yield b'x\n'
+        raise error_type('incomplete map scan')
+
+    maps = MagicMock()
+    maps.__enter__.return_value = interrupted_scan()
+    with (
+        patch.object(wrapper, 'open', side_effect=[BytesIO(b'5'), maps]),
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+    ):
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+    maps.__exit__.assert_called_once()
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
+    assert not interior_o.structure_stale and interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 1
+    (record,) = _cache_records(caplog)
+    assert record.levelno == logging.INFO and 'incomplete map scan' in record.getMessage()
+
+
+@pytest.mark.unit
+def test_jax_clear_counts_binary_map_records():
+    """Path bytes and a missing final newline do not change the map count."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(count=st.integers(1, 100), limit=st.integers())
+    def check(count, limit):
+        """Clear for a nonpositive limit or more than half the allowed maps."""
+        stub = _StubJax()
+        config = _mock_config()
+        config.interior_energetics.module = 'aragog'
+        maps = BytesIO((b'1000-2000 r--p /tmp/\xff\n' * count).rstrip(b'\n'))
+        cap = BytesIO(str(limit).encode())
+        system = SimpleNamespace(platform='linux', modules={'jax': stub})
+        with (
+            patch.object(wrapper, 'sys', system),
+            patch.object(wrapper, 'open', side_effect=[cap, maps], create=True),
+        ):
+            _clear_jax_caches_after_resolve(config)
+        assert stub.calls == int(count > limit // 2)
+        assert cap.closed and maps.closed
+
+    check()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, ValueError])
+def test_a_failed_cache_clear_keeps_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
+):
+    """A cache error must leave the accepted structure intact and produce a warning."""
+    stub = _StubJax(error_type('mock clear failure'))
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.INFO, logger=wrapper.log.name):
+        try:
+            interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+        except error_type as exc:
+            assert exc is not stub.error, 'The cache error interrupted the structure update'
+            raise
+    assert stub.calls == 1
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     messages = [(r.levelno, r.getMessage()) for r in caplog.records]
@@ -2455,23 +2681,26 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch
         'JAX caches not cleared after the structure re-solve: mock clear failure',
     ) in messages
     assert not any('Falling back' in m for _, m in messages)
+    assert [r.levelno for r in _cache_records(caplog)] == [logging.WARNING]
 
 
 @pytest.mark.unit
-def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog):
-    """Without jax in sys.modules nothing is imported or logged; with it, one call."""
-    config = _mock_config()
-    config.interior_energetics.module = 'aragog'
+@pytest.mark.parametrize('platform', ['linux', 'darwin'])
+def test_the_cache_clear_does_not_import_jax(
+    tmp_path, monkeypatch, caplog, linux_maps, platform
+):
+    """Without JAX, an accepted update skips imports, map reads and cache diagnostics."""
+    wrapper.sys.platform = platform
     monkeypatch.delitem(sys.modules, 'jax', raising=False)
-    before = set(sys.modules)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        _clear_jax_caches_after_resolve(config)
-    assert set(sys.modules) == before
-    assert not caplog.records
-    stub = _StubJax()
-    monkeypatch.setitem(sys.modules, 'jax', stub)
-    _clear_jax_caches_after_resolve(config)
-    assert stub.calls == 1
+    with (
+        caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert 'jax' not in sys.modules
+    reader.assert_not_called()
+    assert not _cache_records(caplog)
 
 
 # ============================================================================
@@ -2602,6 +2831,7 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = ic
+    interior_o.trap_snapshot = object()
     atmos_o = MagicMock()
 
     with (
@@ -2611,7 +2841,10 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
         ),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
+        run_interior(
+            {}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False, write_data=False
+        )
+    assert interior_o.trap_snapshot is None
     return hf_row
 
 
@@ -6138,7 +6371,7 @@ def _solver_patches(side_effect):
 
 
 @pytest.mark.unit
-def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch):
+def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch, linux_maps):
     """An up-step the monotonic-radius guard rejects keeps the previous structure, so an
     Aragog run keeps its compiled JAX programs."""
     config, hf_row, lt, lT, lP = _dtmagma_scenario()
@@ -7320,6 +7553,8 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
     solver.set_initial_entropy(interior_o._last_entropy)
     np.testing.assert_allclose(solver._S0, molten)
     assert interior_o.impact_reset is True
+    # The next structure update measures the compression work from the re-melted state.
+    assert interior_o.remelt_pending_reset is True
 
     # The injected heat is booked, positive for a heating re-melt.
     assert hf_row['step_dE_impact_J'] > 0.0
@@ -9230,3 +9465,46 @@ def test_run_interior_hands_the_config_to_the_rheology():
     cap = 4.0 / 3.0 * interior_o.visc[0] / 1e-15
     assert interior_o.bulk_visc[0] == pytest.approx(cap, rel=1e-12)
     assert interior_o.bulk_visc[0] > 1e10 * interior_o.visc[0] / interior_o.phi[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+@pytest.mark.parametrize('stop', [None, 15])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, monkeypatch):
+    """A fatal step bound must preserve the unsaved row and the reason for the stop."""
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils import julia_env
+    from proteus.utils.coupler import WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.helper import CommentFromStatus
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', stop)
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    error = solver.AragogStepBoundError(90, 100, 95, 500001, 500000)
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    _, trial = _make_run_interior_state()
+    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
+    if history == 'accepted':
+        WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    else:
+        accepted = None if history == 'absent' else accepted.iloc[:0]
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 2
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step') as retry,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
+    assert caught.value is error
+    retry.assert_not_called()
+    assert interior.aragog_fail_count == 2
+    expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
+    assert (tmp_path / 'status').read_text().splitlines() == expected
+    if history != 'accepted':
+        assert not (tmp_path / 'runtime_helpfile.csv').exists()
+        return
+    saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
+    assert saved.Time.tolist() == [80.0, 90.0]

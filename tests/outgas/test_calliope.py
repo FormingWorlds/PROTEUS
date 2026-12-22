@@ -693,3 +693,315 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
     assert fO2_calliope == pytest.approx(log10_fO2, abs=1e-9)
     assert abs(fO2_fischer - log10_fO2) > 0.15
     assert -40.0 < log10_fO2 < 5.0  # scale guard: a log10 fO2 [bar], not a ratio
+
+
+def _exhaustion(source, limit):
+    """Return the CALLIOPE failure for an exhausted search."""
+    message = 'Could not find solution for volatile abundances'
+    if source == 'from_O_budget':
+        return RuntimeError(
+            f'{message} + fO2 under authoritative-O mode (max attempts: {limit}). '
+            'Final attempt: pH2O=1.000e+00 bar'
+        )
+    return RuntimeError(f'{message} (max attempts, {limit})')
+
+
+_SOLVERS = [
+    ('user_constant', 'equilibrium_atmosphere'),
+    ('from_mantle_redox', 'equilibrium_atmosphere'),
+    ('from_O_budget', 'equilibrium_atmosphere_authoritative_O'),
+]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source,solver', _SOLVERS)
+def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
+    """An exhausted search repeats the same guesses with the same element budgets."""
+    hypothesis = pytest.importorskip('hypothesis')
+
+    @hypothesis.given(limit=hypothesis.strategies.integers(min_value=1))
+    @hypothesis.settings(max_examples=15, deadline=None)
+    def check(limit):
+        """Check both calls for any positive attempt limit."""
+        cfg = _cold_start_config()
+        cfg.planet.fO2_source = source
+        cfg.outgas.calliope.nguess = limit
+        row = _warm_start_hf_row()
+        oxygen = 7e21
+        row.update(
+            P_surf=143.25,
+            Phi_global=0.25,
+            O_kg_total=oxygen,
+            fO2_shift_IW_derived=3.0,
+            fO2_shift_IW_mantle=-2.0,
+        )
+        calls = []
+
+        def solve(target, opts, **kwargs):
+            """Consume a guess and change the input dictionaries on failure."""
+            if source == 'from_O_budget':
+                assert kwargs['random_seed'] == 42
+                assert target['O'] == oxygen
+                assert kwargs['p_guess'].get('fO2_shift_IW') == row['fO2_shift_IW_derived']
+                if not calls:
+                    target['O'] = kwargs['p_guess']['fO2_shift_IW'] = 0.0
+            else:
+                if source == 'from_mantle_redox':
+                    assert opts['fO2_shift_IW'] == row['fO2_shift_IW_mantle']
+                assert 'random_seed' not in kwargs
+                assert np.random.uniform() == np.random.RandomState(42).uniform()
+            calls.append(kwargs.pop('nguess'))
+            assert target['H'] == row['H_kg_total']
+            assert opts['Phi_global'] == row['Phi_global']
+            assert kwargs['p_guess']['N2'] == row['N2_bar']
+            if len(calls) == 1:
+                target['H'] = opts['Phi_global'] = kwargs['p_guess']['N2'] = 0.0
+                raise _exhaustion(source, limit)
+            return {
+                'P_surf': 85.25,
+                'O_kg_total': np.nextafter(oxygen, 0.0),
+                'O_res': 0.0,
+                'fO2_shift_derived': 2.0,
+            }
+
+        np.random.seed(17)
+        with (
+            patch(f'proteus.outgas.calliope.{solver}', side_effect=solve),
+            patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+            patch('proteus.outgas.calliope.log.warning') as warn,
+        ):
+            calc_surface_pressures({}, cfg, row)
+        if source == 'from_O_budget':
+            assert row['O_kg_total'] == oxygen
+        assert calls == [limit, 10 * limit]
+        assert cfg.outgas.calliope.nguess == limit
+        assert row['P_surf'] == pytest.approx(85.25)
+        assert np.random.uniform() == np.random.RandomState(17).uniform()
+        status.assert_not_called()
+        warn.assert_called_once()
+        fmt, *args = warn.call_args.args
+        assert fmt % tuple(args) == (
+            f'CALLIOPE exhausted {limit} guesses at T_magma=1800 K, Phi_global=0.25, '
+            f'P_surf=143.25 bar. Retry with a limit of {10 * limit} guesses.'
+        )
+
+    check()
+
+
+@pytest.mark.parametrize('source,solver', _SOLVERS)
+@pytest.mark.parametrize('retry_fails', [True, False])
+def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, retry_fails):
+    """Only exhaustion at the configured limit warrants a second call."""
+    cfg = _cold_start_config()
+    cfg.planet.fO2_source = source
+    cfg.outgas.calliope.nguess = 13
+    errors = [_exhaustion(source, 13), _exhaustion(source, 130)]
+    if not retry_fails:
+        errors = [_exhaustion(source, 130)]
+    row = _surface_pressure_hf_row()
+    row['fO2_shift_IW_mantle'] = -2.0
+    row.pop('P_surf', None)
+    before = row.copy()
+    np.random.seed(19)
+    with (
+        patch(f'proteus.outgas.calliope.{solver}', side_effect=[*errors, errors[-1]]) as solve,
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        patch('proteus.outgas.calliope.log.warning') as warn,
+        pytest.raises(RuntimeError) as error,
+    ):
+        calc_surface_pressures({}, cfg, row)
+    assert [c.kwargs['nguess'] for c in solve.call_args_list] == (
+        [13, 130] if retry_fails else [13]
+    )
+    assert str(errors[-1]) in str(error.value)
+    if retry_fails:
+        assert '13' in str(error.value).replace('130', '')
+        assert error.value.__cause__ is errors[-1]
+        fmt, *args = warn.call_args.args
+        assert 'P_surf=unknown bar' in fmt % tuple(args)
+    else:
+        assert error.value is errors[0]
+    assert warn.call_count == int(retry_fails)
+    status.assert_called_once_with({}, 27)
+    assert row == before
+    assert np.random.uniform() == np.random.RandomState(19).uniform()
+
+
+@pytest.mark.parametrize(
+    'source,solver,fallback',
+    [
+        ('user_constant', 'equilibrium_atmosphere', False),
+        ('user_constant', 'equilibrium_atmosphere', True),
+        ('from_O_budget', 'equilibrium_atmosphere_authoritative_O', None),
+    ],
+)
+def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
+    """Keep the first pressure, including a fixed-offset fallback, without a second solve."""
+    cfg = _cold_start_config()
+    cfg.planet.fO2_source = source
+    row = _surface_pressure_hf_row()
+    first = np.nextafter(250.0, 0.0)
+    result = {'P_surf': first, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+    if fallback is not None:
+        result['fallback'] = fallback
+    with (
+        patch(
+            f'proteus.outgas.calliope.{solver}',
+            side_effect=[result, dict(result, P_surf=250.0)],
+        ) as solve,
+        patch('proteus.outgas.calliope.log.warning') as warn,
+    ):
+        calc_surface_pressures({}, cfg, row)
+    solve.assert_called_once()
+    assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
+    assert row['P_surf'].hex() == first.hex()
+    warn.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'source,error',
+    [
+        ('user_constant', RuntimeError('Solver diverged')),
+        ('user_constant', RuntimeError(str(_exhaustion('user_constant', 100)) + ' elsewhere')),
+        ('user_constant', _exhaustion('from_O_budget', 100)),
+        ('from_O_budget', _exhaustion('user_constant', 100)),
+        (
+            'from_O_budget',
+            RuntimeError(
+                str(_exhaustion('from_O_budget', 100)).replace(
+                    'Final attempt:', 'Other search:'
+                )
+            ),
+        ),
+    ],
+)
+def test_unrelated_error_stops_the_search(source, error):
+    """Only the active solver's exhaustion diagnostic permits a retry."""
+    cfg = _cold_start_config()
+    cfg.planet.fO2_source = source
+    with (
+        patch(f'proteus.outgas.calliope.{dict(_SOLVERS)[source]}', side_effect=error) as solve,
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        pytest.raises(RuntimeError) as caught,
+    ):
+        calc_surface_pressures({}, cfg, _surface_pressure_hf_row())
+    solve.assert_called_once()
+    assert caught.value is error
+    status.assert_called_once_with({}, 27)
+
+
+@pytest.mark.parametrize('error_type', [ValueError, FloatingPointError, RecursionError])
+def test_retry_preserves_solver_error(error_type):
+    """Report both limits without changing the type of a solver failure."""
+    error = error_type('solver failed')
+    with (
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere',
+            side_effect=[_exhaustion('user_constant', 100), error],
+        ),
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        pytest.raises((ValueError, FloatingPointError, RuntimeError)) as caught,
+    ):
+        calc_surface_pressures({}, _cold_start_config(), _surface_pressure_hf_row())
+    status.assert_called_once_with({}, 27)
+    assert caught.value is error
+    assert 'guess limits 100 and 1000' in getattr(caught.value, '__notes__', ())
+
+
+def test_retry_reports_fallback():
+    """Identify a fallback after the longer search and keep its pressure."""
+    row = _surface_pressure_hf_row()
+    with (
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere',
+            side_effect=[
+                _exhaustion('user_constant', 100),
+                {'fallback': True, 'P_surf': 85.25},
+            ],
+        ) as solve,
+        patch('proteus.outgas.calliope.log.warning') as warn,
+    ):
+        calc_surface_pressures({}, _cold_start_config(), row)
+    assert row['P_surf'] == pytest.approx(85.25)
+    assert solve.call_count == 2
+    assert 'fallback' in warn.call_args.args[0]
+    assert warn.call_args.args[1] == 1000
+
+
+def test_temperature_floor_warns_once_before_the_first_guess():
+    """A retry uses the same clipped temperature without a second clip warning."""
+    cfg = _cold_start_config()
+    row = _surface_pressure_hf_row()
+    cfg.outgas.calliope.solubility = False
+    row['T_magma'] = cfg.outgas.T_floor - 1
+    row['Phi_global'] = 0.75
+    clip = f'Outgassing temperature clipped to {cfg.outgas.T_floor:.1f} K'
+
+    def solve(target, opts, **kwargs):
+        """Check the clip at both calls and exhaust the first search."""
+        assert opts['T_magma'] == cfg.outgas.T_floor
+        assert opts['Phi_global'] == 0.0
+        assert sum(c.args[0] == clip for c in warn.call_args_list) == 1
+        if kwargs['nguess'] == cfg.outgas.calliope.nguess:
+            raise _exhaustion('user_constant', kwargs['nguess'])
+        return {'P_surf': 85.25, 'O_res': 0.0}
+
+    with (
+        patch('proteus.outgas.calliope.log.warning') as warn,
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', side_effect=solve),
+    ):
+        calc_surface_pressures({}, cfg, row)
+    assert row['P_surf'] == pytest.approx(85.25)
+    fmt, *args = warn.call_args.args
+    assert f'T_magma={cfg.outgas.T_floor:g} K, Phi_global=0,' in fmt % tuple(args)
+
+
+@pytest.mark.physics_invariant
+def test_reference_oxygen_start_retries_each_search():
+    """The seed, inverse check and first atmosphere each get the full search."""
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    cfg = _cold_start_config()
+    cfg.params.resume = False
+    cfg.outgas.module = 'calliope'
+    cfg.outgas.h2_binodal = False
+    cfg.planet.fO2_source = 'from_O_budget'
+    cfg.planet.elements.O_mode = 'ic_chemistry'
+    cfg.planet.elements.O_seed_at = 'reference'
+    cfg.planet.elements.O_seed_T = 2173.0
+    row = ZeroHelpfileRow()
+    row.update(_surface_pressure_hf_row())
+    seed_kg = 7e21
+    calls = []
+
+    def solve(target, opts, **kwargs):
+        """Exhaust the first search for each temperature and oxygen source."""
+        source = 'from_O_budget' if 'fO2_hint' in kwargs else 'user_constant'
+        limit = kwargs['nguess']
+        calls.append((source, opts['T_magma'], limit))
+        if source == 'from_O_budget':
+            assert target['O'] == seed_kg
+        if limit == 100:
+            raise _exhaustion(source, limit)
+        return {'O_kg_total': seed_kg, 'O_res': 0.0, 'fO2_shift_derived': 4.0, 'P_surf': 85.25}
+
+    with (
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
+        patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+    ):
+        try:
+            run_outgassing({}, cfg, row, initial=True)
+        finally:
+            status.assert_not_called()
+    assert calls == [
+        ('user_constant', 2173, 100),
+        ('user_constant', 2173, 1000),
+        ('from_O_budget', 2173, 100),
+        ('from_O_budget', 2173, 1000),
+        ('from_O_budget', 1800, 100),
+        ('from_O_budget', 1800, 1000),
+    ]
+    assert row['T_O_seed'] == 2173
+    assert row['O_kg_total'] == row['O_kg_seed'] == seed_kg

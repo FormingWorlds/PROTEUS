@@ -70,8 +70,8 @@ MUSCLES_RECORD = '17802209'
 PHOENIX_RECORD = '17674612'
 WOLF_BOWER_RECORD = '17417017'
 RTPRESS_RECORD = '18822022'
-PALEOS_2PHASE_RECORD = '19680050'
-PALEOS_UNIFIED_RECORD = '22776069'
+PALEOS_2PHASE_RECORD = '25242964'
+PALEOS_UNIFIED_RECORD = '24929219'
 CHABRIER_RECORD = '19135021'
 LOOKUP_WOLF_BOWER_2018_1TPA_RECORD = '19473625'
 MELTING_MONTEUX_PLUS600_RECORD = '15728091'
@@ -331,7 +331,7 @@ def test_registries_pin_committed_checksums():
     )
     assert refractive['SiO2_amorph.txt'] == 'md5:f52766cbc3679f973184cc3cb5ca7e30'
     assert len(zeng) == 57, 'the Zeng-2019 grid ships 57 curve files'
-    assert len(hammond) == 26, 'the Hammond-2024 record ships 25 spectra and a readme'
+    assert len(hammond) == 26, 'the Hammond et al. (2024) record ships 25 spectra and a readme'
     assert set(seager) == {
         'eos_seager07_iron.txt',
         'eos_seager07_silicate.txt',

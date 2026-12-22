@@ -19,6 +19,7 @@ from calliope.solve import (
 
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
+from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -372,7 +373,12 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     and copies the partial pressures [bar], mixing ratios and reservoir masses
     [kg] of ``expected_keys`` into the row. Under ``planet.fO2_source =
     'from_O_budget'`` the O budget is a constraint and ``O_kg_total`` keeps its
-    input value; otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+    input value, except at the seed call of the fO2 start mode
+    (``proteus.outgas.fo2_start``); otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+    If the solver exhausts its guesses without a result, repeat the search
+    once with seed 42 and ten times the limit. Keep any first result,
+    including a fallback from the fixed-offset solver.
+    A conserving call writes ``fO2_shift_uncertainty`` [dex] of the CALLIOPE result.
 
     Raises
     ------
@@ -386,28 +392,65 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         If the row has no ``{e}_kg_total`` for a volatile element or a noble
         gas. ``O_kg_total`` is needed under every ``planet.fO2_source``.
     """
-    # Inform
+    opts = construct_options(dirs, config, hf_row)
+    limit = config.outgas.calliope.nguess
+    try:
+        _partition(opts.copy(), config, hf_row, limit)
+        return
+    except RuntimeError as err:
+        if not _search_exhausted(err, limit, call_fO2_source(config, hf_row)):
+            log.error('Outgassing calculation with CALLIOPE failed')
+            UpdateStatusfile(dirs, 27)
+            raise
+
+    extended = 10 * limit
+    log.warning(
+        'CALLIOPE exhausted %d guesses at T_magma=%g K, Phi_global=%g, '
+        'P_surf=%s bar. Retry with a limit of %d guesses.',
+        limit,
+        opts['T_magma'],
+        opts['Phi_global'],
+        hf_row.get('P_surf', 'unknown'),
+        extended,
+    )
+    try:
+        fallback = _partition(opts.copy(), config, hf_row, extended)
+    except Exception as err:
+        context = f'guess limits {limit} and {extended}'
+        log.error('Outgassing calculation with CALLIOPE failed (%s)', context)
+        UpdateStatusfile(dirs, 27)
+        if type(err) is RuntimeError:
+            raise RuntimeError(f'{err} ({context})') from err
+        err.add_note(context)
+        raise
+    if fallback:
+        log.warning('CALLIOPE returned a fallback with a limit of %d guesses.', extended)
+
+
+def _search_exhausted(error: RuntimeError, limit: int, source: str) -> bool:
+    """Match the active solver's exhaustion message at the configured limit."""
+    message = 'Could not find solution for volatile abundances'
+    if source == 'from_O_budget':
+        return str(error).startswith(
+            f'{message} + fO2 under authoritative-O mode (max attempts: {limit}). Final attempt: '
+        )
+    return str(error) == f'{message} (max attempts, {limit})'
+
+
+def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
+    """Copy a successful result into the row and report a fixed-offset fallback."""
     log.debug('Running CALLIOPE...')
 
-    # make solvevol options
-    opts = construct_options(dirs, config, hf_row)
-
-    # convert masses to dict for calliope. Under planet.fO2_source =
-    # "from_O_budget" we additionally pass the running O budget
-    # so the authoritative-O entry point can invert against it. The
-    # 'from_O_budget' source
-    # requires hf_row['O_kg_total'] to be populated by
-    # calc_target_elemental_inventories (IC) and maintained by the escape
-    # debits (subsequent iterations); the Config-level validator already
-    # forbids the combination with O_mode = "ic_chemistry", where this
-    # value would not be available.
+    # Under from_O_budget the O-conserving solve inverts O_kg_total (a user budget, or
+    # O_kg_seed in the start mode, less escape); the start-mode seed call is buffered.
     # CALLIOPE handles the volatile elements and the noble gases.
+    fO2_source = call_fO2_source(config, hf_row)
     target_elements = vol_element_list + noble_gases
     target = {}
     for e in element_list:
         if e in target_elements:
             target[e] = hf_row[e + '_kg_total']
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         if 'O_kg_total' not in hf_row:
             raise ValueError(
                 'planet.fO2_source = "from_O_budget" requires '
@@ -422,6 +465,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, config)
+    if fO2_source == 'from_O_budget' and p_guess is not None:
+        p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])
 
     # Set included
     for s in vol_list:
@@ -436,7 +481,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # consumers are agnostic; the 'from_O_budget' source adds two extra keys
     # (fO2_shift_derived, O_res) that we plumb into hf_row below.
     try:
-        if config.planet.fO2_source == 'from_O_budget':
+        if fO2_source == 'from_O_budget':
             solvevol_result = equilibrium_atmosphere_authoritative_O(
                 target,
                 opts,
@@ -444,7 +489,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 xtol=config.outgas.solver_atol,
                 rtol=config.outgas.solver_rtol,
                 atol=config.outgas.mass_thresh,
-                nguess=config.outgas.calliope.nguess,
+                nguess=nguess,
                 nsolve=config.outgas.calliope.nsolve,
                 p_guess=p_guess,
                 p_guess_max=config.outgas.calliope.p_guess_max,
@@ -462,7 +507,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 xtol=config.outgas.solver_atol,
                 rtol=config.outgas.solver_rtol,
                 atol=config.outgas.mass_thresh,
-                nguess=config.outgas.calliope.nguess,
+                nguess=nguess,
                 nsolve=config.outgas.calliope.nsolve,
                 p_guess=p_guess,
                 p_guess_max=config.outgas.calliope.p_guess_max,
@@ -470,10 +515,6 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 opt_solver=False,
                 fO2_model=IW_BUFFER,
             )
-    except RuntimeError as e:
-        log.error('Outgassing calculation with CALLIOPE failed')
-        UpdateStatusfile(dirs, 27)
-        raise e
     finally:
         np.random.set_state(state)
 
@@ -490,17 +531,21 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # hf_row['O_kg_total'] would propagate a tiny non-conservation across
     # iterations and into the escape pipeline that reads this column to
     # compute the next debit. Restore the authoritative value.
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         hf_row['O_kg_total'] = float(target['O'])
 
     # Derived offset and O residual: solved for 'from_O_budget'; otherwise the offset
     # used as the constraint is echoed, and O is an output, so its residual is 0.
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         hf_row['fO2_shift_IW_derived'] = float(solvevol_result['fO2_shift_derived'])
         hf_row['O_res'] = float(solvevol_result['O_res'])
-    elif config.planet.fO2_source == 'from_mantle_redox':
+        hf_row['fO2_shift_uncertainty'] = float(
+            solvevol_result.get('fO2_shift_uncertainty', np.nan)
+        )
+    elif fO2_source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
         hf_row['O_res'] = 0.0
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
         hf_row['O_res'] = 0.0
+    return bool(solvevol_result.get('fallback', False))
