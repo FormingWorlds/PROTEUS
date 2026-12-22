@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.atmos_clim.common import clip_radius_to_hill
-from proteus.escape.common import calc_unfract_fluxes
+from proteus.escape.common import calc_unfract_fluxes, element_floor
 from proteus.utils.constants import AU, element_list, gas_list
 from proteus.utils.helper import UpdateStatusfile, eval_gas_mmw
 
@@ -181,7 +181,7 @@ def run_boreas(config: Config, hf_row: dict, dirs: dict):
         calc_unfract_fluxes(
             hf_row,
             reservoir=config.escape.effective_reservoir,
-            min_thresh=config.outgas.mass_thresh,
+            min_thresh=element_floor(config, hf_row),
         )
         return
 

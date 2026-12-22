@@ -2200,7 +2200,7 @@ def test_step_cap_does_not_throttle_a_step_that_removes_nothing():
 
     # Discrimination: the same reservoir just above the threshold does cap, so
     # the zeros above come from the decline and not from a disabled limiter.
-    hf['H_kg_atm'] = 2.0 * min_thresh
+    hf.update(H_kg_atm=2.0 * min_thresh, esc_rate_total=1.0e3)  # the decline zeroed the rate
     capped = limit_escape_step(hf, dt, 'outgas', max_frac=0.25, min_thresh=min_thresh)
     assert capped == pytest.approx(0.25 * 2.0 * min_thresh, rel=1e-9)
     assert hf['esc_clamp_frac'] > 0.25

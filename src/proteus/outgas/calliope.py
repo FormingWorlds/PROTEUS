@@ -17,6 +17,7 @@ from calliope.solve import (
     get_target_from_pressures,
 )
 
+from proteus.escape.common import element_floor
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.outgas.fo2_start import call_fO2_source
@@ -461,7 +462,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         target['O'] = hf_row['O_kg_total']
 
     # construct guess for CALLIOPE
-    p_guess = construct_guess(hf_row, target, config.outgas.mass_thresh)
+    p_guess = construct_guess(hf_row, target, element_floor(config, hf_row))
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, config)

@@ -17,6 +17,9 @@ Testing standards:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
 from proteus.escape.common import calc_unfract_fluxes
@@ -195,3 +198,102 @@ def test_unfract_fluxes_invalid_reservoir_raises():
     hf_bulk = _make_hf_row(reservoir='bulk', esc_rate_total=1e3)
     calc_unfract_fluxes(hf_bulk, reservoir='bulk', min_thresh=1.0)
     assert 'esc_rate_H' in hf_bulk
+
+
+# -----------------------------------------------------------------------
+# element_floor: element mass below which an element counts as absent
+# -----------------------------------------------------------------------
+
+# Radius [m] and gravity [m s-2] of a 1 Earth-mass planet: 0.001 bar holds 4.92e15 kg.
+_PLANET = {'R_int': 6.284777e6, 'gravity': 10.091238}
+_M_STOP_1E3 = 4.918641387e15
+
+
+def _stop_config(p_stop=1.0e-3, enabled=True, thresh=1.0e16):
+    return SimpleNamespace(
+        outgas=SimpleNamespace(mass_thresh=thresh),
+        params=SimpleNamespace(
+            stop=SimpleNamespace(escape=SimpleNamespace(enabled=enabled, p_stop=p_stop))
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ('m_atm', 'expected'),
+    [
+        (5.0e20, 1.0e16),  # thick: mass_thresh
+        (1.0e18, 1.0e15),  # thin: 1e-3 of the atmosphere
+        (1.0e15, 1.0e-3 * _M_STOP_1E3),  # below the stop: 1e-3 of the mass at p_stop
+        (0.0, 1.0e-3 * _M_STOP_1E3),
+    ],
+)
+@pytest.mark.physics_invariant
+def test_the_element_limit_follows_a_thin_atmosphere(m_atm, expected):
+    """With a stop at 0.001 bar the limit is 1e-3 of the atmosphere mass, at most
+    mass_thresh and at least 1e-3 of the mass 4 pi R^2 p / g at the stop pressure."""
+    from proteus.escape.common import element_floor
+
+    got = element_floor(_stop_config(), _PLANET | {'M_atm': m_atm})
+    assert got == pytest.approx(expected, rel=1e-9)
+    # Discrimination: a stop pressure left in bar puts the lower end 1e5 times lower.
+    assert got > 1.0e-3 * _M_STOP_1E3 * 0.999
+
+
+@pytest.mark.parametrize(
+    ('stop', 'planet'),
+    [
+        ({'p_stop': 3.0}, {}),  # default stop pressure
+        ({'p_stop': 3.0}, {'R_int': 2.44e6, 'gravity': 3.7}),  # Mercury: 6.1e18 kg at 3 bar
+        ({'enabled': False}, {}),
+        ({}, {'gravity': 0.0}),  # a row without a structure
+        ({}, {'R_int': 0.0}),
+        ({}, {'gravity': float('nan')}),
+        ({}, {'R_int': float('nan')}),
+        ({}, {'M_atm': float('nan')}),
+        ({}, {'M_atm': float('inf')}),
+    ],
+)
+def test_the_element_limit_stays_at_mass_thresh(stop, planet):
+    """The default stop pressure, a disabled stop and an unreadable planet keep mass_thresh
+    exactly, so those runs do not change."""
+    from proteus.escape.common import element_floor
+
+    row = _PLANET | {'M_atm': 1.0e16} | planet
+    assert element_floor(_stop_config(**stop), row) == 1.0e16
+    # Control: the same atmosphere on the reference planet lowers the limit.
+    assert element_floor(_stop_config(), _PLANET | {'M_atm': 1.0e16}) < 1.0e14
+
+
+@pytest.mark.physics_invariant
+def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere():
+    """Over the config domain and any row, the limit is in (0, mass_thresh]; below
+    mass_thresh, 5 elements at it hold at most 0.5 % of the atmosphere above p_stop."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.escape.common import element_floor
+
+    anything = st.floats(allow_nan=True, allow_infinity=True)
+    mass = st.one_of(anything, st.floats(1.0e10, 1.0e23))
+
+    @settings(max_examples=400, deadline=None, derandomize=True)
+    @given(
+        m_atm=mass,
+        r=st.one_of(st.sampled_from([0.0, np.nan, np.inf]), st.floats(1.0e5, 1.0e9)),
+        g=st.one_of(anything, st.floats(1.0, 50.0)),
+        p_stop=st.floats(0.0, 1.0e6, exclude_min=True, exclude_max=True),
+        thresh=st.floats(1.0e4, 1.0e20),
+        enabled=st.booleans(),
+    )
+    @example(m_atm=1e17, r=6.3e6, g=10.0, p_stop=1e-3, thresh=1e16, enabled=True)
+    def check(m_atm, r, g, p_stop, thresh, enabled):
+        row = {'M_atm': m_atm, 'R_int': r, 'gravity': g}
+        limit = element_floor(_stop_config(p_stop, enabled, thresh), row)
+        assert 0.0 < limit <= thresh
+        if limit < thresh:
+            m_stop = 4.0e5 * np.pi * r**2 * p_stop / g
+            assert enabled and m_stop < 100.0 * thresh
+            assert 5.0 * limit <= 0.0050001 * max(m_atm, m_stop)
+
+    check()

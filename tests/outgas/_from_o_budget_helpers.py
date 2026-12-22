@@ -32,6 +32,7 @@ def _make_from_o_budget_config(fO2_shift_IW: float = 4.0):
     config.outgas.fO2_shift_IW = fO2_shift_IW
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
+    config.params.stop.escape.p_stop = 3.0  # bar; the element limit is then mass_thresh
     config.outgas.solver_atol = 1e-8
     config.outgas.solver_rtol = 1e-5
     config.outgas.calliope.nguess = 100

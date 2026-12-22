@@ -27,6 +27,7 @@ def _element_mode_config(noble_included, He_mode='kg', He_budget=0.0, reservoir=
     attributes construct_options reads in element mode are populated.
     """
     config = MagicMock()
+    config.params.stop.escape.p_stop = 3.0  # bar; the element limit is then mass_thresh
     config.outgas.fO2_shift_IW = 4.0
     config.outgas.T_floor = 700.0
     config.outgas.calliope.solubility = True

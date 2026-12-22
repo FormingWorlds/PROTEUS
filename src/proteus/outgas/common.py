@@ -38,12 +38,13 @@ O_TRACE_MIN_KG = 1.0e6
 
 
 def o_is_trace_constraint(config) -> bool:
-    """Whether O stays a mass constraint below ``outgas.mass_thresh``.
+    """Whether O stays a mass constraint below the :func:`proteus.escape.common.element_floor`.
 
     True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
     volatile O sets fO2, so escape takes O at its escape share without the escape
     floor of ``escape.wrapper.calc_new_elements``, and after the init stage atmodeller
-    keeps O as a mass constraint down to ``min(outgas.mass_thresh, O_TRACE_MIN_KG)``.
+    keeps O as a mass constraint down to :data:`O_TRACE_MIN_KG`, if :func:`proteus.escape.common.element_floor`
+    is not lower.
     Any other value gives False.
     """
     module = getattr(getattr(config, 'outgas', None), 'module', None)
@@ -51,8 +52,8 @@ def o_is_trace_constraint(config) -> bool:
     return bool(module == 'atmodeller' and source == 'from_O_budget')
 
 
-def o_trace_others(config, totals: dict) -> bool:
-    """Whether H, C, N or S is above ``outgas.mass_thresh`` in ``totals``.
+def o_trace_others(totals: dict, limit: float) -> bool:
+    """Whether H, C, N or S is above ``limit`` [kg], the :func:`proteus.escape.common.element_floor`, in ``totals``.
 
     ``totals`` are the element totals that the atmodeller solve sees: the whole-planet
     totals less the trapped mass and, after the init stage, less the condensed mass held
@@ -60,9 +61,8 @@ def o_trace_others(config, totals: dict) -> bool:
     decides both whether the solve keeps O as a trace mass constraint and whether the
     escape floor leaves O alone. A non-finite total counts as above; the solve raises on it.
     """
-    thresh = config.outgas.mass_thresh
     return any(
-        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > thresh
+        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > limit
         for e in ('H', 'C', 'N', 'S')
     )
 

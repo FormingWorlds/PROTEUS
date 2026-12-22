@@ -354,7 +354,10 @@ def _impact_handler(
             ),
             interior_struct=SimpleNamespace(core_frac=0.55, module=structure),
             accretion=accretion if accretion is not None else _impact_accretion(),
-            params=SimpleNamespace(resume=False),
+            params=SimpleNamespace(
+                resume=False,
+                stop=SimpleNamespace(escape=SimpleNamespace(enabled=True, p_stop=3.0)),
+            ),
         ),
         hf_row={
             'semimajorax': semimajoraxis * AU,

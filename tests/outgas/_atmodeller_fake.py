@@ -179,6 +179,7 @@ def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: 
     config.outgas.fO2_shift_IW = shift
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
+    config.params.stop.escape.p_stop = 3.0  # bar; the element limit is then mass_thresh
     config.outgas.solver_atol = 1e-6
     config.outgas.solver_rtol = 1e-4
     atm = config.outgas.atmodeller
@@ -205,6 +206,7 @@ def make_row(T: float = 2500.0, phi: float = 1.0, cmf: float = 0.55, **kg) -> di
         'T_magma': T,
         'Phi_global': phi,
         'gravity': 9.81,
+        'M_atm': 0.0,
     }
     for el in ('H', 'C', 'N', 'S', 'O', *noble_gases):
         row[f'{el}_kg_total'] = float(kg.get(el, 0.0))
