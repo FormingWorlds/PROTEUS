@@ -155,9 +155,9 @@ def first_trusted_sample(sigma, loss, unsafe: float) -> int:
 
     A layer solver returns noise when the complex rigidity of a layer is far below its bulk
     modulus. The power sigma * loss of a relaxing body rises with frequency at a fixed
-    amplitude, so a sample below the frequency ``unsafe`` with more power than the next one
-    is noise. The sample next to the noise is dropped too. The power of a Maxwell layer is
-    constant above its loss maximum, so a rise below 1 % is not noise.
+    amplitude, so a sample below the frequency ``unsafe`` with more than 1.01 times the power
+    of the next one is noise. The 1 % allows for the constant power of a Maxwell layer above
+    its loss maximum. The sample next to the noise is dropped too.
 
     Parameters
     ----------
@@ -210,8 +210,8 @@ def planet_response(
         hf_row['R_int'],
         mean_motion,
     )
-    if config.orbit.obliqua.module_solid == 'solid0d':
-        unsafe = 0.0  # a homogeneous body has a closed form without noise
+    if not config.orbit.obliqua.module_solid.startswith('solid1d'):
+        unsafe = 0.0  # only the layer solver has this noise
     samples = int(np.ceil(SAMPLES_PER_DECADE * np.log10(highest / lowest))) + 1
     sigma, love = run_love_spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples)
     first = first_trusted_sample(sigma, -love.imag, unsafe)
