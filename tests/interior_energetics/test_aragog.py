@@ -5522,48 +5522,62 @@ def test_replay_carries_the_entropy_of_the_pending_update_by_parcel():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('after', [8.5e30, 7.4e30], ids=['core_heated', 'core_cooled'])
-def test_the_update_after_a_remelt_books_the_core_heat_of_the_impact(after):
+@pytest.mark.parametrize(
+    'P_new',
+    [[135.0e9, 66.0e9, 10.5e9], [105.0e9, 54.0e9, 9.5e9]],
+    ids=['contraction', 'expansion'],
+)
+def test_the_update_after_a_remelt_books_the_core_heat_of_the_impact(P_new):
     """A re-melt leaves the solver without a solution and holds the core heat [J] from
-    before the impact. The next structure update books the change since then as impact
-    heat, clears the held value and carries the re-melted entropy by parcel."""
+    before the impact. The next structure update carries the re-melted entropy by parcel,
+    books the change of the core heat to the new mesh as impact heat and clears the held
+    value; the solver has no solution at any time."""
     from proteus.interior_energetics import aragog
     from proteus.interior_energetics import aragog_core_balance as balance
 
-    held = 8.0e30  # J
-    solver = _carrier_on_the_earlier_mesh([135.0e9, 66.0e9, 10.5e9])
+    def core_heat(solver, state):
+        """Stand-in core heat [J] that follows the base pressure and the base entropy."""
+        return 7.0e19 * solver._P_stag_flat[0] + 1.0e26 * state[0]
+
+    solver = _carrier_on_the_earlier_mesh(P_new)
+    held = core_heat(solver, solver._S0)
     solver._S0 = np.array([7650.0, 7600.0, 7550.0, -6.2e-9])  # the re-melted state
     interior = SimpleNamespace(
         aragog_solver=solver,
         ic=2,
+        tides=np.zeros(3),
         _last_entropy=solver._S0[:3].copy(),
         _core_heat_pre_impact=held,
         _core_impact_heat=0.0,
+        _core_struct_booked=0.0,
     )
+    hf_row = {'Time': 322.0, 'F_atm': 1.0e5, 'T_eqm': 255.0}
     runner = aragog.AragogRunner
     with (
         patch.object(runner, 'update_structure'),
-        patch.object(runner, 'update_solver'),
         patch.object(runner, '_refresh_entropy_eos'),
         patch.object(aragog, 'aragog_core_balance', balance),
-        patch.object(balance, 'core_heat_content', return_value=after),
+        patch.object(balance, 'core_heat_content', side_effect=core_heat),
     ):
-        runner._apply_structure_update(_make_aragog_config(), {'Time': 322.0}, interior, 1.0)
+        runner._apply_structure_update(_make_aragog_config(), hf_row, interior, 1.0)
 
-    assert interior._core_impact_heat == pytest.approx(after - held, rel=1e-12)
+    change = 7.0e19 * (P_new[0] - _P_OLD[0]) + 1.0e26 * (7650.0 - 7400.0)
+    assert interior._core_impact_heat == pytest.approx(change, rel=1e-9)
+    assert interior._core_struct_booked == 0
     assert interior._core_heat_pre_impact is None
-    assert solver._solution is None
+    assert solver.seen_solution is None and solver._solution is None
     assert solver._S0[1] == pytest.approx(7600.0 - 50.0 * 7.625 / 19.0)
 
 
 @pytest.mark.unit
-def test_a_failed_replay_gives_the_solver_its_solution_back():
+@pytest.mark.parametrize('solved', [True, False])
+def test_a_failed_replay_gives_the_solver_its_solution_back(solved):
     """The error of a failed update passes through, and the solver ends with the
     solution it had, not with the stand-in."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     solver = _MeshCarrier(_S_SNAP, dSdr_cmb=0.0)
-    solver._solution = earlier = _two_column_solution(solver._S0)
+    solver._solution = earlier = _two_column_solution(solver._S0) if solved else None
     with (
         patch.object(AragogRunner, '_apply_structure_update', side_effect=RuntimeError('mesh')),
         pytest.raises(RuntimeError, match='mesh'),
@@ -5644,7 +5658,7 @@ def test_state_power_without_a_solver_handle(radio, tidal):
     out.step_solver_residual_J = -2.5e17
     res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
     area = 4 * np.pi * out.r_basic[-1] ** 2
-    assert res['step_solver_residual_J'] == -2.5e17
+    assert res['step_solver_residual_J'] == pytest.approx(-2.5e17, rel=1e-12)
     assert res['Q_radio_W'] == radio
     assert res['Q_tidal_W'] == tidal
     assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
