@@ -12,6 +12,7 @@ body with a constant time lag. See docs/Validation/orbit/response.md.
 from __future__ import annotations
 
 import csv
+import re
 from math import gamma
 from pathlib import Path
 from types import SimpleNamespace
@@ -665,14 +666,16 @@ def test_repeated_step_takes_the_stricter_tolerances(monkeypatch, config, used):
 
 
 def test_absolute_tolerance_resolves_the_lowest_sample(monkeypatch):
-    """The loss of a very stiff body has its maximum below the usual tolerance."""
+    """The loss of a very stiff body has its maximum below the usual tolerance of 1e-13."""
     solve = Mock(side_effect=orbit_mod.solve_ivp)
     monkeypatch.setattr(orbit_mod, 'solve_ivp', solve)
-    table = sampled(ocean, 1e-20)
-    orbit_mod.sp1d(
-        planet_row(1.3, 0.1), kept_modes(), 0.1, orbit_config(), table, MOTION**2 * SMA**3
-    )
-    assert solve.call_args[1]['atol'] == pytest.approx(1e-20 / (1.3 * MOTION), rel=1e-9, abs=0)
+    used = []
+    for lowest in (1e-20, 1e-15):
+        row, table = planet_row(1.3, 0.1), sampled(ocean, lowest)
+        orbit_mod.sp1d(row, kept_modes(), 0.1, orbit_config(), table, MOTION**2 * SMA**3)
+        used.append(solve.call_args[1]['atol'])
+    assert used[0] == pytest.approx(1e-20 / (1.3 * MOTION), rel=1e-9, abs=0)
+    assert used[1] == pytest.approx(1e-13, rel=1e-12, abs=0)
 
 
 def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
@@ -953,7 +956,7 @@ def test_step_with_the_response_conserves_angular_momentum(loss, spin):
 @pytest.mark.parametrize('fault', ['spin_rate', 'negative_loss', 'reversed_rates'])
 def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
     """A spin rate that does not match the orbit, or rates that raise the energy of spin and
-    orbit, stop the run."""
+    orbit, stop the run, and the message names the size of the error."""
     table, rates = sampled(ocean), orbit_mod._sp1d_rates
 
     def wrong(*args):
@@ -966,10 +969,25 @@ def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
     monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: table)
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     row = planet_row(2.4, 0.2)
-    with pytest.raises(RuntimeError, match='angular momentum'):
+    with pytest.raises(RuntimeError, match='angular momentum') as error:
         orbit_mod.evolve_orbit_star(
             row, orbit_config(), {}, kept_modes(ocean, 2.4), SimpleNamespace(dt=1e4)
         )
+    momentum, energy = map(float, re.findall(r'by (\S+)', str(error.value)))
+    assert (abs(momentum) if fault == 'spin_rate' else energy) > 1e-4
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'changes', [(2e-4, 0.0), (-2e-4, 0.0), (0.0, 2e-4), (np.nan, 0.0), (0.0, np.nan)]
+)
+def test_conservation_check_stops_at_its_limits(changes):
+    """An error above 1e-4 of the spin values, or one that is not a number, stops the run; a
+    smaller error and any loss of energy pass."""
+    with pytest.raises(RuntimeError, match='must not rise'):
+        orbit_mod._check_conserved({}, (None, changes))
+    assert orbit_mod._check_conserved({}, (None, (-9e-5, 9e-5))) is None
+    assert orbit_mod._check_conserved({}, (None, (0.0, -50.0))) is None
 
 
 @pytest.mark.physics_invariant
