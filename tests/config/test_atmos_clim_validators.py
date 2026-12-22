@@ -758,12 +758,24 @@ def test_agni_grid_rejects_an_unrepresentable_pressure():
         AtmosClim(module='agni', num_levels=1000000)
 
 
-@hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
+@hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
 def test_agni_pressure_domain(value):
-    """The limit accepts finite positive pressures in bar."""
-    if isinstance(value, float) and math.isfinite(value) and value > 0:
-        assert Agni(psurf_thresh=value).psurf_thresh == value
-        assert Agni(psurf_thresh=value).psurf_thresh > 0
+    """The field takes finite pressures of at least 0 bar. Only AGNI needs one above 0."""
+    if isinstance(value, float) and math.isfinite(value) and value >= 0:
+        agni = Agni(psurf_thresh=value)
+        assert agni.psurf_thresh == value
+        assert AtmosClim(module='dummy', agni=agni).agni.psurf_thresh == value
     else:
         with pytest.raises(ValueError, match='psurf_thresh'):
             Agni(psurf_thresh=value)
+
+
+@pytest.mark.parametrize('module', ['dummy', 'janus', 'agni'])
+def test_only_agni_refuses_a_zero_transparent_limit(module):
+    """JANUS and the dummy atmosphere never read the limit, so 0 bar loads with them."""
+    agni = Agni(psurf_thresh=0.0)
+    if module == 'agni':
+        with pytest.raises(ValueError, match=r'agni\.psurf_thresh above 0 bar.*got 0'):
+            AtmosClim(module=module, agni=agni)
+    else:
+        assert AtmosClim(module=module, agni=agni).agni.psurf_thresh == 0

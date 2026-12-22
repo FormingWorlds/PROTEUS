@@ -7,6 +7,7 @@ continuum default.
 
 from __future__ import annotations
 
+import re
 import sys
 import types
 from pathlib import Path
@@ -306,6 +307,27 @@ def test_migrate_agni_limit(tmp_path, version, limit):
     assert 'psurf_thresh' in target.read_text()
     if version == '3.1':
         assert (atm.spectral_group, atm.spectral_bands) == ('Honeyside', '48')
+
+
+@pytest.mark.parametrize(
+    'module, top, refused',
+    [('agni', 0.1, True), ('agni', 0.09, False), ('janus', 0.1, False)],
+)
+def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, module, top, refused):
+    """A 3.3 file with p_top at the old limit of 0.1 bar translates. The tool then says that
+    the file does not load and gives the smallest limit that does."""
+    body = f'config_version = "3.3"\n[atmos_clim]\nmodule = "{module}"\np_top = {top}\np_obs = 1.0\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    printed = capsys.readouterr().out
+    assert ('PROTEUS refuses the new file' in printed) is refused
+    if refused:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            read_config_object(target)
+        smallest = float(re.search(r'psurf_thresh above ([\d.e-]+) bar', printed)[1])
+        text = target.read_text().replace('thresh = 0.1', f'thresh = {smallest * 1.000001}')
+        target.write_text(text)
+    assert read_config_object(target).atmos_clim.p_top == pytest.approx(top, rel=1e-12)
 
 
 @pytest.mark.parametrize('version', ['3.1', '3.2', '3.3'])
