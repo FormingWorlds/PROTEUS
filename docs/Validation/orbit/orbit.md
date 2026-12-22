@@ -12,8 +12,8 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 
 ## Eccentricity rate of sp0d
 
-!!! warning
-    With the positive `Imk2` of PROTEUS, `sp0d` raises the eccentricity instead of damping it; see the [sign convention note](#sign-convention-note).
+!!! note "Why the test gives a positive rate"
+    `Imk2` represents $\mathrm{Im}(k_2)$, the imaginary part of the planet's tidal Love number. The test sets `Imk2` to +1 to check the formula, so the rate is positive. A negative value makes `sp0d` damp the eccentricity. See the [sign convention note](#sign-convention-note).
 
 **Why this check exists.** The eccentricity rate has a steep power of the semi-major axis. A wrong exponent of $a$ or a wrong prefactor changes the rate by large factors without an error message.
 
@@ -23,7 +23,7 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 
 **Why it matters.** `sp0d` gives the eccentricity evolution of a run with this tidal model.
 
-**Known limit.** The test checks the algebra under the sign convention of the source, not that the convention matches the paper (see the note below). With the masses and the radius set to 1, a wrong exponent of those does not show.
+**Known limit.** The test checks Eq. 16 at a prescribed `Imk2`. It does not call a tidal module. With both masses and the radius set to 1 in SI units, the test cannot detect a wrong exponent on these quantities.
 
 ![Eccentricity rate of sp0d against semi-major axis](../../assets/validation/orbit_sp0d_de_dt.svg#only-light){ width="80%" }
 ![Eccentricity rate of sp0d against semi-major axis](../../assets/validation/orbit_sp0d_de_dt_dark.svg#only-dark){ width="80%" }
@@ -82,6 +82,14 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 
 ## Sign convention note
 
-The paper uses `Im(k2) < 0` for tidal dissipation (Eq. 4 expresses `-Im(k2)` as the positive dissipation efficiency). The PROTEUS source takes positive `Imk2` from callers (`run_dummy_tides`, `run_lovepy`), so the formula returns a positive $de/dt$: it raises the eccentricity instead of damping it. The docstring of `de_dt` in `src/proteus/orbit/orbit.py` states this convention. The test asserts the positive rate and the algebra under the source convention; it does not show that the convention matches the paper. A sign correction must change every `Imk2` producer in the ecosystem together.
+For an eccentric orbit, a negative `Imk2` reduces the eccentricity in `sp0d`. This agrees with Driscoll & Barnes (2015)[^cite-driscoll2015], who write the positive dissipation efficiency as $-\mathrm{Im}(k_2)$ (Eq. 4). For $e > 0$, $de/dt$ has the sign of `Imk2` (Eq. 16). As the eccentricity falls, the orbit shrinks because $da/dt = 2ae\,de/dt$ (Eq. 15). Both rates vanish when `Imk2` or $e$ is zero.
+
+- **Dummy** returns `orbit.dummy.Imk2` unchanged. It must be zero (the default) or negative. The validator `le(0.0)` in `config/_orbit.py` rejects positive values.
+- **LovePy** returns zero if the mantle fails the viscosity check against `orbit.lovepy.visc_thresh`. Otherwise `run_lovepy` returns the signed imaginary part from `calc_lovepy_tides`, which is negative for positive tidal dissipation. For individual modes, `store_lovepy_tides` in `orbit/lovepy.py` uses `-sign(omega)` and reverses the sign for the 2 modes at frequency $-\omega$. These signs do not change the scalar that `sp0d` reads.
+- **Obliqua** supplies a Love number for each mode. For a positive orbital period, `run_obliqua` returns minus the mean of the absolute values of their imaginary parts. The orbit wrapper stores this value in `Imk2` for `orbit.obliqua.n = [2]` and zero for other degrees.
+
+To check the scalar formula with prescribed Love numbers, run `pytest tests/orbit/test_obliqua.py -k returns_a_genuine_scalar`.
+
+To check that a negative `Imk2` reduces both eccentricity and semi-major axis in `sp0d`, run `pytest tests/orbit/test_orbit.py -k sp0d_negative_imk2`.
 
 [^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
