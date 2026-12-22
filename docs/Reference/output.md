@@ -1340,9 +1340,9 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 
 ### Writes with computed keys
 
-A bulk write copies a whole dictionary of columns. A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+A bulk write copies a whole dictionary, and its columns are known only at run time. A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
 
-- `src/proteus/orbit/orbit.py::_follow_response`: `hf_row.update(...) bulk write`
+- `src/proteus/orbit/orbit.py::_follow_response` (2 sites): `hf_row.update(...) bulk write`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)

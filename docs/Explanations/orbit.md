@@ -256,7 +256,7 @@ and `a_f = sma_final`.
 
 ### Response at the present rotation
 
-How does the tidal torque change when the spin changes within an orbit step? Near a spin-orbit resonance, the forcing frequency of one tidal mode goes through zero. The torque of this mode changes sign there, and this can hold the spin.
+How does the tidal torque change when the spin changes within an orbit step? At a spin-orbit resonance, the forcing frequency of one tidal mode is zero. The torque of this mode changes sign there and can hold the spin.
 
 The Love number $k_2$ measures how much the planet deforms. Its loss, $-\mathrm{Im}(k_2)$, depends on the forcing frequency of each mode:
 
@@ -272,18 +272,20 @@ With `obliqua`, `sp1d` keeps the Love numbers of the last `obliqua` call unless 
 - is not zero, but so small that the solver smooths the loss;
 - differs by more than 2 % from its value at the call.
 
-PROTEUS checks each point of the step. When a point fails, it takes the whole step again, with the loss as a function of frequency. One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, and PROTEUS interpolates between them. Below the lowest sample, the loss is proportional to $\sigma$. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$.
+PROTEUS checks each point of the step. When a point fails, it takes the whole step again, with the loss as a function of frequency.
+
+One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, and PROTEUS interpolates between them. Below the lowest sample, the loss is proportional to $\sigma$. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$.
 
 A planet with a magma ocean and an eccentricity of 0.1 settles at 1.06 orbital frequencies. A cold planet that spins down can stop at 1.5 instead.
 
 Limits of a repeated step:
 
-- PROTEUS drops the noise of `solid1d` at very low frequencies. With fewer than 2 good samples, the step keeps the Love numbers.
+- PROTEUS drops noisy `solid1d` samples. With fewer than 2 good samples, it keeps the Love numbers.
 - `solid1d-relax` needs about 1 minute.
 - The samples can miss a narrow resonance of a fluid layer.
 - The interior heat still comes from the state at the `obliqua` call.
 - `Radau` replaces an explicit `orbit.solver.method`.
-- The run stops when the angular momentum of spin and orbit changes, or their energy rises, by more than 1e-4 of the spin value.
+- The run stops when spin and orbit together change their angular momentum by $10^{-4}\,C w$, or gain $10^{-4}\,C w^2$ of energy, in 1 substep. Here, $C$ is the moment of inertia and $w$ the larger of $\omega$ and $n$.
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
 
