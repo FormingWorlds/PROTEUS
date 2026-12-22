@@ -34,6 +34,7 @@ from proteus.orbit.response import (
     response_outdated,
 )
 from proteus.utils.constants import const_G, secs_per_year
+from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
 pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
@@ -460,6 +461,43 @@ def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(
         assert planet_response(row, {}, interior, orbit_config(), MODES) is None
     assert f'0 of {samples} samples' in caplog.text
     assert 'keeps the Love numbers' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('visc,first', [(1e15, 1e-7), (1e10, None)], ids=['stiff', 'soft'])
+def test_failure_of_the_layer_solver_does_not_stop_the_run(
+    patch_spectrum, caplog, tmp_path, visc, first
+):
+    """solid1d fails where viscosity times frequency of a mush is below 1e4 Pa. The samples then
+    start at 1e8 Pa; without a frequency above that, the step keeps the Love numbers."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+
+    def loss(sigma):
+        if sigma[0] * visc < 1e4:
+            UpdateStatusfile(dirs, 26)
+            raise RuntimeError('Encountered problem when running Obliqua module')
+        return maxwell_loss(sigma, 1e21, 8e10)
+
+    calls, config = patch_spectrum(loss), orbit_config()
+    config.orbit.obliqua.module_solid = 'solid1d'
+    interior = SimpleNamespace(visc=np.array([1e21, visc]), shear=np.full(2, 8e10))
+    with caplog.at_level('WARNING'):
+        table = planet_response(planet_row(1.7, 0.1), dirs, interior, config, MODES)
+    assert ReadStatus(tmp_path) == 1
+    assert calls[0][1] * visc < 1e4
+    assert 'Obliqua cannot sample' in caplog.text
+    if first is None:
+        assert table is None
+        assert 'keeps the Love numbers' in caplog.text
+    else:
+        assert table.sigma[0] == pytest.approx(first, rel=1e-9)
+        assert table(1e-6) == pytest.approx(maxwell_loss(1e-6, 1e21, 8e10), rel=0.03)
+    # The analytic modules have no such limit, so their failure is an error
+    config.orbit.obliqua.module_solid = 'solid0d'
+    with pytest.raises(RuntimeError, match='Obliqua'):
+        planet_response(planet_row(1.7, 0.1), dirs, interior, config, MODES)
+    assert ReadStatus(tmp_path) == 26
 
 
 @pytest.mark.physics_invariant
