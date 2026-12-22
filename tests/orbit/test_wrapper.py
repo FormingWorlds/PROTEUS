@@ -1779,8 +1779,8 @@ def test_ps0d_keeps_the_accepted_substep():
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['spider', 'aragog', 'dummy'])
-@pytest.mark.parametrize('time_yr', [0.8, 1.0, 1000.0])
-def test_ps0d_records_the_time_of_the_interior_state(module, time_yr):
+@pytest.mark.parametrize('start_yr,time_yr', [(0.4, 0.8), (1.0, 1.0), (1.0005, 1000.0)])
+def test_ps0d_records_the_time_of_the_interior_state(module, start_yr, time_yr):
     """SPIDER restarts from its own state, and the other modules at the model time."""
     satellite = _make_satellite_config_stub()
     satellite.include_satellite = True
@@ -1788,7 +1788,7 @@ def test_ps0d_records_the_time_of_the_interior_state(module, time_yr):
     config = _make_init_branch_config(planet_satellite_model='ps0d', satellite=satellite)
     config.orbit.star_planet_model = None
     config.interior_energetics.module = module
-    row = dict(_make_init_branch_hf_row(), Time=1.0)
+    row = dict(_make_init_branch_hf_row(), Time=start_yr)
     interior = types.SimpleNamespace(
         ic=1, dt=1.0, tidal_end_yr=0.0, tidal_dt_yr=0.0, phi=np.ones(3)
     )

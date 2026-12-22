@@ -9535,6 +9535,8 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         # Solves that end within the first model year.
         ('s0.4 s0.4 s0.4 s0.4 restart s0.4', 0),
         ('s0.3 s0.3 x0.3 s0.3 restart s0.4', 0),
+        ('s0.3 s0.3 restart s0.3 s0.3', 0),
+        ('s0.3 s0.3 x0.3 restart s0.3', 0),
     ],
 )
 def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):

@@ -3189,6 +3189,7 @@ def test_ps0d_limits_the_heat_interval(period, flux, caplog):
     if period == 14400:
         a = 3.5 * radius
     interior = _make_interior_o()
+    interior.ic = 2
     interior.mass = np.array([1.0e24, 2.0e24])
     interior.radius = np.array([0.0, radius / 2, radius])
     interior.density = np.full(2, 5500.0)
@@ -3217,15 +3218,14 @@ def test_ps0d_limits_the_heat_interval(period, flux, caplog):
         dt = next_step(cfg, {}, row, hist, 1.0, interior_o=interior)
     assert 'ps0d' in caplog.text and f'{dt:.6g} yr' in caplog.text
     assert next_step(cfg, {}, row, hist, 0.5, interior_o=interior) == pytest.approx(dt / 2)
-    if dt < 1:
-        # A step that ends in the first year only sets the initial orbit.
-        start = dict(row, Time=0.0)
-        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(1.0)
-        start['Time'] = 0.6
+    for time_yr in (0.0, 0.6):
+        start = dict(row, Time=time_yr)
+        # The limit also holds in the first year, but the initial loops only set the orbit.
         step = next_step(cfg, {}, start, hist, 1.0, interior_o=interior)
-        assert step == pytest.approx(max(0.4, dt))
-        start['Time'] = 1 - dt / 2
-        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(dt)
+        assert step == pytest.approx(min(1.0, dt))
+        interior.ic = 1
+        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(1.0)
+        interior.ic = 2
     assert row['C_int'] == 0.0 and row['Q_tidal_W'] == 0.0
     interior.dt = dt
     row['Q_tidal_W'] = power

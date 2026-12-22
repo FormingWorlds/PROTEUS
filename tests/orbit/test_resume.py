@@ -612,16 +612,17 @@ def test_ps0d_restart_needs_orbital_state(tmp_path, field):
     (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
     table = tmp_path / 'runtime_helpfile.csv'
     other = 'M_planet_ps0d' if field == 'ps0d_dt_yr' else 'ps0d_dt_yr'
-    table.write_text(f'Time\tps0d_law\t{other}\n2\t1\t1\n')
-    with pytest.raises(RuntimeError, match='Start a new run'):
+    header = f'Time\tps0d_law\tps0d_time_yr\teccentricity_sat\t{other}'
+    table.write_text(f'{header}\n2\t1\t2\t0\t1\n')
+    with pytest.raises(RuntimeError, match=f'{field}.*Start a new run'):
         check_ps0d_restart(orbit, tmp_path)
 
     @settings(deadline=None)
     @given(st.floats(max_value=0) | st.sampled_from(['nan', 'inf', 'true', '', 'bad']))
     def invalid(value):
         """Check malformed and nonpositive values before any restore."""
-        table.write_text(f'Time\tps0d_law\t{field}\t{other}\n2\t1\t{value}\t1\n3\t1\t1\t1\n')
-        with pytest.raises(RuntimeError, match='Start a new run'):
+        table.write_text(f'{header}\t{field}\n2\t1\t2\t0\t1\t{value}\n3\t1\t3\t0\t1\t1\n')
+        with pytest.raises(RuntimeError, match=f'{field}.*Start a new run'):
             check_ps0d_restart(orbit, tmp_path)
 
     invalid()

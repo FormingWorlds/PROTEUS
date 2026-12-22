@@ -4925,6 +4925,9 @@ def test_interior_snapshot_names_track_each_writer_convention():
     # The binary rounds a half year up with llround, also to an odd year.
     assert _interior_snapshot_names(30.5, 'spider') == ['31.json']
     assert _interior_snapshot_names(0.49999999999999994, 'spider') == ['0.json']
+    # A row without a finite time names a file that does not exist, for each module.
+    assert _interior_snapshot_names(np.nan, 'spider') == ['nan.json']
+    assert _interior_snapshot_names(np.inf, 'spider') == ['inf.json']
 
     # Dummy and boundary write no interior snapshot: empty constraint.
     assert _interior_snapshot_names(30.7, 'dummy') == []
