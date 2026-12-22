@@ -287,7 +287,7 @@ The moon moves outwards even without tides.
 A slow isotropic wind gives the planet no thrust. Gravity acts along the line between the bodies, so the specific orbital angular momentum $j=h/\mu$ stays constant.
 For a circular orbit $j^2=G(M+m)a$. Veras et al. (2011)[^cite-veras2011] give the expansion law in Eq. 18.
 
-During initialisation (`Time <= 1` yr), the configured distance refers to the mass before outgassing.
+In the initial loops, the configured distance refers to the mass before outgassing.
 Before each tidal advance, `ps0d` compares the current mass $M_1$ with the mass $M_0$ at the last accepted orbit (`M_planet_ps0d`).
 The subscripts 0 and 1 denote the states before and after the mass change, with the lunar mass fixed.
 The separation $a$ (m) and the total angular momentum $L$ (kg m²/s) change according to
