@@ -75,6 +75,19 @@ def satellite_evolve(instance, attribute, value):
         )
 
 
+def ps0d_requires_satellite(instance, attribute, value):
+    """Require a circular satellite and exclude tides raised by the star."""
+    if value.planet_satellite_model != 'ps0d':
+        return
+    if not value.satellite.include_satellite:
+        raise ValueError('ps0d requires orbit.satellite.include_satellite = true')
+    eccentricity = value.satellite.eccentricity_sat
+    if isinstance(eccentricity, bool) or eccentricity != 0:
+        raise ValueError('ps0d requires orbit.satellite.eccentricity_sat = 0')
+    if value.module in ('obliqua', 'lovepy') and value.perturber != 'satellite':
+        raise ValueError(f"ps0d with {value.module} requires orbit.perturber = 'satellite'")
+
+
 def tides_enabled_orbit(instance, attribute, value):
     """Interior tidal heating requires an tides module to be enabled."""
     if (instance.interior_energetics.heat_tidal) and (instance.orbit.module is None):
@@ -114,8 +127,8 @@ def sp0d_obliqua_degree_mismatch(instance, attribute, value):
 def orbit_requires_tides(instance, attribute, value):
     """sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua
     tidal-response module: all three read the full per-mode spectrum in
-    ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the
-    scalar ``Imk2`` instead (which ``dummy`` does provide), so they are
+    ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads ``Imk2``
+    and ``ps0d`` reads the interior tidal power in W, so both are
     unrestricted here; see "Compatibility between orbit models and tidal
     modules" in docs/Explanations/orbit.md.
     """
@@ -1086,6 +1099,7 @@ class Config:
             instmethod_dummy,
             instmethod_evolve,
             satellite_evolve,
+            ps0d_requires_satellite,
             obliqua_requires_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,

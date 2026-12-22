@@ -1075,6 +1075,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_desiccated',
         'M_dissolved_target',
         'M_int_struct',
+        'M_planet_ps0d',
         'M_volatile_change',
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
@@ -1082,6 +1083,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
+        'ps0d_dt_yr',
+        'ps0d_law',
+        'ps0d_time_yr',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
@@ -1166,6 +1170,10 @@ def GetHelpfileKeys():
         'eccentricity_sat', # orbital eccentricity of satellite [1]
         'ecc_dot_sat',      # eccentricity derivative [1 s-1]
         'plan_sat_am',      # angular momentum of satellite+planet [kg m2 s-1]
+        'M_planet_ps0d',    # planet mass at the last accepted ps0d orbit [kg]
+        'ps0d_dt_yr',       # next orbital substep for ps0d [yr]
+        'ps0d_law',         # 1 for ps0d with reduced mass, 0 otherwise [1]
+        'ps0d_time_yr',     # interior time up to which the ps0d orbit has lost the tidal heat [yr]
         'axial_period_sat', # day length of satellite around its axis [s]
 
         'R_sat',            # radius of satellite [m]
@@ -2500,7 +2508,7 @@ def _snapshot_time(path: str) -> float | None:
         return None
 
 
-def _snapshot_belongs_to(path: str, time: float) -> bool:
+def _snapshot_belongs_to(path: str, time: float, exact: bool = False) -> bool:
     """Whether a snapshot is the one written for a simulation time.
 
     True when the file records that time, and also when it records none: a
@@ -2518,6 +2526,8 @@ def _snapshot_belongs_to(path: str, time: float) -> bool:
         Snapshot file to check.
     time : float
         Simulation time of the helpfile row [yr].
+    exact : bool, optional
+        Replace the rules above: require a recorded time within 1 rounding unit, at any age.
 
     Returns
     -------
@@ -2525,6 +2535,8 @@ def _snapshot_belongs_to(path: str, time: float) -> bool:
         Whether the file can be this row's half.
     """
     recorded = _snapshot_time(path)
+    if exact:
+        return recorded is not None and abs(recorded - time) <= np.spacing(time)
     if recorded is None:
         return True
     if not math.isfinite(recorded):
@@ -2538,13 +2550,22 @@ def _snapshot_belongs_to(path: str, time: float) -> bool:
     return abs(recorded - time) <= tolerance
 
 
+def has_solver_clock(row, interior_module: str) -> bool:
+    """Whether ``ps0d_time_yr`` gives the time of the interior state behind a helpfile row.
+
+    SPIDER has its own clock, which lags ``Time`` after a skipped solve. A ``ps0d``
+    row keeps the time [yr] of the state whose heat the orbit has lost.
+    """
+    return interior_module == 'spider' and row.get('ps0d_law') == 1
+
+
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     """Interior snapshot filename candidates for a simulation time, per writer.
 
     Aragog names its snapshot with the sub-year form ``format_subyear_time(time) + '_int.nc'``
     (e.g. ``'884p700_int.nc'``). The dot-decimal form (``'884.700_int.nc'``) and the
     whole-year form (``'884_int.nc'``) are accepted as fallbacks. SPIDER names its
-    JSON with the whole-year form ``'%.0f.json'``; the SPIDER binary writes that
+    JSON with the whole year, half years rounded up; the SPIDER binary writes that
     name, so PROTEUS matches it rather than choosing it. The dummy and boundary
     interiors write no snapshot, so resume imposes no interior constraint (empty
     list). Unknown module falls back to Aragog.
@@ -2557,7 +2578,7 @@ def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     if suffix is None:
         return []
     if suffix == '.json':
-        return ['%.0f.json' % time]
+        return ['%.0f.json' % (time + 0.5 if time % 1 == 0.5 else time)]
     return [format_subyear_time(time) + suffix, '%.3f' % time + suffix, '%.0f' % time + suffix]
 
 
@@ -2626,7 +2647,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'<year>.json'``, ``'%d.sflux'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2700,11 +2721,13 @@ def select_resumable_snapshot(
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which
-    no row backs, is moved aside in the same way (`_unreadable_orphans`). The
-    readable files of the dropped rows stay under their names until every move
-    is done, and are then deleted: the helpfile is truncated below their rows, so
-    they can never back a resume and would otherwise be swept into the final
-    data archive. The Zalmoxis structure copies of the dropped rows
+    no row backs, is moved aside in the same way (`_unreadable_orphans`).
+    For ps0d, a row takes the SPIDER snapshot of ``ps0d_time_yr``, to 1 rounding
+    unit, and every later one is set aside even if readable, because SPIDER restarts
+    from the latest JSON file. The other readable files of the dropped rows stay under
+    their names until every move is done, and are then deleted: the helpfile is
+    truncated below their rows, so they can never back a resume and would otherwise be
+    swept into the final data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
     shares. Before an exception in the walk or the moves leaves (a check without an
     answer, no resumable row, a failed rename, an interrupt), every moved file is put back
@@ -2716,7 +2739,7 @@ def select_resumable_snapshot(
     Each half is probed with the candidate names for its writer. The interior
     name depends on the module: Aragog uses the sub-year form ``'884p700_int.nc'``
     and answers to the whole-year form ``'%.0f_int.nc'``, SPIDER uses the
-    whole-year form ``'%.0f.json'``, and the dummy and boundary interiors write
+    whole-year form ``'<year>.json'``, and the dummy and boundary interiors write
     no snapshot at all (no interior constraint). The atmosphere half uses the
     sub-year form ``'884p700_atm.nc'`` and answers to the whole-year form
     ``'%.0f_atm.nc'``. See ``_interior_snapshot_names`` /
@@ -2771,6 +2794,8 @@ def select_resumable_snapshot(
     """
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
+    own_clock = has_solver_clock(hf_all.iloc[-1] if times else {}, interior_module)
+    state_times = hf_all['ps0d_time_yr'].tolist() if own_clock else times
     dropped: list[int] = []
     impacts: list[float] = []
     ledger = None
@@ -2784,7 +2809,8 @@ def select_resumable_snapshot(
         for i in range(len(times) - 1, -1, -1):
             t = times[i]
             int_paths = [
-                os.path.join(data_dir, n) for n in _interior_snapshot_names(t, interior_module)
+                os.path.join(data_dir, n)
+                for n in _interior_snapshot_names(state_times[i], interior_module)
             ]
             atm_paths = (
                 [os.path.join(data_dir, n) for n in _atm_snapshot_names(t)]
@@ -2800,18 +2826,25 @@ def select_resumable_snapshot(
                         'Invalid impact ledger. Check the impact count and rock mass.'
                     )
                 landed = (current > previous).any()
-            if impacts and not landed:
+            if own_clock or (impacts and not landed):
                 if archived is None:
                     archived = archive.member_names(data_dir)
                 stamp = format_subyear_time(t)
-                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
-                if wanted := archived.intersection(map(os.path.basename, names)):
+                names = {
+                    *map(os.path.basename, int_paths + atm_paths),
+                    format_subyear_time(state_times[i]) + '_redox.nc',
+                    stamp + '_zalmoxis.dat',
+                    stamp + '_orbit.nc',
+                }
+                if wanted := archived & names:
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
             int_ok = (not int_paths) or any(
-                p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
+                p not in claimed
+                and _snapshot_readable(p)
+                and _snapshot_belongs_to(p, state_times[i], exact=own_clock)
                 for p in int_paths
             )
             atm_ok = (not require_atm) or any(
@@ -2824,7 +2857,8 @@ def select_resumable_snapshot(
                 keep_idx = i
                 break
             # Quarantine unreadable halves now. Delete readable ones only after the walk.
-            for p in int_paths + atm_paths:
+            # The rows of a lagging SPIDER share a file, which can back an earlier row.
+            for p in atm_paths if own_clock else int_paths + atm_paths:
                 if not os.path.exists(p) or not _snapshot_belongs_to(p, t):
                     continue
                 if _snapshot_readable(p):
@@ -2910,6 +2944,8 @@ def select_resumable_snapshot(
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
+    if own_clock:
+        set_aside_interior_after(data_dir, state_times[keep_idx], interior_module)
     if not dropped:
         return hf_all, []
     if impacts:

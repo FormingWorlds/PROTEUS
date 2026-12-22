@@ -706,6 +706,12 @@ def _handle_orbit_dispatch(eff_v2, explicit, v3, report):
     if eff_v2.get('orbit.satellite'):
         v3['orbit.planet_satellite_model'] = 'ps0d'
         v3['orbit.satellite.include_satellite'] = True
+        if eff_v2.get('orbit.module') == 'lovepy':
+            v3['orbit.perturber'] = 'satellite'
+            report.warnings.append(
+                'Set orbit.perturber="satellite" for ps0d. LovePy gives zero tidal heat '
+                'at zero eccentricity. Use Obliqua for tides from asynchronous rotation.'
+            )
         mass_sat = eff_v2.get('orbit.mass_sat')
         if mass_sat not in (None, 'none'):
             v3['orbit.satellite.mass_sat'] = float(mass_sat) / _M_EARTH_KG

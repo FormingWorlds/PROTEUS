@@ -33,6 +33,60 @@ _ROW = (
 _CLOCKS = ('dt_yr', 'fine_csv_last_t_yr', 'fine_csv_next_target_yr')
 
 
+def check_ps0d_restart(orbit, output):
+    """Refuse an unknown angular momentum convention before any output write.
+
+    Every possible fallback row must use the same law. The orbit
+    snapshots for the two spectral models contain no ps0d state.
+    """
+    import tomllib
+
+    from proteus.utils.coupler import helpfile_path, read_helpfile_table
+
+    requested = orbit.planet_satellite_model == 'ps0d'
+    try:
+        with open(os.path.join(output, 'init_coupler.toml'), 'rb') as stream:
+            stored = tomllib.load(stream).get('orbit', {})
+    except (OSError, ValueError) as err:
+        if requested:
+            raise RuntimeError(
+                f'Cannot read init_coupler.toml ({err}). Start a new run at t = 0.'
+            ) from err
+        return
+    model = stored.get('planet_satellite_model') if isinstance(stored, dict) else None
+    if model != 'ps0d':
+        if requested:
+            raise RuntimeError(
+                f'init_coupler.toml records satellite model {model!r}, but the run requests '
+                'ps0d. Start a new run at t = 0.'
+            )
+        return
+    if not requested:
+        raise RuntimeError('Cannot resume ps0d with a different satellite model.')
+    try:
+        rows = read_helpfile_table(helpfile_path(output), min_rows=1)
+    except (OSError, ValueError, RuntimeError) as err:
+        raise RuntimeError(
+            f'Cannot verify the reduced-mass spin law in the helpfile ({err}). '
+            'Start a new run at t = 0.'
+        ) from err
+    if 'ps0d_law' not in rows or not rows['ps0d_law'].eq(1).all():
+        raise RuntimeError(
+            'The helpfile lacks the reduced-mass spin law. Start a new run at t = 0.'
+        )
+    for key in ('M_planet_ps0d', 'ps0d_dt_yr', 'ps0d_time_yr'):
+        # All finite. The interior time can be 0 yr, the mass and the substep cannot be 0.
+        inclusive = 'left' if key == 'ps0d_time_yr' else 'neither'
+        if key not in rows or not rows[key].between(0, np.inf, inclusive=inclusive).all():
+            raise RuntimeError(
+                f'Missing or invalid {key} in the helpfile. Start a new run at t = 0.'
+            )
+    if 'eccentricity_sat' not in rows or not rows['eccentricity_sat'].eq(0).all():
+        raise RuntimeError(
+            'A ps0d restart requires eccentricity_sat = 0 in every row. Start a new run at t = 0.'
+        )
+
+
 def _active(orbit):
     """Return whether the satellite orbit needs both tidal spectra."""
     return (
@@ -187,6 +241,11 @@ def restore_orbit(orbit, folder, row, interior):
             'can belong to a different step. The orbit substep resets to orbit.solver.dt0_yr.'
         )
         return Tides_t(needs_response=True)
+    if orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite:
+        dt = row.get('ps0d_dt_yr')
+        if not isinstance(dt, (float, np.floating)) or not np.isfinite(dt) or dt <= 0:
+            raise ValueError('Invalid ps0d_dt_yr in the selected orbit.')
+        return Tides_t(dt_yr=dt)
     if not _active(orbit):
         return Tides_t()
     check_hansen_eccentricity(row['eccentricity_sat'], response_bounds())

@@ -518,6 +518,194 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
     assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
 
 
+def test_ps0d_law_on_every_candidate_row(tmp_path):
+    """Refuse an earlier unmarked row even when the last snapshot uses reduced mass."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    record = tmp_path / 'init_coupler.toml'
+    table = tmp_path / 'runtime_helpfile.csv'
+    record.write_text('orbit.planet_satellite_model="ps0d"\n')
+
+    @settings(deadline=None)
+    @given(st.floats().filter(lambda value: value != 1) | st.sampled_from(['true', '', 'bad']))
+    def check(value):
+        """Check malformed and unsupported values without rewriting the header."""
+        text = f'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t{value}\t5e24\t0.5\n3\t1\t6e24\t0.3\n'
+        table.write_text(text)
+        with pytest.raises(RuntimeError, match='reduced-mass'):
+            check_ps0d_restart(orbit, tmp_path)
+        assert table.read_text() == text
+
+    check()
+    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\tps0d_time_yr\teccentricity_sat\n'
+
+    @settings(deadline=None)
+    @given(st.floats() | st.just(0.0))
+    def circular(eccentricity):
+        """Check the eccentricity of every possible resume row."""
+        table.write_text(
+            header + f'2\t1\t5e24\t0.5\t2\t{eccentricity}\n3\t1\t6e24\t0.3\t3\t0\n'
+        )
+        if eccentricity == 0:
+            assert check_ps0d_restart(orbit, tmp_path) is None
+        else:
+            with pytest.raises(RuntimeError, match='eccentricity_sat'):
+                check_ps0d_restart(orbit, tmp_path)
+
+    circular()
+    record.write_text('orbit.planet_satellite_model="ps1d"\n')
+    with pytest.raises(RuntimeError, match='ps1d.*ps0d'):
+        check_ps0d_restart(orbit, tmp_path)
+    table.write_text('Time\n2\n')
+    orbit.planet_satellite_model = 'ps1d'
+    assert check_ps0d_restart(orbit, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    'config', [None, '[orbit', 'orbit = 1', 'orbit.planet_satellite_model="ps0d"']
+)
+def test_ps0d_needs_both_records(tmp_path, config):
+    """A missing file or malformed model cannot authorise the saved momentum."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    if config is not None:
+        (tmp_path / 'init_coupler.toml').write_text(config)
+    table = tmp_path / 'runtime_helpfile.csv'
+    missing_table = config == 'orbit.planet_satellite_model="ps0d"'
+    if not missing_table:
+        table.write_text('Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n')
+    cause = 'helpfile' if missing_table else 'init_coupler.toml'
+    with pytest.raises(RuntimeError, match=cause) as error:
+        check_ps0d_restart(SimpleNamespace(planet_satellite_model='ps0d'), tmp_path)
+    assert 'Start a new run' in str(error.value)
+    assert table.exists() != missing_table
+    assert not (tmp_path / 'status').exists()
+
+
+def test_ps0d_marked_restart_requires_same_model(tmp_path):
+    """Report a change of model when the saved angular momentum law is known."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    table = tmp_path / 'runtime_helpfile.csv'
+    table.write_text('Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n')
+    with pytest.raises(RuntimeError, match='different satellite model'):
+        check_ps0d_restart(SimpleNamespace(planet_satellite_model=None), tmp_path)
+    assert table.read_text() == 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n'
+
+
+@pytest.mark.parametrize('field', ['M_planet_ps0d', 'ps0d_dt_yr'])
+def test_ps0d_restart_needs_orbital_state(tmp_path, field):
+    """Reject an absent or invalid mass or substep on any fallback row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    table = tmp_path / 'runtime_helpfile.csv'
+    other = 'M_planet_ps0d' if field == 'ps0d_dt_yr' else 'ps0d_dt_yr'
+    header = f'Time\tps0d_law\tps0d_time_yr\teccentricity_sat\t{other}'
+    table.write_text(f'{header}\n2\t1\t2\t0\t1\n')
+    with pytest.raises(RuntimeError, match=f'{field}.*Start a new run'):
+        check_ps0d_restart(orbit, tmp_path)
+
+    @settings(deadline=None)
+    @given(st.floats(max_value=0) | st.sampled_from(['nan', 'inf', 'true', '', 'bad']))
+    def invalid(value):
+        """Check malformed and nonpositive values before any restore."""
+        table.write_text(f'{header}\t{field}\n2\t1\t2\t0\t1\t{value}\n3\t1\t3\t0\t1\t1\n')
+        with pytest.raises(RuntimeError, match=f'{field}.*Start a new run'):
+            check_ps0d_restart(orbit, tmp_path)
+
+    invalid()
+
+
+@pytest.mark.parametrize('missing', ['ps0d_time_yr', 'eccentricity_sat'])
+def test_ps0d_restart_names_a_missing_column(tmp_path, missing):
+    """A table without the solver time or the eccentricity cannot restart the orbit."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    row = {
+        'Time': 2,
+        'ps0d_law': 1,
+        'M_planet_ps0d': 5e24,
+        'ps0d_dt_yr': 0.5,
+        'ps0d_time_yr': 0,
+        'eccentricity_sat': 0,
+    }
+    table = tmp_path / 'runtime_helpfile.csv'
+    complete = pd.DataFrame([row])
+    complete.to_csv(table, sep='\t', index=False)
+    assert check_ps0d_restart(orbit, tmp_path) is None
+    complete.drop(columns=missing).to_csv(table, sep='\t', index=False)
+    with pytest.raises(RuntimeError, match=f'{missing}.*Start a new run'):
+        check_ps0d_restart(orbit, tmp_path)
+
+
+def test_ps0d_restart_needs_a_solver_time_on_every_row(tmp_path):
+    """Accept exactly the finite nonnegative solver times, also on an earlier row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    table = tmp_path / 'runtime_helpfile.csv'
+    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\teccentricity_sat\tps0d_time_yr\n'
+
+    @settings(deadline=None)
+    @example(0.0)
+    @example(-5e-324)
+    @example(float('inf'))
+    @given(st.floats() | st.sampled_from(['true', '', 'bad']))
+    def check(value):
+        """Vary the time of the first of 2 rows."""
+        table.write_text(header + f'2\t1\t5e24\t0.5\t0\t{value}\n3\t1\t5e24\t0.5\t0\t3\n')
+        if isinstance(value, float) and np.isfinite(value) and value >= 0:
+            assert check_ps0d_restart(orbit, tmp_path) is None
+        else:
+            with pytest.raises(RuntimeError, match='ps0d_time_yr'):
+                check_ps0d_restart(orbit, tmp_path)
+
+    check()
+
+
+def test_ps0d_restore_rejects_an_invalid_substep():
+    """A missing or invalid controller step cannot advance a restored orbit."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, _, interior = _case('ps0d')
+    with pytest.raises(ValueError, match='ps0d_dt_yr'):
+        restore_orbit(orbit, None, row, interior)
+
+    @settings(deadline=None)
+    @given(st.floats() | st.booleans() | st.none() | st.text())
+    def check(value):
+        """Keep exactly the finite positive floating point steps."""
+        saved = dict(row, ps0d_dt_yr=value)
+        if isinstance(value, float) and np.isfinite(value) and value > 0:
+            assert restore_orbit(orbit, None, saved, interior).dt_yr == value
+        else:
+            with pytest.raises(ValueError, match='ps0d_dt_yr'):
+                restore_orbit(orbit, None, saved, interior)
+
+    check()
+
+
 @pytest.mark.parametrize('eccentricity', [0.89, 0.95, np.nextafter(0.95, 1)])
 def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
     """A wide forecast can precede the high eccentricity in a saved response."""

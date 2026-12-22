@@ -293,40 +293,68 @@ Limits of a repeated step:
 
 | Model | Evolves | Reference | Notes |
 |---|---|---|---|
-| `ps0d` | `semimajorax_sat`, `axial_period` | Korenaga (2023)[^cite-korenaga2023], Eq. 58-60 | No eccentricity evolution, no satellite-side tide. Uses the `M_sat << M_planet` limit of the orbital angular-momentum term (~1.2% error for Earth-Moon). |
+| `ps0d` | `semimajorax_sat`, `axial_period` | Zahnle et al. (2015)[^cite-zahnle2015] | Circular orbit with reduced mass. Only the planet dissipates heat. |
 | `ps1d` | `axial_period`, `axial_period_sat`, `semimajorax_sat`, `eccentricity_sat`, `plan_sat_am` | Correia & Valente (2022)[^cite-correia2022] | Same vectorial approach as `sp1d`, extended to track both planet-raised and satellite-raised tidal contributions separately. Requires satellite-side Love-numbers (see below). |
 | `ps1d_evec` | Everything `ps1d` evolves, plus `evection_angle` | `ps1d` physics plus Rufu & Canup (2020)[^cite-rufu2020] evection-resonance terms | Adds a J2-driven apsidal-precession term and a resonant forcing term. See [Evection resonance](#evection-resonance-ps1d_evec) below. |
 
-??? note "ps0d in a nutshell - Korenaga (2023)"
-    Korenaga (2023) follows the lunar orbit forward in time while
-    Earth's magma ocean solidifies. The tidal heating stays well below
-    the heat that the surface loses, so it does not slow the
-    solidification. In the reference case, the magma ocean stage ends in
-    about 100 000 years, when the melt fraction at the surface falls to
-    about 0.4, and the Moon moves from 5 to about 8 Earth radii. The
-    paper concludes that the Moon was probably still at only about 7 to
-    9 Earth radii at the end of solidification.
+### How heat changes a circular orbit
 
-    `ps0d` uses only the orbit part of that model (Eqs. 58-60): a
-    circular orbit with zero obliquity and inclination, and a fixed
-    total angular momentum L of planet spin plus satellite orbit.
-    For Eq. 58, `ps0d` multiplies the tidal heat flux `F_tidal` (W m$^{-2}$)
-    by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
-    It uses the interior radius `R_int` (m) after any structure update.
-    Aragog and SPIDER calculate the flux at the top of their mesh.
-    If the two radii differ, the power in Eq. 58 can differ from the
-    interior solver's tidal power `Q_tidal_W` (W). With the default
-    `interior_energetics.heat_tidal = false`, all interior modules report
-    zero `F_tidal`. The satellite stays at the same distance and tides
-    exert no torque on the planet. Its spin period can still change
-    with its moment of inertia (`C_int`) to conserve spin angular momentum.
-    Set `interior_energetics.heat_tidal = true` to include tidal heating.
-    Positive tidal power slows the spin by Eq. 58 and expands the orbit so
-    that L stays the same, to the tolerance of the ODE solver, for a
-    planet of constant mass. Eq. 60 writes the orbital term of L with
-    the satellite mass, the `M_sat << M_planet` form; the two-body form
-    with the reduced mass gives an orbital term about 1.2% smaller for
-    Earth-Moon. The eccentricity does not evolve.
+How can tides heat a planet while its moon moves outwards?
+The planet loses more spin energy than the moon gains in orbital energy.
+
+In `ps0d` the spin axis is perpendicular to the orbit.
+The masses of the planet and moon are $M$ (`M_planet`) and $m$ (`M_sat`) in kg. Both stay fixed during a tidal step. Between steps, the [planet mass can change](#how-a-change-in-planet-mass-affects-the-moon).
+Their separation is $a$ (m) and their reduced mass is $\mu=Mm/(M+m)$.
+The mean motion is $n=\sqrt{G(M+m)/a^3}$ (rad/s).
+The moon feels the gravity of the whole planet, including the volatiles dissolved in magma. With a dry mantle, `M_int` excludes this volatile inventory.
+The reported `orbital_period_sat` is $2\pi/n$ in seconds. Compute it with `M_planet_ps0d`, the mass at the orbital advance. Escape or outgassing can change `M_planet` later in the same row.
+
+Let $I$ be the planet's moment of inertia (`C_int`, kg m²) and $\Omega$ its spin rate (rad/s).
+The moon's spin does not enter the total angular momentum `plan_sat_am`.
+With orbital angular momentum $h=\mu n a^2$, the total during a tidal step is $L=I\Omega+h$.
+At fixed $I$, each unit of angular momentum that the orbit gains costs the spin $\Omega$ units of energy.
+The orbit receives $n$ units. The difference heats the planet.
+For a tidal power $P$ (`Q_tidal_W`, W) from the interior, the rates of change are
+
+$$
+\dot h=\frac{P}{\Omega-n},\qquad \dot\Omega=-\frac{\dot h}{I},\qquad \dot a=\frac{2a\dot h}{h}.
+$$
+
+This follows the minus sign in Zahnle et al. (2015), [manuscript Eq. 27](https://arxiv.org/pdf/1508.01467#page=17).
+Korenaga (2023)[^cite-korenaga2023] prints a plus in Eq. 58. Both papers use $m$ in place of $\mu$.
+
+For positive power the orbit expands when $\Omega>n$ and shrinks when $\Omega<n$.
+A step that reaches synchronism stops with status 26. At zero power there is no tidal torque, but a change in $I$ can change the day at fixed $I\Omega$.
+See the [circular example](../Tutorials/orbit_tides.md#circular-orbit) and [energy check](../Validation/orbit/satellite.md#where-the-spin-energy-goes).
+
+### How a change in planet mass affects the moon
+
+How does the orbit change when the planet slowly loses mass?
+The moon moves outwards even without tides.
+
+A slow isotropic wind gives the planet no thrust. Gravity acts along the line between the bodies, so the specific orbital angular momentum $j=h/\mu$ stays constant.
+For a circular orbit $j^2=G(M+m)a$. Veras et al. (2011)[^cite-veras2011] give the expansion law in Eq. 18.
+
+In the initial loops, the configured distance refers to the mass before outgassing.
+Before each tidal advance, `ps0d` compares the current mass $M_1$ with the mass $M_0$ at the last accepted orbit (`M_planet_ps0d`).
+The subscripts 0 and 1 denote the states before and after the mass change, with the lunar mass fixed.
+The separation $a$ (m) and the total angular momentum $L$ (kg m²/s) change according to
+
+$$
+a_1=a_0\frac{M_0+m}{M_1+m},\qquad L_1=L_0+(\mu_1-\mu_0)j.
+$$
+
+The gas carries away orbital angular momentum. The model omits the spin angular momentum that the gas takes from the planet.
+
+- The orbit adjusts even at zero power or when the interior skips a step. Only a step with positive tidal work must stop at synchronism.
+- A numerical change in the mass estimate affects the distance in the same way as a physical change.
+- The same rule applies to mass gains, including those from impacts. It does not model the impulse of a collision.
+
+**Where this is checked.** See the [comparison with two-body motion](../Validation/orbit/satellite.md#slow-loss-of-planet-mass).
+
+### Satellite tides from a spectrum
+
+The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evolve the separation, the orbital eccentricity and both spin rates.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -382,14 +410,16 @@ Limits of a repeated step:
 
 ## Compatibility between orbit models and tidal modules
 
-A tidal module makes up to two things available: the scalar
-`hf_row['Imk2']`, and/or the full per-mode spectrum in `tides_o`. Which one
-an orbit model reads is exactly what its `0d`/`1d` suffix tracks -- a `0d`
-model reads the scalar path, a `1d` model reads `tides_o` directly.
+The star-planet model `sp0d` reads the scalar `Imk2`.
+The circular satellite model `ps0d` reads the tidal power `Q_tidal_W` from the interior.
+With Obliqua or LovePy, set `orbit.perturber = "satellite"` so that the power comes from tides raised by the moon.
+LovePy assumes synchronous rotation and gives zero tidal heat on a circular orbit.
+Use Obliqua to calculate the heat from asynchronous rotation.
+The spectral models read the response at each frequency from `tides_o`.
 
 **What each tidal module provides:**
 
-| `orbit.module` | `Imk2` | `tides_o` | `hf_row['F_tidal']` |
+| `orbit.module` | `Imk2` | `tides_o` | `hf_row['Q_tidal_W']` |
 |---|---|---|---|
 | `dummy` | Yes | No | Yes |
 | `lovepy` | Yes | Yes | yes |
@@ -402,7 +432,7 @@ model reads the scalar path, a `1d` model reads `tides_o` directly.
 | `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
 | `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` |
 | `parameterized` | -- | none (`orbit.module = 'none'` is required) |
-| `ps0d` | `hf_row['F_tidal']` | `dummy`, `lovepy`, `obliqua` |
+| `ps0d` | `hf_row['Q_tidal_W']` | `dummy`, or `lovepy` and `obliqua` with `orbit.perturber = 'satellite'` |
 | `ps1d` | `tides_o`, (both `primary='planet', perturber='satellite'` and `primary='satellite', perturber='planet'`) | `lovepy`, `obliqua` |
 | `ps1d_evec` | Same as `ps1d`, plus `evection_angle` | `lovepy`, `obliqua` (Note that `lovepy` breaks down at high eccentricities, so it is not recommended for this case) |
 
@@ -545,9 +575,40 @@ oblateness-driven precession), the controller ramps `C_int` linearly
 across the call's accepted substeps, rescaling `axial_period` at each one
 to conserve `C_int * Omega_p` (angular momentum).
 
-`ps0d` additionally gets a **cumulative drift cap**: `ps0d` has no
-eccentricity or spin feedback of its own, so many small, individually-legal
-substeps can compound into a large silent migration within a single call.
+### How tidal heat limits the interior step
+
+With `ps0d`, the mantle can release enough tidal heat in one interior step to change the orbit appreciably.
+PROTEUS estimates the power $P$ (W) from the current heat per unit mass and the mass of each mantle shell.
+If a restart lacks shell masses, it uses the largest heat rate per kg times the mantle mass as an upper bound.
+Zero power imposes no time limit.
+
+Let $x$ be the fractional change in orbital angular momentum $h$ after the [mass adjustment](#how-a-change-in-planet-mass-affects-the-moon).
+At fixed inertia $I$, conservation of angular momentum gives $a'=a(1+x)^2$ and $\Omega'=\Omega-hx/I$.
+In the direction of tidal transfer, find the first change that reaches either `orbit.solver.max_rel_da` in distance or `orbit.solver.max_rel_dOmega` in spin.
+Use the change to synchronism if it comes first, so that the next step can use an updated power.
+The estimated upper limit for the interior step is $0.9(E-E')/P$ seconds, even below `params.dt.minimum`.
+Here $E-E'$ is the [mechanical energy loss](#how-heat-changes-a-circular-orbit) in joules at that limit. The factor 0.9 leaves a margin for changes in power and inertia.
+The initial loops only set the orbit, so the limit applies from the first solve after them.
+Near synchronism, a small energy difference can keep the step below the usual minimum for many successive steps.
+If the estimated interval is too short to advance the model clock, the orbit solver checks the requested step for synchronism instead.
+
+### Which interval supplies the heat?
+
+After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\Omega$.
+The latter measures the fractional spin change due to tides alone.
+If either limit is exceeded, the solver completes the interior step and logs the largest value of each change.
+The sum of mechanical losses at fixed inertia must match the heat over the full interval to a relative tolerance of $10^{-4}$.
+The heat budget excludes the work due to a change in inertia.
+
+A skipped interior solve adds no heat, even if the table still shows the last power.
+Aragog starts the next solve at the current model time.
+SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
+The orbit loses the heat produced between the actual start and end of the solve, from the first solve after the initial loops.
+The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
+On resume, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
+If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
+Before each solve the run stops if the restart file does not match `ps0d_time_yr`, and after a failed solve if that solve changed the file.
+The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.
 
 ## Termination criteria
 
@@ -611,8 +672,12 @@ Orbital and rotational state feed three physical stopping conditions
 
 [^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
 
+[^cite-zahnle2015]: K. J. Zahnle, R. Lupu, A. Dobrovolskis, N. H. Sleep, *[The tethered Moon](https://doi.org/10.1016/j.epsl.2015.06.058)*, Earth and Planetary Science Letters, 427, 74-82, 2015.
+
 [^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
 
 [^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019je006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
 
 [^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO2- or SO2-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, 2026. Submitted to The Astrophysical Journal. [SciX](https://scixplorer.org/abs/2026arXiv260903144P/abstract).
+
+[^cite-veras2011]: D. Veras, M. C. Wyatt, A. J. Mustill, A. Bonsor, J. J. Eldridge, *[The great escape: how exoplanets and smaller bodies desert dying stars](https://doi.org/10.1111/j.1365-2966.2011.19393.x)*, Monthly Notices of the Royal Astronomical Society, 417, 2104-2123, 2011. [SciX](https://scixplorer.org/abs/2011MNRAS.417.2104V/abstract).

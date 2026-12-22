@@ -1963,7 +1963,7 @@
           "value": 0
         }
       ],
-      "description": "Satellite initial orbital eccentricity [dimensionless].",
+      "description": "Satellite initial orbital eccentricity [dimensionless]. Use zero for ps0d.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2047,7 +2047,7 @@
         "ps1d_evec"
       ],
       "bounds": null,
-      "description": "Select planet-satellite orbit module to use. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.",
+      "description": "Select the planet-satellite orbit model. The circular ps0d model uses interior tidal power and reduced mass. Choices: 'none', 'ps0d', 'ps1d', 'ps1d_evec'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2221,7 +2221,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum tolerated relative change in semi-major axis per substep.",
+      "description": "Maximum tolerated relative change in semi-major axis per substep. For ps0d this also limits the interior step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2263,7 +2263,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum tolerated relative change in a spin rate per substep.",
+      "description": "Maximum tolerated relative change in a spin rate per substep. For ps0d the tidal spin change also limits the interior step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14427,7 +14427,7 @@
         "orbit.planet_satellite_model",
         "orbit.star_planet_model"
       ],
-      "doc": "sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the scalar ``Imk2`` instead (which ``dummy`` does provide), so they are unrestricted here; see \"Compatibility between orbit models and tidal modules\" in docs/Explanations/orbit.md."
+      "doc": "sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads ``Imk2`` and ``ps0d`` reads the interior tidal power in W, so both are unrestricted here; see \"Compatibility between orbit models and tidal modules\" in docs/Explanations/orbit.md."
     },
     {
       "validator": "parameterized_excludes_accretion",

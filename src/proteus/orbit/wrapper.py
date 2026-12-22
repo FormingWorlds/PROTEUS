@@ -358,8 +358,11 @@ def run_orbit(
             _update_tides(hf_row, config, dirs, tides_o, interior_o)
         tides_o.needs_response = False
 
-    # Use config parameters as initial guess
-    if current_time <= 1:
+    # Use config parameters as initial guess. The ps0d orbit pays for every solve after the
+    # initial loops (ic = 1), also within the first year.
+    circular = config.orbit.planet_satellite_model == 'ps0d'
+    initial = interior_o.ic == 1 if circular else current_time <= 1
+    if initial:
         # Set independent orbital parameters from config.
         hf_row['semimajorax'] = config.orbit.semimajoraxis * AU
         hf_row['eccentricity'] = config.orbit.eccentricity
@@ -434,10 +437,13 @@ def run_orbit(
         # Set independent orbital parameters, through the desired method... (Planet-Satellite)
         if config.orbit.planet_satellite_model is not None:
             # set by orbital evolution, based on tidal love number
-            from proteus.orbit.satellite import evolve_orbit_satellite
+            from proteus.orbit.satellite import SatelliteOrbitError, evolve_orbit_satellite
 
             try:
                 evolve_orbit_satellite(hf_row, config, dirs, tides_o, interior_o)
+            except SatelliteOrbitError as err:
+                UpdateStatusfile(dirs, 26, detail=str(err))
+                raise
             except Exception as err:
                 UpdateStatusfile(dirs, 26)
                 raise RuntimeError(
@@ -455,6 +461,22 @@ def run_orbit(
 
         # Update satellite orbital period, from independent variables above
         update_period_sat(hf_row)
+
+    if circular:
+        if initial:
+            from proteus.orbit.satellite import SatelliteOrbitError, check_ps0d_surface
+
+            try:
+                check_ps0d_surface(hf_row, initial=True)
+            except SatelliteOrbitError as err:
+                UpdateStatusfile(dirs, 26, detail=str(err))
+                raise
+            hf_row['M_planet_ps0d'] = hf_row['M_planet']
+            hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
+        # SPIDER restarts from its own state, the other modules at the model time.
+        own_state = initial or config.interior_energetics.module == 'spider'
+        hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if own_state else hf_row['Time']
+        hf_row['ps0d_law'] = 1.0
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

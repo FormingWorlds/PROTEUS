@@ -3888,3 +3888,74 @@ def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
     assert 'planet.fO2_source = "user_constant"' in str(exc.value)
     path.write_text(text + '[planet]\nfO2_source = "user_constant"\n')
     assert read_config_object(path).planet.fO2_source == 'user_constant'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('include', [None, False, True])
+def test_ps0d_requires_satellite_at_load(tmp_path, include):
+    """Only an enabled moon supplies a mass and an orbital distance."""
+
+    def select(raw):
+        """Set the model and optionally supply the satellite flag."""
+        raw['orbit']['planet_satellite_model'] = 'ps0d'
+        raw['orbit']['satellite'] = {} if include is None else {'include_satellite': include}
+
+    path = _write_variant(tmp_path, 'moon.toml', select)
+    if include:
+        orbit = read_config_object(path).orbit
+        assert orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite
+    else:
+        with pytest.raises(ValueError, match='include_satellite'):
+            read_config_object(path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['lovepy', 'obliqua', 'dummy'])
+def test_ps0d_requires_circular_satellite_tides(module):
+    """Reject eccentricity and prevent stellar tides from moving the moon."""
+    from proteus.config._config import ps0d_requires_satellite
+    from proteus.config._orbit import Orbit, Satellite
+
+    orbit = Orbit(
+        module=module,
+        planet_satellite_model='ps0d',
+        perturber='satellite',
+        satellite=Satellite(include_satellite=True),
+    )
+    assert ps0d_requires_satellite(None, None, orbit) is None
+    orbit.satellite.eccentricity_sat = 0.05
+    with pytest.raises(ValueError, match='eccentricity_sat'):
+        ps0d_requires_satellite(None, None, orbit)
+    orbit.satellite.eccentricity_sat = 0.0
+    orbit.perturber = 'star'
+    if module == 'dummy':
+        assert ps0d_requires_satellite(None, None, orbit) is None
+    else:
+        with pytest.raises(ValueError, match='perturber'):
+            ps0d_requires_satellite(None, None, orbit)
+
+
+@pytest.mark.unit
+def test_ps0d_eccentricity_domain():
+    """Only a numeric zero denotes a circular satellite orbit."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    from proteus.config._config import ps0d_requires_satellite
+    from proteus.config._orbit import Orbit, Satellite
+
+    @given(st.floats() | st.booleans() | st.just(0))
+    def check(value):
+        """Exercise the satellite field and the model validator together."""
+        if not isinstance(value, bool) and value == 0:
+            moon = Satellite(include_satellite=True, eccentricity_sat=value)
+            orbit = Orbit(planet_satellite_model='ps0d', satellite=moon)
+            assert ps0d_requires_satellite(None, None, orbit) is None
+            return
+        with pytest.raises(ValueError):
+            moon = Satellite(include_satellite=True, eccentricity_sat=value)
+            orbit = Orbit(planet_satellite_model='ps0d', satellite=moon)
+            ps0d_requires_satellite(None, None, orbit)
+
+    check()

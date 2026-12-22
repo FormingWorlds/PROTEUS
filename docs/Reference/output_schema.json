@@ -492,6 +492,85 @@
       "consumers_possible": []
     },
     {
+      "name": "M_planet_ps0d",
+      "unit": "kg",
+      "description": "planet mass at the last accepted ps0d orbit",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/satellite.py",
+          "condition": "orbit.satellite = true"
+        },
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "orbit"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "ps0d_dt_yr",
+      "unit": "yr",
+      "description": "next orbital substep for ps0d",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/satellite.py",
+          "condition": "orbit.satellite = true"
+        },
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "orbit"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "ps0d_law",
+      "unit": "1",
+      "description": "1 for ps0d with reduced mass, 0 otherwise",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "ps0d_time_yr",
+      "unit": "yr",
+      "description": "interior time up to which the ps0d orbit has lost the tidal heat",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "main loop",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "axial_period_sat",
       "unit": "s",
       "description": "day length of satellite around its axis",
@@ -2007,7 +2086,6 @@
       ],
       "consumers": [
         "interior_energetics",
-        "orbit",
         "plot",
         "utils"
       ],
@@ -2296,6 +2374,7 @@
         "interior_energetics",
         "interior_struct",
         "main loop",
+        "orbit",
         "outgas"
       ],
       "consumers_possible": []
@@ -2759,11 +2838,21 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/boundary.py",
+          "condition": "interior_energetics.module = \"boundary\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/dummy.py",
+          "condition": "interior_energetics.module = \"dummy\""
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "orbit"
+      ],
       "consumers_possible": []
     },
     {

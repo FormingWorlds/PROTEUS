@@ -3169,3 +3169,78 @@ class TestMetalActivityCap:
         assert _next_step_afe(0.03, 0.55, 0.495) == pytest.approx(
             _next_step_afe(0.03, 0.50, 0.55), rel=1e-12
         )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('period', [86400.0, 4.0e6, 14400.0])
+@pytest.mark.parametrize('flux', [1.0, 10.0, 1e5])
+def test_ps0d_limits_the_heat_interval(period, flux, caplog):
+    """A fresh tidal profile limits inward and outward motion even below the floor."""
+    from proteus.config._orbit import OrbitSolver
+    from proteus.interior_energetics.timestep import next_step
+    from proteus.orbit.common import Tides_t
+    from proteus.orbit.satellite import evolve_orbit_satellite
+    from proteus.utils.constants import const_G, secs_per_year
+
+    cfg = _make_config()
+    cfg.orbit = SimpleNamespace(planet_satellite_model='ps0d', solver=OrbitSolver())
+    cfg.interior_energetics = SimpleNamespace(module='aragog', heat_tidal=True)
+    mass, moon, radius, a = 5.972e24, 7.342e22, 6.371e6, 3.844e8
+    if period == 14400:
+        a = 3.5 * radius
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.mass = np.array([1.0e24, 2.0e24])
+    interior.radius = np.array([0.0, radius / 2, radius])
+    interior.density = np.full(2, 5500.0)
+    power = flux * 4 * np.pi * radius**2
+    interior.tides = np.array([0.0, power / interior.mass[1]])
+    row = dict(
+        Time=1e7,
+        F_atm=1e4,
+        Phi_global=1.0,
+        ps0d_law=1.0,
+        M_planet=mass,
+        M_int=mass,
+        M_sat=moon,
+        semimajorax_sat=a,
+        axial_period=period,
+        core_density=5500.0,
+        R_int=radius,
+        plan_sat_am=0.0,
+        C_int=0.0,
+        Q_tidal_W=0.0,
+        eccentricity_sat=0.0,
+        axial_period_sat=2.36e6,
+    )
+    hist = _make_hf_all(dt_prev=1e6)
+    with caplog.at_level('INFO'):
+        dt = next_step(cfg, {}, row, hist, 1.0, interior_o=interior)
+    assert 'ps0d' in caplog.text and f'{dt:.6g} yr' in caplog.text
+    assert next_step(cfg, {}, row, hist, 0.5, interior_o=interior) == pytest.approx(dt / 2)
+    for time_yr in (0.0, 0.6):
+        start = dict(row, Time=time_yr)
+        # The limit also holds in the first year, but the initial loops only set the orbit.
+        step = next_step(cfg, {}, start, hist, 1.0, interior_o=interior)
+        assert step == pytest.approx(min(1.0, dt))
+        interior.ic = 1
+        assert next_step(cfg, {}, start, hist, 1.0, interior_o=interior) == pytest.approx(1.0)
+        interior.ic = 2
+    assert row['C_int'] == 0.0 and row['Q_tidal_W'] == 0.0
+    interior.dt = dt
+    row['Q_tidal_W'] = power
+    evolve_orbit_satellite(row, cfg, {}, Tides_t(), interior)
+    da = row['semimajorax_sat'] / a - 1
+    dw = period / row['axial_period'] - 1
+    assert da * dw < 0 and (da > 0) == (
+        2 * np.pi / period > np.sqrt(const_G * (mass + moon) / a**3)
+    )
+    assert 0.89 < max(abs(da) / 0.01, abs(dw) / 0.02) < 0.91
+    if period == 14400:
+        assert 0.0089 < da < 0.0091
+        assert abs(dw) < 0.01
+    if flux > 10:
+        assert dt < cfg.params.dt.minimum
+    loss = row['C_int'] * 2 * np.pi**2 * (1 / period**2 - 1 / row['axial_period'] ** 2)
+    gain = const_G * mass * moon / 2 * (1 / a - 1 / row['semimajorax_sat'])
+    assert loss - gain == pytest.approx(power * dt * secs_per_year, rel=1e-4)

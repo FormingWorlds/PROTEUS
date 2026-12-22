@@ -85,14 +85,16 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_resume_laws(start):
+    """Refuse incompatible orbit and oxygen laws before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
+            from proteus.orbit.resume import check_ps0d_restart
             from proteus.outgas.fo2_start import check_resume_oxygen
 
+            check_ps0d_restart(self.config.orbit, self.directories['output'])
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
         return start(self, **kwargs)
 
@@ -746,7 +748,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume_laws
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -834,6 +836,7 @@ class Proteus:
             assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
+            has_solver_clock,
             print_citation,
             print_header,
             print_module_configuration,
@@ -1256,9 +1259,10 @@ class Proteus:
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
 
-            restore_tracker_state(
-                self.config, self.directories, self.hf_row['Time'], self.interior_o
-            )
+            state_time = self.hf_row['Time']
+            if has_solver_clock(self.hf_row, self.config.interior_energetics.module):
+                state_time = self.hf_row['ps0d_time_yr']
+            restore_tracker_state(self.config, self.directories, state_time, self.interior_o)
 
             self.tides_o = restore_orbit(
                 self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o

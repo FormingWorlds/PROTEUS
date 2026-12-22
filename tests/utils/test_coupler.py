@@ -4905,7 +4905,7 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     Aragog names its snapshot with the sub-year form ``'884p700_int.nc'`` and
     also answers to the dot-decimal and whole-year forms, so a directory
-    carrying any of them resumes. SPIDER writes ``'%.0f.json'``. The dummy
+    carrying any of them resumes. SPIDER writes the rounded year. The dummy
     and boundary interiors write no snapshot at all.
     """
     # Aragog: p-form first, dot-form second, whole-year last.
@@ -4922,6 +4922,12 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     # SPIDER keeps the whole-year JSON name (the SPIDER binary owns the file).
     assert _interior_snapshot_names(30.7, 'spider') == ['31.json']
+    # The binary rounds a half year up with llround, also to an odd year.
+    assert _interior_snapshot_names(30.5, 'spider') == ['31.json']
+    assert _interior_snapshot_names(0.49999999999999994, 'spider') == ['0.json']
+    # A row without a finite time names a file that does not exist, for each module.
+    assert _interior_snapshot_names(np.nan, 'spider') == ['nan.json']
+    assert _interior_snapshot_names(np.inf, 'spider') == ['inf.json']
 
     # Dummy and boundary write no interior snapshot: empty constraint.
     assert _interior_snapshot_names(30.7, 'dummy') == []
@@ -7687,6 +7693,120 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
     set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
     assert os.listdir(tmp_path) == ['5_int.nc']
     assert (tmp_path / '5_int.nc').read_text() == 'x'
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'rows,states,atm,kept,left',
+    [
+        # Equal steps of a SPIDER that lags 1 step: the state at 1200 yr belongs to no row.
+        ([(1100, 1000), (1200, 1100)], {1000: 1000, 1100: 1100, 1200: 1200}, 2, 1200, 1100),
+        # A skipped solve: 2 rows share a state, and the last atmosphere file is torn.
+        ([(1000, 1000), (1100, 1000)], {1000: 1000}, 1, 1000, 1000),
+        # Above 2.5 Gyr the loose time match of a dropped row accepts the shared state.
+        ([(3e9, 3e9), (3e9 + 100, 3e9)], {3000000000: 3e9}, 1, 3e9, 3000000000),
+        # A lost state: the walk goes back to the state before it.
+        ([(1100, 1000), (1200, 1100)], {1000: 1000, 1200: 1200}, 2, 1100, 1000),
+        # The state of a later step under the same name, far above the rounding of the time.
+        ([(9e8, 9e8), (1e9, 1e9)], {900000000: 9e8, 1000000000: 1e9 + 0.1}, 2, 9e8, 900000000),
+        # A file without a recorded time backs no row.
+        ([(900, 900), (1000, 1000)], {900: 900, 1000: None}, 2, 900, 900),
+        ([(900, 900), (1000, 1000)], {900: 900.1, 1000: 1000.1}, 2, None, None),
+    ],
+)
+def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
+    tmp_path, rows, states, atm, kept, left
+):
+    """The kept row holds the state whose heat the orbit has lost, and no later state stays.
+
+    ``rows`` are (Time, ps0d_time_yr) [yr], ``states`` maps a JSON name to the time it
+    records [yr], ``atm`` counts the rows with a readable atmosphere file, ``kept`` is the
+    ``Time`` of the kept row [yr] and ``left`` the largest JSON name that stays.
+    """
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name, time in states.items():
+        _write_spider_json(str(data / f'{name}.json'), time)
+    for i, (time, _) in enumerate(rows):
+        write = _write_valid_nc if i < atm else _write_corrupt_nc
+        write(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times([time for time, _ in rows])
+    table = table.assign(ps0d_law=1.0, ps0d_time_yr=[float(paid) for _, paid in rows])
+    if kept is None:
+        before = sorted(os.listdir(data))
+        with pytest.raises(RuntimeError, match='No complete interior'):
+            select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+        assert sorted(os.listdir(data)) == before
+        return
+    out, _ = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out.iloc[-1]['Time'] == kept
+    # SPIDER starts from the largest name. The later states are kept under another name.
+    assert max(int(p.stem) for p in data.glob('*.json')) == left
+    assert len(list(data.glob('*.json*'))) == len(states)
+    assert _snapshot_time(str(data / f'{left}.json')) == out.iloc[-1]['ps0d_time_yr']
+
+
+@pytest.mark.unit
+def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
+    """A lag of 10 steps keeps the state of the last row out of the latest snapshot times."""
+    from proteus.utils import archive
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    times = np.arange(1000.0, 1200.0, 10.0)
+    for time in times:
+        _write_spider_json(str(data / f'{time - 100:.0f}.json'), time - 100)
+        _write_valid_nc(str(data / (format_subyear_time(time - 100) + '_redox.nc')))
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not list(data.glob('*.json'))
+    table = _hf_times(times).assign(ps0d_law=1.0, ps0d_time_yr=times - 100)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert dropped == [] and out.iloc[-1]['Time'] == 1190
+    assert [p.name for p in data.glob('*.json')] == ['1090.json']
+    # The melt-redox tracker stores its state at the time of SPIDER.
+    assert (data / '1090p000_redox.nc').is_file()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'module,law,own',
+    [
+        ('spider', 1.0, True),
+        ('spider', 0.0, False),
+        ('spider', None, False),
+        ('aragog', 1.0, False),
+        ('dummy', 1.0, False),
+    ],
+)
+def test_only_spider_with_ps0d_has_its_own_clock_on_a_row(module, law, own):
+    """The other modules restart at the model time of the row."""
+    from proteus.utils.coupler import has_solver_clock
+
+    row = {} if law is None else {'ps0d_law': law}
+    assert has_solver_clock(row, module) == own
+    assert has_solver_clock(pd.Series(row, dtype=float), module) == own
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('age', [0.0, 1.0, 1000.25, 1e9, 4.5e9])
+def test_an_exact_snapshot_match_allows_one_rounding_unit(tmp_path, age):
+    """The strict comparison holds at any age, and needs a recorded time."""
+    path = str(tmp_path / 'a.json')
+    unit = np.spacing(age)
+    for time, match in [
+        (age, True),
+        (age + unit, True),
+        (age + 2 * unit, False),
+        (age - 2 * unit, False),
+        (None, False),
+    ]:
+        _write_spider_json(path, time)
+        assert _snapshot_belongs_to(path, age, exact=True) == match
+    _write_spider_json(path, 'nan')
+    assert not _snapshot_belongs_to(path, age, exact=True)
 
 
 @pytest.mark.unit

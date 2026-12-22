@@ -931,6 +931,7 @@ class BoundaryRunner:
         # Calculate boundary layer thickness
         delta = self.boundary_layer_thickness(T_p_final, T_surf_final, phi_conv_final)
 
+        tidal_watts = self.tidal_term * self.mantle_mass if self.use_tidal_heating else 0.0
         output = {
             'T_magma': T_p_final,
             'T_pot': T_p_final,
@@ -942,9 +943,8 @@ class BoundaryRunner:
             'RF_depth': rf_depth,
             'M_mantle_liquid': m_liquid,
             'M_mantle_solid': m_solid,
-            'F_tidal': self.tidal_term * self.mantle_mass / (4 * np.pi * self.planet_radius**2)
-            if self.use_tidal_heating
-            else 0.0,
+            'Q_tidal_W': tidal_watts,
+            'F_tidal': tidal_watts / (4 * np.pi * self.planet_radius**2),
             'M_mantle': self.mantle_mass,
             'boundary_layer_thickness': delta,
             # The mantle's own effective specific heat, latent heat included and core excluded.

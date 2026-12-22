@@ -1068,6 +1068,20 @@ def test_radius_int_converts_earth_radii_to_metres():
     assert any('radius-specified' in w for w in report.warnings)
 
 
+def test_lovepy_satellite_uses_lunar_tides():
+    """A circular moon can use only the power of the tide it raises."""
+    v2 = _minimal_spider_v2()
+    v2['orbit'].update(
+        module='lovepy', satellite=True, mass_sat=7.347e22, semimajoraxis_sat=3e8
+    )
+    flat, report = _translate(v2)
+    assert flat['orbit.planet_satellite_model'] == 'ps0d'
+    assert flat['orbit.perturber'] == 'satellite'
+    assert any(
+        'orbit.perturber' in warning and 'zero' in warning for warning in report.warnings
+    )
+
+
 def test_orbit_satellite_sma_converts_metres_to_earth_radii():
     """A 2.0 orbit.semimajoraxis_sat (metres) converts to 3.0's R_earth-valued
     orbit.satellite.semimajoraxis_sat, not AU.

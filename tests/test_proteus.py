@@ -266,6 +266,26 @@ def test_resume_uses_the_history_returned_by_the_snapshot_selector(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'module,law,time', [('spider', 1, 300), ('spider', 0, 400), ('aragog', 1, 400)]
+)
+def test_resume_reads_the_redox_tracker_at_the_time_of_the_interior_state(
+    tmp_path, module, law, time
+):
+    """A lagging SPIDER with ps0d resumes from the state at ``ps0d_time_yr``."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module=module)
+    history = _make_hf_df().assign(ps0d_law=law, ps0d_time_yr=300)
+    seen = []
+    tracker = patch(
+        'proteus.interior_chem.redox.restore_tracker_state',
+        lambda config, dirs, at, interior: seen.append(at),
+    )
+    _resume_with_patches(p, history, tracker)
+    assert seen == [time]
+    assert p.hf_row['Time'] == 400
+
+
+@pytest.mark.unit
 def test_short_resume_preserves_snapshots(tmp_path):
     """Refuse a four-row history after a torn fifth pair and keep both halves."""
     from netCDF4 import Dataset
@@ -7283,3 +7303,36 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         assert ds.dt_yr == pytest.approx(0.5)
         assert ds['satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)
+
+
+@pytest.mark.parametrize('requested', ['ps0d', None])
+def test_ps0d_refusal_preserves_output(tmp_path, requested):
+    """An unmarked lunar orbit cannot supply the reduced-mass angular momentum."""
+    from hashlib import sha256
+
+    p = _make_proteus_instance(tmp_path)
+    p.config.orbit.planet_satellite_model = requested
+    with (tmp_path / 'init_coupler.toml').open('a') as f:
+        f.write('\n[orbit]\nplanet_satellite_model = "ps0d"\n')
+    (tmp_path / 'runtime_helpfile.csv').write_text('Time\tplan_sat_am\n2\t3.8e34\n')
+    (tmp_path / 'status').write_text('12\nFinished\n')
+
+    def checksums():
+        """Hash every file in the output tree."""
+        return {
+            file: sha256(file.read_bytes()).digest()
+            for file in tmp_path.rglob('*')
+            if file.is_file()
+        }
+
+    before = checksums()
+    assert len(before) >= 3
+    with (
+        patch('proteus.proteus.UpdateStatusfile', side_effect=AssertionError('status write')),
+        pytest.raises(
+            RuntimeError,
+            match='reduced-mass spin law' if requested else 'different satellite model',
+        ),
+    ):
+        p.start(resume=True, offline=True)
+    assert checksums() == before
