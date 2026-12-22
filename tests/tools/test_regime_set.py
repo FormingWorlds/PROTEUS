@@ -248,7 +248,8 @@ def test_event_windows():
             H2O_bar=i,
             N2_bar=5.0,
             R_int=(i - 9) ** 2,
-            evection_dt_cap_yr=i > 6,
+            evection_zone=i > 6,
+            evection_dt_cap_yr=np.inf,
             Phi_global=(14 - i) / 14,
         )
     )
@@ -261,6 +262,62 @@ def test_event_windows():
         suite.event_index(11, frame)
     with pytest.raises(ValueError, match='usable event'):
         suite.event_index(15, frame.assign(N2_bar=30.0))
+
+
+@pytest.mark.parametrize(
+    ('cases', 'error'),
+    [
+        (['1', '10'], 'prepare'),
+        (['22', '2', '--positive'], 'positive'),
+        (['1', '2', '--restart', '8'], 'restart'),
+        (['1', '1'], 'duplicate'),
+    ],
+)
+def test_invalid_batch(tmp_path, monkeypatch, cases, error):
+    """Reject the entire list before the first valid case reaches the scheduler."""
+    calls = []
+
+    def record(*cmd, **kwargs):
+        """Return a job ID if an invalid batch reaches Slurm."""
+        calls.append(cmd[0])
+        return '456' if cmd[0] == 'sbatch' else 'b' * 40
+
+    monkeypatch.setattr(suite, 'run', record)
+    with pytest.raises(ValueError, match=error):
+        suite.main(
+            [
+                'submit',
+                '--ledger',
+                str(tmp_path / 'jobs'),
+                '--ref',
+                'HEAD',
+                '--host',
+                'habrok',
+                '--case',
+                *cases,
+            ]
+        )
+    assert 'sbatch' not in calls
+    assert not (tmp_path / 'jobs').exists()
+
+
+def test_moon_input_in_job_folder(tmp_path, monkeypatch):
+    """The control and replay use the same satellite data outside the checkout."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
+    config = tomllib.loads(CASES[20].read_text())
+    source = _ROOT / config['orbit']['satellite']['love_number_sat']
+    assert source.is_file()
+
+    def control(options, name):
+        """Locate evection after the first four advances."""
+        assert name == 'control'
+        assert Path(options['orbit']['satellite']['love_number_sat']) == source
+        return pd.DataFrame(dict(evection_zone=[0] * 6 + [1], evection_dt_cap_yr=np.inf)), 13
+
+    monkeypatch.setattr(suite, 'leg', control)
+    assert suite.prepare(config, 20) == 2
+    assert Path(config['orbit']['satellite']['love_number_sat']) == source
 
 
 def test_submission_variants(tmp_path, monkeypatch):
@@ -523,6 +580,11 @@ def test_submit_collect(tmp_path, monkeypatch):
 
     monkeypatch.setattr(suite, 'run', fetch)
     compare = ['collect', *args, '--reference', str(refs), '--previous', str(refs)]
+    assert suite.main([*compare[:-1], str(tmp_path / 'absent')])
+    failed = json.loads((ledger / 'report.json').read_text())['03']
+    assert failed['state'] == 'FAIL'
+    assert failed['changes']['reference'] == {}
+    assert (ledger / '03.csv').is_file()
     assert not suite.main(compare)
     row = json.loads((ledger / 'report.json').read_text())['03']
     assert row['state'] == 'PASS' and row['flags']['clipped_rows'] == 2
@@ -815,6 +877,75 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
     assert pd.read_csv(tmp_path / 'rows.csv.gz').Time.tolist() == list(range(8, 21))
 
 
+def test_evection_zone(tmp_path):
+    """Use the stored controller flag even when the time step has no cap."""
+    from netCDF4 import Dataset
+
+    from proteus.utils.helper import format_subyear_time
+
+    frame = pd.DataFrame(dict(Time=np.arange(8, dtype=float), evection_dt_cap_yr=np.inf))
+    for age in frame.Time[1:]:
+        with Dataset(tmp_path / (format_subyear_time(age) + '_orbit.nc'), 'w') as ds:
+            ds.Time = age
+            ds.zone = int(age >= 6)
+    result = suite.evection_rows(frame, tmp_path)
+    assert suite.event_index(20, result) == 6
+    assert result.evection_zone.tolist() == [False] * 6 + [True, True]
+    assert np.isfinite(result.to_numpy(dtype=float)).all()
+    for bad in (np.nan, -np.inf):
+        with pytest.raises(ValueError, match='cap'):
+            suite.evection_rows(frame.assign(evection_dt_cap_yr=bad), tmp_path)
+
+
+def test_impact_before_remelt(monkeypatch):
+    """Check melt on the landing step before the remelt changes the row."""
+    from types import SimpleNamespace
+
+    from proteus.accretion import wrapper
+
+    calls = []
+
+    def apply(handler, event):
+        """Apply a synthetic remelt on the current row."""
+        calls.append(event)
+        handler.hf_row['Phi_global'] = 0.6
+
+    monkeypatch.setattr(wrapper, 'apply_impact', apply)
+    model = SimpleNamespace(hf_row={'Phi_global': 0.39})
+    with suite.check_impact_melt():
+        wrapper.apply_impact(model, 1)
+        assert model.hf_row['Phi_global'] == pytest.approx(0.6)
+        for value in (0.4, np.nan, -0.01):
+            model.hf_row['Phi_global'] = value
+            with pytest.raises(ValueError, match='partial solidification'):
+                wrapper.apply_impact(model, 2)
+    assert calls == [1]
+    assert wrapper.apply_impact is apply
+
+
+def test_retention_without_escape():
+    """A consistent phase sum cannot hide a change to the inventory."""
+    cfg = read_config_object(CASES[8])
+    assert not cfg.escape.module
+    frame = inventory()
+    assert suite.closure(frame, cfg)['H_kg_error'] == pytest.approx(0)
+    frame.loc[4, ['H_kg_atm', 'H_kg_total']] = [1, 8]
+    with pytest.raises(ValueError, match='H escape imbalance'):
+        suite.closure(frame, cfg)
+
+
+@pytest.mark.parametrize('field', ['modules', 'tables'])
+def test_scatter_installation(field):
+    """Two starts with different module revisions or data files cannot set a tolerance."""
+    records = {i: _cooling_record(seed=i) for i in range(2)}
+    for _, result, _ in records.values():
+        result.update(modules={'aragog': 'abc'}, tables={'eos': '123'})
+    assert suite.snapshot(records, [], True)['starts'] == 2
+    records[1][1][field] = {'other': '456'}
+    with pytest.raises(ValueError, match='mixed scatter'):
+        suite.snapshot(records, [], True)
+
+
 def test_control_event_time(tmp_path, monkeypatch):
     """Preserve fractional years in an impact taken from a continuous trajectory."""
     from proteus.accretion.common import read_timeline
@@ -875,6 +1006,23 @@ def test_compute_manifest(tmp_path, monkeypatch):
     assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
     result = json.loads((tmp_path / 'manifest.json').read_text())
     assert result['modules'] == dict(PROTEUS='abc', aragog='abc')
+    for dirty in (root / 'aragog', root / 'input/all_options.toml'):
+
+        def status(*args):
+            """Report a tracked edit only when the query includes its location."""
+            if 'rev-parse' in args:
+                return 'abc'
+            if (
+                Path(args[2]) == dirty
+                or 'input/all_options.toml' in args
+                and dirty.name == 'all_options.toml'
+            ):
+                return ' M file'
+            return ''
+
+        monkeypatch.setattr(suite, 'run', status)
+        with pytest.raises(ValueError, match='modified|requested commit'):
+            suite.provenance(job, cfg)
     assert len(result['tables']) == 4
     for files in result['tables'].values():
         assert files == {'r12/solid': '900150983cd24fb0d6963f7d28e17f72'}
@@ -1701,3 +1849,105 @@ def test_pair_scatter_at_half_percent(delta, expected):
     assert suite.above_half_percent(dict(values=values, spread=spread)) == expected
     spread['Phi_global@1.0'] = 1e-8
     assert 'Phi_global@1.0' in suite.above_half_percent(dict(values=values, spread=spread))
+
+
+def test_interrupted_measurement(tmp_path, monkeypatch):
+    """A failed CSV write must leave the path free for a repeat measurement."""
+    path = tmp_path / '12.csv'
+    sample = suite.snapshot({0: _cooling_record()}, [], False)
+
+    def full(*_):
+        """Simulate a full disk after the trajectory write."""
+        raise OSError('disk full')
+
+    with monkeypatch.context() as context:
+        context.setattr(suite.csv, 'writer', full)
+        with pytest.raises(OSError, match='disk full'):
+            suite.save_csv(path, sample)
+    assert not path.exists()
+    assert not path.with_suffix('.npz').exists()
+    suite.save_csv(path, sample)
+    assert suite.load_csv(path) == sample
+
+
+def test_target_defaults(tmp_path, monkeypatch):
+    """Use the target checkout for the control and keep the case stop and spectrum."""
+    monkeypatch.chdir(tmp_path)
+    for name in ('RAD_DIR', 'FWL_DATA'):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
+    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {1}, raising=False)
+    monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
+    monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
+    path = tmp_path / 'case.toml'
+    options = tomllib.loads((_ROOT / 'input/all_options.toml').read_text())
+    source = CASES[0].read_text()
+    assert source.count('mass_tot = 1.0\n') == 1
+    path.write_text(source.replace('mass_tot = 1.0\n', 'mass_tot = 7.0\n'))
+    job = dict(
+        case=0,
+        seed=0,
+        config=suite.digest(path),
+        method='maximum',
+        hysteresis=3,
+        data=None,
+        restart=0,
+    )
+    suite.write(tmp_path / 'job.json', job)
+
+    def observe(config, name, limit, resume):
+        """Stop after the actual input reaches the model boundary."""
+        assert config['planet'] == options['planet']
+        assert config['params']['stop'] == tomllib.loads(source)['params']['stop']
+        assert config['atmos_clim']['spectral_bands'] == '64'
+        assert config['params']['dt']['method'] == 'maximum'
+        assert config['params']['dt']['hysteresis_iters'] == 3
+        assert name == 'planet' and limit == 12 and not resume
+        raise RuntimeError('input checked')
+
+    monkeypatch.setattr(suite, 'leg', observe)
+    with pytest.raises(RuntimeError, match='input checked'):
+        suite.execute()
+
+
+def test_impact_replay(tmp_path, monkeypatch):
+    """The row before landing can still be above the melt threshold."""
+    monkeypatch.chdir(tmp_path)
+    for name in ('RAD_DIR', 'FWL_DATA'):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {1}, raising=False)
+    monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
+    monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
+    path = tmp_path / 'case.toml'
+    path.write_bytes(CASES[21].read_bytes())
+    (tmp_path / 'impact.csv').write_bytes((suite.INPUT / 'impact.csv').read_bytes())
+    job = dict(case=21, seed=0, config=suite.digest(path), method=None, data=None, restart=0)
+    suite.write(tmp_path / 'job.json', job)
+    suite.write(tmp_path / 'manifest.json', {})
+    monkeypatch.setattr(suite, 'inspect_run', lambda *_: ({}, {}, None))
+    observed = []
+
+    def replay(config, name, limit=None, resume=False, **kwargs):
+        """Locate the control crossing at year 9 and apply the impact there."""
+        times = np.arange(10 if name == 'control' else limit + 1)
+        frame = pd.DataFrame(
+            dict(Time=times, Phi_global=np.maximum(0, (14 - times) / 14), f_remelt=0.0)
+        )
+        for column in suite.TRACK:
+            if column not in frame:
+                frame[column] = 0.0
+        if name == 'control':
+            return frame, 10
+        if resume:
+            age = pd.read_csv(config['accretion']['timeline']['timeline_path']).time.iloc[0]
+            assert age == pytest.approx(9)
+            assert frame.Phi_global[8] > 0.4 > frame.Phi_global[9]
+            frame.loc[9, 'f_remelt'] = 0.3
+            frame.loc[9, 'Phi_global'] = 0.6
+            observed.append(age)
+        return frame, 12
+
+    monkeypatch.setattr(suite, 'leg', replay)
+    suite.execute()
+    assert observed == [9]
+    assert json.loads(Path('result.json').read_text())['offset'] == 5

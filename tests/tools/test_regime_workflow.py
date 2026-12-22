@@ -21,6 +21,7 @@ def request_and_report(tmp_path, monkeypatch):
         'repository_dispatch': {'types': ['regime-report']},
     }
     jobs = workflow['jobs']
+    assert jobs['report']['steps'][-1]['run'] == 'test ! -f attention'
     for job, event in [('request', 'workflow_dispatch'), ('report', 'repository_dispatch')]:
         assert (
             jobs[job]['if']
@@ -40,7 +41,8 @@ def request_and_report(tmp_path, monkeypatch):
     assert (
         sorted(cases - set(request['github'] + request['known_failures'])) == request['norma']
     )
-    cases.update(['22-plus', '03-short', '09-short', '13-short'])
+    assert sorted(request['variants']) == ['03-short', '09-short', '13-short', '22-plus']
+    cases.update(request['variants'])
     reply = dict(
         sha=request['sha'],
         run_id=request['run_id'],
