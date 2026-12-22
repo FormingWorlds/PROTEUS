@@ -66,16 +66,18 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
     tides_o = interior_o.tides_o
     interior_o.tides[:] = tides_o.call_heat
     if hf_row['Time'] + dt > 1:
-        # A lagging SPIDER solves dt from its own time, but the orbit starts at Time
+        # A lagging SPIDER solves dt from its own time, but the orbit starts at Time. When
+        # SPIDER does not reach Time, its step takes only its share of the heat owed.
         orbit_yr = interior_o.tidal_start_yr + dt - hf_row['Time']
         trial = copy(interior_o)
-        trial.dt = orbit_yr if orbit_yr > 0 else dt
+        trial.dt = max(orbit_yr, 0)
         lost, tides_o.response = follow_response(
             dict(hf_row), config, dirs, copy(tides_o), trial
         )
         owed = hf_row['tidal_heat_owed']
         if lost is not None or owed or not np.isclose(trial.dt, dt):
-            power = max(_lost_heat(lost, tides_o, trial) + owed, 0) / (dt * secs_per_year)
+            heat = max(_lost_heat(lost, tides_o, trial) + owed, 0)
+            power = heat / ((dt - min(orbit_yr, 0)) * secs_per_year)
             if not np.isfinite(power):
                 raise ValueError(f'Tidal heating of the next step is {power} W')
             call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
@@ -112,6 +114,5 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
 
 def _lost_heat(lost, tides_o, interior_o):
     """Energy [J] that the orbit and the spin lose in the ``interior_o.dt`` years of a step."""
-    if lost is not None:
-        return lost
-    return tidal_power(tides_o.call_heat, tides_o.heated_mass) * interior_o.dt * secs_per_year
+    call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
+    return call_power * interior_o.dt * secs_per_year if lost is None else lost
