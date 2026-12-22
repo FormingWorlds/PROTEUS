@@ -36,7 +36,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 **Why this check exists.** The tidal bulge turns the ellipse of the orbit slowly in its plane. This precession has a finite rate even when the orbit is almost a circle. The code gets the rate from a sum of small terms divided by $e^2$, with $e$ the eccentricity, so a small error in one term can give a very large rate with the wrong sign.
 
-**What it tests.** We give both bodies the same real Love number at every frequency: the tide follows the other body without delay. A distant star and a planet without rotation leave only the tidal part of the precession. We take the rate that `ps1d_evec` passes to its solver and compare it with the closed form at 12 eccentricities below 0.002, at every grid point of the [Hansen table](../../Explanations/orbit.md#hansen-coefficients) up to 0.3, and midway between them.
+**What it tests.** We give both bodies the same real Love number at every frequency: the tide follows the other body without delay. The value is 1.5, the Love number of a uniform fluid body, because `ps1d_evec` always uses 1.5 close to zero frequency. A distant star and a planet without rotation leave only the tidal part of the precession. We take the rate that `ps1d_evec` passes to its solver and compare it with the closed form at 12 eccentricities below 0.002, at every grid point of the [Hansen table](../../Explanations/orbit.md#hansen-coefficients) up to 0.3, and midway between them.
 
 **How we know the right answer.** Without delay, the bulge always points at the other body and its force depends only on the distance. Eqs. 6 and 7 of Ragozzine & Wolf (2009) then give the rate for a planet of mass $M_p$ and radius $R$ and a satellite of mass $M_s$:
 
