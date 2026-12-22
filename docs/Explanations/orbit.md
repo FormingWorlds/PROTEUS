@@ -445,6 +445,16 @@ The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evol
     parameters in `tides_o` through Obliqua's `lookup_from_interior` at the 
     start of the run.
 
+!!! warning "Length of the model step"
+    `ps1d` and `ps1d_evec` keep the Love numbers of the last tidal call for a whole
+    model step. A satellite that starts with a synchronous spin has no loss in its
+    mode $m = k = 2$ at this call, so nothing holds the spin while the other modes
+    accelerate it. For a moon at 3.5 planet radii with an eccentricity of 0.05, the spin
+    goes to 1.5 orbital frequencies in 1 step of 1 yr and returns in the next one. With
+    steps of 0.1 yr it stays within 0.3 % of 1. The eccentricity then falls to 0.0003 in
+    2 yr, against 0.027 with the long steps. The separation differs by less than 0.5 %.
+    Use short steps (`params.dt.maximum`) while the eccentricity of the satellite is high.
+
 ## Compatibility between orbit models and tidal modules
 
 The star-planet model `sp0d` reads the scalar `Imk2`.
