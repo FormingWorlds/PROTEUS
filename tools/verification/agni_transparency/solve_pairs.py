@@ -18,12 +18,12 @@ from proteus.utils.coupler import ZeroHelpfileRow
 gas, T_ref, pressures = sys.argv[1], float(sys.argv[2]), [float(p) for p in sys.argv[3:]]
 run = Proteus(config_path='input/dummy.toml')
 cfg, column = run.config, run.config.atmos_clim
-cfg.params.out.path = 'agni_transparency'
+cfg.params.out.path, cfg.params.out.plot_mod = 'agni_transparency', 0
 cfg.star.module, cfg.star.mors.spectrum_source = 'mors', 'phoenix'
 cfg.orbit.s0_factor, cfg.orbit.zenith_angle = 0.375, 48.19
 column.module, column.surf_state, column.agni.real_gas = 'agni', 'skin', True
 column.rayleigh = column.agni.rainout = column.agni.oceans = False
-column.agni.dx_max, column.agni.max_steps, column.agni.perturb_all = 15.0, 70, True
+column.agni.dx_max, column.agni.max_steps = 15.0, 70
 run.init_directories()
 run.loops = {'total': 0}
 run.hf_row = row = ZeroHelpfileRow() | {'T_surf': T_ref, 'T_magma': T_ref, gas + '_vmr': 1.0}

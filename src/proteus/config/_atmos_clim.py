@@ -268,7 +268,8 @@ class Agni:
     psurf_thresh: float
         Use the transparent solver below this surface pressure [bar]. At the limit
         AGNI solves the full column. With AGNI the grid must fit above p_top at this
-        pressure, so 0 is refused. The other modules do not read it.
+        pressure, so 0 is refused. The other modules do not read it. Keep it below
+        params.stop.escape.p_stop, or the run goes on without gas opacity before it ends.
     dx_max: float
         Nominal maximum step size to T(p) during the solver process, although this is dynamic.
     dx_max_ini: float
