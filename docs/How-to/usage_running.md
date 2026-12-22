@@ -76,11 +76,14 @@ The time, semi-major axis, eccentricity and spin period must be finite and match
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
 With `obliqua`, the snapshot also holds the interior profiles, so PROTEUS can [repeat the step](../Explanations/orbit.md#heat-of-a-repeated-step) after the restart.
+The trial of this first step can change the power of the saved heating, but not its depth profile.
+With SPIDER, also keep the interior snapshot of the time `ps0d_time_yr` in the selected row. It can be earlier than `Time`.
 The adaptive orbit solver uses the saved substep.
 If the snapshot has no substep (`dt_yr = -1`), the solver starts from `orbit.solver.dt0_yr`.
 PROTEUS then computes the response for the next step.
 
 **If the file is missing, damaged or inconsistent**, PROTEUS warns you that the first step is approximate.
+With `obliqua`, this includes a file without the interior profiles.
 The interior can read the heating and melt fraction from `data/tides_recent.dat`, which can belong to a different step.
 After that interior step, PROTEUS computes the planet's response to the star before it advances the orbit.
 The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.

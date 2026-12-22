@@ -264,7 +264,7 @@
       "producers": [
         {
           "file": "src/proteus/orbit/heat.py",
-          "condition": "always"
+          "condition": "orbit.star_planet_model = \"sp1d\", orbit.module = \"obliqua\""
         }
       ],
       "consumers": [

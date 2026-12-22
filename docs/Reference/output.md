@@ -62,6 +62,10 @@ The check can miss damage that affects both the data and the checksum.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
 
+With `sp1d` and `obliqua`, the file also holds the interior profiles from which PROTEUS computes the response again.
+The helpfile column `tidal_heat_owed` holds the heat that the mantle must still take.
+With SPIDER, a restart also needs the interior snapshot of the time `ps0d_time_yr`; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat)
+
 In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 *Satellite* means `ps1d` and `ps1d_evec`.
 
@@ -168,7 +172,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
 | `plan_star_am` | `kg m2 s-1` | angular momentum of star+planet | `orbit/orbit.py` | orbit.evolve = true |   |
-| `tidal_heat_owed` | `J` | energy lost by the sp1d orbit and the spin, less the tidal heat the interior took | `orbit/heat.py` | always | orbit |
+| `tidal_heat_owed` | `J` | energy lost by the sp1d orbit and the spin, less the tidal heat the interior took | `orbit/heat.py` | orbit.star_planet_model = "sp1d", orbit.module = "obliqua" | orbit |
 | `axial_period` | `s` | day length of planet around its axis | `orbit/common.py`<br>`orbit/orbit.py`<br>`orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true; orbit.satellite = true | atmos_clim, orbit, plot, utils |
 | `Imk2` | `1` | Imaginary part of k2 Love Number | `orbit/wrapper.py` | always | orbit |
 | `longitude` | `deg` | column longitude relative to substellar point | `atmos_clim/agni.py`<br>`orbit/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim |
@@ -1392,6 +1396,10 @@ It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`
 The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
 
 The dummy and boundary interiors also report `Q_tidal_W` in W. The circular satellite model reads that power directly.
+
+For [the heat of a repeated step](../Explanations/orbit.md#heat-of-a-repeated-step), PROTEUS needs the tidal heat in J that the interior took.
+Aragog integrates its tidal power over the step (`step_dE_Q_tidal_J`), because the heated mass changes as the mantle expands or shrinks.
+For SPIDER, the heat is `Q_tidal_W` times the time that SPIDER solved.
 
 #### Heat fluxes on resume
 

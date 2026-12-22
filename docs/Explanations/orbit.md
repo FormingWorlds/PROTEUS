@@ -70,7 +70,7 @@ spectrum in `tides_o`).
     "global radiative equilibrium" epochs, where interior heating and
     atmospheric cooling balance.
 
-??? note "lovepy in a nutshell - Nicholls et al. (2025)[^cite-nicholls2025lovepy]"
+??? note "lovepy in a nutshell - Nicholls et al. (2025)[^cite-nicholls2025]"
     Solves for the planet's actual viscoelastic (Maxwell) response by
     propagating the tidal deformation through radial layers, rather than
     prescribing a heating rate. Applied to the L 98-59 system, it revealed
@@ -180,7 +180,7 @@ left it.
 over the following `tau_migration` along the cubic `3u^2 - 2u^3`, and holds
 it there afterwards.
 
-`high_ecc` circularises at constant orbital angular momentum (Postolec et al. 2026)[^cite-postolec2026]: it excites the
+`high_ecc` circularises at constant orbital angular momentum, as in Postolec et al. (2026): it excites the
 eccentricity to `sqrt(1 - sma_final / a_0)` at the migration epoch and
 then decays it, until the orbit reaches `sma_final`. The eccentricity jumps discontinuously at
 `time_migration` from `orbit.eccentricity` to its excited value. That step is
@@ -292,33 +292,35 @@ Limits of a repeated step:
 
 How much tidal heat does the mantle take in a repeated step? The tide turns energy of the orbit and the spin into heat, so the mantle must take the energy that they lose.
 
-The interior solves its step before the orbit advances, so it cannot know this energy. The heating rate of the last `obliqua` call is a poor estimate: a magma ocean that starts at 1.5 orbital frequencies can lose its extra spin in less than 1 step. PROTEUS therefore first tries the orbit step on a copy. The interior then heats with the constant power
+The interior solves its step before the orbit advances, so it cannot know this energy. The heating rate of the last `obliqua` call is a poor estimate: a magma ocean that starts at 1.5 orbital frequencies can lose its extra spin in less than 1 step. PROTEUS therefore first tries the orbit step on a copy. The interior then heats with the constant power $P$ in W:
 
 $$
-P = \frac{\max(E_\mathrm{trial} + D,\ 0)}{\Delta t}
+P = \frac{\max(E_\mathrm{trial} + D,\ 0)}{\max(\Delta t,\ t_\mathrm{lag})}
 $$
 
-Here, $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial, $\Delta t$ is the planned interior step in s, and $D$ is the heat still owed to the mantle in J. The heat keeps the depth profile of the last call. If that call gave no heat, each kg takes the same power.
+- $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial.
+- $D$ is the heat in J that the mantle must still take from earlier steps.
+- $\Delta t$ is the planned interior step in s.
+- $t_\mathrm{lag}$ is the time in s by which the interior is behind the orbit. It is zero, except after a failed SPIDER solve. With a lag of 4 yr, a step of 1 yr takes a quarter of $D$.
 
-The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that the orbit really lost and subtracts the heat $Q$ in J that the interior took:
+The heat keeps the depth profile of the last `obliqua` call. If that call gave no heat, each kg takes the same power. When a solver fails and tries a shorter step, PROTEUS plans the heat again for that step.
+
+The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that orbit and spin really lost, and subtracts the heat $Q$ that the interior took, both in J:
 
 $$
 D \leftarrow D + E - Q
 $$
 
-Aragog integrates $Q$ over its step, because the heated mass changes as the mantle expands or shrinks. For SPIDER, $Q$ is its tidal power times the time it solved.
-
-The column `tidal_heat_owed` records $D$, and the next step takes it. If $D$ is negative, the mantle took too much. It then takes less heat, or none, until the orbit has lost as much. The tide never cools the mantle.
-
-Limits:
-
-- This rule needs `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the call.
-- A step that keeps its Love numbers counts the power of the call as the energy lost. No forcing frequency moves by more than 2 % in such a step.
-- The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
-
-A resumed run repeats the first step exactly, because `data/<time>_orbit.nc` holds the interior profiles for the trial. After a failed solve, SPIDER lags behind the model time; see [Which interval supplies the heat?](#which-interval-supplies-the-heat) for the column `ps0d_time_yr`. A step that does not reach the model time then takes only its share of $D$: $\Delta t$ divided by the lag.
+The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took too much. It then takes less heat, or none, until the orbit has lost as much. The tide never cools the mantle.
 
 **Where this is checked.** [Energy balance of a despinning planet](../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
+
+### Limits of the planned heat
+
+- PROTEUS plans the heat only for `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the `obliqua` call for the whole step.
+- A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small while no forcing frequency moves by more than 2 %. With fewer than 2 good samples a frequency can move more, and the error grows.
+- The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
+- After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). The heat then waits in $D$, and the mantle lacks it until SPIDER catches up.
 
 ## Planet-satellite models (`orbit.planet_satellite_model`)
 
@@ -636,7 +638,8 @@ Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
 The orbit loses the heat produced between the actual start and end of the solve, from the first solve after the initial loops.
 The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
-On resume, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
+With [planned heat](#heat-of-a-repeated-step), `sp1d` uses the same column. The column `ps0d_law` is 1 in a row of `ps0d`, 2 in a row of `sp1d` with planned heat, and 0 in all other rows.
+On resume from a row with a law of 1 or 2, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
 If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
 Before each solve the run stops if the restart file does not match `ps0d_time_yr`, and after a failed solve if that solve changed the file.
 The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.
@@ -697,7 +700,7 @@ Orbital and rotational state feed three physical stopping conditions
 
 [^cite-vandijk2026]: M. R. van Dijk, H. Nicholls, T. Lichtenberg, *[Onset of Habitable Conditions on the Hadean Earth Set by Feedback between Tides and Greenhouse Forcing](https://doi.org/10.3847/psj/ae5928)*, The Planetary Science Journal, 7, 94, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7...94V/abstract).
 
-[^cite-nicholls2025lovepy]: H. Nicholls, C. M. Guimond, H. C. F. C. Hay, R. D. Chatterjee, T. Lichtenberg, R. T. Pierrehumbert, *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.541.2566N/abstract).
+[^cite-nicholls2025]: H. Nicholls, C. M. Guimond, H. C. F. C. Hay, R. D. Chatterjee, T. Lichtenberg, R. T. Pierrehumbert, *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.541.2566N/abstract).
 
 [^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
 
