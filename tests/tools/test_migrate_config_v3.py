@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import sys
 import types
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -316,12 +317,13 @@ def test_migrate_agni_limit(tmp_path, version, limit):
         ('', 0.1, True),
         ('module = "agni"', 0.09, False),
         ('module = "agni"\nnum_levels = 500', 0.09, True),
+        ('module = "agni"\nnum_levels = "50"', 0.09, False),
         ('module = "janus"', 0.1, False),
     ],
 )
 def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, keys, top, refused):
-    """A 3.3 file with p_top at the old limit of 0.1 bar translates. The tool then says that
-    the file does not load and gives the smallest limit that does."""
+    """The tool translates a 3.3 file with p_top at or near the pinned limit of 0.1 bar. Where
+    AGNI has no room for its grid, the tool says so and gives the smallest limit that loads."""
     body = f'config_version = "3.3"\n[atmos_clim]\n{keys}\np_top = {top}\np_obs = 1.0\n'
     target = tmp_path / 'current.toml'
     assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
@@ -342,6 +344,7 @@ def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, keys, top
         ('agni', '0', True),
         ('agni', '1e-4', False),
         ('agni', 'inf', True),
+        ('agni', 'nan', True),
         ('agni', 'true', True),
         ('agni', '"0.1"', True),
         ('janus', '0', False),
@@ -356,15 +359,11 @@ def test_migration_keeps_a_stated_limit_and_names_one_that_does_not_load(
     target = tmp_path / 'current.toml'
     source = _write(tmp_path, f'config_version = "3.3"\n{body}\n')
     assert mig.main([str(source), '-o', str(target)]) == 0
-    assert f'psurf_thresh = {limit}' in target.read_text()
+    assert f'psurf_thresh = {limit}\n' in target.read_text()
     notice = re.search('refuses the new file: .*psurf_thresh', capsys.readouterr().out)
     assert (notice is not None) is refused
-    try:
+    with pytest.raises(Exception, match='psurf_thresh') if refused else nullcontext():
         read_config_object(target)
-    except Exception as exc:
-        assert refused and 'psurf_thresh' in str(exc)
-    else:
-        assert not refused
 
 
 @pytest.mark.parametrize('version', ['3.1', '3.2', '3.3'])
