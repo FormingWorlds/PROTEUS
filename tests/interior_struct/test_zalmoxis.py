@@ -6012,7 +6012,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
                 assert w_liquid == pytest.approx(w_melt, rel=1e-9)
         if phi_now == 0.0:
             assert w_liquid == pytest.approx(0.0, abs=1e-30)
-        if phi_now == 1.0:
+        if phi_now >= 1.0:
             assert w_solid == pytest.approx(0.0, abs=1e-30)
 
     _check()
