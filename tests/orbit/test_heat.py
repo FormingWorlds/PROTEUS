@@ -318,12 +318,14 @@ def test_only_an_interior_that_takes_the_heat_plans_it(change, planned):
         setattr(config.orbit, key, change.get(key, getattr(config.orbit, key)))
     interior, tides = Interior_t(4), kept_modes()
     tides.response = 'table of the last step'
-    interior.tides = SHAPE.copy()
+    interior.tides, interior.radius = SHAPE.copy(), EDGES
+    interior.density = LAYERS / (4 / 3 * np.pi * np.diff(EDGES**3))
     keep_call_heat(config, tides, interior)
     assert (interior.tides_o is tides) == planned
     if planned:
         assert tides.response is None
         np.testing.assert_array_equal(tides.call_heat, SHAPE)
+        np.testing.assert_allclose(tides.heated_mass, LAYERS, rtol=1e-12)
         assert tides.call_heat is not interior.tides
     else:
         assert tides.call_heat is None
@@ -363,6 +365,7 @@ def test_restart_during_repeated_steps_is_exact(monkeypatch, tmp_path):
     run.interior.density, run.interior.mass = 4e3 * SHAPE, LAYERS.copy()
     run.interior.radius = EDGES
     get_C_planet(run.row, run.config, run.interior)
+    keep_call_heat(run.config, run.tides, run.interior)
 
     def response(row, dirs, interior, *_):
         """Loss that depends on each profile that the table needs."""

@@ -27,7 +27,8 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
     """Keep the heating profile of a tidal call, from which the next step plans its heat.
 
     Only Aragog and SPIDER with the ``sp1d`` orbit and Obliqua take the planned heat; the
-    other models keep the profile of the call for the whole step.
+    other models keep the profile of the call for the whole step. The interior and Obliqua
+    heat the mass density times volume of each layer, not the mesh mass of SPIDER.
     """
     orbit, interior = config.orbit, config.interior_energetics
     if (
@@ -37,6 +38,8 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
         and interior.module in ('aragog', 'spider')
     ):
         tides_o.call_heat, tides_o.response = interior_o.tides.copy(), None
+        shells = 4 / 3 * np.pi * np.abs(np.diff(interior_o.radius**3))
+        tides_o.heated_mass = interior_o.density * shells
         interior_o.tides_o = tides_o
 
 
@@ -75,11 +78,11 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
             power = max(_lost_heat(lost, tides_o, trial) + owed, 0) / (dt * secs_per_year)
             if not np.isfinite(power):
                 raise ValueError(f'Tidal heating of the next step is {power} W')
-            call_power = tidal_power(tides_o.call_heat, interior_o.mass)
+            call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
             if call_power > 0:
                 interior_o.tides *= power / call_power
             else:
-                interior_o.tides[:] = power / np.sum(interior_o.mass)
+                interior_o.tides[:] = power / np.sum(tides_o.heated_mass)
     interior_o.write_tides(dirs['output'])
 
 
@@ -110,5 +113,5 @@ def _lost_heat(lost, tides_o, interior_o):
     """Energy [J] that the orbit and the spin lose in the ``interior_o.dt`` years of a step."""
     if lost is not None:
         return lost
-    call_power = tidal_power(tides_o.call_heat, interior_o.mass)
+    call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
     return call_power * interior_o.dt * secs_per_year

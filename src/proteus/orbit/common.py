@@ -68,8 +68,10 @@ class Tides_t:
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
     needs_response: bool = False
-    # Heating profile of the last tidal call [W/kg] and the response table of the planned step
+    # Last tidal call: heating profile [W/kg] and heated layer mass [kg]; response table of
+    # the planned step
     call_heat: Optional[NDArray[np.floating]] = None
+    heated_mass: Optional[NDArray[np.floating]] = None
     response: Any = None
 
     def add(self, primary, perturber):
