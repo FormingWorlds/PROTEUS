@@ -5,10 +5,14 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
+from proteus.orbit.common import (
+    Tides_t,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
 from proteus.orbit.hansen import get_all_m_hansen
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
@@ -273,6 +277,7 @@ def sp0d(hf_row: dict, dt: float, config: Config):
         [0, dt],
         [sma, ecc],
         args=(params,),
+        model='sp0d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,
@@ -440,6 +445,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         fun=lambda t, y: orbitals(t, y, params),
         t_span=(0, dt),
         y0=y0,
+        model='sp1d',
         method=solver.method,
         rtol=solver.rtol,
         atol=solver.atol,

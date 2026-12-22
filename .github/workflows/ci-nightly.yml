@@ -129,6 +129,7 @@ jobs:
           for table in spider_eos/*.dat; do test -s "$table.cache.npz"; done
           mv spider_eos core-balance-eos
       - name: Run smoke tests
+        id: smoke
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         env:
           ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
@@ -142,6 +143,7 @@ jobs:
             --cov-fail-under=0 \
             -v --tb=short
       - name: Check required smoke tests
+        id: check
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: |
           python - junit-smoke-${{ matrix.os }}.xml <<'PY'
@@ -294,8 +296,10 @@ jobs:
               tests/integration/test_slow_aragog_calliope.py
               tests/integration/test_slow_aragog_atmodeller.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
+              tests/outgas/test_slow_calliope_search.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
+              tests/outgas/test_fo2_start_validation.py
           - shard: aragog-resume
             tier: critical
             os: ubuntu-latest
@@ -309,8 +313,9 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
-          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, in 1 shard (5 concurrent runner slots).
+          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
           # The ledger test checks the booking of impactor oxygen, and src/proteus/accretion has no platform branch, so the Linux run covers it.
+          # The fO2 start validation runs only the outgassing modules, and src/proteus/outgas has no platform branch either.
           - shard: aragog
             tier: critical
             os: macos-latest
@@ -323,6 +328,7 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
+              tests/outgas/test_slow_calliope_search.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
 
@@ -352,15 +358,15 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside 48 skin
-          # balance of one column, Proudspire 64 one column and a coupled run;
-          # Linux-only: the macOS arm64 path is not yet validated) ----
+          # The Linux tests cover AGNI with Aragog, the skin flux balance,
+          # coupled runs and the effect of band count at 9 atmospheric states.
           - shard: agni
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
+              tests/integration/test_slow_agni_band_count.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
@@ -805,13 +811,14 @@ jobs:
           path: /tmp/conda-route
 
       - name: Restore the data folder of the installer
-        # Not part of the page: the data cache of the docs install jobs.
+        # The installer fetches data in the same command that installs fwl-io.
+        # Restore by manifest prefix and append the installed data pins on save.
         id: data-cache
         continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: fwl-data-cache
-          key: docs-install-data-v1-${{ needs.conda-route-plan.outputs.data-hash }}
+          key: docs-install-data-v1-${{ needs.conda-route-plan.outputs.data-hash }}-
           restore-keys: |
             docs-install-data-v1-
 
@@ -821,7 +828,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
           ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
-          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY), saved after a complete run unless the key matched exactly." >> "$GITHUB_STEP_SUMMARY"
+          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY)." >> "$GITHUB_STEP_SUMMARY"
           cd "$HOME"
           bash /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
 
@@ -843,14 +850,35 @@ jobs:
             test "${status%% *}" = 12
           ' 2>&1 | tee /tmp/conda-route/install_check.log
 
+      - name: Read the data cache key from the installed fwl-io
+        id: data-key
+        continue-on-error: true
+        if: steps.data-cache.outputs.cache-primary-key != ''
+        shell: bash
+        env:
+          INSTALL_LOG: /tmp/conda-route/install_full.log
+          CACHE_PREFIX: ${{ steps.data-cache.outputs.cache-primary-key }}
+        run: |
+          if grep -Fq 'download had issues' "$INSTALL_LOG"; then
+            echo "::warning::The installer reported a failed download. Skipping the data cache save."
+            exit 0
+          else
+            test "$?" -eq 1
+          fi
+          source "$HOME/miniforge3/etc/profile.d/conda.sh"
+          conda activate proteus
+          fwl-io cache key --provider fwl-io-shared --prefix "$CACHE_PREFIX"
+          grep -q "^key=${CACHE_PREFIX}." "$GITHUB_OUTPUT"
+
       - name: Save the data folder of the installer
-        # Only after a complete run and without an exact key hit: a partial folder is never saved.
-        if: success() && steps.data-cache.outputs.cache-hit != 'true'
+        if: >-
+          success() && steps.data-key.outcome == 'success' && steps.data-key.outputs.key != '' &&
+          steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key
         continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: fwl-data-cache
-          key: ${{ steps.data-cache.outputs.cache-primary-key }}
+          key: ${{ steps.data-key.outputs.key }}
 
       - name: Keep the logs
         if: always()

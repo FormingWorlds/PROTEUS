@@ -98,9 +98,10 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
             calc_surface_pressures(
                 {'output': str(tmp_path)}, config, _surface_pressure_hf_row()
             )
-    # Per run: the cold-start guess plus one redraw after each of the 3 failed attempts.
-    assert len(draws) == 8
-    assert draws[:4] == draws[4:]
+    # A cold start and a redraw per failed attempt, first at 3 and then at 30.
+    assert len(draws) == 2 * (4 + 31)
+    assert draws[:4] == draws[4:8]
+    assert draws[:35] == draws[35:]
 
 
 @pytest.mark.physics_invariant
@@ -138,3 +139,29 @@ def test_low_h_pin_follows_the_iw_buffer_and_names_a_buffer_without_a_pin(monkey
     monkeypatch.setattr(redox, 'IW_BUFFER', 'oneill')
     with pytest.raises(pytest.fail.Exception, match="IW buffer 'oneill'"):
         _low_h_p_surf()
+
+
+def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
+    """The real oxygen-budget failure identifies the exhausted search and final state."""
+    import proteus.outgas.calliope as wrapper
+
+    cfg = _cold_start_config()
+    cfg.planet.fO2_source = 'from_O_budget'
+    cfg.outgas.calliope.nguess = 3
+    cfg.outgas.calliope.nsolve = 1
+    row = _surface_pressure_hf_row()
+    before = row.copy()
+    real, limits = wrapper.equilibrium_atmosphere_authoritative_O, []
+
+    def trace(*args, **kwargs):
+        """Record the attempt limits of the oxygen-budget calls."""
+        limits.append(kwargs['nguess'])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(wrapper, 'equilibrium_atmosphere_authoritative_O', trace)
+    with pytest.raises(RuntimeError, match='authoritative-O mode') as error:
+        calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
+    assert limits == [3, 30]
+    assert 'Final attempt:' in str(error.value)
+    assert 'guess limits 3 and 30' in str(error.value)
+    assert row == before

@@ -285,7 +285,7 @@ When you open a PR, CI runs:
 The pull-request cycle runs the unit tier only. The smoke, integration, and
 slow tiers run in the nightly workflow.
 
-Runtime: ~5-10 minutes.
+The checks take about 20 minutes once a runner is free. The Linux unit tests take 6 to 10 minutes of this.
 
 ### Nightly validation
 
@@ -299,6 +299,10 @@ The nightly workflow runs all tiers:
    artifact that the pull-request gates union against
 
 Runtime: ~2-3 hours.
+
+### Aragog compatibility
+
+Each Sunday at 15:37 UTC, `ci-aragog-main.yml` runs the Linux unit and smoke tests with Aragog `main`. The run summary lists both commits. A failure does not block pull requests.
 
 ## Pre-commit checklist
 

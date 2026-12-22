@@ -489,6 +489,9 @@ def next_step(
     """
     Determine the size of the next interior time-step.
 
+    A slowdown limits growth for the next ``hysteresis_iters`` speed-up
+    decisions. A hold leaves the count unchanged.
+
     Parameters
     -----------
         config : dict
@@ -566,14 +569,6 @@ def next_step(
             speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
-            # Hysteresis-aware speed-up factor.
-            #
-            # After a recent "slow down" decision, suppress the
-            # speed-up factor for ``hysteresis_iters`` iterations so
-            # the controller cannot ramp straight back into the stiff
-            # cliff. Counter lives on interior_o (persists across
-            # calls). Disabled when interior_o is None or when
-            # config.params.dt.hysteresis_iters is 0.
             hyst_remaining = (
                 getattr(interior_o, 'dt_hysteresis_remaining', 0)
                 if interior_o is not None
@@ -583,7 +578,7 @@ def next_step(
             if hyst_remaining > 0:
                 sfinc_effective = min(float(config.params.dt.hysteresis_sfinc), dt_sfinc)
                 log.info(
-                    'Time-stepping: hysteresis active (%d iters remaining), '
+                    'Time-stepping: hysteresis active (%d speed-ups remaining), '
                     'using gentler sfinc=%.2f instead of %.2f',
                     hyst_remaining,
                     sfinc_effective,

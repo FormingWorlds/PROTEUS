@@ -112,6 +112,7 @@ def read_vulcan_netcdf(fpath: str) -> dict:
         NaN at the bottom and top), 'species' (list of str) and 'x_gas',
         the volume mixing ratios [nz, number of species]. 'end_case' and
         'termination' say how the run ended (None where the file does not say).
+        'atom_loss' is the relative change of the atoms of each element in the column.
     """
     import netCDF4 as nc
 
@@ -122,6 +123,9 @@ def read_vulcan_netcdf(fpath: str) -> dict:
         out['species'] = [str(sp) for sp in ds.variables['species'][:]]
         out['end_case'] = int(ds.end_case) if 'end_case' in ds.ncattrs() else None
         out['termination'] = str(getattr(ds, 'termination', ''))
+        out['atom_loss'] = {}
+        if 'atom_loss' in ds.variables:
+            out['atom_loss'] = dict(zip(ds['atom'][:], map(float, ds['atom_loss'][:])))
     return out
 
 
@@ -679,6 +683,10 @@ def run_vulcan(
     vcfg.dttry = config.atmos_chem.vulcan.dttry  # (s)
     vcfg.dt_min = config.atmos_chem.vulcan.dt_min  # (s)
     vcfg.dt_max = vcfg.runtime * 1e-4
+    if coupled:
+        # VULCAN 26.12.02 with moldiff_on loses H at 3e-17 of the column per second, and each
+        # climate update adds at least count_min steps, so long steps empty the column
+        vcfg.dt_max = min(vcfg.dt_max, 1e11)
     vcfg.dt_var_max = 2.0
     vcfg.dt_var_min = 0.5
     vcfg.count_min = 120
@@ -774,6 +782,16 @@ def run_vulcan(
             'VULCAN at t=%.3e yr did not reach a settled steady state: %s (end_case %d)'
             % (year, result['termination'], result['end_case'])
         )
+    if not (vcfg.use_topflux or vcfg.use_fix_sp_bot or vcfg.condense_sp):
+        # Nothing enters or leaves this column, so the atom ratios must stay
+        loss = result['atom_loss']
+        if loss.get('O') == -1.0:
+            log.warning('VULCAN closed column has no oxygen at t=%.3e yr', year)
+            loss = {}
+        for e in sorted(set(loss) - {'O'}) if 'O' in loss else ():
+            change = (1.0 + loss[e]) / (1.0 + loss['O']) - 1.0
+            if abs(change) > 0.01:
+                log.warning(f'VULCAN changed {e}/O by {100 * change:.1f} % in a closed column')
     _write_result_csv(csv_file, result)
 
     log.info('    done')
