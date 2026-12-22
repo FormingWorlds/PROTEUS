@@ -78,8 +78,17 @@ inputs and module checkouts free of tracked edits. The SOCRATES build
 writes `make/Mk_cmd`, which the check excludes. Use the same module
 commits, Python interpreter version, package versions and data tables for
 all starts of a case. The table check excludes generated Zalmoxis caches.
-Populate the data directory
-first. Each job runs offline on one CPU. Choose a new ledger directory for
+The manifest uses lower-case module names. Two checkouts of the same
+module must have the same commit, even if the directory names differ
+only in case. The Python versions come from the first distribution of
+each name on the package search path.
+
+The manifest also records `RAD_DIR` and the SHA-256 checksum of the
+active Julia project's `Manifest.toml` when available. The tool does
+not compare these fields, individual Julia packages or SOCRATES compiler
+settings.
+
+Populate the data directory first. Each job runs offline on one CPU. Choose a new ledger directory for
 each batch. Keep the same host class and CPU model for each case.
 
 ```bash
@@ -220,17 +229,22 @@ the weekly ledger. If the weekly ledger holds a pair CSV for a case,
 the collector records `FAIL` for that case and retains the pair entry.
 Each case entry gives the latest result. In each of `--reference`
 and `--previous`, it reads `12.csv` if present and otherwise reads
-`12-pair.csv`. The case fails if neither exists. If the previous batch
-is missing or its file cannot be read, the tool reports `FAIL` but keeps
-the current measurement and the comparison with the reference.
-For each file it reads, the report records the path
+`12-pair.csv`. A missing or unreadable reference gives `FAIL`.
+
+The collector saves the current CSV, measured end states and reference
+comparison before it opens the previous batch. If the previous batch
+is absent, incomplete, too large for the CSV reader, unreadable or
+incompatible, the report gives `REVIEW` with the file name and cause.
+Check the machine, sample ages, stop and input settings. A failure of
+the current run, its checks or the reference comparison remains `FAIL`.
+For each successful comparison, the report records the path
 (`reference_file`, `previous_file`) and the number of starts
 (`reference_starts`, `previous_starts`). The reference scatter sets the
 tolerance for both comparisons.
 
 ### Check the outcome
 
-A missing result, a non-finite value or the wrong end state fails the
+A missing current result, a non-finite value or the wrong end state fails the
 check. The external time limit is 24 h. Full cases 3, 4, 12 and 17
 allow 25 h for the whole job, including preparation and output.
 For a restart in case 4 or 17, the tool subtracts the elapsed run time
@@ -240,8 +254,9 @@ the restart or exit code 124 gives `TIMEOUT`. Exit code 137 gives
 a measurement.
 
 Read `state` in `report.json`. A successful measurement gives
-`MEASURED`. Different end states or melt crossings between starts give
-`REVIEW`.
+`MEASURED`. For a full cooling track, different end states or melt
+crossings between starts give `REVIEW`. For a balance stop (case 01),
+different melt crossings between starts give `FAIL`.
 A comparison gives `PASS` when both comparisons agree within scatter and
 cost limits. Otherwise check `changes` for the cause of `REVIEW`. The
 tool reports shifts outside scatter and costs above 1.5 times either
@@ -259,9 +274,10 @@ A later remelt cannot extend it. For different end states the report shows
 `REVIEW` and the comparison at the common age.
 
 For `--measure`, the interval runs from the latest initial age to the
-earliest endpoint in the batch. For comparisons, the tool uses the
-overlap across the current batch, previous batch and all reference runs.
-It calculates the reference scatter over this interval.
+earliest endpoint in the batch. The reference comparison uses the overlap
+of the current batch and all reference runs. The comparison with the
+previous batch uses the overlap of all 3 batches. The tool calculates
+the reference scatter separately over each interval.
 
 - The tool samples physical fields at 25%, 50% and 75% of the interval.
   It interpolates cumulative masses at both boundaries to calculate changes.
@@ -274,8 +290,9 @@ It calculates the reference scatter over this interval.
 
 Keep the compressed `.npz` beside its CSV. The CSV records the checksum
 and summarises the batch over its own interval. Missing or damaged
-trajectories, empty intervals and peaks without accepted samples fail
-the check. The tool never extrapolates or interpolates across impacts.
+trajectories, empty intervals and peaks without accepted samples give
+`FAIL` for the current batch or reference and `REVIEW` if only the
+previous batch causes the problem. The tool never extrapolates or interpolates across impacts.
 An impact in the trajectory fails the
 [mass check](#how-the-tool-checks-masses-and-atmosphere-files).
 
@@ -288,7 +305,7 @@ In `report.json`, check the interval of each quantity.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
   state (`solid` or `24 h`), plain run first. For these 4 full cases,
   a failed run gives `end_states = ["failure"]` and a `reason` field.
-  A failed comparison with a missing previous batch keeps the measured end state.
+  A ledger conflict after measurement gives `FAIL` but keeps the measured end state.
 - `diagnostics` covers the plain run from age zero through its trajectory
   endpoint, including rows before a restart.
 - Checks and flags cover the full run. Steps and `wall_s` cover the timed

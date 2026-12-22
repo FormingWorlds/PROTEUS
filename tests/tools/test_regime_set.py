@@ -2416,9 +2416,9 @@ def test_previous_batch(tmp_path, monkeypatch, fault):
             'empty': b'',
             'cut': b''.join((refs / '01.csv').read_bytes().splitlines(keepends=True)[:-1]),
             'partial': (refs / '01.csv').read_bytes()[:-3],
-            'huge': b'"' + b'a' * 200000,
+            'huge': b'"' + b'a' * 200000 + b'\n',
             'bad': b'\xff',
-            'reference': b'"' + b'a' * 200000,
+            'reference': b'"' + b'a' * 200000 + b'\n',
         }
         (refs / '01.csv' if fault == 'reference' else path).write_bytes(content[fault])
     elif fault == 'directory':
