@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from scipy.interpolate import PchipInterpolator
 
 from proteus.utils.constants import const_G
@@ -74,7 +75,7 @@ class ResponseTable:
     Between the samples the logarithm of the loss is a monotone cubic in the logarithm of
     the frequency. Below the lowest sample the loss is proportional to the frequency (the
     viscous limit). Above the highest sample it keeps its last logarithmic slope, limited to
-    the range from -1 to 1 of a relaxing body.
+    the range from -1 to 0, so that it does not pass the largest sample.
 
     Parameters
     ----------
@@ -100,7 +101,7 @@ class ResponseTable:
             raise ValueError('The frequencies of a tidal response must increase')
         self._x = np.log(self.sigma)
         self._log_loss = PchipInterpolator(self._x, np.log(self.loss))
-        self._top_slope = np.clip(self._log_loss.derivative()(self._x[-1]), -1, 1)
+        self._top_slope = np.clip(self._log_loss.derivative()(self._x[-1]), -1, 0)
 
     def __call__(self, sigma):
         """Loss [1] at the forcing frequencies sigma [rad/s], with the sign of sigma."""
@@ -153,25 +154,34 @@ def lowest_frequencies(
 def first_trusted_sample(sigma, loss, unsafe: float) -> int:
     """Index of the lowest sample that is above the numerical noise of a layer solver.
 
-    A layer solver returns noise when the complex rigidity of a layer is far below its bulk
-    modulus. The power sigma * loss of a relaxing body rises with frequency at a fixed
-    amplitude, so a sample below the frequency ``unsafe`` with more than 1.01 times the power
-    of the next one is noise. The 1 % allows for the constant power of a Maxwell layer above
-    its loss maximum. The sample next to the noise is dropped too.
+    A layer solver returns noise below some frequency, where the complex rigidity of a layer
+    is far below its bulk modulus. As the frequency rises, a relaxing body never loses less
+    power, sigma * loss, and its ratio loss / sigma never rises. The noise ends where a whole
+    decade of samples follows these 2 rules within 1 %. A resonance above this decade breaks
+    them too, but it is real, and it stays with the samples below it.
 
     Parameters
     ----------
     sigma : ndarray
-        Forcing frequencies [rad/s], increasing.
+        Forcing frequencies [rad/s], increasing, SAMPLES_PER_DECADE per decade.
     loss : ndarray
         Loss -Im k2 at these frequencies [1].
     unsafe : float
-        Frequency [rad/s] above which only the sign of the loss is checked.
+        Frequency [rad/s] from which a sample only needs a positive loss.
+
+    Returns
+    -------
+    int
+        The number of samples when none is above the noise.
     """
-    noise = ~(np.isfinite(loss) & (loss > 0))
-    power = np.where(noise, np.inf, sigma * loss)
-    noise[:-1] |= (sigma[:-1] < unsafe) & (power[:-1] > 1.01 * power[1:])
-    return int(np.flatnonzero(noise)[-1]) + 2 if noise.any() else 0
+    good = np.isfinite(loss) & (loss > 0)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        power, ratio = np.diff(np.log(sigma * loss)), np.diff(np.log(loss / sigma))
+    relaxes = np.append((power > -0.01) & (ratio < 0.01), np.zeros(SAMPLES_PER_DECADE, bool))
+    decade = sliding_window_view(relaxes, SAMPLES_PER_DECADE).all(axis=1)
+    lowest = len(sigma) - np.argmin(good[::-1]) if not good.all() else 0
+    trusted = np.flatnonzero((decade | (sigma >= unsafe))[lowest:])
+    return int(lowest + trusted[0]) if len(trusted) else len(sigma)
 
 
 def planet_response(
@@ -217,6 +227,14 @@ def planet_response(
     first = first_trusted_sample(sigma, -love.imag, unsafe)
     sigma, loss = sigma[first:], -love.imag[first:]
     if len(sigma) < 2:
+        log.warning(
+            '%d of %d samples of the tidal loss from %.1e to %.1e rad/s are above the noise. The '
+            'orbit step keeps the Love numbers of the last tidal call, which can miss a resonance',
+            len(sigma),
+            samples,
+            lowest,
+            highest,
+        )
         return None
     log.debug('Tidal response sampled from %.3e to %.3e rad/s', sigma[0], sigma[-1])
     return ResponseTable(sigma, loss)

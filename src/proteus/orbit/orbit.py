@@ -38,6 +38,9 @@ log = logging.getLogger('fwl.' + __name__)
 # track is sampled at little more than its endpoints.
 MIN_MIGRATION_SAMPLES = 3.0
 
+# Largest error of an orbit solver over its tolerance. LSODA reaches 2 in 200 steps.
+SOLVER_ERROR = 100
+
 
 def _warn_if_migration_window_unresolved(hf_row: dict, config: Config, dt: float):
     """Warn when the timestep cannot resolve a smooth prescribed migration.
@@ -240,11 +243,12 @@ class _ResponseOutdated(Exception):
 
 def _check_conserved(_, step):
     """Stop the run when an accepted substep of ``_sp1d_present`` breaks a conservation law."""
-    momentum, energy = step[1][:2]
-    if not (abs(momentum) < 1e-4 and energy < 1e-4):
+    (momentum, energy), limits, _ = step[1]
+    if not (abs(momentum) < limits[0] and energy < limits[1]):
         raise RuntimeError(
             f'Tides changed the angular momentum of spin and orbit by {momentum:.3e} and their '
-            f'energy by {energy:.3e} of the spin scale; the energy must not rise'
+            f'energy by {energy:.3e} of the spin scale, with the limits {limits[0]:.1e} and '
+            f'{limits[1]:.1e}; the energy must not rise'
         )
 
 
@@ -567,8 +571,8 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
             Tidal power at the start [W]
         changes : tuple
             Changes of the angular momentum and of the energy of spin and orbit, over C_p w and
-            C_p w^2 for the larger of the spin and the mean motion w at the start, and the
-            change of the energy [J]
+            C_p w^2 for the larger of the spin and the mean motion w at the start; the limits of
+            these 2 numbers for a step without a fault; and the change of the energy [J]
     """
     spin_0, sma_0, ecc_0 = start
     k = np.arange(p['kmin'], p['kmax'] + 1)
@@ -599,6 +603,8 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
         spin_rate = (spin_rate + state[0] * p['spin_up']) / inertia(t)
         return [spin_rate / spin_start, sma_rate / sma_0, ecc_rate]
 
+    rtol = min(solver.rtol, 1e-8)
+    atol = min(solver.atol, 1e-13, response.sigma[0] / abs(spin_start))
     sol = solve_ivp(
         fun=rates,
         t_span=(0, dt),
@@ -606,8 +612,8 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
         model='sp1d',
         # An explicit method needs 1e7 evaluations to stay in a narrow resonance
         method=solver.method if solver.method in ('Radau', 'BDF', 'LSODA') else 'Radau',
-        rtol=min(solver.rtol, 1e-8),
-        atol=min(solver.atol, 1e-13, response.sigma[0] / spin_start),
+        rtol=rtol,
+        atol=atol,
     )
     states, sigma = zip(*map(unpack, sol.y.T))
     states, sigma = np.transpose(states), np.transpose(sigma)
@@ -617,14 +623,19 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
     # From the changes, because the orbit can have 1e12 times the angular momentum of the spin
     _, d_sma, d_ecc = sol.y[:, -1]
     orbit = np.log1p(d_sma) + np.log1p(-d_ecc * (2 * ecc_0 + d_ecc) / (1 - ecc_0**2))
-    momentum = _angular_momentum((0, sma_0, ecc_0), p) * np.expm1(orbit / 2)
-    momentum += p['C_p'] * (states[0, -1] - spin_0)
+    orbit_momentum = _angular_momentum((0, sma_0, ecc_0), p)
+    momentum = orbit_momentum * np.expm1(orbit / 2) + p['C_p'] * (states[0, -1] - spin_0)
     # The tide changes the spin energy by the integral of spin * d(C * spin)
     spin_momentum = p['C_p'] * inertia(sol.t) * states[0]
     energy = np.sum((states[0, 1:] + states[0, :-1]) / 2 * np.diff(spin_momentum))
-    energy += p['G'] * p['M_p'] * p['M_s'] / (2 * sma_0) * d_sma / (1 + d_sma)
-    fastest = max(spin_0, motion_0)
-    changes = momentum / (p['C_p'] * fastest), energy / (p['C_p'] * fastest**2), energy
+    orbit_energy = p['G'] * p['M_p'] * p['M_s'] / (2 * sma_0)
+    energy += orbit_energy * d_sma / (1 + d_sma)
+    # For the same reason, the error of the solver in the orbit can be larger than the spin
+    sma_error, ecc_error = SOLVER_ERROR * (rtol * np.abs(sol.y[1:]).max(axis=1) + atol)
+    orbit_error = sma_error / 2 + ecc_0 * ecc_error / (1 - ecc_0**2)
+    unit = p['C_p'] * max(abs(spin_0), motion_0) ** np.array([1, 2])
+    limits = 1e-4 + np.array([orbit_momentum * orbit_error, orbit_energy * sma_error]) / unit
+    changes = np.array([momentum, energy]) / unit, limits, energy
     return states, _sp1d_rates(states[:, 0], p, loss, sigma[:, 0])[1], changes
 
 
