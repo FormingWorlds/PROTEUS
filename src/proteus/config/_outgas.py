@@ -460,7 +460,8 @@ class Outgas:
         unreachable mass; noble gases are exempt. A run with a low
         params.stop.escape.p_stop uses a lower threshold for a thin atmosphere
         ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
-        The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        The steps on which this escape floor is off, and the exemption of O under
+        planet.fO2_source = 'from_O_budget', are in
         [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
