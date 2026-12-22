@@ -40,6 +40,7 @@ from proteus.outgas.wrapper import (
     check_ic_oxygen_budget,
     condensed_mass_withheld,
     desiccated_after_trapping,
+    run_crystallized,
     run_desiccated,
     run_outgassing,
     run_outgassing_and_vapourisation,
@@ -1786,6 +1787,45 @@ def test_run_outgassing_dissolves_into_the_ocean_melt_of_the_layer_scheme():
                 run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
         assert seen[-1] == pytest.approx(expected, rel=0.0)
         assert row['Phi_global'] == pytest.approx(0.6, rel=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
+    """``Phi_outgas`` is the ``Phi_global`` that the dissolved masses of the row belong to: a
+    solve writes the whole melt also when the layer scheme shows the solver the ocean alone,
+    and a call that runs no solve or a frozen mantle keeps the value of the last solve."""
+
+    def outgas(row, solved=True):
+        config = MagicMock()
+        config.outgas.module = 'calliope'
+        config.outgas.trap_mode = 'layers'
+        config.planet.fO2_source = 'user_constant'
+        config.outgas.fO2_shift_IW = 2.0
+
+        def solve(dirs, cfg, hf_row, initial):
+            hf_row['outgas_called'] = float(solved)
+
+        with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
+            run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
+
+    row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
+    row |= {'P_surf': 0.0, 'atm_kg_per_mol': 0.018, 'Phi_global': 0.6, 'trap_Phi_ocean': 0.25}
+    outgas(row)
+    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
+
+    row['Phi_global'] = 0.1
+    outgas(row, solved=False)
+    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
+    frozen = MagicMock()
+    frozen.escape.reservoir = 'outgas'
+    run_crystallized(frozen, row, 1.0e3)
+    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
+
+    # Edge case: a mantle without melt.
+    row['Phi_global'] = 0.0
+    outgas(row)
+    assert row['Phi_outgas'] == pytest.approx(0.0, abs=1e-15)
 
 
 @pytest.mark.unit

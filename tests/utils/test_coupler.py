@@ -7889,3 +7889,23 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
         loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert loaded[key].tolist() == [0, 0]
     assert len([r for r in caplog.records if key in r.getMessage()]) == 1
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_the_outgassing_melt_fraction_resumes_with_no_solve_recorded(
+    tmp_path,
+):
+    """A run written before ``Phi_outgas`` resumes with 0, no melt recorded, and keeps its state;
+    a run that has the column gets its value back."""
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    path = tmp_path / 'runtime_helpfile.csv'
+    row = ZeroHelpfileRow() | {'Phi_global': 0.3, 'Phi_outgas': 0.4}
+    pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
+    assert ReadHelpfileFromCSV(str(tmp_path))['Phi_outgas'].iloc[-1] == pytest.approx(0.4)
+
+    del row['Phi_outgas']
+    pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
+    loaded = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+    assert loaded['Phi_outgas'] == pytest.approx(0.0, abs=1e-30)
+    assert loaded['Phi_global'] == pytest.approx(0.3, rel=1e-12)
