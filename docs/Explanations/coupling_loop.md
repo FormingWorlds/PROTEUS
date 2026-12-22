@@ -153,9 +153,9 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   (`F_atm`) and global melt fraction (`Phi_global`) with their median values
   over an earlier window (`params.dt.window`). If both changes fall below
   the tolerances set by `params.dt.atol` and `params.dt.rtol`, it requests a
-  longer step. A row that [reuses atmospheric fluxes](#fluxes-from-a-column-that-cannot-set-the-energy-balance)
-  holds the step size in this case. If either change reaches or exceeds its
-  tolerance, the controller reduces the step by the factor `scale_decr`.
+  longer step, unless the row [reuses atmospheric fluxes](#fluxes-from-a-column-that-cannot-set-the-energy-balance),
+  which holds the step size. If either change reaches or exceeds its
+  tolerance, the controller multiplies the step by `scale_decr`.
 
   After a slowdown, `params.dt.hysteresis_iters` sets how many requests for
   a longer step use the smaller of `scale_incr` and `hysteresis_sfinc`.

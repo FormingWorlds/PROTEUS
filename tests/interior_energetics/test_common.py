@@ -337,7 +337,6 @@ def test_new_interior_has_no_hysteresis_limit():
     """A fresh interior starts with zero accepted and proposed hysteresis counts."""
     interior = Interior_t(nlev_b=3)
     assert interior.dt_hysteresis_remaining == 0
-    assert hasattr(interior, 'dt_hysteresis_next')
     assert interior.dt_hysteresis_next == 0
 
 
