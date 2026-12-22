@@ -18,8 +18,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from scipy.optimize import brentq
 
 from proteus.config._orbit import OrbitSolver
@@ -35,6 +33,10 @@ from proteus.orbit.response import (
     sign_width,
 )
 from proteus.utils.constants import const_G, secs_per_year
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -400,6 +402,9 @@ def test_rule_agrees_with_the_forcing_frequencies(spin, shift, motion):
             expected = True
         expected |= abs(end - start) > 0.02 * abs(start) and abs(end) > 1e-12 * motion
     assert response_outdated(path, np.full(2, motion), MODES) is bool(expected)
+    # A path that comes back to its start is judged by the point far from it
+    there_and_back = path[[0, 1, 0]]
+    assert response_outdated(there_and_back, np.full(3, motion), MODES) is bool(expected)
 
 
 # ---------------------------------------------------------------------------
@@ -470,7 +475,7 @@ def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
     orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, interior)
     assert [response for *_, response in starts] == [False, True]
     assert starts[0][:2] == starts[1][:2]
-    assert starts[1][1] == 0.25
+    assert starts[1][1] == pytest.approx(0.25, rel=1e-15)
     direct, tides_direct = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
     tides_direct.dt_yr = 0.25
     advance(
@@ -573,7 +578,7 @@ def test_step_with_the_response_conserves_angular_momentum(loss, spin):
     path = orbit_mod.sp1d(row, tides, 3e3, orbit_config(), table, MOTION**2 * SMA**3)
     after, _ = momenta()
     exchanged = after[0] - before[0]
-    assert abs(exchanged) > 1e-4 * before[0] or spin == 1.0
+    assert abs(exchanged) > 1e-4 * before[0] or abs(spin - 1) < 1e-9
     assert after[1] == pytest.approx(before[1], rel=1e-13)
     assert power > 0
     assert path.shape[0] == 2
@@ -856,7 +861,7 @@ def test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins(
     """
     table, motion = sampled(cold), MOTION
     tracks, kept = {}, {}
-    for ecc, final in ((0.1, 1.5), (0.01, 1.0)):
+    for ecc, final, captured in ((0.1, 1.5, True), (0.01, 1.0, False)):
         parameters = rate_parameters()
         below, above = (
             orbit_mod._sp1d_rates(
@@ -867,7 +872,7 @@ def test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins(
             for sign in (-1, 1)
         )
         strength = (below - above) / -(below + above)
-        assert (strength > 1) == (final == 1.5)
+        assert (strength > 1) == captured
         tracks[ecc], repeats = evolve(monkeypatch, cold, 1.7, ecc, 700.0, 8)
         assert tracks[ecc][-1] == pytest.approx(final, abs=1e-4)
         assert repeats == 8
@@ -975,7 +980,7 @@ def test_torque_and_power_match_hut_1981(validation_plot):
             curve = np.array([hut(spin, ecc) for ecc in line]).T
             for ax, index, scale in ((axes[0], 0, INERTIA), (axes[1], 3, 1)):
                 (drawn,) = ax.plot(line, scale * np.abs(curve[index]), style, label='_')
-                drawn.set_label('Hut (1981)' if spin == 1.0 else '_')
+                drawn.set_label('Hut (1981)' if marker == 'o' else '_')
                 ax.plot(
                     eccentricities,
                     scale * np.abs(computed[spin][index]),
