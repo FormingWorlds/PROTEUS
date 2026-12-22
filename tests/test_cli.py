@@ -2552,6 +2552,21 @@ def test_export_env_prefers_a_built_rad_dir(monkeypatch, tmp_path, command, buil
 
 @pytest.mark.unit
 @pytest.mark.parametrize('command', ['install-all', 'update-all'])
+def test_export_env_takes_the_local_build_when_rad_dir_holds_none(
+    monkeypatch, tmp_path, command
+):
+    """A RAD_DIR without bin/radlib.a gives way to the build in the socrates folder of PROTEUS."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    monkeypatch.setenv('RAD_DIR', str(tmp_path / 'missing'))
+    res = runner.invoke(cli.cli, [command, '--export-env'])
+    assert res.exit_code == 0, f'{command} output: {res.output}'
+    (call,) = [c for c in calls if 'vars' in c]
+    local = _expected_install_vars(tmp_path)['RAD_DIR']
+    assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={local}']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('command', ['install-all', 'update-all'])
 def test_export_env_records_no_rad_dir_without_a_built_socrates(monkeypatch, tmp_path, command):
     """With no bin/radlib.a in the root's socrates or in RAD_DIR, RAD_DIR is not recorded.
 
