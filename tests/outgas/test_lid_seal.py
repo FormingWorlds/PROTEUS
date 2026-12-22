@@ -1476,7 +1476,7 @@ def test_the_s2_fraction_continues_the_square_root_law_below_the_cutoff():
     assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
         0.1 * x[S2_CUTOFF]['S2'], rel=1e-12, abs=0.0
     )
-    assert SolubilityS2()(1e-2 * S2_CUTOFF, T_SEAL, 2.0) == 0.0
+    assert SolubilityS2(fO2_model='sastre27')(1e-2 * S2_CUTOFF, T_SEAL, 2.0) == 0.0
 
 
 @pytest.mark.physics_invariant
@@ -1948,12 +1948,13 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
 
 
 @pytest.mark.physics_invariant
-def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch):
-    """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, not the default of the library."""
+@pytest.mark.parametrize('buffer, other', [('fischer', 'sastre27'), ('sastre27', 'fischer')])
+def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch, buffer, other):
+    """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, whatever the library default."""
     from proteus.interior_chem import redox
 
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'fischer')
+    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
     law = runpy.run_path(lid_seal.__file__)['_LAW']['S2']
     held = law(1.0, 1500.0, 2.0)
-    assert held == pytest.approx(SolubilityS2(fO2_model='fischer')(1.0, 1500.0, 2.0), rel=1e-12)
-    assert held != pytest.approx(SolubilityS2(fO2_model='sastre27')(1.0, 1500.0, 2.0), rel=0.05)
+    assert held == pytest.approx(SolubilityS2(fO2_model=buffer)(1.0, 1500.0, 2.0), rel=1e-12)
+    assert held != pytest.approx(SolubilityS2(fO2_model=other)(1.0, 1500.0, 2.0), rel=0.05)
