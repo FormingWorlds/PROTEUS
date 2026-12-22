@@ -2023,3 +2023,46 @@ def test_satellite_orders_at_hansen_limit(monkeypatch):
     assert not covered('obliqua', [0, 2])
     assert covered('obliqua', [0])
     assert covered('lovepy', [0, 2])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('model', [ps1d, ps1d_evec])
+@pytest.mark.parametrize('mode', [(0, 0), (2, 2)])
+@pytest.mark.parametrize('degree, fluid_limit', [(2, 1.5), (3, 0.75)])
+def test_static_real_part_does_not_change_initial_rates(
+    _fast_hansen_table, monkeypatch, model, mode, degree, fluid_limit
+):
+    """At zero forcing frequency the stored real part cannot affect the initial rates."""
+    from proteus.orbit import satellite
+
+    rates = []
+
+    class Stop(Exception):
+        """Stop after the first derivative, before the orbit leaves resonance."""
+
+    def first(fun, t_span, y0, **kwargs):
+        """Record the orbital and spin rates at the initial state."""
+        rates.append(np.asarray(fun(t_span[0], y0)))
+        raise Stop
+
+    monkeypatch.setattr(satellite, 'solve_ivp', first)
+    for real in (0.0, fluid_limit):
+        row = _make_ps1d_evec_hf_row(ecc=0.1)
+        n = np.sqrt(const_G * (row['M_int'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
+        row['axial_period'] = 2 * np.pi / n
+        tides = _make_ps1d_tides(0.36 - 0.005j)
+        entry = tides.get('planet', 'satellite')
+        target = np.all(entry.nmk[:, 1:] == mode, axis=1)
+        assert target.sum() == 1
+        entry.nmk[target, 0] = degree
+        entry.LNk[target] = complex(real, 0.0)
+        with pytest.raises(Stop):
+            model(
+                row,
+                tides,
+                1e-5,
+                _SOLVER_CONFIG,
+                **({'filter_value': 0.0} if model is ps1d_evec else {}),
+            )
+    assert np.isfinite(rates).all() and np.any(rates[0] != 0)
+    np.testing.assert_array_equal(*rates)
