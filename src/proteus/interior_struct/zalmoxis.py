@@ -34,6 +34,7 @@ from proteus.data import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -508,7 +509,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     Phi_global = float(hf_row.get('Phi_global', float('nan')))
-    remelted = 0.0  # share of the solid at the last outgassing that has melted since [1]
+    remelted = 0.0  # share of the solid at Phi_outgas that has melted since [1]
     if M_mantle > 0 and np.isfinite(Phi_global):
         Phi_global = min(max(Phi_global, 0.0), 1.0)
         Phi_outgas = float(hf_row.get('Phi_outgas', Phi_global))
@@ -517,8 +518,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         Phi_outgas = min(max(Phi_outgas, 0.0), 1.0)
         M_liq = max(Phi_outgas, Phi_global) * M_mantle if Phi_global > 0 else 0.0
         M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle if Phi_global < 1 else 0.0
-        if Phi_global > Phi_outgas:
-            remelted = (Phi_global - Phi_outgas) / (1.0 - Phi_outgas)
+        remelted = remelted_fraction(Phi_outgas, Phi_global)
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))
