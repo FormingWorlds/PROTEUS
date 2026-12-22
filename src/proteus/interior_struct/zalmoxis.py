@@ -34,6 +34,7 @@ from proteus.data import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -472,13 +473,14 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     it is deliberately not used here.
 
     In a time step the structure solve runs after the interior and before the outgassing, so
-    the dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing
-    solve. The volatile mass of each phase is divided by ``M_mantle`` times the larger of the
-    share of that phase at that solve and now. A phase that shrank keeps the mass fraction of
-    that solve, a phase that grew dilutes its inventory, and an absent phase holds nothing.
-    Rock that melted since that solve gives its volatiles to the melt, so a remelt (e.g. a
-    giant impact) conserves the inventory. Melt that froze gives nothing to the solid: the
-    trapping of the step does that.
+    the masses of melt and solid belong to the melt fraction ``Phi_outgas``: that of the last
+    outgassing solve or of a later release of trapped volatiles. The volatile mass of each
+    phase is divided by ``M_mantle`` times the larger of the share of that phase then and now,
+    so a phase that shrank keeps its mass fraction, and an absent phase holds nothing.
+    Rock that melted since then gives the melt its volatiles in proportion to its mass, so a
+    remelt (e.g. a giant impact) keeps the inventory, up to the cap of 0.95 on the volatile
+    fraction of a phase. The trapping of the step releases from the burial history instead.
+    Melt that froze gives nothing to the solid: the trapping of the step does that.
 
     Parameters
     ----------
@@ -507,7 +509,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     Phi_global = float(hf_row.get('Phi_global', float('nan')))
-    remelted = 0.0  # share of the solid at the last outgassing that has melted since [1]
+    remelted = 0.0  # share of the solid at Phi_outgas that has melted since [1]
     if M_mantle > 0 and np.isfinite(Phi_global):
         Phi_global = min(max(Phi_global, 0.0), 1.0)
         Phi_outgas = float(hf_row.get('Phi_outgas', Phi_global))
@@ -516,8 +518,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         Phi_outgas = min(max(Phi_outgas, 0.0), 1.0)
         M_liq = max(Phi_outgas, Phi_global) * M_mantle if Phi_global > 0 else 0.0
         M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle if Phi_global < 1 else 0.0
-        if Phi_global > Phi_outgas:
-            remelted = (Phi_global - Phi_outgas) / (1.0 - Phi_outgas)
+        remelted = remelted_fraction(Phi_outgas, Phi_global)
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))
@@ -539,7 +540,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
             continue
 
         # Mass fraction in liquid phase
-        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
+        kg_melt = kg_liq + remelted * kg_sol if remelted > 0 else kg_liq
+        w_l = kg_melt / M_liq if M_liq > 0 else 0.0
         # Mass fraction in solid phase
         w_s = kg_sol / M_sol if M_sol > 0 else 0.0
 

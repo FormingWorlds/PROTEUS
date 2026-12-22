@@ -5948,11 +5948,14 @@ def test_volatile_profile_gives_the_melt_the_water_of_the_rock_that_melts():
     m_mantle, m_melt, m_rock = 4.0e24, 6.0e22, 9.0e22  # kg
     row = {'M_mantle': m_mantle, 'Phi_outgas': 0.1, 'Phi_global': 0.5}
     row |= {'H2O_kg_liquid': m_melt, 'H2O_kg_solid': m_rock}
+    row |= {'H2_kg_liquid': 0.5 * m_melt, 'H2_kg_solid': 0.5 * m_rock}
     profile = _paleos_profile(row)
 
     w_melt, w_rock = profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
     assert w_melt * 0.5 * m_mantle == pytest.approx(m_melt + 4.0 / 9.0 * m_rock, rel=1e-14)
     assert w_rock == pytest.approx(m_rock / (0.9 * m_mantle), rel=1e-14)
+    assert profile.w_liquid['Chabrier:H'] == pytest.approx(0.5 * w_melt, rel=1e-14)
+    assert profile.w_solid['Chabrier:H'] == pytest.approx(0.5 * w_rock, rel=1e-14)
     # Discrimination: without the share of the remelted rock the melt holds 40 % less.
     assert m_melt < 0.61 * w_melt * 0.5 * m_mantle
 
@@ -5960,8 +5963,12 @@ def test_volatile_profile_gives_the_melt_the_water_of_the_rock_that_melts():
     row = _LATE_MUSH | {'Phi_global': 1.0, 'H2O_kg_solid': 3.0e20}
     profile = _paleos_profile(row)
     held = profile.w_liquid['PALEOS:H2O'] * row['M_mantle']
-    assert held == pytest.approx(row['H2O_kg_liquid'] + 3.0e20, rel=1e-14)
+    assert held == pytest.approx(row['H2O_kg_liquid'] + row['H2O_kg_solid'], rel=1e-14)
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
+    # A molten mantle without a remelt does not read the mass of its absent solid.
+    row = {'M_mantle': m_mantle, 'Phi_outgas': 1.0, 'Phi_global': 1.0}
+    profile = _paleos_profile(row | {'H2O_kg_liquid': 8.0e21, 'H2O_kg_solid': float('nan')})
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(2.0e-3, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
@@ -5980,6 +5987,10 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
     @hypothesis.example(1.0 - 2**-53, 1.0, 0.1, 0.4)
     @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
+    @hypothesis.example(0.6, 1e-12, 0.15, 0.12)
+    @hypothesis.example(0.6, 0.3, 0.1, 0.2)
+    @hypothesis.example(0.1, 0.5, 0.15, 0.0)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.0, 0.4)
     @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
     def _check(phi_out, phi_now, w_melt, w_rock):
         m_melt, m_rock = phi_out * m_mantle * w_melt, (1.0 - phi_out) * m_mantle * w_rock
@@ -5991,13 +6002,14 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
         froze = m_melt * (1.0 - phi_now / phi_out) if phi_now < phi_out else 0.0  # kg
         assert in_melt + in_rock + froze == pytest.approx(m_melt + m_rock, rel=1e-9, abs=1e-9)
         assert 0.0 <= w_solid <= w_rock * (1 + 1e-9)
-        assert (
-            0.0
-            <= w_liquid
-            <= (w_melt if phi_now <= phi_out else max(w_melt, w_rock)) * (1 + 1e-9)
-        )
-        if phi_now < 1.0 and phi_now >= phi_out and m_rock > 0.0:
+        limit = w_melt if phi_now <= phi_out else max(w_melt, w_rock)
+        assert 0.0 <= w_liquid <= limit * (1 + 1e-9)
+        if phi_out <= phi_now < 1.0:
             assert w_solid == pytest.approx(w_rock, rel=1e-9)
+        if phi_now < phi_out:  # freezing alone moves no water into the solid
+            assert in_rock == pytest.approx(m_rock, rel=1e-9)
+            if phi_now > 0.0 and m_melt > 1e-200:
+                assert w_liquid == pytest.approx(w_melt, rel=1e-9)
         if phi_now == 0.0:
             assert w_liquid == pytest.approx(0.0, abs=1e-30)
         if phi_now == 1.0:

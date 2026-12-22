@@ -1454,7 +1454,7 @@ def GetHelpfileKeys():
 
     # Outgassing call of the step
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
-    keys.append('Phi_outgas')  # Phi_global at the last outgassing solve; a step without a solve keeps the value [1]
+    keys.append('Phi_outgas')  # Phi_global at the last outgassing solve, or at a later release of trapped volatiles if larger; any other step keeps the value [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]

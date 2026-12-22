@@ -686,6 +686,9 @@ def run_trapping(
     # by it recovers the concentration the solver computed.
     m_mantle_prev = float(prev.get('M_mantle', m_mantle))
     melt_mass = m_mantle_prev * max(0.0, min(1.0, phi_prev)) if np.isfinite(phi_prev) else 0.0
+    if dm_rm < 0.0:
+        # The release puts the masses of melt and solid at the melt fraction of this row.
+        hf_row['Phi_outgas'] = max(phi_now, float(hf_row.get('Phi_outgas', phi_now)))
     if mode == 'layers':
         return run_layer_trapping(config, hf_row, prev, interior_o, dirs, dm_rm, melt_mass)
     if dm_rm < 0.0:
