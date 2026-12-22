@@ -1789,10 +1789,12 @@ def test_a_rejected_structure_update_restores_the_solve_keys_of_the_row(path):
     """A solve that writes M_core, M_core_solve, M_dissolved_target, core_density, and the core
     temperature table flags and then fails (a schema violation raises after the writes),
     misses the mass anchor, or makes a rejected radius up-step leaves the 6 keys at their
-    values before the call."""
+    values before the call. The position of a grid that moved since the last accepted solve
+    stays too, since the grid does."""
     config, hf_row, lt, lT, lP = _dtmagma_scenario()  # cooling, so an up-step is rejected
     before = {'M_core': 1.95e24, 'M_core_solve': 1.94e24, 'core_density': 1.1e4}
     before.update(struct_core_T_used=0.0, struct_core_T_excess=0.0, M_dissolved_target=2.55e21)
+    before['struct_slide_q'] = 0.7
     hf_row.update(before)
     interior_o = _mock_interior_o()
 

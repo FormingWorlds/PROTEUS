@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.constants import G
+from scipy.integrate import cumulative_trapezoid
 
 from proteus.interior_struct.slide import (
     StructureSlide,
@@ -58,8 +59,7 @@ def _solve(x=1.0, Phi=0.3, P_surf=3.0e7, **grid):
 
 def _below(mesh):
     """Mantle mass [kg] below each node."""
-    dm_dr = 4.0 * np.pi * mesh[:, 0] ** 2 * mesh[:, 2]
-    return np.r_[0.0, np.cumsum(0.5 * (dm_dr[1:] + dm_dr[:-1]) * np.diff(mesh[:, 0]))]
+    return cumulative_trapezoid(4 * np.pi * mesh[:, 0] ** 2 * mesh[:, 2], mesh[:, 0], initial=0)
 
 
 def _mass(mesh):
@@ -171,13 +171,13 @@ def test_a_homologous_contraction_goes_on_with_its_scaling_laws(validation_plot)
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('first', [0.02, 0.499, 0.5, 0.501, 1.0])
+@pytest.mark.parametrize('first', [0.02, 0.49, 0.5, 0.51, 1.0])
 def test_layers_keep_their_mass_on_uneven_nodes(first):
     """The outer mantle contracts more than the deep one, and the first layer above the core is
     2 to 100 % as thick as on an even grid, as in a structure solve. Each density follows from
     the thickness of its layer, dm = 4 pi r^2 rho dr, and each node keeps the mass below it."""
     mesh = _planet(nodes=250)
-    mesh[1] = _planet(nodes=100_001)[int(round(first * 100_000 / 249))]
+    mesh[1] = _planet(nodes=100_001)[round(first * 100_000 / 249)]
     r, s = mesh[:, 0], (mesh[:, 0] - R_CORE) / (R_INT - R_CORE)
     old, new = (r * (1.0 + sign * 0.004 * s**2) for sign in (1.0, -1.0))
     stretch = [
@@ -207,13 +207,14 @@ def test_each_slid_grid_is_a_hydrostatic_mantle_of_the_same_mass():
         x=st.floats(0.98, 1.02),
         Phi=st.floats(0.0, 1.0),
         P_surf=st.floats(0.0, 1e10),
-        nodes=st.integers(20, 90),
-        power=st.floats(0.6, 1.6),
+        nodes=st.tuples(st.integers(20, 90), st.integers(40, 90)),
+        power=st.tuples(st.floats(0.6, 1.6), st.floats(0.8, 1.4)),
     )
-    @hypothesis.example(x=0.98, Phi=0.0, P_surf=0.0, nodes=20, power=0.6)
-    @hypothesis.example(x=1.02, Phi=1.0, P_surf=1e10, nodes=90, power=1.6)
+    @hypothesis.example(x=0.98, Phi=0.0, P_surf=0.0, nodes=(20, 40), power=(0.6, 1.4))
+    @hypothesis.example(x=1.02, Phi=1.0, P_surf=1e10, nodes=(90, 70), power=(1.6, 1.0))
     def _check(x, Phi, P_surf, nodes, power):
-        before, solve = _solve(1.0, 0.40, nodes=nodes, power=power), _solve(x, 0.35)
+        before = _solve(1.0, 0.40, nodes=nodes[0], power=power[0])
+        solve = _solve(x, 0.35, nodes=nodes[1], power=power[1])
         q = interval_fraction(Phi, solve, before)
         mesh = slid_mesh(solve, before, q, P_surf)
         assert 0.0 <= q <= 2.0
@@ -297,6 +298,10 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
     uneven[:, 0] *= 1.0 + 0.08 * np.linspace(0.0, 1.0, 4) ** 2
     with pytest.raises(RuntimeError, match=r'misses [1-9]\.\d+e-03 of the mantle mass'):
         slid_mesh(coarse, StructureSolve(uneven, 0.3, 4e11), 1.0, 3e7)
+    # 6 thick layers: the error passes the limit when the density gets the mass of the mantle.
+    coarse, before_coarse = _solve(0.998, 0.25, nodes=7), _solve(1.0, 0.3, nodes=6, power=1.4)
+    with pytest.raises(RuntimeError, match=r'misses 1\.0e-03 of the mantle mass'):
+        slid_mesh(coarse, before_coarse, 1.5, 3e7)
     assert np.array_equal(slid_mesh(solve, before, 0.0, 3e7), solve.mesh)
 
 
@@ -345,9 +350,9 @@ def test_the_state_at_the_end_of_the_step_continues_the_last_rows(rows, dt, expe
 
 def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     """The jump of a giant impact is no trend: the row of the impact is taken as it is, and the
-    row after it follows the impact row. A value that is not finite, in the row or in the row
-    before, and a surface pressure below 0 stop the run: the bounds of the prediction must not
-    hide them."""
+    row after it follows the impact row. A value that is not finite, in the row, in the row
+    before or in the step, and a surface pressure below 0 stop the run: the bounds of the
+    prediction must not hide them."""
     rows = [(0.0, 0.1, 100.0), (1e5, 0.09, 101.0), (2e5, 0.9, 900.0), (3e5, 0.8, 800.0)]
     table, _ = _rows(*rows, impacts=[0.0, 0.0, 1.0, 1.0])
     assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (0.9, 900.0)
@@ -358,6 +363,10 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
         bad.loc[i, name] = value
         with pytest.raises(RuntimeError, match='No grid for the step'):
             state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
+    good, row = _rows(*rows[:2])
+    for time, dt in ((np.nan, 1e5), (np.inf, 1e5), (1e5, np.nan), (1e5, np.inf)):
+        with pytest.raises(RuntimeError, match='No grid for the step'):
+            state_at_step_end({**row, 'Time': time}, good, dt)
     negative = {**table.iloc[0].to_dict(), 'P_surf': -1.0}
     with pytest.raises(RuntimeError, match='with P_surf = -1.0 bar'):
         state_at_step_end(negative, None, 1e5)
