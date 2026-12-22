@@ -2,7 +2,7 @@
 # DOI 10.1088/0004-637X/810/1/12, Fig. 2, arXiv:1507.07383 p. 7
 # PDF SHA256 e6b4c28ced97621c0ea1f31296fd2d8a982fc7ce041e53d2b77760238938a886
 # offset: spin / orbital frequency - 1, against log10 of the Maxwell time times the orbital frequency
-# 2026-12-22, read_1 from the pixels of the page at 600 dpi (covers 55 of the 61 points), read_2 from the vector paths
+# 2026-12-22, read_1 from the pixels of the page at 600 dpi (covers 54 of the 61 points), read_2 from the vector paths
 log10_tau_n,offset_read_1,offset_read_2
 -2.000,,0.005014
 -1.950,,0.005010
