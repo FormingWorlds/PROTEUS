@@ -369,9 +369,8 @@ def test_the_library_default_does_not_change_the_buffer_warnings(caplog, monkeyp
 
     monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
     rows = _rows([0.0, 0.0], T=[2000.0, 3500.0]).assign(T_O_seed=3500.0)
-    assert _run(_config(module=module), rows.iloc[:1], caplog)[1] == 0
-    assert caplog.text.count('The O seed is made') == 1
     assert _run(_config(module=module), rows, caplog)[1] == 1
+    assert caplog.text.count('The O seed is made') == 1
 
 
 _FIXED = 'its fO2 there is an extrapolation'

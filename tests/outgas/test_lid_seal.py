@@ -1471,7 +1471,7 @@ def test_the_s2_fraction_continues_the_square_root_law_below_the_cutoff():
         for p in (S2_CUTOFF, 1e-2 * S2_CUTOFF)
     }
     assert x[S2_CUTOFF]['S2'] == pytest.approx(
-        1e-6 * SolubilityS2()(S2_CUTOFF, T_SEAL, 2.0), rel=1e-15, abs=0.0
+        1e-6 * SolubilityS2(fO2_model='sastre27')(S2_CUTOFF, T_SEAL, 2.0), rel=1e-15, abs=0.0
     )
     assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
         0.1 * x[S2_CUTOFF]['S2'], rel=1e-12, abs=0.0
@@ -1947,6 +1947,7 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
     assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch):
     """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, not the default of the library."""
     from proteus.interior_chem import redox

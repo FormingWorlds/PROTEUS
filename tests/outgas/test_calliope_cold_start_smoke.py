@@ -26,10 +26,6 @@ from tests.outgas._calliope_helpers import (  # noqa: F401
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
-# P_surf [bar] of the seeded low-H cold start; sastre27 is the Hirschmann (2021) fit at 1 bar.
-_LOW_H_P_SURF = 25.0959
-_LOW_H_REL = 1e-4
-
 
 def _cold_start(caller_seed, config=None):
     hf_row = _surface_pressure_hf_row()
@@ -110,7 +106,8 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(tmp_path, monkeypatch
     calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
-    assert hf_row['P_surf'] == pytest.approx(_LOW_H_P_SURF, rel=_LOW_H_REL)
+    # P_surf [bar]; sastre27 is the Hirschmann (2021) fit at 1 bar.
+    assert hf_row['P_surf'] == pytest.approx(25.0959, rel=1e-4)
     gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
