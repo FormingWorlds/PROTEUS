@@ -4521,6 +4521,52 @@ def test_a_lost_atmosphere_goes_to_transparent_mode_not_the_pressure_grid(monkey
     status.assert_not_called()
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'p_stop, limit, rows, transparent',
+    [(1e-3, 1e-4, 2, 0), (1e-4, 1e-3, 10, 9), (1e-3, 1e-3, 2, 1)],
+    ids=['limit below stop', 'limit above stop', 'limit at stop'],
+)
+def test_escape_stop_and_transparent_limit(
+    tmp_path, monkeypatch, p_stop, limit, rows, transparent
+):
+    """An atmosphere of 0.0012 bar loses 1/4 per step, the default cap on escape. Each row
+    updates AGNI, then checks the end of the run, as the main loop does. With a limit below the
+    stop pressure every row has a full column. Otherwise rows without gas opacity come first."""
+    from proteus.config import read_config_object
+    from proteus.utils import terminate
+
+    config = read_config_object(Path(__file__).parents[2] / 'input' / 'dummy.toml')
+    stop = config.params.stop
+    stop.escape.enabled, stop.escape.p_stop, stop.time.minimum = True, p_stop, 0.0
+    config.atmos_clim.agni.psurf_thresh = limit
+    status = MagicMock()
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', status)
+    fake_agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake_agni)
+    atmos = _ProfileAtmosphere([2.0, 10.0, 50.0, 110.0], [900.0, 1100.0, 1300.0, 1500.0])
+    row = _saturation_update_row(0.01, 2.0) | {'P_surf': 1.2e-3, 'Phi_global': 1.0}
+    row |= {'Time': 1.0, 'runtime': 1.0}
+    handler = SimpleNamespace(
+        config=config,
+        directories={},
+        finished_prev=False,
+        hf_row=row,
+        lockfile=str(tmp_path),
+        loops={'total': 10, 'total_loops': 100, 'total_min': 1},
+    )
+    pressures = []
+    finished = False
+    while not finished:
+        pressures.append(row['P_surf'])
+        agni_mod.update_agni_atmos(atmos, row, {'output': str(tmp_path)}, config)
+        finished = terminate.check_termination(handler)
+        row['P_surf'] *= 0.75
+    assert pressures[-1] <= p_stop < pressures[-2]
+    assert (len(pressures), fake_agni.calls.count('make_transparent')) == (rows, transparent)
+    status.assert_called_once_with({}, 15)
+
+
 # ---------------------------------------------------------------------------
 # _resolve_surface_material: the configured surface file names
 # ---------------------------------------------------------------------------
