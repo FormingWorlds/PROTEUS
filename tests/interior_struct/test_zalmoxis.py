@@ -5968,13 +5968,14 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(0.0, 1.0, 0.1, 0.1)
     @hypothesis.example(1.0, 0.0, 0.1, 0.1)
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
+    @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
     def _check(phi_out, phi_now, w_melt, w_rock):
         row = {
             'M_mantle': m_mantle,
             'Phi_outgas': phi_out,
             'Phi_global': phi_now,
-            'H2O_kg_liquid': w_melt * phi_out * m_mantle,
-            'H2O_kg_solid': w_rock * (1.0 - phi_out) * m_mantle,
+            'H2O_kg_liquid': phi_out * m_mantle * w_melt,
+            'H2O_kg_solid': (1.0 - phi_out) * m_mantle * w_rock,
         }
         profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
         for phase, w_chem, share_out, share_now in (
@@ -5983,7 +5984,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
         ):
             mass = row[f'H2O_kg_{phase}']
             w = getattr(profile, f'w_{phase}')['PALEOS:H2O']
-            held = w * share_now * m_mantle
+            held = share_now * m_mantle * w
             assert 0.0 <= w <= w_chem * (1 + 1e-9)
             assert held <= mass * (1 + 1e-9)
             if mass > 0.0 and share_now >= share_out:
