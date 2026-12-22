@@ -10,9 +10,7 @@ Your browser does not support the video tag.
 
 # Orbital dynamics
 
-This page describes the orbital dynamics included within PROTEUS, how
-its config options combine, and how the physics is validated. For the
-config field tables themselves, see
+Tides change the spin of a planet, its orbit around the star and the orbit of a satellite. The interior gains heat as tides dissipate energy. This page explains how the orbit models use the tidal response of each body. For the input fields, see
 [Star and orbit configuration](../Reference/config/star_orbit.md). For the
 one-paragraph summaries of each tidal module, see
 [Tidal evolution: Obliqua, Lovepy](model.md#tidal-evolution-obliqua-lovepy)
@@ -96,7 +94,7 @@ spectrum in `tides_o`).
     Setting `orbit.obliqua.solid.inertial_terms` to `true` solves the full 
     finite-frequency problem instead of the quasi-static ($\omega \to 0$) approximation. 
     When tidal forcing matches a normal-mode frequency of the body, it produces a 
-    physically real, bounded peak in the Love number—not a numerical grid artifact.
+    bounded peak in the Love number at that frequency.
 
     * **When they occur:** Only when parts of the mantle are molten or mushy.
     * **Control knob:** Use `params.dt.mushy_maximum` to tighten timesteps during solidification.
@@ -110,7 +108,7 @@ spectrum in `tides_o`).
 | Model | Evolves | Reference | Notes |
 |---|---|---|---|
 | `sp0d` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period) | Driscoll & Barnes (2015)[^cite-driscoll2015], Eq. 15-16 | Closed-form two-ODE system in `(a, e)` only; no spin dynamics, so it is **not** angular-momentum-conserving by construction. The spin stays synchronous, so `orbit.axial_period` must be unset. |
-| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Genuinely angular-momentum-conserving; verified by dedicated tests. |
+| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Tests check conservation of angular momentum. |
 | `parameterized` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period), `dEdt_orb` | Postolec et al. (2026)[^cite-postolec2026], Eq. 1-4 | Prescribed migration track, not a tidal model: the orbit is a closed-form function of time, no tidal force is computed, and no angular momentum is exchanged with the interior (no tidal heating). Use it to impose a migration history, not to derive one. Giant impacts are rejected (`accretion.module = 'none'` is required). |
 
 ??? note "sp0d in a nutshell - Driscoll & Barnes (2015)"
@@ -492,22 +490,16 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The `sp1d`/`ps1d`/`ps1d_evec` vectorial tidal models expand the tide-raising
-potential in Hansen coefficients `X_k^{n,m}(e)`, evaluated at every ODE
-substep. A direct FFT evaluation is too slow for that (implicit solvers
-probe many micro-varying eccentricities per step), and nearest-neighbor
-caching would introduce discontinuities that break implicit solvers.
-[`orbit.hansen`](../../src/proteus/orbit/hansen.py) instead pre-tabulates,
-once per run, the eccentricity-dependent mode window `[k_min, k_max]`
-(since the number of significant modes grows from ~10 near `e=0` to
-several hundred above `e=0.8`) and then the coefficient values themselves
-on that window, both linearly interpolated in `e` thereafter. The tables
-are warmed up once by `orbit.wrapper.run_orbit` at `Time<=1`; a hot-path
-call lazily builds them if warm-up was skipped. 
+**Why does an eccentric orbit need more harmonics?** Most of the tide acts near closest approach. The shorter that passage, the more frequencies the model needs to describe it.
 
-!!! warning "High eccentricity"
-    The underlying Kepler solver does not converge beyond `e~0.90`, hence 
-    a warning is issued.
+The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The index $k$ counts cycles per orbit. A Hansen coefficient gives the amplitude of each harmonic. The order $m$ describes the variation with longitude. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately.
+
+- The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
+- Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
+- Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+- Near evection, PROTEUS can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
+
+**Where this is checked.** The [Hansen tests](../Validation/orbit/hansen.md) check coefficients at selected grid points through eccentricity 0.95. They check interpolation at interval midpoints only above 0.9. For a uniform solid sphere at eccentricity 0.8785, a separate check gave 0.1356% more tidal power with interpolated coefficients than with a direct Fourier transform.
 
 ## Adaptive substep controller
 
@@ -519,6 +511,10 @@ for unphysical values (negative semi-major axis, eccentricity outside `[0, 1)`,
 non-finite spin) and for excessive relative change in tracked quantities 
 (`orbit.solver.max_rel_*`), then either merges it in and grows the step, 
 or discards it and shrinks the step (`orbit.solver.growth`/`shrink`).
+
+For each call to the orbit integrator, Radau and LSODA can each evaluate the rates 250,000 times, including evaluations for numerical derivatives and retries at the table edge.
+If one solver needs more evaluations, the other repeats the calculation once from the same state with the same tolerances.
+If both exhaust their allowance, the adaptive controller rejects the step and reduces its duration.
 
 The same call also keeps the planet's moment of inertia (`C_int`, from
 [`interior_energetics.common.get_C_planet`](../../src/proteus/interior_energetics/common.py))
@@ -595,7 +591,7 @@ Orbital and rotational state feed three physical stopping conditions
   raw total and as a targeted spin-vs-orbital exchange test sized to
   catch a bug the raw total alone would miss.
 - **Slow/integration tests** (`tests/integration/test_slow_orbit_evection_ctl.py`,
-  `@pytest.mark.slow`) drive the real `ps1d_evec` model end-to-end and
+  `@pytest.mark.slow`) run `ps1d_evec` and
   compare against the published Rufu & Canup (2020) evection trajectory.
 - Per-source-file test inventories, references, and re-derivations are
   tracked under

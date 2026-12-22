@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import warnings
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
@@ -1232,19 +1231,18 @@ _MODULE_CONFIG = 'proteus.utils.coupler.print_module_configuration'
 
 
 def _in_solver_callback(stop):
-    """The error a C solver raises when `stop` comes from its Python callback: CVODE of
-    scikits.odes (the Aragog solve) gives SystemError with `stop` as its context."""
+    """Simulate a C solver that wraps a stop from a Python callback."""
     exc = SystemError('the right-hand side routine failed')
     exc.__context__ = stop
     return exc
 
 
 @pytest.mark.unit
-def test_cvode_wraps_or_drops_a_stop_in_its_callback():
-    """The premise of the solver-callback cases below, with the real CVODE: a SystemExit
-    from the right-hand side comes back as SystemError with the stop as its context, or
-    CVODE drops it and reports a failed solve; it never passes through as SystemExit."""
-    cvode = pytest.importorskip('scikits_odes_sundials.cvode')
+def test_cvode_propagates_a_stop_in_its_callback():
+    """The Aragog binding must propagate a stop from inside a CVODE step."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     calls = []
 
     def rhs(t, y, ydot):
@@ -1253,13 +1251,10 @@ def test_cvode_wraps_or_drops_a_stop_in_its_callback():
             raise SystemExit(143)
         ydot[0] = -y[0]
 
-    try:
-        out = cvode.CVODE(rhs, old_api=False).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
-    except SystemError as err:
-        assert isinstance(err.__context__, SystemExit)
-        assert err.__context__.code == 143
-    else:
-        assert out.flag < 0
+    with pytest.raises(SystemExit) as exc:
+        cvode.CVODE(rhs, rtol=1e-8, atol=1e-8).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
+    assert exc.value.code == 143
+    assert len(calls) == 5
 
 
 def _stop_with(exc, code_first, seen, dirs):
@@ -5549,10 +5544,95 @@ def test_solvus_override_skips_an_unphysical_solvus(tmp_path, r_solvus_frac):
 
 @pytest.fixture
 def cvode_missing(monkeypatch):
-    """Make ``import scikits_odes_sundials.cvode`` fail as on a machine without CVODE."""
-    # aragog reads its CVODE flag once, at first import: load it before hiding the module.
-    pytest.importorskip('aragog.solver.entropy_solver')
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    """The solver cannot use the extension even if another CVODE package imports."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    monkeypatch.setattr(cvode, 'IMPORT_ERROR', 'sundials4py==7.9.0 required')
+
+
+def test_step_bound_on_resume_preserves_the_original_helpfile(tmp_path):
+    """A first failed call must not save the shorter history from snapshot selection."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV, ZeroHelpfileRow
+
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.interior_energetics.heat_tidal = False
+    p.config.atmos_clim.module = 'dummy'
+    frame = pd.DataFrame([ZeroHelpfileRow() | row for row in _make_hf_df().to_dict('records')])
+    frame.loc[len(frame)] = {**frame.iloc[-1], 'Time': 500.0}
+    path = tmp_path / 'runtime_helpfile.csv'
+    frame.drop(columns='escape_dt_limit').copy().assign(retired=17).to_csv(
+        path, sep='\t', index=False
+    )
+    before = path.read_bytes()
+    error = solver.AragogStepBoundError(400, 500, 450, 500001, 500000)
+
+    def select(output, history, **kwargs):
+        """The last row has no complete snapshot."""
+        return history.iloc[:-1].copy(), [500]
+
+    with patch('proteus.interior_energetics.aragog.AragogRunner') as runner:
+        runner.return_value.run_solver.side_effect = error
+        caught = _resume_through_first_interior_step(
+            p,
+            run_interior,
+            patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
+            patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+            patch('proteus.utils.coupler.select_resumable_snapshot', select),
+        )
+    assert caught is error, repr(caught)
+    assert 'retired' not in p.hf_all and 'escape_dt_limit' in p.hf_all
+    assert p.hf_all.Time.iloc[-1] == pytest.approx(400.0)
+    assert path.read_bytes() == before
+
+
+def test_step_bound_after_a_resumed_step_writes_the_accepted_row(tmp_path):
+    """The first accepted step must reach disk even if the next step fails."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_energetics.heat_tidal = False
+    frame = _make_resume_checkpoint_df()
+    path = tmp_path / 'runtime_helpfile.csv'
+    WriteHelpfileToCSV(str(tmp_path), frame)
+    before = path.read_bytes()
+    error = solver.AragogStepBoundError(500, 600, 550, 500001, 500000)
+
+    def advance(dirs, config, history, row, interior, **kwargs):
+        """Accept one step without a snapshot and fail the next."""
+        if len(history) == 5:
+            return
+        assert path.read_bytes() == before
+        with patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV):
+            run_interior(dirs, config, history, row, interior, **kwargs)
+
+    with (
+        patch('proteus.proteus.is_write_snapshot', return_value=False),
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        _run_resumed_loop_until_stop(
+            p, frame, advance, lambda *args, **kwargs: None, terminate_after=2
+        )
+    assert caught.value is error
+    assert pd.read_csv(path, sep='\t').Time.tolist() == [0, 100, 200, 300, 400, 500]
+
+
+@pytest.mark.parametrize('status', [0, 1])
+def test_resume_without_cvode_marks_interrupted_run_as_failed(tmp_path, cvode_missing, status):
+    """An interrupted run keeps its history but loses the running status on setup failure."""
+    p = _make_proteus_instance(tmp_path, interior_module='aragog')
+    p.config.interior_energetics.aragog.solver_method = 'cvode'
+    (tmp_path / 'status').write_text(f'{status}\nInterrupted\n')
+    path = tmp_path / 'runtime_helpfile.csv'
+    path.write_bytes(b'original history')
+    with pytest.raises(ImportError, match='bash tools/get_cvode.sh'):
+        p.start(resume=True, offline=True)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
+    assert path.read_bytes() == b'original history'
 
 
 def test_start_stops_before_touching_output_when_aragog_lacks_cvode(

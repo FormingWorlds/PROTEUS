@@ -31,6 +31,7 @@ def _case(model='ps1d_evec'):
         star_planet_model=None,
         planet_satellite_model=model,
         module='lovepy',
+        perturber='satellite',
         solver=OrbitSolver(),
         satellite=SimpleNamespace(include_satellite=True),
     )
@@ -330,7 +331,7 @@ def test_missing_evection_history_changes_the_filter(tmp_path, distance, previou
     from proteus.orbit.satellite import _in_evection_band, compute_a_res_prime
 
     orbit, row, _, interior = _case()
-    row['eccentricity_sat'] = 0.995
+    row['eccentricity_sat'] = 0.95
     row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
     margins = orbit.solver.resonance_margin_enter, orbit.solver.resonance_margin_exit
     history = dict(active=active, hist_d_a_rel=[previous])
@@ -421,7 +422,14 @@ def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch, locked):
     [
         *[
             ([[2, 0, 1], mode], 'i8')
-            for mode in [(0, 0, 0), (1, 0, 1), (2, 3, 1), (2, -3, 0), (2, 2, 500), (2, 0, 500)]
+            for mode in [
+                (0, 0, 0),
+                (1, 0, 1),
+                (2, 3, 1),
+                (2, -3, 0),
+                (2, 2, 1433),
+                (2, 0, 1433),
+            ]
         ],
         ([[2, 1, 1], [2, 1, -2]], 'i8'),
         ([[2, 0, 1], [2, 2, 1]], 'u8'),
@@ -449,7 +457,7 @@ def test_snapshot_hansen_limits_include_the_order_zero_mirror(
     tmp_path, monkeypatch, caplog, order, k, valid
 ):
     """Both endpoints are valid, but order zero also needs the coefficient at -k."""
-    monkeypatch.setattr('proteus.orbit.resume.default_k_limits', lambda: (-2, 4))
+    monkeypatch.setattr('proteus.orbit.resume.snapshot_k_limits', lambda: (-2, 4))
     orbit, row, tides, interior = _case('ps1d')
     modes = np.array([[2, 0, 1], [2, order, k]])
     for entry in tides.interactions:
@@ -627,3 +635,140 @@ def test_ps0d_restore_rejects_an_invalid_substep():
                 restore_orbit(orbit, None, saved, interior)
 
     check()
+
+
+@pytest.mark.parametrize('eccentricity', [0.89, 0.95, np.nextafter(0.95, 1)])
+def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
+    """A wide forecast can precede the high eccentricity in a saved response."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.89, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    row['eccentricity_sat'] = eccentricity
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if eccentricity > 0.95:
+        with pytest.raises(hansen.HansenEccentricityError, match='Hansen limit 0.95'):
+            restore_orbit(orbit, tmp_path, row, interior)
+    else:
+        restored = restore_orbit(orbit, tmp_path, row, interior)
+        assert not restored.needs_response
+        for response in restored.interactions:
+            np.testing.assert_array_equal(response.nmk, tides.interactions[0].nmk)
+
+
+def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path):
+    """Check the orbit before a missing snapshot can request a fresh response."""
+    from proteus.orbit.hansen import HansenEccentricityError
+
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = np.nextafter(0.95, 1)
+    with pytest.raises(HansenEccentricityError, match='Hansen limit 0.95'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('eccentricity', [0.9, 0.95], ids=['threshold', 'limit'])
+def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch, eccentricity):
+    """Only above 0.9 does a missing order-two mode require a fresh response."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    orbit.module = 'obliqua'
+    orbit.obliqua = SimpleNamespace(m=[0, 2])
+    row['eccentricity_sat'] = eccentricity
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    restored = restore_orbit(orbit, tmp_path, row, interior)
+    assert restored.needs_response == (eccentricity > 0.9)
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+@pytest.mark.parametrize('omit', [None, (0, 1), (0, 1062), (2, -592), (2, 1432), (2, -7)])
+def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
+    """Restore both spectra only if each required harmonic is present."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    orbit, row, tides, interior = _case('ps1d')
+    orbit.module = 'obliqua'
+    orbit.obliqua = SimpleNamespace(m=[0, 2])
+    row['eccentricity_sat'] = 0.95
+    modes = [(2, 0, k) for k in range(1063)] + [(2, 2, k) for k in range(-592, 1433)]
+    if omit:
+        modes.remove((2, *omit))
+    for entry in tides.interactions:
+        entry.nmk = np.array(modes)
+        entry.sigma = np.full(len(modes), 1.0e-4)
+        entry.LNk = np.full(len(modes), -1.0e-3j)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    restored = restore_orbit(orbit, tmp_path, row, interior)
+    assert restored.needs_response == (omit is not None)
+    if omit and omit[0] == 2:
+        orbit.obliqua.m = [0]
+        assert not restore_orbit(orbit, tmp_path, row, interior).needs_response
+    if not omit:
+        assert len(restored.interactions) == 2
+        for response in restored.interactions:
+            np.testing.assert_array_equal(response.nmk, modes)
+
+
+@pytest.mark.parametrize('table', ['range', 'values'])
+def test_resume_respects_custom_limit_without_snapshot(tmp_path, monkeypatch, table):
+    """A fresh response cannot extend an explicit grid."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    if table == 'range':
+        hansen.init_k_range_table(np.array([0.0, 0.905]))
+    else:
+        hansen.init_hansen_table(np.array([0.0, 0.905]), -4, 4)
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = 0.95
+    with pytest.raises(hansen.HansenEccentricityError, match='0.905'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('table', ['range', 'values'])
+def test_resume_custom_lower_bound(tmp_path, monkeypatch, table):
+    """Reject an eccentricity below the smallest node before requesting new modes."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    if table == 'range':
+        hansen.init_k_range_table(np.array([0.2, 0.3]))
+    else:
+        hansen.init_hansen_table(np.array([0.2, 0.3]), -4, 4)
+    orbit, row, _, interior = _case('ps1d')
+    row['eccentricity_sat'] = 0.1
+    with pytest.raises(hansen.HansenEccentricityError, match='0.2'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('lower, refresh', [(-1, True), (-2, False)])
+def test_resume_custom_harmonic_window(tmp_path, monkeypatch, lower, refresh):
+    """An explicit coefficient window can exclude the mirror of a saved mode."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.0, 0.9]))
+    hansen.init_hansen_table(np.array([0.0, 0.9]), lower, 4)
+    orbit, row, tides, interior = _case('ps1d')
+    for entry in tides.interactions:
+        entry.nmk = np.array([[2, 0, 2], [2, 2, 1]])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response is refresh
+    assert len(result.interactions) == (0 if refresh else 2)

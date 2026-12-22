@@ -50,13 +50,16 @@ def init_orbit(handler: Proteus):
         # setup logging for Obliqua
         setup_logging(handler.directories, handler.config.orbit.obliqua.verbosity)
 
-    if handler.config.orbit.planet_satellite_model in ['ps1d', 'ps1d_evec']:
-        # ps1d/ps1d_evec read the satellite's tidal response from Obliqua's
-        # lookup table (LN_from_lookup) regardless of which module handles
-        # the planet's own tides, so Obliqua must be active even when
-        # module == 'lovepy'.
+    orbit = handler.config.orbit
+    if (
+        orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+        and orbit.satellite.include_satellite
+    ):
+        # The satellite uses Obliqua's lookup even when LovePy supplies the planet's tides.
+        from proteus.orbit.hansen import init_hansen_table
         from proteus.orbit.obliqua import import_obliqua, setup_logging
 
+        init_hansen_table()
         import_obliqua(handler.directories)
         # setup logging for Obliqua
         setup_logging(handler.directories, handler.config.orbit.obliqua.verbosity)
@@ -346,13 +349,6 @@ def run_orbit(
         config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
         and config.orbit.satellite.include_satellite
     )
-    if satellite:
-        from proteus.orbit.hansen import init_hansen_table
-
-        # The first call can be a resume. Use the same grid at every start.
-        init_hansen_table(
-            np.concatenate([np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003)])
-        )
     if satellite or config.orbit.star_planet_model == 'sp1d':
         if tides_o.needs_response and current_time > 1:
             # An impact can change the mass and orbit before the first advance.

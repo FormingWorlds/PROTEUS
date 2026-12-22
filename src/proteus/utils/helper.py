@@ -656,9 +656,9 @@ def CommentFromStatus(status: int):
 _STATUS_WRITES = itertools.count()
 
 
-def UpdateStatusfile(dirs: dict, status: int, *, detail: str = ''):
+def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None, detail: str = ''):
     """
-    Update the status file with the current state of the program. Once a stop signal is
+    Record the status and optional reason on the second line. Once a stop signal is
     recorded (`julia_env.STOP_SIGNAL`), every write records 25, so a later termination
     check or error site cannot hide the stop. The new file replaces the old one in one
     rename, so a reader (a stop handler, the grid manager) always finds a status. A stop
@@ -670,6 +670,7 @@ def UpdateStatusfile(dirs: dict, status: int, *, detail: str = ''):
     stopped = julia_env.STOP_SIGNAL is not None
     if stopped:
         status = 25
+        reason = None
 
     stsfile = os.path.join(os.path.abspath(dirs['output']), 'status')
     os.makedirs(os.path.dirname(stsfile), exist_ok=True)
@@ -677,7 +678,7 @@ def UpdateStatusfile(dirs: dict, status: int, *, detail: str = ''):
     tmp = f'{stsfile}.{os.getpid()}.{next(_STATUS_WRITES)}.tmp'
     try:
         with open(tmp, 'w') as hdl:
-            hdl.write('%d\n%s\n' % (status, CommentFromStatus(status)))
+            hdl.write('%d\n%s\n' % (status, reason or CommentFromStatus(status)))
             if detail and not stopped:
                 hdl.write(detail + '\n')
         os.replace(tmp, stsfile)

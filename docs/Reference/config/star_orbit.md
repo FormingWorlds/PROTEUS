@@ -209,6 +209,11 @@ for arbitrary eccentricity and tidal mode.
 | `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet. Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
 
+A wider [Hansen range](../../Explanations/orbit.md#hansen-coefficients) increases the cost of the Obliqua response.
+At eccentricity 0.95, orders 0 and 2 over $-1062 \leq k \leq 1432$ give 4990 modes.
+For a uniform sphere with 3 solid layers, one `solid1d` call took 43.9 s on a Mac Studio (median of 3 calls after initialisation).
+With 99 layers, 5 maps of 64-bit values on a $10 \times 18$ grid would require $5 \times 4990 \times 99 \times 10 \times 18 \times 8$ bytes (3.31 GiB) for the maps alone.
+
 #### Solid tides `[orbit.obliqua.solid]`
 
 <!-- BEGIN GENERATED: config-table [orbit.obliqua.solid] -->
