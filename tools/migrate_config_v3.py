@@ -115,19 +115,21 @@ def migrate(doc) -> list[str]:
 
 
 def grid_problem(doc) -> str | None:
-    """Return why AGNI refuses the pressure limit of a translated document, or None."""
+    """Return why PROTEUS refuses the pressure limit of a translated document, or None."""
     from migrate_config_v2_to_v3 import _stub_pipeline
 
     _stub_pipeline()
-    from proteus.config._atmos_clim import AtmosClim, _check_agni_pressure_grid
+    from proteus.config._atmos_clim import Agni, AtmosClim, _check_agni_pressure_grid
 
     clim, default = doc.get('atmos_clim', {}), AtmosClim()
-    if 'ref_config' in doc or clim.get('module', default.module) != 'agni':
+    if 'ref_config' in doc:
         return None
+    stated = clim.get('agni', {}).get('psurf_thresh', default.agni.psurf_thresh)
     levels = clim.get('num_levels', default.num_levels)
-    limit = clim.get('agni', {}).get('psurf_thresh', default.agni.psurf_thresh)
     try:
-        _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
+        limit = Agni(psurf_thresh=stated).psurf_thresh
+        if clim.get('module', default.module) == 'agni':
+            _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
     except (TypeError, ValueError) as exc:
         return str(exc)
     return None
