@@ -4907,6 +4907,8 @@ class TestSocratesAndAgniPhases:
         prefix = f'{prior}; ' if prior else ''
         assert f'AFTER {prefix}AGNI' in result.stdout
         assert 'deps/build.jl' in result.stdout and 'nodata' in result.stdout
+        # The command stands beside the warning too, for a later step that stops the installer.
+        assert 'deps/build.jl nodata' in result.stderr
 
     def test_a_failed_agni_build_stops_the_installer(self, tmp_path):
         """When the AGNI build fails after a new SOCRATES build, the installer stops with the

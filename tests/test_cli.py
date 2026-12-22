@@ -2552,17 +2552,42 @@ def test_export_env_prefers_a_built_rad_dir(monkeypatch, tmp_path, command, buil
 
 @pytest.mark.unit
 @pytest.mark.parametrize('command', ['install-all', 'update-all'])
-def test_export_env_takes_the_local_build_when_rad_dir_holds_none(
-    monkeypatch, tmp_path, command
+@pytest.mark.parametrize('rad_dir', ['missing', '', 'link/../soc'])
+def test_export_env_records_the_build_that_the_agni_step_uses(
+    monkeypatch, tmp_path, command, rad_dir
 ):
-    """A RAD_DIR without bin/radlib.a gives way to the build in the socrates folder of PROTEUS."""
+    """A RAD_DIR without a build gives way to the socrates folder of PROTEUS, and a relative one
+    becomes its physical path, both in the conda env and for the AGNI step."""
     _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
-    monkeypatch.setenv('RAD_DIR', str(tmp_path / 'missing'))
+    expected = _expected_install_vars(tmp_path)['RAD_DIR']
+    if rad_dir == 'link/../soc':
+        (tmp_path / 'far' / 'sub').mkdir(parents=True)
+        (tmp_path / 'link').symlink_to(tmp_path / 'far' / 'sub')
+        expected = str(_built_socrates(tmp_path / 'far' / 'soc').resolve())
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('RAD_DIR', rad_dir)
     res = runner.invoke(cli.cli, [command, '--export-env'])
-    assert res.exit_code == 0, f'{command} output: {res.output}'
-    (call,) = [c for c in calls if 'vars' in c]
-    local = _expected_install_vars(tmp_path)['RAD_DIR']
-    assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={local}']
+    assert res.exit_code == 0, res.output
+    (call,) = [c for c in calls if c[0] == 'conda']
+    assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={expected}']
+    assert os.environ['RAD_DIR'] == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('built', [True, False], ids=['RAD_DIR built', 'RAD_DIR not built'])
+def test_install_all_compiles_socrates_only_without_a_build(monkeypatch, tmp_path, built):
+    """With no socrates folder in PROTEUS, a build in RAD_DIR is used and nothing is compiled."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    shutil.rmtree(tmp_path / 'socrates')
+    own = tmp_path / 'elsewhere' / 'socrates'
+    if built:
+        _built_socrates(own)
+    monkeypatch.setenv('RAD_DIR', str(own))
+    res = runner.invoke(cli.cli, ['install-all'])
+    assert res.exit_code == 0, res.output
+    compiled = [c for c in calls if any('get_socrates.sh' in str(a) for a in c)]
+    assert len(compiled) == (0 if built else 1)
+    assert os.environ['RAD_DIR'] == str(own)
 
 
 @pytest.mark.unit
