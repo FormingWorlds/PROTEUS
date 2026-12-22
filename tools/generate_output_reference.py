@@ -258,11 +258,11 @@ def render(matrix: dict) -> str:
             continue
         lines += ['', f'### {kind.capitalize()}s with computed keys', '']
         lines.append(
-            f'A computed key is a helpfile column name constructed dynamically at '
+            ('A bulk write copies a whole dictionary of columns. ' if kind == 'write' else '')
+            + f'A computed key is a helpfile column name constructed dynamically at '
             f'runtime through variable lookups or formatted strings. Because static '
             f'analysis cannot determine the {action} column names in advance, these '
             f'{kind} sites are not attributed to specific columns in the table above.'
-            + (' A bulk write copies a whole dictionary of columns.' if kind == 'write' else '')
         )
         lines.append('')
         counts: dict[tuple[str, str, str], int] = {}

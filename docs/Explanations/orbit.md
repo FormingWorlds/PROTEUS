@@ -256,7 +256,7 @@ and `a_f = sma_final`.
 
 ### Response at the present rotation
 
-What happens to the tidal torque when the spin changes within an orbit step? Near a spin-orbit resonance, the forcing frequency of one tidal mode goes through zero. The torque of this mode then falls to zero and changes sign, and this can hold the spin.
+How does the tidal torque change when the spin changes within an orbit step? Near a spin-orbit resonance, the forcing frequency of one tidal mode goes through zero. The torque of this mode changes sign there, and this can hold the spin.
 
 The Love number $k_2$ measures how much the planet deforms. Its loss, $-\mathrm{Im}(k_2)$, depends on the forcing frequency of each mode:
 
@@ -266,27 +266,24 @@ $$
 
 Here, $\omega$ is the spin and $n$ is the orbital frequency, all in rad/s. The order $m$ and the harmonic $k$ name the mode.
 
-`sp1d` with `obliqua` keeps the Love numbers of the last `obliqua` call for as long as they hold. They no longer hold when a mode:
+With `obliqua`, `sp1d` keeps the Love numbers of the last `obliqua` call unless the frequency of a mode:
 
-- leaves zero frequency;
-- has a small frequency that is not zero;
-- changes its frequency by more than 2 %.
+- was zero at the call and is not zero now;
+- is not zero, but so small that the solver smooths the loss;
+- differs by more than 2 % from its value at the call.
 
-PROTEUS checks this at the start and at each point of the step. When a point fails, it takes the whole step again from its start, with the loss as a function of frequency:
+PROTEUS checks each point of the step. When a point fails, it takes the whole step again, with the loss as a function of frequency. One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, and PROTEUS interpolates between them. Below the lowest sample, the loss is proportional to $\sigma$. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$.
 
-1. One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, for the interior at this time.
-2. PROTEUS interpolates the loss between these samples. Below the lowest sample, the loss is proportional to $\sigma$, as for a viscous fluid.
-3. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$. The torque therefore vanishes at exact resonance.
+A planet with a magma ocean and an eccentricity of 0.1 settles at 1.06 orbital frequencies. A cold planet that spins down can stop at 1.5 instead.
 
-For example, a planet with a magma ocean and an eccentricity of 0.1 settles at 1.06 orbital frequencies. A cold planet that spins down can stop at 1.5 orbital frequencies instead.
+Limits of a repeated step:
 
-Limits:
-
-- `solid1d` gives numerical noise at very low frequencies. PROTEUS drops these samples. With fewer than 2 good samples, the step keeps the Love numbers of the last call.
-- `solid1d-relax` needs about 2 s for each frequency, so a repeated step takes about 1 minute.
-- The samples can miss a resonance of a fluid layer that is narrower than the distance between 2 samples.
-- The heat in the interior still comes from the state at the `obliqua` call, not from the mean over a repeated step.
-- PROTEUS stops the run when a repeated step changes the total angular momentum by more than a small tolerance, or when it increases the energy of spin and orbit.
+- PROTEUS drops the noise of `solid1d` at very low frequencies. With fewer than 2 good samples, the step keeps the Love numbers.
+- `solid1d-relax` needs about 1 minute.
+- The samples can miss a narrow resonance of a fluid layer.
+- The interior heat still comes from the state at the `obliqua` call.
+- `Radau` replaces an explicit `orbit.solver.method`.
+- The run stops when the angular momentum of spin and orbit changes, or their energy rises, by more than 1e-4 of the spin value.
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
 
