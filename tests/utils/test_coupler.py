@@ -7734,6 +7734,26 @@ def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
 
 
 @pytest.mark.unit
+def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
+    """A lag of 10 steps keeps the state of the last row out of the latest snapshot times."""
+    from proteus.utils import archive
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    times = np.arange(1000.0, 1200.0, 10.0)
+    for time in times:
+        _write_spider_json(str(data / f'{time - 100:.0f}.json'), time - 100)
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not list(data.glob('*.json'))
+    table = _hf_times(times).assign(ps0d_law=1.0, ps0d_time_yr=times - 100)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert dropped == [] and out.iloc[-1]['Time'] == 1190
+    assert [p.name for p in data.glob('*.json')] == ['1090.json']
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'module,law,own',
     [
