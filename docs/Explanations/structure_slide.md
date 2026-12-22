@@ -62,6 +62,8 @@ The moved grid replaces `data/zalmoxis_output.dat`, so this file holds the grid 
 
 The output column `step_dE_compression_J` compares the layers by node number and not at equal mass. In the run of the example above it is 9 to 13 % smaller than the work at equal mass. It is a diagnostic: no part of the run and no check uses it.
 
+**Try it.** [The interior grid between two structure updates](../Tutorials/structure_slide.md) runs a planet with a grid that moves, a grid that stays, and a solve in each step.
+
 **Where this is checked.** [The interior grid between two structure updates](../Validation/interior_struct/slide.md).
 
 [^cite-zhangrogers2022]: J. Zhang, L. A. Rogers, *[Thermal Evolution and Magnetic History of Rocky Planets](https://doi.org/10.3847/1538-4357/ac8e65)*, The Astrophysical Journal, 938, 131, 2022. [SciX](https://scixplorer.org/abs/2022ApJ...938..131Z/abstract).

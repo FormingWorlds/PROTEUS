@@ -57,6 +57,7 @@ nav:
       - Start at a buffer offset and keep the oxygen: Tutorials/fo2_start.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - The interior grid between two structure updates: Tutorials/structure_slide.md
 
   - Explanations:
       - Scientific background:
