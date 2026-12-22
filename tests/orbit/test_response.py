@@ -623,21 +623,24 @@ def test_step_after_an_impact_follows_the_new_orbit(
 
 
 @pytest.mark.physics_invariant
-def test_repeated_step_keeps_the_orders_of_the_tidal_call(monkeypatch):
+def test_repeated_step_keeps_the_orders_of_the_tidal_call():
     """A configuration can select 1 order of the tide. Order 0 gives no torque on the spin, and
     order 2 alone changes the eccentricity less than both orders do."""
-    changes = {}
-    for orders in ((0,), (2,), (0, 2)):
+
+    def change(*orders):
+        """Change of the spin ratio and of the eccentricity."""
         row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
         entry = tides.get('planet', 'star')
         chosen = np.isin(entry.nmk[:, 1], orders)
         entry.nmk, entry.LNk = entry.nmk[chosen], entry.LNk[chosen]
         orbit_mod.sp1d(row, tides, 100.0, orbit_config(), sampled(ocean), MOTION**2 * SMA**3)
-        changes[orders] = np.array([spin_ratio(row) - 1.3, row['eccentricity'] - 0.1])
-    assert abs(changes[0,][0]) < 1e-9
-    assert changes[2,][0] < -0.01
-    assert changes[0,][1] < 0
-    np.testing.assert_allclose(changes[0,] + changes[2,], changes[0, 2], rtol=1e-3)
+        return np.array([spin_ratio(row) - 1.3, row['eccentricity'] - 0.1])
+
+    order_0, order_2, both = change(0), change(2), change(0, 2)
+    assert abs(order_0[0]) < 1e-9
+    assert order_2[0] < -0.01
+    assert order_0[1] < 0
+    np.testing.assert_allclose(order_0 + order_2, both, rtol=1e-3)
 
 
 @pytest.mark.physics_invariant
