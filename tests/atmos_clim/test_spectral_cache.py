@@ -290,7 +290,8 @@ def test_two_writers_with_one_process_number_never_publish_a_partial_file(
         assert [entry.read_bytes() for entry in entries] == [b'from_first', b'from_first_k']
     finally:
         resume.set()
-        writer.join(10)
+        if writer.ident is not None:
+            writer.join(10)
 
     assert stored == [True]
     assert [entry.read_bytes() for entry in entries] == [b'from_second', b'from_second_k']
@@ -362,6 +363,12 @@ def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path):
     # Reading a cache folder that was never created is a miss, not an error.
     assert seed_from_cache(tmp_path / 'never_made', 'abc123', tmp_path / 'out') is False
 
+    # Errors other than a missing file, as an unreadable folder gives, are a miss too.
+    # A name above the length limit raises one for every user, root included.
+    unreadable = tmp_path / ('x' * 300)
+    assert seed_from_cache(unreadable, 'abc123', tmp_path / 'out') is False
+    assert store_in_cache(tmp_path / 'cache', 'abc123', unreadable) is False
+
     # Discrimination: against a usable folder the same call succeeds, so the
     # False above came from the blocked path rather than from a writer that
     # always fails.
@@ -371,8 +378,8 @@ def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path):
 @pytest.mark.unit
 def test_storing_twice_leaves_one_usable_entry(tmp_path):
     """Workers race to populate the same key, because they start together and
-    share a stellar spectrum. The later store replaces the earlier one in
-    place, so a reader sees one entry or the other and never a mixture.
+    share a stellar spectrum. The later store replaces both files of the
+    earlier one, and a run that starts afterwards gets the later pair.
     """
     cache = tmp_path / 'cache'
     first = tmp_path / 'run_0'
