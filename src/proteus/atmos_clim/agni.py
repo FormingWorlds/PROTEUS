@@ -603,6 +603,10 @@ def init_agni_atmos(
     sets the guess profile when no file qualifies: the data folder has none, or with
     ``row_times`` no helpfile row has one.
 
+    Without a ``spectral_file`` in the config, the spectral and opacity files are checked
+    even when the prepared pair is in the cache, because the next update of the stellar
+    spectrum reads them without the cache.
+
     Parameters
     ----------
         dirs : dict
@@ -635,11 +639,9 @@ def init_agni_atmos(
             also when the stellar spectrum or the opacity file is missing.
         ValueError
             Without a ``spectral_file`` in the config, the opacity file is not the
-            regular file beside the resolved spectral file. This and a missing opacity
-            file also stop a run whose prepared pair is in the cache, because the next
-            update of the stellar spectrum reads the pair without the cache.
-            Also when AGNI inserts the stellar spectrum and the path of
-            ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
+            regular file beside the resolved spectral file. Also when AGNI inserts the
+            stellar spectrum and the path of ``io_dir/socstar.dat`` is longer than
+            ``SOCRATES_MAX_PATH`` bytes.
 
     """
 

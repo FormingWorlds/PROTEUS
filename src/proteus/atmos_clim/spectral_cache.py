@@ -100,6 +100,8 @@ def _copy_pair(sources: list[Path], targets: list[Path]) -> None:
     Both files are copied into a new temporary folder beside the targets and then
     renamed into place. No two writers share a temporary file, no target is ever half
     written, and a link at a target is replaced, so the file it points to stays as it is.
+    The pair is not replaced in one step: a reader between the two renames sees one new
+    file and one old one.
 
     Parameters
     ----------
@@ -135,13 +137,12 @@ def seed_from_cache(cache_dir: Path | str, key: str, out_dir: Path | str) -> boo
     - bool: True if the run can now use `runtime.sf` as-is. False on a miss, or
       on any error: a cache that cannot be read is a slower run, never a failed
       one, so the caller falls back to building the file. AGNI removes a pair that
-      is in the output folder before it builds its own.
+      is in `out_dir` before it builds its own.
     """
     entries = _entry_paths(cache_dir, key)
-    if not all(entry.is_file() for entry in entries):
-        return False
-
     try:
+        if not all(entry.is_file() for entry in entries):
+            return False
         _copy_pair(entries, _output_paths(out_dir))
     except OSError as err:
         log.warning(f'Could not seed spectral file from cache: {err}')
@@ -166,10 +167,9 @@ def store_in_cache(cache_dir: Path | str, key: str, out_dir: Path | str) -> bool
       file, or the cache could not be written; neither is a fault of the run.
     """
     sources = _output_paths(out_dir)
-    if not all(source.is_file() for source in sources):
-        return False
-
     try:
+        if not all(source.is_file() for source in sources):
+            return False
         _copy_pair(sources, _entry_paths(cache_dir, key))
     except OSError as err:
         log.warning(f'Could not store spectral file in cache: {err}')
