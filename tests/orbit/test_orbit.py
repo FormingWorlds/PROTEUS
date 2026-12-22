@@ -106,7 +106,7 @@ from proteus.orbit.orbit import (
     sp0d,
     sp1d,
 )
-from proteus.utils.constants import AU, const_G, secs_per_year
+from proteus.utils.constants import AU, M_sun, const_G, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -199,9 +199,8 @@ def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16(validation_plot):
 
     with the paper convention Im(k2) < 0 for tidal dissipation (the
     paper's Eq. 4 makes -Im(k2) the positive dissipation efficiency).
-    The PROTEUS source uses positive Imk2 in its calling convention, so
-    the formula evaluated with Imk2 = +1 here returns a positive de/dt;
-    documented as a known-sign-convention item in the source docstring.
+    This test supplies ``Imk2 = +1`` directly to ``sp0d``, so Eq. 16
+    gives a positive rate. No tidal module supplies the test input.
 
     Discriminating evaluation point: Imk2 = Mst = Rpl = Mpl = 1 (SI
     units), a = 2, e = 0.5, with the real ``const_G`` (sp0d always
@@ -228,10 +227,7 @@ def test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16(validation_plot):
     wrong_a7 = eq16(a_case, 7)
     assert abs(val - wrong_a5) / expected > 1.0
     assert abs(val - wrong_a7) / expected > 0.1
-    # Sign guard: under the PROTEUS calling convention (positive Imk2)
-    # the RHS is positive. A flip would fail this. Note: this does NOT
-    # certify the convention matches Driscoll and Barnes; see source
-    # docstring.
+    # For the test input Imk2 = +1, Eq. 16 gives a positive rate.
     assert val > 0.0
 
     def figure():
@@ -287,9 +283,7 @@ def test_sp0d_de_dt_inverse_planet_mass_dependence():
     )
     ratio = val_light / val_heavy
     assert ratio == pytest.approx(3.0, rel=1e-3)
-    # Monotonicity guard: heavier planet always damps slower under
-    # inverse-Mpl. A regression that put Mpl in the numerator would
-    # flip the inequality.
+    # With Imk2 = +1, eccentricity grows more slowly for the heavier planet.
     assert val_heavy < val_light
 
 
@@ -378,6 +372,18 @@ def _make_hf_row(
         # these tests don't need a full config.interior_struct stand-in.
         'core_density': 5500.0,
     }
+
+
+@pytest.mark.physics_invariant
+def test_sp0d_negative_imk2_reduces_eccentricity_and_semimajor_axis():
+    """A negative Imk2 damps eccentricity and shrinks the orbit of a close-in planet."""
+    a0, e0 = 0.02 * AU, 0.1
+    hf_row = _make_hf_row(sma_m=a0, ecc=e0, Imk2=-1e-3, M_star=0.1 * M_sun)
+
+    sp0d(hf_row, dt=1e3, config=_SOLVER_CONFIG)
+
+    assert 0 < hf_row['eccentricity'] < e0
+    assert 0 < hf_row['semimajorax'] < a0
 
 
 @pytest.mark.physics_invariant
