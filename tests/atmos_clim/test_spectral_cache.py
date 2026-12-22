@@ -371,9 +371,10 @@ def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path, caplog):
     assert seed_from_cache(unreadable, 'abc123', tmp_path / 'out') is False
     assert store_in_cache(tmp_path / 'cache', 'abc123', unreadable) is False
     # Each error is reported once, unlike the plain miss above
-    seed_warning, store_warning = caplog.messages
-    assert seed_warning.startswith('Could not seed spectral file from cache')
-    assert store_warning.startswith('Could not store spectral file in cache')
+    assert [message.split(':')[0] for message in caplog.messages] == [
+        'Could not seed spectral file from cache',
+        'Could not store spectral file in cache',
+    ]
 
     # Discrimination: against a usable folder the same call succeeds, so the
     # False above came from the blocked path rather than from a writer that
