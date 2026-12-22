@@ -1158,6 +1158,8 @@ def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
         entry = tides.add(primary, other)
         entry.nmk = np.array([[2, 0, 0], [2, 2, 2]])
         entry.LNk = np.zeros(2, dtype=complex)
+    if model == 'ps0d':
+        row.update(M_planet=row['M_int'], Q_tidal_W=3e15)
     evolve = getattr(orbit if model.startswith('sp') else satellite, model)
     args = () if model.endswith('0d') else (tides,)
     with patch.object(common, '_integrate_orbit', wraps=common._integrate_orbit) as integrate:
