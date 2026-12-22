@@ -368,7 +368,8 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 def test_buffer_warning_follows_the_iw_buffer_of_the_solve(
     caplog, monkeypatch, buffer, default, warnings
 ):
-    """Only the selected CALLIOPE fit determines whether 3500 K exceeds its range."""
+    """Only the selected CALLIOPE fit determines whether 3500 K exceeds its range, for a row
+    and for the O seed."""
     import calliope.oxygen_fugacity as fug
 
     from proteus.interior_chem import redox
@@ -378,6 +379,9 @@ def test_buffer_warning_follows_the_iw_buffer_of_the_solve(
     rows = _rows([0.0, 0.0], T=[2000.0, 3500.0])
     assert _run(_config(), rows, caplog)[1] == warnings
     assert _run(_config(module='atmodeller'), rows, caplog)[1] == 1
+    assert 'The O seed is made' not in caplog.text
+    _run(_config(), rows.iloc[:1].assign(T_O_seed=3500.0), caplog)
+    assert caplog.text.count('The O seed is made') == warnings
 
 
 _FIXED = 'its fO2 there is an extrapolation'
