@@ -12,6 +12,10 @@ References:
 
 from __future__ import annotations
 
+import shutil
+import threading
+from pathlib import Path
+
 import pytest
 
 from proteus.atmos_clim.spectral_cache import (
@@ -150,6 +154,9 @@ def test_a_stored_entry_is_seeded_back_for_a_later_run(tmp_path):
         seeded = second / f'runtime.sf{suffix}'
         assert seeded.is_file()
         assert seeded.read_bytes() == (first / f'runtime.sf{suffix}').read_bytes()
+        # Other users of a shared cache can read an entry as they can the run's file
+        entry = cache / f'abc123.sf{suffix}'
+        assert entry.stat().st_mode == (first / f'runtime.sf{suffix}').stat().st_mode
 
     # Discrimination: a key nothing was stored under is a miss, so the run
     # builds its own file rather than silently reusing another star's.
@@ -158,74 +165,134 @@ def test_a_stored_entry_is_seeded_back_for_a_later_run(tmp_path):
     assert not (third / 'runtime.sf').exists()
 
 
+@pytest.mark.parametrize('link', ['symlink_to', 'hardlink_to'])
 @pytest.mark.parametrize('fail_copy', [False, True])
 def test_seed_replaces_runtime_links_without_writing_to_the_sources(
-    tmp_path, monkeypatch, fail_copy
+    tmp_path, monkeypatch, fail_copy, link
 ):
-    """Protect both source files even if the opacity copy fails part way through."""
-    import shutil
+    """Seeding replaces a link at a runtime path and never writes to the linked file.
 
+    If the opacity copy fails part way through, the run folder stays as it was.
+    """
     cache = tmp_path / 'cache'
     run = tmp_path / 'run'
     original = tmp_path / 'original'
     _make_prepared(original, marker=b'source')
     _make_prepared(run)
     assert store_in_cache(cache, 'abc123', run)
-    for name in ('runtime.sf', 'runtime.sf_k'):
-        (run / name).unlink()
-        (run / name).symlink_to(original / name)
+    for suffix in SPECTRAL_SUFFIXES:
+        target = run / f'runtime.sf{suffix}'
+        target.unlink()
+        getattr(target, link)(original / target.name)
 
     if fail_copy:
         copy = shutil.copyfile
 
         def interrupted(src, dst):
-            """Leave an incomplete second file for the cache to remove."""
-            if dst.name == 'runtime.sf_k':
-                dst.write_bytes(b'partial')
+            """Leave an incomplete opacity file behind, as a full disk does."""
+            if src.name.endswith('_k'):
+                Path(dst).write_bytes(b'partial')
                 raise OSError('incomplete opacity table')
             return copy(src, dst)
 
         monkeypatch.setattr(shutil, 'copyfile', interrupted)
 
     assert seed_from_cache(cache, 'abc123', run) is not fail_copy
-    for suffix in ('', '_k'):
-        name = f'runtime.sf{suffix}'
-        assert (original / name).read_bytes() == b'source' + suffix.encode()
-        target = run / name
-        assert not target.is_symlink()
-        if fail_copy:
-            assert not target.exists()
-        else:
-            assert target.is_file()
+    assert sorted(p.name for p in run.iterdir()) == ['runtime.sf', 'runtime.sf_k']
+    for suffix in SPECTRAL_SUFFIXES:
+        target = run / f'runtime.sf{suffix}'
+        source = original / target.name
+        assert source.read_bytes() == b'source' + suffix.encode()
+        assert target.samefile(source) is fail_copy
+        if not fail_copy:
             assert target.read_bytes() == b'prepared' + suffix.encode()
 
 
-@pytest.mark.parametrize('blocked', [False, True])
-def test_store_replaces_links_at_temporary_cache_paths(tmp_path, blocked):
-    """A stale temporary link must not redirect a write or enter the cache."""
-    import os
-
+def test_seed_keeps_the_run_files_that_the_cache_entry_links_to(tmp_path):
+    """An entry that links to the run's own pair is a hit, and the pair survives it."""
     cache = tmp_path / 'cache'
     cache.mkdir()
     run = tmp_path / 'run'
     _make_prepared(run)
-    for suffix in ('', '_k'):
-        source = tmp_path / f'base.sf{suffix}'
-        source.write_bytes(b'source' + suffix.encode())
-        (cache / f'abc123.sf{suffix}.{os.getpid()}.tmp').symlink_to(source)
+    for suffix in SPECTRAL_SUFFIXES:
+        (cache / f'abc123.sf{suffix}').symlink_to(run / f'runtime.sf{suffix}')
 
-    if blocked:
-        (cache / 'abc123.sf_k').mkdir()
+    assert seed_from_cache(cache, 'abc123', run) is True
+    for suffix in SPECTRAL_SUFFIXES:
+        assert (run / f'runtime.sf{suffix}').read_bytes() == b'prepared' + suffix.encode()
+
+
+@pytest.mark.parametrize('blocked', [False, True])
+def test_store_replaces_links_at_the_cache_entries(tmp_path, blocked):
+    """Storing replaces a link at an entry, and a failed store leaves no temporary file."""
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    run = tmp_path / 'run'
+    _make_prepared(run)
+    original = tmp_path / 'original'
+    _make_prepared(original, marker=b'source')
+    for suffix in SPECTRAL_SUFFIXES:
+        entry = cache / f'abc123.sf{suffix}'
+        if blocked and suffix == '_k':
+            entry.mkdir()
+        else:
+            entry.symlink_to(original / f'runtime.sf{suffix}')
+
     assert store_in_cache(cache, 'abc123', run) is not blocked
-    assert not list(cache.glob('*.tmp'))
-    for suffix in ('', '_k'):
-        assert (tmp_path / f'base.sf{suffix}').read_bytes() == b'source' + suffix.encode()
+    assert sorted(p.name for p in cache.iterdir()) == ['abc123.sf', 'abc123.sf_k']
+    for suffix in SPECTRAL_SUFFIXES:
+        source = original / f'runtime.sf{suffix}'
+        assert source.read_bytes() == b'source' + suffix.encode()
         entry = cache / f'abc123.sf{suffix}'
         assert not entry.is_symlink()
         if blocked and suffix == '_k':
             assert entry.is_dir()
         else:
             assert entry.read_bytes() == b'prepared' + suffix.encode()
+
+
+def test_two_writers_with_one_process_number_never_publish_a_partial_file(
+    tmp_path, monkeypatch
+):
+    """Two threads store the same key. The second has written half of its first file
+    when the first publishes its pair, so a shared temporary name would publish that half.
+    """
+    cache = tmp_path / 'cache'
+    first = tmp_path / 'run_0'
+    second = tmp_path / 'run_1'
+    _make_prepared(first, marker=b'from_first')
+    _make_prepared(second, marker=b'from_second')
+    entries = [cache / f'abc123.sf{suffix}' for suffix in SPECTRAL_SUFFIXES]
+    half_written, resume = threading.Event(), threading.Event()
+    stored = []
+    writer = threading.Thread(
+        target=lambda: stored.append(store_in_cache(cache, 'abc123', second)), daemon=True
+    )
+    copy = shutil.copyfile
+
+    def interleaved(src, dst):
+        """Start the second writer after the first copy, and stop it half way."""
+        if src == second / 'runtime.sf':
+            Path(dst).write_bytes(b'from_')
+            half_written.set()
+            assert resume.wait(10)
+        copy(src, dst)
+        if src == first / 'runtime.sf':
+            writer.start()
+            assert half_written.wait(10)
+        return dst
+
+    monkeypatch.setattr(shutil, 'copyfile', interleaved)
+    try:
+        assert store_in_cache(cache, 'abc123', first) is True
+        assert [entry.read_bytes() for entry in entries] == [b'from_first', b'from_first_k']
+    finally:
+        resume.set()
+        writer.join(10)
+
+    assert stored == [True]
+    assert [entry.read_bytes() for entry in entries] == [b'from_second', b'from_second_k']
+    assert len(list(cache.iterdir())) == 2
 
 
 @pytest.mark.unit

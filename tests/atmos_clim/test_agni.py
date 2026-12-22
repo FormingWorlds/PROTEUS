@@ -975,7 +975,10 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     )
 
 
-@pytest.mark.parametrize('layout', ['regular', 'linked_files', 'linked_folder', 'two_names'])
+@pytest.mark.parametrize(
+    'layout',
+    ['regular', 'hard_links', 'linked_files', 'link_chain', 'linked_folder', 'two_names'],
+)
 def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     monkeypatch, tmp_path, layout
 ):
@@ -992,8 +995,12 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     source = folder / 'other.sf'
     source_k = source.with_suffix('.sf_k')
     configured_k = ctx.base_sf.with_suffix('.sf_k')
-    if layout == 'regular':
+    if layout in ('regular', 'hard_links'):
         source = ctx.base_sf
+        if layout == 'hard_links':
+            folder.mkdir()
+            for path in (ctx.base_sf, configured_k):
+                (folder / path.name).hardlink_to(path)
     elif layout == 'linked_folder':
         source = folder / ctx.base_sf.name
         ctx.base_sf.parent.rename(folder)
@@ -1008,9 +1015,15 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
                 other_k.parent.mkdir()
                 other_k.hardlink_to(source_k)
             source_k = other_k
-        ctx.base_sf.symlink_to(source)
-        configured_k.symlink_to(source_k)
-        assert (configured_k.resolve().parent == folder) is (layout == 'linked_files')
+        for path, target in ((ctx.base_sf, source), (configured_k, source_k)):
+            if layout == 'link_chain':
+                # Two relative links, each in another folder than its target
+                middle = folder.with_name('middle') / target.name
+                middle.parent.mkdir(exist_ok=True)
+                middle.symlink_to(os.path.relpath(target, middle.parent))
+                target = os.path.relpath(middle, path.parent)
+            path.symlink_to(target)
+        assert (configured_k.resolve().parent == folder) is (layout != 'two_names')
 
     key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
     init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
@@ -1025,8 +1038,17 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     ['missing', 'dangling', 'split', 'no_neighbour', 'linked_neighbour', 'only_opacity_linked'],
 )
 def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
-    """Setup stops unless both resolved files are regular files side by side."""
-    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    """Setup stops unless both resolved files are regular files side by side.
+
+    It stops even though the cache holds the prepared pair, because the next update of
+    the stellar spectrum in the same run reads the pair without the cache.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    cache.mkdir()
+    for suffix in ('', '_k'):
+        (cache / f'{key}.sf{suffix}').write_text('cached')
     source = tmp_path / 'original.sf'
     source_k = source.with_suffix('.sf_k')
     configured_k = ctx.base_sf.with_suffix('.sf_k')
