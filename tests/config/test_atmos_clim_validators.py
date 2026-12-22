@@ -714,7 +714,12 @@ def test_agni_default_transparent_pressure():
 
 @pytest.mark.parametrize(
     'levels, top, ratio',
-    [(45, 1e-4, 1.044593), (50, 1e-4, 1.049830), (15, 1e-4, 1.013707), (15, 1e-100, 1.0001**30)],
+    [
+        (45, 1e-4, 1.044593),
+        (50, 1e-4, 1.049830),
+        (15, 1e-4, 1.013707),
+        (15, 1e-100, 1.0001**30),
+    ],
     ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top'],
 )
 def test_agni_grid_preserves_top(levels, top, ratio):
