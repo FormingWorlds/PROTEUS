@@ -179,7 +179,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `T_solvus` | `K` | solvus temperature for global_miscibility mode | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_struct, main loop |
 | `P_center` | `Pa` | central pressure from Zalmoxis structure ; 0 for SPIDER, which models the mantle only | `interior_struct/slide.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
 | `P_cmb` | `Pa` | core-mantle boundary pressure, from Zalmoxis structure or SPIDER's basic-node pressure profile | `interior_energetics/spider.py`<br>`interior_struct/slide.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "spider"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, utils |
-| `core_density` | `kg m-3` | core density from structure solver | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/slide.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "aragog"; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, orbit |
+| `core_density` | `kg m-3` | core density from structure solver | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/slide.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "aragog"; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, orbit |
 | `core_heatcap` | `J kg-1 K-1` | core heat capacity | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics |
 | `X_H2_int` | `1` | H2 mass fraction in interior (sub-Neptune mode) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_struct |
 | `struct_mass_desync_frac` | `1` | \|trapezoid - ODE accumulator\| / accumulator structure mass self-consistency | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_struct |
@@ -190,7 +190,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `struct_ref_Phi` | `1` | Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, interior_struct, main loop |
 | `struct_ref_w_H2O_liquid` | `1` | dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
 | `struct_ref_w_H2_liquid` | `1` | dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
-| `struct_slide_q` | `1` | position of the interior grid in units of the last interval between 2 structure updates, 0 at an update and at most 2; 0 without slide_between_updates | `interior_struct/slide.py` | always |   |
+| `struct_slide_q` | `1` | position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and without slide_between_updates | `accretion/wrapper.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/slide.py` | always |   |
 
 ### Temperatures
 
@@ -1332,6 +1332,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
+- `src/proteus/interior_struct/slide.py::slide_structure`: `dynamic key key`
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)

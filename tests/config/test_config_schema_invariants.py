@@ -2068,7 +2068,7 @@ def test_slide_between_updates_property_over_modules_and_settings():
     @hypothesis.settings(max_examples=300, deadline=None)
     @hypothesis.given(
         slide=st.one_of(st.booleans(), st.integers(), st.none(), st.text(max_size=4)),
-        interior=st.sampled_from(['spider', 'aragog', 'dummy', 'boundary']),
+        interior=st.sampled_from(INTERIOR_ENERGETICS_BACKENDS),
         struct=st.sampled_from(['zalmoxis', 'spider', 'dummy']),
         interval=st.one_of(st.just(0.0), st.floats(0.0, 1e10)),
         scalar_gravity=st.booleans(),

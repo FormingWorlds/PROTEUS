@@ -11,7 +11,6 @@ with x^-2 and P - P_surf with x^-4, so each answer is known in closed form.
 from __future__ import annotations
 
 from itertools import product
-from types import SimpleNamespace
 
 import netCDF4 as nc
 import numpy as np
@@ -33,7 +32,6 @@ from proteus.interior_struct.slide import (
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 R_CORE, R_INT, M_CORE = 3.4e6, 6.5e6, 1.9e24  # [m], [m], [kg]
-CONFIG = SimpleNamespace(planet=SimpleNamespace(gas_prs=SimpleNamespace()))
 
 
 def _mantle_mass(r):
@@ -127,14 +125,15 @@ def test_a_surface_load_moves_the_pressure_of_each_layer_by_the_load(validation_
 def test_a_homologous_contraction_goes_on_with_its_scaling_laws(validation_plot):
     """2 solves contracted by x = 1 and 0.998 give at q = 1 the planet of x = 0.996: r with x,
     density with x^-3, gravity with x^-2, and the pressure change of the last interval again.
-    The earlier solve can have other nodes (53 for 70), since the change is read at equal mass.
+    The earlier solve can have other nodes (53 for 70, closer together at the core), since the
+    change is read at equal mass: read at equal node number the radius is off by 380 km.
     The surface pressure rises from 10 to 30 and 45 MPa, and this load counts once."""
     solve, start = _solve(0.998, 0.25, 3.0e7), _planet(1.0, 1.0e7)
     truth = _planet(0.996, 4.5e7)
     change = (solve.mesh[:, 1] - 3.0e7) - (start[:, 1] - 1.0e7) + 1.5e7
     grids = {}
-    for nodes in (70, 53):
-        before, exact = _solve(1.0, 0.30, 1.0e7, nodes=nodes), nodes == 70
+    for nodes, power in ((70, 1.0), (53, 1.4)):
+        before, exact = _solve(1.0, 0.30, 1.0e7, nodes=nodes, power=power), nodes == 70
         q = interval_fraction(0.20, solve, before)
         mesh = grids[nodes] = slid_mesh(solve, before, q, 4.5e7)
         assert q == pytest.approx(1.0, rel=1e-12)
@@ -146,6 +145,8 @@ def test_a_homologous_contraction_goes_on_with_its_scaling_laws(validation_plot)
         # pressure by the second-order term, below 2 % of the change; the held grid misses all.
         assert abs(mesh[0, 1] - truth[0, 1]) < 0.02 * (truth[0, 1] - solve.mesh[0, 1])
     assert truth[0, 1] - solve.mesh[0, 1] > 1.0e9
+    by_number = np.interp(np.linspace(0, 1, 70), np.linspace(0, 1, 53), before.mesh[:, 0])
+    assert np.abs(2.0 * solve.mesh[:, 0] - by_number - 0.996 * start[:, 0]).max() > 3e5
 
     def figure(column, unit, label):
         import matplotlib.pyplot as plt
@@ -368,18 +369,19 @@ class _Run:
         self.solve(1.0)
         self.rows = [dict(self.row)]
 
-    def solve(self, x, **grid):
+    def solve(self, x):
         """A structure solve: the file and the structure keys of the row."""
-        mesh = _planet(x, self.row['P_surf'] * 1e5, **grid)
+        mesh = _planet(x, self.row['P_surf'] * 1e5)
         np.savetxt(self.file, mesh, fmt='%.17e')
         self.row |= {'R_core': mesh[0, 0], 'R_int': mesh[-1, 0], 'P_cmb': mesh[0, 1]}
         self.row |= {'P_center': mesh[0, 1] + 2.3e11 / x**4}
         self.row |= {'struct_ref_Phi': self.row['Phi_global']}
 
-    def step(self, Phi, P_surf, dt=1e5):
-        """Slide for the step, then the state at its end."""
+    def step(self, Phi, P_surf):
+        """Slide for a step of 1e5 yr, then the state at its end."""
+        dt = 1e5  # [yr]
         table = pd.DataFrame(self.rows)
-        self.state = slide_structure(CONFIG, self.row, table, self.state, dt, self.file)
+        self.state = slide_structure(self.row, table, self.state, dt, self.file)
         self.row |= {'Time': self.row['Time'] + dt, 'Phi_global': Phi, 'P_surf': P_surf}
 
     def end_row(self):
@@ -427,27 +429,29 @@ def test_a_planet_that_lost_its_atmosphere_carries_1_atm(tmp_path):
     run = _Run(tmp_path)
     run.step(0.35, 0.0)
     run.end_row()
-    CONFIG.planet.gas_prs.H2O = 300.0
-    try:
-        run.step(0.30, 0.0)
-    finally:
-        del CONFIG.planet.gas_prs.H2O
+    run.step(0.30, 0.0)
     assert run.state.grid[-1, 1] == pytest.approx(101325.0, rel=1e-12)
     drop = run.state.solve.mesh[:, 1] - run.state.grid[:, 1]
     assert drop == pytest.approx(300.0e5 - 101325.0, rel=1e-6)
     assert run.row['P_cmb'] == run.state.grid[0, 1]
 
 
-@pytest.mark.physics_invariant
-def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
-    """A failed or refused solve puts the mesh file back and moves the reference melt fraction
-    of the triggers. The slide goes on from the last 2 solves, not from the failed attempt."""
+def _run_between_solves(tmp_path):
+    """A run with 2 solves, at Phi = 0.35 and 0.30, and the slide of 1 step after them."""
     run = _Run(tmp_path)
     for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988)):
         run.step(Phi, P_surf)
         run.solve(x)
         run.end_row()
     run.step(0.28, 250.0)
+    return run
+
+
+@pytest.mark.physics_invariant
+def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
+    """A failed or refused solve puts the mesh file back and moves the reference melt fraction
+    of the triggers. The slide goes on from the last 2 solves, not from the failed attempt."""
+    run = _run_between_solves(tmp_path)
     run.row['struct_ref_Phi'] = 0.28  # the attempt after this step fails, the file is kept
     run.end_row()
     run.step(0.26, 240.0)
@@ -461,12 +465,7 @@ def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
 def test_a_giant_impact_starts_the_slide_again(tmp_path):
     """After an impact the grid is that of its structure solve: no interval and no trend over
     the impact, and the next solve starts the first interval."""
-    run = _Run(tmp_path)
-    for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988)):
-        run.step(Phi, P_surf)
-        run.solve(x)
-        run.end_row()
-    run.step(0.28, 250.0)
+    run = _run_between_solves(tmp_path)
     run.row |= {'n_impacts_applied': 1.0, 'Phi_global': 0.95, 'P_surf': 900.0}
     run.solve(1.03)
     run.end_row()
@@ -505,7 +504,7 @@ def test_a_run_that_stops_between_two_solves_goes_on_with_the_same_grid(tmp_path
     mesh, row, table = np.loadtxt(run.file), dict(run.row), pd.DataFrame(run.rows)
     run.step(0.26, 240.0)
     np.savetxt(run.file, mesh, fmt='%.17e')
-    again = slide_structure(CONFIG, row, table, stored, 1e5, run.file)
+    again = slide_structure(row, table, stored, 1e5, run.file)
     assert isinstance(again, StructureSlide) and np.array_equal(again.grid, run.state.grid)
     assert again.row == run.state.row and again.solve.Phi == run.state.solve.Phi
     assert run.row['struct_slide_q'] > 0.1

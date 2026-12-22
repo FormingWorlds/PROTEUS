@@ -238,8 +238,9 @@ class Zalmoxis:
         contraction of the last interval goes on with the global melt
         fraction, at most twice. False keeps the grid of the last update,
         so all of the contraction enters the energy budget in the step of
-        the next one. True needs the zalmoxis structure and the aragog
-        interior.
+        the next one. True needs the zalmoxis structure with
+        `update_interval > 0`, and the aragog interior with
+        `scalar_gravity_override = false`.
     mesh_max_shift: float
         Maximum fractional radius shift per structure update.
     mesh_convergence_interval: float

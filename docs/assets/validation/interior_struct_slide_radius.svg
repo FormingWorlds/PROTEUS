@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_struct/test_slide.py::test_a_homologous_contraction_goes_on_with_its_scaling_laws; command: pytest tests/interior_struct/test_slide.py::test_a_homologous_contraction_goes_on_with_its_scaling_laws --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[70, 0.0, 1.0, 0.4266967678894196, 0.17169971922802332, -13.0, -6.8, -9.900000000000011, -1.063285024154576], [9, 0.0, 0.8981947366773146, 0.39278146683912407, 0.18720500952967123, -12.550724637681618, -6.8, -9.675362318840913, -1.1980676328503501], [9, 0.033569345251574755, 0.9793078458862035, 0.45037013627175465, 0.19719519044604894, -12.9106532879835, -7.15806342373928, -10.032404424639731, -1.1985497391580529], [2, 0.0, 1.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_struct/test_slide.py::test_a_homologous_contraction_goes_on_with_its_scaling_laws; command: pytest tests/interior_struct/test_slide.py::test_a_homologous_contraction_goes_on_with_its_scaling_laws --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[70, 0.0, 1.0, 0.4266967678894196, 0.17169971922802332, -13.0, -6.8, -9.900000000000011, -1.063285024154576], [9, 0.0, 0.8981947366773146, 0.39278146683912407, 0.18720500952967123, -12.550724637681618, -6.8, -9.675362318840913, -1.1980676328503501], [9, 0.033569345251574755, 0.9793078458862035, 0.45037013627175465, 0.19719519044604894, -12.91298815359082, -7.159981787704862, -10.031814095029608, -1.1980805968631885], [2, 0.0, 1.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1071,15 +1071,15 @@ L 3.5 3.5
 " style="stroke: #e0a32e"/>
     </defs>
     <g clip-path="url(#pdcb3fe0a8b)">
-     <use xlink:href="#maea7df744d" x="95.746756" y="156.614868" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="126.330976" y="165.19662" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="161.750841" y="173.789713" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="202.096061" y="182.390249" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="247.397489" y="190.995853" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="297.62712" y="199.605045" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="352.698092" y="208.216903" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="412.464685" y="216.830855" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#maea7df744d" x="476.722321" y="225.452466" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="95.746756" y="156.637824" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="126.330976" y="165.217096" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="161.750841" y="173.791658" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="202.096061" y="182.37448" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="247.397489" y="190.967577" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="297.62712" y="199.568987" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="352.698092" y="208.182963" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="412.464685" y="216.808004" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#maea7df744d" x="476.722321" y="225.480406" style="fill: #e0a32e; stroke: #e0a32e"/>
     </g>
    </g>
    <g id="line2d_22">

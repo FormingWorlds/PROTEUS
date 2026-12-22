@@ -8,7 +8,6 @@ structure, the core keeps its mass, and a resumed run starts from the grid of it
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -31,14 +30,12 @@ from tests.interior_struct.test_slide import M_CORE, R_INT, _mantle_mass, _plane
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-RADII = ('R_int', 'R_core')
 KEYS = aragog_resume.STRUCTURE_ROW_KEYS
 
 
 def _config(slide=True, core_bc='energy_balance', top_cell_dt_limit=False):
     return SimpleNamespace(
         params=SimpleNamespace(resume=True, out=SimpleNamespace(logging='INFO')),
-        planet=SimpleNamespace(gas_prs=SimpleNamespace()),
         interior_struct=SimpleNamespace(
             module='zalmoxis',
             core_frac=0.55,
@@ -51,18 +48,19 @@ def _config(slide=True, core_bc='energy_balance', top_cell_dt_limit=False):
     )
 
 
-def _row(time=2e5, Phi=0.25, P_surf=260.0):
+def _row():
     """Row at a structure solve contracted by 0.998 (P_surf in bar)."""
+    Phi, P_surf = 0.25, 260.0
     mesh = _planet(0.998, P_surf * 1e5)
-    row = {'Time': time, 'Phi_global': Phi, 'P_surf': P_surf, 'n_impacts_applied': 0.0}
+    row = {'Time': 2e5, 'Phi_global': Phi, 'P_surf': P_surf, 'n_impacts_applied': 0.0}
     row |= {'struct_ref_Phi': Phi, 'M_core': M_CORE, 'core_density': 1.0e4}
     row |= {'M_int': M_CORE + _mantle_mass(R_INT), 'P_center': 3.7e11, 'P_cmb': mesh[0, 1]}
     return row | {'R_int': mesh[-1, 0], 'R_core': mesh[0, 0], 'gravity': mesh[-1, 3]}, mesh
 
 
-def _state(before_x=1.0):
+def _state():
     """State of the step before: a solve at Phi = 0.30 and its grid moved for the load."""
-    solve = StructureSolve(_planet(before_x, 280.0e5), 0.30, 3.69e11)
+    solve = StructureSolve(_planet(1.0, 280.0e5), 0.30, 3.69e11)
     grid = slid_mesh(solve, None, 0.0, 270.0e5)
     row = {'R_int': grid[-1, 0], 'R_core': grid[0, 0], 'gravity': grid[-1, 3]}
     volume = 4.0 / 3.0 * np.pi * grid[0, 0] ** 3
@@ -284,7 +282,7 @@ def test_the_interior_snapshot_holds_the_grid_and_its_solves(tmp_path, on):
         aragog.write_final_snapshot(
             config, interior_o, {'output': str(tmp_path)}, {'Time': 2e5, 'T_surf': 2000.0}
         )
-    (file,) = Path(tmp_path / 'data').glob('*_int.nc')
+    (file,) = (tmp_path / 'data').glob('*_int.nc')
     stored = read_slide_state(str(file))
     with nc.Dataset(file) as ds:
         np.testing.assert_array_equal(ds['entropy_s'][:], out.S_final)

@@ -819,8 +819,8 @@ class AragogRunner:
         if defer_dt and getattr(interior_o, 'aragog_solver', None) is not None:
             dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
             interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
-        if solver_was_none and slides(config) and interior_o.structure_slide is not None:
-            # A resume: the grid moves to the end of the step, so the update needs the real dt.
+        if solver_was_none and slides(config) and config.params.resume:
+            # The grid moves to the end of the step, so this update needs the real dt.
             AragogRunner._replay_structure_update(config, hf_row, interior_o, dt, hf_all=hf_all)
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
 
@@ -888,7 +888,7 @@ class AragogRunner:
             _t_setup = time.perf_counter()
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
-            slide = pending = None
+            slide = None
             if config.params.resume and slides(config):
                 slide, pending = aragog_resume.slid_structure(dirs['output'], hf_row)
                 interior_o.structure_slide = slide
@@ -990,7 +990,7 @@ class AragogRunner:
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
                         float(np.mean(S_snap)),
                     )
-                    if pending is not None and slide is None:
+                    if pending is not None and not slides(config):
                         AragogRunner._replay_structure_update(
                             config, hf_row, interior_o, dt, hf_all=hf_all
                         )
@@ -1052,7 +1052,6 @@ class AragogRunner:
         else:
             if slides(config):
                 interior_o.structure_slide = slide_structure(
-                    config,
                     hf_row,
                     hf_all,
                     interior_o.structure_slide,
