@@ -9674,7 +9674,8 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
                 'watts': watts,
             }
         # A failed process can leave a later state that no row accepts. SPIDER uses llround.
-        (data / f'{int(state["time_years"] + 0.5)}.json').write_text(json.dumps(state))
+        year = int(state['time_years']) + (state['time_years'] % 1 >= 0.5)
+        (data / f'{year}.json').write_text(json.dumps(state))
         return SimpleNamespace(returncode=int(event == 'x'))
 
     def read(*args, **kwargs):

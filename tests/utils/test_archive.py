@@ -772,6 +772,7 @@ def test_archive_old_then_extract_restores_every_snapshot(tmp_path):
     later one must come back on extraction, as `extractall` keeps the last
     member of a name.
     """
+    (tmp_path / '60.json').write_text('t=60', encoding='utf-8')
     (tmp_path / '50.json').write_text('t=50.2', encoding='utf-8')
     archive_mod.archive_old(str(tmp_path), before=50.5)
     (tmp_path / '50.json').write_text('t=50.7', encoding='utf-8')
@@ -788,6 +789,7 @@ def test_archive_old_then_extract_restores_every_snapshot(tmp_path):
 
     assert {p.name: p.read_text(encoding='utf-8') for p in tmp_path.iterdir()} == {
         '50.json': 't=50.7',
+        '60.json': 't=60',
         '100_int.nc': 't=100',
         '200_int.nc': 't=200',
         '300_int.nc': 't=300',
@@ -802,6 +804,7 @@ def test_archive_old_keeps_a_same_size_rewrite_with_the_same_mtime(tmp_path):
     Discrimination: comparing only size and modification time leaves the rewrite out,
     and the unpack gives back the old bytes.
     """
+    (tmp_path / '60.json').write_text('t=60', encoding='utf-8')
     snapshot = tmp_path / '50.json'
     snapshot.write_text('t=50.2', encoding='utf-8')
     os.utime(snapshot, (1000, 1000))

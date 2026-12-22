@@ -2559,6 +2559,11 @@ def has_solver_clock(row, interior_module: str) -> bool:
     return interior_module == 'spider' and row.get('ps0d_law') == 1
 
 
+def interior_state_time(row, interior_module: str) -> float:
+    """Time [yr] of the interior state behind a helpfile row (`has_solver_clock`)."""
+    return row['ps0d_time_yr' if has_solver_clock(row, interior_module) else 'Time']
+
+
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     """Interior snapshot filename candidates for a simulation time, per writer.
 
@@ -2598,7 +2603,7 @@ def _atm_snapshot_names(time: float) -> list[str]:
 
 
 def _unreadable_orphans(
-    data_dir: str, kept_time: float, require_atm: bool, interior_module: str
+    data_dir: str, kept_time: float, state_time: float, require_atm: bool, interior_module: str
 ) -> list[tuple[str, bool]]:
     """Paths of the unreadable snapshot files recorded after the kept helpfile row.
 
@@ -2614,6 +2619,8 @@ def _unreadable_orphans(
         Run ``data/`` directory.
     kept_time : float
         Simulation time of the kept helpfile row [yr].
+    state_time : float
+        Time of the interior state of that row [yr], which selects the interior files.
     require_atm : bool
         Whether the atmosphere writes ``_atm.nc`` snapshots.
     interior_module : str
@@ -2624,19 +2631,21 @@ def _unreadable_orphans(
     list[tuple[str, bool]]
         Each file to move aside, and whether it is under one of the kept row's names.
     """
-    interior = _interior_snapshot_suffix(interior_module)
-    suffixes = (['_atm.nc'] if require_atm else []) + ([interior] if interior else [])
-    kept_names = set(_atm_snapshot_names(kept_time))
-    kept_names.update(_interior_snapshot_names(kept_time, interior_module))
+    halves = []
+    if require_atm:
+        halves.append(('_atm.nc', kept_time, _atm_snapshot_names(kept_time)))
+    if interior := _interior_snapshot_suffix(interior_module):
+        names = _interior_snapshot_names(state_time, interior_module)
+        halves.append((interior, state_time, names))
     orphans = []
-    for suffix in suffixes:
+    for suffix, kept, kept_names in halves:
         for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
             name = os.path.basename(path)
             try:
                 time = parse_subyear_time(name[: -len(suffix)])
             except ValueError:
                 continue
-            if (time > kept_time or name in kept_names) and not _snapshot_readable(path):
+            if (time > kept or name in kept_names) and not _snapshot_readable(path):
                 orphans.append((path, name in kept_names))
     return orphans
 
@@ -2886,7 +2895,7 @@ def select_resumable_snapshot(
             )
         kept_time = times[keep_idx]
         for path, kept_name in _unreadable_orphans(
-            data_dir, kept_time, require_atm, interior_module
+            data_dir, kept_time, state_times[keep_idx], require_atm, interior_module
         ):
             where = 'under a name of the kept row' if kept_name else 'after the kept row'
             moved.append((_incomplete_name(path), path, where))
