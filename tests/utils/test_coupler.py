@@ -46,6 +46,7 @@ import pandas as pd
 import pytest
 
 import proteus.utils.coupler as coupler_mod
+from proteus.utils import archive
 from proteus.utils.constants import element_list, vol_list
 from proteus.utils.coupler import (
     _DRIFT_REPORT_LIMIT,
@@ -1112,6 +1113,22 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
         # frame extends without a key gap.
         extended = ExtendHelpfile(hf, {**hf.iloc[-1].to_dict(), 'T_cmb_node': 4321.0})
         assert extended['T_cmb_node'].iloc[-1] == pytest.approx(4321.0)
+
+
+@pytest.mark.unit
+def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
+    """A helpfile without the fO2 start-mode seed columns resumes with both at zero, which
+    reads as no seed, so the start mode refuses that resume instead of seeding a later state."""
+    seed_cols = ['O_kg_seed', 'T_O_seed']
+    assert set(seed_cols) <= set(GetHelpfileKeys())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, seed_cols, n_rows=2)
+        try:
+            hf = ReadHelpfileFromCSV(tmpdir)
+        except HelpfileSchemaDriftError as err:
+            pytest.fail(f'a helpfile without the seed columns was refused: {err}')
+    assert (hf[seed_cols] == 0.0).all().all()
+    assert hf['T_cmb'].iloc[-1] > 0.0
 
 
 @pytest.mark.unit
@@ -4085,6 +4102,7 @@ def _install_updateplots_fakes(monkeypatch, calls):
         'proteus.plot.cpl_global': 'plot_global',
         'proteus.plot.cpl_interior': 'plot_interior',
         'proteus.plot.cpl_interior_cmesh': 'plot_interior_cmesh',
+        'proteus.plot.cpl_observed': 'plot_observed',
         'proteus.plot.cpl_orbit': ('plot_orbit', 'plot_orbit_system', 'plot_lovenumber'),
         'proteus.plot.cpl_saturated': 'plot_saturated',
         'proteus.plot.cpl_sflux': 'plot_sflux',
@@ -4126,7 +4144,11 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     cfg = types.SimpleNamespace(
         atmos_clim=types.SimpleNamespace(module='agni'),
         interior_energetics=types.SimpleNamespace(module='aragog'),
-        observe=types.SimpleNamespace(module='petitRADTRANS'),
+        observe=types.SimpleNamespace(
+            module='petitRADTRANS',
+            noise='pandexo',
+            pandexo=types.SimpleNamespace(instruments=('MIRI LRS',), n_occultations=2),
+        ),
         orbit=types.SimpleNamespace(
             module='dummy',
             star_planet_model='sp0d',
@@ -4154,6 +4176,7 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     assert 'plot_structure' in called_names
     assert 'plot_fluxes_global' in called_names
     assert 'plot_spectra' in called_names
+    assert called_names.count('plot_observed') == 3  # one per composition source
     assert 'plot_visual' in called_names
     assert 'plot_emission' in called_names
 
@@ -5408,7 +5431,7 @@ def _write_timed_nc(path: str, time: float | None) -> str:
         ds.createDimension('x', 1)
         if time is not None:
             ds.createVariable('time', 'f8')
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
     return path
 
 
@@ -6611,6 +6634,207 @@ def _snapshot_dir(tmp_path, row_times):
     return data
 
 
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
+    """Walk past a torn pair and two impacts to the last complete pre-impact pair."""
+    data = _snapshot_dir(tmp_path, (10, 20, '30p125', 40))
+    _write_corrupt_nc(str(data / '50_atm.nc'))
+    _write_valid_nc(str(data / '50_int.nc'))
+    history = _hf_times([10, 20, 30.125, 40, 50])
+    history[['n_impacts_applied', 'M_accreted_rock']] = 0
+    history[ledger] = [1, 1, 2, 4, 4]
+
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30, 40, 50]
+    assert (data / '20_int.nc').is_file()
+    assert not (data / '30p125_int.nc').exists()
+    assert not (data / '40_atm.nc').exists()
+    assert [m for m in caplog.messages if 'replay' in m] == [
+        'Resume from 20.0 yr to replay impacts at 30.125, 40.0 yr.'
+    ]
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+@pytest.mark.parametrize('torn', [True, False])
+def test_aragog_ignores_unvisited_ledger_cells(tmp_path, torn, ledger, bad):
+    """An older gap cannot affect the last complete pair or its predecessor."""
+    data = _snapshot_dir(tmp_path, (40, 50))
+    history = _hf_times([10, 20, 30, 40, 50])
+    history[ledger] = [0, bad, 0, 0, 0] if torn else [bad, 0, 0, 0, 0]
+    if torn:
+        _write_corrupt_nc(str(data / '50_atm.nc'))
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].iloc[-1] == (40 if torn else 50)
+    assert dropped == ([50] if torn else [])
+
+
+def test_short_complete_history_keeps_last_pair(tmp_path):
+    """The minimum for a trimmed history does not apply to an intact pair."""
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10])
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
+    """A missing final pair alone does not trigger extraction of an older pair."""
+    data = _snapshot_dir(tmp_path, (20,))
+    archive.create(str(data))
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = 0
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30]
+    assert not (data / '20_int.nc').exists()
+    assert not (data / '20_atm.nc').exists()
+
+
+def test_aragog_skips_absent_archive_members(tmp_path):
+    """A sparse archive needs one extraction for the earlier pair."""
+    data = _snapshot_dir(tmp_path, (10,))
+    archive.create(str(data))
+    history = _hf_times([10, 20, 30, 40])
+    history['n_impacts_applied'] = [0, 0, 0, 1]
+    with (
+        patch.object(archive, 'member_names', wraps=archive.member_names) as index,
+        patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract,
+    ):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert index.call_count == 1
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30, 40]
+    assert extract.call_count == 1
+
+
+def test_aragog_refuses_lone_impact_snapshot(tmp_path):
+    """A refusal restores a torn later file and leaves the only interior intact."""
+    data = _snapshot_dir(tmp_path, (20,))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 1, 1]
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    with pytest.raises(RuntimeError, match='20.*re-melt.*earlier'):
+        select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+@pytest.mark.parametrize('module', ['dummy', 'boundary', 'spider'])
+def test_other_interiors_keep_impact_row(tmp_path, module):
+    """The Aragog re-melt check does not apply to scalar state or SPIDER JSON."""
+    data = _snapshot_dir(tmp_path, ())
+    if module == 'spider':
+        _write_valid_json(str(data / '20.json'))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    kept, dropped = select_resumable_snapshot(
+        str(tmp_path), history, require_atm=False, interior_module=module
+    )
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
+    """An unchanged positive rock mass permits restart after an earlier impact."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=12, deadline=None, derandomize=True)
+    @given(mass=st.floats(1e18, 1e24), landed=st.booleans())
+    def check(mass, landed):
+        """Keep the later row exactly when its mass matches the preceding one."""
+        _snapshot_dir(tmp_path, (10, 20, 30))
+        history = _hf_times([10, 20, 30])
+        last = math.nextafter(mass, math.inf) if landed else mass
+        history['M_accreted_rock'] = [0, mass, last]
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+        assert kept['Time'].tolist() == ([10] if landed else [10, 20, 30])
+        assert dropped == ([20, 30] if landed else [])
+
+    check()
+
+
+@pytest.mark.parametrize(
+    ('snapshots', 'enabled', 'minimum', 'reason'),
+    [
+        ((10, 20, 30), False, 2, 'Enable accretion'),
+        ((10, 20), False, 2, 'Enable accretion'),
+        ((10, 20, 30), True, 3, 'earlier.*3 rows'),
+    ],
+)
+def test_aragog_impact_snapshot_requires_replay(tmp_path, snapshots, enabled, minimum, reason):
+    """Keep all available pairs if the history is too short or accretion is off."""
+    data = _snapshot_dir(tmp_path, snapshots)
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 0, 1]
+    with pytest.raises(RuntimeError, match=reason):
+        select_resumable_snapshot(
+            str(tmp_path), history, min_rows=minimum, replay_impacts=enabled
+        )
+    for time in snapshots:
+        assert (data / f'{time}_int.nc').is_file()
+        assert (data / f'{time}_atm.nc').is_file()
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30]
+
+
+def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
+    """Replay consecutive impacts from the first pair outside the extracted times."""
+    times = list(range(1, archive.RESUME_SNAPSHOT_TIMES + 2))
+    data = _snapshot_dir(tmp_path, times)
+    history = _hf_times(times)
+    history['n_impacts_applied'] = range(len(times))
+    mesh = data / '1p000_zalmoxis.dat'
+    mesh.write_text('structure at 1 yr')
+    orbit = data / '1p000_orbit.nc'
+    orbit.write_bytes(b'orbital response at 1 yr')
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not (data / '1_int.nc').exists()
+    assert (data / '2_int.nc').is_file()
+
+    assert not mesh.exists()
+    assert not orbit.exists()
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert mesh.read_text() == 'structure at 1 yr'
+    assert orbit.is_file()
+    assert orbit.read_bytes() == b'orbital response at 1 yr'
+    assert sum('archived files in' in m for m in caplog.messages) == 1
+    assert kept['Time'].tolist() == [1]
+    assert dropped == times[1:]
+    assert (data / '1_int.nc').is_file()
+    assert (data / '1_atm.nc').is_file()
+
+
+@pytest.mark.parametrize(
+    'values',
+    [[0, math.nan, 1], [0, math.inf, 1], [0, -1, 1], [0, 0, math.inf], [0, -1, -1]],
+    ids=['previous-nan', 'previous-inf', 'previous-negative', 'final-inf', 'both-negative'],
+)
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, values):
+    """Refuse an invalid count or rock mass before either snapshot file changes."""
+    data = _snapshot_dir(tmp_path, (10, 20, 30))
+    history = _hf_times([10, 20, 30])
+    history[ledger] = values
+    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '30_int.nc').is_file()
+    assert (data / '30_atm.nc').is_file()
+
+
 def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):
     """A write that failed one step after the last row leaves a truncated _atm.nc with no row; the
     resume repeats that step and would open it. The selector moves it aside with its bytes, keeps
@@ -6768,6 +6992,7 @@ def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
     assert valid in str(err.value)
     if how == 'timeout':
         assert run.timeout == 120
+        assert 'try again' in str(err.value)
 
 
 def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):
@@ -7426,3 +7651,241 @@ def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path
         assert path in str(err)
     else:
         pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'kept_time', 'kept_name', 'later'),
+    [
+        ('aragog', 2.0006, '2p001_int.nc', '2p999_int.nc'),
+        ('spider', 1000.6, '1001.json', '1002.json'),
+    ],
+)
+def test_set_aside_keeps_the_kept_row_and_names_without_a_time(
+    tmp_path, module, kept_time, kept_name, later
+):
+    """A kept-row name that rounds above the kept time stays, a later snapshot moves to the
+    first free .incomplete name, and names without a finite time stay."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    suffix = '_int.nc' if module == 'aragog' else '.json'
+    others = [f'inf{suffix}', f'nan{suffix}', f'recent{suffix}', later + '.incomplete']
+    for name in [kept_name, later, *others]:
+        (tmp_path / name).write_text(name)
+    set_aside_interior_after(str(tmp_path), kept_time, module)
+    moved = later + '.incomplete.1'
+    assert sorted(os.listdir(tmp_path)) == sorted([kept_name, *others, moved])
+    assert (tmp_path / moved).read_text() == later
+
+
+@pytest.mark.unit
+def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
+    """The dummy interior writes no snapshot, so nothing is moved."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    (tmp_path / '5_int.nc').write_text('x')
+    set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
+    assert os.listdir(tmp_path) == ['5_int.nc']
+    assert (tmp_path / '5_int.nc').read_text() == 'x'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'rows', 'snaps', 'kept'),
+    [
+        ('aragog', (1.0, 2.0), (1.0, 2.0), 2.0),
+        ('aragog', (1.0, 2.0), (1.0,), 1.0),
+        ('spider', (1.2, 2.2), (1.2, 2.2), 1.2),
+    ],
+)
+def test_a_run_stopped_with_status_19_resumes_from_a_row_with_a_snapshot(
+    tmp_path, monkeypatch, module, rows, snaps, kept
+):
+    """After the status 19 stop of the step at 2.4 yr, the resume walk keeps the last row with
+    a snapshot of its own time. With Aragog the snapshot of the dropped step is moved aside:
+    the last row is kept, or the row before when the last row wrote no interior snapshot.
+    With SPIDER the dropped step wrote over 2.json, so the row before is kept."""
+    import proteus.utils.terminate as terminate
+    from proteus.outgas.common import OxygenTraceSpent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (*snaps, 2.4):
+        if module == 'aragog':
+            _write_timed_nc(str(data / (format_subyear_time(t) + '_int.nc')), t)
+        else:
+            _write_spider_json(str(data / ('%.0f.json' % t)), t)
+    for t in rows:
+        _write_valid_nc(str(data / (format_subyear_time(t) + '_atm.nc')))
+    handler = types.SimpleNamespace(
+        config=types.SimpleNamespace(interior_energetics=types.SimpleNamespace(module=module)),
+        hf_all=_hf_times(rows),
+        hf_row={'Time': 2.4},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', lambda *a: None)
+    terminate.stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    out, _ = select_resumable_snapshot(str(tmp_path), handler.hf_all, interior_module=module)
+    assert out.iloc[-1]['Time'] == kept
+    assert (module == 'aragog') == (data / '2p400_int.nc.incomplete').exists()
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
+    """A row with gravity = G M_int / R_int^2 passes, and so does the all-zero row before the IC."""
+    from proteus.utils.constants import M_earth, R_earth, const_G
+    from proteus.utils.coupler import ZeroHelpfileRow, assert_gravity_follows_mass
+
+    row = {'M_int': M_earth, 'R_int': R_earth, 'gravity': const_G * M_earth / R_earth**2}
+    assert assert_gravity_follows_mass(row) is None
+    assert assert_gravity_follows_mass({**row, 'gravity': row['gravity'] * (1 + 5e-10)}) is None
+    assert 9.6 < row['gravity'] < 10.0  # Earth scale, not a vacuous pass
+    zero = ZeroHelpfileRow()
+    assert (zero['gravity'], zero['M_int'], zero['R_int']) == (0.0, 0.0, 0.0)
+    assert assert_gravity_follows_mass(zero) is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'field, factor',
+    [
+        ('gravity', 1 + 6.7e-4),
+        ('gravity', 1 + 2e-9),
+        ('gravity', float('nan')),
+        ('gravity', float('inf')),
+        ('M_int', float('nan')),
+        ('M_int', float('inf')),
+        ('gravity+M_int', float('inf')),
+        ('R_int', 0.0),
+        ('gravity', -1.0),
+    ],
+    ids=[
+        'lagging_mass',
+        'just_above_tolerance',
+        'nan_gravity',
+        'inf_gravity',
+        'nan_mass',
+        'inf_mass',
+        'inf_gravity_and_mass',
+        'zero_radius',
+        'sign',
+    ],
+)
+def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, factor):
+    """A column off by 6.7e-4 (the mass step of the run_interior gravity test), a non-finite
+    gravity or mass, both infinite, a zero radius or a flipped sign raises and names the
+    three values."""
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    M, R = 5.97e24, 6.371e6
+    row = {'M_int': M, 'R_int': R, 'gravity': const_G * M / R**2}
+    for name in field.split('+'):
+        row[name] *= factor
+    with pytest.raises(RuntimeError, match='without update_gravity') as err:
+        assert_gravity_follows_mass(row)
+    assert f'R_int={row["R_int"]!r}' in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_tolerance_separates_round_off_from_a_lag():
+    """Hypothesis over planets of 0.01 to 20 Earth masses and 0.2 to 4 Earth radii: a relative
+    error of the column up to 1e-10 passes, one of 1e-8 or more raises."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    seen = {'passed': 0, 'raised': 0}
+
+    @settings(max_examples=200, deadline=None)
+    @given(
+        m=st.floats(6e22, 1.2e26),
+        r=st.floats(1.3e6, 2.6e7),
+        small=st.floats(-1e-10, 1e-10),
+        big=st.floats(1e-8, 1.0),
+        sign=st.sampled_from([-1.0, 1.0]),
+    )
+    def _check(m, r, small, big, sign):
+        g = const_G * m / r**2
+        assert_gravity_follows_mass({'M_int': m, 'R_int': r, 'gravity': g * (1 + small)})
+        seen['passed'] += 1
+        with pytest.raises(RuntimeError):
+            assert_gravity_follows_mass(
+                {'M_int': m, 'R_int': r, 'gravity': g * (1 + sign * big)}
+            )
+        seen['raised'] += 1
+
+    _check()
+    assert seen['passed'] == seen['raised']
+    assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass
+
+
+def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
+    """A resumed run reads <E>_kg_floor_deleted and esc_kg_floor_deleted back from its
+    helpfile; a helpfile written before the columns resumes with them at 0."""
+    pytest.importorskip('hypothesis')
+    import pandas as pd
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    @settings(max_examples=40, deadline=None, derandomize=True)
+    @given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
+    @example(booked=0.0, older=False)
+    @example(booked=9.201782685508326e15, older=True)
+    def check(booked, older):
+        out = tmp_path_factory.mktemp('resume')
+        row = ZeroHelpfileRow()
+        row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+        row['esc_kg_floor_deleted'] = 2.0 * booked
+        if older:
+            for e in 'HOCNS':
+                del row[f'{e}_kg_floor_deleted']
+            del row['esc_kg_floor_deleted']
+        pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+
+        loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
+        expect = 0.0 if older else booked
+        assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['H_kg_floor_deleted'] == 0.0
+        assert loaded['esc_kg_floor_deleted'] == pytest.approx(2.0 * expect, rel=1e-15, abs=0.0)
+        assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
+
+    check()
+
+
+@pytest.mark.unit
+def test_a_file_at_the_kept_time_stays(tmp_path):
+    """set_aside_after moves only files after the kept time; one at that time stays, also
+    when it is not among the kept names."""
+    from proteus.utils.coupler import set_aside_after
+
+    for t in (2, 3):
+        (tmp_path / f'{t}.sflux').write_text(str(t))
+    set_aside_after(str(tmp_path), 2.0, '.sflux')
+    assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
+    assert (tmp_path / '2.sflux').read_text() == '2'
+
+
+@pytest.mark.parametrize('key', ['dt_hysteresis_remaining', 'escape_dt_limit'])
+def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
+    """An absent controller column starts at zero on every possible resume row."""
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    row = ZeroHelpfileRow()
+    row.pop(key, None)
+    pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    with caplog.at_level(logging.WARNING):
+        loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded[key].tolist() == [0, 0]
+    assert len([r for r in caplog.records if key in r.getMessage()]) == 1

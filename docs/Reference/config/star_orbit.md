@@ -4,6 +4,13 @@ The `[star]` section configures the host star model and spectral properties.
 The `[orbit]` section configures the planetary orbit, tidal evolution, and
 any satellite.
 
+For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
+to let tides change the satellite distance and the planet spin.
+The [`ps0d` equations](../../Explanations/orbit.md#planet-satellite-models-orbitplanet_satellite_model) multiply the tidal heat flux `F_tidal` (W m$^{-2}$) by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
+Here `R_int` is the interior radius in metres after any structure update.
+With the default `false`, every interior module reports zero flux.
+The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
+
 Submodule documentation:
 [MORS](https://proteus-framework.org/MORS/) |
 [Obliqua](https://proteus-framework.org/Obliqua/).
@@ -198,10 +205,15 @@ for arbitrary eccentricity and tidal mode.
 | `material_k` | str | `"andrade"` | Rheology model for complex bulk modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
 | `alpha` | float | `0.3` | Andrade power-law exponent. Must be > 0. |
 | `verbosity` | int | `1` | Logging verbosity level (0=silent, 1=info, 2=debug). Choices: `0`, `1`, `2`. |
-| `module_solid` | str | `"solid0d"` | Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). Choices: `"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`. |
+| `module_solid` | str | `"solid0d"` | Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). The two-phase "solid1d-mush" and "solid1d-mush-relax" are not available yet. Choices: `"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`. |
 | `module_mushy` | str | `"none"` | Mushy-tide module to use ("none", "interp"). Choices: `"none"`, `"interp"`. |
-| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d"). Choices: `"none"`, `"fluid0d"`, `"fluid1d"`. |
+| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet. Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
+
+A wider [Hansen range](../../Explanations/orbit.md#hansen-coefficients) increases the cost of the Obliqua response.
+At eccentricity 0.95, orders 0 and 2 over $-1062 \leq k \leq 1432$ give 4990 modes.
+For a uniform sphere with 3 solid layers, one `solid1d` call took 43.9 s on a Mac Studio (median of 3 calls after initialisation).
+With 99 layers, 5 maps of 64-bit values on a $10 \times 18$ grid would require $5 \times 4990 \times 99 \times 10 \times 18 \times 8$ bytes (3.31 GiB) for the maps alone.
 
 #### Solid tides `[orbit.obliqua.solid]`
 
@@ -215,9 +227,7 @@ for arbitrary eccentricity and tidal mode.
 | `core` | str | `"liquid"` | Core solution vector ("liquid", "solid", "inertial-liquid", or "inertial"). Choices: `"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`. |
 | `core_props` | str | `"core"` | Core properties to use ("core" or "mantle"). Choices: `"core"`, `"mantle"`. |
 | `inertial_terms` | bool | `true` | Whether to include inertial terms in the solid-tide solution. |
-| `bulk_l` | float | `1000000000.0` | Bulk modulus of the liquid phase \[Pa\]. Must be > 0. |
-| `porosity_thresh` | float | `0.03` | Porosity threshold, hard cutoff below which melt fraction is set to zero \[dimensionless\]. Must be > 0. |
-| `dbulk_power` | float | `0.5` | Drained bulk modulus powerlaw scaling exponent \[dimensionless\]. Must be > 0. |
+| `porosity_thresh` | float | `0.03` | Porosity threshold, hard cutoff below which melt fraction is set to zero \[dimensionless\]. Below it the permeability is zero and the bulk viscosity is (4/3) eta / 1e-15, so the layer does not compact. Must be > 0. |
 <!-- END GENERATED: config-table [orbit.obliqua.solid] -->
 
 #### Mushy tides `[orbit.obliqua.mushy]`
@@ -241,6 +251,8 @@ for arbitrary eccentricity and tidal mode.
 | `sigma_R_prf` | str | `"exp"` | Radial heating distribution profile \[dimensionless\]. Choices: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`. |
 | `H_R` | float | `10000.0` | Scale height to be used by heating profile \[m\]. Must be > 0. |
 | `efficiency` | float | `0.3` | Rayleigh drag efficiency at core interface \[dimensionless\]. Must be > 0. |
+| `visc_fluid` | float | `100000000.0` | Viscosity below which a layer is fluid \[Pa s\]. Read by "fluid1d-relax", which is not available yet. Must be > 0. |
+| `n_sub` | int | `10` | Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers \[dimensionless\]. Read by "fluid1d-relax", which is not available yet. Must be >= 1. |
 <!-- END GENERATED: config-table [orbit.obliqua.fluid] -->
 
 ## Constraints
@@ -267,6 +279,6 @@ Cross-field constraints enforced when the config file loads:
 
 **See also:** [Stellar module](../../Explanations/model.md#stellar-evolution-mors) | [Tidal evolution](../../Explanations/model.md#tidal-evolution-obliqua-lovepy) | [Orbital evolution](../../Explanations/model.md#orbital-evolution-proteus-internal) | [Orbital dynamics and tides (full model overview)](../../Explanations/orbit.md)
 
- [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
+[^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The radius discrepancy in low-mass stars: Single versus binaries](https://doi.org/10.1088/0004-637x/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
 
- [^cite-baraffe2015]: Baraffe, I., Homeier, D., Allard, F. & Chabrier, G., *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).
+[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).

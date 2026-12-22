@@ -46,8 +46,9 @@ References included here
 - Andrault et al. (2011), DOI: https://doi.org/10.1016/j.epsl.2011.02.006
 - Monteux et al. (2016), DOI: https://doi.org/10.1016/j.epsl.2016.05.010
 - Lin et al. (2024), DOI: https://doi.org/10.1038/s41561-024-01495-1
-- Hirschmann (2000), DOI: https://doi.org/10.1029/2000GC000070
-- Katz et al. (2003), DOI: https://doi.org/10.1029/2002GC000433
+- Hirschmann (2000), quadratic form, DOI: https://doi.org/10.1029/2000GC000070
+- Katz et al. (2003), dry solidus and lherzolite liquidus coefficients (Table 2)
+  and water correction (Eq. 16), DOI: https://doi.org/10.1029/2002GC000433
 - Stixrude (2014), DOI: https://doi.org/10.1098/rsta.2013.0076
 - Fei et al. (2021), DOI: https://doi.org/10.1038/s41467-021-21170-y
 - Belonoshko et al. (2005), DOI: https://doi.org/10.1103/PhysRevLett.94.195701
@@ -139,7 +140,7 @@ DISPLAY_NAMES = {
     'fei_2021': 'Fei et al. (2021)',
     'belonoshko_2005': 'Belonoshko et al. (2005)',
     'fiquet_2010': 'Fiquet et al. (2010)',
-    'hirschmann_2000': 'Hirschmann (2000)',
+    'hirschmann_2000': 'Katz et al. (2003), dry solidus and lherzolite liquidus',
     'stixrude_2014': 'Stixrude (2014)',
     'lin_2024': 'Lin et al. (2024)',
 }
@@ -301,7 +302,13 @@ def monteux_2016(kind: str = 'solidus', Pmin: float = 0.0, Pmax: float = 1000.0,
 
 def hirschmann_2000(kind: str = 'solidus', Pmin: float = 0.0, Pmax: float = 10.0, n: int = 500):
     r"""
-    Melting curve from Hirschmann (2000).
+    Return pressure (GPa) and temperature (K) for the curves of Katz et al. (2003).
+
+    The curves use the quadratic form of Hirschmann (2000). Katz et al. (2003),
+    Table 2, give coefficients A1 to A3 for the dry solidus (Eq. 4) and B1 to B3
+    for the lherzolite liquidus (Eq. 5). The ``liquidus`` option returns Eq. 5,
+    the temperature at which melting would finish if clinopyroxene remained
+    in the residue. Equation 10 describes the full liquidus.
     """
     P = make_pressure_grid(Pmin, Pmax, n)
 
@@ -1119,7 +1126,7 @@ def parse_args():
     parser.add_argument(
         '--hirschmann2000',
         action='store_true',
-        help='Export Hirschmann (2000).',
+        help='Export the dry solidus and lherzolite liquidus from Katz et al. (2003), Table 2.',
     )
     parser.add_argument(
         '--stixrude2014',

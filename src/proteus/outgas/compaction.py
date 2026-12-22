@@ -46,7 +46,13 @@ The drainage takes its inputs once per front: the front-mean density
 contrast, the front-mean gravity where the interior gives it (else the surface
 gravity) and the lever-rule porosity of the front top. The matrix
 time keeps the full contrast, ``tau_s = mu_s / (|drho| g L)``, under either
-buoyancy. The drag viscosity is always the melt viscosity. The solver's
+buoyancy. Its viscosity ``mu_s`` is the blended viscosity the interior solver
+gives on its cells, averaged harmonically over the front by thickness
+(:func:`cell_profile`, :func:`front_viscosity`): where the matrix limits the
+drainage, that mean drains a parcel crossing a varying matrix exactly as the
+matrix itself does.
+
+The drag viscosity is always the melt viscosity. The solver's
 ``separation_viscosity`` defaults to ``'mixture'``, the
 rheological-transition-blended value, which exceeds the melt viscosity by ten
 orders of magnitude at the top of the front and by eighteen to twenty in its
@@ -77,11 +83,6 @@ from dataclasses import dataclass
 import numpy as np
 
 log = logging.getLogger('fwl.' + __name__)
-
-# Mush viscosity entering the matrix deformation time [log10 Pa s] when the
-# configuration leaves it unset. The literature spans 1e18 to 1e22 Pa s for a
-# mush near the solidus; this is the middle of that range.
-DEFAULT_MUSH_LOG10VISC = 20.0
 
 # Tolerances of the drainage integral. Its end may pass 0 by 10 atol and phi_top by
 # 10 atol + rtol phi_top, an allowance on the integrator's error scale.
@@ -225,6 +226,128 @@ def matrix_time(mush_visc: float, delta_rho: float, gravity: float, thickness: f
     if denom <= 0.0 or not np.isfinite(denom):
         return float('inf')
     return float(mush_visc) / denom
+
+
+def harmonic_mean_viscosity(viscosity: np.ndarray, weights: np.ndarray) -> float:
+    """Weighted harmonic mean of a viscosity [Pa s], ``sum(w) / sum(w / mu)``.
+
+    A parcel that crosses a matrix at constant speed spends a time proportional to
+    the thickness ``w`` of each part, and where the matrix controls its drainage
+    it loses porosity at the rate ``1 / tau_s``, inversely proportional to the
+    viscosity ``mu`` there. The mean rate over the crossing is therefore that of
+    the harmonic mean of ``mu`` weighted by thickness, which the weakest part
+    dominates. A uniform viscosity returns itself exactly.
+
+    Parameters
+    ----------
+    viscosity : ndarray
+        Matrix viscosity of each part [Pa s], positive and finite.
+    weights : ndarray
+        Thickness of each part [m], or any weight proportional to it,
+        non-negative with a positive sum.
+
+    Raises
+    ------
+    ValueError
+        If the two arrays differ in size, a viscosity is not positive and finite,
+        or a weight is negative or they do not sum to a positive value.
+    """
+    mu = np.asarray(viscosity, dtype=float).ravel()
+    w = np.asarray(weights, dtype=float).ravel()
+    if mu.size != w.size or mu.size == 0:
+        raise ValueError(f'{mu.size} viscosities against {w.size} weights')
+    if not np.all(np.isfinite(mu) & (mu > 0.0)):
+        raise ValueError(f'viscosities must be positive and finite, got {mu!r}')
+    if not np.all(np.isfinite(w) & (w >= 0.0)) or not np.sum(w) > 0.0:
+        raise ValueError(f'weights must be non-negative with a positive sum, got {w!r}')
+    if np.all(mu == mu[0]):
+        return float(mu[0])
+    return float(np.sum(w) / np.sum(w / mu))
+
+
+def cell_profile(r_basic: np.ndarray, cell_values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Node profile for :func:`front_viscosity` from values on the cells between basic nodes.
+
+    The interior solver gives its viscosity on the cells (staggered nodes), while the
+    front is located on the basic nodes. Each cell value is placed at the cell's mid
+    radius, as the layer scheme does, and the two half cells next to the core-mantle
+    boundary and the surface keep the value of their cell, so the profile spans the
+    whole mantle.
+
+    Parameters
+    ----------
+    r_basic : ndarray
+        Radius of each basic node, increasing [m], one more than there are cells.
+    cell_values : ndarray
+        One value per cell.
+
+    Returns
+    -------
+    tuple of ndarray
+        The radii [m] and the values, each two longer than ``cell_values``.
+
+    Raises
+    ------
+    ValueError
+        If there is not one cell value fewer than there are basic nodes.
+    """
+    r = np.asarray(r_basic, dtype=float).ravel()
+    v = np.asarray(cell_values, dtype=float).ravel()
+    if v.size != r.size - 1 or v.size < 1:
+        raise ValueError(f'{v.size} cell values for {r.size} basic nodes')
+    radius = np.concatenate(([r[0]], 0.5 * (r[:-1] + r[1:]), [r[-1]]))
+    return radius, np.concatenate(([v[0]], v, [v[-1]]))
+
+
+def front_viscosity(
+    radius: np.ndarray, viscosity: np.ndarray, r_base: float, r_top: float
+) -> float:
+    """Matrix viscosity of the front between ``r_base`` and ``r_top`` [Pa s].
+
+    :func:`drainage_integral` follows a parcel that crosses the front at constant
+    speed under one matrix time ``mu / (|drho| g L)``. Where the matrix limits its
+    drainage, the porosity it keeps falls as ``exp(-t_res |drho| g L <1/mu>)``, with
+    ``<1/mu>`` the mean inverse viscosity over the thickness, so the harmonic mean
+    by thickness is the one viscosity that gives the same crossing. Where the
+    percolation limits, the viscosity does not enter, and between the two regimes
+    the mean is an approximation. The inverse viscosity is taken linear in radius
+    between the nodes and integrated exactly, which puts a trapezoid weight on every
+    node the front touches; a uniform profile returns its value exactly.
+
+    Parameters
+    ----------
+    radius : ndarray
+        Radius of each node, increasing [m].
+    viscosity : ndarray
+        Matrix viscosity at each node [Pa s], positive and finite.
+    r_base, r_top : float
+        Base and top of the front [m], within the nodes, ``r_base < r_top``.
+
+    Raises
+    ------
+    ValueError
+        If the arrays differ in size, the radii do not increase, or the front is
+        empty or reaches outside the nodes.
+    """
+    r = np.asarray(radius, dtype=float).ravel()
+    mu = np.asarray(viscosity, dtype=float).ravel()
+    if mu.size != r.size or r.size < 2 or not np.all(np.diff(r) > 0.0):
+        raise ValueError(f'{mu.size} viscosities on {r.size} radii that must increase')
+    if not float(r[0]) <= r_base < r_top <= float(r[-1]):
+        raise ValueError(
+            f'the front [{r_base!r}, {r_top!r}] m must be non-empty and lie within the '
+            f'nodes [{float(r[0])!r}, {float(r[-1])!r}] m'
+        )
+    x = np.concatenate(([r_base], r[(r > r_base) & (r < r_top)], [r_top]))
+    half = 0.5 * np.diff(x)
+    trapezoid = np.append(half, 0.0) + np.insert(half, 0, 0.0)
+    k = np.clip(np.searchsorted(r, x, side='right') - 1, 0, r.size - 2)
+    t = (x - r[k]) / (r[k + 1] - r[k])
+    weights = np.zeros(r.size)
+    np.add.at(weights, k, trapezoid * (1.0 - t))
+    np.add.at(weights, k + 1, trapezoid * t)
+    used = weights > 0.0
+    return harmonic_mean_viscosity(mu[used], weights[used])
 
 
 def drainage_integral(

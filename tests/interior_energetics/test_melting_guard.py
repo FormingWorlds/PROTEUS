@@ -230,7 +230,7 @@ def test_solve_structure_runs_the_guard_after_each_solve(tmp_path, monkeypatch):
 
     calls = []
 
-    def fake_dummy(dirs, config, hf_all, hf_row, outdir, thermal_solve=True):
+    def fake_dummy(dirs, config, hf_all, hf_row, outdir, thermal_solve=True, mass=None):
         hf_row['P_cmb'] = 431.2e9
         return 'solved'
 

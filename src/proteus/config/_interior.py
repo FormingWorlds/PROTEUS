@@ -5,7 +5,7 @@ import numbers
 import warnings
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, le, lt
+from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
 
@@ -266,6 +266,20 @@ def _check_aragog_rheology_module(interior) -> None:
         )
 
 
+def _check_aragog_mixing_length(interior) -> None:
+    """Aragog requires constant mixing length for the energy_balance and gradient core conditions."""
+    if (
+        interior.module == 'aragog'
+        and interior.mixing_length == 'nearest'
+        and interior.aragog.core_bc in ('energy_balance', 'gradient')
+    ):
+        raise ValueError(
+            f"interior_energetics.mixing_length = 'nearest' gives zero length at the "
+            f'core boundary with aragog.core_bc = {interior.aragog.core_bc!r}. '
+            "Set mixing_length = 'constant'."
+        )
+
+
 def _check_aragog_lid(interior) -> None:
     """Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act.
 
@@ -311,29 +325,6 @@ def _check_aragog_lid(interior) -> None:
         raise ValueError(
             f'{key} cannot be used with interior_energetics.const_properties = true: the lid '
             'needs the EOS tables'
-        )
-
-
-def _check_aragog_cmb_phase_band(interior) -> None:
-    """Reject a transition band of the CMB law by phase that leaves [0, 1].
-
-    The band is ``[rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2]``, checked where the
-    law acts: the Aragog module with ``core_bc = 'core_module'`` and ``ra_crit_cmb = 'phase'``.
-    """
-    aragog = interior.aragog
-    if not (
-        interior.module == 'aragog'
-        and aragog.core_bc == 'core_module'
-        and aragog.core_module.ra_crit_cmb == RA_CRIT_PHASE
-    ):
-        return
-    lo = interior.rfront_loc - 0.5 * interior.rfront_wid
-    hi = interior.rfront_loc + 0.5 * interior.rfront_wid
-    if lo < 0.0 or hi > 1.0:
-        raise ValueError(
-            "interior_energetics.aragog.core_module.ra_crit_cmb = 'phase' blends across "
-            f'[rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2] = [{lo:g}, {hi:g}], which '
-            'must lie inside [0, 1]'
         )
 
 
@@ -433,17 +424,24 @@ class AragogCoreModule:
         Ohmic fraction of the dissipation in the field-strength scaling,
         in (0, 1]; Christensen et al. (2009)[^cite-christensen2009] adopt 1 for planets.
     ra_crit_cmb: float | str
-        Critical Rayleigh number of the mantle-side boundary layer that sets
-        the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default)
-        takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of
-        Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction),
-        blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the
-        bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and
-        0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2],
-        which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al.
-        (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a
-        positive, finite number fixes it, for example 450, their Table 2 value for the upper
-        boundary layer.
+        Critical Rayleigh number of the mantle-side boundary layer at the core-mantle
+        boundary (CMB). It sets the thickness of this layer: the layer is as thick as a
+        layer whose Rayleigh number equals this value, so the CMB heat flux at a given
+        core-mantle temperature contrast scales as Ra_crit^(-1/3). 'phase' (the default)
+        takes 450 while the bottom cell is liquid and eq. 16 while it is solid, blended in
+        the logarithm with the melt weight of the Aragog viscosity blend of the bottom
+        cell. This weight is a tanh centred on rfront_loc (default 0.4, the melt fraction
+        of the rheological transition of Miyazaki & Korenaga
+        (2019b)[^cite-miyazaki2019b]) with the scale rfront_wid: it is 0.12 at
+        rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt
+        fractions lie between the solidus and the liquidus. It goes to 0 below the solidus
+        and to 1 above the liquidus over the smoothing width
+        ``interior_energetics.spider.matprop_smooth_width``. The law takes every rfront_loc
+        and rfront_wid that the viscosity takes. A run resumed with fwl-aragog 26.12.14 or
+        later takes this weight from the resume row on. 'eq16' takes the lower-layer law
+        of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh
+        number of the mantle; a positive, finite number fixes it, for example 450, their
+        Table 2 value for the upper boundary layer.
     flux_geometry: str
         Which printed Earth-core efficiency factor converts the
         superadiabatic flux into the field-strength scaling's F:
@@ -602,8 +600,8 @@ class Aragog:
     while Aragog's own default stays 'melt' for SPIDER parity. The
     regime boundaries are the porosities where adjacent permeability
     laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt
-    drainage of front trapping (outgas.trap_mode 'front') takes the melt
-    viscosity whatever this setting."""
+    drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
+    takes the melt viscosity whatever this setting."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
@@ -614,7 +612,8 @@ class Aragog:
     regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes
     (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so
     'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt
-    drainage of front trapping (outgas.trap_mode 'front') takes the same buoyancy.
+    drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
+    takes the same buoyancy.
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
@@ -633,7 +632,7 @@ class Aragog:
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
     )
-    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs scikits-odes-sundials and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
+    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
     scalar_gravity_override: bool = field(default=False)
     """Scalar-gravity comparison setting. When True, the external mesh file that
     Zalmoxis writes has its gravity column overwritten with a uniform scalar
@@ -1040,6 +1039,22 @@ class InteriorDummy:
 
 
 @define
+class MushRheology:
+    """Crystal-melt mush rheology of the mantle (moduli of ``rheology_elastic_prf = 'nur'``).
+
+    Attributes
+    ----------
+    nur_critical_melt_volume_fraction: float or None
+        Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model [-], above which
+        the crystals no longer support the load.
+    """
+
+    nur_critical_melt_volume_fraction: float | str | None = field(
+        default=None, converter=none_if_none, validator=optional((gt(0), lt(1)))
+    )
+
+
+@define
 class Interior:
     """Magma ocean model selection and parameters.
 
@@ -1099,9 +1114,15 @@ class Interior:
         mass at a 10 percent melt-solid density contrast); the boundary module
         takes its melt fraction linearly in temperature between solidus and
         liquidus and its rheological transition width from
-        ``phase_transition_width``, not ``rfront_wid``.
+        ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the
+        Explanations page of the model.
     rfront_wid: float
-        Width of rheological transition in terms of melt fraction
+        Width of the rheological transition in melt mass fraction: the scale of the tanh
+        in the viscosity blend of Aragog and SPIDER. The melt weight of the blend is 0.12 at
+        rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt
+        fractions lie between the solidus and the liquidus. The CMB critical Rayleigh number
+        by phase takes the same melt weight (see ``ra_crit_cmb``). See
+        the rheological transition in the Explanations page of the model.
     num_levels: int
         Number of radial grid levels for the energetics domain.
     num_tolerance: float
@@ -1118,6 +1139,8 @@ class Interior:
         Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at
         every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is
         refused unless interior_energetics.aragog.allow_resume_law_change is true.
+        With core_bc 'energy_balance' or 'gradient', Aragog requires 'constant'
+        because 'nearest' gives zero mixing length at the core boundary.
     kappah_floor: float
         Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport
         from freezing out.
@@ -1146,6 +1169,10 @@ class Interior:
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
         controlled parity tests.
+    rheology_elastic_prf: str
+        Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.
+    rheology: MushRheology
+        Crystal-melt mush rheology profiles for the elastic moduli.
 
     module: str
         Module for simulating the magma ocean. Choices: 'spider', 'aragog', 'dummy'.
@@ -1215,6 +1242,10 @@ class Interior:
     boundary: InteriorBoundary = field(
         factory=InteriorBoundary, validator=valid_interiorboundary
     )
+    rheology_elastic_prf: str = field(
+        default='kervazo', validator=in_(('none', 'kervazo', 'nur'))
+    )
+    rheology: MushRheology = field(factory=MushRheology)
 
     mixing_length: str = field(default='constant', validator=in_(('constant', 'nearest')))
     grain_size: float = field(default=1e-3, validator=gt(0))
@@ -1368,11 +1399,12 @@ class Interior:
         default=0.1,
         validator=(gt(0), lt(1)),
     )
-    """Width [fraction] of the mushy-zone transition in Aragog's
-    _PhaseMixedParameters. Sets the width of the phase boundary in
-    Aragog's mixed-phase blending (viscosity, thermal conductivity
-    etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width``
-    which is SPIDER's corresponding setting for its own solver."""
+    """Width [melt fraction] of the tanh in the aggregate viscosity of the boundary
+    module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also
+    passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read
+    it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the
+    material properties next to the solidus and the liquidus with
+    ``[interior_energetics.spider].matprop_smooth_width``."""
 
     # Core thermal model (Bower et al. 2018, Eq. 20 and Table 2).
     core_tfac_avg: float = field(default=1.147, validator=gt(0))
@@ -1413,8 +1445,8 @@ class Interior:
         All aliases will be removed in a future release. The Aragog cross-field
         checks run last: the top_cell_dt_rel_dT pair (again, for an aragog section
         changed after its own construction), top_cell_dt_limit against
-        surface_bc_mode = 'grey_body', the solid rheology against the module, the
-        sub-grid lid, and the transition band of the CMB law by phase.
+        surface_bc_mode = 'grey_body', the solid rheology against the module, and the
+        sub-grid lid.
         """
         # Whether each field was supplied is tracked via the sentinel
         # default, not by value-comparison against the resolved default.
@@ -1473,7 +1505,7 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
-        _check_aragog_cmb_phase_band(self)
+        _check_aragog_mixing_length(self)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
@@ -1532,6 +1564,7 @@ DOC_GROUPS = {
                 'rfront_loc',
                 'rfront_wid',
                 'grain_size',
+                'rheology_elastic_prf',
                 'mixing_length',
                 'kappah_floor',
             ),

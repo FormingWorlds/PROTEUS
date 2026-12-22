@@ -26,6 +26,7 @@ Mocking strategy:
 
 from __future__ import annotations
 
+import copy
 import math
 from unittest.mock import MagicMock, patch
 
@@ -454,6 +455,17 @@ def test_run_desiccated_skips_vapourisation_for_a_crystallised_mantle():
     with patch('proteus.outgas.wrapper.run_vapourisation') as mock_vap:
         run_desiccated({}, config, _row(0.5), False)
         mock_vap.assert_not_called()
+
+
+@pytest.mark.unit
+def test_run_desiccated_clears_the_fo2_uncertainty_and_keeps_the_o_seed():
+    """The uncertainty belongs to the solve of an atmosphere that is gone; the seed and its
+    temperature describe the start of the run."""
+    row = {'atm_kg_per_mol': 0.029, 'Phi_global': 0.5, 'fO2_shift_uncertainty': 2e-3}
+    row |= {'O_kg_seed': 1.2e21, 'T_O_seed': 2173.0, 'P_surf': 5.0}
+    run_desiccated({}, _vapourise_config(False), row, False)
+    assert (row['fO2_shift_uncertainty'], row['P_surf']) == (0.0, 0.0)
+    assert (row['O_kg_seed'], row['T_O_seed']) == (1.2e21, 2173.0)
 
 
 @pytest.mark.unit
@@ -927,13 +939,13 @@ def test_a_non_finite_ledger_on_entry_stays_desiccated():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
+@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
 def test_a_desiccated_row_gives_the_same_verdict_again(module):
     """check_desiccation gives the same verdict before and after run_desiccated, as in
     the loop and on resume; a second run_desiccated books nothing.
 
     Physical scenario: desiccation with one element total left unreadable by an
-    upstream failure. Edge case: without the Zalmoxis structure the ledger stays.
+    upstream failure. Edge case: with a structure that does not record it, the ledger stays.
     """
     config = MagicMock()
     config.outgas.vapourise = False
@@ -957,7 +969,7 @@ def test_a_desiccated_row_gives_the_same_verdict_again(module):
     booked = (hf_row['M_desiccated'], hf_row['M_volatile_change'])
     run_desiccated({}, config, hf_row, False)
     assert (hf_row['M_desiccated'], hf_row['M_volatile_change']) == booked
-    assert booked[1] == (-1.05e17 if module == 'zalmoxis' else -1.0e17)
+    assert booked[1] == (-1.0e17 if module == 'spider' else -1.05e17)
 
 
 @pytest.mark.physics_invariant
@@ -1672,6 +1684,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
     config.planet.fO2_source = 'from_O_budget'
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
+    config.outgas.mass_thresh = 1e16
     hf_row = {}
     for s in gas_list:
         hf_row[s + '_kg_atm'] = 0.0
@@ -1687,7 +1700,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
         # would silently double-solve, with the second result winning.
         with patch('proteus.outgas.calliope.calc_surface_pressures') as mock_calliope:
             run_outgassing(dirs, config, hf_row, initial=False)
-        mock_calc.assert_called_once_with(dirs, config, hf_row)
+        mock_calc.assert_called_once_with(dirs, config, hf_row, initial=False)
         mock_calliope.assert_not_called()
 
 
@@ -1741,6 +1754,69 @@ def test_run_outgassing_tells_the_dummy_whether_it_is_the_init_stage(initial):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_outgassing_dissolves_into_the_ocean_melt_of_the_layer_scheme():
+    """With ``trap_mode = 'layers'`` the backend sees the ocean melt fraction
+    the trapping step wrote in place of ``Phi_global`` for its solve, and the
+    row keeps the global value after it; the front scheme and a row without
+    an ocean melt fraction, NaN or the 0 of a fresh row, leave ``Phi_global``
+    to the backend unchanged."""
+    seen = []
+
+    def dummy(*args, **kwargs):
+        seen.append(args[-1]['Phi_global'] if args else None)
+        raise _StopAfterDispatch
+
+    for mode, ocean, expected in (
+        ('layers', 0.25, 0.25),
+        ('front', 0.25, 0.6),
+        ('layers', float('nan'), 0.6),
+        # A fresh row stores 0 for a column no layer step wrote: not an empty ocean.
+        ('layers', 0.0, 0.6),
+    ):
+        config = MagicMock()
+        config.outgas.module = 'dummy'
+        config.outgas.trap_mode = mode
+        config.planet.fO2_source = 'user_constant'
+        config.outgas.fO2_shift_IW = 2.0
+        row = {'Phi_global': 0.6, 'trap_Phi_ocean': ocean}
+        with patch('proteus.outgas.wrapper._solve_chemistry') as solve:
+            solve.side_effect = lambda dirs, cfg, hf_row, initial: dummy(hf_row)
+            with pytest.raises(_StopAfterDispatch):
+                run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
+        assert seen[-1] == pytest.approx(expected, rel=0.0)
+        assert row['Phi_global'] == pytest.approx(0.6, rel=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_drainage_return_after_desiccation_returns_the_planet_its_volatiles():
+    """In the layer scheme melt draining back to the ocean returns trapped mass
+    on a step that remelts nothing. A desiccated planet whose melt it brings
+    above mass_thresh is desiccated no longer; the same return below the
+    threshold leaves the flag, and a step that only traps never clears it."""
+    from proteus.outgas.trap_bookkeeping import TrappingStep
+
+    config = MagicMock()
+    config.outgas.vapourise = False
+    config.outgas.mass_thresh = 1e16
+    config.outgas.trap_mode = 'layers'
+    config.planet.fO2_source = 'from_O_budget'
+    row = _nearly_dry_row(H_kg_total=4.0e19, H_kg_liquid=4.0e19, H2O_kg_liquid=3.6e20)
+    step = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    step.trapped_kg = {'H2O': -3.6e20}
+    assert not step.remelted
+    assert desiccated_after_trapping(config, row, True, step) is False
+    dry = _nearly_dry_row(H_kg_total=4.0e15, H_kg_liquid=4.0e15)
+    small = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    small.trapped_kg = {'H2O': -3.6e16}
+    assert desiccated_after_trapping(config, dry, True, small) is True
+    burying = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    burying.trapped_kg = {'H2O': 3.6e18}
+    assert desiccated_after_trapping(config, row, True, burying) is True
+
+
+@pytest.mark.unit
 def test_run_outgassing_rejects_unknown_fO2_source():
     """An unrecognised fO2_source must raise NotImplementedError rather
     than silently falling through to legacy chemistry. The Config-level
@@ -1780,7 +1856,7 @@ def test_config_load_defaults_O_mode_to_ic_chemistry(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1823,7 +1899,7 @@ def _minimal_valid_toml(extra_planet: str = '', extra_elements: str = '') -> str
     backend, so pinning the module here keeps the fixture portable.
     """
     return f"""
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1907,13 +1983,9 @@ def test_config_rejects_from_mantle_redox_with_dummy_interior(tmp_path):
 
 
 @pytest.mark.unit
-def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
-    """planet.fO2_source = 'from_O_budget' requires an authoritative O
-    budget. O_mode = 'ic_chemistry' defers O to the chemistry solver,
-    which contradicts from_O_budget; there is nothing to invert against.
-
-    Discriminating: error message names both fields so the user knows
-    which one to change.
+def test_config_loads_from_O_budget_with_ic_chemistry_as_the_start_mode(tmp_path):
+    """planet.fO2_source = 'from_O_budget' with O_mode = 'ic_chemistry' loads: the first
+    outgassing call seeds the O budget at outgas.fO2_shift_IW (proteus.outgas.fo2_start).
     """
     from proteus.config import read_config_object
 
@@ -1923,15 +1995,9 @@ def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
         'from_O_budget_ic_chem.toml',
         _minimal_valid_toml(extra_planet='    fO2_source = "from_O_budget"\n'),
     )
-
-    with pytest.raises(ValueError, match='ic_chemistry'):
-        read_config_object(str(cfg_path))
-    # The error must also name the other half of the incompatible
-    # pair so a user reading the message in isolation can find both
-    # fields. A regression that dropped fO2_source from the wording
-    # would still match 'ic_chemistry' but offer half a clue.
-    with pytest.raises(ValueError, match='from_O_budget'):
-        read_config_object(str(cfg_path))
+    config = read_config_object(str(cfg_path))
+    assert config.planet.fO2_source == 'from_O_budget'
+    assert config.planet.elements.O_mode == 'ic_chemistry'
 
 
 @pytest.mark.unit
@@ -1948,7 +2014,7 @@ def test_config_rejects_from_O_budget_with_gas_prs(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1999,7 +2065,7 @@ def test_config_accepts_from_O_budget_with_concrete_O_mode(tmp_path, o_mode, o_b
     from proteus.config import read_config_object
 
     toml_text = f"""
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2042,7 +2108,7 @@ def test_config_accepts_from_O_budget_with_atmodeller_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2079,7 +2145,7 @@ def test_config_rejects_from_O_budget_with_dummy_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2111,15 +2177,8 @@ config_version = "3.1"
 
 
 @pytest.mark.unit
-def test_config_fO2_source_default_is_user_constant(tmp_path):
-    """Configs that omit fO2_source default to 'user_constant', preserving
-    the legacy behaviour for the 108 already-migrated TOMLs without
-    requiring a second migration pass.
-
-    Strong-form assertion: also confirm the rest of the minimal config
-    parsed correctly (mass_tot, O_mode), so a regression that breaks the
-    TOML parse but leaves fO2_source readable does not pass silently.
-    """
+def test_config_fO2_source_defaults_to_the_oxygen_budget(tmp_path):
+    """An omitted source seeds the free oxygen inventory from chemistry."""
     from proteus.config import read_config_object
 
     cfg_path = _write_toml(
@@ -2129,7 +2188,7 @@ def test_config_fO2_source_default_is_user_constant(tmp_path):
     )
     cfg = read_config_object(str(cfg_path))
 
-    assert cfg.planet.fO2_source == 'user_constant'
+    assert cfg.planet.fO2_source == 'from_O_budget'
     assert cfg.planet.elements.O_mode == 'ic_chemistry'
     assert cfg.planet.mass_tot == pytest.approx(1.0)
 
@@ -2182,7 +2241,7 @@ def test_config_warns_when_fO2_shift_IW_set_with_from_O_budget(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2860,7 +2919,10 @@ def test_a_remelt_after_desiccation_returns_the_planet_its_volatiles():
     # trapping step at all leave the flag as it was.
     assert desiccated_after_trapping(config, row, False, step) is False
     assert desiccated_after_trapping(config, row, True, None) is True
-    frozen = MagicMock(remelted=False, total_trapped=1.0e18)
+    from proteus.outgas.trap_bookkeeping import TrappingStep
+
+    frozen = TrappingStep(mode='front', dm_rm=1.0e22, f_tl=0.1, melt_mass=1.0e23)
+    frozen.trapped_kg = {'H2O': 1.0e18}
     assert desiccated_after_trapping(config, row, True, frozen) is True
     # Error contract: a release too small to clear mass_thresh stays desiccated.
     tiny = _nearly_dry_row(H_kg_total=4.0e15, H_kg_solid=4.0e15, H_kg_trapped=4.0e15)
@@ -3190,3 +3252,22 @@ def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker(
 
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(1.3)
     assert hf_row['O_res'] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
+def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
+    """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
+    budget there raises nothing."""
+    from proteus.outgas.wrapper import run_crystallized, run_desiccated
+    from tests.helpers._o_trace_cases import CASE32_DT_YR, o_trace_case
+
+    config, row = o_trace_case()
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
+        if branch == 'crystallized':
+            run_crystallized(config, hf, CASE32_DT_YR)
+        else:
+            run_desiccated({'output': str(tmp_path)}, config, hf, False)
+    assert not solve.called
+    assert hf['O_kg_total'] <= 5.0e5

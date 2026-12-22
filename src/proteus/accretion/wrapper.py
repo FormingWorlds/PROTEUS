@@ -498,22 +498,13 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     both writes a snapshot and lands an impact, the snapshot therefore holds
     the mantle from before the re-melt while the helpfile row it shares a time
     with already carries the impact's mass, orbit and volatile budgets.
-    Resuming from that pair would restore a mantle the impact had melted while
-    treating the impact as already applied, so the re-melt would be lost with
-    nothing to signal it.
 
-    Removing the snapshot leaves the row without a complete pair, so
-    :func:`proteus.utils.coupler.select_resumable_snapshot` walks back to the
-    last step that has one and truncates the helpfile to it. The impact then
-    falls after the resume point and is applied again in full. The cost is the
-    steps between the two snapshots, which are recomputed.
-
-    The snapshot is only removed when an older one survives it. Removing the
-    last one would leave a run with no interior state on disk at all: a resume
-    would find no complete pair and refuse, and the run's own interior history
-    would end at the impact. That case is reported instead, since the snapshot
-    it keeps describes the mantle from before the re-melt and a resume from it
-    would carry that inconsistency.
+    Keep the only snapshot on disk for the interior history. If an earlier
+    snapshot exists, remove the unusable pre-impact file to save space.
+    On resume, :func:`proteus.utils.coupler.select_resumable_snapshot`
+    skips any impact row it reaches, even if the snapshot exists.
+    PROTEUS replays the impact from an earlier usable pair or refuses
+    the restart if replay is impossible.
 
     Only the interior modules that write a snapshot need this. The dummy and
     boundary interiors carry their state in the helpfile row itself, which is
@@ -537,11 +528,13 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     output = handler.directories['output']
     time = float(handler.hf_row['Time'])
 
+    handler.interior_o.trap_snapshot = None
+    handler.interior_o.trap_seed_snapshot = None
     if not earlier_snapshot_exists(output, time):
         log.warning(
-            '    the interior snapshot at %.4e yr predates this step re-melt and '
-            'is the only one on disk, so it is kept: resuming from it would start '
-            'from a mantle this impact had already melted',
+            '    the interior snapshot at %.4e yr predates the re-melt and is the '
+            'only one on disk. PROTEUS keeps it for the record. A restart needs '
+            'an earlier snapshot to replay the impact.',
             time,
         )
         return
@@ -563,9 +556,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
 
     The impactor's rock is added to the planet's total mass and the interior
     structure is re-solved, so the radius, gravity and the core/mantle split
-    follow the new mass at the configured core fraction. With the Zalmoxis
-    structure the delivered volatiles minus the stripped atmosphere are added
-    to ``M_volatile_change``, which the Zalmoxis target adds to ``mass_tot``.
+    follow the new mass at the configured core fraction. With the Zalmoxis or
+    the dummy structure the delivered volatiles minus the stripped atmosphere
+    are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -668,6 +661,17 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         )
     impactor_rock = max(impactor_rock, 0.0)
     _check_impact_split(content, o_rock, delivered, impactor_lost)
+    # After the init stage the dummy structure grows by the rock alone, so the inventory
+    # the fO2 buffer moved since its last solve stays out of the interior.
+    struct_mass = None
+    if config.interior_struct.module == 'dummy' and not getattr(handler, 'init_stage', False):
+        struct_mass = _as_float(hf_row.get('M_int_struct'))
+        if not 0.0 < struct_mass < math.inf:
+            raise RuntimeError(
+                f'impact on a dummy structure with M_int_struct = {struct_mass!r} kg; a row '
+                'without the structure mass cannot take the impactor rock'
+            )
+        struct_mass += impactor_rock
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -684,6 +688,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         hf_row,
         handler.directories['output'],
         thermal_solve=False,
+        mass=struct_mass,
     )
 
     # Restore the conserved volatile budgets over the mass-scaled values the
@@ -694,7 +699,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # the tracked-element total the budgets aggregate into.
     _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
 
-    # The Zalmoxis target follows the volatile change; not in the init stage,
+    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
     # which rebuilds the budgets from config this iteration.
     if not getattr(handler, 'init_stage', False):
         record_volatile_change(config, hf_row, net_volatiles)

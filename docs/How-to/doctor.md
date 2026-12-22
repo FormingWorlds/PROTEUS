@@ -84,8 +84,8 @@ The doctor checks `FWL_DATA`, `RAD_DIR`, `FC_DIR` and `PYTHON_JULIAPKG_EXE`.
 | The variable is set, but the path does not exist | warn | Correct the value. The doctor prints no fix line. | No |
 | `RAD_DIR` exists, but `bin/radlib.a` is missing | warn | SOCRATES is not compiled. The doctor prints no fix line. See the command below. | No |
 
-!!! warning "This deletes the folder"
-    The first part of this command deletes the folder that `RAD_DIR` names, then clones SOCRATES there and compiles it. It refuses a git clone with modified tracked files or commits on no remote. It deletes any other folder without a question. The second part rebuilds AGNI and needs Julia.
+!!! warning "Save untracked files before you reinstall SOCRATES"
+    In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The second part rebuilds AGNI and needs Julia.
 
 To compile SOCRATES, run this command:
 
@@ -148,11 +148,20 @@ The package check reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13
 
 #### CVODE
 
-The `cvode` line checks that Aragog can use the SUNDIALS CVODE solver.
+The `cvode` line checks whether Aragog can load `sundials4py==7.9.0`.
+An environment with only `scikits.odes` gives a warning. A run that requests CVODE
+stops at setup in that environment.
+
+Run `bash tools/get_cvode.sh` from the PROTEUS root.
+
+1. If Aragog can load CVODE, the script changes nothing.
+2. If `sundials4py` is installed but fails to import, the script reinstalls `sundials4py==7.9.0` and checks again.
+3. If Aragog still cannot load CVODE, the script installs Aragog at or above the minimum version in `pyproject.toml`. Aragog requires `sundials4py==7.9.0`. This replaces an editable installation. The checkout stays on disk, but edits there no longer affect the run.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
 | Not installed, or installed but does not load | warn | `bash tools/get_cvode.sh` | Yes |
+| The Python check cannot start, crashes or times out | warn | Check the interpreter and repeat `proteus doctor` | No |
 
 ### Reference data
 
@@ -171,7 +180,7 @@ The doctor checks that the essential data folders inside `$FWL_DATA` are present
 The doctor checks these packages:
 
 - Required: fwl-proteus, fwl-io, fwl-aragog, fwl-calliope, fwl-janus, fwl-mors, fwl-zephyrus, fwl-zalmoxis.
-- Standard module packages: fwl-morrigan, fwl-vulcan, atmodeller.
+- Standard module packages: fwl-morrigan, fwl-vulcan, fwl-atmodeller.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
@@ -188,6 +197,26 @@ In a tree with no setup script, the fix for a missing standard module package is
 
 For an editable install, the line shows the checkout folder, the git commit hash and the dirty state. A clone that a setup script makes gets a note when it is behind the release tag of its minimum version or on another commit, for example `on branch main; PROTEUS expects the release tag 26.10.06`. A clone newer than the tag, an Aragog or Zalmoxis clone on the branch that PROTEUS is on, and a commit-pinned module get no note. The note alone does not make the check fail.
 
+#### The atmodeller source line
+
+PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`. The upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`, so with both installed `import atmodeller` can load the upstream code. When fwl-atmodeller is installed, the doctor prints the line `atmodeller source`. It reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too.
+
+| Situation | Status | What to run | Run by update |
+|-----------|--------|-------------|-------------------------|
+| The upstream package `atmodeller` is installed next to an editable clone of fwl-atmodeller | warn | `pip uninstall -y atmodeller` | Yes |
+| The upstream package `atmodeller` is installed next to another install of fwl-atmodeller | warn | `pip uninstall -y atmodeller`, then a reinstall of fwl-atmodeller (see the list below the table) | Yes |
+
+The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these that applies:
+
+1. the version-control commit (for example a git commit) that fwl-atmodeller came from, for a local repository only while it still exists;
+2. for a source without version control, the web address (URL) that it came from, or its folder or file while that still exists;
+3. the installed release, when it is a public release (no `.dev` part and no local `+` part) that meets the minimum version in `pyproject.toml`;
+4. that minimum version, for example `fwl-atmodeller>=26.12.9`; pip then installs the newest release that meets it.
+
+The reinstall never asks pip for a development or local version, because such a version is not on the package index. When neither item 1 nor item 2 applies to such a version, the reinstall uses the minimum version (item 4). When `proteus update` also upgrades fwl-atmodeller in the same run, the update ends at or above the minimum version.
+
+For an `Atmodeller/` folder with another project, for example an old clone of the upstream project, `bash tools/get_atmodeller.sh` first clones the fork next to it. Once the clone is complete, it moves the old folder aside and puts the clone in its place; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
+
 #### Git-pinned modules
 
 For AGNI, SOCRATES and Obliqua, the doctor compares the commit of the checkout with the commit that `pyproject.toml` pins under `[tool.proteus.modules]`.
@@ -202,9 +231,9 @@ For AGNI, SOCRATES and Obliqua, the doctor compares the commit of the checkout w
 | Obliqua is not at its pin | warn | `bash tools/get_obliqua.sh --force <folder>` | No |
 | Obliqua is at its pin, with no `Manifest.toml` | warn | `bash tools/get_obliqua.sh`, which instantiates its Julia environment | Yes |
 
-The SOCRATES fix also rebuilds AGNI. A new clone of the SOCRATES tree removes the wrappers that AGNI compiles into `socrates/julia`.
+The SOCRATES fix also rebuilds AGNI. The new clone lacks the wrappers that AGNI compiles into `socrates/julia`.
 
-To discard local changes in the SOCRATES checkout, pass `--force` to the SOCRATES step only:
+To discard local changes, pass `--force` to the SOCRATES step only. The clone must still match the pinned repository, have its own `.git` directory and have no linked worktrees.
 
 ```console
 bash tools/get_socrates.sh --force "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
@@ -299,9 +328,9 @@ It does these steps in order:
 
 1. It stops when the disk has 5 GB or less of free space.
 2. It updates the PROTEUS Python package.
-3. It installs the SUNDIALS CVODE solver. A failure here only gives a warning.
+3. It runs `bash tools/get_cvode.sh` to check and repair [CVODE](#cvode). A failure gives a warning.
 4. It stops when the `FWL_DATA` folder does not exist.
-5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. When a git clone has modified tracked files or commits on no remote, the script refuses. The command then prints a failure and goes on.
+5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
 6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
 7. It prints the setup command for Morrigan, VULCAN, atmodeller or Obliqua when that module is not installed.
 8. It refreshes the reference data for the config file that `--config-path` names. The default is `input/all_options.toml`. With no such file, it skips this step.
@@ -310,7 +339,7 @@ Pass `--export-env` to set the environment variables again in the active conda e
 
 It runs no git command in the Python module clones (MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog, Zalmoxis, Morrigan, VULCAN, atmodeller) and none in Obliqua. It does not touch Morrigan, VULCAN and atmodeller.
 
-One exception: as with `bash install.sh`, its pip step installs the PyPI release in place of a clone of MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog or Zalmoxis that is older than the minimum version.
+As in `bash install.sh`, pip can replace an editable package below its minimum version with a release from PyPI. The CVODE step replaces an editable Aragog installation only if Aragog cannot load the binding after the checks above.
 
 To move a clone to its release tag after a version change, run the commands that `bash install.sh` prints for a clone that is not at its tag. You can also run the setup script of the module with `--force`.
 

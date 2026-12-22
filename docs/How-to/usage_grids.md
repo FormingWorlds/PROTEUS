@@ -1,7 +1,7 @@
 # Parameter grids (ensembles)
 
 !!! tip "Worked example"
-    For a runnable, end-to-end walkthrough (a fast all-dummy grid over planet mass, orbital distance, and hydrogen budget, with plots), see the [parameter grid sweep tutorial](../Tutorials/parameter_grid.md).
+    For a runnable example (a fast all-dummy grid over planet mass, orbital distance, and hydrogen budget, with plots), see the [parameter grid sweep tutorial](../Tutorials/parameter_grid.md).
 
 It is often useful to run grids of forward models, where each point in a grid represents a different set of parameters. This is done with the `proteus grid` command:
 
@@ -9,7 +9,7 @@ It is often useful to run grids of forward models, where each point in a grid re
 proteus grid -c input/example.grid.toml
 ```
 
-Configure a grid by creating a TOML file that specifies the grid's axes and how it should be run. The example at `input/example.grid.toml` uses the dummy configuration file as a reference and modifies it for every combination of the parameters declared in the `.grid.toml` file. See the [configuration guide](config.md) for how to edit configuration files, and the [parameter grid tutorial](../Tutorials/parameter_grid.md) for a worked end-to-end example.
+Configure a grid by creating a TOML file that specifies the grid's axes and how it should be run. The example at `input/example.grid.toml` uses the dummy configuration file as a reference and modifies it for every combination of the parameters declared in the `.grid.toml` file. See the [configuration guide](config.md) for how to edit configuration files, and the [parameter grid tutorial](../Tutorials/parameter_grid.md) for a worked example.
 
 ## Terms used on this page
 
@@ -55,7 +55,7 @@ The top-level settings are:
 | `max_days`, `max_mem` | Walltime (days) and memory (GB) per case. Only the Slurm dispatch uses them. |
 | `cores_per_job` | CPU cores per Slurm job; each core runs one case at a time. Default 1. Only the Slurm dispatch uses it. |
 | `jax_cache` | Share a JAX compilation cache across Slurm array tasks (see below). Default `false`; only affects Slurm dispatch. |
-| `config_version` | Config format version, for example `"3.1"`. Accepted so that a grid file can state it; the grid manager does not read it. |
+| `config_version` | Config format version, for example `"3.3"`. Accepted so that a grid file can state it; the grid manager does not read it. |
 
 `use_slurm` and `jax_cache` take only a TOML `true` or `false`; a quoted `"false"`, a `0` or a `1` stops the grid at load with an error that names the setting and the grid file.
 
@@ -329,4 +329,4 @@ To run atmospheric chemistry on every case of a grid, use `proteus offchem -g ou
 
 **See also:** [Running and output](usage_running.md) | [Configuration file](config.md) | [Execution and output reference](../Reference/config/params.md) | [Parameter grid tutorial](../Tutorials/parameter_grid.md) | [Bayesian inference](inference.md)
 
-[^cite-nicholls2024]: Nicholls, H., Lichtenberg, T., Bower, D.J. & Pierrehumbert, R., *[Magma ocean evolution at arbitrary redox state](https://doi.org/10.1029/2024JE008576)*, Journal of Geophysical Research: Planets, 129, e2024JE008576, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908576N/abstract).
+[^cite-nicholls2024]: H. Nicholls, T. Lichtenberg, D. J. Bower, R. Pierrehumbert, *[Magma Ocean Evolution at Arbitrary Redox State](https://doi.org/10.1029/2024je008576)*, Journal of Geophysical Research: Planets, 129, e2024JE008576, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908576N/abstract).

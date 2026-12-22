@@ -59,6 +59,7 @@ from proteus.utils.helper import (
     snapshot_path_for_time,
     twophase_registry_key,
 )
+from proteus.utils.phys import surface_gravity
 
 # Set up logging
 log = logging.getLogger('fwl.' + __name__)
@@ -888,14 +889,10 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
     surface liquidus, so the initial condition adapts to the melting curve in
     use rather than relying on a fixed surface temperature or entropy value.
 
-    When the binding (minimum-superheat) depth is shallow, as it is for the
-    PALEOS MgSiO3 liquidus, the solved entropy is essentially independent of
-    planet mass, which keeps a mass grid on a common initial adiabat. That is a
-    property of the adiabat-vs-liquidus slope ordering, not a guarantee: for a
-    steeper liquidus the binding can migrate toward the core-mantle boundary, in
-    which case the solve logs a warning (the surface anchor is then weakly
-    constrained and approaches a CMB-liquidus anchor in the melting curve's
-    extrapolated regime).
+    If the pressure of minimum superheat lies within every mantle in a mass
+    grid, the planets can start on nearly the same adiabat. The minimum
+    depends on the slopes of the adiabat and the liquidus. It can also lie
+    at the core-mantle boundary, where the liquidus can be an extrapolation.
 
     Parameters
     ----------
@@ -1048,13 +1045,8 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
                 T_lo = mid
         return T_hi
 
-    # Coarse-scan surface temperature over a fixed window above the SURFACE
-    # LIQUIDUS, so the search adapts to the configured melting curve. The scan
-    # stops at the first valid point that reaches delta: the crossing is then
-    # bracketed, and hotter adiabats cannot change the answer. A cold-end band
-    # just above the surface liquidus can be invalid (the PALEOS adiabat there
-    # has a cooling-with-depth kink of a few K) while hotter adiabats are
-    # valid, so one leading invalid band is tolerated.
+    # Skip a leading band of invalid adiabats. The first valid point that
+    # reaches the requested superheat brackets the crossing.
     T_liq_surf = float(np.asarray(liq_func(P_surface)).reshape(-1)[0])
     scan_T = np.linspace(T_liq_surf, T_liq_surf + _SUPERLIQ_SCAN_SPAN_K, _SUPERLIQ_SCAN_STEPS)
     scan_step = float(scan_T[1] - scan_T[0])
@@ -1787,7 +1779,7 @@ def load_zalmoxis_material_dictionaries():
         'adiabat_grad_file': str(rt_dir / 'adiabat_temp_grad_melt.dat'),
     }
 
-    # PALEOS 2-phase MgSiO3 (separate solid/liquid, Zenodo 19680050): the
+    # PALEOS 2-phase MgSiO3 (separate solid/liquid, Zenodo 25242964): the
     # 150 pts/decade (default) and 600 pts/decade (highres) pairs share one dataset.
     paleos2ph_dir = dataset_dir(EOS_PALEOS_MGSIO3, data_root=root)
     paleos2ph_hr_dir = paleos2ph_dir
@@ -1897,7 +1889,7 @@ def load_zalmoxis_material_dictionaries():
             'melted_mantle': _rt_melted,
             'solid_mantle': _wb_solid,
         },
-        # PALEOS 2-phase MgSiO3 (Zenodo 19680050; 150 pts/decade default,
+        # PALEOS 2-phase MgSiO3 (Zenodo 25242964; 150 pts/decade default,
         # 600 pts/decade as -highres variant for sensitivity tests).
         'PALEOS-2phase:MgSiO3': {
             'core': _seager_iron,
@@ -4134,7 +4126,8 @@ def zalmoxis_solver(
     hf_row['M_int'] = mass_enclosed[-1]
     hf_row['M_core'] = hf_row['M_core_solve'] = float(cmb_mass)  # the mass inside R_core
     _mantle = float(mass_enclosed[-1]) - hf_row['M_core']
-    hf_row['gravity'] = gravity[-1]
+    # The column is G M_int / R_int^2 (as update_gravity), not the last node of the g(r) profile.
+    hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
     if seed_boundary_temperatures:
         _seed_boundary_temperatures(config, hf_row, temperature)

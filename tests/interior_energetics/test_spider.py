@@ -341,7 +341,7 @@ def test_mesh_convergence_trigger():
     """
     from unittest.mock import MagicMock, patch
 
-    from proteus.interior_energetics.wrapper import update_structure_from_interior
+    from tests.interior_energetics.test_wrapper import _update_from_refs
 
     # Create minimal config mock
     config = MagicMock()
@@ -390,7 +390,7 @@ def test_mesh_convergence_trigger():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
+        result = _update_from_refs(
             dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
         )
     # Should have triggered (returned updated values)
@@ -400,7 +400,7 @@ def test_mesh_convergence_trigger():
     # Should NOT trigger (floor blocks)
     dirs['mesh_shift_active'] = False
     last_struct_time = 35.0
-    result = update_structure_from_interior(
+    result = _update_from_refs(
         dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
     )
     assert result[0] == last_struct_time
@@ -409,7 +409,7 @@ def test_mesh_convergence_trigger():
     # Should NOT trigger (below convergence interval)
     dirs['mesh_shift_active'] = True
     last_struct_time = 45.0  # elapsed = 50 - 45 = 5 yr
-    result = update_structure_from_interior(
+    result = _update_from_refs(
         dirs, config, hf_row, interior_o, last_struct_time, last_Tmagma, last_Phi
     )
     assert result[0] == last_struct_time
@@ -2220,6 +2220,58 @@ def test_read_spider_basic(tmp_path):
     assert 0 <= output['Phi_global_vol'] <= 1.0
     assert len(interior_o.phi) == 10
     assert len(interior_o.radius) == 11
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_read_spider_solver_power_uses_rho_s_volume_s(tmp_path):
+    """Each source heats rho times volume in each shell, with flux at the outer face."""
+    import json
+
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.spider import ReadSPIDER
+
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    path = data_dir / '0.json'
+    _make_spider_json(str(path), step=0, num_stag=10, num_basic=11)
+    doc = json.loads(path.read_text())
+    n = np.arange(10)
+    fields = {
+        'mass_s': 4.0e23 * (1.0 + 0.05 * n),
+        'rho_s': 3000.0 + 250.0 * n,
+        'volume_s': 1.2e20 * (1.0 - 0.04 * n),
+        'Hradio_s': 1.0e-12 * (1.0 + 0.1 * n),
+        'Htidal_s': 6.0e-9 * (1.0 + 0.3 * n) / (3000.0 + 250.0 * n),  # q_vol / rho_s
+        'phi_s': 0.1 + 0.05 * n,
+    }
+    radius_b = np.linspace(6.4e6, 3.5e6, 11)  # surface to CMB, as SPIDER orders them
+    fields_b = {'area_b': 4.0 * np.pi * radius_b**2, 'radius_b': radius_b}
+    for key, values in {**fields, **fields_b}.items():
+        doc['data'][key]['values'] = values.tolist()
+    path.write_text(json.dumps(doc))
+    rho_vol = fields['rho_s'] * fields['volume_s']
+    assert not np.allclose(rho_vol, fields['mass_s'], rtol=0.05)
+
+    interior_o = Interior_t(11)
+    P_vals, S_vals = np.linspace(0, 135e9, 3), np.linspace(2000, 3200, 4)
+    lookup = np.zeros((4, 3, 3))
+    lookup[:, :, 0], lookup[:, :, 1], lookup[:, :, 2] = P_vals, S_vals[:, None], 4000.0
+    interior_o.lookup_rho_melt = lookup
+    config = MagicMock()
+    config.planet.prevent_warming = False
+    dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
+    _, output = ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
+
+    assert output['Q_radio_W'] == pytest.approx(np.dot(fields['Hradio_s'], rho_vol), rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(np.dot(fields['Htidal_s'], rho_vol), rel=1e-12)
+    area = fields_b['area_b'][0]  # the surface node
+    assert output['F_radio'] * area == pytest.approx(output['Q_radio_W'], rel=1e-12)
+    assert output['F_tidal'] * area == pytest.approx(output['Q_tidal_W'], rel=1e-12)
+    melt_volume = fields['phi_s'] * rho_vol / 4000.0  # the fixture's melt density
+    assert output['Phi_global_vol'] == pytest.approx(
+        melt_volume.sum() / fields['volume_s'].sum()
+    )
 
 
 @pytest.mark.unit

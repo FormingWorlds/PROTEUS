@@ -13,18 +13,15 @@ Integration-tier scope:
 
 - Schema validators round-trip ``outgas.module='atmodeller'``
   with ``star.module='mors'``.
-- Atmodeller's ``solver_mode`` enum is pinned as a set
-  ``{'robust', 'basic'}`` so a regression that silently added a
-  third mode surfaces here.
 - ``Atmodeller.solver_max_steps`` and ``solver_multistart``
   enforce ``gt(0)`` at the attrs validator layer.
 - The ``none_if_none`` converter on the ``eos_*`` and
   ``solubility_*`` fields is case-sensitive: lowercase 'none'
   coerces to Python None, while 'None' / 'NONE' pass through.
 - The number of ``solubility_*`` fields (7) and ``eos_*`` fields
-  (5) is pinned via ``attrs.fields(Atmodeller)`` so a regression
-  that silently added an eighth solubility law or a sixth EOS
-  table fails the count check.
+  (16) is pinned via ``attrs.fields(Atmodeller)`` so a regression
+  that silently added an eighth solubility law or a seventeenth EOS
+  field fails the count check.
 - Mors's ``tracks`` and ``spectrum_source`` enums are pinned as
   sets so a third value added without changing the round-trip
   surface is caught immediately.
@@ -83,8 +80,6 @@ def test_outgas_atmodeller_and_star_mors_both_round_trip_through_schema():
 
     o = Outgas(module='atmodeller')
     assert o.module == 'atmodeller'
-    # Atmodeller default solver parameters round-trip.
-    assert o.atmodeller.solver_mode == 'robust'
     # An invalid outgas module rejects.
     with pytest.raises(ValueError, match=r'(?i)module'):
         Outgas(module='not_a_real_outgas_backend')
@@ -98,30 +93,6 @@ def test_outgas_atmodeller_and_star_mors_both_round_trip_through_schema():
 # ---------------------------------------------------------------------------
 # Atmodeller-side schema (re-pinned for this pair).
 # ---------------------------------------------------------------------------
-
-
-def test_atmodeller_solver_mode_enum_pinned_as_set_under_mors_pair():
-    """Pin the ``Atmodeller.solver_mode`` enum as the set
-    ``{'robust', 'basic'}``. A regression that silently added a
-    third mode (e.g. 'experimental') would still let 'robust' and
-    'basic' round-trip and would still reject an obvious typo, so
-    set equality is the only way to catch enum drift.
-    """
-    import attrs
-
-    from proteus.config._outgas import Atmodeller
-
-    allowed = attrs.fields(Atmodeller).solver_mode.validator.options
-    assert set(allowed) == {'robust', 'basic'}, (
-        f'Atmodeller.solver_mode enum drifted from documented set: {allowed}'
-    )
-    for known in ('robust', 'basic'):
-        a = Atmodeller(solver_mode=known)
-        assert a.solver_mode == known
-    with pytest.raises(ValueError, match=r'(?i)solver_mode'):
-        Atmodeller(solver_mode='turbo')
-    # Documented default is 'robust' (slower compile, better convergence).
-    assert Atmodeller().solver_mode == 'robust'
 
 
 def test_atmodeller_solver_step_and_multistart_must_be_positive_under_mors_pair():
@@ -199,12 +170,11 @@ def test_atmodeller_none_sentinel_coerced_case_sensitively_under_mors_pair():
 def test_atmodeller_eos_and_solubility_field_counts_under_mors_pair():
     """Pin the count of converter-bearing fields on Atmodeller so a
     regression that silently adds an eighth solubility law (e.g.
-    ``solubility_O2``) or a sixth EOS table fails at the schema
+    ``solubility_O2``) or a seventeenth EOS field fails at the schema
     layer.
 
-    Documented from ``_outgas.py:115-128``: 7 ``solubility_*``
-    fields (H2O, CO2, H2, N2, S2, CO, CH4) and 5 ``eos_*`` fields
-    (H2O, CO2, H2, CH4, CO).
+    7 ``solubility_*`` fields (H2O, CO2, H2, N2, S2, CO, CH4) and one
+    ``eos_*`` field for each of the 11 reactive and 5 noble gases.
     """
     import attrs
 
@@ -217,8 +187,8 @@ def test_atmodeller_eos_and_solubility_field_counts_under_mors_pair():
         f'Expected 7 solubility_* fields on Atmodeller, '
         f'got {len(solubility_fields)}: {solubility_fields}'
     )
-    assert len(eos_fields) == 5, (
-        f'Expected 5 eos_* fields on Atmodeller, got {len(eos_fields)}: {eos_fields}'
+    assert len(eos_fields) == 16, (
+        f'Expected 16 eos_* fields on Atmodeller, got {len(eos_fields)}: {eos_fields}'
     )
     # Discrimination: pin the documented names so a silent rename
     # (e.g. solubility_CO -> solubility_carbon_monoxide) fails here.
@@ -232,11 +202,25 @@ def test_atmodeller_eos_and_solubility_field_counts_under_mors_pair():
         'solubility_CH4',
     }
     assert set(eos_fields) == {
-        'eos_H2O',
-        'eos_CO2',
-        'eos_H2',
-        'eos_CH4',
-        'eos_CO',
+        f'eos_{g}'
+        for g in (
+            'H2O',
+            'CO2',
+            'H2',
+            'CH4',
+            'CO',
+            'N2',
+            'NH3',
+            'S2',
+            'SO2',
+            'H2S',
+            'O2',
+            'He',
+            'Ne',
+            'Ar',
+            'Kr',
+            'Xe',
+        )
     }
 
 

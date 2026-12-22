@@ -7,6 +7,21 @@ from attrs import define, field
 
 from ._converters import none_if_none
 
+# Range [K] of the reference seed temperature: the calibrated range of the IW buffer fit.
+O_SEED_T_RANGE = (1000.0, 3000.0)
+
+
+def _validate_O_seed_T(instance, attribute, value):
+    """Reference seed temperature [K]: a number inside ``O_SEED_T_RANGE``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f'planet.elements.O_seed_T must be a temperature in K, got {value!r}')
+    lo, hi = O_SEED_T_RANGE
+    if not lo <= value <= hi:
+        raise ValueError(
+            f'planet.elements.O_seed_T = {value} K lies outside {lo:.0f}-{hi:.0f} K, '
+            'the calibrated range of the IW buffer fit'
+        )
+
 
 @define
 class Elements:
@@ -38,7 +53,9 @@ class Elements:
             outgas call (CALLIOPE / atmodeller) populate it from the
             fO2-buffered equilibrium given the H/C/N/S budgets at IC.
             The O inventory is then defined entirely by the chemistry
-            solver rather than a user-supplied budget.
+            solver rather than a user-supplied budget. With
+            ``fO2_source = 'from_O_budget'`` the O of that first call is
+            the O budget of the run (the fO2 start mode).
 
     use_metallicity: when True, C/N/S are scaled from solar metallicity
     relative to H, overriding C_mode/N_mode/S_mode settings.
@@ -63,10 +80,22 @@ class Elements:
         Sulfur inventory value (units depend on S_mode).
     O_mode: str
         How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct',
-        'ic_chemistry'.
+        'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at
+        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing
+        call sets the O budget.
     O_budget: float
         Oxygen inventory value (units depend on O_mode). Ignored when
         O_mode = 'ic_chemistry'.
+    O_seed_at: str
+        State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode =
+        'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the
+        start row, fully molten and without condensates, at O_seed_T; the run then starts
+        from that O at its own state. 'start': the start row as it is. A reference seed
+        that fails falls back to the start row; T_O_seed records the temperature used.
+    O_seed_T: float
+        Reference seed temperature [K], 1000-3000 K and not below outgas.T_floor.
+        Default 2173 K (see the Explanation page fO2 start mode). The CALLIOPE fits of
+        the H2O and CO2 equilibrium constants cover 1500-3000 K.
     use_metallicity: bool
         Scale C/N/S from solar metallicity (overrides C/N/S mode+budget).
     metallicity: float
@@ -111,6 +140,8 @@ class Elements:
         validator=in_(('ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry')),
     )
     O_budget: float = field(default=0.0, validator=ge(0))
+    O_seed_at: str = field(default='reference', validator=in_(('reference', 'start')))
+    O_seed_T: float = field(default=2173.0, validator=_validate_O_seed_T)
 
     use_metallicity: bool = field(default=False)
     metallicity: float = field(default=1000.0, validator=ge(0))
@@ -457,21 +488,29 @@ class Planet:
     fO2_source: str
         How the chemistry solver treats atmospheric fO2.
 
-        'user_constant' (default): fO2 is buffered to the iron-wustite
+        'user_constant': fO2 is buffered to the iron-wustite
             offset set by ``outgas.fO2_shift_IW``; atmospheric and
             dissolved O are derived from the equilibrium chemistry at
             that fO2.
-        'from_O_budget': the user O budget (from
+        'from_O_budget' (default): the free O budget (from
             ``planet.elements.O_mode``/``O_budget``) is authoritative;
             fO2 is *derived* by the chemistry solver as the IW-buffer
             offset that produces the supplied O inventory. Use this when
             you want whole-planet O accounting to drive the redox state
-            instead of buffering to a fixed dIW. Requires
-            ``O_mode != 'ic_chemistry'`` (the chemistry needs an O
-            target to invert against).
+            instead of buffering to a fixed IW offset. With
+            ``O_mode = 'ic_chemistry'`` the first outgassing call solves at
+            ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from
+            then on (``O_kg_seed``); the fO2 then follows that budget less
+            the escaped O. With atmodeller, escape can take
+            the O budget below ``outgas.mass_thresh``; O then stays a
+            trace mass constraint while H, C, N or S is above
+            ``outgas.mass_thresh``, and the run stops with status 19 when
+            the O the solve sees is at or below min(mass_thresh, 1e6 kg).
+            The fall rate of fO2 and the steps without a solve are in
+            [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget).
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
-            et al. 2024 / issue #653; see
+            et al. (2024)[^cite-schaefer2024]; see
             ``interior_chem/redox.py``), using prescribed
             melt/solid partition coefficients rather than an equilibrium
             constant. The tracker needs a per-cell radial melt-fraction
@@ -541,7 +580,7 @@ class Planet:
     # fO2 source (class docstring); compatibility with
     # interior_energetics.module is checked at the Config level, below.
     fO2_source: str = field(
-        default='user_constant',
+        default='from_O_budget',
         # A one-element list on purpose: test_generate_config_reference.py
         # pins the schema generator's validator extraction on this field.
         validator=[in_(('user_constant', 'from_O_budget', 'from_mantle_redox'))],

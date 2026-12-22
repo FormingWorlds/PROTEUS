@@ -37,6 +37,7 @@ ANNOTATION_OVERRIDES = {
     'atmos_clim.surface_d': 'float | str',
     'atmos_clim.surface_k': 'float | str',
     'planet.R_int_override': 'float',
+    'observe.pandexo.n_occultations': 'int',
     'orbit.axial_period': 'float',
     'orbit.parameterized.sma_final': 'float',
     'orbit.satellite.axial_period_sat': 'float',
@@ -82,6 +83,14 @@ POST_INIT_CHECKS = {
             'interior_energetics.module',
             'interior_energetics.surface_bc_mode',
             'interior_energetics.aragog.top_cell_dt_limit',
+        ),
+    },
+    ('_interior', '_check_aragog_mixing_length'): {
+        'classes': ('Interior',),
+        'paths': (
+            'interior_energetics.module',
+            'interior_energetics.mixing_length',
+            'interior_energetics.aragog.core_bc',
         ),
     },
     ('_interior', '_check_aragog_lid'): {
@@ -298,6 +307,8 @@ def _classify_validators(field, path: str) -> tuple[list, list[dict], list[str]]
             continue
         if isinstance(v, types.FunctionType):
             named.append(v.__name__)
+            continue
+        if type(v).__name__ == '_InstanceOfValidator':  # the type column shows it
             continue
         raise _docgen.DocgenError(
             f'unrecognised validator {v!r} on field "{path}"; extend _classify_validators'

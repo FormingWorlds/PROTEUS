@@ -177,6 +177,8 @@ def test_read_config_object_rejects_a_section_written_as_an_array_of_tables(tmp_
 
     # 3.7 differs from the schema default, so whether the section was read or
     # dropped is visible in the loaded value rather than having to be inferred.
+    # Dropping the planet table also drops the explicit oxygen law required by dummy outgassing.
+    source = source.replace('module       = "dummy"', 'module       = "calliope"')
     source = source.replace('mass_tot      = 1.0', 'mass_tot      = 3.7')
     assert 'mass_tot      = 3.7' in source, 'fixture no longer matches dummy.toml'
     assert attrs.fields(Planet).mass_tot.default == pytest.approx(1.0)
@@ -635,7 +637,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.1"'):
+    with pytest.raises(ValueError, match='config_version = "3.3"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -655,7 +657,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.1')
+    result = valid_config_version(instance, SimpleNamespace(), '3.3')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -3425,8 +3427,13 @@ def test_the_repository_ships_run_configs():
 
 @pytest.mark.unit
 @pytest.mark.parametrize('rel', _RUN_CONFIGS)
-def test_every_shipped_run_config_loads(rel):
+def test_every_shipped_run_config_loads(rel, monkeypatch, tmp_path):
     """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
+    # This config uses equilibrium chemistry; the test checks the format, not FastChem.
+    if rel == 'tools/verification/trace_oxygen/earth_mass_run.toml' and not os.environ.get(
+        'FC_DIR'
+    ):
+        monkeypatch.setenv('FC_DIR', str(tmp_path))
     obj = read_config_object(PROTEUS_ROOT / rel)
     assert obj.config_version == CURRENT_CONFIG_VERSION
     # The file states the version itself, so it is not read as an older format.
@@ -3564,7 +3571,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.1'
+    assert raw['config_version'] == '3.3'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')
@@ -3869,3 +3876,15 @@ def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
     assert 'Spada' in caplog.text
     with pytest.raises(ValueError, match='Spada'):
         Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))
+
+
+def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
+    """Dummy outgassing has no chemistry to solve for the oxygen fugacity."""
+    path = tmp_path / 'dummy.toml'
+    text = f'config_version = "{CURRENT_CONFIG_VERSION}"\n[outgas]\nmodule = "dummy"\n'
+    path.write_text(text)
+    with pytest.raises(ValueError, match='dummy') as exc:
+        read_config_object(path)
+    assert 'planet.fO2_source = "user_constant"' in str(exc.value)
+    path.write_text(text + '[planet]\nfO2_source = "user_constant"\n')
+    assert read_config_object(path).planet.fO2_source == 'user_constant'

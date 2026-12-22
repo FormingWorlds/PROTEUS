@@ -60,7 +60,8 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
     """Two-step PROTEUS run with aragog + atmodeller on the Earth-IC fiducial.
 
     Physical scenario: 1 M_Earth, 0.5 AU, IW+2 fO2 shift, 3000 ppmw H
-    budget. Aragog steps the entropy solver (production default
+    budget, front trapping on, and 3 kg of He, below the noble mole floor.
+    Aragog steps the entropy solver (production default
     ``backend='jax'``: scipy-CVode with JAX-derived RHS and analytic
     Jacobian); atmodeller partitions volatiles at the new T, P state.
     The two real solvers must agree on the magma-ocean state by
@@ -71,6 +72,8 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
     - At least 2 helpfile rows.
     - Per-element mass closure for H, C, N, S, O at the final row within
       rel=1e-2 (conservation invariant; tests/AGENTS.md, Discriminating values).
+    - With trapping on, every row passes the per-element closure check of the run, and
+      the He rest stays in the atmosphere columns.
     - Sign guard on every reservoir mass.
     - Positivity of T_magma, P_surf, R_int, M_int, gravity at every row.
     - ``Phi_global`` in [0, 1].
@@ -94,11 +97,14 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
         # interior_struct=dummy (the aragog.py:642 else-branch).
         interior_struct__melting_dir='Monteux-600',
         outgas__module='atmodeller',
-        # Basic solver + single restart amortise the JAX compile cost;
-        # both basic and robust paths exercise the same PROTEUS-side
-        # wrapper.
-        outgas__atmodeller__solver_mode='basic',
+        # A single start keeps the JAX compile cost low.
         outgas__atmodeller__solver_multistart=1,
+        # Trapping turns on the per-element closure check of every row; 3 kg of He stays
+        # below the noble mole floor, so the check also covers a noble gas outside the solve.
+        outgas__trap_mode='front',
+        outgas__calliope__include_He=True,
+        planet__elements__He_mode='kg',
+        planet__elements__He_budget=3.0,
     )
 
     hf = runner.hf_all
@@ -127,6 +133,7 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
     )
 
     final = hf.iloc[-1]
+    assert 0.0 < final['He_kg_total'] == final['He_kg_atm']  # the He rest stays in the gas
 
     # Per-element mass closure: the conservation invariant. Equality discriminates
     # exponent / factor errors by construction (tests/AGENTS.md, Discriminating values).

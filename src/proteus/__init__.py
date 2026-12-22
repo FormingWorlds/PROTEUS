@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from .utils.julia_env import set_julia_threads
+from .utils.julia_env import exit_with_julia_atexit_hooks_only, set_julia_threads
 
 # Before the first import of juliacall, which starts Julia with these settings
 set_julia_threads()
 
 from .proteus import Proteus  # noqa: E402
+
+# The swap needs juliacall loaded, which the module-level import in proteus.py does
+# On Linux the process then ends with _exit after the Python shutdown
+exit_with_julia_atexit_hooks_only()
 
 try:
     from ._version import __version__, __version_tuple__

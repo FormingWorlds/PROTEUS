@@ -1,13 +1,14 @@
 # Escape and outgassing
 
-The `[escape]` section configures atmospheric escape (mass loss to space).
-The `[outgas]` section configures volatile outgassing (partitioning between
-interior and atmosphere).
+The `[outgas]` section sets how volatiles partition between the interior
+and the atmosphere. The `[escape]` section sets how much mass the planet
+loses to space. Each loss reduces the inventory available for the next
+[outgassing calculation](../../Explanations/outgas.md).
 
 Submodule documentation:
 [ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS) |
 [CALLIOPE](https://proteus-framework.org/CALLIOPE/) |
-[atmodeller](https://github.com/djbower/atmodeller).
+[atmodeller](https://github.com/FormingWorlds/atmodeller).
 See also [Model description](../../Explanations/model.md#atmospheric-escape-zephyrus).
 
 ## Atmospheric escape `[escape]`
@@ -37,7 +38,7 @@ efficiency.
 | `Pxuv` | float | `5e-05` | Pressure at which XUV radiation becomes opaque \[bar\]. Used by "el", and by the dispatcher when ``base_method = "fixed_pressure"``. Must be >= 0. |
 | `efficiency` | float | `0.1` | Escape efficiency factor. Must be >= 0 and <= 1. |
 | `tidal` | bool or none | `none` | Tidal reduction of the escape barrier. Unset resolves to on under the dispatcher and off under "el". |
-| `base_method` | str | `"lopez"` | Dispatcher wind base: "lopez" (where the base is optically thick to XUV, Lopez 2017[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
+| `base_method` | str | `"lopez"` | Dispatcher wind base: "lopez" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
 | `base_out_of_range` | str | `"clamp"` | Dispatcher wind base above the top of the atmosphere profile: "clamp" to the top level, or "extend" the profile above it with the Bates upper structure of the hydrostatic branch. Choices: `"clamp"`, `"extend"`. |
 | `P_photo` | float | `0.02` | Photospheric level of the dispatcher \[bar\]: the radius of the energy-limited rate and the boil-off launch level. Must be > 0. |
 | `kappa_photo` | float | `0.01` | Grey photospheric opacity \[m2 kg-1\]; the boil-off rate scales as its inverse. Must be > 0. |
@@ -119,16 +120,16 @@ planetary surface conditions.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `module` | str | `"calliope"` | Outgassing module to be used. Choices: `"calliope"`, `"atmodeller"`, `"dummy"`. |
-| `fO2_shift_IW` | float | `2.0` | Oxygen fugacity relative to Iron-Wustite \[log10 units\]. Must be >= -12.0 and <= 12.0. |
-| `mass_thresh` | float | `1e+16` | Minimum threshold for element mass \[kg\]. Outgassing treats H, C, N or S below it as absent; escape empties a non-noble element whose reachable mass (its total less the mass trapped in the solid) is below it, down to the trapped mass, except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases are exempt. CALLIOPE also uses it as the absolute mass tolerance \[kg\] of its equilibrium solve. Must be > 0.0. |
-| `h2_binodal` | bool | `false` | Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model. Not available yet: `true` is rejected when the config loads. |
+| `fO2_shift_IW` | float | `2.0` | Offset from the iron-wüstite buffer \[dex\]. The default oxygen law (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets the free oxygen budget at this offset in a fully molten mantle at planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at = 'start' or if the reference solve fails, it uses the start state. With an explicit oxygen budget the offset is an initial guess. With planet.fO2_source = 'user_constant' the offset stays fixed. With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio in the melt sets the offset. Dummy outgassing imposes no buffer. Must be >= -12.0 and <= 12.0. |
+| `mass_thresh` | float | `1e+16` | Minimum threshold for element mass \[kg\]. Outgassing treats H, C, N or S below it as absent. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance \[kg\] of its equilibrium solve. Must be > 0.0. |
+| `h2_binodal` | bool | `false` | Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads. |
 | `T_floor` | float | `700.0` | Temperature floor \[K\]. The outgassing temperature is clamped to this value from below for the chemistry solve and the target masses. Must be > 0.0. |
 | `solver_rtol` | float | `0.0001` | Relative tolerance \[1\] of the CALLIOPE and atmodeller equilibrium solvers. It is also the relative tolerance of the per-element mass closure check that runs after each outgassing step while trapping is on. Must be > 0.0. |
 | `solver_atol` | float | `1e-06` | Absolute tolerance of the equilibrium solvers: CALLIOPE takes it as `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy module. Must be > 0.0. |
 | `prevent_desaturation` | bool | `false` | Whether condensed mass leaves the outgassing system for good. With `false`, each solve re-equilibrates the whole inventory, so a condensate can re-vapourise as conditions change. With `true`, the mass held in each `{e}_kg_condensed` reservoir is withheld from the chemistry, from escape and from the desiccation gate, and the reservoir can only grow: a condensed layer can only get thicker. Each condensate's `{X}_cd_activity` is then the saturation of the inventory left in the solve, so it can fall below 1 while its layer is held. Only atmodeller with `outgas.atmodeller.include_condensates` forms condensates: with another backend, or with atmodeller and its condensates off, the flag holds nothing, and a warning at config load says so. |
-| `trap_mode` | str | `"none"` | Solid-phase volatile trapping during mantle crystallisation. Choices: 'none' (off) and 'front' (F_tl from the drainage of melt across the freezing front the interior solver resolves; needs `interior_energetics.module = 'aragog'`). The disaggregation melt fraction that tops the front is `interior_energetics.rfront_loc`, the melt fraction of the solver's own rheological transition, not a separate field. Choices: `"none"`, `"front"`. |
+| `trap_mode` | str | `"none"` | Solid-phase volatile trapping during mantle crystallisation. Choices: 'none' (off), 'front' (F_tl from the drainage of melt across the freezing front the interior solver resolves) and 'layers' (every node buries the volatiles of its pore melt when it enters the mush, drains that melt through the nodes above it, and locks what is left when it reaches `trap_phi_min`; the chemistry then dissolves into the melt of the liquid nodes alone, and a node that melts returns what it holds). Both schemes need `interior_energetics.module = 'aragog'`. The disaggregation melt fraction that tops the front is `interior_energetics.rfront_loc`, the melt fraction of the solver's own rheological transition, not a separate field. Choices: `"none"`, `"front"`, `"layers"`. |
 | `trap_phi_min` | float | `0.01` | Porosity below which a node counts as solid \[1\]. Needed because the density-derived porosity never reaches exactly zero. Must be > 0.0 and < 1.0. |
-| `trap_mush_log10visc` | float | `-1.0` | Log10 viscosity of the mush near the solidus \[log10(Pa s)\], entering the matrix deformation time. A value of zero or below selects the default of 20, mid-range of the 18 to 22 the literature allows. |
+| `trap_mush_log10visc` | float | `-1.0` | Log10 viscosity of the mush matrix \[log10(Pa s)\], entering the matrix deformation time. A value above zero sets it for every node. Zero or below, the default, takes the viscosity Aragog gives each node, its log-linear blend of the solid and melt viscosities over the rheological transition, so the matrix weakens with melt as the solver's does. The layer scheme compacts each node with its own value; the front scheme takes their harmonic mean over the front, weighted by thickness. |
 | `trap_n_front_min` | int | `3` | Fewest nodes a freezing front must span before its drainage is integrated rather than bounded above. Must be >= 2. |
 | `trap_max_front_fraction` | float | `1.0` | Largest fraction of the mantle thickness the front may occupy before its drainage is bounded above instead of integrated \[1\]. The default of 1 sets no limit: where percolation controls the drainage, the retained fraction depends on the ratio of drainage speed to front speed and not on the front thickness, and a thicker front only lengthens the residence time. Must be > 0.0 and <= 1.0. |
 | `D_const_H2O` | float | `0.0017` | Crystal/melt partition coefficient of H2O \[1\], D = w_solid / w_liquid. Must be >= 0.0. |
@@ -147,15 +148,16 @@ planetary surface conditions.
 
 ### CALLIOPE `[outgas.calliope]`
 
-CALLIOPE uses Gibbs free energy minimisation to compute the gas-melt
-equilibrium at the planetary surface, handling C-H-N-O-S chemistry with
-fO$_2$ buffering. The `include_*` switches exclude individual species from
-the equilibrium when set to `false`; the noble gases are excluded by default
-because their budgets are set in `[planet.elements]`.
+CALLIOPE solves for gas and melt in equilibrium at the surface.
+It can use a specified oxygen fugacity (fO$_2$) or solve for it from the
+oxygen budget (`planet.fO2_source = "from_O_budget"`).
+Set `include_*` to `false` to exclude an optional species.
+Noble gases are off by default. To include one, enable it and give it
+a positive budget in `[planet.elements]`.
 
 <!-- BEGIN GENERATED: config-table [outgas.calliope] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
-**Species switches** (set to `false` to exclude a species from the equilibrium)
+**Species** (H2O, CO2, N2 and S2 are required)
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -174,15 +176,15 @@ because their budgets are set in `[planet.elements]`.
 | `include_Ar` | bool | `false` | If True, include Ar (noble gas; budget set in planet.elements). |
 | `include_Kr` | bool | `false` | If True, include Kr (noble gas; budget set in planet.elements). |
 | `include_Xe` | bool | `false` | If True, include Xe (noble gas; budget set in planet.elements). |
-| `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
 
 **Solver**
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `nguess` | int | `1000` | Maximum number of initial-guess samples for the CALLIOPE equilibrium solver. The samples come from a fixed seed, so identical inputs draw the same guesses, and an input that exhausts the samples fails the same way on a rerun. Default 1000. Must be > 0. |
-| `nsolve` | int | `3000` | Maximum number of iterations of the CALLIOPE equilibrium solver per call. Default 3000. Must be > 0. |
-| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] of the CALLIOPE Monte-Carlo cold-start surface- pressure draw. Sets where the cold start samples, so raising it helps the solver find a high-pressure (e.g. sub-Neptune) basin faster. It does NOT raise the maximum pressure the solver can accept (CALLIOPE's fixed 1e7 bar box), so it is bounded to (0, 1e7\]. Default 1e5. Must be > 0 and <= 10000000.0. |
+| `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
+| `nguess` | int | `1000` | Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result. Must be > 0. |
+| `nsolve` | int | `3000` | Limit on function evaluations per root search with fsolve. Must be > 0. |
+| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure. Must be > 0 and <= 10000000.0. |
 <!-- END GENERATED: config-table [outgas.calliope] -->
 
 ### Atmodeller `[outgas.atmodeller]`
@@ -196,7 +198,7 @@ behaviour.
     `bash install.sh` sets atmodeller up as an editable clone in `Atmodeller/`;
     the default outgassing module is `calliope`. To set it up by hand, run
     `bash tools/get_atmodeller.sh`, or install from PyPI with
-    `pip install "fwl-proteus[atmodeller]"`. atmodeller is GPL-3.0 licensed;
+    `pip install "fwl-proteus[atmodeller]"`. atmodeller is Apache-2.0 licensed;
     review its terms before installing. See
     [atmodeller setup](../../How-to/optionalmodules_installation.md#alternative-outgassing-atmodeller).
 
@@ -204,10 +206,10 @@ behaviour.
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `solver_mode` | str | `"robust"` | Root-finding mode: 'robust' (slower compile, better convergence) or 'basic' (faster compile, less robust). Choices: `"robust"`, `"basic"`. |
+| `solver_mode` | str or none | `none` | Deprecated and ignored: atmodeller 2 has one solver. A set value warns. |
 | `solver_max_steps` | int | `1024` | Maximum iterations for the root-finder. Must be > 0. |
-| `solver_multistart` | int | `50` | Maximum number of attempts per solve. atmodeller perturbs a start that fails and tries again, up to this many times, so a larger value costs time only on a solve that does not converge at once. A solve that still fails raises. Must be > 0. |
-| `include_condensates` | bool | `true` | Enable condensed phases in the equilibrium: every condensate atmodeller provides for the outgassing elements, which are graphite (C), sulfur (S), water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements have budgets and T_magma lies inside its thermodynamic data range. |
+| `solver_multistart` | int | `50` | Maximum number of attempts per solve (atmodeller's ``max_starts``). atmodeller perturbs a start that fails and tries again, up to this many times, so a larger value costs time only on a solve that does not converge at once. A solve that still fails raises. Must be > 0. |
+| `include_condensates` | bool | `true` | Enable condensed phases in the equilibrium: every condensate atmodeller provides for the outgassing elements, which are graphite (C), sulfur (S), water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements have budgets; outside the temperature range of its data atmodeller makes it unstable. |
 
 **Solubility laws** (set to `"none"` to disable dissolution for a species)
 
@@ -230,6 +232,17 @@ behaviour.
 | `eos_H2` | str or none | `none` | Real gas EOS for H2. 'none' = ideal gas. |
 | `eos_CH4` | str or none | `none` | Real gas EOS for CH4. 'none' = ideal gas. |
 | `eos_CO` | str or none | `none` | Real gas EOS for CO. 'none' = ideal gas. |
+| `eos_N2` | str or none | `none` | Real gas EOS for N2. 'none' = ideal gas. |
+| `eos_NH3` | str or none | `none` | Real gas EOS for NH3 (keys H3N_...). 'none' = ideal gas. |
+| `eos_S2` | str or none | `none` | Real gas EOS for S2. 'none' = ideal gas. |
+| `eos_SO2` | str or none | `none` | Real gas EOS for SO2 (keys O2S_...). 'none' = ideal gas. |
+| `eos_H2S` | str or none | `none` | Real gas EOS for H2S. 'none' = ideal gas. |
+| `eos_O2` | str or none | `none` | Real gas EOS for O2. 'none' = ideal gas. |
+| `eos_He` | str or none | `none` | Real gas EOS for He. 'none' = ideal gas. |
+| `eos_Ne` | str or none | `none` | Real gas EOS for Ne. 'none' = ideal gas. |
+| `eos_Ar` | str or none | `none` | Real gas EOS for Ar. 'none' = ideal gas. |
+| `eos_Kr` | str or none | `none` | Real gas EOS for Kr. 'none' = ideal gas. |
+| `eos_Xe` | str or none | `none` | Real gas EOS for Xe. 'none' = ideal gas. |
 <!-- END GENERATED: config-table [outgas.atmodeller] -->
 
 ### LavAtmos `[outgas.lavatmos]`
@@ -277,15 +290,16 @@ A crust that closes over the mantle can hold the volatiles dissolved in the melt
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
 Cross-field constraints enforced when the config file loads:
 
+- With module 'atmodeller', refuse an EOS or solubility key the species does not have.
 - outgas.lid_seal.delta_open \[m\]: None, or a thickness in (0, delta_close\].
 - outgas.lid_seal.phi_open \[1\]: None (then phi_close + 0.05 must be below 1), or a number in \[phi_close, 1).
 - outgas.lid_seal.phi_solid \[1\]: a real number in (0, phi_close).
 - BOREAS escape requires a radiative atmosphere (not dummy).
-- Front trapping reads the freezing front the Aragog interior resolves.
 - ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled.
-- The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape.
+- The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape; it handles front trapping but not the layer scheme.
 - prevent_desaturation holds nothing unless atmodeller forms condensates.
 - ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+- The front and layer trapping schemes read the profiles the Aragog interior exports.
 - Dummy escape requires a non-negative escape rate.
 - Check the escape reservoir against the escape model.
 - Validate ZEPHYRUS settings.
@@ -296,3 +310,4 @@ Cross-field constraints enforced when the config file loads:
 [^cite-schaefer2015]: L. Schaefer, D. Sasselov, *[The persistence of oceans on Earth-like planets: insights from the deep-water cycle](https://doi.org/10.1088/0004-637X/801/1/40)*, The Astrophysical Journal, 801, 40, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...801...40S/abstract).
 [^cite-caldiroli2022]: A. Caldiroli, F. Haardt, E. Gallo, R. Spinelli, I. Malsky, E. Rauscher, *[Irradiation-driven escape of primordial planetary atmospheres. II. Evaporation efficiency of sub-Neptunes through hot Jupiters](https://doi.org/10.1051/0004-6361/202142763)*, Astronomy & Astrophysics, 663, A122, 2022. [SciX](https://scixplorer.org/abs/2022A%26A...663A.122C/abstract).
 [^cite-lopez2017]: E. D. Lopez, *[Born dry in the photoevaporation desert: Kepler's ultra-short-period planets formed water-poor](https://doi.org/10.1093/mnras/stx1558)*, Monthly Notices of the Royal Astronomical Society, 472, 245-253, 2017. [SciX](https://scixplorer.org/abs/2017MNRAS.472..245L/abstract).
+[^cite-rogers2025]: J. G. Rogers, E. D. Young, H. E. Schlichting, *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496-3511, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.544.3496R/abstract).

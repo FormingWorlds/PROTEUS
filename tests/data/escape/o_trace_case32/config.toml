@@ -1,0 +1,152 @@
+config_version = "3.3"
+
+[params]
+offline = true
+
+[params.out]
+path = "o_trace_case32"
+dt_write_rel = 0.001
+plot_mod = 10
+archive_mod = 10
+remove_sf = true
+
+[params.dt]
+maximum = 1000000.0
+mushy_maximum = 1000000.0
+
+[params.stop.time]
+maximum = 5000000000.0
+
+[params.stop.solid]
+enabled = false
+
+[params.stop.radeqm]
+enabled = false
+
+[params.stop.escape]
+enabled = false
+
+[params.stop.clock]
+enabled = false
+maximum = 86400.0
+
+[star]
+age_ini = 0.001
+
+[star.mors]
+star_name = "sun"
+star_path = "stellar_spectra/solar/SunModern.txt"
+spectrum_source = "solar"
+
+[star.dummy]
+radius = 1.0
+
+[orbit]
+semimajoraxis = 0.0328
+perturber = "star"
+
+[orbit.parameterized]
+sma_final = 0.5
+time_migration = 100000.0
+tau_migration = 1000000.0
+
+[orbit.dummy]
+H_tide = 1e-07
+
+[orbit.obliqua]
+module_solid = "solid1d-relax"
+module_fluid = "fluid1d"
+
+[orbit.obliqua.fluid]
+sigma_R = 0.0001
+sigma_R_prf = "dynamic_interp"
+H_R = 100000.0
+efficiency = 1.0
+
+[planet]
+ini_entropy = 4000.0
+delta_T_super = 300.0
+fO2_source = "from_O_budget"
+
+[planet.elements]
+H_mode = "ppmw"
+H_budget = 10.0
+C_budget = 10.0
+N_budget = 10.0
+S_budget = 10.0
+O_mode = "ppmw"
+O_budget = 10.0
+He_mode = "ppmw"
+He_budget = 0.1
+Ne_mode = "ppmw"
+Ne_budget = 0.005
+Ar_mode = "ppmw"
+Ar_budget = 0.005
+Kr_mode = "ppmw"
+Kr_budget = 0.002
+Xe_mode = "ppmw"
+Xe_budget = 0.001
+
+[planet.gas_prs]
+H2O = 20.0
+CO2 = 30.0
+
+[interior_energetics]
+adams_williamson_beta = 1.1115348931e-07
+const_S_ref = 4000.0
+write_flux_diagnostics = true
+
+[interior_energetics.aragog]
+phi_step_cap = -1.0
+temperature_step_cap = -1.0
+entropy_step_cap = -1.0
+top_cell_dt_limit = true
+
+[interior_energetics.aragog.core_module]
+ra_crit_cmb = 450.0
+
+[interior_energetics.boundary]
+core_shear = 1000000000.0
+core_bulk = 1000000000000.0
+
+[outgas]
+module = "atmodeller"
+fO2_shift_IW = 0.0
+
+[outgas.calliope]
+include_He = true
+include_Ne = true
+include_Ar = true
+include_Kr = true
+include_Xe = true
+
+[outgas.atmodeller]
+solver_max_steps = 2048
+solver_multistart = 20
+eos_H2O = "H2O_zhang09"
+eos_CO2 = "CO2_zhang09"
+eos_H2 = "H2_zhang09"
+eos_CH4 = "CH4_zhang09"
+
+[atmos_clim]
+p_obs = "none"
+aerosols_enabled = true
+
+[atmos_clim.agni]
+solution_rtol = 0.15
+latent_heat = true
+real_gas = true
+dx_max = 200.0
+ls_default = 2
+hydrograv_steps = 4096
+
+[atmos_chem]
+module = "vulcan"
+
+[escape]
+step_max_frac = 0.5
+
+[escape.zephyrus]
+scheme = "el"
+T_exo = 100.0
+fractionate = false

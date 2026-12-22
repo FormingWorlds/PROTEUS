@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
+from proteus.utils.constants import noble_gases, vol_element_list
+
 if TYPE_CHECKING:
     from proteus.config import Config
+
+log = logging.getLogger('fwl.' + __name__)
+
+# Dissolved share of M_int above which a dry structure warns: P_surf is then 1 to 2 % off.
+DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
 def solvus_radius(
@@ -59,12 +67,12 @@ def solvus_radius(
 
 
 def tracks_volatile_mass(config: Config) -> bool:
-    """Whether ``M_volatile_change`` is recorded: only Zalmoxis solves a whole-planet target."""
-    return config.interior_struct.module == 'zalmoxis'
+    """Whether ``M_volatile_change`` is recorded: the Zalmoxis and dummy structures solve a whole-planet target."""
+    return config.interior_struct.module in ('zalmoxis', 'dummy')
 
 
 def volatile_mass_change(hf_row: dict) -> float:
-    """Return ``M_volatile_change`` [kg]; zero when absent (dummy structure, older helpfile).
+    """Return ``M_volatile_change`` [kg]; zero when absent (older helpfile, structures without the ledger).
 
     Raises
     ------
@@ -112,11 +120,59 @@ def stored_dissolved_target(hf_row: dict) -> float:
     return stored
 
 
-def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:
-    """Add ``delta`` [kg] to ``M_volatile_change`` when the Zalmoxis structure is in use.
+def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
+    """Warn when the melt holds enough volatiles to change the surface gravity.
 
-    The Zalmoxis whole-planet target is ``mass_tot`` plus ``M_volatile_change``
-    less the volatiles its mantle EOS does not hold, so a volatile change left
+    ``gravity`` is G ``M_int`` / ``R_int``^2. With a dry structure neither value holds the
+    dissolved volatiles, which add mass and expand the mantle. For dissolved water the
+    expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The melt
+    under a sealed lid counts as well. The row is not changed.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration; read for the structure module and ``zalmoxis.dry_mantle``.
+    hf_row : dict
+        Current helpfile row. Read: ``M_int``, and ``<e>_kg_liquid`` and ``<e>_kg_sealed``
+        of the volatile elements and noble gases [kg].
+
+    Returns
+    -------
+    bool
+        True when the dissolved share of ``M_int`` is above ``DRY_GRAVITY_WARN_SHARE`` and the
+        warning was logged.
+    """
+    struct = config.interior_struct
+    zalmoxis = struct.module == 'zalmoxis'
+    if zalmoxis and not struct.zalmoxis.dry_mantle:
+        return False
+    dissolved = sum(
+        float(hf_row.get(f'{e}_kg_{r}', 0.0))
+        for e in (*vol_element_list, *noble_gases)
+        for r in ('liquid', 'sealed')
+    )
+    if not dissolved > DRY_GRAVITY_WARN_SHARE * float(hf_row['M_int']):
+        return False
+    log.warning(
+        'The melt holds %.3e kg of dissolved volatiles, %.2f %% of M_int. The surface gravity '
+        'and radius leave them out; for dissolved water, gravity and P_surf are too high.%s '
+        'Size of the error: https://proteus-framework.org/PROTEUS/Explanations/model.html'
+        '#the-gravity-with-dissolved-volatiles',
+        dissolved,
+        100.0 * dissolved / float(hf_row['M_int']),
+        ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '
+        'density; it cannot be combined with outgas.lid_seal.enabled.'
+        if zalmoxis
+        else '',
+    )
+    return True
+
+
+def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:
+    """Add ``delta`` [kg] to ``M_volatile_change`` when the structure records it.
+
+    The whole-planet target of the Zalmoxis and dummy structures is ``mass_tot`` plus ``M_volatile_change``
+    less the volatiles the structure does not hold, so a volatile change left
     out of the column would come back as rock at the next structure solve.
     The column and ``delta`` are checked with every structure: a non-finite
     value in the helpfile is corruption whether or not the column is read.
@@ -136,7 +192,7 @@ def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:
 def debit_escaped_mass(config: Config, hf_row: dict, escaped: float) -> None:
     """Record the mass an escape step removed from the element budgets.
 
-    Applied with the Zalmoxis structure, with or without accretion. The debit
+    Applied with the Zalmoxis and dummy structures, with or without accretion. The debit
     includes any element the step set to zero below the outgassing threshold,
     which ``esc_kg_cumulative`` does not count: that mass leaves the budgets, so
     the target drops with it, and oxygen the chemistry recomputes from the melt

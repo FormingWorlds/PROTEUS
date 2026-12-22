@@ -56,7 +56,7 @@ throughout the mantle with a controlled superheat margin (see below). The
 `adiabatic_from_cmb` mode anchors an adiabat at the base of the mantle and
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
-energetics (White & Li, 2025) or from the specific entropy itself.
+energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:
@@ -99,7 +99,7 @@ writes a diagnostic file.
 ## What to favour
 
 **Use the default `liquidus_super` for most runs.** It starts the mantle on the
-coolest single adiabat that is fully molten everywhere, with at least
+coolest single adiabat that reaches the requested
 $\Delta T_\mathrm{super}$ (`delta_T_super`, in K) of superheat above the
 silicate liquidus:
 
@@ -108,20 +108,18 @@ $$\min_{P}\,\bigl\lbrack\,T_\mathrm{ad}(P) - T_\mathrm{liq}(P)\,\bigr\rbrack = \
 where $T_\mathrm{ad}$ is the (isentropic) initial adiabat and $T_\mathrm{liq}$
 is the configured silicate liquidus. PROTEUS solves for the surface temperature,
 and hence the uniform initial entropy, that satisfies this at the
-most-constraining depth, checking the superheat against the liquidus actually in
-use. Where the tables reach it, this gives a fully molten initial state with a
-known margin, without you choosing a surface temperature or entropy by hand.
-Because the binding depth is shallow, the solved entropy is essentially
-independent of planet mass, so a mass grid starts on a common adiabat.
+pressure with the smallest sampled margin. The margin between sampled pressures can be smaller.
+On PALEOS v2, at 500 K of superheat, the binding pressure (where the margin is smallest) lies between 93 and
+100 GPa for planets of 1, 5 and 10 Earth masses. All 3 mantles include
+this pressure range, and their initial entropies agree to within 1 %.
 
 Whether the default `delta_T_super = 500` K is reachable depends on the P-S
 tables, the core-mantle boundary pressure and `planet.ini_dsdr`. On
-PALEOS-generated tables it is reached at 1 and 10 Earth masses. On the Wolf &
-Bower (2018) tables from FWL_DATA, with `ini_dsdr = 0`, it is reached up to a
+PALEOS-generated tables it is reached at 1 and 10 Earth masses. On the Wolf & Bower (2018)[^cite-wolf2018] tables from FWL_DATA, with `ini_dsdr = 0`, it is reached up to a
 core-mantle boundary pressure of about 355 GPa. Above that the solve clamps to
 a smaller superheat (443 K at 360 GPa, 85 K at 390 GPa), and above about
 397 GPa the table liquidus entropy exceeds the table maximum, so no fully
-molten state exists and PROTEUS raises. With the Noack & Lasbleis (2020)
+molten state exists and PROTEUS raises. With the Noack & Lasbleis (2020)[^cite-noack2020]
 pressure and radius estimates and a core mass fraction of 0.325, this means
 500 K up to 2.75 Earth masses, 194 K at 3 Earth masses, and a raise above
 about 3.1 Earth masses (398 GPa at 3.15 Earth masses). With the default
@@ -148,7 +146,8 @@ liquidus at the binding depth.
 
     - `"zalmoxis"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
-      with a liquidus derived from the PALEOS (Fei et al. 2021) curve, and
+      with a liquidus derived from the PALEOS curve based on
+      Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021], and
       Aragog builds its phase-property tables from PALEOS too.
       `interior_struct.melting_dir` is not used. A mixture (a `+` in
       `mantle_eos`) follows its MgSiO$_3$ component, so a mixture with
@@ -159,8 +158,7 @@ liquidus at the binding depth.
       generated, which includes a mixture whose MgSiO$_3$ component is not
       PALEOS (for example `"WolfBower2018:MgSiO3:0.9+PALEOS:H2O:0.1"`): the
       tables come from FWL_DATA (SPIDER also falls back to its own lookup
-      data), Aragog also takes its phase-property files from that Wolf & Bower
-      (2018) set or `interior_struct.eos_dir`, `interior_struct.melting_dir`
+      data), Aragog also takes its phase-property files from that Wolf & Bower (2018) set or `interior_struct.eos_dir`, `interior_struct.melting_dir`
       must be set (the run stops when it is unset, except for
       `interior_energetics.module = "spider"` with `const_properties = true`),
       and PROTEUS derives `liquidus_P-S.dat` from that P-T curve.
@@ -195,14 +193,11 @@ liquidus at the binding depth.
     entropy is capped at the anchor entropy, and
     a warning names the superheat the anchor reached. The generated P-S tables
     fill cells where PALEOS has no valid state, so on their own they can
-    report a superheat that PALEOS does not support. For 10 Earth masses
-    (core-mantle boundary at 1474 GPa), `delta_T_super = 5000` K and
-    `ini_dsdr = 0`, the capped initial adiabat matches the anchor within
-    0.1 K at the surface and at the core-mantle boundary, and is up to 38 K
-    colder near 1.25 GPa: at these entropies the first P-S table row above
-    1 bar (1.26 GPa) holds cells filled with the 1 bar values. With
-    `ini_dsdr < 0` the deepest node sits at the cap and the rest of the
-    profile is colder.
+    report a superheat that PALEOS does not support. For both 1 and 10 Earth masses
+    (core-mantle pressures of 142 and 1474 GPa), a request of
+    `delta_T_super = 5000` K reaches a maximum superheat of 2958 K on
+    PALEOS v2. Both adiabats start at 5248 K at the surface. At 10 Earth
+    masses the temperature at the core-mantle boundary is 20033 K.
 
     The capped initial entropy is the anchor entropy less the `ini_dsdr`
     allowance, and the molten check uses that uniform value. If the P-S
@@ -213,28 +208,16 @@ liquidus at the binding depth.
     is not, the message gives its P-S superheat and the anchor superheat
     against the P-T liquidus.
 
-    This cap has two known limits:
-
-    - The cap applies only when the anchor clamps. The anchor measures the
-      superheat against the P-T liquidus and the initial entropy against the
-      P-S table liquidus, and the two curves differ. For 10 Earth masses the
-      anchor reaches a requested `delta_T_super` of up to about 1181 K, but
-      at the anchor edge entropy the P-S tables give only about 1135 K of
-      superheat (measured with `ini_dsdr = 0`). A request in between puts
-      the initial entropy up to about 53 J/kg/K above the anchor edge (at
-      1180 K the surface is 35 K and the core-mantle boundary 113 K hotter
-      than the anchor at its edge).
-    - For 10 Earth masses the anchor edge comes from a narrow band near 1 GPa
-      (0.99 to 1.08 GPa) where the PALEOS liquid table has no valid state at
-      these temperatures. Whether an adiabat is marked valid depends on
-      which pressures the adiabat samples in that band, so the edge, and the
-      cap with it, can shift with the core-mantle boundary pressure.
+    The cap applies only when the anchor clamps. The anchor measures the
+    superheat against the P-T liquidus, but the initial entropy calculation
+    uses the P-S table liquidus. The curves differ, so the two calculations
+    can give different superheats at the same entropy. If the request lies between the two, the P-S calculation can place the initial entropy above the edge of the anchor table.
 
     The superheat is checked exactly at every pressure where the margin can
     change slope: the table pressure nodes, the liquidus-file nodes, and the
     pressures where the liquidus entropy crosses a table entropy node.
-    Between two such pressures the bilinear table can let the margin sag by
-    up to about 1 K on the PALEOS tables.
+    Between these pressures the margin can fall below the values at both ends.
+    This check does not bound the difference inside the interval.
 
     The core-mantle boundary pressure must lie inside the table; PROTEUS raises
     if it is above the table maximum or if the table liquidus is undefined at
@@ -282,7 +265,19 @@ centre temperatures directly.
     `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. Use it
     when reproducing a reference protocol that specifies the entropy IC, such
     as the [Solar System CHILI intercomparison](../Tutorials/chili_intercomparison.md).
+    Check the solidus and liquidus entropies for the chosen tables. At fixed
+    `ini_entropy`, a change in either curve can change the initial melt fraction.
 
 ---
 
 **See also:** [Planet and volatiles reference](../Reference/config/planet.md) | [Configuration file](config.md) | [Running and output](usage_running.md) | [Earth analogue tutorial](../Tutorials/earth_analogue.md) | [Model description](../Explanations/model.md)
+
+[^cite-white2025]: N. I. White, J. Li, *[Initial thermal states of super-Earth exoplanets and implications for early dynamos](https://doi.org/10.1029/2024JE008550)*, Journal of Geophysical Research: Planets, 130, e2024JE008550, 2025. [SciX](https://scixplorer.org/abs/2025JGRE..13008550W/abstract).
+
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+
+[^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94(19), 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
+
+[^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).

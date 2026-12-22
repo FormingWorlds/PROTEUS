@@ -25,9 +25,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from proteus.utils import julia_env
+from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
+    const_G,
     element_list,
     gas_list,
     noble_gases,
@@ -433,6 +434,8 @@ def print_system_configuration(dirs: dict):
     log.info('Julia version     ' + _get_julia_version())
     if julia_env.JULIA_THREADS_NOTE:
         log.info(julia_env.JULIA_THREADS_NOTE)
+    if julia_env.JULIA_EXIT_NOTE:
+        log.info(julia_env.JULIA_EXIT_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -935,6 +938,47 @@ def assert_surface_pressure_consistency(
         )
 
 
+def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
+    """Runtime invariant: the surface gravity column is G M_int / R_int^2.
+
+    The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
+    every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
+    ``gravity * R_int^2`` with ``G * M_int`` and does not divide, so:
+
+    - a row with ``M_int = R_int = 0`` passes for any finite gravity (the all-zero row
+      before the initial condition);
+    - a zero ``R_int`` with a non-zero ``M_int``, a NaN or infinite value in any of the
+      three columns, a flipped sign of gravity or mass, and a zero gravity with a
+      non-zero mass raise RuntimeError;
+    - a negative ``R_int`` passes when ``gravity`` follows ``M_int / R_int^2``;
+    - a missing column raises KeyError, and a value that ``float()`` rejects (None)
+      raises TypeError or ValueError.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with the columns ``gravity``, ``M_int`` and ``R_int``.
+    rtol : float
+        Largest accepted difference of the two sides, relative to the larger one.
+
+    Raises
+    ------
+    RuntimeError
+        If the two sides differ by more than ``rtol`` of the larger one, or a side is
+        not finite.
+    KeyError, TypeError, ValueError
+        If a column is missing or does not convert to float.
+    """
+    lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
+    rhs = const_G * float(hf_row['M_int'])
+    if not (math.isfinite(lhs) and math.isclose(lhs, rhs, rel_tol=rtol)):
+        raise RuntimeError(
+            f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
+            f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '
+            'changed the interior mass or radius without update_gravity.'
+        )
+
+
 def PrintCurrentState(hf_row: dict):
     """
     Print the current state of the model to the logger
@@ -984,6 +1028,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
+        'dt_hysteresis_remaining',
+        'escape_dt_limit',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
@@ -1001,6 +1047,15 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # fO2 start mode: zero is no uncertainty computed
+        'fO2_shift_uncertainty',
+        # the escape-floor ledger: zero is no mass the floor removed
+        'H_kg_floor_deleted',
+        'O_kg_floor_deleted',
+        'C_kg_floor_deleted',
+        'N_kg_floor_deleted',
+        'S_kg_floor_deleted',
+        'esc_kg_floor_deleted',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
         'lid_delta',
@@ -1019,8 +1074,12 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_core_target',
         'M_desiccated',
         'M_dissolved_target',
+        'M_int_struct',
         'M_volatile_change',
         'n_impacts_applied',
+        # fO2 start mode: zero is no seed yet
+        'O_kg_seed',
+        'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
@@ -1078,6 +1137,8 @@ def GetHelpfileKeys():
     keys = [
         # Model tracking
         'Time',  # [yr]
+        'dt_hysteresis_remaining',  # adaptive speed-up decisions still subject to the growth limit after this step [1]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1183,8 +1244,8 @@ def GetHelpfileKeys():
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
         'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
         'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
-        'F_tidal',          # tidal heat flux arising at surface [W m-2]
-        'F_radio',          # radiogenic heat flux arising at surface [W m-2]
+        'F_tidal',          # tidal power per unit area at the top of the mantle [W m-2]
+        'F_radio',          # radiogenic power per unit area at the top of the mantle [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
 
         # Planet interior properties
@@ -1196,6 +1257,7 @@ def GetHelpfileKeys():
         'M_mantle',         # dry mass of mantle [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
+        'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
         'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
@@ -1218,8 +1280,8 @@ def GetHelpfileKeys():
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
         'E_state_J',         # state-mass integrated mantle enthalpy [J] (diagnostic only)
         'E_state_cons_J',    # frozen-mass integrated mantle enthalpy [J] (diagnostic only)
-        'Q_radio_W',         # instantaneous mantle-integrated radiogenic power [W]
-        'Q_tidal_W',         # instantaneous mantle-integrated tidal power [W]
+        'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
+        'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
@@ -1241,7 +1303,7 @@ def GetHelpfileKeys():
         'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
-        'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
+        'Cp_eff',           # mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.) [J kg-1 K-1]
 
         # Host star properties
         'M_star',           # mass of star [kg]
@@ -1273,14 +1335,17 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
-        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
+        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
+        'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
         # Columns of the melt Fe3+/Fe2+ redox tracker, 0 unless fO2_source is
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
@@ -1296,30 +1361,42 @@ def GetHelpfileKeys():
         # Desiccation escape-balance baseline (M_vol_initial) and cumulative
         # loss ledger (esc_kg_cumulative) across escape and impact stripping.
         'M_vol_initial',    # bulk volatile inventory baseline [kg]
-        'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping)
+        'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
+        'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
+        'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
+        'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
+        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a
         # step whose loss was limited, so a limited trajectory stays
         # distinguishable from one that ran down on its own.
         'esc_clamp_frac',   # requested per-step loss / escapable reservoir [1]
-        'esc_step_kg',      # loss applied on this step, after the cap [kg]
+        'esc_step_kg',      # mass escape took on this step, after the cap, floor-deleted mass excluded [kg]
 
         # Solid-phase volatile trapping
         'trap_dM_RM',       # mantle mass crystallised this step, negative when it remelted [kg]
-        'trap_F_tl',        # trapped melt fraction applied this step [1]
-        'trap_kg_step',     # volatile mass buried this step, negative when remelting released it [kg]
-        'trap_kg_cumulative',  # net volatile mass buried since the run began [kg]
-        'trap_branch',      # drainage regime code: 0 no front (a freezing step still buries by crystal partitioning), 1 Darcy, 2 matrix, 3 guard, 6 no interior state, 7 remelting [1]
-        'trap_tau_D',       # percolation time at the top of the front [yr]
-        'trap_tau_s',       # matrix deformation time [yr]
-        'trap_t_res',       # parcel residence time in the front [yr]
-        'trap_n_front',     # nodes spanned by the freezing front [1]
-        'trap_L_front',     # freezing-front thickness [m]
-        'trap_v_front',     # freezing-front speed [m s-1]
+        'trap_F_tl',        # melt mass fraction the mantle that solidified this step keeps [1]
+        'trap_kg_step',     # net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took [kg]
+        'trap_kg_cumulative',  # net volatile mass trapped since the run began [kg]
+        'trap_branch',      # diagnostic regime code: 0 no front and no node drained (a freezing step still traps by crystal partitioning), 1 Darcy, 2 matrix, 3 no-drainage bound, 6 no interior profiles, 7 return by remelting [1]
+        'trap_tau_D',       # percolation time at the top of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_tau_s',       # matrix deformation time of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_t_res',       # residence time in the mush of the melt that reached the porosity floor [yr]
+        'trap_n_front',     # nodes of the freezing front, the thickest mush layer in the layer scheme [1]
+        'trap_L_front',     # thickness of the freezing front, the thickest mush layer in the layer scheme [m]
+        'trap_v_front',     # front speed from the mass crystallised, at the base of the front or of the thickest mush layer [m s-1]
         'trap_front_courant',  # front advance over one step, in front thicknesses [1]
-        'trap_w_matrix_over_vf',  # matrix speed over front speed [1]
+        'trap_w_matrix_over_vf',  # matrix speed at the top of the front over the front speed, 0 in the layer scheme [1]
+        'trap_n_exited',    # mush nodes that reached the porosity floor this step, layer scheme [1]
+        'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
+        'trap_n_substeps',  # drainage attempts this step, including rejected sub-steps [1]
+        'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
+        'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
+        'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
 
         # Giant-impact accretion ledger: cumulative rock mass added to interior
         # mass anchor to enable reconstruction on resume.
@@ -1327,8 +1404,8 @@ def GetHelpfileKeys():
         'n_impacts_applied',  # count of giant impacts applied [1]
         'f_remelt',  # largest melt mass fraction a giant impact re-melted on this row, 0 without one [1]
 
-        # Element mass the Zalmoxis whole-planet target adds to mass_tot (Zalmoxis only).
-        'M_volatile_change',  # cumulative element mass added to the Zalmoxis target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
+        # Element mass the whole-planet target adds to mass_tot (Zalmoxis and dummy structures).
+        'M_volatile_change',  # cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation [kg]
     ]
 
     # Condensates from atmodeller; zero when a condensate was not solved for
@@ -2287,7 +2364,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
             env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
         )
     except subprocess.TimeoutExpired as exc:
-        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
+        raise SnapshotCheckError(
+            f'{what} did not finish in {_PROBE_TIMEOUT} s. Check disk access and try again.'
+        ) from exc
     except OSError as exc:
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
@@ -2541,6 +2620,53 @@ def _unreadable_orphans(
     return orphans
 
 
+def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=()) -> None:
+    """Move the files ``<time><suffix>`` recorded after the kept helpfile row aside.
+
+    A run that ends on an earlier row than its last step (status 19) keeps no such file
+    that no row backs. Each moves to the first free ``.incomplete`` name; a name in
+    ``kept_names``, a name without a finite time and a move that fails (logged) stay.
+    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    again is the kept row's file overwritten, so that step's state stays under it.
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    suffix : str
+        File suffix, such as ``'_int.nc'`` or ``'.sflux'``.
+    kept_names : iterable of str, optional
+        Names of the kept row, which stay whatever time they parse to.
+    """
+    kept_names = set(kept_names)
+    for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
+        name = os.path.basename(path)
+        try:
+            time = parse_subyear_time(name[: -len(suffix)])
+        except ValueError:
+            continue
+        if not (np.isfinite(time) and time > kept_time) or name in kept_names:
+            continue
+        target = _incomplete_name(path)
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            log.warning('Could not move %s, after the last row, aside: %s', name, exc)
+            continue
+        log.info('%s is after the last row; moved to %s', name, target)
+
+
+def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
+    """Move the interior snapshots recorded after the kept helpfile row aside
+    (`set_aside_after`); the kept row's own names (`_interior_snapshot_names`) stay."""
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is not None:
+        names = _interior_snapshot_names(kept_time, interior_module)
+        set_aside_after(data_dir, kept_time, suffix, names)
+
+
 def _incomplete_name(path: str) -> str:
     """First free name of ``<path>.incomplete``, ``<path>.incomplete.1``, ..."""
     target, n = path + '.incomplete', 0
@@ -2555,8 +2681,10 @@ def select_resumable_snapshot(
     hf_all: pd.DataFrame,
     require_atm: bool = True,
     interior_module: str = 'aragog',
+    min_rows: int = 1,
+    replay_impacts: bool = True,
 ) -> tuple[pd.DataFrame, list[int]]:
-    """Trim the helpfile to the latest row backed by a complete snapshot pair.
+    """Trim to the latest complete pair, skipping Aragog snapshots before a re-melt.
 
     On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
     and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
@@ -2565,7 +2693,7 @@ def select_resumable_snapshot(
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
-    row whose interior (when the interior module writes one) and atmosphere
+    usable row whose interior (if stored) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
     files of the dropped rows aside (``.incomplete`` suffix), out of the name
     patterns of the snapshot readers, and return the helpfile
@@ -2619,18 +2747,23 @@ def select_resumable_snapshot(
         ``'dummy'``, ``'boundary'``). Selects the interior filename
         convention; ``'dummy'`` and ``'boundary'`` write no interior snapshot
         so the interior half imposes no constraint.
+    min_rows : int, optional
+        Minimum history length after any rows are dropped.
+    replay_impacts : bool, optional
+        Whether accretion can replay a discarded impact.
 
     Returns
     -------
     tuple[pd.DataFrame, list[int]]
         The (possibly trimmed) helpfile and the ascending list of dropped
         snapshot times. The helpfile is returned unchanged and the list
-        empty when the latest pair is already complete.
+        empty when the latest pair is complete and usable.
 
     Raises
     ------
     RuntimeError
-        If no row in the helpfile has a complete snapshot pair.
+        If no usable pair remains, the run cannot replay a giant impact,
+        or dropping rows leaves fewer than ``min_rows`` rows.
     SnapshotCheckError
         The readability check of a file gives no answer.
     OSError
@@ -2639,6 +2772,11 @@ def select_resumable_snapshot(
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
+    impacts: list[float] = []
+    ledger = None
+    archived = None
+    if interior_module == 'aragog':
+        ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock']).to_numpy()
     moved: list[tuple[str, str, str | None]] = []  # (moved_to, original, where or None)
     claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
@@ -2653,6 +2791,22 @@ def select_resumable_snapshot(
                 if require_atm
                 else []
             )
+            landed = False
+            if ledger is not None:
+                current = ledger[i]
+                previous = ledger[i - 1] if i else 0
+                if not (np.isfinite(current) & (current >= previous) & (previous >= 0)).all():
+                    raise RuntimeError(
+                        'Invalid impact ledger. Check the impact count and rock mass.'
+                    )
+                landed = (current > previous).any()
+            if impacts and not landed:
+                if archived is None:
+                    archived = archive.member_names(data_dir)
+                stamp = format_subyear_time(t)
+                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
+                if wanted := archived.intersection(map(os.path.basename, names)):
+                    archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
@@ -2664,12 +2818,12 @@ def select_resumable_snapshot(
                 p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
                 for p in atm_paths
             )
-            if int_ok and atm_ok:
+            if landed:
+                impacts.append(t)
+            elif int_ok and atm_ok:
                 keep_idx = i
                 break
-            # Incomplete pair: its halves leave the latest-file globs, the unreadable ones
-            # moved aside now and the readable ones deleted at the end. A file that records
-            # a different time belongs to another step and stays where it is.
+            # Quarantine unreadable halves now. Delete readable ones only after the walk.
             for p in int_paths + atm_paths:
                 if not os.path.exists(p) or not _snapshot_belongs_to(p, t):
                     continue
@@ -2679,10 +2833,22 @@ def select_resumable_snapshot(
                     moved.append((_incomplete_name(p), p, None))
                     os.replace(p, moved[-1][0])
             dropped.append(int(t))
+        if impacts and (keep_idx is None or keep_idx + 1 < min_rows):
+            raise RuntimeError(
+                f'At {impacts[-1]} yr the snapshot predates the impact re-melt. '
+                f'No usable earlier snapshot with {min_rows} rows or more. Restart at 0 yr.'
+            )
+        if impacts and not replay_impacts:
+            raise RuntimeError('Enable accretion to replay the giant impact on resume.')
         if keep_idx is None:
             raise RuntimeError(
                 'No complete interior+atmosphere snapshot pair found in the '
                 'helpfile history; cannot resume from disk.'
+            )
+        if dropped and keep_idx + 1 < min_rows:
+            raise RuntimeError(
+                'Simulation is too short to be resumed after dropping '
+                'incomplete trailing snapshots'
             )
         kept_time = times[keep_idx]
         for path, kept_name in _unreadable_orphans(
@@ -2743,8 +2909,14 @@ def select_resumable_snapshot(
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
+        safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
     if not dropped:
         return hf_all, []
+    if impacts:
+        years = ', '.join(map(str, reversed(impacts)))
+        log.warning('Resume from %s yr to replay impacts at %s yr.', kept_time, years)
+    else:
+        log.warning('Resume at %s yr. Incomplete pairs at %s yr.', kept_time, sorted(dropped))
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)
 
 
@@ -2863,6 +3035,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     # Import utilities
     from proteus.atmos_clim.common import read_atmosphere_data
     from proteus.interior_energetics.wrapper import read_interior_data
+    from proteus.observe.common import OBS_SOURCES
     from proteus.orbit.wrapper import read_tides_data
 
     # Import plotting functions
@@ -2876,6 +3049,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     from proteus.plot.cpl_global import plot_global
     from proteus.plot.cpl_interior import plot_interior
     from proteus.plot.cpl_interior_cmesh import plot_interior_cmesh
+    from proteus.plot.cpl_observed import plot_observed
     from proteus.plot.cpl_orbit import (
         plot_lovenumber,
         plot_orbit,
@@ -3032,6 +3206,16 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
         # Spectral observables
         if observed:
             plot_spectra(output_dir, plot_format=config.params.out.plot_fmt)
+        if observed and config.observe.noise == 'pandexo':
+            pdx = config.observe.pandexo
+            for source in OBS_SOURCES:
+                plot_observed(
+                    output_dir,
+                    list(pdx.instruments),
+                    plot_format=config.params.out.plot_fmt,
+                    source=source,
+                    n_occultations=pdx.n_occultations,
+                )
 
         # Chemical profiles
         if not dummy_atm:

@@ -65,7 +65,7 @@ def _parameters():
             outer_radius=6.371e6,
             inner_radius=3.480e6,
             number_of_nodes=15,
-            mixing_length_profile='nearest_boundary',
+            mixing_length_profile='constant',
             core_density=10500.0,
             eos_method=1,
         ),
@@ -112,20 +112,34 @@ def solved(eos):
 
 @pytest.mark.physics_invariant
 def test_heat_content_over_capacity_is_the_basic_node_temperature(solved):
-    """The core heat content over ``c_core tfac M_core`` is Aragog's ``T_basic[0]``, and
-    not the temperature of the bottom cell entropy."""
+    """Core heat content divided by capacity gives the CMB node temperature.
+
+    Basal layers constructed outside the run test whether the calculation
+    uses the node entropy for both signs of the entropy gradient.
+    """
     solver, out = solved
     y = np.asarray(solver._solution.y)
     c = acb.core_capacity(solver)
     t_node = acb.core_heat_content(solver, y[:, -1]) / c
     assert t_node == pytest.approx(float(np.ravel(out.T_basic)[0]), rel=1e-12)
     assert 3000.0 < t_node < 6000.0
-    cell = y[:, -1].copy()
-    cell[solver._n_stag] = 0.0  # no extrapolation: the bottom cell entropy
-    assert abs(acb.core_heat_content(solver, cell) / c - t_node) > 1.0
     m_core = 10500.0 * 4.0 / 3.0 * np.pi * 3.480e6**3
     assert c / (880.0 * m_core) == pytest.approx(float(solver._core_tfac), rel=1e-6)
     assert float(solver._core_tfac) > 1.05  # the capacity carries tfac_core_avg
+
+    layer = y[:, 0].copy()
+    n = solver._n_stag
+    layer[:n] = 3000.0
+    layer[n] = 0.0
+    t_at_cell_entropy = acb.core_heat_content(solver, layer) / c
+    # Node entropy minus cell entropy in J/kg/K at the base of the mantle.
+    for delta_s in (100.0, -100.0):
+        layer[n] = -delta_s / solver._cmb_dr_half
+        solver.state.update(layer[:n], 0.0, dSdr_cmb=layer[n])
+        t_boundary = float(np.ravel(solver.state.T_basic_diag)[0])
+        t_layer = acb.core_heat_content(solver, layer) / c
+        assert t_layer == pytest.approx(t_boundary, rel=1e-12)
+        assert np.sign(delta_s) * (t_layer - t_at_cell_entropy) > 1.0
 
 
 @pytest.mark.physics_invariant

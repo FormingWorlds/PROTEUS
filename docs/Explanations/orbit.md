@@ -10,9 +10,7 @@ Your browser does not support the video tag.
 
 # Orbital dynamics
 
-This page describes the orbital dynamics included within PROTEUS, how
-its config options combine, and how the physics is validated. For the
-config field tables themselves, see
+Tides change the spin of a planet, its orbit around the star and the orbit of a satellite. The interior gains heat as tides dissipate energy. This page explains how the orbit models use the tidal response of each body. For the input fields, see
 [Star and orbit configuration](../Reference/config/star_orbit.md). For the
 one-paragraph summaries of each tidal module, see
 [Tidal evolution: Obliqua, Lovepy](model.md#tidal-evolution-obliqua-lovepy)
@@ -96,7 +94,7 @@ spectrum in `tides_o`).
     Setting `orbit.obliqua.solid.inertial_terms` to `true` solves the full 
     finite-frequency problem instead of the quasi-static ($\omega \to 0$) approximation. 
     When tidal forcing matches a normal-mode frequency of the body, it produces a 
-    physically real, bounded peak in the Love number—not a numerical grid artifact.
+    bounded peak in the Love number at that frequency.
 
     * **When they occur:** Only when parts of the mantle are molten or mushy.
     * **Control knob:** Use `params.dt.mushy_maximum` to tighten timesteps during solidification.
@@ -110,7 +108,7 @@ spectrum in `tides_o`).
 | Model | Evolves | Reference | Notes |
 |---|---|---|---|
 | `sp0d` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period) | Driscoll & Barnes (2015)[^cite-driscoll2015], Eq. 15-16 | Closed-form two-ODE system in `(a, e)` only; no spin dynamics, so it is **not** angular-momentum-conserving by construction. The spin stays synchronous, so `orbit.axial_period` must be unset. |
-| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Genuinely angular-momentum-conserving; verified by dedicated tests. |
+| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Tests check conservation of angular momentum. |
 | `parameterized` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period), `dEdt_orb` | Postolec et al. (2026)[^cite-postolec2026], Eq. 1-4 | Prescribed migration track, not a tidal model: the orbit is a closed-form function of time, no tidal force is computed, and no angular momentum is exchanged with the interior (no tidal heating). Use it to impose a migration history, not to derive one. Giant impacts are rejected (`accretion.module = 'none'` is required). |
 
 ??? note "sp0d in a nutshell - Driscoll & Barnes (2015)"
@@ -263,12 +261,19 @@ and `a_f = sma_final`.
 
     `ps0d` uses only the orbit part of that model (Eqs. 58-60): a
     circular orbit with zero obliquity and inclination, and a fixed
-    total angular momentum L of planet spin plus satellite orbit. The
-    tidal power of Eq. 58 is the tidal heating flux `F_tidal` of the
-    interior module times the planet surface area. With
-    `interior_energetics.heat_tidal` false, the default, the `dummy`,
-    `spider` and `boundary` interior modules report `F_tidal` as zero.
-    The model slows the planet spin by Eq. 58 and expands the orbit so
+    total angular momentum L of planet spin plus satellite orbit.
+    For Eq. 58, `ps0d` multiplies the tidal heat flux `F_tidal` (W m$^{-2}$)
+    by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
+    It uses the interior radius `R_int` (m) after any structure update.
+    Aragog and SPIDER calculate the flux at the top of their mesh.
+    If the two radii differ, the power in Eq. 58 can differ from the
+    interior solver's tidal power `Q_tidal_W` (W). With the default
+    `interior_energetics.heat_tidal = false`, all interior modules report
+    zero `F_tidal`. The satellite stays at the same distance and tides
+    exert no torque on the planet. Its spin period can still change
+    with its moment of inertia (`C_int`) to conserve spin angular momentum.
+    Set `interior_energetics.heat_tidal = true` to include tidal heating.
+    Positive tidal power slows the spin by Eq. 58 and expands the orbit so
     that L stays the same, to the tolerance of the ODE solver, for a
     planet of constant mass. Eq. 60 writes the orbital term of L with
     the satellite mass, the `M_sat << M_planet` form; the two-body form
@@ -457,22 +462,16 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The `sp1d`/`ps1d`/`ps1d_evec` vectorial tidal models expand the tide-raising
-potential in Hansen coefficients `X_k^{n,m}(e)`, evaluated at every ODE
-substep. A direct FFT evaluation is too slow for that (implicit solvers
-probe many micro-varying eccentricities per step), and nearest-neighbor
-caching would introduce discontinuities that break implicit solvers.
-[`orbit.hansen`](../../src/proteus/orbit/hansen.py) instead pre-tabulates,
-once per run, the eccentricity-dependent mode window `[k_min, k_max]`
-(since the number of significant modes grows from ~10 near `e=0` to
-several hundred above `e=0.8`) and then the coefficient values themselves
-on that window, both linearly interpolated in `e` thereafter. The tables
-are warmed up once by `orbit.wrapper.run_orbit` at `Time<=1`; a hot-path
-call lazily builds them if warm-up was skipped. 
+**Why does an eccentric orbit need more harmonics?** Most of the tide acts near closest approach. The shorter that passage, the more frequencies the model needs to describe it.
 
-!!! warning "High eccentricity"
-    The underlying Kepler solver does not converge beyond `e~0.90`, hence 
-    a warning is issued.
+The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The index $k$ counts cycles per orbit. A Hansen coefficient gives the amplitude of each harmonic. The order $m$ describes the variation with longitude. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately.
+
+- The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
+- Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
+- Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
+- Near evection, PROTEUS can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
+
+**Where this is checked.** The [Hansen tests](../Validation/orbit/hansen.md) check coefficients at selected grid points through eccentricity 0.95. They check interpolation at interval midpoints only above 0.9. For a uniform solid sphere at eccentricity 0.8785, a separate check gave 0.1356% more tidal power with interpolated coefficients than with a direct Fourier transform.
 
 ## Adaptive substep controller
 
@@ -484,6 +483,10 @@ for unphysical values (negative semi-major axis, eccentricity outside `[0, 1)`,
 non-finite spin) and for excessive relative change in tracked quantities 
 (`orbit.solver.max_rel_*`), then either merges it in and grows the step, 
 or discards it and shrinks the step (`orbit.solver.growth`/`shrink`).
+
+For each call to the orbit integrator, Radau and LSODA can each evaluate the rates 250,000 times, including evaluations for numerical derivatives and retries at the table edge.
+If one solver needs more evaluations, the other repeats the calculation once from the same state with the same tolerances.
+If both exhaust their allowance, the adaptive controller rejects the step and reduces its duration.
 
 The same call also keeps the planet's moment of inertia (`C_int`, from
 [`interior_energetics.common.get_C_planet`](../../src/proteus/interior_energetics/common.py))
@@ -541,7 +544,7 @@ Orbital and rotational state feed three physical stopping conditions
   raw total and as a targeted spin-vs-orbital exchange test sized to
   catch a bug the raw total alone would miss.
 - **Slow/integration tests** (`tests/integration/test_slow_orbit_evection_ctl.py`,
-  `@pytest.mark.slow`) drive the real `ps1d_evec` model end-to-end and
+  `@pytest.mark.slow`) run `ps1d_evec` and
   compare against the published Rufu & Canup (2020) evection trajectory.
 - Per-source-file test inventories, references, and re-derivations are
   tracked under
@@ -552,16 +555,16 @@ Orbital and rotational state feed three physical stopping conditions
 
 **See also:** [Model description](model.md) | [Star and orbit configuration](../Reference/config/star_orbit.md) | [Execution and output configuration](../Reference/config/params.md) | [Validation: orbit](../Validation/orbit/orbit.md)
 
- [^cite-vandijk2026]: van Dijk, M.R., Nicholls, H. & Lichtenberg, T., *[Onset of Habitable Conditions on the Hadean Earth Set by Feedback between Tides and Greenhouse Forcing](https://doi.org/10.3847/PSJ/ae5928)*, The Planetary Science Journal, 7, 94, 2026.
+[^cite-vandijk2026]: M. R. van Dijk, H. Nicholls, T. Lichtenberg, *[Onset of Habitable Conditions on the Hadean Earth Set by Feedback between Tides and Greenhouse Forcing](https://doi.org/10.3847/psj/ae5928)*, The Planetary Science Journal, 7, 94, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7...94V/abstract).
 
- [^cite-nicholls2025lovepy]: Nicholls, H., Guimond, C.M., Hay, H.C.F.C., Chatterjee, R.D., Lichtenberg, T. & Pierrehumbert, R.T., *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025.
+[^cite-nicholls2025lovepy]: H. Nicholls, C. M. Guimond, H. C. F. C. Hay, R. D. Chatterjee, T. Lichtenberg, R. T. Pierrehumbert, *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.541.2566N/abstract).
 
- [^cite-driscoll2015]: Driscoll, P. & Barnes, R., *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739, 2015.
+[^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
 
- [^cite-correia2022]: Correia, A.C.M. & Valente, E.F.S., *[A simple model to study tides in moons](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 27, 2022.
+[^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
 
- [^cite-korenaga2023]: Korenaga, J., *[Rapid tidal dissipation explains the extended lunar magma ocean](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023.
+[^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
 
- [^cite-rufu2020]: Rufu, R. & Canup, R.M., *[Evection resonance as a possible cause for lunar inclination](https://doi.org/10.1029/2019JE006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020.
+[^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019je006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
 
-[^cite-postolec2026]: Postolec, E., Lichtenberg, T., Teske, J.K., Nicholls, H., Attia, M., Piette, A., Dang, L., Wallack, N.L., Plotnykov, M., McGinty, A., Boucher, S., Peng, B. & Valencia, D., *[Evolutionary pathways toward survival of a thick CO2- or SO2-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, submitted to The Astrophysical Journal, arXiv:2609.03144, 2026.
+[^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO2- or SO2-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, 2026. Submitted to The Astrophysical Journal. [SciX](https://scixplorer.org/abs/2026arXiv260903144P/abstract).

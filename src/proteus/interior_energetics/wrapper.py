@@ -22,6 +22,7 @@ from proteus.interior_energetics.common import (
     Interior_t,
     MissingMeltingCurveError,
     _mantle_note,
+    finish_snapshot,
 )
 from proteus.interior_energetics.melting_guard import (
     FLOOR_START,
@@ -41,12 +42,12 @@ from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
     M_earth,
     R_earth,
-    const_G,
     noble_gases,
     vol_element_list,
 )
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
 from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -163,10 +164,16 @@ def get_core_heatcap(config: Config, hf_row: dict) -> float:
 
 
 def update_gravity(hf_row: dict):
+    """Set the column ``gravity`` [m s-2] to G ``M_int`` / ``R_int``^2.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with ``M_int`` [kg] and ``R_int`` [m]; ``R_int`` must be greater
+        than zero. A missing column raises KeyError, and a zero Python float ``R_int``
+        raises ZeroDivisionError (see ``utils.phys.surface_gravity``).
     """
-    Update surface gravity.
-    """
-    hf_row['gravity'] = const_G * hf_row['M_int'] / (hf_row['R_int'] * hf_row['R_int'])
+    hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:
@@ -1136,6 +1143,7 @@ def determine_interior_radius_with_dummy(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Determine interior structure using Noack & Lasbleis (2020) scaling laws.
 
@@ -1157,6 +1165,8 @@ def determine_interior_radius_with_dummy(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] to solve for; None takes the planet mass less the inventory.
     """
     from proteus.interior_struct.dummy import solve_dummy_structure
 
@@ -1168,6 +1178,7 @@ def determine_interior_radius_with_dummy(
         hf_row,
         outdir,
         num_spider_nodes=num_spider_nodes,
+        mass=mass,
     )
 
     if spider_mesh_file:
@@ -1768,6 +1779,7 @@ def determine_interior_radius_with_zalmoxis(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Determine the interior radius (R_int) of the planet using Zalmoxis.
 
@@ -2403,6 +2415,7 @@ def _remelt_aragog(
         solver.set_initial_entropy(S_ic)
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
+    interior_o.remelt_pending_reset = True
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
@@ -2617,6 +2630,7 @@ def solve_structure(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Solve the planet structure, then check the mantle against its melting-curve limits.
 
@@ -2624,7 +2638,7 @@ def solve_structure(
     ``melting_guard.MeltingCurveRangeError`` when the mantle reaches a pressure at
     which the configured melting curves are not valid.
     """
-    result = _solve_structure(dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve)
+    result = _solve_structure(dirs, config, hf_all, hf_row, outdir, thermal_solve, mass)
     check_structure(dirs, hf_row, config)
     return result
 
@@ -2636,6 +2650,7 @@ def _solve_structure(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Solve for the planet structure based on the method set in the configuration file.
 
@@ -2658,14 +2673,18 @@ def _solve_structure(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] of a dummy structure; another structure module refuses it.
     """
+    if mass is not None and config.interior_struct.module != 'dummy':
+        raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
     # Set by total mass (mantle + core + volatiles)
     if config.planet.mass_tot is not None:
         # Choose the method to determine the interior radius
         match config.interior_struct.module:
             case 'dummy':
                 return determine_interior_radius_with_dummy(
-                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
+                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve, mass=mass
                 )
             case 'spider':
                 if not thermal_solve:
@@ -2750,6 +2769,7 @@ def run_interior(
     atmos_o=None,
     verbose: bool = True,
     write_data: bool = True,
+    save_history_on_error: bool = True,
 ):
     """Run interior mantle evolution model.
 
@@ -2776,8 +2796,12 @@ def run_interior(
             dt_write time guard to prevent excessive output during rapid
             early evolution. SPIDER JSON writes are unaffected (managed by
             the C binary).
+        save_history_on_error : bool
+            Save accepted rows on an Aragog step bound. On the first resumed
+            step the selected snapshot can precede the last row on disk.
     """
 
+    interior_o.trap_snapshot = None
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2846,6 +2870,7 @@ def run_interior(
             )
             interior_o._spider_cumulative_time += dtswitch
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
         sim_time, output = ReadSPIDER(
             dirs,
@@ -2856,7 +2881,7 @@ def run_interior(
         )
 
     elif config.interior_energetics.module == 'aragog':
-        from aragog.solver.entropy_solver import AcceptedStateRangeError
+        from aragog.solver import entropy_solver
 
         from proteus.interior_energetics.aragog import AragogRunner, InteriorStalledError
 
@@ -2872,7 +2897,14 @@ def run_interior(
                     write_data=write_data,
                 )
             interior_o.aragog_fail_count = 0
-        except (InteriorStalledError, AcceptedStateRangeError):
+        except getattr(entropy_solver, 'AragogStepBoundError', ()) as exc:
+            from proteus.utils.coupler import WriteHelpfileToCSV
+
+            UpdateStatusfile(dirs, 21, reason=str(exc))
+            if save_history_on_error and hf_all is not None and not hf_all.empty:
+                WriteHelpfileToCSV(dirs['output'], hf_all)
+            raise
+        except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
             # Zero progress across successful steps, or an accepted state outside the EOS tables
             # on the last attempt of the ladder: stop the run, not under the retry counter.
             UpdateStatusfile(dirs, 21)
@@ -2909,6 +2941,7 @@ def run_interior(
                 interior_o=interior_o,
             )
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
 
     elif config.interior_energetics.module == 'boundary':
@@ -2955,7 +2988,7 @@ def run_interior(
     # Update rheological parameters
     #    Only calculate viscosity here if using dummy module
     calc_visc = bool(config.interior_energetics.module == 'dummy')
-    interior_o.update_rheology(visc=calc_visc)
+    interior_o.update_rheology(visc=calc_visc, config=config, dirs=dirs)
 
     # Ensure values are >= 0
     for k in ('M_mantle', 'M_mantle_liquid', 'M_mantle_solid', 'M_core', 'Phi_global'):
@@ -2966,8 +2999,9 @@ def run_interior(
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
-    # Update dry interior mass
+    # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+    update_gravity(hf_row)
 
     # Update planet mass
     update_planet_mass(hf_row)
@@ -3042,14 +3076,14 @@ def run_interior(
 
     # Melt redox tracking (no-op unless planet.fO2_source = 'from_mantle_redox'), after
     # the T_magma clamping so its fO2 uses the T_magma the outgassing uses.
-    from proteus.interior_chem.redox import store_profile_snapshot, update_melt_redox
+    from proteus.interior_chem.redox import update_melt_redox
 
     update_melt_redox(interior_o, hf_row, config, dt=float(sim_time) - float(hf_row['Time']))
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
     if write_data or config.interior_energetics.module == 'spider':
-        store_profile_snapshot(config, dirs, sim_time, interior_o, hf_row)
+        finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 
     # Actual time step size.
     # Use SPIDER's actual sim_time (read from 'time_years' inside the JSON,
@@ -3111,122 +3145,65 @@ def run_interior(
     # equilibration sees the final zalmoxis_output.dat.
 
 
-def _clear_jax_caches_after_resolve(config: Config) -> None:
-    """Free the compiled JAX programs after an accepted structure re-solve.
+def _linux_map_count() -> int:
+    """Count virtual memory areas in the current Linux process."""
+    with open('/proc/self/maps', 'rb') as maps:
+        return sum(1 for _ in maps)
 
-    Aragog, updated in place on the new structure, compiles its programs again, and
-    those of the previous structure stay mapped until the caches are cleared; a run that
-    re-solves often then reaches the per-process memory-map limit of Linux. Only with the
-    Aragog interior and when JAX is imported; a failure is logged, not raised.
+
+def _clear_jax_caches_after_resolve(config: Config) -> None:
+    """Limit JAX memory maps after an accepted Aragog structure update.
+
+    On Linux, clear above half the process map limit. Also clear if either
+    count is unreadable or the limit is zero or nonnumeric. Other systems
+    keep the compiled programs.
     """
     jax = sys.modules.get('jax')
     if jax is None or config.interior_energetics.module != 'aragog':
         return
+    if sys.platform != 'linux':
+        log.debug('Keeping JAX caches outside Linux')
+        return
+    try:
+        with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
+            limit = int(limit_file.read())
+        count = _linux_map_count()
+    except Exception as exc:
+        reason = f'Linux map counts unavailable: {exc}'
+    else:
+        if 2 * count <= limit:
+            return
+        reason = f'{count} of {limit} maps'
     t0 = time.perf_counter()
     try:
         jax.clear_caches()
-    except Exception as e:
-        log.warning('JAX caches not cleared after the structure re-solve: %s', e)
+    except Exception as exc:
+        log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
         return
     log.info(
-        'JAX caches cleared after the structure re-solve (%.2f s)', time.perf_counter() - t0
+        'JAX caches cleared after the structure re-solve (%s, %.2f s)',
+        reason,
+        time.perf_counter() - t0,
     )
 
 
-def _refresh_composition_sentinels(dirs: dict, hf_row: dict) -> None:
-    """Refresh the dissolved-volatile composition sentinels to the current state.
+def _commit_structure_refs(hf_row: dict) -> None:
+    """Make the current state the reference of the structure-update triggers.
 
-    The composition trigger in :func:`update_structure_from_interior` fires when
-    a per-species dissolved mass fraction ``w = {species}_kg_liquid / M_mantle``
-    drifts from its stored baseline ``dirs['_last_w_{species}_liquid']`` by more
-    than the configured threshold. Both the accepted-re-solve success path and
-    the super-liquidus monotonic-radius reject path advance that baseline to the
-    current fractions through this helper, so the two sites cannot drift apart.
-
-    Parameters
-    ----------
-    dirs : dict
-        Per-run scratch dictionary holding the ``_last_w_{species}_liquid``
-        sentinels for ``H2O`` and ``H2``.
-    hf_row : dict
-        Current helpfile row; supplies ``M_mantle`` and ``{species}_kg_liquid``.
-
-    Returns
-    -------
-    None
-        ``dirs`` is mutated in place: the ``_last_w_{species}_liquid`` keys are
-        set for each species in ``_COMPOSITION_SENTINEL_SPECIES`` (or left
-        untouched when ``M_mantle <= 0``).
-
-    Notes
-    -----
-    A non-positive mantle mass leaves the sentinels untouched, matching the
-    trigger, which also skips the comparison when ``M_mantle <= 0``; no spurious
-    zero baseline is written.
+    Sets ``struct_ref_time`` [yr], ``struct_ref_T_magma`` [K], ``struct_ref_Phi`` and, when
+    ``M_mantle > 0``, the dissolved mass fractions ``struct_ref_w_{species}_liquid``
+    (``{species}_kg_liquid / M_mantle``) in the row, which carries them to the next step and
+    to a resume.
     """
+    hf_row['struct_ref_time'] = float(hf_row['Time'])
+    hf_row['struct_ref_T_magma'] = float(hf_row['T_magma'])
+    hf_row['struct_ref_Phi'] = float(hf_row['Phi_global'])
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     if M_mantle > 0:
         for species in _COMPOSITION_SENTINEL_SPECIES:
-            dirs[f'_last_w_{species}_liquid'] = (
+            hf_row[f'struct_ref_w_{species}_liquid'] = (
                 float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
             )
-
-
-def store_structure_trigger_state(hf_row: dict, dirs: dict, refs: tuple) -> None:
-    """Write the references of the structure-update triggers into the helpfile row.
-
-    The resume restores them from the row it continues (:func:`restore_structure_trigger_state`),
-    so a resumed run re-solves the structure at the same rows as the run it continues.
-
-    Parameters
-    ----------
-    hf_row : dict
-        Current helpfile row; gains ``struct_ref_*`` keys.
-    dirs : dict
-        Per-run scratch dictionary holding the ``_last_w_{species}_liquid`` sentinels.
-    refs : tuple[float, float, float]
-        Time [yr], T_magma [K] and Phi_global [1] of the last structure update. A
-        non-finite value (no update yet) is written as 0.
-    """
-    time, T_magma, Phi = (float(v) if np.isfinite(v) else 0.0 for v in refs)
-    hf_row['struct_ref_time'] = time
-    hf_row['struct_ref_T_magma'] = T_magma
-    hf_row['struct_ref_Phi'] = Phi
-    for species in _COMPOSITION_SENTINEL_SPECIES:
-        hf_row[f'struct_ref_w_{species}_liquid'] = float(
-            dirs.get(f'_last_w_{species}_liquid', 0.0)
-        )
-
-
-def restore_structure_trigger_state(hf_row: dict, dirs: dict) -> tuple | None:
-    """Read the references of the structure-update triggers from a helpfile row.
-
-    Parameters
-    ----------
-    hf_row : dict
-        Helpfile row the resumed run continues.
-    dirs : dict
-        Per-run scratch dictionary; gains the ``_last_w_{species}_liquid`` sentinels that
-        the row holds.
-
-    Returns
-    -------
-    tuple[float, float, float] or None
-        Time [yr], T_magma [K] and Phi_global [1] of the last structure update, or None when
-        the row holds no reference: a T_magma reference of 0, as in a helpfile written before
-        these columns existed.
-    """
-    if not hf_row.get('struct_ref_T_magma', 0.0) > 0.0:
-        return None
-    for species in _COMPOSITION_SENTINEL_SPECIES:
-        w = float(hf_row.get(f'struct_ref_w_{species}_liquid', 0.0))
-        if w > 0.0:
-            dirs[f'_last_w_{species}_liquid'] = w
-    return (
-        float(hf_row['struct_ref_time']),
-        float(hf_row['struct_ref_T_magma']),
-        float(hf_row['struct_ref_Phi']),
-    )
 
 
 def _eos_grid_extent_up_step(eos_path: str, hf_row: dict) -> bool:
@@ -3352,11 +3329,8 @@ def update_structure_from_interior(
     config: Config,
     hf_row: dict,
     interior_o: Interior_t,
-    last_struct_time: float,
-    last_Tmagma: float,
-    last_Phi: float,
     force: bool = False,
-) -> tuple[float, float, float]:
+) -> None:
     """Re-run Zalmoxis with SPIDER's current T(r) to update structure.
 
     Uses a hybrid trigger: fires when either the relative change in
@@ -3376,39 +3350,30 @@ def update_structure_from_interior(
     config : Config
         Model configuration.
     hf_row : dict
-        Current runtime variables.
+        Current runtime variables. Its ``struct_ref_*`` keys hold the state of the last
+        structure update, which the triggers compare with; an update sets them to the
+        current state. A T_magma reference of 0 means that there is none.
     interior_o : Interior_t
         Interior state with current T(r) on staggered nodes.
-    last_struct_time : float
-        Simulation time [yr] of the last structure update.
-    last_Tmagma : float
-        T_magma [K] at the last structure update.
-    last_Phi : float
-        Phi_global at the last structure update.
     force : bool, optional
         When True, bypass the dynamic-update interval guard and every
         change-based trigger and perform exactly one structure solve in
         the interior-fed callable representation. Used once at the
         init/evolution boundary so dynamic and static runs share an
         identical, self-consistent starting structure. Default False.
-
-    Returns
-    -------
-    tuple[float, float, float]
-        (last_struct_time, last_Tmagma, last_Phi), updated to current
-        values if an update occurred, otherwise returned unchanged.
     """
-    no_update = (last_struct_time, last_Tmagma, last_Phi)
+    last_struct_time = hf_row['struct_ref_time']
+    last_Tmagma = hf_row['struct_ref_T_magma']
+    last_Phi = hf_row['struct_ref_Phi']
 
     # Dynamic updates disabled. The one-time init baseline solve passes
     # force=True to bypass this guard and the change-based triggers below,
     # so dynamic and static runs share an identical callable-representation
     # starting structure (set at the proteus.py init/evolution boundary).
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
-        return no_update
+        return
 
-    current_time = hf_row['Time']
-    elapsed = current_time - last_struct_time
+    elapsed = hf_row['Time'] - last_struct_time
 
     # Evaluate triggers. A forced baseline counts as an unconditional
     # trigger, so every change-based test below self-skips on `not triggered`.
@@ -3431,7 +3396,7 @@ def update_structure_from_interior(
 
     # Floor: don't update too frequently (only for non-convergence triggers)
     if not triggered and elapsed < config.interior_struct.zalmoxis.update_min_interval:
-        return no_update
+        return
 
     # Ceiling: guaranteed update after max interval
     if not triggered and elapsed >= config.interior_struct.zalmoxis.update_interval:
@@ -3475,7 +3440,7 @@ def update_structure_from_interior(
         if M_mantle > 0:
             for species in _COMPOSITION_SENTINEL_SPECIES:
                 w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
-                w_old = dirs.get(f'_last_w_{species}_liquid', w_new)
+                w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
                 if w_old > 1e-6:
                     dw = abs(w_new - w_old) / w_old
                     dw_threshold = config.interior_struct.zalmoxis.update_dw_comp_abs
@@ -3486,7 +3451,7 @@ def update_structure_from_interior(
                         break
 
     if not triggered:
-        return no_update
+        return
 
     log.info('Updating structure from interior T(r) via Zalmoxis (trigger: %s)', reason)
 
@@ -3664,13 +3629,12 @@ def update_structure_from_interior(
         # Runtime cooling discriminator. An up-step is a representation artifact
         # only while the interior is cooling. If active heating is re-inflating
         # the mantle (T_magma rising, or Phi rising as melt returns) the up-step
-        # is physical and must be accepted, not clamped. A finite prior thermal
-        # reference is required: before the first committed structure the
-        # reference is the +inf sentinel, so neither comparison below can hold
-        # and the up-step is rejected by the conservative default.
+        # is physical and must be accepted, not clamped. A positive prior T_magma
+        # reference is required: without one (0) the up-step is rejected by the
+        # conservative default.
         _Tmagma_now = float(hf_row.get('T_magma', 0.0) or 0.0)
         _Phi_now = float(hf_row.get('Phi_global', 0.0) or 0.0)
-        _interior_reinflating = np.isfinite(last_Tmagma) and (
+        _interior_reinflating = last_Tmagma > 0 and (
             _Tmagma_now > last_Tmagma * (1.0 + _REINFLATE_TMAGMA_REL_TOL)
             or _Phi_now > last_Phi + _REINFLATE_PHI_ABS_TOL
         )
@@ -3813,7 +3777,7 @@ def update_structure_from_interior(
             # recurring cross-table up-step does not re-fire a re-solve every step.
             # Advance the dissolved-volatile composition sentinels exactly as the
             # success path does. This reject path returns before the success-path
-            # refresh, so without it the baseline _last_w_{species}_liquid stays
+            # refresh, so without it the baseline struct_ref_w_{species}_liquid stays
             # frozen at the pre-reject fractions while outgassing keeps moving the
             # live fractions; the growing delta re-fires the composition trigger
             # every step, each firing an inert molten up-step re-solve that is
@@ -3822,13 +3786,9 @@ def update_structure_from_interior(
             # through the molten phase; once crystallization begins the radius
             # contracts, the down-step re-solve is accepted, and EOS regeneration
             # resumes on the success path.
-            _refresh_composition_sentinels(dirs, hf_row)
+            _commit_structure_refs(hf_row)
             _warn_committed_mass_miss(hf_row)
-            return (
-                current_time,
-                float(hf_row['T_magma']),
-                float(hf_row['Phi_global']),
-            )
+            return
 
         if interior_o.zalmoxis_fail_count > 0:
             # Quantify how often the relaxed budget actually saved a run: log
@@ -4051,8 +4011,7 @@ def update_structure_from_interior(
                     'bounds-checked against their new range.'
                 )
 
-    # Update composition sentinels for next trigger check
-    _refresh_composition_sentinels(dirs, hf_row)
+    _commit_structure_refs(hf_row)
 
     log.info(
         'Structure updated: R_int=%.3e m, gravity=%.3f m/s^2',
@@ -4060,7 +4019,6 @@ def update_structure_from_interior(
         hf_row['gravity'],
     )
     _warn_committed_mass_miss(hf_row)
-    return (current_time, float(hf_row['T_magma']), float(hf_row['Phi_global']))
 
 
 def _warn_mass_escape_radius_step(

@@ -29,6 +29,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from proteus import cli
 
@@ -59,10 +61,7 @@ def _read_inference_extra() -> set[str]:
     cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
     extras = cfg['project']['optional-dependencies']
     requirements = extras['inference']
-    return {
-        req.split('>')[0].split('=')[0].split('[')[0].split(';')[0].strip()
-        for req in requirements
-    }
+    return {canonicalize_name(Requirement(req).name) for req in requirements}
 
 
 @pytest.mark.unit
@@ -132,11 +131,21 @@ def test_cli_distribution_list_matches_the_declared_extra():
     assert declared == {'torch', 'botorch', 'gpytorch'}
     # The extra must not leak into the core dependency list.
     cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
-    core = {
-        req.split('>')[0].split('=')[0].split('[')[0].split(';')[0].strip()
-        for req in cfg['project']['dependencies']
-    }
+    core = {canonicalize_name(Requirement(req).name) for req in cfg['project']['dependencies']}
     assert core & declared == set()
+
+
+@pytest.mark.unit
+def test_inference_extra_keeps_torch_below_2_16():
+    """torch 2.16 has no ``torch.jit.script``, which linear_operator 0.6.1
+    calls at import, so the extra must admit 2.15.0 and exclude 2.16.0.
+    """
+    cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
+    reqs = [Requirement(r) for r in cfg['project']['optional-dependencies']['inference']]
+    (torch_req,) = [r for r in reqs if r.name == 'torch']
+
+    assert '2.15.0' in torch_req.specifier
+    assert '2.16.0' not in torch_req.specifier
 
 
 @pytest.mark.unit

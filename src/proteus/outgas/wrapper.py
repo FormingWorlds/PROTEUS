@@ -9,9 +9,16 @@ import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
-from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
+from proteus.outgas import fo2_start
+from proteus.outgas.common import (
+    EMPTY_ATMOSPHERE_KEPT_KEYS,
+    expected_keys,
+    o_is_trace_constraint,
+    set_element_ratios,
+)
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
+from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
 from proteus.outgas.trapping import (
     escapable_inventory,
@@ -30,6 +37,7 @@ from proteus.utils.constants import (
     vol_element_list,
     vol_gas_list,
 )
+from proteus.utils.helper import STATUS_MISSING, ReadStatus, UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -55,7 +63,8 @@ def _resolve_oxygen_budget(config: Config, hf_row: dict) -> float | None:
     PROTEUS should NOT pre-populate O_kg_total and instead let CALLIOPE
     (or atmodeller) supply the equilibrium-derived value on the first
     outgas call. This is the default and defers the IC O budget to the
-    fO2-buffered equilibrium.
+    fO2-buffered equilibrium. In the fO2 start mode (``fo2_start``) the
+    caller then takes ``O_kg_seed`` once the first call has set it.
 
     Modes:
         'ppmw' : O_kg = O_budget * 1e-6 * M_reservoir, where M_reservoir
@@ -100,8 +109,9 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     Calculate total amount of volatile elements in the planet.
 
     This function pre-populates ``hf_row['O_kg_total']`` from the user's O_mode/
-    O_budget settings (unless O_mode == 'ic_chemistry', in which case the
-    first outgas call sets it). The atmosphere+dissolved O thus enters
+    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once the first
+    call has set it; otherwise, with O_mode == 'ic_chemistry', the first outgas
+    call sets it. The atmosphere+dissolved O thus enters
     the M_ele aggregation and the Zalmoxis dry-mass subtraction, closing
     the bookkeeping asymmetry that can let M_atm exceed M_planet.
     """
@@ -132,8 +142,10 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
         if float(hf_row.get('O_kg_user_ic', 0.0)) >= 0.0:
             hf_row['O_kg_user_ic'] = o_kg_user
     else:
-        # ic_chemistry mode: leave O_kg_total at 0; first CALLIOPE call writes it.
+        # ic_chemistry: the first outgassing call writes O; in the fO2 start mode the seed stays.
         hf_row['O_kg_user_ic'] = -1.0  # sentinel: no user budget supplied
+        if fo2_start.seeds_o_budget(config):
+            hf_row['O_kg_total'] = float(hf_row.get('O_kg_seed', 0.0))
 
     # Update total mass of tracked volatiles+noble gases. This includes oxygen and
     # therefore reflects the atmospheric+dissolved O mass that CALLIOPE
@@ -273,7 +285,8 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     atmosphere was wiped, and the old check_desiccation reported success
     instead of letting the deadlock detector catch the upstream failure.
 
-    The gate compares (M_vol_initial - current M_ele) against
+    The gate compares (M_vol_initial - current M_ele) less the mass the escape
+    floor deleted (`esc_kg_floor_deleted`, an exact ledger) against
     `1.5 * esc_kg_cumulative + 1e3 kg`. The 1.5x slack absorbs rounding
     and threshold-truncation noise; the 1e3 kg floor prevents the gate
     from firing on pathologically tiny inventories. If the gate is
@@ -334,19 +347,24 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     removed = float(hf_row.get('M_desiccated', 0.0))
     if not np.isfinite(removed):
         removed = 0.0
+    floored = float(hf_row.get('esc_kg_floor_deleted', 0.0))
+    floored = floored if np.isfinite(floored) else 0.0
     cur_m_ele = readable_total(hf_row)
-    lost = m_init - cur_m_ele - removed
+    lost = m_init - cur_m_ele - removed - floored
     esc_cum = float(hf_row.get('esc_kg_cumulative', 0.0))
 
     # Allow 1.5x scaling slack plus a 1 t absolute floor for noise.
     if lost > 1.5 * esc_cum + 1.0e3:
         log.error(
-            'Desiccation check refused: %.2e kg of volatile mass loss is '
-            'unexplained by cumulative escape (%.2e kg). Initial=%.2e kg, '
+            'Desiccation check refused: %.2e kg of volatile mass loss, after %.2e kg '
+            'removed by the escape floor and %.2e kg at desiccation, is unexplained by '
+            'cumulative escape (%.2e kg). Initial=%.2e kg, '
             'current=%.2e kg. This usually indicates an AGNI or outgas-side '
             'failure that wiped the atmosphere as a side effect, not real '
             'escape. The deadlock detector should fire on the next iteration.',
             lost - esc_cum,
+            floored,
+            removed,
             esc_cum,
             m_init,
             cur_m_ele,
@@ -359,10 +377,12 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
 def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, step) -> bool:
     """Whether a desiccated planet is still desiccated after this step's trapping.
 
-    A remelting step returns buried mass to the melt, where :func:`run_desiccated`
-    keeps it while trapping is on. Once the mass the melt holds brings an element
-    above ``mass_thresh`` the planet holds volatiles again, and the flag clears so
-    that escape and outgassing take that mass from there.
+    A step whose trapping returns mass to the melt, by remelting or, in
+    ``layers``, by melt draining back to the ocean, puts it where
+    :func:`run_desiccated` keeps it while trapping is on. Once the mass the
+    melt holds brings an element above ``mass_thresh`` the planet holds
+    volatiles again, and the flag clears so that escape and outgassing take
+    that mass from there.
 
     Parameters
     ----------
@@ -380,13 +400,12 @@ def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, st
     bool
         Whether the planet is desiccated now.
     """
-    if not desiccated or step is None or not step.remelted or step.total_trapped >= 0.0:
+    returned = 0.0 if step is None else float(sum(step.returned_kg.values()))
+    if not desiccated or not returned > 0.0:
         return desiccated
     still = check_desiccation(config, hf_row)
     if not still:
-        log.info(
-            'Remelting returned %.3e kg to the melt; no longer desiccated', -step.total_trapped
-        )
+        log.info('Trapping returned %.3e kg to the melt; no longer desiccated', returned)
     return still
 
 
@@ -403,7 +422,7 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
     elif config.outgas.module == 'atmodeller':
         from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
-        calc_surface_pressures_atmodeller(dirs, config, hf_row)
+        calc_surface_pressures_atmodeller(dirs, config, hf_row, initial=initial)
     elif config.outgas.module == 'dummy':
         from proteus.outgas.dummy import calc_surface_pressures_dummy
 
@@ -475,7 +494,7 @@ def outgassing_derives_o_kg_total(config: Config) -> bool:
     or the offset of the melt redox state ``fO2_shift_IW_mantle`` under
     ``'from_mantle_redox'``. The dummy outgassing derives an empty ``O_kg_total`` only in
     the init stage and otherwise keeps it as given, and ``from_O_budget`` takes the O
-    budget as input.
+    budget as input; in its start mode the seed call alone derives it (``fo2_start``).
     """
     return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
         'user_constant',
@@ -517,26 +536,85 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    fo2_start.refuse_late_seed(config, hf_row, initial=initial)
+    source = fo2_start.call_fO2_source(config, hf_row)
+    o_total = float(hf_row.get('O_kg_total', 0.0))
+    if source == 'from_O_budget' and o_total < 0.0:
+        raise ValueError(
+            f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
+        )
 
-    # Pre-seed the derived offset with the constraint (from_O_budget backends replace
-    # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
-    if fO2_source == 'from_mantle_redox':
+    diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
+    # Pre-seed the derived offset with the constraint, so the dummy backend and skipped
+    # solves do not report 0 (exactly IW); from_O_budget keeps the last one as its warm start.
+    if source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
+    elif source == 'from_O_budget':
+        hf_row.setdefault('fO2_shift_IW_derived', float(config.outgas.fO2_shift_IW))
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
     hf_row['O_res'] = 0.0
+    prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
+    hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
 
-    # The chemistry partitions a whole-planet inventory and rewrites every
-    # `_kg_solid` column (0.0 in CALLIOPE and atmodeller; atmodeller writes its
-    # condensates to `_kg_condensed`), so the trapped mass is hidden for the solve
-    # and put back after it. Condensed mass is handled the same way when it is kept
-    # from re-vapourising.
+    # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
+    # are withheld and put back; with the layer scheme it sees the ocean melt alone.
     with (
         condensed_mass_withheld(config, hf_row, initial=initial),
         trapped_mass_withheld(hf_row),
+        ocean_melt_for_chemistry(config, hf_row),
     ):
-        _solve_chemistry(dirs, config, hf_row, initial=initial)
+        o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
+        if source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
+            raise ValueError(
+                f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
+            )
+        if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
+            status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
+            o_kg = fo2_start.seed_call(
+                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
+            )
+            if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
+                log.warning(
+                    'The initial oxygen budget (%.3e kg) is at or below outgas.mass_thresh '
+                    '(%.3e kg). It is too small to hold the configured offset of IW%+.3f. '
+                    'Set planet.fO2_source = "user_constant" to keep a fixed offset.',
+                    hf_row['O_kg_seed'],
+                    config.outgas.mass_thresh,
+                    config.outgas.fO2_shift_IW,
+                )
+            if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
+                UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered
+        else:
+            _solve_chemistry(dirs, config, hf_row, initial=initial)
+    solved = hf_row['outgas_called'] == 1.0
+    if solved and o_kg is not None and fo2_start.seeds_o_budget(config):
+        # A reference seed moves the offset off the start offset by design; a fallback does not.
+        els = config.planet.elements
+        fo2_start.check_conserving_call(
+            config,
+            hf_row,
+            initial=initial
+            and (els.O_seed_at == 'start' or hf_row.get('T_O_seed') != els.O_seed_T),
+            prev_uncertainty=prev_uncertainty,
+            O_budget=o_kg,
+        )
+    if np.isnan(hf_row['fO2_shift_uncertainty']):  # not computed: the schema's 0 dex
+        hf_row['fO2_shift_uncertainty'] = 0.0
+
+    trace = o_is_trace_constraint(config) and solved
+    if not initial and trace and o_kg is not None and o_kg <= config.outgas.mass_thresh:
+        diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
+        change = diw - diw_before
+        log.info(
+            'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
+            'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %s',
+            o_kg,
+            config.outgas.mass_thresh,
+            diw,
+            f'{change:+.2f}' if np.isfinite(change) else 'n/a',
+        )
 
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']
@@ -736,7 +814,8 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     species and element total. With solid-phase trapping on, the melt is kept as
     well: a remelt returns buried mass to it, and emptying it every step would make
     what the planet keeps depend on how many steps the remelt takes. The mass
-    removed is booked in ``M_desiccated`` and the Zalmoxis target.
+    removed is booked in ``M_desiccated`` and in the target of the Zalmoxis and dummy
+    structures.
 
     The kept share is the sum of the kept columns limited to [0, total before the
     call], each column scaled alike; a non-finite column keeps nothing and is

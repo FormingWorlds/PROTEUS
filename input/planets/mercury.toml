@@ -4,7 +4,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.1"
+config_version = "3.3"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -40,8 +40,8 @@ config_version = "3.1"
         max_growth_factor     = 0.0          # cap on dt growth ratio between consecutive steps; 0 = disabled
         mushy_maximum         = 1.0e6        # max dt [yr] while stop.solid.phi_crit < Phi < mushy_upper (0 = disabled); caps steps through the mushy band so the integrator resolves the solidification front rather than overstepping it
         mushy_upper           = 0.99         # mushy regime upper bound (melt fraction)
-        hysteresis_iters      = 0            # suppress speed-up for N iters after a slow-down; 0 = disabled
-        hysteresis_sfinc      = 1.1          # gentler speed-up factor while hysteresis active
+        hysteresis_iters      = 0            # limit the next N speed-up decisions after a slowdown, 0 = disabled
+        hysteresis_sfinc      = 1.1          # upper bound on the growth factor while hysteresis is active
 
     # Termination criteria (enabled=true/false per criterion)
     [params.stop]
@@ -421,7 +421,6 @@ config_version = "3.1"
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
     [outgas.atmodeller]
-        solver_mode           = "robust"     # robust (better convergence) | basic (faster)
         solver_max_steps      = 1024         # root-finder max iterations
         solver_multistart     = 50           # maximum attempts per solve; a failed start is perturbed and retried
         include_condensates   = true         # condensed phases: graphite, sulfur, water, sulfuric acid
@@ -489,7 +488,7 @@ config_version = "3.1"
         mlt_criterion         = "s"          # convection criterion: s (Schwarzschild) | l (Ledoux)
 
         # Surface properties
-        surf_material         = "tholeiiticbasalt.dat"  # surface scattering (Hammond+2024); "greybody" uses surf_greyalbedo
+        surf_material         = "tholeiiticbasalt.dat"  # surface scattering (Hammond+2025); "greybody" uses surf_greyalbedo
         surf_roughness        = 1e-3         # characteristic roughness scale [m]
         surf_windspeed        = 2.0          # characteristic wind speed [m/s]
 

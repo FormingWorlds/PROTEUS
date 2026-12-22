@@ -67,7 +67,8 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
 !!! note "Changes for studies set up with an earlier version"
     - Failed and excluded runs no longer enter the GP. The acquisition still avoids their points.
     - Each worker seeds its own torch generator with `seed + 1 +` its worker number, so a study proposes other points than an earlier one with the same `seed`.
-    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 29, a status in `failure_codes` or no status file leaves a case out of the fit.
+    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 19 or 29 (see [Failed and excluded simulations](#failed-and-excluded-simulations)), a status in `failure_codes` or no status file leaves a case out of the fit.
+    - A worker run that stops with status 19 is left out of the fit, as a run with status 29 is.
     - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
     - A key that is not in the table below stops the study at start.
 
@@ -360,7 +361,7 @@ The system prints the final results including:
 
 ### Failed and excluded simulations
 
-During the inference run, some PROTEUS simulations might crash or fail, or stop on a completion code listed in `failure_codes` (e.g. 11, maximum runtime reached). Status 29 (planet evaporated) is always excluded. The run carries on when there are failures unless `abort_on_failure` is set to `true` in the inference config. The study then starts no new simulations, but those already running finish first. Each failure is added to `failures.csv` in the output folder as it happens, and all failures are summarised at the end of the study. A study stopped by `abort_on_failure` keeps its `failures.csv` but prints no summary.
+During the inference run, some PROTEUS simulations might crash or fail, or stop on a completion code listed in `failure_codes` (e.g. 11, maximum runtime reached). Status 19 (volatile oxygen spent, so the run ends short of its target; see [When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)) and status 29 (planet evaporated) are always excluded. The run carries on when there are failures unless `abort_on_failure` is set to `true` in the inference config. The study then starts no new simulations, but those already running finish first. Each failure is added to `failures.csv` in the output folder as it happens, and all failures are summarised at the end of the study. A study stopped by `abort_on_failure` keeps its `failures.csv` but prints no summary.
 
 A failed or excluded simulation is recorded in `data.csv` with the objective value -20, but the Gaussian process is fitted to the scored simulations only, so that value does not distort the surrogate. The parameters of a failed simulation still count as evaluated, so the optimiser does not propose the same point again.
 

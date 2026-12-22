@@ -749,7 +749,8 @@ def test_get_interiordata_reports_an_unknown_config_key_cleanly(monkeypatch, tmp
 def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     """``proteus get interiordata`` downloads the structure EOS tables when the
     config selects the zalmoxis structure module, forwarding the configured
-    core / mantle / ice EOS identifiers.
+    core / mantle / ice EOS identifiers. Without the 'nur' rheology it asks for no
+    2-phase moduli pair; with it, the same call asks for that pair.
     """
     from types import SimpleNamespace
 
@@ -757,10 +758,10 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     calls = []
 
     def fake_download_zalmoxis_eos(
-        *, mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair
+        *, mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair, rheology_pair
     ):
         calls.append(
-            ('zalmoxis_eos', mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair)
+            (mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair, rheology_pair)
         )
 
     fake_config = SimpleNamespace(
@@ -788,10 +789,17 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     cfg.write_text('unused')
 
     res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
-    assert res.exit_code == 0
+    assert res.exit_code == 0, res.output
     # ice_layer_eos None must be coerced to '' (the downloader's no-ice value),
     # not passed through as None.
-    assert calls == [('zalmoxis_eos', 'PALEOS:MgSiO3', 'PALEOS:iron', '', '', False)]
+    assert calls == [('PALEOS:MgSiO3', 'PALEOS:iron', '', '', False, False)]
+
+    # the 'nur' rheology adds the 2-phase moduli pair to the same call
+    calls.clear()
+    fake_config.interior_energetics = SimpleNamespace(rheology_elastic_prf='nur')
+    res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
+    assert res.exit_code == 0, res.output
+    assert calls == [('PALEOS:MgSiO3', 'PALEOS:iron', '', '', False, True)]
 
 
 @pytest.mark.unit
@@ -1549,7 +1557,7 @@ def test_cli_does_not_convert_unrelated_value_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'Proteus', boom)
 
     cfg = tmp_path / 'cfg.toml'
-    cfg.write_text('config_version = "3.1"\n')
+    cfg.write_text('config_version = "3.3"\n')
 
     res = runner.invoke(cli.cli, ['start', '-c', str(cfg), '--offline'])
     assert res.exit_code != 0
@@ -1585,7 +1593,7 @@ def test_grid_reports_an_unknown_key_in_the_base_config_cleanly(tmp_path, monkey
 
     grid_toml = tmp_path / 'run.grid.toml'
     grid_toml.write_text(
-        'config_version = "3.1"\n'
+        'config_version = "3.3"\n'
         'output = "cli_typo_grid"\n'
         'symlink = ""\n'
         f'ref_config = "{base_path}"\n'
@@ -3704,7 +3712,7 @@ def test_update_all_warns_when_standard_modules_missing(monkeypatch, tmp_path):
     real_version = importlib.metadata.version
 
     def fake_version(pkg):
-        if pkg in ('fwl-morrigan', 'fwl-vulcan', 'atmodeller'):
+        if pkg in ('fwl-morrigan', 'fwl-vulcan', 'fwl-atmodeller'):
             raise importlib.metadata.PackageNotFoundError(pkg)
         return real_version(pkg)
 
@@ -3737,7 +3745,7 @@ def test_update_all_warns_only_for_absent_module(monkeypatch, tmp_path):
     def fake_version(pkg):
         if pkg == 'fwl-vulcan':
             raise importlib.metadata.PackageNotFoundError(pkg)
-        if pkg in ('fwl-morrigan', 'atmodeller'):
+        if pkg in ('fwl-morrigan', 'fwl-atmodeller'):
             return '1.0.0'
         return real_version(pkg)
 
@@ -4341,7 +4349,7 @@ def test_a_failed_cvode_install_warns_and_the_command_goes_on(
 
     out = res.output.replace('\n', ' ')
     assert res.exit_code == 0, res.output
-    assert '[!] CVODE (scikits-odes-sundials)' in out
+    assert '[!] CVODE (sundials4py==7.9.0)' in out
     assert 'stops at setup until it does' in out
     assert 'bash tools/get_cvode.sh' in out
     assert 'radau' in out and 'bdf' in out

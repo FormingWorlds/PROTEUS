@@ -81,8 +81,12 @@ def _batch(s, D):
 
 
 def _iw_oneill_eggins_2002(T):
-    """log10 fO2 of IW, O'Neill & Eggins (2002) Eq 11 [T in K]: an independent
-    1 bar calibration, and the buffer the surface Delta-IW used before H21."""
+    """Return log10 fO2 for Fe(s) + 0.5 O2 = FeO(liq) at 1 bar, with T in K.
+
+    O'Neill & Eggins (2002), Table 6, p. 163, give the liquid FeO reference.
+    They cite Barin et al. (1989) and O'Neill & Pownceby (1993), whose
+    Eqs. 8a-c (p. 308) describe the solid iron-wüstite buffer.
+    """
     return 2 * (-244118 + 115.559 * T - 8.474 * T * np.log(T)) / (np.log(10) * 8.31441 * T)
 
 
@@ -531,8 +535,8 @@ def test_surface_delta_iw_is_eq13_at_1_bar_and_the_outgassing_temperature(caplog
     # value evaluated at T_magma itself could not pass the check above.
     cold, cold_state, _ = results[302.342]
     assert diw_at(302.342, cold_state) < cold - 5.0
-    # Buffer guard: at 3500 K the O'Neill & Eggins buffer sits 1.1 dex below
-    # H21, so an offset taken against it would fail the check above.
+    # Using the extrapolated liquid FeO reference instead of H21 at 3500 K
+    # would raise the offset by 1.1 dex.
     hot, hot_state, _ = results[3500.0]
     bower = _log10_fO2_surface(hot_state.redox_ratio, 3500.0, hot_state.X)
     assert bower - _iw_oneill_eggins_2002(3500.0) > hot + 1.0
@@ -1139,18 +1143,31 @@ def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
     assert float(iw[2]) - hcp_value > 40.0
 
 
+@pytest.mark.parametrize('T', [300.0, 1000.0, 2500.0, 8149.0, 1.0e5])
+def test_the_iw_buffer_is_sastre27_and_equals_hirschmann_at_1_bar(T):
+    """PROTEUS names the sastre27 IW buffer. Its 1 bar dispatcher, CALLIOPE's sastre27 method at
+    1 bar and the pressure-dependent Hirschmann (2021) fit at 1 bar give the same value."""
+    from proteus.interior_chem.redox import _IW, IW_BUFFER
+
+    assert IW_BUFFER == 'sastre27'
+    fit = float(_IW.hirschmann(T, 1.0))
+    assert _IW(T, -2.5) == pytest.approx(fit - 2.5, rel=0, abs=1e-12)
+    assert float(_IW.sastre27(T, 1.0)) == pytest.approx(fit, rel=0, abs=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope():
-    """The Hirschmann (2021) IW buffer agrees with the independent O'Neill &
-    Eggins (2002) calibration at 1 bar near 1500 K, and its pressure slope at
-    2000 K matches 2 dV/(R T ln10) for Fe + 1/2 O2 = FeO with the ambient
-    molar volumes of wustite (12.06 cm3/mol) and iron (7.09 cm3/mol).
+    """Compare the Hirschmann (2021) IW buffer with the liquid FeO reference.
 
-    Both are calibrations of the same equilibrium, so they differ by tenths
-    of a log unit; a wrong coefficient or a missing T ln T term moves the
-    1-bar value by whole log units. The slope estimate neglects compression
-    and thermal expansion, hence the 25 % tolerance.
+    At 1 bar and 1500 K the two values differ by about 0.22 dex. The IW
+    buffer uses solid wüstite, whereas O'Neill & Eggins (2002), Table 6,
+    use liquid FeO.
+
+    At 2000 K the IW pressure slope is approximately 2 dV/(R T ln10)
+    for Fe + 1/2 O2 = FeO with the ambient molar volumes of wüstite
+    (12.06 cm3/mol) and iron (7.09 cm3/mol). The estimate neglects
+    compression and thermal expansion, hence the 25 % tolerance.
     """
     import math
 
@@ -2834,3 +2851,26 @@ def test_unknown_metal_saturation_relaxation_raises():
     with pytest.raises(ValueError, match='metal_saturation_relaxation'):
         update_melt_redox(interior, {'T_magma': 2200.0}, config, dt=1.0)
     assert interior.redox_state is None
+
+
+def test_a_calliope_without_the_sastre27_buffer_fails_the_import_with_the_floor(monkeypatch):
+    """A CALLIOPE older than 26.12.5 has no sastre27 buffer: importing redox names the floor and
+    the installed version instead of CALLIOPE's bare ValueError."""
+    import importlib
+
+    import calliope
+    import calliope.oxygen_fugacity as fo2
+
+    import proteus.interior_chem.redox as redox
+
+    monkeypatch.setattr(fo2, 'FO2_MODELS', ('hirschmann', 'fischer', 'oneill'))
+    monkeypatch.setattr(calliope, '__version__', '26.11.8', raising=False)
+    try:
+        with pytest.raises(Exception) as err:
+            importlib.reload(redox)
+        assert err.type is ImportError, err.value
+        assert 'fwl-calliope>=26.12.5' in str(err.value) and '26.11.8' in str(err.value)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(redox)
+    assert redox.IW_BUFFER == 'sastre27'

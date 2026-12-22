@@ -1,6 +1,6 @@
 # Postprocessing and chemistry
 
-After a PROTEUS simulation has run, its atmospheric state can be postprocessed to compute detailed chemistry, synthetic observations, and multi-angle thermal profiles. This page covers all three workflows.
+After a PROTEUS simulation has run, its atmospheric state can be postprocessed to compute detailed chemistry, synthetic observations, and multi-angle thermal profiles. This page covers chemistry and the thermal profiles; synthetic observations have their own page, [Synthetic observations](usage_observations.md).
 
 ## Atmospheric chemistry with VULCAN
 
@@ -100,7 +100,7 @@ By default VULCAN keeps the temperature and eddy diffusion ($K_{zz}$) profiles o
         agni_max_calls = 10
 ```
 
-PROTEUS sets AGNI up as it did for the snapshot, with the same configuration, surface condition and stellar spectrum, and loads the snapshot into it. Each time the chemistry reaches a steady state, AGNI solves the climate with VULCAN's composition, and VULCAN continues with the new temperature and $K_{zz}$ until an update leaves the temperature unchanged within `agni_T_rtol`. A positive `agni_call_frq` also updates the climate every that many VULCAN steps. AGNI's own equilibrium chemistry is off in these solves, and `atmos_chem.Kzz_const`, when set, keeps $K_{zz}$ fixed. The coupled climate is written to `data/<time>_chematm.nc`, beside the snapshot, and the log gives its net flux at the top of the atmosphere against that of the evolution. The interior does not see this climate: the coupled state is a diagnostic of the snapshot, not a step of the evolution. When the temperature settles, VULCAN saves the state from before that last update, the one its chemistry is steady for. A VULCAN run that stopped at its time or step limit, or with the climate still changing after `agni_max_calls` updates, is kept and reported with a warning. This needs `atmos_clim.module = "agni"` with `atmos_clim.agni.solve_energy = true`, since a prescribed profile does not respond to the composition.
+PROTEUS sets AGNI up as it did for the snapshot, with the same configuration, surface condition and stellar spectrum, and loads the snapshot into it. Each time the chemistry reaches a steady state, AGNI solves the climate with VULCAN's composition, and VULCAN continues with the new temperature and $K_{zz}$ until an update leaves the temperature unchanged within `agni_T_rtol`. The chemistry takes steps of at most $10^{11}$ s in a coupled run. VULCAN 26.12.02 loses hydrogen atoms at a rate of about $3\times10^{-17}$ per second when `atmos_chem.moldiff_on = true`, so longer steps would change the composition of the column after each climate update. An uncoupled run has no such step limit. If the atom ratios H/O or C/O of a closed column (no escape, no fixed surface, no condensation) change by more than 1 %, coupled or not, the log gives a warning. A positive `agni_call_frq` also updates the climate every that many VULCAN steps. AGNI's own equilibrium chemistry is off in these solves, and `atmos_chem.Kzz_const`, when set, keeps $K_{zz}$ fixed. The coupled climate is written to `data/<time>_chematm.nc`, beside the snapshot, and the log gives its net flux at the top of the atmosphere against that of the evolution. The interior does not see this climate: the coupled state is a diagnostic of the snapshot, not a step of the evolution. When the temperature settles, VULCAN saves the state from before that last update, the one its chemistry is steady for. A VULCAN run that stopped at its time or step limit, or with the climate still changing after `agni_max_calls` updates, is kept and reported with a warning. This needs `atmos_clim.module = "agni"` with `atmos_clim.agni.solve_energy = true`, since a prescribed profile does not respond to the composition.
 
 ### Output files
 
@@ -175,86 +175,8 @@ See the [atmosphere and chemistry reference](../Reference/config/atmosphere.md) 
 
 ## Synthetic observations
 
-PROTEUS can generate synthetic transit and eclipse depth spectra from the
-simulated atmospheric state using [petitRADTRANS](https://petitradtrans.readthedocs.io/).
-Spectra are produced as "perfect" observations — no telescope noise model is
-applied — so they represent the intrinsic planetary signal.
-
-Access the synthetic-observation functionality via the CLI:
-
-```console
-proteus observe -c [cfgfile]
-```
-
-PROTEUS also runs this step automatically at the end of a simulation when
-`observe.module = "petitRADTRANS"` is set in the configuration file.
-
-### Composition sources
-
-Spectra are computed from composition sources controlled by `observe.source`:
-
-- `all` (default): run all available sources below
-- `outgas`, `profile`, or `offchem`: run only that source
-
-Available sources:
-
-| Source | Description | Skipped when |
-|--------|-------------|--------------|
-| `outgas` | Constant-with-height VMR from the outgassing module | Never |
-| `profile` | Full T(p) + VMR profile from the atmosphere NetCDF | `atmos_clim.module = "dummy"` |
-| `offchem` | Photochemical mixing ratios from VULCAN | `atmos_chem.module` is `none` |
-
-### Output files
-
-For each source, two CSV files are written to `observe/` inside the run
-directory:
-
-- `transit_<source>_synthesis.csv` — primary transit depth
-- `eclipse_<source>_synthesis.csv` — secondary eclipse depth
-
-Use `observe.spectrum_type` to choose which products are written:
-
-- `both` (default): writes both files above
-- `transit`: writes only `transit_<source>_synthesis.csv`
-- `eclipse`: writes only `eclipse_<source>_synthesis.csv`
-
-Both files are tab-separated with the following column layout:
-
-| Column | Description |
-|--------|-------------|
-| `Wavelength/um` | Wavelength \[μm\] |
-| `None/ppm` | Baseline depth \[ppm\] with all species present |
-| `<SPECIES>_removed/ppm` | Depth \[ppm\] with that species removed (one column per line species in the mix) |
-
-Set `observe.remove_one_gas = false` to disable the
-`<SPECIES>_removed/ppm` columns and write baseline-only spectra.
-
-The baseline column uses the full set of line species found in the
-petitRADTRANS opacity table directory (`$FWL_DATA/prt/input_data`). Species
-below the `clip_vmr` threshold are excluded.
-
-### Plotting
-
-The `plot_spectra` diagnostic produces a two-panel PDF figure:
-
-- **Upper panel**: primary transit depth as a function of wavelength.
-- **Lower panel**: secondary eclipse depth as a function of wavelength.
-
-Both panels overlay the baseline spectrum (black) with all per-species
-removed spectra (coloured by species). The figure is saved to
-`plots/plot_spectra_profile.pdf` (or `.png` depending on `params.out.plot_fmt`).
-
-<figure markdown="span">
-  ![Example synthetic spectrum: transit and eclipse depth with per-species overlays](../assets/example_spectrum.png)
-  <figcaption><b>Example <code>plot_spectra</code> output.</b>
-  Upper panel: primary transit depth \[ppm\]. Lower panel: secondary eclipse depth \[ppm\].
-  The black line is the baseline (all species present); coloured lines show the spectrum
-  with each gas removed in turn.</figcaption>
-</figure>
-
-See the [Observations configuration reference](../Reference/config/observe.md)
-for all available options.
-
+Transit and eclipse spectra of the simulated planet, with or without JWST
+noise, have their own page: [Synthetic observations](usage_observations.md).
 
 ## Multiprofile analysis with AGNI
 
@@ -270,4 +192,4 @@ This example computes results for four zenith angles (`0, 36, 45, 89`), but the 
 
 ---
 
-**See also:** [Usage overview](usage.md) | [Running and output](usage_running.md) | [Atmosphere and chemistry reference](../Reference/config/atmosphere.md) | [Observations reference](../Reference/config/observe.md) | [VULCAN submodule](https://proteus-framework.org/VULCAN/)
+**See also:** [Usage overview](usage.md) | [Running and output](usage_running.md) | [Atmosphere and chemistry reference](../Reference/config/atmosphere.md) | [Synthetic observations](usage_observations.md) | [Observations reference](../Reference/config/observe.md) | [VULCAN submodule](https://proteus-framework.org/VULCAN/)

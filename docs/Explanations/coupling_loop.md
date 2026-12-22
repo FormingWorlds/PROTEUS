@@ -71,7 +71,9 @@ upstream modules.
 3. **Structure update** (`update_structure_from_interior`): If Zalmoxis is
    active and a structure update is triggered (by elapsed time, melt fraction
    change, or temperature change exceeding configured thresholds), recomputes
-   the hydrostatic density profile and planet radius.
+   the hydrostatic density profile and planet radius. In every iteration the
+   loop then checks that `gravity` follows `M_int` and `R_int` (see
+   [Surface gravity follows the interior mass](#surface-gravity-follows-the-interior-mass)).
 
 4. **Volatile trapping** (`run_trapping`): With `outgas.trap_mode = "front"`,
    buries part of the dissolved volatiles in the mantle that froze over the
@@ -285,7 +287,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance; not checked on a row with `atm_fluxes_carried` = 1 |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
@@ -306,6 +308,19 @@ was introduced as part of the whole-planet oxygen accounting framework to
 prevent the mass budget from silently diverging.
 
 With `outgas.vapourise = true`, rock vapour enters the atmosphere without being taken from the interior, so the first mass conservation check is not applied. See [Model description](model.md#whole-planet-mass-is-not-conserved-when-vapourisation-is-enabled).
+
+## Surface gravity follows the interior mass
+
+Which gravity do the other modules read? The helpfile column `gravity` (m s$^{-2}$). It must equal $G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`, kg) the interior mass and $R_\mathrm{int}$ (`R_int`, m) the interior radius.
+
+`assert_gravity_follows_mass` checks this within a relative tolerance of $10^{-9}$ at 2 points of each iteration:
+
+1. after the interior and structure step, before trapping, outgassing and the atmosphere read `gravity`;
+2. before the row is written to the helpfile.
+
+A larger difference, or a value that is not finite, raises a `RuntimeError` and halts the simulation. See [The gravity that the other modules read](model.md#the-gravity-that-the-other-modules-read).
+
+**Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 
 ## Deadlock detection
 
@@ -463,14 +478,29 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 
 ## Energy conservation diagnostics
 
-When using the Aragog interior module, PROTEUS tracks cumulative energy
-conservation using a frozen-mass framing: the total thermal energy change
-of the mantle is compared against the sum of all flux integrals (interior
-heat flux, core-mantle boundary flux, radiogenic heating, tidal heating)
-accumulated over each solver call.
+Which heat sources enter the energy balance, and how does PROTEUS check it?
+The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes, `F_atm - F_radio - F_tidal` in W m$^{-2}$.
+With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
+In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
+If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
+The test skips rows that reuse atmospheric fluxes from an earlier solve.
+With the test enabled and `params.dt.method = "adaptive"`, the last 2 losses give an estimate of the time to equilibrium.
+This estimate can limit the next step, including [on resume](../Reference/output.md#heat-fluxes-on-resume).
 
-The diagnostic columns `E_residual_cons_J` and `E_residual_cons_frac` in
-the helpfile quantify the residual. Typical values are below 5% of the
-total cooling over multi-Myr runs. These columns are written on every run.
+Aragog and SPIDER divide radiogenic and tidal power (`Q_radio_W` and `Q_tidal_W`, in W) by the area at the top of the solver mesh.
+These fluxes measure heat production per unit area even when the mantle stores heat.
+With the default `interior_energetics.heat_tidal = false`, neither the NumPy nor the JAX solver in Aragog adds tidal heat to the mantle.
+Aragog then reports zero tidal power even if the orbit module supplies tidal rates.
+With `heat_tidal = true`, Aragog uses the latest tidal rates during initialisation.
+These rates can give nonzero power even when a step lasts zero seconds and adds no energy.
+Each shell contributes its rate in W kg$^{-1}$ times its [heated mass](../Reference/output.md#heat-sources-in-aragog-and-spider) in kg.
+At fixed shell volume, a rise in density increases this mass.
+The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) can then rise even as the rate per kilogram decays.
+
+For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
+These include the step integrals of radiogenic and tidal power, `step_dE_Q_radio_J` and `step_dE_Q_tidal_J`, in J.
+Multiplication of the final power by the duration of a step misses any change in power within the step.
+The helpfile gives the difference in joules (`E_residual_cons_J`) and as a fraction of the accumulated heat (`E_residual_cons_frac`).
+
 For a finer per-component flux decomposition in the Aragog NetCDF output,
-set `write_flux_diagnostics = true` (disabled by default).
+set `interior_energetics.write_flux_diagnostics = true` (disabled by default).

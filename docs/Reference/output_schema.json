@@ -30,6 +30,40 @@
       "consumers_possible": []
     },
     {
+      "name": "dt_hysteresis_remaining",
+      "unit": "1",
+      "description": "adaptive speed-up decisions still subject to the growth limit after this step",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "escape_dt_limit",
+      "unit": "yr",
+      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "semimajorax",
       "unit": "m",
       "description": "semi-major axis",
@@ -56,6 +90,7 @@
       "consumers": [
         "accretion",
         "escape",
+        "observe",
         "orbit",
         "plot",
         "star"
@@ -130,6 +165,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "orbit",
         "plot"
       ],
@@ -602,7 +638,8 @@
         "observe",
         "orbit",
         "outgas",
-        "plot"
+        "plot",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -631,7 +668,8 @@
         "interior_energetics",
         "interior_struct",
         "orbit",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -652,8 +690,8 @@
         "atmos_clim",
         "escape",
         "interior_energetics",
+        "interior_struct",
         "orbit",
-        "outgas",
         "plot",
         "utils"
       ],
@@ -967,10 +1005,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -984,10 +1027,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -1001,10 +1049,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -1753,6 +1806,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "plot",
         "star"
       ],
@@ -1789,6 +1843,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "star"
       ],
       "consumers_possible": []
@@ -1925,7 +1980,7 @@
     {
       "name": "F_tidal",
       "unit": "W m-2",
-      "description": "tidal heat flux arising at surface",
+      "description": "tidal power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1961,7 +2016,7 @@
     {
       "name": "F_radio",
       "unit": "W m-2",
-      "description": "radiogenic heat flux arising at surface",
+      "description": "radiogenic power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -2037,7 +2092,8 @@
         "atmos_clim",
         "interior_energetics",
         "interior_struct",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -2075,6 +2131,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/outgas/layer_trapping.py",
+          "condition": "always"
         }
       ],
       "consumers": [
@@ -2191,7 +2251,8 @@
       ],
       "consumers": [
         "interior_energetics",
-        "interior_struct"
+        "interior_struct",
+        "outgas"
       ],
       "consumers_possible": []
     },
@@ -2225,11 +2286,16 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
         "interior_energetics",
         "interior_struct",
+        "main loop",
         "outgas"
       ],
       "consumers_possible": []
@@ -2270,6 +2336,24 @@
       ],
       "consumers": [
         "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "M_int_struct",
+      "unit": "kg",
+      "description": "interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
+        }
+      ],
+      "consumers": [
+        "accretion",
+        "interior_struct"
       ],
       "consumers_possible": []
     },
@@ -2325,6 +2409,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
@@ -2367,6 +2455,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
@@ -2631,13 +2723,21 @@
     {
       "name": "Q_radio_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated radiogenic power",
+      "description": "instantaneous radiogenic power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],
@@ -2646,13 +2746,21 @@
     {
       "name": "Q_tidal_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated tidal power",
+      "description": "instantaneous tidal power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],
@@ -3073,7 +3181,7 @@
     {
       "name": "Cp_eff",
       "unit": "J kg-1 K-1",
-      "description": "effective mantle heat capacity",
+      "description": "mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -3204,7 +3312,9 @@
       ],
       "consumers": [
         "atmos_clim",
-        "main loop"
+        "main loop",
+        "observe",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -3238,7 +3348,8 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "main loop",
+        "observe"
       ],
       "consumers_possible": []
     },
@@ -3290,6 +3401,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "orbit",
         "plot"
       ],
@@ -3719,7 +3831,7 @@
     {
       "name": "fO2_shift_IW_derived",
       "unit": "log10 bar",
-      "description": "equilibrated IW-buffer offset",
+      "description": "offset of the fO2 from the CALLIOPE IW buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3727,6 +3839,31 @@
           "file": "src/proteus/outgas/atmodeller.py",
           "condition": "outgas.module = \"atmodeller\""
         },
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "fO2_shift_uncertainty",
+      "unit": "dex",
+      "description": "derived IW offset change inside the solver tolerance, 0 if not computed",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
         {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
@@ -3780,6 +3917,27 @@
       "consumers_possible": []
     },
     {
+      "name": "O_kg_seed",
+      "unit": "kg",
+      "description": "O budget seeded at the start offset, fO2 start mode",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "O_res",
       "unit": "kg",
       "description": "O mass-balance residual",
@@ -3803,7 +3961,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -3819,6 +3979,23 @@
         }
       ],
       "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_O_seed",
+      "unit": "K",
+      "description": "temperature of the O seed, fO2 start mode; 0 before it",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -3976,7 +4153,7 @@
     {
       "name": "esc_kg_cumulative",
       "unit": "kg",
-      "description": "cumulative mass lost to space (escape + impact stripping)",
+      "description": "cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4018,6 +4195,109 @@
       "consumers_possible": []
     },
     {
+      "name": "H_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative H the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "C_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative C the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative N the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "S_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative S the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox')",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "esc_clamp_frac",
       "unit": "1",
       "description": "requested per-step loss / escapable reservoir",
@@ -4041,7 +4321,7 @@
     {
       "name": "esc_step_kg",
       "unit": "kg",
-      "description": "loss applied on this step, after the cap",
+      "description": "mass escape took on this step, after the cap, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4067,7 +4347,7 @@
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4079,12 +4359,12 @@
     {
       "name": "trap_F_tl",
       "unit": "1",
-      "description": "trapped melt fraction applied this step",
+      "description": "melt mass fraction the mantle that solidified this step keeps",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4096,29 +4376,27 @@
     {
       "name": "trap_kg_step",
       "unit": "kg",
-      "description": "volatile mass buried this step, negative when remelting released it",
+      "description": "net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
-      "consumers": [
-        "outgas"
-      ],
+      "consumers": [],
       "consumers_possible": []
     },
     {
       "name": "trap_kg_cumulative",
       "unit": "kg",
-      "description": "net volatile mass buried since the run began",
+      "description": "net volatile mass trapped since the run began",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4130,12 +4408,12 @@
     {
       "name": "trap_branch",
       "unit": "1",
-      "description": "drainage regime code: 0 no front (a freezing step still buries by crystal partitioning), 1 Darcy, 2 matrix, 3 guard, 6 no interior state, 7 remelting",
+      "description": "diagnostic regime code: 0 no front and no node drained (a freezing step still traps by crystal partitioning), 1 Darcy, 2 matrix, 3 no-drainage bound, 6 no interior profiles, 7 return by remelting",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4147,12 +4425,12 @@
     {
       "name": "trap_tau_D",
       "unit": "yr",
-      "description": "percolation time at the top of the front",
+      "description": "percolation time at the top of the freezing front, the thickest mush layer in the layer scheme",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4162,12 +4440,12 @@
     {
       "name": "trap_tau_s",
       "unit": "yr",
-      "description": "matrix deformation time",
+      "description": "matrix deformation time of the freezing front, the thickest mush layer in the layer scheme",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4177,12 +4455,12 @@
     {
       "name": "trap_t_res",
       "unit": "yr",
-      "description": "parcel residence time in the front",
+      "description": "residence time in the mush of the melt that reached the porosity floor",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4192,12 +4470,12 @@
     {
       "name": "trap_n_front",
       "unit": "1",
-      "description": "nodes spanned by the freezing front",
+      "description": "nodes of the freezing front, the thickest mush layer in the layer scheme",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4207,12 +4485,12 @@
     {
       "name": "trap_L_front",
       "unit": "m",
-      "description": "freezing-front thickness",
+      "description": "thickness of the freezing front, the thickest mush layer in the layer scheme",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4222,12 +4500,12 @@
     {
       "name": "trap_v_front",
       "unit": "m s-1",
-      "description": "freezing-front speed",
+      "description": "front speed from the mass crystallised, at the base of the front or of the thickest mush layer",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4242,7 +4520,7 @@
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4252,16 +4530,120 @@
     {
       "name": "trap_w_matrix_over_vf",
       "unit": "1",
-      "description": "matrix speed over front speed",
+      "description": "matrix speed at the top of the front over the front speed, 0 in the layer scheme",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_n_exited",
+      "unit": "1",
+      "description": "mush nodes that reached the porosity floor this step, layer scheme",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_frac_bound",
+      "unit": "1",
+      "description": "mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_n_substeps",
+      "unit": "1",
+      "description": "drainage attempts this step, including rejected sub-steps",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_n_mush",
+      "unit": "1",
+      "description": "mush nodes of the whole mesh, layer scheme; 0 in the front scheme",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
         {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_kg_returned",
+      "unit": "kg",
+      "description": "volatile mass trapping returned to the melt this step, by remelting or by drainage",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "trap_Phi_ocean",
+      "unit": "1",
+      "description": "melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it",
+      "group": "Solid-phase volatile trapping",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/trapping.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -4278,6 +4660,7 @@
       ],
       "consumers": [
         "accretion",
+        "interior_struct",
         "main loop"
       ],
       "consumers_possible": []
@@ -4325,13 +4708,13 @@
     {
       "name": "M_volatile_change",
       "unit": "kg",
-      "description": "cumulative element mass added to the Zalmoxis target : delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
+      "description": "cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
       "group": "Giant-impact accretion ledger",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_struct/common.py",
-          "condition": "interior_struct.module = \"zalmoxis\""
+          "condition": "interior_struct.module = \"zalmoxis\" or \"dummy\""
         }
       ],
       "consumers": [
@@ -4353,6 +4736,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4398,6 +4782,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4439,6 +4824,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4480,6 +4866,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4515,7 +4902,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4532,7 +4919,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4549,7 +4936,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4566,7 +4953,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4583,7 +4970,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4600,7 +4987,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4617,7 +5004,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4634,7 +5021,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4651,7 +5038,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4668,7 +5055,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4685,7 +5072,7 @@
       "origin": "<gas>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4702,7 +5089,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4719,7 +5106,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4736,7 +5123,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4753,7 +5140,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4770,7 +5157,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4787,7 +5174,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4804,7 +5191,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4821,7 +5208,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4838,7 +5225,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4855,7 +5242,7 @@
       "origin": "<element>_kg_trapped",
       "producers": [
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         }
       ],
@@ -4926,6 +5313,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -4963,7 +5354,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5076,7 +5467,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5114,7 +5505,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5349,6 +5740,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -5386,7 +5781,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5499,7 +5894,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5536,7 +5931,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5769,6 +6164,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -5806,7 +6205,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5919,7 +6318,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -5956,7 +6355,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6197,6 +6596,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -6238,7 +6641,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6364,7 +6767,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6406,7 +6809,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6646,6 +7049,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -6683,7 +7090,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6796,7 +7203,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -6833,7 +7240,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7066,6 +7473,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7103,7 +7514,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7216,7 +7627,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7253,7 +7664,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7486,6 +7897,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7523,7 +7938,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7636,7 +8051,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7673,7 +8088,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -7906,6 +8321,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7943,7 +8362,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8056,7 +8475,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8093,7 +8512,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8326,6 +8745,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -8363,7 +8786,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8476,7 +8899,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8513,7 +8936,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8746,6 +9169,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -8783,7 +9210,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8896,7 +9323,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -8933,7 +9360,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9166,6 +9593,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -9203,7 +9634,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9316,7 +9747,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9353,7 +9784,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9586,6 +10017,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -9623,7 +10058,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9744,7 +10179,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -9782,7 +10217,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10025,6 +10460,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -10062,7 +10501,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10183,7 +10622,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10221,7 +10660,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10464,6 +10903,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -10501,7 +10944,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10622,7 +11065,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10660,7 +11103,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -10903,6 +11346,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -10940,7 +11387,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -11061,7 +11508,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -11099,7 +11546,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -11342,6 +11789,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -11379,7 +11830,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -11500,7 +11951,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -11538,7 +11989,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22215,7 +22666,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22257,7 +22708,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22380,7 +22831,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22418,7 +22869,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22458,6 +22909,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -22545,7 +23000,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22583,7 +23038,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22706,7 +23161,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22744,7 +23199,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22867,7 +23322,7 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -22905,7 +23360,7 @@
           "condition": "always"
         },
         {
-          "file": "src/proteus/outgas/trapping.py",
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
           "condition": "always"
         },
         {
@@ -31036,6 +31491,12 @@
       "function": "reservoir_mass"
     },
     {
+      "file": "src/proteus/interior_struct/common.py",
+      "kind": "read",
+      "reason": "dynamic key f'{e}_kg_{r}'",
+      "function": "warn_dry_gravity"
+    },
+    {
       "file": "src/proteus/observe/petitRADTRANS.py",
       "kind": "read",
       "reason": "dynamic key key",
@@ -31044,13 +31505,13 @@
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key f'{sp}_kg_{r}'",
-      "function": "_populate_volatile_element_reservoirs"
+      "reason": "dynamic key k",
+      "function": "calc_surface_pressures_atmodeller"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key key",
+      "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
     },
     {

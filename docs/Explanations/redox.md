@@ -8,11 +8,11 @@ See [Planet configuration](../Reference/config/planet.md) for configuration fiel
 
 ## Why track the redox state
 
-With the default `planet.fO2_source = "user_constant"`, outgassing uses a fixed oxygen-fugacity offset from the iron-wüstite (IW) buffer:
+The [free oxygen budget](fo2_start.md) is the mass of oxygen available to the chemistry solver. By default, the solver finds the oxygen fugacity that gives this mass (`planet.fO2_source = "from_O_budget"`).
+The first solve sets that inventory at the chosen offset from the iron-wüstite (IW) buffer unless you specify an oxygen budget.
+To hold the offset at `outgas.fO2_shift_IW`, set `planet.fO2_source = "user_constant"`.
 
-`outgas.fO2_shift_IW`.
-
-In a crystallizing magma ocean, this offset can evolve. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.
+Neither of these settings follows the iron in the melt. In a crystallising magma ocean, the iron ratio changes. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.
 
 Setting `planet.fO2_source = "from_mantle_redox"` enables this calculation. PROTEUS then derives the outgassing $f_{\rm O_2}$ from the tracked Fe$^{3+}$/Fe$^{2+}$ ratio at every coupling step.
 
@@ -45,7 +45,7 @@ Setting `planet.fO2_source = "from_mantle_redox"` enables this calculation. PROT
 
 | Key | Meaning | Default |
 |---|---|---|
-| `planet.fO2_source` | Set to `"from_mantle_redox"` to enable the tracker. Other values disable it. | `"user_constant"` |
+| `planet.fO2_source` | Set to `"from_mantle_redox"` to enable the tracker. Other values disable it. | `"from_O_budget"` |
 | `planet.interior_chem.ferric_fraction_initial` | Initial melt Fe$^{3+}$/Fe$_{\rm T}$, $f_0$, in the interval $(0,1)$. | `0.1` |
 | `planet.interior_chem.metal_saturation` | Off by default. `true` adds a check for Fe-metal saturation (3FeO = 2FeO$_{1.5}$ + Fe) between crystallization steps, following Schaefer et al. (2024, Section 2.7), and counts cells below $\phi=0.15$ as solid. This page describes the model with `false`; the module docstring of `interior_chem/redox.py` describes the metal step. | `false` |
 | `planet.interior_chem.partition_coefficients` | Fe$^{2+}$ and Fe$^{3+}$ partition coefficients: `"mgsio3"` (bridgmanite and pyroxenes), `"bulk_BSE"` (bulk values of the Schaefer et al. layers) or `"mgsio3_kd"` (`"mgsio3"` with a pressure- and temperature-dependent Fe$^{2+}$ coefficient in bridgmanite and post-perovskite); see [step 4](#4-partition-iron-into-the-new-solid). | `"mgsio3"` |
@@ -84,7 +84,7 @@ It carries three pieces of state between steps:
     5. **With `metal_saturation = true`:** run the metal step in one melt cell (module docstring of `interior_chem/redox.py`).
     6. Evaluate the radial $\log_{10}f_{\rm O_2}$ profile at each melt cell's $T_i$, at 1 bar or, with the pressure term, at $P_i$, and store the index of the uppermost melt cell (diagnostic only).
     7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021)[^cite-hirschmann2021] buffer.
-    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE applies it to the same Hirschmann (2021) buffer.
+    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE and the atmodeller wrapper apply it to the same Hirschmann (2021) buffer.
 
 <figure markdown="span">
   ![Position of the redox tracker in one coupling step](../assets/redox/redox_flow.svg#only-light){ width="760" }
@@ -349,9 +349,9 @@ $X_{\rm SiO_2}$, $X_{\rm TiO_2}$, $X_{\rm MgO}$, $X_{\rm CaO}$, $X_{\rm NaO_{0.5
 
 PROTEUS inverts this equation to obtain $\log_{10}f_{\rm O_2}$.
 
-The coefficients are the unrounded values from Schaefer et al. (2024) Table 4:
+PROTEUS uses the coefficients in `fO2lowP_H22.m` from the archive of Schaefer & Elkins-Tanton (2025)[^cite-schaefer2025].
 
-- $a=0.19317$,
+- $a=0.19317$ (Table 4 of Schaefer et al. (2024) gives $0.1917$),
 - $b=-4.51412/2.303$,
 - $c=9574.293/2.303$ K,
 - $\Delta C_p=33.25$ J K$^{-1}$ mol$^{-1}$,
@@ -427,7 +427,7 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. For atmodeller see [The IW buffer of atmodeller](#the-iw-buffer-of-atmodeller).
+Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('sastre27')` at 1 bar for the surface, which there returns the Hirschmann (2021) value, and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. For atmodeller see [The IW buffer of atmodeller](#the-iw-buffer-of-atmodeller).
 
 The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
@@ -454,7 +454,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 
 ### The IW buffer of atmodeller
 
-atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold the boundary temperature $T'$ to 1000-4300 K, so its 1 bar buffer switches to the hcp branch and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
+The atmodeller wrapper evaluates the same CALLIOPE buffer, `OxygenFugacity(IW_BUFFER)`, at 1 bar and at the temperature of the solve. `IW_BUFFER` is `'sastre27'`, the name of a CALLIOPE buffer that gives the value of the Hirschmann (2021) fit at 1 bar. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 dex lower at 700 K (1 dex is a factor of 10 in $f_{\rm O_2}$) and switches to the hcp branch above 8148 K; the wrapper uses it only under `planet.fO2_source = "user_constant"` below 1000 K ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
 
 ## Outputs
 
@@ -535,7 +535,7 @@ The unit tests in `tests/interior_chem/test_redox.py` check that:
 - surface $\Delta$IW uses the Hirschmann (2022) relation at 1 bar and $T_{\rm out}$ minus the Hirschmann (2021) IW buffer;
 - the real melt-fraction change determines how much iron crystallizes;
 - a step that freezes the whole melt of a cell moves all of that cell's iron into the solid for any $D$, the reservoirs stay non-negative, and the melt FeO + FeO$_{1.5}$ stays below the melt mass down to the 0.05 cutoff, below which the state is held;
-- the Hirschmann (2021) buffer agrees with an independent 1-bar IW calibration near 1500 K and has the expected pressure dependence;
+- at 1 bar and 1500 K, the Hirschmann (2021) IW buffer lies about 0.22 dex below the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002] (tolerance 0.3 dex), and at 2000 K its pressure slope is positive and agrees with the estimate from solid molar volumes to within 25%;
 - a remelting cell returns the remelted share of its solid's iron, total iron is conserved between melt and solid, and remelting back to the initial melt fraction restores $f_0$;
 - a run resumed from a snapshot reaches the same final reservoirs as an uninterrupted run.
 
@@ -563,8 +563,12 @@ This is a check of the crystallization step on their sequence, not a coupled run
 
 [^cite-dragulet2024]: F. Dragulet, L. Stixrude, *[Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite](https://doi.org/10.1029/2023GL107979)*, Geophysical Research Letters, 51, e2023GL107979, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107979D/abstract).
 
-[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://arxiv.org/abs/2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
+[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://doi.org/10.48550/arXiv.2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
 
 [^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
-[^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
+[^cite-mallmann2009]: G. Mallmann, H. St. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
+
+[^cite-schaefer2025]: L. Schaefer, L. Elkins-Tanton, *[Ferric iron evolution in magma ocean models](https://doi.org/10.25740/yg376bh0915)*, Stanford Digital Repository, 2025.
+
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).

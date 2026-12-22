@@ -24,6 +24,7 @@ import os
 import re
 import sys
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -32,18 +33,17 @@ import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
 
+from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import (
     _ARAGOG_CALL_ENERGY_KEYS,
     _clear_jax_caches_after_resolve,
+    _commit_structure_refs,
     _eos_grid_extent_up_step,
     _prevent_warming_clamp_active,
-    _refresh_composition_sentinels,
     remelt_mantle,
-    restore_structure_trigger_state,
     run_interior,
-    store_structure_trigger_state,
     update_structure_from_interior,
 )
 
@@ -66,6 +66,18 @@ def remelt_core_hold(monkeypatch):
 
 
 PROTEUS_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _update_from_refs(
+    dirs, config, hf_row, interior_o, ref_time, ref_T_magma, ref_Phi, **kwargs
+):
+    """Run update_structure_from_interior from the given references of the last update:
+    time [yr], T_magma [K] and Phi_global. Returns the references the row holds after it."""
+    hf_row.update(
+        struct_ref_time=ref_time, struct_ref_T_magma=ref_T_magma, struct_ref_Phi=ref_Phi
+    )
+    update_structure_from_interior(dirs, config, hf_row, interior_o, **kwargs)
+    return hf_row['struct_ref_time'], hf_row['struct_ref_T_magma'], hf_row['struct_ref_Phi']
 
 
 def _ns_prevent_warming(prevent_warming: bool, module: str = 'aragog'):
@@ -162,9 +174,7 @@ def test_update_disabled():
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         return_value=(3.504e6, None),
     ) as mock_solver:
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert result == (0.0, 3000.0, 0.8)
     # Side-effect discrimination: the disabled branch must NOT invoke
     # the Zalmoxis solver. Catches a regression that ran the solver
@@ -208,7 +218,7 @@ def test_force_baseline_solves_when_dynamic_updates_disabled():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
+        result = _update_from_refs(
             dirs, config, hf_row, interior_o, 0.0, 9999.0, 0.999, force=True
         )
 
@@ -251,9 +261,7 @@ def test_force_baseline_ignores_unmet_triggers():
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         return_value=(3.504e6, None),
     ) as mock_unforced:
-        unforced = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80
-        )
+        unforced = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
     mock_unforced.assert_not_called()
     assert unforced == (0.0, 3000.0, 0.80)
 
@@ -266,7 +274,7 @@ def test_force_baseline_ignores_unmet_triggers():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        forced = update_structure_from_interior(
+        forced = _update_from_refs(
             dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80, force=True
         )
     mock_forced.assert_called_once()
@@ -319,9 +327,7 @@ def test_force_baseline_warns_when_swap_exceeds_mesh_max_shift(tmp_path, caplog)
             patch('proteus.interior_energetics.wrapper.gc.collect'),
             caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.wrapper'),
         ):
-            update_structure_from_interior(
-                dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8, force=True
-            )
+            _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8, force=True)
         return dirs
 
     interior_o = _mock_interior_o()
@@ -347,8 +353,6 @@ def _dirs_hf_with_composition_delta():
     """Build dirs + hf_row carrying a dissolved-H2O fraction change that is
     above the composition trigger threshold (w 1.0e-3 -> 2.0e-3, dw = 100%)."""
     dirs = _mock_dirs()
-    dirs['_last_w_H2O_liquid'] = 1.0e-3
-    dirs['_last_w_H2_liquid'] = 0.0
     hf_row = {
         'Time': 100.0,
         'T_magma': 3000.0,
@@ -358,6 +362,8 @@ def _dirs_hf_with_composition_delta():
         'M_mantle': 4.0e24,
         'H2O_kg_liquid': 8.0e21,  # / M_mantle -> w_new = 2.0e-3
         'H2_kg_liquid': 0.0,
+        'struct_ref_w_H2O_liquid': 1.0e-3,
+        'struct_ref_w_H2_liquid': 0.0,
     }
     return dirs, hf_row
 
@@ -400,7 +406,7 @@ def test_force_baseline_suppresses_composition_eos_regeneration():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
     mock_gen_ctrl.assert_called_once()
 
     # Treatment: force=True with the identical composition delta must NOT regen.
@@ -418,9 +424,7 @@ def test_force_baseline_suppresses_composition_eos_regeneration():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 9999.0, 0.999, force=True
-        )
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 9999.0, 0.999, force=True)
     # Reached the solver (not a vacuous pass) but suppressed the regeneration.
     mock_solver.assert_called_once()
     mock_gen_forced.assert_not_called()
@@ -469,9 +473,7 @@ def test_force_baseline_lands_on_unclamped_callable_mesh():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 9999.0, 0.999, force=True
-        )
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 9999.0, 0.999, force=True)
 
     mock_blend.assert_called_once()
     # Clamp disabled on the baseline: the full callable mesh is kept at any shift.
@@ -508,9 +510,7 @@ def test_ceiling_trigger():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     # Should have triggered: last_struct_time updated to current
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
     # Trigger discrimination: the ceiling branch must actually invoke
@@ -551,9 +551,7 @@ def test_tmagma_trigger():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
     assert result[0] == pytest.approx(200.0, rel=1e-12)
     # Trigger discrimination: a 4% T change crosses the 3% threshold,
     # so the solver must run. Catches a regression that swapped the
@@ -583,9 +581,7 @@ def test_tmagma_no_trigger():
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         return_value=(3.504e6, None),
     ) as mock_solver:
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
     assert result[0] == pytest.approx(0.0, abs=1e-12)  # Not triggered
     # No-trigger discrimination: the solver must NOT run when dT/T is
     # below threshold. Catches a regression that fired the solver and
@@ -625,9 +621,7 @@ def test_phi_trigger():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 2990.0, 0.80
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 2990.0, 0.80)
     assert result[0] == pytest.approx(200.0, rel=1e-12)
     # Trigger discrimination: a 0.1 absolute drop in Phi crosses the
     # 0.05 threshold, so the solver must run. The phi trigger branch
@@ -658,9 +652,7 @@ def test_phi_no_trigger():
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         return_value=(3.504e6, None),
     ) as mock_solver:
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.80)
     assert result[0] == pytest.approx(0.0, abs=1e-12)  # Not triggered
     # No-trigger discrimination: dPhi = 0.02 < 0.05 threshold; the
     # solver must NOT run. Catches a regression that compared |dPhi|
@@ -694,9 +686,7 @@ def test_floor_blocks_update():
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         return_value=(3.504e6, None),
     ) as mock_solver:
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert result[0] == pytest.approx(0.0, abs=1e-12)  # Floor blocked
     # Floor discrimination: a 33% T change is well above the dT/T
     # threshold AND a 0.3 Phi drop is well above the Phi threshold;
@@ -730,7 +720,7 @@ def test_no_mesh_resets_convergence():
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     # No mesh file returned → convergence state reset
     assert dirs['mesh_shift_active'] is False
     assert dirs['mesh_convergence_steps'] == 0
@@ -784,7 +774,7 @@ def _capture_handoff(radius, temp):
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     mock_solver.assert_called_once()
     kwargs = mock_solver.call_args.kwargs
     return kwargs['temperature_function'], kwargs['temperature_arrays']
@@ -877,7 +867,7 @@ def _capture_solver_kwargs(config, interior_o):
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(
+        _update_from_refs(
             _mock_dirs(), config, hf_row, interior_o, 0.0, 2600.0, 0.3, force=True
         )
     mock_solver.assert_called_once()
@@ -961,9 +951,7 @@ def test_resolve_hands_the_core_table_of_the_live_state(monkeypatch):
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(
-            _mock_dirs(), config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        _update_from_refs(_mock_dirs(), config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert mock_solver.call_args.kwargs['core_temperature_arrays'] == ('core table',)
     assert len(calls) == 1
     assert calls[0][0] is config and calls[0][1] is interior_o and calls[0][3] is None
@@ -1051,9 +1039,7 @@ def test_full_update_with_mesh_blending(tmp_path):
         ),
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
 
     # Should have triggered (ceiling) and updated
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
@@ -1101,9 +1087,7 @@ def test_convergence_max_exceeded(tmp_path):
         ),
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
 
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
     # Exceeded max convergence steps → reset
@@ -1155,9 +1139,7 @@ def test_update_with_entropy_remap(tmp_path):
         patch('proteus.interior_energetics.spider.remap_entropy_for_new_mesh') as mock_remap,
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
 
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
     # Remap should have been called with latest JSON
@@ -1214,9 +1196,7 @@ def test_entropy_remap_radius_with_miscibility(tmp_path, r_solvus_frac, expected
         patch('proteus.interior_energetics.spider.remap_entropy_for_new_mesh') as mock_remap,
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
-        update_structure_from_interior(
-            dirs, config, hf_row, _mock_interior_o(), 0.0, 3000.0, 0.8
-        )
+        _update_from_refs(dirs, config, hf_row, _mock_interior_o(), 0.0, 3000.0, 0.8)
 
     radius = mock_remap.call_args.kwargs['radius_phys']
     assert radius == pytest.approx(expected_frac * R_int, rel=1e-12)
@@ -1268,9 +1248,7 @@ def test_entropy_remap_exception(tmp_path):
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
         # Should not raise
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
 
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
     # Exception-path discrimination: get_all_output_times raised, so it
@@ -1322,9 +1300,7 @@ def test_update_creates_prev_file(tmp_path):
         ),
         patch('proteus.interior_energetics.wrapper.gc.collect'),
     ):
-        result = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8
-        )
+        result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
 
     assert result[0] == pytest.approx(1100.0, rel=1e-12)
     # spider_mesh_prev should now be set
@@ -1724,7 +1700,7 @@ def test_structure_stale_flag_cleared_on_zalmoxis_success(tmp_path):
             return_value=0.0,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row_A, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row_A, interior_o, 0.0, 3000.0, 0.8)
     # Flag must be False after a successful call, and the flag must never
     # leak into the floats-only helpfile row.
     assert interior_o.structure_stale is False, (
@@ -1756,7 +1732,7 @@ def test_structure_stale_flag_cleared_on_zalmoxis_success(tmp_path):
             return_value=0.0,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row_B, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row_B, interior_o, 0.0, 3000.0, 0.8)
     assert interior_o.structure_stale is False, (
         'success path must keep the flag False on a fresh run'
     )
@@ -1789,7 +1765,7 @@ def test_structure_stale_flag_set_on_zalmoxis_failure(tmp_path):
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         side_effect=RuntimeError('mock convergence failure'),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert interior_o.structure_stale is True, 'fall-back path must set flag to True'
     assert '_structure_stale' not in hf_row, 'flag must not be written to hf_row'
     interior_o.write_structure_stale.assert_called_with(dirs['output'])
@@ -1799,7 +1775,7 @@ def test_structure_stale_flag_set_on_zalmoxis_failure(tmp_path):
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         side_effect=RuntimeError('mock convergence failure 2'),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert interior_o.structure_stale is True
 
     # Reset for any downstream tests.
@@ -1843,7 +1819,7 @@ def test_a_rejected_structure_update_restores_the_solve_keys_of_the_row(path):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(_mock_dirs(), config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(_mock_dirs(), config, hf_row, interior_o, lt, lT, lP)
     assert {k: hf_row[k] for k in before} == before
     assert interior_o.zalmoxis_fail_count == (0 if path == 'up_step' else 1)
     assert interior_o.structure_stale is (path != 'up_step')
@@ -1913,9 +1889,7 @@ def test_mass_anchor_violation_triggers_fallback(tmp_path):
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
     ):
-        update_structure_from_interior(
-            dirs_over, config, hf_row_over, interior_o, 0.0, 3000.0, 0.8
-        )
+        _update_from_refs(dirs_over, config, hf_row_over, interior_o, 0.0, 3000.0, 0.8)
     assert interior_o.structure_stale is True, (
         'mass-anchor violation must trigger fall-back (-> structure_stale=True)'
     )
@@ -1942,9 +1916,7 @@ def test_mass_anchor_violation_triggers_fallback(tmp_path):
             return_value=0.0,
         ),
     ):
-        update_structure_from_interior(
-            dirs_under, config, hf_row_under, interior_o, 0.0, 3000.0, 0.8
-        )
+        _update_from_refs(dirs_under, config, hf_row_under, interior_o, 0.0, 3000.0, 0.8)
     assert interior_o.structure_stale is False, (
         'sub-tolerance drift must NOT trigger fall-back '
         '(structure_stale=%r)' % interior_o.structure_stale
@@ -1975,9 +1947,7 @@ def test_mass_anchor_violation_triggers_fallback(tmp_path):
             return_value=0.0,
         ),
     ):
-        update_structure_from_interior(
-            dirs_no, config, hf_row_no_target, interior_o, 0.0, 3000.0, 0.8
-        )
+        _update_from_refs(dirs_no, config, hf_row_no_target, interior_o, 0.0, 3000.0, 0.8)
     # Must not raise, must not fall-back (graceful degrade for legacy
     # callers that haven't been updated to write M_int_target).
     assert interior_o.structure_stale is False
@@ -2049,7 +2019,7 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
         ),
         patch('proteus.interior_energetics.wrapper.np.savetxt'),
     ):
-        update_structure_from_interior(
+        _update_from_refs(
             dirs,
             config,
             hf_row,
@@ -2117,9 +2087,7 @@ def _call_with_success_solver(config, dirs, interior_o, hf_row, last_struct_time
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
-        out = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, last_struct_time, 3000.0, 0.8
-        )
+        out = _update_from_refs(dirs, config, hf_row, interior_o, last_struct_time, 3000.0, 0.8)
     return out, solver
 
 
@@ -2130,9 +2098,7 @@ def _call_with_failing_solver(config, dirs, interior_o, hf_row, last_struct_time
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
         side_effect=RuntimeError('mock failure'),
     ) as solver:
-        out = update_structure_from_interior(
-            dirs, config, hf_row, interior_o, last_struct_time, 3000.0, 0.8
-        )
+        out = _update_from_refs(dirs, config, hf_row, interior_o, last_struct_time, 3000.0, 0.8)
     return out, solver
 
 
@@ -2372,13 +2338,15 @@ def test_a_fresh_run_recovers_after_a_failed_first_resolve(tmp_path):
 
 
 # ============================================================================
-# JAX caches cleared after an accepted re-solve
+# JAX cache lifetime after an accepted re-solve
 # ============================================================================
 
 
-def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
-    """Run one ceiling-triggered re-solve with a mocked Zalmoxis solver; return the
-    Interior_t it updated."""
+_ACCEPTED_RADIUS_M = 6.36e6
+
+
+def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
+    """Run successive structure updates and return the interior and its final row."""
     config = _mock_config(update_interval=1e3, update_min_interval=0.0)
     config.interior_struct.zalmoxis.update_stale_ceiling = 0.0
     config.interior_energetics.module = module
@@ -2386,10 +2354,10 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
     dirs['output'] = str(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     interior_o = Interior_t(50)
+    interior_o.structure_stale = True  # Only an accepted update resets this flag.
     interior_o.radius = np.linspace(6.371e6, 3.504e6, 50)
     interior_o.temp = np.full(49, 3000.0)
     hf_row = {
-        'Time': 7e4,
         'T_magma': 3000.0,
         'Phi_global': 0.8,
         'R_int': 6.371e6,
@@ -2404,8 +2372,11 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
-    return interior_o
+        refs = (0.0, 3000.0, 0.8)
+        for step in range(updates):
+            hf_row['Time'] = 7e4 + step * 2e3
+            refs = _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    return interior_o, hf_row
 
 
 def _success_side(tmp_path, mass_factor=1.0):
@@ -2414,7 +2385,7 @@ def _success_side(tmp_path, mass_factor=1.0):
     def side(config, outdir, hf_row, **kwargs):
         hf_row['M_int'] = mass_factor * 5.972e24
         hf_row['M_int_target'] = 5.972e24
-        hf_row['R_int'] = 6.371e6
+        hf_row['R_int'] = _ACCEPTED_RADIUS_M
         return (3.504e6, str(tmp_path / 'mesh.dat'))
 
     return side
@@ -2432,29 +2403,106 @@ class _StubJax:
             raise self.error
 
 
+@pytest.fixture
+def linux_maps(monkeypatch):
+    """Supply binary proc files to the wrapper without changing the host platform."""
+    files = {'/proc/self/maps': b'a\nb\nc\n', '/proc/sys/vm/max_map_count': b'5\n'}
+
+    def proc_open(path, mode='r', *args, **kwargs):
+        """Open a simulated proc file, including the missing-file case."""
+        if path not in ('/proc/self/maps', '/proc/sys/vm/max_map_count'):
+            return open(path, mode, *args, **kwargs)
+        assert mode == 'rb'
+        if path not in files:
+            raise FileNotFoundError(path)
+        return BytesIO(files[path])
+
+    monkeypatch.setattr(wrapper, 'sys', SimpleNamespace(**vars(sys)))
+    wrapper.sys.platform = 'linux'
+    monkeypatch.setattr(wrapper, 'open', proc_open, raising=False)
+    return files
+
+
+def _cache_records(caplog):
+    """Include cache diagnostics attributed to the caller by the logging stack level."""
+    return [
+        r
+        for r in caplog.records
+        if r.name == wrapper.log.name
+        and (r.funcName == '_clear_jax_caches_after_resolve' or 'JAX caches' in r.getMessage())
+    ]
+
+
 @pytest.mark.unit
-def test_an_accepted_resolve_frees_the_compiled_jax_programs(tmp_path, caplog):
-    """An accepted re-solve of an Aragog run empties the JAX compile caches, so the
-    programs built for the previous structure no longer hold memory; one INFO line."""
+@pytest.mark.skipif(sys.platform != 'linux', reason='Requires the Linux process map')
+def test_jax_clear_releases_linux_maps(jit_jax):
+    """Compiled programs add real process maps and a cache clear releases some."""
+    x = jit_jax.numpy.arange(32, dtype=float)
+    jit_jax.jit(jit_jax.numpy.sin)(x).block_until_ready()
+    jit_jax.clear_caches()
+    before = wrapper._linux_map_count()
+    programs = [jit_jax.jit(lambda x, i=i: jit_jax.numpy.sin(x + i)) for i in range(50)]
+    for program in programs:
+        program(x).block_until_ready()
+    compiled = wrapper._linux_map_count()
+    jit_jax.clear_caches()
+    assert compiled > before
+    assert wrapper._linux_map_count() < compiled
+
+
+@pytest.mark.unit
+def test_skipped_structure_update_neither_counts_maps_nor_clears_jax(monkeypatch, linux_maps):
+    """Disabled updates skip both proc reads and the clear even above half the limit."""
+    config = _mock_config(update_interval=0)
+    config.interior_energetics.module = 'aragog'
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    row = {'Time': 500.0, 'T_magma': 3000.0, 'Phi_global': 0.8}
+    with patch.object(wrapper, 'open', wraps=wrapper.open) as reader:
+        refs = _update_from_refs(
+            _mock_dirs(), config, row, _mock_interior_o(), 0.0, 3000.0, 0.8
+        )
+    assert refs == (0.0, 3000.0, 0.8)
+    assert stub.calls == 0
+    reader.assert_not_called()
+
+
+@pytest.fixture
+def jit_jax():
+    """Enable JIT for cache probes even when the host disables it."""
     jax = pytest.importorskip('jax')
-    program = jax.jit(lambda x: 2.0 * x + 1.0)
-    program(1.0)
+    with jax.disable_jit(False):
+        yield jax
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('limit', [6, 7, 8])
+def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(
+    tmp_path, linux_maps, jit_jax, limit
+):
+    """Three maps at or below half the limit leave an unrelated JIT program warm."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
+    program = jit_jax.jit(lambda x: 2.0 * x + 1.0)
+    assert float(program(1.0)) == pytest.approx(3.0)
     assert program._cache_size() == 1
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
-    assert interior_o.structure_stale is False  # written on the success path only
-    assert program._cache_size() == 0
-    assert sum('JAX caches cleared' in r.getMessage() for r in caplog.records) == 1
-    assert float(program(1.0)) == pytest.approx(3.0)  # it compiles again on its next call
+    interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert program._cache_size() == 1
+    assert float(program(2.0)) == pytest.approx(5.0)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('side', 'module'),
-    [('failure', 'aragog'), ('mass anchor', 'aragog'), ('accepted', 'spider')],
+    [
+        ('failure', 'aragog'),
+        ('mass anchor', 'aragog'),
+        ('accepted', 'spider'),
+        ('accepted', 'boundary'),
+    ],
 )
 def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
-    tmp_path, monkeypatch, caplog, side, module
+    tmp_path, monkeypatch, caplog, side, module, linux_maps
 ):
     """A re-solve that fails, one whose result misses the mass anchor after the solver
     returned, and an accepted re-solve of a run without Aragog keep the JAX caches."""
@@ -2465,8 +2513,12 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
         'mass anchor': _success_side(tmp_path, 1.01),
         'accepted': _success_side(tmp_path),
     }[side]
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, effect, module=module)
+    with (
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
+        interior_o, _ = _resolve_call(tmp_path, effect, module=module)
+    reader.assert_not_called()
     fell_back = any(
         'Falling back to previous structure' in r.getMessage() for r in caplog.records
     )
@@ -2476,13 +2528,151 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
 
 
 @pytest.mark.unit
-def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch, caplog):
-    """A clear that raises is logged as a warning; the accepted structure stays accepted."""
-    stub = _StubJax(RuntimeError('mock clear failure'))
+def test_each_accepted_update_checks_the_current_map_count(tmp_path, monkeypatch, linux_maps):
+    """Cross half the limit in both directions on the same interior."""
+    stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    counts = iter((2, 3, 2, 4))
+    calls = []
+
+    def solve(*args, **kwargs):
+        """Set the number of maps for this update and record the preceding clears."""
+        calls.append(stub.calls)
+        linux_maps['/proc/self/maps'] = b'x\n' * next(counts)
+        return _success_side(tmp_path)(*args, **kwargs)
+
+    interior_o, row = _resolve_call(tmp_path, solve, updates=4)
+    assert calls == [0, 0, 1, 1] and stub.calls == 2
+    assert not interior_o.structure_stale
+    assert row['struct_ref_time'] == row['Time']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('limit', [4, 5])
+def test_an_accepted_resolve_clears_once_above_half(
+    tmp_path, linux_maps, jit_jax, caplog, limit
+):
+    """Three maps exceed half of either limit and clear a compiled program once."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
+    program = jit_jax.jit(lambda x: x + 1)
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
+    with (
+        patch.object(jit_jax, 'clear_caches', wraps=jit_jax.clear_caches) as clear,
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+    ):
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    clear.assert_called_once_with()
+    assert program._cache_size() == 0
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
+    records = [r for r in caplog.records if 'JAX caches cleared' in r.getMessage()]
+    assert [r.levelno for r in records] == [logging.INFO]
+    assert f'3 of {limit} maps' in records[0].getMessage()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('case', ['darwin', 'missing maps', 'missing limit', b'', b'0', b'NaN'])
+def test_unavailable_map_counts_keep_the_accepted_structure(
+    tmp_path, linux_maps, monkeypatch, caplog, case
+):
+    """Only Linux clears on missing counters, zero or a nonnumeric limit."""
+    if case == 'darwin':
+        wrapper.sys.platform = case
+    elif case == 'missing maps':
+        del linux_maps['/proc/self/maps']
+    elif case == 'missing limit':
+        del linux_maps['/proc/sys/vm/max_map_count']
+    else:
+        linux_maps['/proc/sys/vm/max_map_count'] = case
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
+    assert interior_o.structure_stale is False
+    assert interior_o.zalmoxis_fail_count == 0
+    assert stub.calls == int(case != 'darwin')
+    (record,) = _cache_records(caplog)
+    assert record.levelno == (logging.DEBUG if case == 'darwin' else logging.INFO)
+    assert (
+        'outside Linux' if case == 'darwin' else 'JAX caches cleared'
+    ) in record.getMessage()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, PermissionError, LookupError])
+def test_map_read_errors_keep_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
+):
+    """An interrupted scan clears even when the partial count is below half."""
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+
+    def interrupted_scan():
+        """Stop after the first mapping."""
+        yield b'x\n'
+        raise error_type('incomplete map scan')
+
+    maps = MagicMock()
+    maps.__enter__.return_value = interrupted_scan()
+    with (
+        patch.object(wrapper, 'open', side_effect=[BytesIO(b'5'), maps]),
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+    ):
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+    maps.__exit__.assert_called_once()
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
+    assert not interior_o.structure_stale and interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 1
+    (record,) = _cache_records(caplog)
+    assert record.levelno == logging.INFO and 'incomplete map scan' in record.getMessage()
+
+
+@pytest.mark.unit
+def test_jax_clear_counts_binary_map_records():
+    """Path bytes and a missing final newline do not change the map count."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(count=st.integers(1, 100), limit=st.integers())
+    def check(count, limit):
+        """Clear for a nonpositive limit or more than half the allowed maps."""
+        stub = _StubJax()
+        config = _mock_config()
+        config.interior_energetics.module = 'aragog'
+        maps = BytesIO((b'1000-2000 r--p /tmp/\xff\n' * count).rstrip(b'\n'))
+        cap = BytesIO(str(limit).encode())
+        system = SimpleNamespace(platform='linux', modules={'jax': stub})
+        with (
+            patch.object(wrapper, 'sys', system),
+            patch.object(wrapper, 'open', side_effect=[cap, maps], create=True),
+        ):
+            _clear_jax_caches_after_resolve(config)
+        assert stub.calls == int(count > limit // 2)
+        assert cap.closed and maps.closed
+
+    check()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, ValueError])
+def test_a_failed_cache_clear_keeps_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
+):
+    """A cache error must leave the accepted structure intact and produce a warning."""
+    stub = _StubJax(error_type('mock clear failure'))
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.INFO, logger=wrapper.log.name):
+        try:
+            interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+        except error_type as exc:
+            assert exc is not stub.error, 'The cache error interrupted the structure update'
+            raise
+    assert stub.calls == 1
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     messages = [(r.levelno, r.getMessage()) for r in caplog.records]
@@ -2491,23 +2681,26 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch
         'JAX caches not cleared after the structure re-solve: mock clear failure',
     ) in messages
     assert not any('Falling back' in m for _, m in messages)
+    assert [r.levelno for r in _cache_records(caplog)] == [logging.WARNING]
 
 
 @pytest.mark.unit
-def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog):
-    """Without jax in sys.modules nothing is imported or logged; with it, one call."""
-    config = _mock_config()
-    config.interior_energetics.module = 'aragog'
+@pytest.mark.parametrize('platform', ['linux', 'darwin'])
+def test_the_cache_clear_does_not_import_jax(
+    tmp_path, monkeypatch, caplog, linux_maps, platform
+):
+    """Without JAX, an accepted update skips imports, map reads and cache diagnostics."""
+    wrapper.sys.platform = platform
     monkeypatch.delitem(sys.modules, 'jax', raising=False)
-    before = set(sys.modules)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        _clear_jax_caches_after_resolve(config)
-    assert set(sys.modules) == before
-    assert not caplog.records
-    stub = _StubJax()
-    monkeypatch.setitem(sys.modules, 'jax', stub)
-    _clear_jax_caches_after_resolve(config)
-    assert stub.calls == 1
+    with (
+        caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert 'jax' not in sys.modules
+    reader.assert_not_called()
+    assert not _cache_records(caplog)
 
 
 # ============================================================================
@@ -2626,6 +2819,8 @@ def _make_run_interior_state(prev_f_int: float = 0.1):
         'M_mantle_liquid': 1.0e24,
         'M_mantle_solid': 3.0e24,
         'M_core': 2.0e24,
+        'M_int': 6.0e24,
+        'R_int': 6.371e6,
     }
     return hf_all, hf_row
 
@@ -2636,6 +2831,7 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = ic
+    interior_o.trap_snapshot = object()
     atmos_o = MagicMock()
 
     with (
@@ -2645,8 +2841,83 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
         ),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
+        run_interior(
+            {}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False, write_data=False
+        )
+    assert interior_o.trap_snapshot is None
     return hf_row
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'm_mantle',
+    [4.004e24, 3.996e24, 4.0e24],
+    ids=['mantle_mass_rises', 'mantle_mass_falls', 'mantle_mass_unchanged'],
+)
+def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
+    """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
+
+    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
+    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    """
+    from proteus.utils.constants import const_G
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    R_int = 6.371e6
+    stale = const_G * 6.0e24 / R_int**2
+    hf_row.update(M_int=6.0e24, R_int=R_int, gravity=stale)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': m_mantle,
+        'M_mantle_liquid': 1.2e24,
+        'M_mantle_solid': m_mantle - 1.2e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(m_mantle + 2.0e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * hf_row['M_int'] / R_int**2, rel=1e-12)
+    # A column left at the old mass is off by |dM| / M = 6.7e-4 on the moving rows.
+    moved = abs(hf_row['M_int'] / 6.0e24 - 1.0) > 1e-6
+    assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resumed_row_with_a_lagging_gravity_passes_the_loop_check_after_run_interior():
+    """A resumed helpfile row whose gravity lags its M_int by 1e-4 passes the loop check.
+
+    A helpfile written before the interior step updated the column can hold such a row; the
+    first iteration after the resume runs run_interior before the check reads the column.
+    """
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row['gravity'] = const_G * hf_row['M_int'] / hf_row['R_int'] ** 2 * (1.0 - 1e-4)
+    with pytest.raises(RuntimeError, match='without update_gravity'):
+        assert_gravity_follows_mass(hf_row)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': 4.0e24,
+        'M_mantle_liquid': 1.0e24,
+        'M_mantle_solid': 3.0e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(6.0e24, rel=1e-12)
+    assert hf_row['gravity'] == pytest.approx(
+        const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12
+    )
+    assert_gravity_follows_mass(hf_row)
 
 
 @pytest.mark.unit
@@ -4234,6 +4505,31 @@ def test_determine_interior_radius_with_dummy_sets_mesh_paths_for_spider(tmp_pat
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('mass', [None, 5.5e24])
+def test_determine_interior_radius_with_dummy_passes_the_interior_mass_on(tmp_path, mass):
+    """The interior mass of an impact reaches the dummy structure solve unchanged."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import determine_interior_radius_with_dummy
+
+    config = MagicMock()
+    config.interior_energetics.module = 'dummy'
+    hf_row = {'M_int': 5.972e24, 'M_core': 2.0e24, 'R_int': 6.371e6, 'gravity': 9.81}
+    with (
+        _patch(
+            'proteus.interior_struct.dummy.solve_dummy_structure', return_value=None
+        ) as solve,
+        _patch('proteus.interior_energetics.wrapper.update_gravity'),
+        _patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+    ):
+        determine_interior_radius_with_dummy(
+            {}, config, None, hf_row, str(tmp_path), thermal_solve=False, mass=mass
+        )
+    assert solve.call_count == 1
+    assert solve.call_args.kwargs['mass'] is mass
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize('temperature_mode', ['liquidus_super', 'adiabatic'])
 def test_dummy_structure_provides_tables_in_every_temperature_mode(tmp_path, temperature_mode):
     """Without a PALEOS table set the dummy structure takes the FWL_DATA/SPIDER tables in
@@ -4647,11 +4943,14 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='spider')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
     saved_Phi = hf_row['Phi_global']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 + 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4678,6 +4977,9 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     # hf_row left at prior values (stale interior).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(saved_Phi, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # interior_o cumulative time advanced by dtswitch.
     assert interior_o._spider_cumulative_time == pytest.approx(150.0, rel=1e-12)
     assert interior_o.dt == pytest.approx(50.0, rel=1e-12)
@@ -4899,10 +5201,13 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 - 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4928,6 +5233,9 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     assert interior_o.aragog_fail_count == 1
     # hf_row preserved (stale).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
     mock_next_step.assert_called_once()
@@ -5461,6 +5769,45 @@ def test_solve_structure_dummy_module_dispatch():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('module', ['spider', 'zalmoxis'])
+def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(module):
+    """Only the dummy structure solves at a given interior mass; another module refuses it."""
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = module
+    config.params.stop.solid.phi_crit = 0.1
+    w = 'proteus.interior_energetics.wrapper.'
+    with (
+        patch(w + 'determine_interior_radius') as spider,
+        patch(w + 'determine_interior_radius_with_zalmoxis') as zalmoxis,
+        pytest.raises(ValueError, match='explicit interior mass') as exc,
+    ):
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert 'dummy' in str(exc.value)
+    assert spider.call_count + zalmoxis.call_count == 0
+
+
+@pytest.mark.unit
+def test_solve_structure_dummy_module_passes_the_mass_on():
+    """The dummy dispatch hands an explicit interior mass to the dummy solve."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = 'dummy'
+    with _patch(
+        'proteus.interior_energetics.wrapper.determine_interior_radius_with_dummy'
+    ) as mock_dummy:
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert mock_dummy.call_count == 1
+    assert mock_dummy.call_args.kwargs['mass'] == pytest.approx(5.0e24, rel=0.0)
+
+
+@pytest.mark.unit
 def test_solve_structure_spider_module_dispatch():
     """When interior_struct.module == 'spider', dispatch is to
     determine_interior_radius (the secant-based solver), not the Zalmoxis
@@ -5867,12 +6214,11 @@ def test_composition_change_trigger_fires_when_dissolved_h2o_shifts():
         'H2O_kg_liquid': 3e21,
         'H2_kg_liquid': 0.0,
     }
-    dirs = _mock_dirs()
     # Set the sentinel to a value that makes dw > threshold
     # Previous w_H2O = 2e21 / 3e24 = 6.67e-4
     # Current w_H2O = 3e21 / 3e24 = 1e-3
     # dw = |1e-3 - 6.67e-4| / 6.67e-4 = 0.5 > 0.05 threshold
-    dirs['_last_w_H2O_liquid'] = 2e21 / 3e24  # previous
+    hf_row['struct_ref_w_H2O_liquid'] = 2e21 / 3e24  # previous
 
     # The trigger evaluation block from wrapper.py L1684-1698
     triggered = False
@@ -5880,7 +6226,7 @@ def test_composition_change_trigger_fires_when_dissolved_h2o_shifts():
     if M_mantle > 0:
         for species in ('H2O', 'H2'):
             w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
-            w_old = dirs.get(f'_last_w_{species}_liquid', w_new)
+            w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
             if w_old > 1e-6:
                 dw = abs(w_new - w_old) / w_old
                 dw_threshold = config.interior_struct.zalmoxis.update_dw_comp_abs
@@ -5912,15 +6258,14 @@ def test_composition_change_trigger_does_not_fire_below_threshold():
         'H2O_kg_liquid': 3.03e21,  # tiny change
         'H2_kg_liquid': 0.0,
     }
-    dirs = {}
-    dirs['_last_w_H2O_liquid'] = 3e21 / 3e24  # previous
+    hf_row['struct_ref_w_H2O_liquid'] = 3e21 / 3e24  # previous
 
     triggered = False
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     if M_mantle > 0:
         for species in ('H2O', 'H2'):
             w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
-            w_old = dirs.get(f'_last_w_{species}_liquid', w_new)
+            w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
             if w_old > 1e-6:
                 dw = abs(w_new - w_old) / w_old
                 if dw >= config.interior_struct.zalmoxis.update_dw_comp_abs:
@@ -5986,35 +6331,30 @@ def test_fallback_restores_saved_structure_on_zalmoxis_failure():
 @pytest.mark.physics_invariant
 def test_composition_sentinel_update_after_structure_change():
     """After a successful structure update triggered by composition
-    change, the per-species _last_w_<species>_liquid sentinels must
-    be updated to the current values (L2056-2061).
+    change, the per-species struct_ref_w_<species>_liquid references must
+    be updated to the current values.
 
     Discrimination: a regression that skipped the sentinel update
     would cause the composition trigger to fire on every subsequent
     iteration (since the old sentinel remains stale).
     """
     hf_row = {
+        'Time': 250.0,
+        'T_magma': 2900.0,
+        'Phi_global': 0.7,
         'M_mantle': 3e24,
         'H2O_kg_liquid': 5e21,
         'H2_kg_liquid': 1e20,
-    }
-    dirs = {
-        '_last_w_H2O_liquid': 1e21 / 3e24,
-        '_last_w_H2_liquid': 0.0,
+        'struct_ref_w_H2O_liquid': 1e21 / 3e24,
+        'struct_ref_w_H2_liquid': 0.0,
     }
 
-    # Sentinel update logic from wrapper.py L2056-2061
-    M_mantle = float(hf_row.get('M_mantle', 0.0))
-    if M_mantle > 0:
-        for species in ('H2O', 'H2'):
-            dirs[f'_last_w_{species}_liquid'] = (
-                float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
-            )
+    _commit_structure_refs(hf_row)
 
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(5e21 / 3e24, rel=1e-12)
-    assert dirs['_last_w_H2_liquid'] == pytest.approx(1e20 / 3e24, rel=1e-12)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(5e21 / 3e24, rel=1e-12)
+    assert hf_row['struct_ref_w_H2_liquid'] == pytest.approx(1e20 / 3e24, rel=1e-12)
     # Discrimination: the old values (1e21/3e24 and 0.0) are gone
-    assert dirs['_last_w_H2O_liquid'] != pytest.approx(1e21 / 3e24)
+    assert hf_row['struct_ref_w_H2O_liquid'] != pytest.approx(1e21 / 3e24)
 
 
 # ============================================================================
@@ -6054,7 +6394,7 @@ def _solver_patches(side_effect):
 
 
 @pytest.mark.unit
-def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch):
+def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch, linux_maps):
     """An up-step the monotonic-radius guard rejects keeps the previous structure, so an
     Aragog run keeps its compiled JAX programs."""
     config, hf_row, lt, lT, lP = _dtmagma_scenario()
@@ -6078,7 +6418,7 @@ def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, _mock_interior_o(), lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, _mock_interior_o(), lt, lT, lP)
     mock_solver.assert_called_once()
     assert hf_row['R_int'] == r_prev  # the reject path kept the structure
     assert stub.calls == 0
@@ -6131,7 +6471,7 @@ def test_monotonic_guard_permits_up_step_under_active_heating(caplog):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6193,7 +6533,7 @@ def test_monotonic_guard_permits_up_step_under_remelting(caplog):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6246,7 +6586,7 @@ def test_monotonic_guard_clamps_up_step_under_cooling(caplog):
             return_value=True,
         ),
     ):
-        result = update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        result = _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6264,16 +6604,15 @@ def test_monotonic_guard_clamps_up_step_under_cooling(caplog):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_monotonic_guard_rejects_up_step_on_first_solve_infinite_reference(caplog):
-    """A first-solve R_int up-step is rejected because no finite reference exists.
+def test_monotonic_guard_rejects_up_step_without_a_reference(caplog):
+    """An R_int up-step is rejected when the row holds no reference of a last update.
 
-    Before the first structure is committed the caller seeds the last-decision
-    thermal state with the +inf sentinel (last_Tmagma = last_Phi = +inf). The
-    +inf last_Phi makes the absolute-Phi trigger fire (|Phi - inf| = inf), so the
-    solve runs and reaches the guard, but the reinflation discriminator needs a
-    finite prior reference: np.isfinite(+inf) is False, so neither the T_magma
-    nor the Phi comparison can hold and the up-step falls to the conservative
-    reject default.
+    A row with zero T_magma and Phi references holds no reference. The zero Phi
+    reference makes the absolute-Phi trigger fire
+    (|Phi - 0| >= 0.05), so the solve runs and reaches the guard, but the
+    reinflation discriminator needs a positive T_magma reference, so neither the
+    T_magma nor the Phi comparison can hold and the up-step falls to the
+    conservative reject default.
 
     Monotonicity invariant: R_int is non-increasing unless a finite prior
     structure demonstrates heating. Discrimination: the identical +1e-3 up-step
@@ -6285,10 +6624,8 @@ def test_monotonic_guard_rejects_up_step_on_first_solve_infinite_reference(caplo
     hf_row['M_mantle'] = 3.0e24
     hf_row['H2O_kg_liquid'] = 5.0e21
     hf_row['H2_kg_liquid'] = 1.0e20
-    # First solve: no committed structure yet, so the references are the +inf
-    # sentinels the caller initialises (proteus.py last_struct_Tmagma/Phi).
-    lT = np.inf
-    lP = np.inf
+    lT = 0.0
+    lP = 0.0
     dirs = _mock_dirs()
     interior_o = _mock_interior_o()
     r_prev = hf_row['R_int']
@@ -6308,11 +6645,11 @@ def test_monotonic_guard_rejects_up_step_on_first_solve_infinite_reference(caplo
             return_value=True,
         ),
     ):
-        result = update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        result = _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
-    # No finite reference: the conservative default rejects, accept log silent.
+    # No reference: the conservative default rejects, accept log silent.
     assert any('Rejected representation-artifact radius increase' in m for m in msgs)
     assert not any('Accepted R_int increase under active interior heating' in m for m in msgs)
     # The pre-solve (smaller) structure is restored, not the up-stepped radius.
@@ -6367,7 +6704,7 @@ def test_monotonic_guard_reject_preserves_structure_stale_flag(entry_stale, capl
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     # The reject fired: the running-minimum structure is restored, not the up-step.
@@ -6384,13 +6721,13 @@ def test_monotonic_guard_reject_preserves_structure_stale_flag(entry_stale, capl
 #
 # The dissolved-volatile composition trigger compares the live mass fraction
 # w = {species}_kg_liquid / M_mantle against the stored baseline
-# _last_w_{species}_liquid. Under the super-liquidus adiabat IC a comp-driven
+# struct_ref_w_{species}_liquid. Under the super-liquidus adiabat IC a comp-driven
 # re-solve is a representation-artifact radius up-step that the monotonic-radius
 # guard rejects, returning early BEFORE the success-path sentinel refresh. With
 # the baseline frozen and outgassing still moving the live fraction, the same
 # delta re-fires every loop and the coupled clock never commits (the IWp3_oxauth
 # livelock). The fix refreshes the baseline on the reject path too, through the
-# shared _refresh_composition_sentinels helper, WITHOUT gating the trigger (so
+# shared _commit_structure_refs helper, WITHOUT gating the trigger (so
 # the crystallization-driving down-step re-solves and their EOS regeneration are
 # untouched). These exercise that refresh.
 # ============================================================================
@@ -6398,8 +6735,9 @@ def test_monotonic_guard_reject_preserves_structure_stale_flag(entry_stale, capl
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_refresh_composition_sentinels_sets_both_species_in_unit_interval():
-    """The helper writes w = {species}_kg_liquid / M_mantle for BOTH H2O and H2.
+def test_commit_structure_refs_sets_both_species_in_unit_interval():
+    """The helper writes w = {species}_kg_liquid / M_mantle for BOTH H2O and H2,
+    and the time [yr], T_magma [K] and Phi_global of the row as the other references.
 
     Boundedness invariant: a dissolved-volatile mass fraction is in [0, 1]
     (the dissolved mass cannot exceed the mantle mass). Both species baselines
@@ -6411,14 +6749,32 @@ def test_refresh_composition_sentinels_sets_both_species_in_unit_interval():
     (5e24) instead of the mantle mass (3e24), would miss at least one pin well
     beyond tolerance.
     """
-    hf_row = {'M_mantle': 3.0e24, 'H2O_kg_liquid': 5.0e21, 'H2_kg_liquid': 1.0e20}
-    # Stale seeds, distinct from the current fractions, so the refresh is visible.
-    dirs = {'_last_w_H2O_liquid': 1.0e21 / 3.0e24, '_last_w_H2_liquid': 0.0}
+    state = {'Time': 4.0e3, 'T_magma': 2700.0, 'Phi_global': 0.45}
+    hf_row = {**state, 'M_mantle': 3.0e24, 'H2O_kg_liquid': 5.0e21, 'H2_kg_liquid': 1.0e20}
+    # Stale seeds, distinct from the current state, so the refresh is visible.
+    hf_row.update(
+        struct_ref_time=1.0e3,
+        struct_ref_T_magma=3000.0,
+        struct_ref_Phi=0.8,
+        struct_ref_w_H2O_liquid=1.0e21 / 3.0e24,
+        struct_ref_w_H2_liquid=0.0,
+    )
 
-    _refresh_composition_sentinels(dirs, hf_row)
+    _commit_structure_refs(hf_row)
 
-    w_h2o = dirs['_last_w_H2O_liquid']
-    w_h2 = dirs['_last_w_H2_liquid']
+    # Asymmetric values catch a swapped key.
+    assert (
+        hf_row['struct_ref_time'],
+        hf_row['struct_ref_T_magma'],
+        hf_row['struct_ref_Phi'],
+    ) == (
+        4.0e3,
+        2700.0,
+        0.45,
+    )
+
+    w_h2o = hf_row['struct_ref_w_H2O_liquid']
+    w_h2 = hf_row['struct_ref_w_H2_liquid']
     assert w_h2o == pytest.approx(5.0e21 / 3.0e24, rel=1e-12)
     assert w_h2 == pytest.approx(1.0e20 / 3.0e24, rel=1e-12)
     # Boundedness invariant for both species.
@@ -6432,37 +6788,40 @@ def test_refresh_composition_sentinels_sets_both_species_in_unit_interval():
     # the 1e-12 pin tolerance.
     assert abs(w_h2o - 5.0e21 / 5.0e24) > 1e-4
 
-    # Upper-bound edge plus first-call (empty dirs) path: a fully dissolved
-    # species (liquid mass == mantle mass) pins the fraction at exactly 1.0,
-    # exercising the boundedness invariant at its edge, and an empty dirs gets
-    # the sentinels created rather than raising, so the first reject after t=0
-    # has a baseline to set.
-    dirs_full = {}
-    _refresh_composition_sentinels(
-        dirs_full, {'M_mantle': 3.0e24, 'H2O_kg_liquid': 3.0e24, 'H2_kg_liquid': 0.0}
-    )
-    assert dirs_full['_last_w_H2O_liquid'] == pytest.approx(1.0, rel=1e-12)
-    assert 0.0 <= dirs_full['_last_w_H2O_liquid'] <= 1.0
-    assert dirs_full['_last_w_H2_liquid'] == pytest.approx(0.0, abs=1e-30)
+    # Upper-bound edge plus first-call path: a fully dissolved species (liquid
+    # mass == mantle mass) pins the fraction at exactly 1.0, exercising the
+    # boundedness invariant at its edge, and a row without references gets them.
+    full = {**state, 'M_mantle': 3.0e24, 'H2O_kg_liquid': 3.0e24, 'H2_kg_liquid': 0.0}
+    _commit_structure_refs(full)
+    assert full['struct_ref_w_H2O_liquid'] == pytest.approx(1.0, rel=1e-12)
+    assert 0.0 <= full['struct_ref_w_H2O_liquid'] <= 1.0
+    assert full['struct_ref_w_H2_liquid'] == pytest.approx(0.0, abs=1e-30)
 
 
 @pytest.mark.unit
-def test_refresh_composition_sentinels_zero_mantle_leaves_baseline_untouched():
+def test_commit_structure_refs_zero_mantle_leaves_composition_baseline_untouched():
     """A non-positive mantle mass leaves the sentinels untouched.
 
     The trigger skips the dw comparison when M_mantle <= 0, so the refresh must
     not write a divide-by-zero or 0/0 baseline that would later fire a spurious
     composition trigger. Edge case: M_mantle = 0 with non-zero liquid masses.
     """
-    dirs = {'_last_w_H2O_liquid': 4.2e-4, '_last_w_H2_liquid': 7.0e-5}
+    hf_row = {
+        'Time': 4.0e3,
+        'T_magma': 2700.0,
+        'Phi_global': 0.45,
+        'M_mantle': 0.0,
+        'H2O_kg_liquid': 5.0e21,
+        'H2_kg_liquid': 1.0e20,
+        'struct_ref_w_H2O_liquid': 4.2e-4,
+        'struct_ref_w_H2_liquid': 7.0e-5,
+    }
 
-    _refresh_composition_sentinels(
-        dirs, {'M_mantle': 0.0, 'H2O_kg_liquid': 5.0e21, 'H2_kg_liquid': 1.0e20}
-    )
+    _commit_structure_refs(hf_row)
 
     # Untouched: the prior baselines survive intact (no zero/NaN written).
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(4.2e-4, rel=1e-12)
-    assert dirs['_last_w_H2_liquid'] == pytest.approx(7.0e-5, rel=1e-12)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(4.2e-4, rel=1e-12)
+    assert hf_row['struct_ref_w_H2_liquid'] == pytest.approx(7.0e-5, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -6487,8 +6846,8 @@ def test_monotonic_noop_advances_composition_sentinels():
     hf_row['H2O_kg_liquid'] = 5.0e21
     hf_row['H2_kg_liquid'] = 1.0e20
     dirs = _mock_dirs()
-    dirs['_last_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
-    dirs['_last_w_H2_liquid'] = 0.0  # stale
+    hf_row['struct_ref_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
+    hf_row['struct_ref_w_H2_liquid'] = 0.0  # stale
     interior_o = _mock_interior_o()
     r_prev = hf_row['R_int']
 
@@ -6507,15 +6866,15 @@ def test_monotonic_noop_advances_composition_sentinels():
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
-    assert dirs['_last_w_H2_liquid'] == pytest.approx(1.0e20 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2_liquid'] == pytest.approx(1.0e20 / 3.0e24, rel=1e-9)
     # Discrimination: the stale baseline (which the livelock would persist) is
     # gone, and the H2 sentinel left its 0.0 seed.
-    assert dirs['_last_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
-    assert dirs['_last_w_H2_liquid'] > 0.0
+    assert hf_row['struct_ref_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
+    assert hf_row['struct_ref_w_H2_liquid'] > 0.0
 
 
 @pytest.mark.unit
@@ -6557,7 +6916,7 @@ def test_superliquidus_does_not_gate_composition_trigger():
     }
     dirs = _mock_dirs()
     # Stale baseline -> dw = |1e-3 - 6.67e-4| / 6.67e-4 = 0.5 >= 0.05 threshold.
-    dirs['_last_w_H2O_liquid'] = 2.0e21 / 3.0e24
+    hf_row['struct_ref_w_H2O_liquid'] = 2.0e21 / 3.0e24
     interior_o = _mock_interior_o()
     r_prev = hf_row['R_int']
 
@@ -6575,7 +6934,7 @@ def test_superliquidus_does_not_gate_composition_trigger():
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
 
     # The composition trigger fired under super-liquidus: the solver ran.
     mock_solver.assert_called_once()
@@ -6585,7 +6944,7 @@ def test_superliquidus_does_not_gate_composition_trigger():
     assert hf_row['R_int'] == pytest.approx(r_prev, rel=1e-12)
     # And the reject path then refreshed the baseline to the current fraction,
     # so the same dw cannot re-fire next loop (the livelock break).
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
 
 
 def _composition_trigger_scenario(dry_mantle):
@@ -6621,8 +6980,30 @@ def _composition_trigger_scenario(dry_mantle):
     }
     dirs = _mock_dirs()
     # Stale baseline -> dw = |1e-3 - 6.67e-4| / 6.67e-4 = 0.5 >= 0.05 threshold.
-    dirs['_last_w_H2O_liquid'] = 2.0e21 / 3.0e24
+    hf_row['struct_ref_w_H2O_liquid'] = 2.0e21 / 3.0e24
     return config, hf_row, dirs
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('reference', 'resolves'),
+    [(None, False), (2.0e21 / 3.0e24, True)],
+    ids=['row_without_composition_reference', 'stale_composition_reference'],
+)
+def test_composition_trigger_needs_a_composition_reference(reference, resolves):
+    """A row without a composition reference (a helpfile older than the column) does not fire
+    the composition trigger, however much water is dissolved; with a stale reference the same
+    row re-solves. The thermal triggers are off, so the composition trigger alone decides."""
+    config, hf_row, dirs = _composition_trigger_scenario(dry_mantle=False)
+    del hf_row['struct_ref_w_H2O_liquid']
+    if reference is not None:
+        hf_row['struct_ref_w_H2O_liquid'] = reference
+    s, ns, cp = _solver_patches(side_effect=lambda *a, **k: (3.504e6, None))
+    with s as mock_solver, ns, cp:
+        refs = _update_from_refs(dirs, config, hf_row, _mock_interior_o(), 0.0, 3000.0, 0.5)
+
+    assert mock_solver.call_count == int(resolves)
+    assert refs == ((500.0, 3000.0, 0.5) if resolves else (0.0, 3000.0, 0.5))
 
 
 @pytest.mark.unit
@@ -6660,7 +7041,7 @@ def test_composition_driven_up_step_accepted_on_wet_mantle(caplog):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6674,7 +7055,7 @@ def test_composition_driven_up_step_accepted_on_wet_mantle(caplog):
     # An accepted re-solve records a non-zero radius change; a reject records 0.
     # The success-path sentinel refresh ran, so the trigger baseline tracks
     # the committed structure.
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
 
 
 @pytest.mark.unit
@@ -6708,7 +7089,7 @@ def test_composition_driven_up_step_still_rejected_on_dry_mantle(caplog):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6717,7 +7098,7 @@ def test_composition_driven_up_step_still_rejected_on_dry_mantle(caplog):
     # The previous structure is restored and the baseline consumed (the
     # livelock break for dry runs is unchanged).
     assert hf_row['R_int'] == pytest.approx(r_prev, rel=1e-12)
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(3.0e21 / 3.0e24, rel=1e-9)
 
 
 @pytest.mark.unit
@@ -6752,7 +7133,7 @@ def test_non_superliquidus_run_skips_grid_extent_table_read():
             'proteus.interior_energetics.wrapper._eos_grid_extent_up_step',
         ) as probe,
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
+        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.5)
 
     mock_solver.assert_called_once()
     probe.assert_not_called()
@@ -6780,8 +7161,8 @@ def test_accepted_resolve_advances_composition_sentinels_on_success_path():
     hf_row['H2O_kg_liquid'] = 5.0e21
     hf_row['H2_kg_liquid'] = 1.0e20
     dirs = _mock_dirs()  # forward run: no resume window, so the solve proceeds
-    dirs['_last_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
-    dirs['_last_w_H2_liquid'] = 0.0  # stale
+    hf_row['struct_ref_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
+    hf_row['struct_ref_w_H2_liquid'] = 0.0  # stale
     interior_o = _mock_interior_o()
     r_prev = hf_row['R_int']
 
@@ -6793,17 +7174,17 @@ def test_accepted_resolve_advances_composition_sentinels_on_success_path():
 
     s, ns, cp = _solver_patches(side_effect=_shrink_radius)
     with s as mock_solver, ns, cp:
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     # Accepted down-step: R_int is the shrunk value, not the retained previous one.
     assert hf_row['R_int'] == pytest.approx(r_prev * (1.0 - 5e-4), rel=1e-9)
     # Success path refreshed both baselines to the current fractions.
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
-    assert dirs['_last_w_H2_liquid'] == pytest.approx(1.0e20 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2_liquid'] == pytest.approx(1.0e20 / 3.0e24, rel=1e-9)
     # Discrimination: the stale seeds are gone for both species.
-    assert dirs['_last_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
-    assert dirs['_last_w_H2_liquid'] > 0.0
+    assert hf_row['struct_ref_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
+    assert hf_row['struct_ref_w_H2_liquid'] > 0.0
 
 
 # ============================================================================
@@ -6945,8 +7326,8 @@ def test_grid_extent_up_step_rejected_through_real_wrapper(tmp_path, caplog):
 
     dirs = _mock_dirs()
     dirs['output'] = str(outdir)
-    dirs['_last_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
-    dirs['_last_w_H2_liquid'] = 0.0
+    hf_row['struct_ref_w_H2O_liquid'] = 1.0e21 / 3.0e24  # stale, distinct from current
+    hf_row['struct_ref_w_H2_liquid'] = 0.0
     interior_o = _mock_interior_o()
 
     def _grid_up_step_no_scalar(*args, **kwargs):
@@ -6968,7 +7349,7 @@ def test_grid_extent_up_step_rejected_through_real_wrapper(tmp_path, caplog):
             return_value=True,
         ),
     ):
-        update_structure_from_interior(dirs, config, hf_row, interior_o, lt, lT, lP)
+        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
 
     mock_solver.assert_called_once()
     msgs = [r.message for r in caplog.records]
@@ -6986,8 +7367,8 @@ def test_grid_extent_up_step_rejected_through_real_wrapper(tmp_path, caplog):
     # A rejected up-step is a clean no-op, not a solver failure.
     assert interior_o.zalmoxis_fail_count == 0
     # The composition sentinel advanced off its stale seed (reject-path refresh).
-    assert dirs['_last_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
-    assert dirs['_last_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
+    assert hf_row['struct_ref_w_H2O_liquid'] == pytest.approx(5.0e21 / 3.0e24, rel=1e-9)
+    assert hf_row['struct_ref_w_H2O_liquid'] != pytest.approx(1.0e21 / 3.0e24)
 
 
 def _remelt_config(
@@ -7195,6 +7576,8 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
     solver.set_initial_entropy(interior_o._last_entropy)
     np.testing.assert_allclose(solver._S0, molten)
     assert interior_o.impact_reset is True
+    # The next structure update measures the compression work from the re-melted state.
+    assert interior_o.remelt_pending_reset is True
 
     # The injected heat is booked, positive for a heating re-melt.
     assert hf_row['step_dE_impact_J'] > 0.0
@@ -9046,47 +9429,105 @@ def test_a_partial_remelt_books_the_heat_of_the_blended_profile():
     assert hf_row['step_dE_impact_J'] < 0.99 * k * 0.3 * 6 * 9.45e6 / 2
 
 
-# ============================================================================
-# Structure-trigger references in the helpfile row
-# ============================================================================
-
-
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_structure_trigger_state_round_trips_through_the_row():
-    """The references stored in a row come back unchanged, with the composition baselines.
+def test_run_interior_hands_the_config_to_the_rheology():
+    """run_interior passes the config and run directories to the rheology update, which
+    then sets the melt volume fraction, the Darcy permeability and the Kervazo moduli the
+    tides read. Without the config the update returns after the viscosity and leaves
+    those profiles unset."""
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.rheology_prf import eval_rheoparam
+    from proteus.interior_energetics.wrapper import run_interior
 
-    Asymmetric values (H2O 3.1e-3, H2 4.7e-5, Phi 0.37) catch a swapped key; the restored
-    T_magma stays positive and Phi in [0, 1].
-    """
-    hf_row = {'Time': 9.1e5, 'T_magma': 1800.0, 'Phi_global': 0.30}
-    dirs = {'_last_w_H2O_liquid': 3.1e-3, '_last_w_H2_liquid': 4.7e-5}
-    store_structure_trigger_state(hf_row, dirs, (8.7e5, 1832.5, 0.37))
-    restored_dirs = {}
-    refs = restore_structure_trigger_state(hf_row, restored_dirs)
+    config = _make_run_interior_config(prevent_warming=False, module='dummy')
+    config.interior_energetics.rheology_elastic_prf = 'kervazo'
+    config.interior_energetics.grain_size = 1e-3
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua.solid.porosity_thresh = 3e-2
+    hf_all, hf_row = _make_run_interior_state()
+    out = {k: hf_row[k] for k in ('T_magma', 'T_surf', 'Phi_global', 'F_int', 'M_mantle',
+                                   'M_mantle_liquid', 'M_mantle_solid', 'M_core')}  # fmt: skip
+    interior_o = Interior_t(nlev_b=5)
+    interior_o.ic = 2
+    # melt fractions on both sides of the 0.356 shear-fit midpoint; 0.01 lies below the
+    # 3e-2 porosity threshold
+    interior_o.phi = np.array([0.01, 0.05, 0.3, 0.8])
+    dirs = {'output': '/nonexistent'}
+    calls = []
+    real = Interior_t.update_rheology
 
-    assert refs == pytest.approx((8.7e5, 1832.5, 0.37), rel=0, abs=0)
-    assert restored_dirs == dirs
-    # The row's own state is not the reference: a resume from it would differ.
-    assert refs != (hf_row['Time'], hf_row['T_magma'], hf_row['Phi_global'])
-    assert refs[1] > 0.0 and 0.0 <= refs[2] <= 1.0
+    def spy(self, *args, **kwargs):
+        calls.append(kwargs)
+        return real(self, *args, **kwargs)
+
+    with (
+        patch('proteus.interior_energetics.dummy.run_dummy_int', return_value=(110.0, out)),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch.object(Interior_t, 'update_rheology', spy),
+    ):
+        run_interior(dirs, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
+
+    assert len(calls) == 1
+    assert 'config' in calls[0] and 'dirs' in calls[0]
+    assert calls[0]['config'] is config and calls[0]['dirs'] is dirs
+    assert calls[0]['visc'] is True  # the dummy interior takes the Kervazo viscosity
+    # no phase densities on the dummy interior: the porosity is the melt fraction
+    np.testing.assert_allclose(interior_o.porosity, interior_o.phi, rtol=0, atol=0)
+    want = [eval_rheoparam(p, 'shear') for p in interior_o.phi]
+    np.testing.assert_allclose(interior_o.shear, want, rtol=1e-12)
+    assert interior_o.shear[0] / interior_o.shear[-1] > 1e8  # rigid solid, soft melt
+    assert np.all(interior_o.perm[1:] > 0.0) and np.all(np.diff(interior_o.perm) > 0.0)
+    np.testing.assert_allclose(interior_o.bulkd, 0.0, atol=0)
+    # 0.05 and 0.3 lie above the 3e-2 threshold: Kervazo eq. 4 there
+    np.testing.assert_allclose(
+        interior_o.bulk_visc[1:3], interior_o.visc[1:3] / interior_o.phi[1:3], rtol=1e-12
+    )
+    # 0.01 lies below it: the isolated melt does not compact, (4/3) eta / 1e-15 instead of
+    # the 100 eta of eq. 4
+    cap = 4.0 / 3.0 * interior_o.visc[0] / 1e-15
+    assert interior_o.bulk_visc[0] == pytest.approx(cap, rel=1e-12)
+    assert interior_o.bulk_visc[0] > 1e10 * interior_o.visc[0] / interior_o.phi[0]
 
 
 @pytest.mark.unit
-def test_structure_trigger_state_before_the_first_update_is_stored_as_zero():
-    """Before the first update the sentinels are -inf and inf; the row holds 0, and a resume
-    from it reads no reference (None) and leaves the composition baselines unset."""
-    hf_row = {}
-    store_structure_trigger_state(hf_row, {}, (-np.inf, np.inf, np.inf))
-    assert hf_row == {
-        'struct_ref_time': 0.0,
-        'struct_ref_T_magma': 0.0,
-        'struct_ref_Phi': 0.0,
-        'struct_ref_w_H2O_liquid': 0.0,
-        'struct_ref_w_H2_liquid': 0.0,
-    }
-    dirs = {}
-    assert restore_structure_trigger_state(hf_row, dirs) is None
-    assert dirs == {}
-    # A row without the columns at all (a helpfile older than them) reads the same.
-    assert restore_structure_trigger_state({'Time': 5.0, 'T_magma': 2000.0}, dirs) is None
+@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+@pytest.mark.parametrize('stop', [None, 15])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, monkeypatch):
+    """A fatal step bound must preserve the unsaved row and the reason for the stop."""
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils import julia_env
+    from proteus.utils.coupler import WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.helper import CommentFromStatus
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', stop)
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    error = solver.AragogStepBoundError(90, 100, 95, 500001, 500000)
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    _, trial = _make_run_interior_state()
+    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
+    if history == 'accepted':
+        WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    else:
+        accepted = None if history == 'absent' else accepted.iloc[:0]
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 2
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step') as retry,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
+    assert caught.value is error
+    retry.assert_not_called()
+    assert interior.aragog_fail_count == 2
+    expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
+    assert (tmp_path / 'status').read_text().splitlines() == expected
+    if history != 'accepted':
+        assert not (tmp_path / 'runtime_helpfile.csv').exists()
+        return
+    saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
+    assert saved.Time.tolist() == [80.0, 90.0]

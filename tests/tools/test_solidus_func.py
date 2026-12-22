@@ -496,13 +496,13 @@ class TestMonteux2016:
 
 
 # =============================================================================
-# TEST: Melting Curve Functions - Hirschmann (2000)
+# TEST: Melting Curve Functions - Katz et al. (2003), dry solidus and lherzolite liquidus
 # =============================================================================
 
 
 @pytest.mark.unit
 class TestHirschmann2000:
-    """Test Hirschmann (2000) melting curve (low pressure, ~0-10 GPa)."""
+    """Test the dry curves of Katz et al. (2003), Table 2, over 0 to 10 GPa."""
 
     def test_solidus_basic_shape(self):
         """Solidus returns correct shape."""
