@@ -18,6 +18,8 @@ for the test framework.
 
 from __future__ import annotations
 
+import os
+
 import netCDF4 as nc
 import numpy as np
 import pytest
@@ -78,7 +80,10 @@ def test_every_array_of_the_record_round_trips_through_a_snapshot(tmp_path):
     record = _record()
     write_record(path, record)
     record.t_held[0] = 99.0
-    write_record(path, record)
+    written = write_record(path, record)
+    st = os.stat(path)
+    assert os.path.samestat(written, st)
+    assert (written.st_size, written.st_mtime_ns) == (st.st_size, st.st_mtime_ns)
     back = read_record(path, _N)
     for name in _ARRAYS:
         np.testing.assert_array_equal(getattr(back, name), getattr(record, name), err_msg=name)
