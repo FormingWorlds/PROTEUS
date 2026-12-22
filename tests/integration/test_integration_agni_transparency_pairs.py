@@ -74,13 +74,17 @@ def test_agni_transparency_pairs(validation_plot):
         surface = pairs['T_K_' + mode]
         assert (surface > 0).all()
         # Conduction through a 0.01 m skin of conductivity 2 W/(m K).
-        mismatch = abs(pairs['F_Wm2_' + mode] - 200 * (pairs.magma_K - surface))
+        skin = 200 * (pairs.magma_K - surface)
+        mismatch = abs(pairs['F_Wm2_' + mode] - skin)
         if mode == 'transparent':  # the residual is the mismatch itself
             assert np.allclose(mismatch, cost, rtol=0, atol=1e-6)
-            flux = abs(pairs.F_Wm2_transparent)
-            assert np.allclose(tolerance, 0.5 + 0.003 * flux, rtol=0, atol=1e-6)
+            # solution_atol and solution_rtol of these solves
+            exact = 0.5 + 0.003 * abs(pairs.F_Wm2_transparent)
+            assert np.allclose(tolerance, exact, rtol=0, atol=1e-6)
         else:  # Hoelder bound on the sum of 51 residuals from their fourth norm
             assert (mismatch <= 51**0.75 * cost).all()
+            # The deepest 4 levels differ from the skin flux by at most 4 residuals.
+            assert (tolerance <= 0.5 + 0.003 * (abs(skin) + 4**0.75 * cost)).all()
 
     hot_hydrogen = (pairs.gas == 'H2') & (pairs.reference_K == 1680)
     assert (~pairs.bound_full == (hot_hydrogen & pairs.pressure_bar.isin([0.03, 0.01]))).all()

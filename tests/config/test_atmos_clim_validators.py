@@ -727,8 +727,7 @@ def test_agni_default_transparent_pressure():
 def test_agni_grid_preserves_top(levels, top, ratio):
     """Bracket the smallest bottom to top pressure ratio that keeps both boundaries.
 
-    The bracket is 1 part per million wide. At 1e-100 bar, 2 gaps of ratio 1.0001 for each
-    of the levels set the bound exactly, so the accepted ratio is 1e-9 above it.
+    At 1e-100 bar, 2 gaps for each level give an exact bound of 1.0001**(2 * levels).
     """
 
     def column(factor):

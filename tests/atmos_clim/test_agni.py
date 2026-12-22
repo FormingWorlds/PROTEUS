@@ -4872,19 +4872,19 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
     ],
 )
 def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
-    """The full column includes the stated limit and reaches the supplied pressure in Pa.
+    """At or above the limit, the column reaches the supplied surface pressure in Pa.
 
-    A transparent column goes to AGNI with the limit as its bottom pressure, and AGNI
-    collapses it to 1.1 times the top pressure.
+    Below it, make_transparent! receives the limit in Pa and sets p_boa to 1.1 * p_toa.
+    The row keeps the physical surface pressure in both cases.
     """
     from proteus.config._atmos_clim import Agni
 
     solver = _ProfileAGNI()
-    sent = []
+    before_collapse_pa = []
 
     def collapse(atmos):
-        """Record the bottom pressure and collapse it as make_transparent! does."""
-        sent.append(atmos.p_boa)
+        """Act on the bottom pressure as make_transparent! does."""
+        before_collapse_pa.append(atmos.p_boa)
         atmos.p_boa = 1.1 * atmos.p_toa
 
     solver.atmosphere.make_transparent_b = collapse
@@ -4894,11 +4894,15 @@ def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
     row = _saturation_update_row(0.01, 2.0)
     row['P_surf'] = pressure
     column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    top_pa = column.p_toa = solver.P_TOP = 1e-5  # the default top pressure
     agni_mod.update_agni_atmos(column, row, {}, cfg)
-    assert sent == ([pytest.approx(limit * 1e5, rel=1e-13, abs=0)] if thin else [])
+    expected = [pytest.approx(limit * 1e5, rel=1e-13, abs=0)] if thin else []
+    assert before_collapse_pa == expected
     assert ('generate_pgrid' in solver.calls) is not thin
-    expected_pa = 1.1 * column.p_toa if thin else pressure * 1e5
-    assert column.p_boa == pytest.approx(expected_pa, rel=1e-13, abs=0)
+    bottom_pa = 1.1 * top_pa if thin else pressure * 1e5
+    ends = pytest.approx([top_pa, bottom_pa], rel=1e-13, abs=0)
+    assert [column.p_toa, column.p_boa] == ends
+    assert row['P_surf'] == pytest.approx(pressure, rel=0, abs=0)
 
 
 @pytest.mark.physics_invariant
@@ -4911,15 +4915,13 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
     column.p_toa = solver.P_TOP = 1e-5  # Pa, the default top pressure
 
     def displace(atmos):
-        """Move one edge by a relative error of 1e-8."""
+        """Move one edge and its stored pressure by a relative error of 1e-12."""
         solver._generate_pgrid_b(atmos)
-        atmos.pl[edge] *= 1.0 - 1e-8
-        if edge == 0:
-            atmos.p_toa = atmos.pl[edge]
+        atmos.pl[edge] *= 1.0 - 1e-12
+        setattr(atmos, 'p_toa' if edge == 0 else 'p_boa', atmos.pl[edge])
 
     agni_mod._apply_surface_pressure(column, 1e-4)
-    ends = pytest.approx([column.p_toa, column.p_boa], rel=1e-13, abs=0)
-    assert [column.pl[0], column.pl[-1]] == ends
+    assert [column.pl[0], column.pl[-1]] == pytest.approx([1e-5, 10.0], rel=1e-13, abs=0)
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)

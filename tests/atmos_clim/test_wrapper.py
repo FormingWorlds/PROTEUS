@@ -697,6 +697,8 @@ class _StopAfterInit(Exception):
         (False, True, False, False, 1e-4, 1e-4),
         (False, False, False, True, 1e-4, 1e-4),
         (False, False, False, True, 0.1, 0.3),
+        (True, False, True, False, 1e-4, 2e-5),
+        (False, False, False, False, 1e-4, 2e-5),
     ],
     ids=[
         'first-build-uses-cache',
@@ -705,6 +707,8 @@ class _StopAfterInit(Exception):
         'spectrum-update-after-a-resume-keeps-the-surface-temperature',
         'full-column-after-transparency',
         'full-column-far-above-a-stated-limit',
+        'first-build-below-the-limit',
+        'spectrum-update-below-the-limit',
     ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
