@@ -3419,9 +3419,9 @@ def test_skin_estimate_follows_the_conductance_of_the_row(
     """The estimate balances the conductance and melt temperature that `update_agni_atmos` sets.
 
     A skin of 0.1 m and 2 W/m/K conducts 20 W/m2/K. A lid of 8 W/m2/K over 1/4 of a surface with
-    a skin of 200 W/m2/K gives 152 W/m2/K below 2592.105 K. The roots of the flux balance [K] are
-    from bisection with sigma = 5.67051196e-8 W/m2/K4. With 200 W/m2/K they are 1723.8 K and
-    1424.5 K.
+    a skin of 200 W/m2/K gives 152 W/m2/K from melt at 2592.105 K. The roots of the flux balance
+    [K] are from bisection with sigma = 5.67051196e-8 W/m2/K4. A fixed 200 W/m2/K would give
+    1723.8 K for the thick skin and 1424.5 K for the partial lid.
     """
     _install_profile_fakes(monkeypatch, _ProfileAGNI())
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
