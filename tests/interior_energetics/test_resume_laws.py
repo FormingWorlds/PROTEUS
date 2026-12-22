@@ -721,6 +721,8 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     config.write(out / 'init_coupler.toml')
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     doc['interior_energetics']['module'] = record_module or module
+    if module == 'aragog':
+        doc['interior_energetics']['aragog']['core_bc'] = 'quasi_steady'
     if stored is None:
         del doc['interior_energetics']['mixing_length']
     else:
@@ -732,6 +734,8 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     text += (
         f'[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
     )
+    if module == 'aragog':
+        text += "    core_bc = 'quasi_steady'\n"
     if laws:  # a record of a module without convection holds no separation law either
         text += "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
     path = Path(folder) / 'user.toml'

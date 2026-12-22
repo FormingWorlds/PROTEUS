@@ -10,7 +10,13 @@ import netCDF4 as nc
 import numpy as np
 
 from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror
-from proteus.orbit.hansen import default_k_limits
+from proteus.orbit.hansen import (
+    HansenEccentricityError,
+    check_hansen_eccentricity,
+    response_bounds,
+    response_covers,
+    snapshot_k_limits,
+)
 from proteus.utils.helper import atomic_target, format_subyear_time
 
 log = logging.getLogger('fwl.' + __name__)
@@ -131,7 +137,14 @@ def _read(ds, orbit, row, cells):
         or not ((order == 0) | (order == 2)).any()
     ):
         raise ValueError('invalid tidal modes')
-    low, high = default_k_limits()
+    if (
+        row['eccentricity_sat'] > 0.9
+        and orbit.module == 'obliqua'
+        and orbit.perturber == 'satellite'
+    ):
+        if not response_covers(row['eccentricity_sat'], nmk, orbit.obliqua.m):
+            raise ValueError('incomplete tidal response')
+    low, high = snapshot_k_limits()
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk)
     if kmin < low or kmax > high:
         raise ValueError('invalid tidal modes')
@@ -176,6 +189,7 @@ def restore_orbit(orbit, folder, row, interior):
         return Tides_t(needs_response=True)
     if not _active(orbit):
         return Tides_t()
+    check_hansen_eccentricity(row['eccentricity_sat'], response_bounds())
     path = _path(folder, row)
     try:
         if not os.path.isfile(path):
@@ -191,7 +205,7 @@ def restore_orbit(orbit, folder, row, interior):
             ) from exc
         with ds:
             tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
-    except SnapshotCheckError:
+    except (SnapshotCheckError, HansenEccentricityError):
         raise
     except (
         OSError,
