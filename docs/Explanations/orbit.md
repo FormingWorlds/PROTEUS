@@ -94,13 +94,13 @@ A static tide dissipates no energy. With `obliqua`, at zero forcing
 frequency PROTEUS sets the imaginary part of the planet's Love number to
 zero and keeps any finite real part. For a missing real part it stores
 zero at degree 1 and the homogeneous fluid value $3/[2(n-1)]$ at degree
-$n \geq 2$. The solver holds the Love numbers fixed during an orbit
-interval, so a mode that is static at the start gives no torque until
-the next interval, even if the spin leaves the resonance.
+$n \geq 2$. `sp1d`, `ps1d` and `ps1d_evec` keep the Love numbers of the
+last `obliqua` call, so a mode that is static at that call gives no
+torque until the next call, even if the spin leaves the resonance.
 
 The instantaneous degree-2 rates at zero frequency are independent of
-this stored real part because `ps1d` uses only the imaginary part and
-`ps1d_evec` uses 1.5 for the real part in the precession term.
+this stored real part because `sp1d` and `ps1d` use only the imaginary
+part and `ps1d_evec` uses 1.5 for the real part in the precession term.
 
 !!! warning "Dynamic-tide resonances (Obliqua)"
     Setting `orbit.obliqua.solid.inertial_terms` to `true` solves the full 
