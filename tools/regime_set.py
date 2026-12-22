@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ import pandas as pd
 import toml
 
 INPUT = Path(__file__).resolve().parents[1] / 'input' / 'regimes'
+# Expected PROTEUS stop codes outside the cooling cases. Other jobs stop on iterations.
 END = {
     1: 14,
     2: 10,
@@ -35,12 +37,12 @@ END = {
 }
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
-SOLID_LIMIT = {3, 4, 12, 17}
+COOLING_CASES = {3, 4, 12, 17}
 TRACK = ('Time', 'M_planet', 'n_impacts_applied', *FIELDS, 'runtime')
 MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
 CPU_INFO = Path('/proc/cpuinfo')
-LIMIT = 86400
+LIMIT = 86400  # elapsed time in s
 RESTART_CLOCK_EXIT = 76
 INVALID_RUNTIME_EXIT = 77
 INVALID_MELT_EXIT = 78
@@ -101,7 +103,7 @@ def check_cooling_end(frame, code, threshold):
 
 def check_end(frame, case, code, stop, short=False):
     """Require the physical predicate and its matching termination code."""
-    if case in SOLID_LIMIT and not short:
+    if case in COOLING_CASES and not short:
         return check_cooling_end(frame, code, stop.solid.phi_crit)
     if code == 11:
         raise TimeoutError('clock limit')
@@ -111,9 +113,7 @@ def check_end(frame, case, code, stop, short=False):
     if code == 10:
         ok = row.Phi_global <= stop.solid.phi_crit
     elif code == 13:
-        ok = row.Time >= stop.time.maximum
-        if short:
-            ok = len(frame) >= 2 and frame.Time.iloc[-2] < 1e6 <= row.Time
+        ok = len(frame) >= 2 and frame.Time.iloc[-2] < 1e6 <= row.Time
     elif code == 14:
         pair = frame.tail(2)
         residual = pair.F_atm - pair.F_tidal - pair.F_radio
@@ -216,13 +216,12 @@ def closure(frame, cfg, profile=None):
     counts = frame.n_impacts_applied.to_numpy()
     if counts[0] != 0 or not np.isin(np.diff(counts), (0, 1)).all():
         raise ValueError('inconsistent impact count')
-    if cfg.escape.module:
-        for index, (_, segment) in enumerate(frame.groupby('n_impacts_applied', sort=False)):
-            if profile is not None and len(segment) != len(frame):
-                raise ValueError('unexpected impact in cooling trajectory')
-            budget = escape_budget(segment, elements, profile)
-            suffix = f'_after_impact_{index}' if index else ''
-            out.update({k + suffix: v for k, v in budget.items()})
+    for index, (_, segment) in enumerate(frame.groupby('n_impacts_applied', sort=False)):
+        if profile is not None and len(segment) != len(frame):
+            raise ValueError('unexpected impact in cooling trajectory')
+        budget = escape_budget(segment, elements, profile)
+        suffix = f'_after_impact_{index}' if index else ''
+        out.update({k + suffix: v for k, v in budget.items()})
     if (frame.E_state_cons_J.iloc[1:] == 0).any():
         raise ValueError('missing Aragog heat ledger')
     heat = frame.step_dE_state_heat_J + frame.step_dE_impact_J
@@ -374,12 +373,12 @@ def run_flags(frame, folder, offset=0):
     )
 
 
-def inspect_run(frame, cfg, folder, offset=0):
+def inspect_run(frame, cfg, folder, offset=0, profile=None):
     """Measure a complete run or a stored prefix without assuming a stop condition."""
     flags = run_flags(frame, folder, offset)
     failure = None
     try:
-        diagnostics = closure(frame, cfg)
+        diagnostics = closure(frame, cfg, profile)
     except ValueError as exc:
         # Keep the timing and energy record when a separate ledger fails.
         diagnostics = {}
@@ -479,7 +478,7 @@ def event_index(case, frame):
         dr = frame.R_int.diff()
         mask = (dr <= 0) & (dr.shift(-1) > 0)
     elif case == 20:
-        mask = frame.evection_dt_cap_yr > 0
+        mask = frame.evection_zone == 1
     else:
         mask = frame.Phi_global < 0.4
     indices = np.flatnonzero(mask)
@@ -526,12 +525,25 @@ def provenance(job, cfg):
     if not Path(proteus.__file__).resolve().is_relative_to(root / 'src'):
         raise ValueError(f'wrong PROTEUS import: {proteus.__file__}')
     if run('git', '-C', root, 'rev-parse', 'HEAD') != job['sha'] or run(
-        'git', '-C', root, 'status', '--porcelain', '--untracked-files=no', '--', 'src'
+        'git',
+        '-C',
+        root,
+        'status',
+        '--porcelain',
+        '--untracked-files=no',
+        '--',
+        'src',
+        'input/all_options.toml',
+        'input/tutorials/tutorial_earth_moon.json',
     ):
         raise ValueError('install differs from requested commit')
     modules = {}
     for folder in (root, *root.iterdir(), *root.parent.glob('modules/*')):
         if (folder / '.git').exists():
+            if folder != root and run(
+                'git', '-C', folder, 'status', '--porcelain', '--untracked-files=no'
+            ):
+                raise ValueError(f'modified module checkout: {folder.name}')
             modules[folder.name] = run('git', '-C', folder, 'rev-parse', 'HEAD')
     tables = {}
     atm = cfg.atmos_clim
@@ -619,6 +631,47 @@ def run_leg(model, agni, resume):
         raise ValueError('no atmosphere snapshots')
 
 
+@contextmanager
+def check_impact_melt():
+    """Check the landing step after interior evolution and before the impact changes the melt."""
+    from unittest.mock import patch
+
+    from proteus.accretion import wrapper
+
+    apply = wrapper.apply_impact
+
+    def checked(handler, event):
+        """Require a melt fraction below 0.4 before remelting."""
+        if not 0 <= handler.hf_row['Phi_global'] < 0.4:
+            raise ValueError('impact did not follow partial solidification')
+        return apply(handler, event)
+
+    with patch.object(wrapper, 'apply_impact', checked):
+        yield
+
+
+def evection_rows(frame, folder):
+    """Read the satellite controller zone from each accepted orbit snapshot."""
+    from netCDF4 import Dataset
+
+    from proteus.utils.helper import format_subyear_time
+
+    cap = frame.evection_dt_cap_yr
+    if cap.isna().any() or (cap < 0).any():
+        raise ValueError('invalid evection time step cap')
+    zone = []
+    for age in frame.Time:
+        if age == 0:
+            zone.append(0)
+            continue
+        with Dataset(folder / (format_subyear_time(age) + '_orbit.nc')) as ds:
+            if ds.Time != age or ds.zone not in (0, 1):
+                raise ValueError('inconsistent orbit snapshot')
+            zone.append(int(ds.zone))
+    # An infinite cap means no time step limit, irrespective of the resonance state.
+    return frame.drop(columns='evection_dt_cap_yr').assign(evection_zone=zone)
+
+
 def leg(config, name, limit=None, resume=False, *, prefix=False):
     """Return the accepted rows and status, or no rows and the exit code for a bad prefix."""
     from proteus import Proteus
@@ -644,11 +697,14 @@ def leg(config, name, limit=None, resume=False, *, prefix=False):
     model.init_directories()
     if Path(model.directories['output']).resolve() != target:
         raise ValueError('unexpected output path')
-    run_leg(model, agni, resume)
+    with check_impact_melt() if model.config.accretion.module == 'timeline' else nullcontext():
+        run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
     if code == 11 and limit is not None and not prefix:
         raise TimeoutError('clock limit')
     raw = read_helpfile_table(target / 'runtime_helpfile.csv')
+    if model.config.orbit.planet_satellite_model == 'ps1d_evec':
+        raw = evection_rows(raw, target / 'data')
     if prefix:
         runtime = raw.runtime.to_numpy()
         if (
@@ -669,6 +725,11 @@ def leg(config, name, limit=None, resume=False, *, prefix=False):
 
 def prepare(config, case):
     """Locate a late event with a continuous control before preparing a restart."""
+    if case == 20:
+        satellite = config['orbit']['satellite']
+        satellite['love_number_sat'] = str(
+            Path(os.environ['PROTEUS_DIR']) / satellite['love_number_sat']
+        )
     control = copy.deepcopy(config)
     stop = control['params']['stop']
     stop['iters']['enabled'] = False
@@ -728,7 +789,7 @@ def execute():
         offset = prepare(config, case)
     if seed:
         kick(seed)
-    cooling = case in SOLID_LIMIT and not job.get('short', False)
+    cooling = case in COOLING_CASES and not job.get('short', False)
     if offset:
         prefix, prefix_code = leg(config, 'planet', offset, prefix=True)
         if prefix is None:
@@ -743,7 +804,7 @@ def execute():
                 return RESTART_CLOCK_EXIT
             config['params']['stop']['clock']['maximum'] = LIMIT - elapsed
     prepared = time.monotonic()
-    limit = None if case in END or case in SOLID_LIMIT else offset + 12
+    limit = None if case in END or case in COOLING_CASES else offset + 12
     frame, code = leg(config, 'planet', limit, resume=bool(offset))
     if offset:
         pd.testing.assert_frame_equal(prefix, frame.iloc[: offset + 1], check_exact=True)
@@ -754,27 +815,21 @@ def execute():
         window.loc[1:, 'runtime'] += elapsed
     if case == 21:
         impacts = np.flatnonzero(window.f_remelt > 0)
-        if len(impacts) != 1 or not impacts[0] or window.Phi_global[impacts[0] - 1] >= 0.4:
-            raise ValueError('impact did not follow partial solidification')
+        if len(impacts) != 1 or not impacts[0]:
+            raise ValueError('expected one impact in the restart window')
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
     check_end(window, case, code, cfg.params.stop, job.get('short', False))
     run_steps = len(window) - 1
-    flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
+    profile = {} if cooling else None
+    flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset, profile)
     threshold = None
     if cooling:
         threshold = cfg.params.stop.solid.phi_crit
         if len(window) < 2 or len(solid_prefix(frame, threshold)) != len(frame):
             raise ValueError('restart at or after solidification')
         if not failure:
-            profile = {}
-            try:
-                diagnostics = closure(frame, cfg, profile)
-            except ValueError as exc:
-                diagnostics = {}
-                failure = str(exc)
-            else:
-                window = window.assign(**{k: v[offset:] for k, v in profile.items()})
+            window = window.assign(**{k: v[offset:] for k, v in profile.items()})
     cols = list(TRACK[:-1])
     if case == 6:
         # Compare the first resumed step too. A change of step size is visible in Time.
@@ -807,13 +862,11 @@ def execute():
     )
 
 
-def submit(args):
-    """Reserve each job on disk before asking Norma or Slurm for one CPU."""
-    sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
-    if args.host != 'habrok' and not args.install:
-        raise ValueError('Norma requires --install')
-    if args.data and not Path(args.data).is_absolute():
-        raise ValueError('--data must be an absolute path')
+def submission_plan(args):
+    """Check every case and destination before the first scheduler call."""
+    if len(set(args.case)) != len(args.case):
+        raise ValueError('duplicate case in submission')
+    plan = []
     for case in args.case:
         (path,) = INPUT.glob(f'{case:02}_*.toml')
         if (case in EVENTS) != args.prepare:
@@ -825,10 +878,24 @@ def submit(args):
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
             raise ValueError('choose a simple ledger name')
         folder = args.ledger / f'{key}-s{args.seed}'
+        if folder.exists():
+            raise FileExistsError(folder)
+        plan.append((case, key, name, folder, path))
+    return plan
+
+
+def submit(args):
+    """Reserve each job on disk before asking Norma or Slurm for one CPU."""
+    sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
+    if args.host != 'habrok' and not args.install:
+        raise ValueError('Norma requires --install')
+    if args.data and not Path(args.data).is_absolute():
+        raise ValueError('--data must be an absolute path')
+    for case, key, name, folder, path in submission_plan(args):
         folder.mkdir(parents=True)
         config = tomllib.loads(path.read_text())
         stop = config['params']['stop']
-        cooling = case in SOLID_LIMIT and not args.short
+        cooling = case in COOLING_CASES and not args.short
         if cooling:
             stop['clock'] = dict(enabled=True, maximum=LIMIT)
         if args.short:
@@ -930,7 +997,7 @@ def collect_run(folder, fetch):
     rc = int((folder / 'exit_code').read_text())
     if (
         rc == RESTART_CLOCK_EXIT
-        and job['case'] in SOLID_LIMIT
+        and job['case'] in COOLING_CASES
         and not job.get('short', False)
         and job['restart']
     ):
@@ -953,8 +1020,10 @@ def collect_run(folder, fetch):
         or digest(folder / 'manifest.json') != result['manifest']
     ):
         raise ValueError('run identity or checksum mismatch')
+    for field in ('modules', 'tables'):
+        result[field] = manifest.get(field)
     short = job.get('short', False)
-    cooling = job['case'] in SOLID_LIMIT and not short
+    cooling = job['case'] in COOLING_CASES and not short
     if cooling:
         path = folder / 'case.toml'
         if digest(path) != job['config']:
@@ -1116,6 +1185,8 @@ def snapshot(records, ages, scatter):
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
             raise ValueError('mixed Aragog versions')
+        if any(result.get(k) != meta.get(k) for k in ('modules', 'tables')):
+            raise ValueError('mixed scatter runs')
         if result['machine'] != meta['machine'] or any(
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
@@ -1129,7 +1200,7 @@ def snapshot(records, ages, scatter):
         code=result['code'],
         config=job['config'],
     )
-    if job.get('case') in SOLID_LIMIT and not job.get('short', False):
+    if job.get('case') in COOLING_CASES and not job.get('short', False):
         threshold = result['phi_crit']
         diagnostics = sorted(k for k in records[0][2] if k.startswith(('peak_', 'delta_')))
         names = {k.split('_', 1)[1] for k in diagnostics}
@@ -1167,16 +1238,20 @@ def save_csv(path, snap):
     meta = {k: v for k, v in snap.items() if k not in ('values', 'spread', 'tracks')}
     if path.exists():
         raise FileExistsError(path)
-    if 'tracks' in snap:
-        sidecar = path.with_suffix('.npz')
-        with sidecar.open('xb') as data:
-            np.savez_compressed(data, *snap['tracks'])
-        meta['trajectory_sha256'] = digest(sidecar)
-    with path.open('x', newline='') as stream:
-        writer = csv.writer(stream)
-        writer.writerow(['meta', json.dumps(meta, separators=(',', ':'))])
-        for k, v in snap['values'].items():
-            writer.writerow([k, v, snap['spread'][k]])
+    with ExitStack() as cleanup:
+        if 'tracks' in snap:
+            sidecar = path.with_suffix('.npz')
+            with sidecar.open('xb') as data:
+                cleanup.callback(sidecar.unlink, missing_ok=True)
+                np.savez_compressed(data, *snap['tracks'])
+            meta['trajectory_sha256'] = digest(sidecar)
+        with path.open('x', newline='') as stream:
+            cleanup.callback(path.unlink, missing_ok=True)
+            writer = csv.writer(stream)
+            writer.writerow(['meta', json.dumps(meta, separators=(',', ':'))])
+            for k, v in snap['values'].items():
+                writer.writerow([k, v, snap['spread'][k]])
+        cleanup.pop_all()
 
 
 def load_csv(path):
@@ -1287,14 +1362,21 @@ def collect(args):
             for seed, (_, sample, _) in records.items():
                 check_sample(sample, seed)
             changes = {}
+            missing_previous = None
             if args.reference:
-                inputs = []
-                for name in ('reference', 'previous'):
-                    path = reference_path(getattr(args, name).resolve(), key)
-                    details[f'{name}_file'] = str(path)
-                    inputs.append(load_csv(path))
-                    details[f'{name}_starts'] = inputs[-1]['starts']
-                snap, changes = evaluate(records, *inputs)
+                path = reference_path(args.reference.resolve(), key)
+                baseline = load_csv(path)
+                details.update(reference_file=str(path), reference_starts=baseline['starts'])
+                try:
+                    path = reference_path(args.previous.resolve(), key)
+                except FileNotFoundError as exc:
+                    missing_previous = exc
+                    snap, changes = evaluate(records, baseline, baseline)
+                    del changes['previous']
+                else:
+                    previous = load_csv(path)
+                    details.update(previous_file=str(path), previous_starts=previous['starts'])
+                    snap, changes = evaluate(records, baseline, previous)
             else:
                 ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
                 if args.scatter == 4 and pair.exists():
@@ -1324,6 +1406,9 @@ def collect(args):
                 save_csv(dest, snap)
             elif load_csv(dest) != snap:
                 raise ValueError('ledger already holds different measurements')
+            if missing_previous:
+                details['changes'] = changes
+                raise missing_previous
             if args.scatter == 2:
                 details['above_half_percent'] = above_half_percent(snap)
             report[entry] = dict(
@@ -1349,7 +1434,7 @@ def collect(args):
         ) as exc:
             report[entry] = dict(state='FAIL', reason=str(exc))
         if (
-            case in SOLID_LIMIT
+            case in COOLING_CASES
             and not args.short
             and report[entry]['state'] in ('FAIL', 'TIMEOUT')
         ):

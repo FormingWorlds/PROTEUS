@@ -1,6 +1,8 @@
 # Compare planetary regimes
 
-Use `tools/regime_set.py` to submit any of the 27 cases in `input/regimes/`.
+Each file in `input/regimes/` describes a planet, from a steam world to
+a planet with a cooling core. Use `tools/regime_set.py` to submit any
+of the 27 cases.
 Compare the planetary evolution and run time with a reference and the
 previous batch. Agreement measures reproducibility. It cannot establish
 physical accuracy.
@@ -21,7 +23,7 @@ physical accuracy.
 | 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
 | 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
 | 17 | GJ 9827 d | 1% melt or 24 h of run time |
-| 18 | TOI-500 b | 12 steps around a radius minimum |
+| 18 | TOI-500 b analogue at 0.01 au | 12 steps around a radius minimum |
 | 19 | Tidal heat on an eccentric orbit | 1% melt |
 | 20, 21 | A satellite near evection and an impact after partial solidification | 12 steps around the event |
 | 22, 23 | Extreme oxygen fugacity and a nitrogen-rich mantle | 12 steps |
@@ -41,12 +43,15 @@ cases use the initial chemistry at the specified oxygen fugacity to set
 the oxygen budget. The fugacity can then change. Case 0 takes its oxygen
 settings from the target checkout.
 
+### When a case ends
+
 Only cases 1, 7, 8, 13 and 14 use the radiative balance stop. Use
 balance for the weekly Earth check. The CHILI Earth endpoint of 5% melt
-requires a separate run without the balance stop.
+requires a separate run without the balance stop. In case 7, a stop at
+5% melt before radiative balance fails the check.
 
 For the weekly balance cases PROTEUS must return status 14 in strict mode. Each of the final 2 rows must
-have a converged atmosphere with fresh fluxes. Subtract the tidal and
+have a converged atmosphere with fresh fluxes. The tool subtracts the tidal and
 radiogenic fluxes from the atmospheric flux. The absolute residual must
 not exceed 1 W m⁻² plus 0.1% of the absolute atmospheric flux.
 Compare the final melt fraction with the reference at this stop.
@@ -61,7 +66,7 @@ that meets either condition.
   fraction still exceeds 0.01. Use this row even if the planet needs
   more time to solidify.
 
-For 24 and 25, take the larger of the fluid Roche limit for an Earth analogue
+For 24 and 25, the inputs use the larger of the fluid Roche limit for an Earth analogue
 and twice the largest stellar radius on the [MORS track](../Reference/config/star_orbit.md)
 with `tracks = "spada"` from 10 Myr to 5 Gyr.
 The radius sets the distance in both cases.
@@ -83,7 +88,7 @@ and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
 `RAD_DIR` and `FWL_DATA` in the job environment. To select a separate data
 directory, pass its absolute path on the compute node with `--data`.
 
-The ledger holds each input, job ID and command. A second submission to the
+The ledger is the directory that holds each input, job ID and command. A second submission to the
 same case directory fails. Inspect the scheduler before retrying a submission
 that lost its connection. Use a new directory for the retry.
 
@@ -106,6 +111,14 @@ saved files. For 21 it schedules the impact from `impact.csv` at the first
 control row below 40% melt. An absent event fails the check. Regenerate
 these states on the target installation whenever the model or tables change.
 
+For case 20, the tool reads the satellite file from the target checkout.
+It uses the first active evection zone in the orbit snapshots. An infinite
+time step cap means there is no limit and says nothing about the zone.
+For case 21, the tool checks the melt fraction on the impact step immediately
+before the impact changes the mantle.
+
+### Test the step size
+
 For step size tests on 1, 4, 9 and 17, use `--method adaptive` or
 `--method maximum` and `--hysteresis 0` or `--hysteresis 3`. Run each control
 without a restart. Repeat with `--restart N` at 8 advances, at the first
@@ -115,20 +128,24 @@ options when you collect the results.
 
 ## Collect and compare
 
-After the jobs exit, fetch the results and compare them with both dates.
-The comparison command requires a published set of reference CSV files and
-a previous batch. For a first batch, use the measurement command below.
+After the jobs exit, compare the results with the reference and the
+previous batch. Prepare a [reference](#measure-the-scatter-for-a-new-reference)
+in `output_files/reference` first. For the first comparison, give that
+directory to both options. For later weeks, set `--previous` to the last
+comparison directory. Repeat the first comparison procedure if the new
+reference uses different sample ages.
 
 ```bash
 python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 \
-    --reference tests/data/regimes --previous output_files/week00
+    --reference output_files/reference --previous output_files/reference
 ```
 
 Use `--local` to read results already on disk. For an initial measurement
-without a pass verdict, use a separate ledger.
+without a pass verdict, use a separate ledger. Its `-plain.csv` files
+cannot serve as a reference or a previous batch.
 
 ```bash
-python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 --measure
+python tools/regime_set.py collect --ledger output_files/trial --case 1 3 6 --measure
 ```
 
 Read `report.json` and the case CSV files. Times use years, elapsed time
@@ -180,8 +197,10 @@ An external controller must return a `regime-report` event with the
 original `run_id` and `sha` strings. Its `cases` object needs a result for
 each two-digit case and for `22-plus`, `03-short`, `09-short` and `13-short`.
 Each result needs a `verdict` of `pass`, `review`, `fail` or `missing`.
-Only `pass` clears a case, including a known failure. The report does
-not block a merge.
+Use lower case for `PASS`, `REVIEW` and `FAIL`. Report a `TIMEOUT` as
+`fail` and an absent result as `missing`. A measurement alone gives no
+verdict. Only `pass` clears a case, including a known failure.
+The report does not block a merge.
 
 ### Select the weekly reference
 
@@ -194,7 +213,9 @@ the weekly ledger. If the weekly ledger holds a pair CSV for a case,
 the collector records `FAIL` for that case and retains the pair entry.
 Each case entry gives the latest result. In each of `--reference`
 and `--previous`, it reads `12.csv` if present and otherwise reads
-`12-pair.csv`. The case fails if neither exists. The report records both
+`12-pair.csv`. The case fails if neither exists. If only the previous batch
+is absent, the tool still saves the current measurements and the
+comparison with the reference. The report records both
 paths (`reference_file`, `previous_file`) and the number of starts for each
 (`reference_starts`, `previous_starts`). The reference scatter sets the
 tolerance for both comparisons.
@@ -205,11 +226,16 @@ A missing result, a non-finite value or the wrong end state fails the
 check. The external time limit is 24 h. Full cases 3, 4, 12 and 17
 allow 25 h for the whole job, including preparation and output.
 For a restart in case 4 or 17, the tool subtracts the elapsed run time
-before the restart from the 24 h budget. A forced exit gives `TIMEOUT`
-and no measurement.
+before the restart from the 24 h budget. Exit code 124 gives `TIMEOUT`. Code 137 gives
+`FAIL` because it does not identify the cause of the kill. Neither gives
+a measurement.
 
-Review shifts outside the scatter and costs above 1.5 times either comparison.
-Record the commit range,
+Read `state` in `report.json`. A measurement gives `MEASURED`.
+A comparison gives `PASS` when both comparisons agree within scatter and
+cost limits. Otherwise check `changes` for the cause of `REVIEW`. The
+tool reports shifts outside scatter and costs above 1.5 times either
+comparison. It marks shifts above 1% in temperature, melt fraction,
+radius and melt crossing times for the owner. Record the commit range,
 cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
 in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
@@ -226,8 +252,8 @@ earliest endpoint in the batch. For comparisons, the tool uses the
 overlap across the current batch, previous batch and all reference runs.
 It calculates the reference scatter over this interval.
 
-- Sample physical fields at 25%, 50% and 75% of the interval. Interpolate
-  cumulative masses at both boundaries to calculate changes.
+- The tool samples physical fields at 25%, 50% and 75% of the interval.
+  It interpolates cumulative masses at both boundaries to calculate changes.
 - Peak errors use only accepted rows in the interval, including exact
   endpoints. Only `E_residual_cons_frac` excludes age zero. Cumulative
   residuals retain contributions from before a restart.
@@ -291,7 +317,7 @@ residual stays within it.
 ### Peaks in core heat flux
 
 `booked_cmb_flux_spikes` lists the age (`time_yr`) and flux (`flux_W_m2`)
-of isolated peaks at the core-mantle boundary (CMB). Divide the energy
+of isolated peaks at the core-mantle boundary (CMB). The tool divides the energy
 recorded in `step_dE_F_cmb_J` by the step duration in seconds and the core
 area in square metres at the start of the step. The flux magnitude must
 exceed 1 W m⁻² and 10 times both neighbouring magnitudes. The rates of
@@ -316,9 +342,9 @@ fails the case.
 
 ## How the tool checks masses and atmosphere files
 
-For hydrogen, carbon, nitrogen, sulphur and oxygen, add the masses in
+For hydrogen, carbon, nitrogen, sulphur and oxygen, the tool adds the masses in
 the atmosphere, liquid, solid, condensates and sealed reservoir. On
-each row, compare this sum with that row's total for the element.
+each row, it compares this sum with the total for the element. This check excludes noble gases.
 The allowed difference in kg is the total times `outgas.solver_rtol`
 plus the smaller of `outgas.mass_thresh` and 10,000 kg. This cap on
 the absolute margin prevents a large chemistry threshold from hiding
@@ -329,10 +355,10 @@ The tool prints the largest absolute error in kg for each element.
 It checks the phases of buffered oxygen too, but excludes it from the
 escape budget because its source can change the total.
 
-For escape, multiply the element rate at the end of each step by its
+For escape, the tool multiplies the element rate at the end of each step by its
 duration in seconds to obtain the requested mass. The tool estimates the loss of each element from
 `esc_step_kg` times its share of the total rate. A separate cap on one
-element can change that share. Add this loss
+element can change that share. The tool adds this loss
 and any mass deleted at the reservoir floor to the final mass. The sum
 must agree with the initial inventory to within 1%. For an initially
 absent element the tool uses the absolute limit of 10,000 kg. An impact

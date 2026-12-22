@@ -29,6 +29,7 @@ jobs:
               'github': github,
               'norma': sorted(cases.difference(github, known_failures)),
               'known_failures': known_failures,
+              'variants': ['22-plus', '03-short', '09-short', '13-short'],
           }
           Path('request.json').write_text(json.dumps(request))
       - uses: actions/upload-artifact@v6
@@ -59,7 +60,9 @@ jobs:
           reply = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload']
           if any(reply[k] != request[k] for k in ('sha', 'run_id')) or not re.fullmatch('[0-9a-f]{40}', reply['sha']):
               raise ValueError('Report does not match the requested main commit')
-          expected = {f'{i:02}' for i in range(27)} | {'22-plus', '03-short', '09-short', '13-short'}
+          expected = set(request['github'] + request['norma'] + request['known_failures'] + request['variants'])
+          if not expected or any(not re.fullmatch('[0-9]{2}(-plus|-short)?', k) for k in expected):
+              raise ValueError('Invalid case list')
           results = reply['cases']
           allowed = {'pass', 'review', 'fail', 'missing'}
           if set(results) != expected or any(r['verdict'] not in allowed for r in results.values()):
