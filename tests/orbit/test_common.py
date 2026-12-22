@@ -1119,10 +1119,10 @@ def test_orbit_jacobian_uses_spin_tolerance():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'model,unit_scale',
-    [('sp0d', (1,)), ('sp1d', (2,)), ('ps0d', ()), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
+    [('sp0d', (1,)), ('sp1d', (2,)), ('ps0d', (0,)), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
 )
 def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
-    """Only eccentricity and evection angle need unit probes in a circular orbit."""
+    """A unit probe resolves the rate derivative for each dimensionless state."""
     from proteus.orbit import common, hansen, orbit, satellite
 
     monkeypatch.setattr(hansen, '_hansen_table', None)
@@ -1146,7 +1146,6 @@ def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
         Time=0.0,
         plan_sat_am=0.0,
         Imk2=0.0,
-        F_tidal=0.0,
     )
     config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver()))
     tides = Tides_t()
@@ -1159,7 +1158,15 @@ def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
         entry.nmk = np.array([[2, 0, 0], [2, 2, 2]])
         entry.LNk = np.zeros(2, dtype=complex)
     if model == 'ps0d':
+        from proteus.utils.constants import const_G
+
         row.update(M_planet=row['M_int'], Q_tidal_W=3e15)
+        planet, moon, a = row['M_planet'], row['M_sat'], row['semimajorax_sat']
+        omega = 2 * np.pi / row['axial_period']
+        n = np.sqrt(const_G * (planet + moon) / a**3)
+        h = planet * moon / (planet + moon) * n * a**2
+        # At zero transfer, d(omega - n)/dx = 3n - h/I for momentum fraction x.
+        slope = row['Q_tidal_W'] / h * (h / row['C_int'] - 3 * n) / (omega - n) ** 2
     evolve = getattr(orbit if model.startswith('sp') else satellite, model)
     args = () if model.endswith('0d') else (tides,)
     with patch.object(common, '_integrate_orbit', wraps=common._integrate_orbit) as integrate:
@@ -1168,6 +1175,13 @@ def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
     assert call.kwargs.get('model') == model
     state = np.array(call.args[2])
     np.testing.assert_array_equal(state[list(unit_scale)], 0)
+    if model == 'ps0d':
+        rhs = call.args[0]
+        derivative = common._orbit_jacobian(rhs, 0, state, model=model, atol=1e-9)
+        step = np.sqrt(np.finfo(float).eps) * 1e-9
+        unresolved = (rhs(0, state + step)[0] - rhs(0, state)[0]) / step
+        assert unresolved != pytest.approx(slope, rel=1e-6, abs=0)
+        assert derivative[0, 0] == pytest.approx(slope, rel=1e-6, abs=0)
     probes = []
 
     def rate(t, y):
