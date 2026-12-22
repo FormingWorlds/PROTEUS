@@ -377,10 +377,10 @@ def archive_old(dir: str, before: float) -> None:
     """
 
     dir = os.path.abspath(dir)
-    ages = {f: _snapshot_time(os.path.basename(f)) for f in glob.glob(os.path.join(dir, '*'))}
-    ages = {f: age for f, age in ages.items() if age is not None}
-    restart = max((f for f in ages if f.endswith('.json')), key=ages.get, default=None)
-    old = [f for f, age in ages.items() if age < before and f != restart]
+    files = glob.glob(os.path.join(dir, '*'))
+    times = {f: t for f in files if (t := _snapshot_time(os.path.basename(f))) is not None}
+    newest_json = max((f for f in times if f.endswith('.json')), key=times.get, default=None)
+    old = [f for f, t in times.items() if t < before and f != newest_json]
     if old:
         log.debug(f'Moving {len(old)} snapshot files into the archive in {dir}')
         _move_into_tar(dir, old)

@@ -214,7 +214,7 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-If `archive_mod` is larger than 0, a running simulation moves the snapshots that are more than 1% older than the model time into `data/data.tar`. The newest SPIDER `<year>.json` always stays in `data/`, because the next step starts from it.
+If `archive_mod` is larger than 0, a running simulation moves the snapshots that are more than 1% older than the model time into `data/data.tar`. The newest SPIDER `<year>.json` stays in `data/`, because the next step starts from it. When the run ends, PROTEUS moves the remaining files into `data.tar` too.
 
 On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
 

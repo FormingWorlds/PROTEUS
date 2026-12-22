@@ -195,7 +195,7 @@ Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-wit
 A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
 
 ```console
-Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
+Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept snapshot at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
 A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.

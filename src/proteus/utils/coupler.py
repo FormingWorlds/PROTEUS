@@ -2561,8 +2561,7 @@ def has_solver_clock(row, interior_module: str) -> bool:
 
 def interior_state_time(row, interior_module: str) -> float:
     """Time [yr] of the interior state behind a helpfile row (`has_solver_clock`)."""
-    own_clock = has_solver_clock(row, interior_module)
-    return row['ps0d_time_yr'] if own_clock else row['Time']
+    return row['ps0d_time_yr'] if has_solver_clock(row, interior_module) else row['Time']
 
 
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
@@ -2629,8 +2628,8 @@ def _unreadable_orphans(
 
     Returns
     -------
-    list[tuple[str, bool]]
-        Each file to move aside, and whether it is under one of the kept row's names.
+    list[tuple[str, str]]
+        Each file to move aside, and its place relative to the kept snapshot of its kind.
     """
     halves = []
     if require_atm:
@@ -2639,15 +2638,16 @@ def _unreadable_orphans(
         names = _interior_snapshot_names(state_time, interior_module)
         halves.append((interior, state_time, names))
     orphans = []
-    for suffix, kept, kept_names in halves:
+    for suffix, row_time, kept_names in halves:
         for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
             name = os.path.basename(path)
             try:
                 time = parse_subyear_time(name[: -len(suffix)])
             except ValueError:
                 continue
-            if (time > kept or name in kept_names) and not _snapshot_readable(path):
-                orphans.append((path, name in kept_names))
+            if (time > row_time or name in kept_names) and not _snapshot_readable(path):
+                where = 'under a name of' if name in kept_names else 'after'
+                orphans.append((path, f'{where} the kept snapshot at t = {row_time:.6e} yr'))
     return orphans
 
 
@@ -2895,10 +2895,9 @@ def select_resumable_snapshot(
                 'incomplete trailing snapshots'
             )
         kept_time = times[keep_idx]
-        for path, kept_name in _unreadable_orphans(
+        for path, where in _unreadable_orphans(
             data_dir, kept_time, state_times[keep_idx], require_atm, interior_module
         ):
-            where = 'under a name of the kept row' if kept_name else 'after the kept row'
             moved.append((_incomplete_name(path), path, where))
             os.replace(path, moved[-1][0])
     except BaseException:
@@ -2934,10 +2933,9 @@ def select_resumable_snapshot(
             )
         else:
             log.warning(
-                'Resume: moved the unreadable snapshot %s, written %s at t = %.6e yr, to %s',
+                'Resume: moved the unreadable snapshot %s, written %s, to %s',
                 os.path.basename(original),
                 where,
-                kept_time,
                 os.path.basename(dst),
             )
     # The helpfile is truncated below the dropped rows, so their readable files can never
