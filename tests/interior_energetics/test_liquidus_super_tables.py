@@ -1380,15 +1380,22 @@ def test_proteus_start_clears_the_superliquidus_caches(monkeypatch, tmp_path):
     zal._SUPERLIQ_LAST_ANCHOR_FOR = (500.0, 'PALEOS-2phase:MgSiO3')
     zal._SUPERLIQ_FAILED[(100000, 500.0, 'x')] = common.InitialConditionError('old')
 
-    # Stop start() at its first import after the cache clear. DEBUG logging
+    class _StopAtTheCvodeCheck(Exception):
+        pass
+
+    def _stop(_config):
+        raise _StopAtTheCvodeCheck
+
+    # The CVODE check is the first call of start() after the cache clear. DEBUG logging
     # makes the run use its output folder, so no temporary folder is made.
     runner = object.__new__(Proteus)
     runner.config = SimpleNamespace(
-        params=SimpleNamespace(out=SimpleNamespace(logging='DEBUG'))
+        interior_energetics=SimpleNamespace(module='aragog'),
+        params=SimpleNamespace(out=SimpleNamespace(logging='DEBUG')),
     )
     runner.directories = {'output': str(tmp_path)}
-    monkeypatch.setitem(sys.modules, 'proteus.accretion.common', None)
-    with pytest.raises(ImportError):
+    monkeypatch.setattr('proteus.interior_energetics.aragog.require_cvode', _stop)
+    with pytest.raises(_StopAtTheCvodeCheck):
         runner.start()
     assert zal._SUPERLIQ_LAST_ANCHOR is None
     assert zal._SUPERLIQ_LAST_SURFACE is None
