@@ -2183,6 +2183,7 @@ def test_first_threshold_and_exclusive_sidecar(tmp_path):
         ('machine', 'identity'),
         ('digest', 'checksum'),
         ('scheduler', 'scheduler'),
+        ('impact', 'impact file changed'),
         ('empty', 'empty installation'),
         ('status', 'wrong termination'),
         ('short', 'accepted'),
@@ -2192,6 +2193,9 @@ def test_first_threshold_and_exclusive_sidecar(tmp_path):
 def test_fetched_verdict(tmp_path, fault, reason):
     """Change one part of a retrieved job while keeping the other checks valid."""
     job = dict(case=9, restart=1, short=fault == 'short')
+    if fault == 'impact':
+        job.update(case=21, impact=suite.digest(suite.INPUT / 'impact.csv'))
+        (tmp_path / 'impact.csv').write_text('changed')
     suite.write(tmp_path / 'job.json', job)
     suite.write(tmp_path / 'scheduler.json', dict(id='123'))
     (tmp_path / 'exit_code').write_text(
@@ -2732,6 +2736,9 @@ def test_twelve_step_overlap(tmp_path):
     assert changes == {'reference': {}}
     assert sample['values']['end_yr'] == pytest.approx(8.4)
     assert sample['values']['steps'] == 12
+    sample['tracks'][0].append(sample['tracks'][0][-1].copy())
+    sample['tracks'][0][-1][0] += 1
+    assert 'invalid trajectory length' in _outcome(suite.aligned, sample)
 
 
 def test_atomic_pair_retry(tmp_path, monkeypatch):
@@ -2818,6 +2825,10 @@ def test_workflow_case_commit(tmp_path, monkeypatch, bad):
                 exec(step['run'], {})
 
     assert (_outcome(validate) == 'accepted') == (bad == request['sha'])
+    if bad and bad != request['sha']:
+        cases['05']['verdict'] = 'review'
+        Path('event.json').write_text(json.dumps(dict(client_payload=reply)))
+        assert 'Case commit differs' in _outcome(validate)
     assert request['collect_args'] == ['--sha', request['sha']]
     assert not Path('summary').exists()
     if bad == request['sha']:
@@ -2865,11 +2876,12 @@ def _steps(seed=0, dt=1.0, case=5):
     return job, meta, rows.assign(Time=t, T_magma=3500 - 10 * t, runtime=2 * np.arange(13))
 
 
-def test_shorter_extension_keeps_pair_excess():
+@pytest.mark.parametrize('outlier', [1, 2, 3])
+def test_shorter_extension_keeps_pair_excess(outlier):
     """A late excess in a reference pair cannot disappear behind shorter starts."""
-    runs = {i: _steps(i, 1.0 if i < 2 else 0.9) for i in range(4)}
-    runs[1][2].loc[12, 'T_magma'] += 200.0
-    pair = suite.snapshot({i: runs[i] for i in (0, 1)}, [], True)
+    runs = {i: _steps(i, 1.0 if i in (0, outlier) else 0.9) for i in range(4)}
+    runs[outlier][2].loc[12, 'T_magma'] += 200.0
+    pair = suite.snapshot({0: runs[0], 1: runs[outlier]}, [], True)
     assert 'T_magma' in suite.above_half_percent(pair)
     full = suite.snapshot(runs, [], True)
     assert 'T_magma' in suite.above_half_percent(full)
@@ -2884,7 +2896,7 @@ def test_shorter_window_exposes_spread():
     assert not suite.above_half_percent(ref)
     snap, changes = suite.evaluate({0: _steps(dt=2 / 3)}, ref)
     assert snap['values']['end_yr'] == pytest.approx(8.0)
-    assert 'T_magma' in changes['reference']['scatter']
+    assert 'T_magma' in changes['reference'].get('scatter', [])
 
 
 def test_step_collapse_and_uncompared_mass():
@@ -2951,6 +2963,8 @@ def test_scheduler_before_compute(tmp_path, monkeypatch, worker):
     suite.write(tmp_path / 'job.json', dict(host='habrok', case=5, seed=0, data=None))
     assert 'scheduler' in _outcome(suite.execute)
     assert not Path('planet').exists()
+    monkeypatch.setenv('SLURM_JOB_ID', 'invalid')
+    assert 'scheduler' in _outcome(suite.scheduler_id, 'habrok')
 
 
 def test_restart_control_scale():
@@ -2965,14 +2979,14 @@ def test_restart_control_scale():
 
 
 def test_buffer_difference_roundoff():
-    """A one-bit oxygen difference is negligible relative to the inventory."""
+    """Scale round-off in buffered oxygen by the total oxygen inventory."""
     starts = _starts(1)
     for seed, (_, meta, frame) in starts.items():
         frame['O_kg_total'] = 1e21
         meta['diagnostics']['O_change_kg'] = seed * np.spacing(1e21)
     ref = suite.snapshot(starts, [], True)
     assert not suite.above_half_percent(ref)
-    starts[0][1]['diagnostics']['O_change_kg'] = -np.spacing(1e21)
+    starts[0][1]['diagnostics']['O_change_kg'] = -2 * np.spacing(1e21)
     assert not suite.evaluate(starts, ref)[1]['reference']
 
 
@@ -2997,3 +3011,89 @@ def test_shared_age_at_impact_endpoint(row, direction):
     ref = suite.snapshot(runs, [], True)
     assert ref['ages'] == [3.0, 6.0, 9.0]
     assert ref['values']['T_magma@3.0'] == runs[0][2].loc[row, 'T_magma']
+
+
+def test_mixed_reference_beyond_overlap():
+    """A shorter weekly track cannot erase an unequal melt crossing in the reference."""
+    starts = {i: _cooling_record(seed=i, frozen=False) for i in range(2)}
+    for seed, (_, _, frame) in starts.items():
+        frame.loc[2, 'runtime'] = 80000.0
+        frame.loc[3, 'Phi_global'] = 0.4001 if seed else 0.3999
+    ref = suite.snapshot(starts, [], True)
+    assert ref['mixed_crossings'] and not suite.above_half_percent(ref)
+    job, result, frame = starts[0]
+    early = frame.iloc[:3].copy()
+    early.loc[2, 'runtime'] = suite.LIMIT
+    outcome = _outcome(suite.evaluate, {0: (job, result, early)}, ref)
+    assert 'unstable reference end states or crossings' in outcome
+
+
+def test_solver_heat_floor(tmp_path):
+    """Below 1 J of heat, 0.01 J is the largest accepted solver residual."""
+    rows = inventory().assign(runtime=np.arange(5), E_state_heat_cons_J=0.1)
+    rows.loc[1, 'solver_residual_J'] = -0.01
+    assert 'solver_residual' not in suite.run_flags(rows, tmp_path)['marks']
+    rows.loc[1, 'solver_residual_J'] = -0.011
+    assert 'solver_residual' in suite.run_flags(rows, tmp_path)['marks']
+
+
+def test_dry_timeline_mass(tmp_path):
+    """The mass added to the rock must agree with the impactor mass in the input."""
+    cfg = read_config_object(CASES[21])
+    timeline = pd.read_csv(suite.INPUT / 'impact.csv')
+    mass = timeline.M_impactor.iloc[0]
+    rows = inventory().assign(n_impacts_applied=[0, 0, 1, 1, 1])
+    rows['M_accreted_rock'] = mass * rows.n_impacts_applied
+    rows['M_planet'] += rows.M_accreted_rock
+    assert _outcome(suite.check_delivery, rows, cfg) == 'accepted'
+    timeline['M_impactor'] *= 1.0000001
+    path = tmp_path / 'impact.csv'
+    timeline.to_csv(path, index=False)
+    cfg.accretion.timeline.timeline_path = str(path)
+    assert 'wrong impact rock mass' in _outcome(suite.check_delivery, rows, cfg)
+
+
+def test_impact_loss_terms():
+    """Use large losses to distinguish both terms from the mass tolerance."""
+    cfg = read_config_object(CASES[21])
+    event = pd.read_csv(suite.INPUT / 'impact.csv').iloc[0]
+    rows = inventory().assign(n_impacts_applied=[0, 0, 1, 1, 1], C_kg_total=1e22)
+    rows['M_accreted_rock'] = event.M_impactor * rows.n_impacts_applied
+    rows['M_planet'] = event.M_target_before + rows.M_accreted_rock
+    rows.loc[2, 'esc_step_kg'] = 2e21
+    rows.loc[2, ['esc_rate_total', 'esc_rate_C']] = 1e15
+    rows.loc[2:, 'C_kg_floor_deleted'] = 2e21
+    rows.loc[2:, ['C_kg_total', 'M_planet']] -= 4e21
+    assert _outcome(suite.check_delivery, rows, cfg) == 'accepted'
+    error = cfg.interior_struct.zalmoxis.newton_tol * event.M_target_before
+    rows.loc[2:, 'M_planet'] += 1.5 * error
+    assert _outcome(suite.check_delivery, rows, cfg) == 'accepted'
+    rows.loc[2:, 'M_planet'] += 1.5 * error
+    assert 'wrong planet mass' in _outcome(suite.check_delivery, rows, cfg)
+    cfg.accretion.impactor_volatiles = 'match_planet'
+    assert 'expected a dry impact' in _outcome(suite.check_delivery, rows, cfg)
+
+
+def test_nearest_impact_age():
+    """Only the first floating-point neighbour of a row shares its age."""
+    times = np.array([1.0, 3.0])
+    for time, direction in [(1.0, np.inf), (3.0, -np.inf)]:
+        near = np.nextafter(time, direction)
+        far = np.nextafter(near, direction)
+        assert suite.snap_age(times, near) == time
+        assert suite.snap_age(times, far) == far
+
+
+def test_common_impact_bracket():
+    """Every track must include the event inside the shortest interval."""
+    full = _steps(case=21)[2]
+    short = full.iloc[:-4].copy()
+    full.loc[4:, 'n_impacts_applied'] = 1
+    tracks = [[full, short]]
+    assert 'no common bracket' in _outcome(suite.common_ages, tracks)
+    short.loc[4:, 'n_impacts_applied'] = 1
+    full.loc[2, 'Time'] = 1.9
+    full.loc[3, 'Time'] = 1.95
+    assert suite.common_ages(tracks) == (0.0, 8.0, [4.0, 6.0])
+    full.loc[4:8, 'n_impacts_applied'] = 0
+    assert 'no common bracket' in _outcome(suite.common_ages, tracks)
