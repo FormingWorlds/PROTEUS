@@ -709,8 +709,8 @@ def _handle_orbit_dispatch(eff_v2, explicit, v3, report):
         if eff_v2.get('orbit.module') == 'lovepy':
             v3['orbit.perturber'] = 'satellite'
             report.warnings.append(
-                'Set orbit.perturber="satellite" because ps0d uses the tidal power '
-                'that the moon raises on the planet.'
+                'Set orbit.perturber="satellite" for ps0d. LovePy gives zero tidal heat '
+                'at zero eccentricity. Use Obliqua for tides from asynchronous rotation.'
             )
         mass_sat = eff_v2.get('orbit.mass_sat')
         if mass_sat not in (None, 'none'):

@@ -1186,6 +1186,22 @@ def _try_spider(
     if spider_print != sp.DEVNULL:
         spider_print.close()
 
+    if not spider_succ and IC_INTERIOR == 2 and config.orbit.planet_satellite_model == 'ps0d':
+        from proteus.utils.coupler import _snapshot_time, set_aside_interior_after
+
+        # A failed process can still write a snapshot. Its heat has
+        # no corresponding loss of orbital energy.
+        set_aside_interior_after(dirs['output/data'], latest_spider_time, 'spider')
+        if (
+            not os.path.isfile(json_path)
+            or _snapshot_time(json_path) != float(json_file.get_dict(['time_years']))
+            or get_all_output_times(dirs['output'])[-1] != latest_spider_time
+        ):
+            UpdateStatusfile(dirs, 21)
+            raise ValueError(
+                'SPIDER lost its restart state. Resume from a complete snapshot pair.'
+            )
+
     return spider_succ
 
 

@@ -365,6 +365,8 @@ The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evol
 The star-planet model `sp0d` reads the scalar `Imk2`.
 The circular satellite model `ps0d` reads the tidal power `Q_tidal_W` from the interior.
 With Obliqua or LovePy, set `orbit.perturber = "satellite"` so that the power comes from tides raised by the moon.
+LovePy assumes synchronous rotation and gives zero tidal heat on a circular orbit.
+Use Obliqua to calculate the heat from asynchronous rotation.
 The spectral models read the response at each frequency from `tides_o`.
 
 **What each tidal module provides:**
@@ -553,7 +555,7 @@ The heat budget excludes the work due to a change in inertia.
 A skipped interior solve adds no heat, even if the table still shows the last power.
 Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier.
-On resume, PROTEUS sets aside any later SPIDER file without a matching orbit.
+PROTEUS sets aside any later SPIDER file without a matching orbit on resume and before a retry.
 The run stops if SPIDER still selects a file ahead of the orbit.
 The orbit loses the heat produced between the actual start and end of the solve.
 The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.

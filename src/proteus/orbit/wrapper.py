@@ -464,7 +464,7 @@ def run_orbit(
             from proteus.orbit.satellite import SatelliteOrbitError, check_ps0d_surface
 
             try:
-                check_ps0d_surface(hf_row)
+                check_ps0d_surface(hf_row, initial=True)
             except SatelliteOrbitError as err:
                 UpdateStatusfile(dirs, 26, detail=str(err))
                 raise

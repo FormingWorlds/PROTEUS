@@ -598,12 +598,16 @@ class SynchronousRotationError(SatelliteOrbitError):
         super().__init__(message)
 
 
-def check_ps0d_surface(row):
+def check_ps0d_surface(row, *, initial=False):
     """Stop when the circular orbit reaches the surface (both radii in m)."""
     if row['semimajorax_sat'] <= row['R_int']:
+        cause = (
+            'orbit.satellite.semimajoraxis_sat places the moon at or below the planet surface'
+            if initial
+            else f'ps0d reached the planet surface during the step ending at {row["Time"]:.12g} yr'
+        )
         raise SatelliteOrbitError(
-            f'ps0d reached the planet surface during the step ending at {row["Time"]:.12g} yr. '
-            f'Distance {row["semimajorax_sat"]:.12g} m, radius {row["R_int"]:.12g} m.'
+            f'{cause}. Distance {row["semimajorax_sat"]:.12g} m, radius {row["R_int"]:.12g} m.'
         )
 
 
