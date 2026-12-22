@@ -2826,7 +2826,7 @@ def select_resumable_snapshot(
                         'Invalid impact ledger. Check the impact count and rock mass.'
                     )
                 landed = (current > previous).any()
-            if impacts and not landed:
+            if own_clock or (impacts and not landed):
                 if archived is None:
                     archived = archive.member_names(data_dir)
                 stamp = format_subyear_time(t)
