@@ -18,6 +18,7 @@ pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
+from proteus.config._config import CURRENT_CONFIG_VERSION
 from proteus.outgas import fo2_start
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 from proteus.utils.constants import gas_list
@@ -850,7 +851,7 @@ def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, reco
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
 
-@pytest.mark.parametrize('version', ['3.2', '3.3'])
+@pytest.mark.parametrize('version', ['3.2', '3.3', '3.4'])
 def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     """An explicit oxygen mass must not turn into a chemistry seed by omission."""
     saved = tmp_path / 'init_coupler.toml'
@@ -911,7 +912,18 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
     compare()
 
 
-@pytest.mark.parametrize('header', ['', 'config_version = "3.4"\n'])
+@pytest.mark.parametrize('version', ['3.3', CURRENT_CONFIG_VERSION])
+def test_a_record_without_oxygen_settings_uses_the_budget(tmp_path, version):
+    """From 3.3 to the current version an omitted source means the free oxygen budget."""
+    (tmp_path / 'init_coupler.toml').write_text(f'config_version = "{version}"\n')
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    with pytest.raises(ValueError, match='from_O_budget'):
+        fo2_start.check_resume_oxygen(_config(source='user_constant'), request, tmp_path)
+
+
+@pytest.mark.parametrize('header', ['', 'config_version = "9.9"\n'])
 def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
     """The version supplies missing values only."""
     saved = tmp_path / 'init_coupler.toml'
