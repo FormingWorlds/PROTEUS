@@ -2420,7 +2420,7 @@ def test_shorter_previous_interval(tmp_path, monkeypatch):
     assert suite.main(args)
     row = json.loads((tmp_path / 'report.json').read_text())['12']
     assert row['changes']['reference'] == {}
-    assert 'crossings' in row['changes']['previous']
+    assert row['state'] == 'REVIEW' and 'crossings' in row['changes']['previous']
     assert row['comparison_end_yr'] == pytest.approx(4.0)
     assert row['previous_end_yr'] == pytest.approx(2.0625)
     assert row['previous_wall_s'] == pytest.approx(elapsed)
@@ -2472,6 +2472,10 @@ def test_publish_each_case(tmp_path, monkeypatch):
         ('nan', 'invalid measurement'),
         ('spread', 'invalid measurement'),
         ('overflow', 'non-finite'),
+        ('archive', 'badzipfile'),
+        ('index', 'indexerror'),
+        ('eof', 'eoferror'),
+        ('limit', 'overflowerror'),
         ('intact', None),
     ],
 )
@@ -2508,6 +2512,17 @@ def test_previous_batch(tmp_path, monkeypatch, fault, cause):
         elif fault != 'intact':
             sample[fault] = None
         suite.save_csv(path, sample)
+    errors = dict(archive=suite.BadZipFile, index=IndexError, eof=EOFError, limit=OverflowError)
+    if fault in errors:
+        load = suite.load_csv
+
+        def unreadable(file):
+            """Simulate a reader error confined to the previous batch."""
+            if file == path.resolve():
+                raise errors[fault]
+            return load(file)
+
+        monkeypatch.setattr(suite, 'load_csv', unreadable)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(suite, 'collect_run', lambda *_: records[0])
     args = ['collect', '--case', '1', '--ledger', str(ledger)]
@@ -2531,12 +2546,17 @@ def test_previous_batch(tmp_path, monkeypatch, fault, cause):
     row = json.loads((ledger / 'report.json').read_text())['01']
     if fault.endswith('reference'):
         assert row['state'] == 'FAIL' and not visits
-        assert str(ref.resolve()) in row['reason'] and cause in row['reason']
+        filename, reason = row['reason'].split(': ', 1)
+        assert filename == str(ref.resolve()) and cause in reason
     elif fault == 'intact':
         assert row['state'] == 'PASS' and visits == ['01']
         assert row['previous_file'] == str(path.resolve())
     else:
-        assert row['state'] == 'REVIEW' and cause in row['reason'].lower()
+        assert row['state'] == 'REVIEW'
+        if fault == 'absent':
+            assert row['reason'].startswith('missing ')
+        else:
+            assert cause.lower() in row['reason'].split(': ', 1)[1].lower()
         assert str(path.resolve()) in row['reason']
         assert row['changes'] == {'reference': {}}
         assert visits == ['01']

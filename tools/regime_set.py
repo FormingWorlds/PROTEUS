@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
+import fcntl
 import hashlib
 import json
 import os
@@ -467,7 +468,9 @@ def compare(values, reference, spread):
         delta = value - base
         cost = key in ('steps', 'wall_s')
         if value > 1.5 * base if cost else abs(delta) > tolerance:
-            percent = 100 * delta / abs(base) if base else None
+            percent = 100 * float(delta) / abs(float(base)) if base else None
+            if not np.isfinite(delta) or (percent is not None and not np.isfinite(percent)):
+                raise ValueError(f'non-finite change in {key}')
             primary = key == 'solid_yr' or key.startswith(
                 ('T_magma', 'Phi_global', 'R_int', 'first_', 'last_')
             )
@@ -524,13 +527,12 @@ def kick(seed):
 def julia_manifest_digest():
     """Return the active Julia manifest checksum when Julia exposes its project."""
     jl = getattr(sys.modules.get('juliacall'), 'Main', None)
-    if jl is None:
+    project = jl.Base.active_project() if jl is not None else None
+    if not project:
         return None
-    project = jl.Base.active_project()
-    if project:
-        manifest = Path(str(project)).with_name('Manifest.toml')
-        if manifest.is_file():
-            return digest(manifest)
+    path = jl.Base.project_file_manifest_path(project)
+    if path and Path(str(path)).is_file():
+        return digest(Path(str(path)))
     return None
 
 
@@ -617,7 +619,6 @@ def provenance(job, cfg):
             threads={k: os.environ[k] for k in THREADS},
             packages={name: version(name) for name in sorted(packages)},
             rad_dir=os.environ.get('RAD_DIR'),
-            julia_manifest_sha256=julia_manifest_digest(),
         ),
     )
     return machine
@@ -872,6 +873,13 @@ def execute():
         cols.append('runtime')
         cols.extend(k for k in window if k.startswith(('peak_', 'delta_')))
     window[cols].to_csv('rows.csv.gz', index=False)
+    wall_s = time.monotonic() - prepared
+    manifest = Path('manifest.json')
+    # AGNI activates its Julia project during the run.
+    write(
+        manifest,
+        json.loads(manifest.read_text()) | dict(julia_manifest_sha256=julia_manifest_digest()),
+    )
     write(
         Path('result.json'),
         dict(
@@ -881,12 +889,12 @@ def execute():
             run_steps=run_steps,
             offset=offset,
             prepare_s=prepared - start,
-            wall_s=time.monotonic() - prepared,
+            wall_s=wall_s,
             diagnostics={key: float(value) for key, value in diagnostics.items()},
             flags=flags,
             failure=failure,
             rows=digest(Path('rows.csv.gz')),
-            manifest=digest(Path('manifest.json')),
+            manifest=digest(manifest),
         ),
     )
 
@@ -1281,7 +1289,7 @@ def save_csv(path, snap):
 
 
 def complete_lines(stream):
-    """Require the line terminators emitted by the CSV writer, even after a number."""
+    """Reject a cut inside the last number even when the remaining digits parse."""
     for line in stream:
         if not line.endswith('\n'):
             raise ValueError('incomplete CSV row')
@@ -1292,7 +1300,7 @@ def load_csv(path):
     """Read a reference and reject truncated or duplicate metric records."""
     with path.open(newline='') as stream:
         reader = csv.reader(complete_lines(stream), strict=True)
-        label, meta = next(reader)
+        label, meta = next(reader, (None, None))
         if label != 'meta':
             raise ValueError('missing metadata')
         values, spread = {}, {}
@@ -1301,9 +1309,10 @@ def load_csv(path):
                 raise ValueError(f'duplicate metric {key}')
             values[key], spread[key] = float(v), float(s)
     sample = json.loads(meta) | dict(values=values, spread=spread)
-    if not values or len(values) != sample.pop('metric_count', len(values)):
+    expected = sample.pop('metric_count', None)
+    if not values or len(values) != expected:
         raise ValueError('incomplete measurements')
-    if sample['starts'] not in (1, 2, 4):
+    if type(sample['starts']) is not int or sample['starts'] not in (1, 2, 4):
         raise ValueError('invalid number of starts')
     if not np.isfinite([*values.values(), *spread.values()]).all() or min(spread.values()) < 0:
         raise ValueError('invalid measurement or spread')
@@ -1319,20 +1328,25 @@ def load_csv(path):
     return sample
 
 
-def evaluate(records, baseline, previous):
-    """Compare with both dates at common ages against the reference scatter."""
+def evaluate(records, baseline, previous=None):
+    """Compare the supplied batches at common ages against the reference scatter."""
     if baseline['starts'] not in (2, 4):
         raise ValueError('reference requires one or three perturbed starts')
     current = snapshot(records, baseline['ages'], False)
+    batches = {'reference': baseline}
+    if previous is not None:
+        batches['previous'] = previous
     if 'tracks' in current:
-        for other in (baseline, previous):
+        for other in batches.values():
             if 'tracks' not in other or any(
                 other.get(k) != current[k] for k in ('key', 'phi_crit', 'columns')
             ):
                 raise ValueError('missing or incompatible trajectory')
-        current, baseline, previous = aligned(current, baseline, previous)
+        current, *samples = aligned(current, *batches.values())
+        batches = dict(zip(batches, samples, strict=True))
+        baseline = batches['reference']
     changes = {}
-    for label, other in (('reference', baseline), ('previous', previous)):
+    for label, other in batches.items():
         same_stop = current['code'] == other['code']
         if 'tracks' in current:
             same_stop = all(
@@ -1350,7 +1364,8 @@ def evaluate(records, baseline, previous):
         changes[label] = compare(*({k: d[k] for k in keys} for d in metrics))
         if set(current['states']) != set(other['states']):
             changes[label]['end_state'] = dict(current=current['states'], other=other['states'])
-        if other['mixed_crossings'] or (metrics[0].keys() ^ metrics[1].keys()) - {'solid_yr'}:
+        mixed = baseline['mixed_crossings'] or other['mixed_crossings']
+        if mixed or (metrics[0].keys() ^ metrics[1].keys()) - {'solid_yr'}:
             changes[label]['crossings'] = 'different melt crossings'
     return current, changes
 
@@ -1384,32 +1399,53 @@ RECORD_ERRORS = (
     StopIteration,
     OverflowError,
     EOFError,
+    RecursionError,
     csv.Error,
     BadZipFile,
 )
 
 
-def compare_previous(folder, key, records, baseline, result):
-    """Compare a previous batch without replacing the saved reference verdict."""
-    path = folder / f'{key}.csv'
+def read_batch(folder, key):
+    """Name the source of a missing or malformed comparison batch."""
+    path = reference_path(folder.resolve(), key)
     try:
-        path = reference_path(folder, key)
-        previous = load_csv(path)
-        _, changes = evaluate(records, baseline, previous)
+        return path, load_csv(path)
     except RECORD_ERRORS as exc:
-        result.update(state='REVIEW', reason=f'{path}: {str(exc) or type(exc).__name__}')
+        raise ValueError(f'{path}: {str(exc) or type(exc).__name__}') from exc
+
+
+def compare_previous(folder, key, records, baseline, result):
+    """Add the previous comparison in place and flag an unusable batch for review."""
+    path = None
+    try:
+        path, previous = read_batch(folder, key)
+        snap, changes = evaluate(records, baseline, previous)
+    except RECORD_ERRORS as exc:
+        reason = str(exc) or type(exc).__name__
+        result.update(state='REVIEW', reason=f'{path}: {reason}' if path else reason)
         return
     result.update(previous_file=str(path), previous_starts=previous['starts'])
+    if 'tracks' in snap:
+        result.update(
+            previous_end_yr=snap['values']['end_yr'], previous_wall_s=snap['values']['wall_s']
+        )
     result['changes']['previous'] = changes['previous']
     if changes['previous']:
         result['state'] = 'REVIEW'
+
+
+def publish(path, entry, result):
+    """Merge a case into the latest report under a lock shared by collectors."""
+    with path.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        report = json.loads(path.read_text()) if path.exists() else {}
+        write(path, report | {entry: result})
 
 
 def collect(args):
     """Report each requested case, including absent jobs, without submitting work."""
     failures = 0
     report_path = args.ledger / 'report.json'
-    report = json.loads(report_path.read_text()) if report_path.exists() else {}
     for case in args.case:
         key = case_key(args, case)
         entry = f'{key}-pair' if args.scatter == 2 else key
@@ -1435,11 +1471,9 @@ def collect(args):
                 check_sample(sample, seed)
             changes = {}
             if args.reference:
-                path = reference_path(args.reference.resolve(), key)
-                baseline = load_csv(path)
+                path, baseline = read_batch(args.reference, key)
                 details.update(reference_file=str(path), reference_starts=baseline['starts'])
-                snap, changes = evaluate(records, baseline, baseline)
-                del changes['previous']
+                snap, changes = evaluate(records, baseline)
             else:
                 ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
                 if args.scatter == 4 and pair.exists():
@@ -1471,7 +1505,7 @@ def collect(args):
                 raise ValueError('ledger already holds different measurements')
             if args.scatter == 2:
                 details['above_half_percent'] = above_half_percent(snap)
-            report[entry] = dict(
+            row = dict(
                 state=state,
                 starts=snap['starts'],
                 changes=changes,
@@ -1482,31 +1516,19 @@ def collect(args):
                 steps=result.get('run_steps', len(frame) - 1),
             )
         except TimeoutError as exc:
-            report[entry] = dict(state='TIMEOUT', reason=str(exc))
+            row = dict(state='TIMEOUT', reason=str(exc))
         except (*RECORD_ERRORS, subprocess.CalledProcessError) as exc:
-            report[entry] = dict(state='FAIL', reason=str(exc))
-        if (
-            case in COOLING_CASES
-            and not args.short
-            and report[entry]['state'] in ('FAIL', 'TIMEOUT')
-        ):
+            row = dict(state='FAIL', reason=str(exc) or type(exc).__name__)
+        if case in COOLING_CASES and not args.short and row['state'] in ('FAIL', 'TIMEOUT'):
             details.setdefault('end_states', ['failure'])
-        result_entry = report[entry]
-        result_entry.update(details)
-        if args.reference and result_entry['state'] in ('PASS', 'REVIEW'):
-            # A partial report must not claim that both comparisons passed.
-            write(
-                report_path,
-                report
-                | {
-                    entry: result_entry
-                    | dict(state='REVIEW', reason='previous comparison pending')
-                },
-            )
-            compare_previous(args.previous, key, records, baseline, result_entry)
-        print(entry, json.dumps(result_entry))
-        failures += report[entry]['state'] not in ('PASS', 'MEASURED')
-    write(report_path, report)
+        row.update(details)
+        if args.reference and row['state'] in ('PASS', 'REVIEW'):
+            pending = row | dict(state='REVIEW', reason='previous comparison pending')
+            publish(report_path, entry, pending)
+            compare_previous(args.previous, key, records, baseline, row)
+        publish(report_path, entry, row)
+        print(entry, json.dumps(row))
+        failures += row['state'] not in ('PASS', 'MEASURED')
     return bool(failures)
 
 

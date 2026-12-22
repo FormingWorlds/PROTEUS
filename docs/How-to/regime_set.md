@@ -1,11 +1,10 @@
 # Compare planetary regimes
 
-Each file in `input/regimes/` describes a planet, from a steam world to
-a planet with a cooling core. Use `tools/regime_set.py` to submit any
-of the 27 cases.
-Compare the planetary evolution and run time with a reference and the
-previous batch. Agreement measures reproducibility. It cannot establish
-physical accuracy.
+Use this check to see whether a change to PROTEUS alters a planet's
+evolution or the time it takes to compute it. Choose from 27 cases in
+`input/regimes/` and submit them with `tools/regime_set.py`.
+Compare the results with a reference and the previous batch. Agreement
+measures reproducibility. It cannot establish physical accuracy.
 
 ## Select a case
 
@@ -75,21 +74,29 @@ The radius sets the distance in both cases.
 
 Use an installation at the exact commit to test. Keep the source, target
 inputs and module checkouts free of tracked edits. The SOCRATES build
-writes `make/Mk_cmd`, which the check excludes. Use the same module
-commits, Python interpreter version, package versions and data tables for
-all starts of a case. The table check excludes generated Zalmoxis caches.
-The manifest uses lower-case module names. Two checkouts of the same
+writes `make/Mk_cmd`, which the check excludes. Checkouts of the same
 module must have the same commit, even if the directory names differ
-only in case. The Python versions come from the first distribution of
-each name on the package search path.
+only in case.
 
-The manifest also records `RAD_DIR` and the SHA-256 checksum of the
-active Julia project's `Manifest.toml` when available. The tool does
-not compare these fields, individual Julia packages or SOCRATES compiler
+A start is one run of a case with a given seed. Each job records its
+installation in `manifest.json`.
+
+| Field | What the job records | Must agree across starts |
+|---|---|---|
+| `modules` | Commit of each module under its lower-case name | Yes |
+| `python` | Python interpreter version | Yes |
+| `packages` | First distribution of each name on the Python package search path | Yes |
+| `tables` | Data checksums, excluding generated Zalmoxis caches | Yes |
+| `rad_dir` | Value of `RAD_DIR` | No |
+| `julia_manifest_sha256` | SHA-256 checksum of the active Julia project's `Manifest.toml` after the run, when available | No |
+
+The tool does not compare individual Julia packages or SOCRATES compiler
 settings.
 
-Populate the data directory first. Each job runs offline on one CPU. Choose a new ledger directory for
-each batch. Keep the same host class and CPU model for each case.
+Populate the data directory first. Each job runs offline on one CPU.
+Choose a new ledger directory for each batch. The ledger contains each
+input, job ID and command. Keep the same host class and CPU model for
+each case.
 
 ```bash
 python tools/regime_set.py submit --ref origin/main --install main \
@@ -102,8 +109,8 @@ and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
 `RAD_DIR` and `FWL_DATA` in the job environment. To select a separate data
 directory, pass its absolute path on the compute node with `--data`.
 
-The ledger is the directory that holds each input, job ID and command. A second submission to the
-same case directory fails. A duplicate case, incompatible options or
+A second submission to the same case directory fails.
+A duplicate case, incompatible options or
 an existing job folder stops the entire request before submission. Inspect the scheduler before retrying a submission
 that lost its connection. Use a new directory for the retry.
 
@@ -227,20 +234,28 @@ A reference needs 2 or 4 starts. For the weekly check, use a separate
 ledger and only seed 0. The collector rejects either input folder as
 the weekly ledger. If the weekly ledger holds a pair CSV for a case,
 the collector records `FAIL` for that case and retains the pair entry.
-Each case entry gives the latest result. In each of `--reference`
-and `--previous`, it reads `12.csv` if present and otherwise reads
-`12-pair.csv`. A missing or unreadable reference gives `FAIL`.
+Each case entry gives the latest result.
 
-The collector saves the current CSV, measured end states and reference
-comparison before it opens the previous batch. If the previous batch
-is absent, incomplete, too large for the CSV reader, unreadable or
-incompatible, the report gives `REVIEW` with the file name and cause.
-Check the machine, sample ages, stop and input settings. A failure of
-the current run, its checks or the reference comparison remains `FAIL`.
-For each successful comparison, the report records the path
-(`reference_file`, `previous_file`) and the number of starts
-(`reference_starts`, `previous_starts`). The reference scatter sets the
-tolerance for both comparisons.
+For case 12, for example, the collector reads `12.csv` in each input
+directory if present and otherwise reads `12-pair.csv`. The report gives
+`reference_file` and `reference_starts` once the collector reads the
+reference. It gives `previous_file` and `previous_starts` after the second
+comparison succeeds. The reference scatter sets both tolerances.
+
+### When an earlier result cannot be used
+
+The collector saves the current CSV and the reference comparison before
+it opens the previous batch. For full cooling cases it also saves the
+measured end states.
+
+| Problem | Verdict | What the collector saves |
+|---|---|---|
+| Missing, unreadable or incompatible reference | `FAIL` | No new CSV or comparison |
+| Previous batch missing, incomplete, unreadable, incompatible or too large for the CSV reader | `REVIEW` | The current CSV and the reference comparison |
+
+Read `reason` for the cause and the name of the previous file. For an
+incompatible batch, check the machine, sample ages, stop and input
+settings. A failure of the current run or its checks remains `FAIL`.
 
 ### Check the outcome
 
@@ -255,10 +270,12 @@ a measurement.
 
 Read `state` in `report.json`. A successful measurement gives
 `MEASURED`. For a full cooling track, different end states or melt
-crossings between starts give `REVIEW`. For a balance stop (case 01),
-different melt crossings between starts give `FAIL`.
+crossings between starts give `REVIEW`. In all other cases, including
+the balance stop in case 01, different melt crossings give `FAIL`.
+
 A comparison gives `PASS` when both comparisons agree within scatter and
-cost limits. Otherwise check `changes` for the cause of `REVIEW`. The
+cost limits. For `REVIEW`, read `reason` for a file or compatibility
+problem and `changes` for differences in the measurements. The
 tool reports shifts outside scatter and costs above 1.5 times either
 comparison. It marks shifts above 1% in temperature, melt fraction,
 radius and melt crossing times for the owner. Record the commit range,
@@ -268,16 +285,20 @@ in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
 ### Compare cooling histories before solidification
 
-For full cases 3, 4, 12 and 17 the tool compares only the ages that all
-trajectories cover. A trajectory contains the accepted steps through the first solid row or the 24 h stop.
-A later remelt cannot extend it. For different end states the report shows
-`REVIEW` and the comparison at the common age.
+For full cases 3, 4, 12 and 17, a trajectory contains the accepted steps
+through the first solid row or the 24 h stop. A later remelt cannot
+extend it. Different end states give `REVIEW`.
 
-For `--measure`, the interval runs from the latest initial age to the
-earliest endpoint in the batch. The reference comparison uses the overlap
-of the current batch and all reference runs. The comparison with the
-previous batch uses the overlap of all 3 batches. The tool calculates
-the reference scatter separately over each interval.
+Each comparison starts at the latest initial age and ends at the
+earliest endpoint among the trajectories in its row.
+
+| Operation | Trajectories that set the interval |
+|---|---|
+| `--measure` | Current batch |
+| Compare with the reference | Current batch and reference |
+| Compare with the previous batch | Current batch, reference and previous batch |
+
+The tool calculates the reference scatter separately over each interval.
 
 - The tool samples physical fields at 25%, 50% and 75% of the interval.
   It interpolates cumulative masses at both boundaries to calculate changes.
@@ -288,11 +309,12 @@ the reference scatter separately over each interval.
   common interval. It depends on step size. A shift above 1% outside
   the scatter requires owner review.
 
-Keep the compressed `.npz` beside its CSV. The CSV records the checksum
-and summarises the batch over its own interval. Missing or damaged
-trajectories, empty intervals and peaks without accepted samples give
-`FAIL` for the current batch or reference and `REVIEW` if only the
-previous batch causes the problem. The tool never extrapolates or interpolates across impacts.
+Keep the compressed `.npz` beside its CSV. The CSV records the checksum and the
+number of metrics. The collector requires both. The CSV summarises the batch over its own interval. A damaged or missing
+trajectory, an empty interval or a peak without accepted samples gives
+`FAIL` for the current batch or reference. If only the previous batch
+causes the problem, the verdict is `REVIEW`.
+The tool never extrapolates or interpolates across impacts.
 An impact in the trajectory fails the
 [mass check](#how-the-tool-checks-masses-and-atmosphere-files).
 
@@ -300,11 +322,14 @@ An impact in the trajectory fails the
 
 In `report.json`, check the interval of each quantity.
 
-- `comparison_end_yr` and `comparison_wall_s` give the common end age
-  and elapsed seconds for the plain run over that interval.
+- `comparison_end_yr` and `comparison_wall_s` give the end age and elapsed
+  seconds of the plain run over the measurement or reference interval.
+  `previous_end_yr` and `previous_wall_s` give the corresponding values
+  for the comparison with the previous batch. This interval can be shorter.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
-  state (`solid` or `24 h`), plain run first. For these 4 full cases,
-  a failed run gives `end_states = ["failure"]` and a `reason` field.
+  state (`solid` or `24 h`), plain run first. A failure before the
+  collector records the end state gives `end_states = ["failure"]`.
+  Check `reason` to distinguish a run failure from a reference error.
   A ledger conflict after measurement gives `FAIL` but keeps the measured end state.
 - `diagnostics` covers the plain run from age zero through its trajectory
   endpoint, including rows before a restart.
