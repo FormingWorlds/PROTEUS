@@ -397,8 +397,10 @@ def _carried_temperature(old, new, t_old: float, m_core: float) -> tuple:
     ratio of the liquid rule, T'/T of each mass parcel alone (centre first, CMB last),
     and whether the core is below its nucleation onset before or after.
 
+    With the pressure law T'/T is the same for each parcel, whatever the 2 profiles are.
     Below the onset the entropy of fusion of the mass that freezes or melts counts too.
     """
+    q = np.r_[0.0, (np.arange(_MASS_NODES) + 0.5) / _MASS_NODES, 1.0]
     profile = new.profiles
     if profile.adiabat_mode == 'power_law':
         # The parcel pressure cancels from T / (P + P_h)^n on both adiabats.
@@ -406,9 +408,8 @@ def _carried_temperature(old, new, t_old: float, m_core: float) -> tuple:
         ratio = (
             (profile.p_cmb + shift) / (old.profiles.p_cmb + shift)
         ) ** profile.adiabat_exponent
-        parcel = np.full(_MASS_NODES + 2, ratio)
+        parcel = np.full_like(q, ratio)
     else:
-        q = np.r_[0.0, (np.arange(_MASS_NODES) + 0.5) / _MASS_NODES, 1.0]
         dP, rho, ln_shape = _parcels(old.profiles, profile, q)
         alpha, c_p = profile.alpha, profile.c_p
         ratio = isentropic_ratio(alpha, c_p, dP[1:-1], rho[1:-1], ln_shape[1:-1])

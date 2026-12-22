@@ -357,7 +357,7 @@ def valid_aragog(instance, attribute, value):
 
 
 def _default_shift(mode):
-    """Return the pressure shift in Pa, or None for constant expansivity."""
+    """Return the pressure shift [Pa] of the fit in Aragog, or None for constant expansivity."""
     return 21e9 if mode == 'power_law' else None
 
 
@@ -389,19 +389,24 @@ class AragogCoreModule:
         Core thermal expansion coefficient [K-1]. Without a running core module (any other
         core_bc, or SPIDER) also the expansion coefficient of the Gaussian core fitted to the
         Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve.
+        It does not change the core temperature with adiabat_mode = 'power_law'.
     c_p: float
         Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.
     adiabat_mode: str
-        Core temperature profile of the Gaussian core: 'exact' integrates
-        d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets
-        T = T_cmb ((P + P_h) / (P_cmb + P_h))^n. The Gaussian core budget and
-        the structure solver use the same temperature profile.
+        Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with
+        constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n for liquid
+        iron. The core temperature table of a Zalmoxis structure follows it with every core_bc
+        and with SPIDER, the core energy budget only with core_bc = 'core_module'. A resume of
+        a core_module run that changes the law stops unless allow_resume_law_change is true.
     adiabat_exponent: float
-        High-pressure exponent n [dimensionless], finite and positive. The default
-        for pure liquid iron is 0.37. Read only with 'power_law'.
+        High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
+        fit of Aragog to liquid iron (Li et al. (2022)[^cite-li2022]) over 15 to 2000 GPa. Read
+        only with 'power_law'.
     adiabat_pressure_shift: float or None
-        Shift P_h [Pa], finite and nonnegative. The default for 'power_law' is
-        2.1e10 Pa. Zero gives a constant exponent. Leave unset for 'exact'.
+        Shift P_h [Pa], finite and nonnegative, for 'power_law' only. 'none' stands for the
+        value of the same fit, 2.1e10 Pa, with 'power_law' and for no shift with 'exact'. Zero
+        gives a constant exponent. A change of adiabat_mode resets the shift, so a grid must
+        list adiabat_mode first.
     melting_curve: str
         'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element
         depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation).
@@ -666,8 +671,9 @@ class Aragog:
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base or interior_energetics.mixing_length (also of a SPIDER run) from the
-    values in the run's init_coupler.toml, with one warning per
+    lid_mush_base, interior_energetics.mixing_length (also of a SPIDER run) or the
+    core temperature law of core_module (adiabat_mode, adiabat_exponent,
+    adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per
     switched law in the log. False stops such a resume, because the changed law would act
     from the resume row on. A law the record does not hold must be set in the config file
     either way; a record that names the Aragog module and lacks separation_viscosity counts

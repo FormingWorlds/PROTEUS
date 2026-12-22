@@ -18,6 +18,10 @@ when the rheology is on in the run and in the resume.
 ``'phase'`` comes from Aragog: a run resumed with fwl-aragog 26.12.14 or later takes the weight
 of that version from the resume row on, with no check.
 
+The core temperature law (``core_module.adiabat_mode``, and with ``'power_law'`` its exponent and
+pressure shift) is a law of the same runs, because it sets the heat content of the core at a given
+temperature; a record without it ran under ``'exact'``.
+
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
 
@@ -43,7 +47,11 @@ SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
-RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
+CORE_KEY = 'interior_energetics.aragog.core_module'
+RA_CRIT_KEY = f'{CORE_KEY}.ra_crit_cmb'
+ADIABAT_PARAMETERS = ('adiabat_exponent', 'adiabat_pressure_shift')  # read with 'power_law'
+# The core temperature law a core_module record without the setting ran under.
+UNRECORDED_ADIABAT = 'exact'
 # The critical Rayleigh number a core_module record without the setting ran under.
 UNRECORDED_RA_CRIT = 450.0
 # The slope a record without the field ran under.
@@ -269,12 +277,21 @@ def check_resume_separation_laws(
             )
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
         core = stored.get('core_module')
-        old = UNRECORDED_RA_CRIT
-        if isinstance(core, dict):
-            old = core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
+        core = core if isinstance(core, dict) else {}
+        old = core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
         new = aragog.core_module.ra_crit_cmb
         if old != new:
             switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
+        old_mode = core.get('adiabat_mode', UNRECORDED_ADIABAT)
+        if old_mode != aragog.core_module.adiabat_mode:
+            fields = ('adiabat_mode',)
+        else:
+            fields = ADIABAT_PARAMETERS if old_mode == 'power_law' else ()
+        for field in fields:
+            old = core.get(field, UNRECORDED_ADIABAT)
+            new = getattr(aragog.core_module, field)
+            if old != new:
+                switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     return _finish(switches, refusals, notes)
 
 

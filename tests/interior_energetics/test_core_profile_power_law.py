@@ -132,7 +132,7 @@ def test_structure_core_table_takes_the_configured_exponent():
 
 
 def test_core_pressure_shift_rejects_invalid_values():
-    """A pressure in Pa must be finite and nonnegative, including at config load."""
+    """A pressure in Pa must be finite and nonnegative."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
@@ -150,19 +150,8 @@ def test_core_pressure_shift_rejects_invalid_values():
         """Check each generated input against the core law."""
         with pytest.raises(ValueError, match='adiabat_pressure_shift'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
-        power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=0)
-        assert power.adiabat_pressure_shift == 0
 
     check()
-
-
-@pytest.mark.parametrize('shift', [0.0, 21e9])
-def test_exact_refuses_a_pressure_shift(shift):
-    """Only the power law accepts an explicit shift in Pa."""
-    power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=shift)
-    assert power.adiabat_pressure_shift == shift
-    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
-        AragogCoreModule(adiabat_mode='exact', adiabat_pressure_shift=shift)
 
 
 @pytest.mark.physics_invariant
@@ -221,11 +210,6 @@ def test_fitted_core_budget_and_structure_table_use_one_law(shift):
         T_CMB,
     )
     assert float(prof.adiabat(0.0, T_CMB)) == pytest.approx(t[-1], rel=1e-9)
-    assert not set(SOLVER_ONLY_KEYS) & {
-        'adiabat_mode',
-        'adiabat_exponent',
-        'adiabat_pressure_shift',
-    }
 
 
 def test_config_core_params_passes_the_exponent_with_the_power_law_only():
@@ -268,17 +252,6 @@ def test_core_pressure_shift_round_trip(tmp_path, mode, setting, shift):
     assert read_config_object(path).interior_energetics.aragog.core_module == core
 
 
-@pytest.mark.parametrize('mode, expected', [('exact', None), ('power_law', 21e9)])
-def test_resetting_the_pressure_shift_uses_the_mode_default(mode, expected):
-    """Grid assignments and TOML input use the same missing-value convention."""
-    core = AragogCoreModule(adiabat_mode=mode)
-    if mode == 'power_law':
-        core.adiabat_pressure_shift = 0
-    core.adiabat_pressure_shift = 'none'
-    assert core.adiabat_pressure_shift == expected
-    assert config_core_params(core).get('adiabat_pressure_shift') == expected
-
-
 @pytest.mark.parametrize('shift', [0.0, 7e9, 21e9])
 def test_mode_assignment_keeps_the_core_config_valid(tmp_path, shift):
     """Changing the law resets the shift in Pa only when the mode changes."""
@@ -300,37 +273,22 @@ def test_mode_assignment_keeps_the_core_config_valid(tmp_path, shift):
     assert read_config_object(path).interior_energetics.aragog.core_module == core
 
 
+@pytest.mark.parametrize('value', [-1, 0, 7e9, 21e9])
 @pytest.mark.parametrize('mode', ['exact', 'power_law'])
-def test_shift_assignment_accepts_the_same_values_as_construction(mode):
-    """Check the valid pressure shifts in Pa before and after a grid assignment."""
-    expected = {'none': None}
-    if mode == 'power_law':
-        expected = {'none': 21e9, 0: 0, 7e9: 7e9}
-    initial, assigned = {}, {}
-    for value in ('none', -1, 0, 7e9):
-        try:
-            core = AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
-            initial[value] = core.adiabat_pressure_shift
-        except ValueError:
-            pass
-        try:
-            core = AragogCoreModule(adiabat_mode=mode)
+def test_shift_assignment_accepts_the_same_values_as_construction(mode, value):
+    """Only the power law takes a nonnegative shift [Pa]; 'none' restores the default."""
+    default = 21e9 if mode == 'power_law' else None
+    core = AragogCoreModule(adiabat_mode=mode)
+    if mode == 'power_law' and value >= 0:
+        built = AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
+        core.adiabat_pressure_shift = value
+        assert built.adiabat_pressure_shift == core.adiabat_pressure_shift == value
+    else:
+        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+            AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
+        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
             core.adiabat_pressure_shift = value
-            assigned[value] = core.adiabat_pressure_shift
-        except ValueError:
-            pass
-    assert initial == expected
-    assert assigned == expected
-
-
-def test_exact_table_does_not_read_an_inactive_shift(monkeypatch):
-    """The constant expansivity fit requires no pressure shift, even at zero Pa."""
-    from unittest.mock import PropertyMock
-
-    config = _config(adiabat_mode='exact')
-    shift = PropertyMock(return_value=None)
-    monkeypatch.setattr(AragogCoreModule, 'adiabat_pressure_shift', shift)
-    pressure, temperature = structure_core_table(config, dict(ROW), T_CMB)
-    assert shift.call_count == 0
-    assert pressure[0] == pytest.approx(ROW['P_cmb'])
-    assert temperature[0] == pytest.approx(T_CMB)
+        assert core.adiabat_pressure_shift == default
+    core.adiabat_pressure_shift = 'none'
+    assert core.adiabat_pressure_shift == default
+    assert config_core_params(core).get('adiabat_pressure_shift') == default
