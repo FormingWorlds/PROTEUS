@@ -1963,7 +1963,7 @@
           "value": 0
         }
       ],
-      "description": "Satellite initial orbital eccentricity [dimensionless].",
+      "description": "Satellite initial orbital eccentricity [dimensionless]. Use zero for ps0d.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2221,7 +2221,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum tolerated relative change in semi-major axis per substep.",
+      "description": "Maximum tolerated relative change in semi-major axis per substep. For ps0d this also limits the interior step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2263,7 +2263,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum tolerated relative change in a spin rate per substep.",
+      "description": "Maximum tolerated relative change in a spin rate per substep. For ps0d the tidal spin change also limits the interior step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

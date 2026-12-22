@@ -49,19 +49,6 @@ A flux of 1 W/m² for 1 Myr supplies the same heat as 10 W/m² for 0.1 Myr.
 Both prescribed intervals exceed the spin limit. Each must produce one warning and account for all the heat.
 With the [interior step limit](../../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step) active, the test checks that the orbit stays within both limits for inward and outward motion.
 
-**Can the tutorial reach the limit?** A copy of `tutorial_earth_moon.toml` with `ps0d`, Obliqua, Aragog and Zalmoxis reaches it in the first orbital advance.
-At year 1 the tidal power is $7.39619\times10^{20}$ W and the moment of inertia is $8.087\times10^{37}$ kg m².
-The predicted step is 0.315826 yr.
-To locate the first excess, this diagnostic bypasses the predicted limit and requests a full year.
-The interior recalculates the power and moment of inertia for the trial.
-PROTEUS uses the preceding structure because some core pressures lie outside the pressure range of the Zalmoxis core temperature table.
-At a tidal power of $7.38822\times10^{20}$ W, the first excess occurs on substep 45, after 0.358513 yr.
-The distance increases by 1.02049% and the spin rate falls by 0.09663%.
-These values describe the trial for data row 5. The last saved row is row 4 at year 1.
-
-A separate orbit calculation holds the power and moment of inertia ($8.08451\times10^{37}$ kg m²) from the trial fixed.
-With these inputs the predicted step is 0.316167 yr and the distance increases by 0.90022%, below the 1% limit.
-
 ??? info "Test details"
     - At fixed total momentum $L$, solve $(L-h)^2/(2I)-GMm/(2a)=E_0-Pt$ for the outward orbit. Here $h$ is orbital momentum and $I=0.33MR^2$.
     - The final distances are 4.26475 and 5.72235 Earth radii, rounded for display.

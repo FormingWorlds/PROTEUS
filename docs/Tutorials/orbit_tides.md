@@ -31,7 +31,7 @@ Phi_tide = ">0.0"
 heat_tidal = true
 ```
 
-The circular model requires `include_satellite = true`.
+The circular model requires `include_satellite = true` and `eccentricity_sat = 0`.
 For strong tides, compare successive values of `Time` (yr) to see how the [tidal power limits the interior step](../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step).
 
 Run `proteus start -c moon.toml --offline`.
@@ -80,7 +80,7 @@ describes each step.
 ## Physical setup
 
 This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
-Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md). Set `orbit.satellite.eccentricity_sat = 0` and keep `orbit.perturber = "satellite"`.
 With the default `false`, every interior module reports zero `F_tidal`.
 At constant planet mass the satellite distance then stays constant in `ps0d`.
 The planet can still spin faster or slower as its mass distribution changes.

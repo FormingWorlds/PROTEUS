@@ -362,10 +362,10 @@ The models `ps1d` and `ps1d_evec` use the tidal responses of both bodies to evol
 
 ## Compatibility between orbit models and tidal modules
 
-A tidal module makes up to two things available: the scalar
-`hf_row['Imk2']`, and/or the full per-mode spectrum in `tides_o`. Which one
-an orbit model reads is exactly what its `0d`/`1d` suffix tracks -- a `0d`
-model reads the scalar path, a `1d` model reads `tides_o` directly.
+The star-planet model `sp0d` reads the scalar `Imk2`.
+The circular satellite model `ps0d` reads the tidal power `Q_tidal_W` from the interior.
+With Obliqua or LovePy, set `orbit.perturber = "satellite"` so that the power comes from tides raised by the moon.
+The spectral models read the response at each frequency from `tides_o`.
 
 **What each tidal module provides:**
 
@@ -546,7 +546,13 @@ After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\
 The latter measures the fractional spin change due to tides alone.
 If either limit is exceeded, the solver completes the interior step and logs the largest value of each change.
 The sum of mechanical losses at fixed inertia must match the heat over the full interval to a relative tolerance of $10^{-4}$.
-The heat budget excludes the work due to a change in inertia. A solver failure or synchronism with positive power still stops the calculation.
+The heat budget excludes the work due to a change in inertia.
+
+A skipped interior solve adds no heat, even if the table still shows the last power.
+Aragog starts the next solve at the current model time.
+SPIDER starts at the time inside its restart file, which can be earlier.
+The orbit loses the heat produced between the actual start and end of the solve.
+The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.
 
 ## Termination criteria
 

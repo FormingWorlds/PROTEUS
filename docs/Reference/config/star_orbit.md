@@ -103,7 +103,7 @@ The satellite distance stays constant, but a change in the planet's moment of in
 | `radius_sat` | float | `0.273` | Satellite radius \[R_earth\]. Must be > 0. |
 | `axial_period_sat` | float or none | `none` | Satellite initial day length \[hours\], will use orbital period if value is None. |
 | `semimajoraxis_sat` | float | `3.5` | Satellite initial semi-major axis \[R_earth\]. Must be > 0. |
-| `eccentricity_sat` | float | `0.0` | Satellite initial orbital eccentricity \[dimensionless\]. Must be >= 0. |
+| `eccentricity_sat` | float | `0.0` | Satellite initial orbital eccentricity \[dimensionless\]. Use zero for ps0d. Must be >= 0. |
 | `evection_angle` | float | `0.0` | Satellite evection angle \[deg\]. Must be >= 0. |
 | `c_factor_sat` | float | `0.4` | Satellite tidal dissipation factor (<= 0.4) \[dimensionless\]. Must be > 0 and <= 0.4. |
 | `love_number_sat` | str or none | `none` | Satellite love number spectrum, provide absolute path to netCDF file containing forcing frequencies and complex Lovenumbers, and corresponding tidal degree in nmk format. |
@@ -126,9 +126,9 @@ satellite models (ps0d, ps1d, ps1d_evec).
 | `dt_max_yr` | float | `2000.0` | Maximum adaptive-substep size \[yr\]. Must be > 0. |
 | `growth` | float | `1.15` | Substep growth factor applied after an accepted step. Must be > 1.0. |
 | `shrink` | float | `0.35` | Substep shrink factor applied after a rejected step. Must be > 0 and < 1. |
-| `max_rel_da` | float | `0.01` | Maximum tolerated relative change in semi-major axis per substep. Must be > 0. |
+| `max_rel_da` | float | `0.01` | Maximum tolerated relative change in semi-major axis per substep. For ps0d this also limits the interior step. Must be > 0. |
 | `max_rel_de` | float | `0.01` | Maximum tolerated relative change in eccentricity per substep. Must be > 0. |
-| `max_rel_dOmega` | float | `0.02` | Maximum tolerated relative change in a spin rate per substep. Must be > 0. |
+| `max_rel_dOmega` | float | `0.02` | Maximum tolerated relative change in a spin rate per substep. For ps0d the tidal spin change also limits the interior step. Must be > 0. |
 | `de_floor` | float | `0.05` | Floor on the eccentricity-change-ratio denominator, so a small starting eccentricity does not make the ratio spuriously huge. Must be > 0. |
 | `max_substeps` | int | `10000000` | Maximum number of substeps attempted per call. Must be > 0. |
 | `resonance_margin_enter` | float | `0.1` | Evection-band entry margin (ps1d_evec only). Must be > 0. |

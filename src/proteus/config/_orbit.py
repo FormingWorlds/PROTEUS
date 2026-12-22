@@ -316,7 +316,7 @@ class Satellite:
     semimajoraxis_sat: float
         Satellite initial semi-major axis [R_earth].
     eccentricity_sat: float
-        Satellite initial orbital eccentricity [dimensionless].
+        Satellite initial orbital eccentricity [dimensionless]. Use zero for ps0d.
     evection_angle: float
         Satellite evection angle [deg].
     c_factor_sat: float
@@ -373,10 +373,12 @@ class OrbitSolver:
         Substep shrink factor applied after a rejected step.
     max_rel_da: float
         Maximum tolerated relative change in semi-major axis per substep.
+        For ps0d this also limits the interior step.
     max_rel_de: float
         Maximum tolerated relative change in eccentricity per substep.
     max_rel_dOmega: float
         Maximum tolerated relative change in a spin rate per substep.
+        For ps0d the tidal spin change also limits the interior step.
     de_floor: float
         Floor on the eccentricity-change-ratio denominator, so a small
         starting eccentricity does not make the ratio spuriously huge.
