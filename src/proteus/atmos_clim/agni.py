@@ -794,6 +794,7 @@ def init_agni_atmos(
     setup_kwargs = dict(
         IO_DIR=io_dir,
         # radtrans
+        flag_gcontinuum=True,
         flag_rayleigh=config.atmos_clim.rayleigh,
         flag_cloud=config.atmos_clim.cloud_enabled,
         flag_aerosol=config.atmos_clim.aerosols_enabled,
