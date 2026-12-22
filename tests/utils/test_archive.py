@@ -724,6 +724,30 @@ def test_archive_old_handles_json_snapshots_alongside_nc(tmp_path):
     assert _tar_member_counts(tmp_path / f'{tmp_path.name}.tar') == Counter({'100_int.json': 1})
 
 
+@pytest.mark.parametrize(
+    'before,moved',
+    [
+        (9.9, []),
+        (1188.0, ['100.json', '900.json', '900p000_atm.nc', '1000p000_atm.nc']),
+        (1e5, ['100.json', '900.json', '900p000_atm.nc', '1000p000_atm.nc', '1200p000_atm.nc']),
+    ],
+)
+def test_archive_old_keeps_the_state_that_spider_starts_from(tmp_path, before, moved):
+    """The newest SPIDER state stays at any lag behind the model time [yr]. Each older
+    state and the old atmosphere files move, also those of the time of that state."""
+    states = ['9.json'] if before < 10 else ['100.json', '900.json', '1000.json']
+    names = states + ['900p000_atm.nc', '1000p000_atm.nc', '1200p000_atm.nc']
+    for name in names:
+        (tmp_path / name).write_text(name, encoding='utf-8')
+
+    archive_mod.archive_old(str(tmp_path), before=before)
+
+    assert {p.name for p in tmp_path.iterdir() if p.suffix != '.tar'} == {*names} - {*moved}
+    assert (tmp_path / states[-1]).read_text(encoding='utf-8') == states[-1]
+    if moved:
+        assert sorted(_tar_contents(tmp_path / f'{tmp_path.name}.tar')) == sorted(moved)
+
+
 def test_archive_old_without_old_snapshots_creates_no_tar(tmp_path):
     """With nothing older than the cutoff, archive_old writes no tar and
     removes nothing: an empty tar would make later code take the append path
