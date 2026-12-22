@@ -591,7 +591,8 @@ def test_repeated_step_takes_the_stricter_tolerances(monkeypatch, config, used):
     for response, expected in ((sampled(ocean), used), (None, config)):
         row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
         orbit_mod.sp1d(row, tides, 0.1, solver, response, MOTION**2 * SMA**3)
-        assert (solve.call_args[1]['rtol'], solve.call_args[1]['atol']) == expected
+        assert solve.call_args[1]['rtol'] == expected[0]
+        assert solve.call_args[1]['atol'] == expected[1]
 
 
 def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
