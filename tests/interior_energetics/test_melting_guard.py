@@ -459,7 +459,7 @@ def test_solve_structure_checks_the_solved_structure(tmp_path, monkeypatch, stop
         'determine_interior_radius_with_zalmoxis',
         lambda dirs, config, hf_all, hf_row, *a, **k: hf_row.update(P_cmb=431.0 * GPA),
     )
-    config = _run_config('zalmoxis')
+    config = _run_config('zalmoxis', 'Chabrier:H')
     config.planet = SimpleNamespace(mass_tot=1.0)
     config.orbit = SimpleNamespace(module=None)
     config.params = SimpleNamespace(stop=SimpleNamespace(solid=SimpleNamespace(phi_crit=0.01)))
@@ -617,18 +617,6 @@ def test_a_solver_that_integrates_its_own_pressure_is_checked_at_that_pressure(
     message = _stop(mg.check_solver, *args)
     assert (message != '') == stops, message
     assert stops is False or f'reaches {P_aragog or 400.0:.0f} GPa' in message
-
-
-def test_a_structure_without_zalmoxis_does_not_read_its_mantle_mixture(tmp_path):
-    """A mixture of 2 MgSiO3 tables is refused for Zalmoxis; another structure ignores it."""
-    mixture = 'WolfBower2018:MgSiO3:0.5+RTPress100TPa:MgSiO3:0.5'
-    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}
-    with pytest.raises(ValueError, match='MgSiO3'):
-        mg.check_structure(*args, _run_config('zalmoxis', mixture, energetics='boundary'))
-    assert (
-        _stop(mg.check_structure, *args, _run_config('dummy', mixture, energetics='dummy'))
-        == ''
-    )
 
 
 @pytest.mark.parametrize('const_properties', [True, False])

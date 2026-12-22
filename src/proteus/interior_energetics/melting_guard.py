@@ -4,8 +4,8 @@ A set is the solidus and the liquidus file of ``interior_struct.melting_dir``. I
 with ``set`` (name), ``valid_from`` and ``valid_to`` [Pa] and ``reason``, the check that ends it:
 
 - the files end, or the solidus passes the liquidus (every reader);
-- the liquidus reaches the edge of the EOS table that maps it to entropy, or the entropy of the
-  solidus passes that of the liquidus (SPIDER, Aragog);
+- a curve reaches the edge of the EOS table that maps it to entropy, or the entropy of fusion is
+  not positive (SPIDER, Aragog);
 - the stored limit of a served record (``FILE_LIMITS``; readers without an EOS table).
 
 A mantle deeper than ``valid_to`` raises ``MeltingCurveRangeError``. A mantle that starts above
@@ -60,24 +60,26 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def last_valid(P: np.ndarray, bad: np.ndarray) -> float:
-    """Pressure of the last row before the first bad row of an ascending ``P``; 0 without one.
+    """Last pressure [Pa] before the first bad row of an ascending ``P``.
 
-    Every mantle reaches a pressure above 0, so a range that ends at 0 stops every run.
+    The last pressure when no row is bad. 0 when the first row is bad: every mantle reaches a
+    higher pressure, so that range stops every run.
     """
     if not np.any(bad):
         return float(P[-1])
-    first_bad = int(np.argmax(bad))
+    first_bad = np.argmax(bad)
     return float(P[first_bad - 1]) if first_bad else 0.0
 
 
-def ordered_to(P_s, solidus, P_l, liquidus) -> float:
-    """Highest pressure to which ``solidus`` stays at or below ``liquidus``, T or entropy.
+def ordered_to(P_s, solidus, P_l, liquidus, margin: float = MARGIN) -> float:
+    """Pressure [Pa] to which ``solidus`` stays at or below ``liquidus``, in T [K] or S [J/kg/K].
 
     Both curves are interpolated to the rows of either one, so a crossing between the rows of one
-    file is found. Outside its rows a curve holds its end value, as it does in the solvers.
+    file is found. Outside its rows a curve holds its end value, as it does in the solvers. Equal
+    values are in order for a ``margin`` above 0 and not for one below 0.
     """
     P = np.union1d(P_s, P_l)
-    crossed = np.interp(P, P_s, solidus) > np.interp(P, P_l, liquidus) * (1.0 + MARGIN)
+    crossed = np.interp(P, P_s, solidus) > np.interp(P, P_l, liquidus) * (1.0 + margin)
     return last_valid(P, crossed)
 
 
@@ -108,6 +110,10 @@ def check_range(limits: dict, P_max: float, P_min: float | None = None) -> None:
     Always check the deepest pressure, ``P_max``. Pass the shallowest pressure as
     ``P_min`` only for readers that give no value below the first tabulated pressure.
     """
+    if not (np.isfinite(P_max) and P_max > 0.0):
+        raise ValueError(
+            f'the highest mantle pressure must be finite and above 0, got {P_max} Pa'
+        )
     name = f'melting curves {limits["set"]!r}'
     if P_max > limits['valid_to']:
         raise MeltingCurveRangeError(
@@ -165,63 +171,25 @@ def reads_entropy_curves(config) -> bool:
     )
 
 
-def warn_resumed_limits(config, eos_dir: str) -> None:
-    """Warn when the entropy curves of a resumed run have no range, or are another set.
-
-    The solver reads the curves already in ``eos_dir``, so a range stored there applies to the run
-    whatever ``melting_dir`` names.
-    """
-    if not reads_entropy_curves(config):
-        return
-    limits, name = read_limits(eos_dir), config.interior_struct.melting_dir
-    if limits is None:
-        log.warning(
-            '%s holds no pressure limits of the melting curves %r: this run does not check '
-            'whether its mantle leaves their valid range',
-            eos_dir,
-            name,
-        )
-    elif limits['set'] != name:
-        log.warning(
-            'the resumed run reads the melting curves %r, but melting_dir names %r; the limits '
-            'of %r apply',
-            limits['set'],
-            name,
-            limits['set'],
-        )
-
-
 def mantle_pressures(hf_row: dict, dirs: dict) -> tuple[float, float]:
-    """Highest and lowest mantle pressure [Pa] of the last structure solve.
+    """Highest and lowest mantle pressure [Pa] of a Zalmoxis structure.
 
-    The highest is that of the solver in ``dirs['mantle_pressure_max']`` where it integrates its own
-    pressure, else the higher one of ``hf_row['P_cmb']`` and the Zalmoxis mesh file. The lowest is
-    that of the mesh, 0 without one; nodes at P <= 0 are padding past the surface.
-
-    Raises
-    ------
-    ValueError
-        No finite pressure above 0.
+    The highest is the higher one of ``hf_row['P_cmb']`` and the mesh file. The lowest is that of
+    the mesh, 0 without one; nodes at P <= 0 are padding past the surface.
     """
     from proteus.interior_energetics.adiabat import mesh_path
 
     mesh = mesh_path(dirs['output'])
     P = np.loadtxt(mesh, ndmin=2)[:, 1] if os.path.isfile(mesh) else np.empty(0)
     P = P[~(P <= 0.0)]
-    P_max = dirs.get('mantle_pressure_max') or np.maximum(
-        hf_row.get('P_cmb') or 0.0, P.max(initial=0.0)
-    )
-    if not (np.isfinite(P_max) and P_max > 0.0):
-        raise ValueError(
-            f'the highest mantle pressure must be finite and above 0, got {P_max} Pa'
-        )
+    P_max = np.maximum(hf_row.get('P_cmb') or 0.0, P.max(initial=0.0))
     return float(P_max), float(P.min()) if P.size else 0.0
 
 
 def check_structure(dirs: dict, hf_row: dict, config) -> None:
-    """Check a solved structure against the melting curves that the run reads.
+    """Check a solved Zalmoxis structure against the melting curves that the run reads.
 
-    SPIDER and Aragog read the entropy curves in ``dirs['spider_eos_dir']``. The Zalmoxis structure
+    SPIDER and Aragog read the entropy curves in ``dirs['spider_eos_dir']``. The structure itself
     reads the P-T files for a WolfBower2018 or RTPress100TPa mantle and takes the solid phase
     above the first row, so it stops there. PALEOS curves are not checked.
     """
@@ -231,9 +199,8 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
 
     struct = config.interior_struct
     limits = read_limits(dirs.get('spider_eos_dir')) if reads_entropy_curves(config) else None
-    reads_files = struct.module == 'zalmoxis' and (
-        (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES)
-    )
+    mantle = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
+    reads_files = mantle.startswith(TDEP_EOS_PREFIXES)
     if limits is None and not reads_files:
         return
     P_max, P_min = mantle_pressures(hf_row, dirs)
@@ -242,3 +209,48 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
     if reads_files:
         paths = resolve_melting_curve_files(struct.melting_dir, data_root=FWL_DATA_DIR)
         check_files(struct.melting_dir, paths, P_max, P_min)
+
+
+def check_solver(dirs: dict, hf_row: dict, config, aragog_solver=None) -> None:
+    """Check the pressure that the solver integrates itself, on the dummy and SPIDER structures.
+
+    It follows the gravity of each step. SPIDER writes ``hf_row['P_cmb']`` [Pa]; Aragog does not,
+    so its basic nodes give the value.
+    """
+    if config.interior_struct.module == 'zalmoxis' or not reads_entropy_curves(config):
+        return
+    limits = read_limits(dirs.get('spider_eos_dir'))
+    if limits is not None:
+        P = hf_row['P_cmb'] if aragog_solver is None else np.max(aragog_solver._P_basic_flat)
+        check_range(limits, float(P))
+
+
+def check_resumed_limits(dirs: dict, hf_row: dict, config) -> None:
+    """Check the mesh of a resumed run, and warn when its curves have no range or are another set.
+
+    The solver reads the curves already in ``dirs['spider_eos_dir']``, so a range stored there
+    applies whatever ``melting_dir`` names. A Zalmoxis update that left the range stopped the run
+    after it wrote its mesh, so that mesh is checked.
+    """
+    eos_dir = dirs.get('spider_eos_dir')
+    if not eos_dir or not reads_entropy_curves(config):
+        return
+    limits, name = read_limits(eos_dir), config.interior_struct.melting_dir
+    if limits is None:
+        log.warning(
+            '%s holds no pressure limits of the melting curves %r: this run does not check '
+            'whether its mantle leaves their valid range',
+            eos_dir,
+            name,
+        )
+        return
+    if limits['set'] != name:
+        log.warning(
+            'the resumed run reads the melting curves %r, but melting_dir names %r; the limits '
+            'of %r apply',
+            limits['set'],
+            name,
+            limits['set'],
+        )
+    if config.interior_struct.module == 'zalmoxis':
+        check_range(limits, mantle_pressures(hf_row, dirs)[0])
