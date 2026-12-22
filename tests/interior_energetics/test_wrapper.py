@@ -76,6 +76,7 @@ def _update_from_refs(
     hf_row.update(
         struct_ref_time=ref_time, struct_ref_T_magma=ref_T_magma, struct_ref_Phi=ref_Phi
     )
+    hf_row.setdefault('struct_converged', 0.0)
     update_structure_from_interior(dirs, config, hf_row, interior_o, **kwargs)
     return hf_row['struct_ref_time'], hf_row['struct_ref_T_magma'], hf_row['struct_ref_Phi']
 
@@ -9571,7 +9572,7 @@ def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
     interior_converged = +1 after a solve and -1 after a step that kept the old state."""
     config = _make_run_interior_config(prevent_warming=False, module=module)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
-    hf_row['interior_converged'] = 0.0
+    hf_row.update(interior_converged=0.0, RF_depth=0.4, boundary_layer_thickness=0.0)
     T_before = hf_row['T_magma']
     interior_o = _mock_interior_o()
     interior_o.ic, interior_o.dt, interior_o._spider_cumulative_time = 2, 0.0, 100.0
