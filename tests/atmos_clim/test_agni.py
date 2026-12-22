@@ -1044,21 +1044,26 @@ def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp
     else:
         if defect == 'split':
             source_k.write_bytes(b'different opacity')
-        other = tmp_path / 'other' / source_k.name
-        other.parent.mkdir()
+        # Without a neighbour, both files are real and in one folder, but do not match
+        name = 'other.sf_k' if defect == 'no_neighbour' else 'other/original.sf_k'
+        other = tmp_path / name
+        other.parent.mkdir(exist_ok=True)
         configured_k.rename(other)
         configured_k.symlink_to(other)
 
     missing = defect in ('missing', 'dangling')
     error = FileNotFoundError if missing else ValueError
-    message = 'Missing opacity file' if missing else 'not a matching pair .* in one folder.$'
-    with pytest.raises(error, match=message) as exc:
-        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
-    assert str(configured_k) in str(exc.value)
+    message = f'Missing opacity file at {configured_k}. '
     if not missing:
-        resolved = f'resolve to {ctx.base_sf.resolve()} and {configured_k.resolve()},'
-        assert resolved in str(exc.value)
-        assert str(exc.value).endswith('Put real copies of both files in one folder.')
+        message = (
+            f'{ctx.base_sf} and {configured_k} resolve to {ctx.base_sf.resolve()} and '
+            f'{configured_k.resolve()}, which are not a matching pair of regular files '
+            'in one folder. Put real copies of both files in one folder.'
+        )
+    with pytest.raises(error) as exc:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert str(exc.value).startswith(message)
+    assert missing or str(exc.value) == message
     assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
     assert ctx.fake_agni.last_setup_args is None
 
