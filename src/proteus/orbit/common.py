@@ -111,12 +111,12 @@ def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
     jac = np.empty((y.size, y.size))
     # A probe based on atol can span the resonance of a slow, nonzero spin.
     scale = np.where(y == 0, atol, np.abs(y))
-    # Eccentricity and evection angle need a unit scale near zero to
-    # resolve small rate differences against a nonzero offset.
+    # A unit scale near zero resolves rate differences for eccentricity,
+    # evection angle and the fractional transfer of orbital momentum.
     dimensionless = {
         'sp0d': (1,),
         'sp1d': (2,),
-        'ps0d': (),
+        'ps0d': (0,),
         'ps1d': (3,),
         'ps1d_evec': (3, 4),
     }

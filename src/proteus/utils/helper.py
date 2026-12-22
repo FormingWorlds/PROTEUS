@@ -658,7 +658,8 @@ _STATUS_WRITES = itertools.count()
 
 def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None, detail: str = ''):
     """
-    Record the status and optional reason on the second line. Once a stop signal is
+    Record the code on line 1, the reason or default comment on line 2 and any
+    detail on line 3. A stop suppresses both optional messages. Once a stop signal is
     recorded (`julia_env.STOP_SIGNAL`), every write records 25, so a later termination
     check or error site cannot hide the stop. The new file replaces the old one in one
     rename, so a reader (a stop handler, the grid manager) always finds a status. A stop

@@ -50,7 +50,10 @@ Both prescribed intervals exceed the spin limit. Each must produce one warning a
 With the [interior step limit](../../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step) active, the test checks that the orbit stays within both limits for inward and outward motion.
 
 **Can the tutorial reach the limit?** A copy of `tutorial_earth_moon.toml` with `ps0d`, Obliqua, Aragog and Zalmoxis reaches it in the first orbital advance.
-At year 1 the predicted step is 0.315826 yr. To measure when the distance first exceeds the limit, this diagnostic requests a full year and stops at the first excess.
+At year 1 the tidal power is $7.39619\times10^{20}$ W and the moment of inertia is $8.087\times10^{37}$ kg m².
+The predicted step is 0.315826 yr.
+To locate the first excess, this diagnostic bypasses the predicted limit and requests a full year.
+The interior recalculates the power and moment of inertia for the trial.
 PROTEUS uses the preceding structure because some core pressures lie outside the pressure range of the Zalmoxis core temperature table.
 At a tidal power of $7.38822\times10^{20}$ W, the first excess occurs on substep 45, after 0.358513 yr.
 The distance increases by 1.02049% and the spin rate falls by 0.09663%.

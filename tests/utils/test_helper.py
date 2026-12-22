@@ -1193,3 +1193,10 @@ def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
     code, message = (tmp_path / 'status').read_text().splitlines()
     assert code == ('25' if signal else '21')
     assert message == (CommentFromStatus(25) if signal else reason)
+
+    detail = 'The orbit reached synchronous rotation'
+    UpdateStatusfile({'output': str(tmp_path)}, 26, detail=detail)
+    lines = (tmp_path / 'status').read_text().splitlines()
+    assert lines == (
+        ['25', CommentFromStatus(25)] if signal else ['26', CommentFromStatus(26), detail]
+    )
