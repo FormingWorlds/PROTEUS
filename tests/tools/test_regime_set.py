@@ -2390,6 +2390,7 @@ def test_cooling_verdicts():
         'absent',
         'empty',
         'cut',
+        'partial',
         'huge',
         'bad',
         'machine',
@@ -2410,10 +2411,11 @@ def test_previous_batch(tmp_path, monkeypatch, fault):
     sample = suite.snapshot(records, [1.0, 2.0, 3.0], True)
     suite.save_csv(refs / '01.csv', sample)
     path = prev / '01.csv'
-    if fault in ('empty', 'cut', 'huge', 'bad', 'reference'):
+    if fault in ('empty', 'cut', 'partial', 'huge', 'bad', 'reference'):
         content = {
             'empty': b'',
             'cut': b''.join((refs / '01.csv').read_bytes().splitlines(keepends=True)[:-1]),
+            'partial': (refs / '01.csv').read_bytes()[:-3],
             'huge': b'"' + b'a' * 200000,
             'bad': b'\xff',
             'reference': b'"' + b'a' * 200000,
