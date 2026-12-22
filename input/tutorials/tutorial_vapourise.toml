@@ -41,7 +41,7 @@ config_version = "3.4"
         max_growth_factor     = 0.0          # cap on dt growth ratio between consecutive steps; 0 = disabled
         mushy_maximum         = 0.0          # max dt [yr] while stop.solid.phi_crit < Phi < mushy_upper; 0 = disabled
         mushy_upper           = 0.99         # mushy regime upper bound (melt fraction)
-        hysteresis_iters      = 0            # limit the next N speed-up decisions after a slowdown, 0 = disabled
+        hysteresis_iters      = 0            # limit growth on N accepted speed-up requests after a slowdown, 0 = disabled
         hysteresis_sfinc      = 1.1          # upper bound on the growth factor while hysteresis is active
 
     # Termination criteria (enabled=true/false per criterion)
