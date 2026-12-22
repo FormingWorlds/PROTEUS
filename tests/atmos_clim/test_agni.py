@@ -4523,17 +4523,17 @@ def test_a_lost_atmosphere_goes_to_transparent_mode_not_the_pressure_grid(monkey
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'p_stop, limit, pressures, transparent',
+    'p_stop, limit, pressures',
     [
-        (1e-3, 1e-4, [1.2e-3, 1.0e-3], 0),
-        (1e-3, 1e-3, [1.2e-3, 1.0e-3], 0),
-        (1e-3, 1e-3, [1.2e-3, 0.9e-3], 1),
-        (1e-4, 1e-3, [1.2e-3, 0.9e-3, 0.5e-3, 1.0e-4], 3),
+        (1e-3, 1e-4, [1.2e-3, 0.9e-3]),
+        (1e-3, 1e-3, [1.2e-3, 1.0e-3]),
+        (1e-3, 1e-3, [1.2e-3, 0.9e-3]),
+        (1e-4, 1e-3, [1.2e-3, 0.9e-3, 0.5e-3, 1.0e-4]),
     ],
     ids=['limit below stop', 'end at both', 'end below both', 'limit above stop'],
 )
 def test_escape_stop_and_transparent_limit(
-    tmp_path, monkeypatch, config_dummy, p_stop, limit, pressures, transparent
+    tmp_path, monkeypatch, config_dummy, p_stop, limit, pressures
 ):
     """The surface pressure [bar] falls to the escape stop. Each row updates AGNI, then checks
     the end of the run, in the order of the main loop. The run ends at the last pressure and not
@@ -4560,13 +4560,13 @@ def test_escape_stop_and_transparent_limit(
         lockfile=str(tmp_path),
         loops={'total': 10, 'total_loops': 100, 'total_min': 1},
     )
-    finished = []
-    for row['P_surf'] in pressures:
+    for step, pressure in enumerate(pressures, 1):
+        row['P_surf'] = pressure
+        fake_agni.calls.clear()
         agni_mod.update_agni_atmos(atmos, row, {'output': str(tmp_path)}, config)
         terminate.check_termination(handler)
-        finished.append(handler.finished_both)
-    assert finished == [False] * (len(pressures) - 1) + [True]
-    assert fake_agni.calls.count('make_transparent') == transparent
+        assert handler.finished_both == (step == len(pressures))
+        assert fake_agni.calls.count('make_transparent') == (pressure < limit)
     status.assert_called_once_with({}, 15)
 
 

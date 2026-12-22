@@ -118,10 +118,11 @@ def wrong_type(doc) -> str | None:
     """Return which key that this tool reads has the wrong type, or None."""
     for path in (*pins_from(OLDEST_VERSION), *RETIRED):
         *parents, _ = path.split('.')
-        for depth in range(1, len(parents) + 1):
-            section = '.'.join(parents[:depth])
-            if _has(doc, section) and not hasattr(_table(doc, parents[:depth]), 'keys'):
-                return f'{section} must be a [section]'
+        node = doc
+        for depth, key in enumerate(parents, 1):
+            node = node.get(key, {})
+            if not hasattr(node, 'keys'):
+                return f'{".".join(parents[:depth])} must be a [section]'
     if isinstance(doc.get('atmos_clim', {}).get('p_top'), bool):
         return 'atmos_clim.p_top must be a pressure in bar, not a boolean'
     return None
