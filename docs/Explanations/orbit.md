@@ -256,9 +256,23 @@ and `a_f = sma_final`.
 
 ### Response at the present rotation
 
-What happens to the tidal torque when the spin changes within an orbit step? The loss $-\mathrm{Im}(k_2)$ of each tidal mode depends on its forcing frequency $\sigma = m\,\omega - k\,n$, with $\omega$ the spin, $n$ the orbital frequency, $m$ the order and $k$ the harmonic of the mode. Near a spin-orbit resonance, one $\sigma$ goes through zero. Its torque then falls to zero and changes sign, and this can hold the spin.
+What happens to the tidal torque when the spin changes within an orbit step? Near a spin-orbit resonance, the forcing frequency of one tidal mode goes through zero. The torque of this mode then falls to zero and changes sign, and this can hold the spin.
 
-`sp1d` with `obliqua` first takes the step with the Love numbers of the last `obliqua` call. PROTEUS accepts the step when no forcing frequency changes by more than 2 % and no mode is near zero. Otherwise, it repeats the whole step with the loss as a function of frequency:
+The Love number $k_2$ measures how much the planet deforms. Its loss, $-\mathrm{Im}(k_2)$, depends on the forcing frequency of each mode:
+
+$$
+\sigma = m\,\omega - k\,n
+$$
+
+Here, $\omega$ is the spin and $n$ is the orbital frequency, all in rad/s. The order $m$ and the harmonic $k$ name the mode.
+
+`sp1d` with `obliqua` keeps the Love numbers of the last `obliqua` call for as long as they hold. They no longer hold when a mode:
+
+- leaves zero frequency;
+- has a small frequency that is not zero;
+- changes its frequency by more than 2 %.
+
+PROTEUS checks this at the start and at each point of the step. When a point fails, it takes the whole step again from its start, with the loss as a function of frequency:
 
 1. One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, for the interior at this time.
 2. PROTEUS interpolates the loss between these samples. Below the lowest sample, the loss is proportional to $\sigma$, as for a viscous fluid.
@@ -271,7 +285,7 @@ Limits:
 - `solid1d` gives numerical noise at very low frequencies. PROTEUS drops these samples. With fewer than 2 good samples, the step keeps the Love numbers of the last call.
 - `solid1d-relax` needs about 2 s for each frequency, so a repeated step takes about 1 minute.
 - The heat in the interior still comes from the state at the `obliqua` call, not from the mean over a repeated step.
-- PROTEUS stops the run when a repeated step changes the total angular momentum or when the tide gains energy.
+- PROTEUS stops the run when a repeated step changes the total angular momentum by more than a small tolerance, or when it increases the energy of spin and orbit.
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
 
