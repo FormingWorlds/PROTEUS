@@ -50,13 +50,16 @@ def init_orbit(handler: Proteus):
         # setup logging for Obliqua
         setup_logging(handler.directories, handler.config.orbit.obliqua.verbosity)
 
-    if handler.config.orbit.planet_satellite_model in ['ps1d', 'ps1d_evec']:
-        # ps1d/ps1d_evec read the satellite's tidal response from Obliqua's
-        # lookup table (LN_from_lookup) regardless of which module handles
-        # the planet's own tides, so Obliqua must be active even when
-        # module == 'lovepy'.
+    orbit = handler.config.orbit
+    if (
+        orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+        and orbit.satellite.include_satellite
+    ):
+        # The satellite uses Obliqua's lookup even when LovePy supplies the planet's tides.
+        from proteus.orbit.hansen import init_hansen_table
         from proteus.orbit.obliqua import import_obliqua, setup_logging
 
+        init_hansen_table()
         import_obliqua(handler.directories)
         # setup logging for Obliqua
         setup_logging(handler.directories, handler.config.orbit.obliqua.verbosity)
@@ -342,6 +345,19 @@ def run_orbit(
     # Time step
     current_time = float(hf_row['Time'])
 
+    satellite = (
+        config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+        and config.orbit.satellite.include_satellite
+    )
+    if satellite or config.orbit.star_planet_model == 'sp1d':
+        if tides_o.needs_response and current_time > 1:
+            # An impact can change the mass and orbit before the first advance.
+            update_period(hf_row)
+            if satellite:
+                update_period_sat(hf_row)
+            _update_tides(hf_row, config, dirs, tides_o, interior_o)
+        tides_o.needs_response = False
+
     # Use config parameters as initial guess
     if current_time <= 1:
         # Set independent orbital parameters from config.
@@ -394,20 +410,6 @@ def run_orbit(
                 hf_row['axial_period_sat'] = (
                     float(config.orbit.satellite.axial_period_sat) * secs_per_hour
                 )
-
-        # initialize the Hansen coefficient table
-        if config.orbit.planet_satellite_model in ['ps1d', 'ps1d_evec']:
-            from proteus.orbit.hansen import init_hansen_table, init_k_range_table
-
-            init_k_range_table()
-
-            e_grid_wide = np.concatenate(
-                [
-                    np.arange(0.0, 0.1, 0.002),
-                    np.arange(0.1, 0.9, 0.003),
-                ]
-            )
-            init_hansen_table(e_grid_wide)
 
     else:
         # Set independent orbital parameters, through the desired method... (Star-Planet)
@@ -518,7 +520,11 @@ def run_orbit(
         if hf_row['semimajorax_sat'] > hf_row['hill_radius']:
             log.warning('Satellite orbit extends beyond the Hill radius of its planet')
 
-    # Call tidal heating module, if enabled
+    _update_tides(hf_row, config, dirs, tides_o, interior_o)
+
+
+def _update_tides(hf_row, config, dirs, tides_o, interior_o):
+    """Compute the tidal heating profile [W/kg] and the active tidal responses."""
     # Initialise, set tidal heating to zero
     interior_o.tides = np.zeros(len(interior_o.phi))
 

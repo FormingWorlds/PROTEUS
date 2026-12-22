@@ -22,6 +22,7 @@ Run the commands from the PROTEUS folder. Run the Python blocks in one Python se
 
 The configuration is `input/tutorials/tutorial_layer_trapping.toml`.
 It is the Earth analogue of [the Earth tutorial](earth_analogue.md) at 1.5 AU, with the Aragog interior, the CALLIOPE chemistry and energy-limited escape.
+The reference solve at IW+2 sets the initial oxygen budget, which each run conserves apart from oxygen lost to space.
 It has 2 changes that keep a run short and the result easy to read:
 
 - a grey (dummy) atmosphere in place of AGNI, so a run takes minutes;
@@ -112,6 +113,16 @@ for frac in (0.25, 0.5, 0.75):
 
 Once the mush forms, the ocean melt falls faster than the global melt fraction, because more and more of the melt sits between the crystals of the mush.
 The chemistry dissolves the volatiles into the ocean melt alone, so the water the shrinking ocean cannot hold goes to the atmosphere, or is buried by the nodes that leave the ocean.
+
+### Check the drainage step
+
+The drainage scheme splits each coupling step into shorter sub-steps. It retries a sub-step if too much melt would leave a node. In rows with mush, inspect the total number of attempts. This count includes rejected attempts but does not show them separately.
+
+```python
+print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
+```
+
+Search the log in `output/tutorial_layer_trapping/` for `Layer drainage stopped`. Each interval between entries into the mush allows 20 000 attempts. The warning gives the time left undrained in seconds. The total for the coupling step can exceed 20 000 if several nodes enter at different times. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
 
 ## Step 6: compare the 3 atmospheres
 

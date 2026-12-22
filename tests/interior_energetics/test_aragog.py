@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import logging
+import os
 import struct
 import sys
 import tempfile
@@ -914,6 +915,14 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    if hasattr(energy, 'mlt_switch_width'):
+        from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+
+        assert (
+            energy.mlt_switch_width == jax_params.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
+        )
+        assert jax_params.cmb_from_node_1 is False
+        handled |= {'mlt_switch_width', 'cmb_from_node_1'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []
@@ -1947,10 +1956,9 @@ def _cvode_config(*, module='aragog', solver_method='cvode'):
 
 @pytest.fixture
 def cvode_missing(monkeypatch):
-    """Make ``import scikits_odes_sundials.cvode`` fail as on a machine without CVODE."""
-    # aragog reads its CVODE flag once, at first import: load it before hiding the module.
-    pytest.importorskip('aragog.solver.entropy_solver')
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    """The solver cannot use the extension even if another CVODE package imports."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    monkeypatch.setattr(cvode, 'IMPORT_ERROR', 'sundials4py==7.9.0 required')
 
 
 @pytest.mark.unit
@@ -1968,7 +1976,7 @@ def test_require_cvode_stops_an_aragog_cvode_run_without_cvode(cvode_missing):
         require_cvode(_cvode_config())
 
     msg = str(info.value)
-    assert 'scikits_odes_sundials.cvode cannot be imported' in msg
+    assert 'sundials4py==7.9.0' in msg
     assert 'bash tools/get_cvode.sh' in msg
     assert 'solver_method = "radau" or "bdf"' in msg
     assert isinstance(info.value.__cause__, ImportError)
@@ -1996,19 +2004,15 @@ def test_require_cvode_allows_every_run_that_does_not_need_it(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('missing', ['CVODE', 'CV_RootFunction', 'StatusEnum'])
-def test_require_cvode_stops_when_the_module_lacks_a_name_aragog_imports(monkeypatch, missing):
-    """A cvode module without one of the three names makes Aragog fall back, so the guard stops."""
-    pytest.importorskip('aragog.solver.entropy_solver')
-    partial = types.ModuleType('scikits_odes_sundials.cvode')
-    for name in ('CVODE', 'CV_RootFunction', 'StatusEnum'):
-        if name != missing:
-            setattr(partial, name, object)
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', partial)
+def test_require_cvode_refuses_an_aragog_without_the_binding(monkeypatch):
+    """A scikits installation cannot supply the Aragog interface."""
     from proteus.interior_energetics.aragog import require_cvode
 
-    with pytest.raises(ImportError, match=missing):
+    monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
+    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', types.ModuleType('legacy'))
+    with pytest.raises(ImportError, match='bash tools/get_cvode.sh') as info:
         require_cvode(_cvode_config())
+    assert 'sundials4py==7.9.0' in str(info.value)
 
 
 @pytest.mark.unit
@@ -2025,19 +2029,15 @@ def test_require_cvode_stops_a_real_tutorial_config_without_cvode(cvode_missing,
 
 
 @pytest.mark.unit
-def test_require_cvode_passes_when_cvode_imports():
-    """With CVODE importable the check returns and Aragog's own flag agrees.
-
-    The guard imports ``scikits_odes_sundials.cvode`` itself; aragog decides
-    between CVODE and Radau from its private ``_CVODE_AVAILABLE`` flag. If a
-    later aragog renames that flag or changes the import, the two could
-    disagree and the silent fallback would return, so pin them together.
-    """
-    pytest.importorskip('scikits_odes_sundials.cvode')
-    import aragog.solver.entropy_solver as entropy_solver
-
+def test_require_cvode_passes_when_cvode_imports(monkeypatch):
+    """The Aragog wheel alone supplies the CVODE interface."""
+    entropy_solver = pytest.importorskip('aragog.solver.entropy_solver')
     from proteus.interior_energetics.aragog import require_cvode
 
+    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     assert require_cvode(_cvode_config()) is None
     assert entropy_solver._CVODE_AVAILABLE is True
 
@@ -2126,88 +2126,20 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
 
 
 @pytest.mark.unit
-def test_a_stall_names_the_front_when_cvode_is_already_integrating():
-    """The stall remedy matches the integrator the run actually used.
-
-    Physical scenario: a mantle re-melted by a giant impact cools back down
-    through the solidus, and the interior stops at that front step after step.
-    On the scipy fallback the same symptom means the production integrator is
-    missing; on CVODE it means the front itself is the limit.
-
-    Contract clause: the two cases have the same symptom and different
-    remedies, so the message has to separate them. Reporting the install
-    remedy to a run that already integrates with CVODE sends the reader after
-    a package that is present, and the front goes unnamed.
-
-    Verifies:
-    - With CVODE configured and loading, the message names the front and does
-      not tell the reader to install a solver they already have.
-    - With the scipy integrator configured, the install remedy is kept.
-    - With CVODE configured but the package absent, the install remedy is
-      kept, since that run really did fall back.
-    - With the package present but its compiled extension failing to import,
-      the install remedy is kept too. A version or ABI mismatch is found by a
-      package lookup and still drops Aragog to scipy, so treating the lookup
-      as proof of a working solver would withhold the one remedy that fixes
-      it, in exactly the case this message exists to separate.
-    """
+@pytest.mark.parametrize('method', ['cvode', 'bdf', 'radau'])
+def test_a_stall_names_the_remedy_for_the_selected_solver(method):
+    """Setup checks the binding. A stall needs the remedy for the selected integrator."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    def remedy(method, *, found=True, imports=True):
-        runner = AragogRunner.__new__(AragogRunner)
-        runner._config = SimpleNamespace(
-            interior_energetics=SimpleNamespace(aragog=SimpleNamespace(solver_method=method))
-        )
-        with (
-            patch(
-                'proteus.interior_energetics.aragog.importlib.util.find_spec',
-                return_value=object() if found else None,
-            ),
-            patch(
-                'proteus.interior_energetics.aragog.importlib.import_module',
-                side_effect=None
-                if imports
-                else ImportError('libsundials_cvode.so.6: cannot open'),
-            ),
-        ):
-            return runner._stall_remedy()
-
-    on_cvode = remedy('cvode')
-    assert 'get_cvode.sh' not in on_cvode, (
-        'the stop tells a run that already has CVODE to install it, which '
-        'sends the reader after a package that is present'
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(solver_method=method))
     )
-    assert 'solidus' in on_cvode, (
-        'the stop does not name the front, so a run on the production solver '
-        'is left with no cause at all'
-    )
-
-    on_scipy = remedy('bdf')
-    assert 'get_cvode.sh' in on_scipy, (
-        'a run on the scipy integrator lost the remedy that actually fixes it'
-    )
-
-    # Configured for CVODE but the wrapper is missing: Aragog falls back to
-    # scipy, so this run is the install case however it was configured.
-    absent = remedy('cvode', found=False)
-    assert 'get_cvode.sh' in absent, (
-        'a run configured for CVODE without the wrapper installed silently '
-        'falls back to scipy, and the install remedy is the one it needs'
-    )
-
-    # Found but broken: the discriminating case. A package lookup alone
-    # cannot tell this apart from a working build, and Aragog runs scipy
-    # either way.
-    broken = remedy('cvode', found=True, imports=False)
-    assert 'get_cvode.sh' in broken, (
-        'a CVODE wrapper whose compiled extension fails to load reads as a '
-        'working solver, so the stall is blamed on the front while the run '
-        'is actually on scipy and the install remedy is withheld'
-    )
-    assert broken == absent, (
-        'a broken build and a missing one both drop Aragog to scipy, so they '
-        'have to reach the same remedy'
-    )
+    with patch('proteus.interior_energetics.aragog.require_aragog_cvode') as check:
+        message = runner._stall_remedy()
+    check.assert_not_called()
+    assert ('get_cvode.sh' in message) == (method != 'cvode')
+    assert ('solidus' in message) == (method == 'cvode')
 
 
 @pytest.mark.unit
@@ -2344,7 +2276,9 @@ def _jax_factory_config():
 
 
 @pytest.mark.unit
-def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tidal', [False, True], ids=['tides-off', 'tides-on'])
+def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tidal):
     """The JAX right-hand side follows the structure it is asked to integrate.
 
     The factory is called once per solve. It reads the mesh from the solver at
@@ -2355,6 +2289,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
     while every other consumer sees the new one.
 
     Verifies:
+    - Each shell receives its tidal rate in W/kg when tides are enabled and zero otherwise.
     - The mesh is read once per factory call, not once per install, so two
       solves read it twice.
     - The second read sees the replaced mesh object, not the one present when
@@ -2367,6 +2302,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
     monkeypatch.delenv('PROTEUS_CI_NIGHTLY', raising=False)
 
     before_mesh, after_mesh = object(), object()
+    rates = np.linspace(0.0, 1e-9, 79)
     solver = SimpleNamespace(
         _n_stag=79,
         _r_basic_flat=np.linspace(2.86e6, 5.84e6, 80),
@@ -2374,7 +2310,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         evaluator=SimpleNamespace(mesh=before_mesh),
         parameters=SimpleNamespace(
             boundary_conditions=MagicMock(),
-            energy=SimpleNamespace(tidal_array=np.zeros(79)),
+            energy=SimpleNamespace(tidal=tidal, tidal_array=rates.copy()),
             radionuclides=[],
             mesh=SimpleNamespace(core_density=10800.0),
         ),
@@ -2390,10 +2326,12 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         patch(
             'aragog.solver.cvode_jax.build_jax_rhs_and_jacobian',
             return_value=('rhs', 'jac', {}),
-        ),
+        ) as build,
         patch('proteus.interior_energetics.aragog._cached_entropy_eos_jax'),
     ):
-        AragogRunner._maybe_install_jax_cvode_factory(_jax_factory_config(), interior_o)
+        config = _jax_factory_config()
+        config.interior_energetics.heat_tidal = tidal
+        AragogRunner._maybe_install_jax_cvode_factory(config, interior_o)
         factory = installed.get('factory')
         assert factory is not None, 'the factory was not installed'
 
@@ -2406,11 +2344,15 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
 
         # A structure change replaces the mesh between solves.
         solver.evaluator.mesh = after_mesh
+        solver.parameters.energy.tidal_array = np.array([2e-9])
         factory(MagicMock(), 'energy_balance')
         assert mesh_arrays.from_numpy_mesh.call_count == 2
 
     meshes = [c.args[0] for c in mesh_arrays.from_numpy_mesh.call_args_list]
     assert meshes == [before_mesh, after_mesh]
+    for call, expected in zip(build.call_args_list, (rates, np.full(79, 2e-9)), strict=True):
+        assert call.args[4].shape == expected.shape
+        np.testing.assert_allclose(call.args[4], expected if tidal else 0.0, atol=0)
 
 
 @pytest.mark.unit
@@ -4540,6 +4482,8 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
     flag = 'proteus.interior_energetics.aragog._DIFFRAX_RESEARCH_ONLY'
     (tmp_path / 'data').mkdir()
     config = MagicMock()
+    config.outgas.trap_mode = 'layers'
+    config.interior_energetics.module = 'aragog'
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.interior_energetics.write_flux_diagnostics = False
     interior_o = MagicMock()
@@ -4553,12 +4497,25 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
             'T_surf': 3000.0,
         },
     )
+    interior_o.trap_snapshot = object()
     monkeypatch.setattr(flag, True)
     write_final_snapshot(config, interior_o, dirs, row)
+    assert interior_o.trap_snapshot is None
     assert list((tmp_path / 'data').glob('*_int.nc')) == []
     monkeypatch.setattr(flag, False)
     write_final_snapshot(config, interior_o, dirs, row)
-    assert len(list((tmp_path / 'data').glob('*_int.nc'))) == 1
+    (path,) = (tmp_path / 'data').glob('*_int.nc')
+    st = path.stat()
+    assert interior_o.trap_snapshot == (
+        str(path),
+        row['Time'],
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ino,
+        st.st_dev,
+        st.st_ctime_ns,
+        os.getpid(),
+    )
 
 
 def test_snapshot_scalar_tells_absent_from_not_finite(tmp_path, caplog):
@@ -5784,23 +5741,6 @@ def test_only_a_remelt_without_a_solution_hands_reset_its_state(pending, solved,
     assert interior_o.remelt_pending_reset is False
 
 
-def _k40(t0_years=0.0):
-    """The K-40 source of a mantle with 310 ppmw K, from the PROTEUS isotope table."""
-    from aragog.parser import _Radionuclide
-
-    from proteus.utils.constants import radnuc_data
-
-    k40 = radnuc_data['k40']
-    return _Radionuclide(
-        name='k40',
-        t0_years=t0_years,
-        abundance=1.1926e-4,  # 40K/K mass ratio, present day
-        concentration=310.0,
-        heat_production=k40['heatprod'],
-        half_life_years=k40['halflife'],
-    )
-
-
 def _solver_output(dt_actual):
     """A solver output of a 4e24 kg mantle below a surface at 6.4e6 m."""
     out = MagicMock()
@@ -5814,28 +5754,30 @@ def _solver_output(dt_actual):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
-    """A step of 500 yr from 1000 yr, after a step of 20 yr, reports the K-40
-    heat at 1500 yr, the time of the row it writes: ``F_radio`` is the decay law
-    at 1500 yr times the mantle mass over the surface area, and it differs from
-    the value at 1020 yr (the time plus the previous step) by the decay over 480 yr."""
+def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
+    """The row carries the supplied power per unit area even when the masses differ."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    solver = SimpleNamespace(
-        parameters=SimpleNamespace(radionuclides=[source]), _S0=np.array([7300.0])
-    )
+    solver = SimpleNamespace(_S0=np.array([7300.0]))
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
-    runner._solve_with_retry = lambda hf_row, interior_o, S0: _solver_output(500.0)
+    out = _solver_output(500.0)
+    out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
+    out.Q_radio_total = 7.5e13
+    # The fluid and lid together weigh 0.6e24 kg in the top cell.
+    out.Q_tidal_total = 1.0e-11 * 0.6e24
+    runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
-    interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, dt=20.0, tides=np.array([0.0, 0.0, 1.0e-11])
+    )
     hf_row = {
         'boundary_layer_thickness': 0.01,
         'boundary_layer_conductivity': 2.0,
         'Time': 1000.0,
         'F_atm': 1.0e5,
+        'R_int': 6.0e6,
     }
 
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
@@ -5845,43 +5787,33 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
 
     area = 4.0 * np.pi * 6.4e6**2
     assert sim_time == pytest.approx(1500.0)
-    assert output['F_radio'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area)
-    # Decay law: K-40 loses 2**(-480 / half-life) between 1020 yr and 1500 yr, 2.7e-7.
-    at_1020 = source.get_heating(1020.0) * 4.0e24 / area
-    decay = 2.0 ** (-480.0 / source.half_life_years)
-    assert output['F_radio'] / at_1020 == pytest.approx(decay, rel=1e-13)
-    assert 1.0e-7 < 1.0 - output['F_radio'] / at_1020 < 1.0e-6
-    assert output['F_radio'] > 0.0
+    assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
+    assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(out.Q_tidal_total)
+    assert output['F_tidal'] * area == pytest.approx(out.Q_tidal_total, rel=1e-12)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_state_with_no_step_reports_the_radiogenic_heat_at_the_time_of_its_row():
-    """Without an end time the output builder samples at the time of the row, as
-    for the re-melted state of an impact row, whatever the stored step length is;
-    without radionuclides the heat is zero."""
+@pytest.mark.parametrize(
+    ('radio', 'tidal'),
+    [(0.0, 1.2e12), (7.5e13, 0.0)],
+    ids=['tidal-only', 'radiogenic-only'],
+)
+def test_state_power_without_a_solver_handle(radio, tidal):
+    """The instantaneous power is available even when no step or solver handle exists."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    area = 4.0 * np.pi * 6.4e6**2
-    heat = {}
-    for label, sources, t_end in (
-        ('row', [source], None),
-        ('end', [source], 1500.0),
-        ('off', [], None),
-    ):
-        solver = SimpleNamespace(parameters=SimpleNamespace(radionuclides=sources))
-        interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
-        with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
-            res = AragogRunner._build_helpfile_output(
-                _solver_output(0.0), {'Time': 1000.0, 'F_atm': 1.0e5}, interior_o, t_end=t_end
-            )
-        heat[label] = res['F_radio']
-
-    assert heat['row'] == pytest.approx(source.get_heating(1000.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['end'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['row'] > heat['end'] > 0.0  # the source decays
-    assert heat['off'] == pytest.approx(0.0, abs=1e-30)
+    out = _solver_output(0.0)
+    out.Q_radio_total, out.Q_tidal_total = radio, tidal
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    out.T_stag = np.full(3, out.T_magma)
+    res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
+    area = 4 * np.pi * out.r_basic[-1] ** 2
+    assert res['Q_radio_W'] == radio
+    assert res['Q_tidal_W'] == tidal
+    assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
+    assert res['F_tidal'] * area == pytest.approx(tidal, rel=1e-12, abs=0)
 
 
 def _two_column_solution(last_column):
@@ -5956,7 +5888,16 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
     ):
         solver = _carrier_on_the_earlier_mesh(P_new)
         solver._solution = solution
-        interior_o = SimpleNamespace(aragog_solver=solver, ic=1)
+        solver.parameters.energy.tidal_array = np.zeros(3)
+        tides = np.array([0.0, 1e-10, 2e-10])
+
+        def check_tidal_rates(solver=solver, tides=tides, reset=solver.reset):
+            """Check the rates when the new mesh reads them."""
+            np.testing.assert_array_equal(solver.parameters.energy.tidal_array, tides)
+            reset()
+
+        solver.reset = MagicMock(side_effect=check_tidal_rates)
+        interior_o = SimpleNamespace(aragog_solver=solver, ic=1, tides=tides)
         interior_o._last_entropy = np.array(_S_SNAP)
         with (
             patch.object(AragogRunner, 'update_structure'),
@@ -5965,6 +5906,8 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
         ):
             AragogRunner._apply_structure_update(config, {'Time': 0.0}, interior_o, 0.0)
         assert not update_solver.called
+        solver.reset.assert_called_once_with()
+        np.testing.assert_array_equal(solver.parameters.energy.tidal_array, tides)
         carried[label] = (list(interior_o._last_entropy), solver._S0[:3].copy())
 
     assert carried['solved'][0] == pytest.approx(solved)

@@ -3,7 +3,7 @@
 # (no AGNI, SPIDER, VULCAN, MORS, Zalmoxis, CALLIOPE, or SOCRATES needed).
 # Use this for wiring tests, CI, and rapid development iteration.
 # Config file format version
-config_version = "3.1"
+config_version = "3.3"
 
     [params.out]
         path = "auto"
@@ -39,6 +39,7 @@ config_version = "3.1"
 
 # Planet: 1 Earth mass
 [planet]
+    fO2_source = "user_constant"
     mass_tot      = 1.0              # [M_earth]
     # adiabatic_from_cmb keeps the all-dummy path free of the silicate
     # liquidus lookup, so this config runs without any external solver.

@@ -332,6 +332,14 @@ def test_load_ps_table_invalid_filename(tmp_path):
     assert not os.path.exists(os.path.join(eos_subdir, 'this_file_does_not_exist.dat'))
 
 
+@pytest.mark.physics_invariant
+def test_new_interior_has_no_hysteresis_limit():
+    """A fresh interior starts with zero accepted and proposed hysteresis counts."""
+    interior = Interior_t(nlev_b=3)
+    assert interior.dt_hysteresis_remaining == 0
+    assert interior.dt_hysteresis_next == 0
+
+
 def test_interior_t_stale_struct_steps_init():
     """Interior_t initialises ``_stale_struct_steps`` to 0.
 
@@ -1660,3 +1668,35 @@ def test_melt_fraction_linear_is_bounded_and_handles_a_degenerate_curve():
     # Degenerate curve: a step at the shared temperature, still bounded.
     assert melt_fraction_linear(2600.0, 2500.0, 2500.0) == pytest.approx(1.0, rel=1e-12)
     assert melt_fraction_linear(2400.0, 2500.0, 2500.0) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
+    """The layer record belongs to the file with the redox profile already in it."""
+    from proteus.interior_chem.redox import update_melt_redox
+    from proteus.interior_energetics.common import finish_snapshot
+    from tests.interior_chem.test_redox import (
+        _make_int_snapshot,
+        _make_interior,
+        _snapshot_config,
+    )
+
+    config = _snapshot_config('aragog')
+    config.outgas.trap_mode = 'layers'
+    interior = _make_interior()
+    row = {'T_magma': 2200.0, 'Time': 884.7}
+    dirs = {'output': str(tmp_path)}
+    path = tmp_path / 'data' / '884p700_int.nc'
+    path.parent.mkdir()
+    _make_int_snapshot(str(path), interior.phi.size)
+    size = path.stat().st_size
+    update_melt_redox(interior, row, config)
+    finish_snapshot(config, dirs, row['Time'], interior, row)
+    st = path.stat()
+    assert st.st_size > size
+    assert interior.trap_snapshot[2:4] == (st.st_size, st.st_mtime_ns)
+
+    path.unlink()
+    config.planet.fO2_source = 'user_constant'
+    finish_snapshot(config, dirs, row['Time'], interior, row)
+    assert interior.trap_snapshot is None
+    assert str(path) in caplog.text

@@ -13,6 +13,10 @@ The solve at the start (the rows at 0 yr) uses the deepest mantle temperature in
 A hotter core is less dense, so it is larger and the central pressure is lower.
 [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve) explains the rule.
 
+!!! note "Oxygen in the example results"
+    For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
+    The tutorial configuration uses the oxygen budget, so the offset can change.
+
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior and the Zalmoxis structure, and its environment active (`conda activate proteus`).

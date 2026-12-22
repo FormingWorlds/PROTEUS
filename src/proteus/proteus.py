@@ -85,6 +85,20 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
+def _check_resume_oxygen(start):
+    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+
+    @functools.wraps(start)
+    def wrapper(self, **kwargs):
+        if kwargs.get('resume', False):
+            from proteus.outgas.fo2_start import check_resume_oxygen
+
+            check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+        return start(self, **kwargs)
+
+    return wrapper
+
+
 def _status_on_exit(start):
     """Record why ``start`` stopped when it raises, so the run does not read as running:
     25 for a stop (`run_was_stopped`: an interrupt, a requested exit or SIGTERM), 20 for any
@@ -629,6 +643,18 @@ class Proteus:
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
 
+    def _save_orbit(self):
+        """Keep the satellite response with the snapshot for this helpfile row."""
+        from proteus.orbit.resume import save_orbit
+
+        save_orbit(
+            self.config.orbit,
+            self.directories['output/data'],
+            self.hf_row,
+            self.tides_o,
+            self.interior_o,
+        )
+
     def _save_zalmoxis_output(self):
         """Copy ``zalmoxis_output.dat`` next to the snapshot of the row being written."""
         if (
@@ -720,6 +746,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
+    @_check_resume_oxygen
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -748,7 +775,7 @@ class Proteus:
 
         #    atmosphere solver
         from proteus.atmos_clim import run_atmosphere
-        from proteus.atmos_clim.common import Atmos_t
+        from proteus.atmos_clim.common import Atmos_t, warn_continuum_off, warn_janus_bands
         from proteus.atmos_clim.surface_skin import update_surface_skin
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
@@ -768,6 +795,7 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
+        from proteus.orbit.resume import restore_orbit
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
@@ -837,7 +865,6 @@ class Proteus:
         self.config.params.resume = resume
         self.config.params.offline = offline
 
-        # Clean output directory if starting fresh
         if not self.config.params.resume:
             CleanDir(self.directories['output'])
             CleanDir(self.directories['output/data'])
@@ -869,8 +896,10 @@ class Proteus:
         # Print termination criteria
         print_termination_criteria(self.config)
 
-        # Warn about the elastic moduli the tides will take
+        # Warn about the tidal moduli and the opacity settings of the atmosphere
         warn_tidal_rheology(self.config)
+        warn_continuum_off(self.config)
+        warn_janus_bands(self.config)
         PrintHalfSeparator()
 
         # Count iterations
@@ -1129,25 +1158,14 @@ class Proteus:
             # wrote at the same rounded time, so the interior and atmosphere
             # both load the matched state instead of the wrong or corrupt one.
             require_atm = self.config.atmos_clim.module != 'dummy'
-            self.hf_all, dropped_snapshots = select_resumable_snapshot(
+            self.hf_all, _ = select_resumable_snapshot(
                 self.directories['output'],
                 self.hf_all,
                 require_atm=require_atm,
                 interior_module=self.config.interior_energetics.module,
+                min_rows=self.loops['init_loops'] + 2,
+                replay_impacts=self.config.accretion.module is not None,
             )
-            if dropped_snapshots:
-                log.warning(
-                    'Resume: dropped %d trailing helpfile row(s) without a '
-                    'complete snapshot pair (times %s); resuming from the last '
-                    'complete state.',
-                    len(dropped_snapshots),
-                    dropped_snapshots,
-                )
-                if len(self.hf_all) <= self.loops['init_loops'] + 1:
-                    raise RuntimeError(
-                        'Simulation is too short to be resumed after dropping '
-                        'incomplete trailing snapshots'
-                    )
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':
@@ -1242,8 +1260,10 @@ class Proteus:
                 self.config, self.directories, self.hf_row['Time'], self.interior_o
             )
 
-            # Restore tides data
-            if self.config.orbit.module is not None:
+            self.tides_o = restore_orbit(
+                self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o
+            )
+            if self.config.orbit.module is not None and not self.tides_o.interactions:
                 self.interior_o.resume_tides(self.directories['output'])
 
             # Restore the stale-structure flag so a resume that lands on a
@@ -1428,6 +1448,7 @@ class Proteus:
 
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
+            self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
             run_interior(
                 self.directories,
                 self.config,
@@ -1436,7 +1457,9 @@ class Proteus:
                 self.interior_o,
                 atmos_o=self.atmos_o,
                 write_data=is_snapshot,
+                save_history_on_error=pending_record is None,
             )
+            self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
                 pending_record()
@@ -1774,6 +1797,7 @@ class Proteus:
             if is_snapshot:
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
                 self._save_zalmoxis_output()
+                self._save_orbit()
                 WriteHelpfileToCSV(self.directories['output'], self.hf_all)
                 if _IT_TIMING_ENABLED:
                     _t_mod['write'] = time.perf_counter() - _t0
@@ -1832,10 +1856,13 @@ class Proteus:
 
         # Write conditions at the end of simulation
         log.info('Writing data')
+        if not self.o_trace_stop:
+            self._save_orbit()
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
         summarise_trace_oxygen(self.config, self.hf_all)
+        warn_continuum_off(self.config)
 
         # Ensure the final interior state is on disk so resume can find it.
         # A giant-impact re-melt on the last iteration clears the solver's
@@ -1975,6 +2002,7 @@ class Proteus:
             'Writing the atmosphere snapshot for a chemistry target'
         )
         write_atmosphere_snapshot(self.atmos_o, self.config, self.directories, self.hf_row)
+        self._save_orbit()
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
         return True
 

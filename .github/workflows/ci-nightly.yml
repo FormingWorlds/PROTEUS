@@ -296,6 +296,7 @@ jobs:
               tests/integration/test_slow_aragog_calliope.py
               tests/integration/test_slow_aragog_atmodeller.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
+              tests/outgas/test_slow_calliope_search.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
               tests/outgas/test_fo2_start_validation.py
@@ -327,6 +328,7 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
+              tests/outgas/test_slow_calliope_search.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
 
@@ -356,15 +358,15 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside 48 skin
-          # balance of one column, Proudspire 64 one column and a coupled run;
-          # Linux-only: the macOS arm64 path is not yet validated) ----
+          # The Linux tests cover AGNI with Aragog, the skin flux balance,
+          # coupled runs and the effect of band count at 9 atmospheric states.
           - shard: agni
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
+              tests/integration/test_slow_agni_band_count.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,

@@ -4533,6 +4533,7 @@ def test_discard_preimpact_snapshot_drops_only_the_impact_steps_own_snapshot(tmp
 
     def _handler(module, time=300.0):
         return SimpleNamespace(
+            interior_o=SimpleNamespace(trap_snapshot=object(), trap_seed_snapshot=object()),
             config=SimpleNamespace(interior_energetics=SimpleNamespace(module=module)),
             directories={'output': str(tmp_path)},
             hf_row={'Time': time},
@@ -4543,7 +4544,10 @@ def test_discard_preimpact_snapshot_drops_only_the_impact_steps_own_snapshot(tmp
     (data / '300_int.nc').write_text('pre-remelt')
     (data / '200_int.nc').write_text('previous')
 
-    discard_preimpact_snapshot(_handler('aragog'))
+    landed = _handler('aragog')
+    discard_preimpact_snapshot(landed)
+    assert landed.interior_o.trap_snapshot is None
+    assert landed.interior_o.trap_seed_snapshot is None
     assert not (data / '300_int.nc').exists(), (
         'the impact step kept its pre-remelt snapshot, so a resume would load '
         'a mantle the impact had already melted'
@@ -4573,8 +4577,11 @@ def test_discard_preimpact_snapshot_drops_only_the_impact_steps_own_snapshot(tmp
     (data / '300_int.nc').write_text('only one left')
 
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.accretion.wrapper'):
-        discard_preimpact_snapshot(_handler('aragog'))
+        kept = _handler('aragog')
+        discard_preimpact_snapshot(kept)
 
+    assert kept.interior_o.trap_snapshot is None
+    assert kept.interior_o.trap_seed_snapshot is None
     assert (data / '300_int.nc').exists(), (
         'the only interior snapshot was discarded, so the run has no state to '
         'resume from and no interior history at its endpoint'
@@ -4632,7 +4639,15 @@ def _impact_loop_runner(tmp_path, monkeypatch, provide_tables):
     written_snapshots = []
 
     def mock_run_interior(
-        dirs, config, hf_all, hf_row, interior_o, atmos_o=None, verbose=True, write_data=True
+        dirs,
+        config,
+        hf_all,
+        hf_row,
+        interior_o,
+        atmos_o=None,
+        verbose=True,
+        write_data=True,
+        save_history_on_error=True,
     ):
         t = float(hf_row.get('Time', 0.0))
         interior_o.dt = 1.0

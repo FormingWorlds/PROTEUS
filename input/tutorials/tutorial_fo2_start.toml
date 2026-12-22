@@ -2,7 +2,7 @@
 # An Earth-mass planet at 1 AU cools from a magma ocean; the first chemistry solve at IW-2 sets the O budget.
 # Every option that is not set here takes its default (see all_options.toml).
 
-config_version = "3.1"
+config_version = "3.3"
 
 [params]
     [params.out]

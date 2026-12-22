@@ -1316,13 +1316,6 @@ def ReadSPIDER(
     area_b = json_file.get_dict_values(['data', 'area_b'])
     Hradio_s = json_file.get_dict_values(['data', 'Hradio_s'])
     Htidal_s = json_file.get_dict_values(['data', 'Htidal_s'])
-    mass_s = json_file.get_dict_values(['data', 'mass_s'])
-
-    # Tidal heating
-    output['F_tidal'] = np.dot(Htidal_s, mass_s) / area_b[0]
-
-    # Radiogenic heating
-    output['F_radio'] = np.dot(Hradio_s, mass_s) / area_b[0]
 
     # Arrays at current time
     interior_o.phi = np.array(json_file.get_dict_values(['data', 'phi_s']))
@@ -1335,6 +1328,11 @@ def ReadSPIDER(
 
     vshell = json_file.get_dict_values(['data', 'volume_s'])
     mshell = interior_o.density * vshell
+    # SPIDER heats the mass rho_s * volume_s in each shell (matprop.c, rhs.c).
+    output['Q_radio_W'] = float(np.dot(Hradio_s, mshell))
+    output['Q_tidal_W'] = float(np.dot(Htidal_s, mshell))
+    output['F_radio'] = output['Q_radio_W'] / area_b[0]
+    output['F_tidal'] = output['Q_tidal_W'] / area_b[0]
 
     # Entropy at each layer [J kg-1 K]
     entropy = np.array(json_file.get_dict_values(['data', 'S_s']))

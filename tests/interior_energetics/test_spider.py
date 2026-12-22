@@ -1989,6 +1989,37 @@ def test_interp_rho_melt():
 # ============================================================================
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('remaining,window,expected', [(3, 3, 29.7), (0, 0, 43.2)])
+def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
+    """After three failures the growth limit still applies before the factor of 0.3 cubed."""
+    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=window)
+    history = _make_hf_all()
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = remaining
+    steps = []
+
+    def attempt(dirs, cfg, ic, frame, row, scale, atol, *, mesh_file, interior_o):
+        """Use the adaptive controller on each attempt and accept the fourth."""
+        steps.append(next_step(cfg, dirs, row, frame, scale, interior_o=interior_o))
+        return len(steps) == 4
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        RunSPIDER({}, config, history, history.iloc[-1].to_dict(), interior)
+    assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
+    assert interior.dt_hysteresis_remaining == remaining
+    assert interior.dt_hysteresis_next == max(0, remaining - 1)
+
+
 @pytest.mark.unit
 def test_run_spider_success_first_attempt():
     """RunSPIDER returns True when _try_spider succeeds on first attempt."""
@@ -2220,6 +2251,58 @@ def test_read_spider_basic(tmp_path):
     assert 0 <= output['Phi_global_vol'] <= 1.0
     assert len(interior_o.phi) == 10
     assert len(interior_o.radius) == 11
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_read_spider_solver_power_uses_rho_s_volume_s(tmp_path):
+    """Each source heats rho times volume in each shell, with flux at the outer face."""
+    import json
+
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.spider import ReadSPIDER
+
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    path = data_dir / '0.json'
+    _make_spider_json(str(path), step=0, num_stag=10, num_basic=11)
+    doc = json.loads(path.read_text())
+    n = np.arange(10)
+    fields = {
+        'mass_s': 4.0e23 * (1.0 + 0.05 * n),
+        'rho_s': 3000.0 + 250.0 * n,
+        'volume_s': 1.2e20 * (1.0 - 0.04 * n),
+        'Hradio_s': 1.0e-12 * (1.0 + 0.1 * n),
+        'Htidal_s': 6.0e-9 * (1.0 + 0.3 * n) / (3000.0 + 250.0 * n),  # q_vol / rho_s
+        'phi_s': 0.1 + 0.05 * n,
+    }
+    radius_b = np.linspace(6.4e6, 3.5e6, 11)  # surface to CMB, as SPIDER orders them
+    fields_b = {'area_b': 4.0 * np.pi * radius_b**2, 'radius_b': radius_b}
+    for key, values in {**fields, **fields_b}.items():
+        doc['data'][key]['values'] = values.tolist()
+    path.write_text(json.dumps(doc))
+    rho_vol = fields['rho_s'] * fields['volume_s']
+    assert not np.allclose(rho_vol, fields['mass_s'], rtol=0.05)
+
+    interior_o = Interior_t(11)
+    P_vals, S_vals = np.linspace(0, 135e9, 3), np.linspace(2000, 3200, 4)
+    lookup = np.zeros((4, 3, 3))
+    lookup[:, :, 0], lookup[:, :, 1], lookup[:, :, 2] = P_vals, S_vals[:, None], 4000.0
+    interior_o.lookup_rho_melt = lookup
+    config = MagicMock()
+    config.planet.prevent_warming = False
+    dirs = {'output': str(tmp_path), 'output/data': str(data_dir)}
+    _, output = ReadSPIDER(dirs, config, R_int=6.371e6, interior_o=interior_o)
+
+    assert output['Q_radio_W'] == pytest.approx(np.dot(fields['Hradio_s'], rho_vol), rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(np.dot(fields['Htidal_s'], rho_vol), rel=1e-12)
+    area = fields_b['area_b'][0]  # the surface node
+    assert output['F_radio'] * area == pytest.approx(output['Q_radio_W'], rel=1e-12)
+    assert output['F_tidal'] * area == pytest.approx(output['Q_tidal_W'], rel=1e-12)
+    melt_volume = fields['phi_s'] * rho_vol / 4000.0  # the fixture's melt density
+    assert output['Phi_global_vol'] == pytest.approx(
+        melt_volume.sum() / fields['volume_s'].sum()
+    )
 
 
 @pytest.mark.unit
@@ -2598,6 +2681,50 @@ def test_try_spider_resume_ic2(tmp_path):
     # IC=2 sets nstepsmacro from step + nsteps (step=5, nsteps=1)
     idx = call_args.index('-nstepsmacro')
     assert call_args[idx + 1] == '6'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('remaining', 'expected_dt', 'expected_next'),
+    [(3, 1100.0, 2), (0, 1600.0, 0)],
+    ids=['after-slow-down', 'no-recent-slow-down'],
+)
+def test_try_spider_limits_the_growth_after_a_slow_down(
+    tmp_path, remaining, expected_dt, expected_next
+):
+    """SPIDER receives a step that grows by 1.1 while the count of the last slow-down
+    is active, and by 1.6 without it. The previous step is 1000 yr."""
+    from proteus.interior_energetics.spider import _try_spider
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    controller = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
+    for section in ('params', 'star', 'escape', 'planet'):
+        setattr(config, section, getattr(controller, section))
+    history = _make_hf_all(dt_prev=1000.0)
+    hf_row.update(history.iloc[-1].to_dict())
+    _make_spider_json(str(tmp_path / 'output' / 'data' / '9000.json'), step=5)
+    interior = _make_interior_o()
+    interior.dt_hysteresis_remaining = remaining
+    interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(dirs, config, 2, history, hf_row, 1.0, 1.0, interior_o=interior)
+
+    command = mock_run.call_args[0][0]
+    # SPIDER reads the step with 7 significant digits.
+    step = float(command[command.index('-dtmacro') + 1])
+    assert step == pytest.approx(expected_dt, rel=1e-6)
+    assert interior.dt_hysteresis_next == expected_next
 
 
 # ============================================================================

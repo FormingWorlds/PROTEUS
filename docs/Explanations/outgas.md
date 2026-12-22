@@ -84,9 +84,11 @@ On the normal path, the step does 3 things:
 2. It runs the chemistry solver.
 3. It puts the withheld mass back and adds up the atmospheric mass `M_atm`.
 
-**Oxygen.** With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the solver holds the fO$_2$ at a set value: `outgas.fO2_shift_IW`, or the offset that the melt redox state gives ([Mantle redox evolution](redox.md)). To do that, it adds or removes oxygen, so `O_kg_total` is a result of each solve and not a fixed budget.
+**Oxygen.** With the default `planet.fO2_source = "from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. With `planet.elements.O_mode = "ic_chemistry"`, the first solve sets that budget at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)).
 
-With `"from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. With `planet.elements.O_mode = "ic_chemistry"`, the first solve sets that budget at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)). The dummy module computes an O total in each call of the initialisation stage while the O total is still 0. In all other calls it keeps the O total as it is.
+With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the solver holds the fO$_2$ at a set value: `outgas.fO2_shift_IW`, or the offset that the melt redox state gives ([Mantle redox evolution](redox.md)). To do that, it adds or removes oxygen, so `O_kg_total` is a result of each solve and not a fixed budget.
+
+Dummy outgassing has no chemistry solver. Use `planet.fO2_source = "user_constant"` with this module. During initialisation it computes the oxygen total only if that total is zero. Otherwise it keeps the available oxygen. It does not impose a chemical buffer.
 
 **Initialisation check.** In the initialisation stage, the code writes the element budgets to `{e}_kg_total`. They come from `planet.elements` with the default `planet.volatile_mode = "elements"` ([config](../Reference/config/planet.md#parameters-planet)), or from the initial partial pressures of `planet.gas_prs` with `"gas_prs"` ([config](../Reference/config/planet.md#partial-pressures-planetgas_prs)).
 
@@ -478,6 +480,16 @@ A single node with $L = V/A$ follows the front scheme's drainage equation exactl
 The solver's own porosity of the node bounds its pore melt, taken linear in time between its values at the start and the end of the step. Pore melt beyond it crystallises in place and stays crystalline: when drainage later lowers the pore melt below the bound, those crystals do not melt back into it. A node receives from below no more than it passes on plus its free pore space, its solver porosity less its pore melt, so no node fills beyond the melt the solver gives it.
 
 **Example.** A node holds $\psi = 0.3$ while its solver porosity is 0.1. The 0.2 beyond it crystallises. Its crystals keep $D_Z$ times the concentration of the melt they grow from, and the 0.1 of melt left carries the rest of the volatiles, at almost three times the concentration. Drained for long enough, the node keeps the crystals' share alone, $0.2\,D_Z$ of its volatiles per unit of the concentration.
+
+### Why can a thin cell need a shorter step?
+
+Each node represents a mantle cell. For the same surface area, a thinner cell has less volume. The same inflow from below therefore raises its pore-melt fraction faster. As the pores fill, the permeability rises and melt can leave the node faster.
+
+The drainage scheme divides the time between calls to the interior model into sub-steps. It estimates the volume of pore melt at the end of each sub-step and uses this trial volume to calculate the outflow again. If that outflow would remove more than 20 % of the trial volume at the default settings, the scheme retries with a [shorter sub-step](../Reference/layer_trapping.md#sub-steps).
+
+This test limits outflow only. Rapid inflow can fill a nearly empty node before the scheme updates the permeability. The amount that drains can then have a large relative error. A negative volume beyond rounding stops the run. If a drainage call reaches 20 000 attempts before it finishes, the log warns that part of the interval remains undrained.
+
+**Where this is checked.** [Convergence in a thin surface cell](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step).
 
 ### Volatiles
 
