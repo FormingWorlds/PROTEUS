@@ -81,7 +81,7 @@ def test_agni_resume_reproduces_uninterrupted_run():
     assert reference['atm_converged'].eq(1.0).all()  # -1 marks a failed solve
     assert np.isfinite(reference).all(axis=None)
     assert (reference[['T_surf', 'P_surf']] > 0.0).all(axis=None)
-    steps = reference[['F_olr', 'T_surf']].iloc[len(first) - 1 :].diff().iloc[1:]
+    steps = reference[['F_olr', 'T_surf']].diff().iloc[len(first) :]
     assert (steps.abs() > 0.0).all(axis=None)
     pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
     pd.testing.assert_frame_equal(

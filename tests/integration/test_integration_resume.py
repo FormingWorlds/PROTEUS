@@ -770,9 +770,9 @@ def test_resume_reproduces_uninterrupted_run_with_a_satellite(tmp_path):
     first = _run_with_satellite(tmp_path / 'restarted', 9)
     resumed = _run_with_satellite(tmp_path / 'restarted', 16, resume=True)
 
-    assert len(first) < len(reference), 'the first leg did not stop early'
+    assert (len(first), len(reference), len(resumed)) == (10, 17, 17)
     assert reference.notna().all(axis=None)
-    moves = resumed['semimajorax_sat'].iloc[len(first) - 1 :].diff().iloc[1:]
+    moves = resumed['semimajorax_sat'].diff().iloc[len(first) :]
     assert (moves.abs() > 0.0).all(), 'the satellite does not move'
     # The resumed run keeps the rows of the first leg, with their wall-clock times
     pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
