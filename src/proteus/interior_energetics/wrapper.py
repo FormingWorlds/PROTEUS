@@ -30,6 +30,7 @@ from proteus.interior_energetics.melting_guard import (
     file_range,
     last_valid,
     lower_end,
+    ordered_to,
     read_pt_curve,
     write_limits,
 )
@@ -468,7 +469,8 @@ def _derive_ps_melting_curve(
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
           - ``P_valid_to``: pressure [Pa] of the last row before the first one
-            at or above the T ceiling of the table.
+            at or above the T ceiling of the table or past its last pressure
+          - ``curve``: the written pressures [Pa] and entropies [J/kg/K]
 
     Notes
     -----
@@ -501,7 +503,7 @@ def _derive_ps_melting_curve(
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
-    at_ceiling = np.zeros(len(P_target), dtype=bool)
+    past_edge = P_target > P_grid[-1]
     residuals = []
     S_out = np.empty_like(P_clipped)
     # Pre-find P bracket indices for efficiency
@@ -525,7 +527,7 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
-        at_ceiling[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
+        past_edge[i] |= T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -571,7 +573,8 @@ def _derive_ps_melting_curve(
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
-        'P_valid_to': last_valid(P_target, at_ceiling),
+        'P_valid_to': last_valid(P_target, past_edge),
+        'curve': (P_clipped, S_out),
     }
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
@@ -629,6 +632,9 @@ def _override_melting_curves_from_pt(
         liq_phase,
     )
 
+    limits = file_range(
+        name, solidus_pt_path, liquidus_pt_path
+    )  # refuses a file before a write
     summary_sol = _derive_ps_melting_curve(
         solidus_pt_path,
         sol_phase,
@@ -664,11 +670,13 @@ def _override_melting_curves_from_pt(
             summary_liq['n_clipped_above'],
         )
 
-    limits = file_range(name, solidus_pt_path, liquidus_pt_path)
     # The solid table reaches higher temperatures than the melt table at every pressure, so a
     # solidus below the liquidus is never the first curve at its ceiling.
-    reason = 'the liquidus reaches the highest temperature of its EOS table'
-    lower_end(limits, summary_liq['P_valid_to'], reason)
+    lower_end(
+        limits, summary_liq['P_valid_to'], 'the liquidus reaches the edge of its EOS table'
+    )
+    ordered = ordered_to(*summary_sol['curve'], *summary_liq['curve'])
+    lower_end(limits, ordered, 'the solidus entropy lies above the liquidus entropy')
     write_limits(eos_dir, limits)
     if limits['valid_from'] > 1e5:  # 1 bar in Pa, the surface anchor of the adiabat
         log.warning(
@@ -952,7 +960,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
 
 
 def _store_mantle_pressure(dirs: dict, int_o: Interior_t) -> None:
-    """Store the highest mantle pressure [Pa] of a SPIDER structure in ``dirs``.
+    """Store the highest mantle pressure [Pa] of the solver in ``dirs``.
 
     Aragog writes no ``P_cmb`` to the row, so its basic nodes give the value.
     """
@@ -2840,6 +2848,10 @@ def run_interior(
 
         with _core_module_status(config, dirs):
             runner = AragogRunner(config, dirs, hf_row, hf_all, interior_o)
+        if config.interior_struct.module == 'dummy':
+            # This structure gives Aragog no mesh: Aragog integrates its own pressures.
+            _store_mantle_pressure(dirs, interior_o)
+            check_structure(dirs, hf_row, config)
         runner._lid_flux_at = lid_flux_provider(config, hf_row)
         try:
             with _core_module_status(config, dirs):

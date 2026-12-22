@@ -29,6 +29,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.interior_energetics.melting_guard import check_structure, warn_resumed_limits
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -1316,8 +1317,6 @@ class Proteus:
                 if pointed and os.path.isdir(pointed):
                     eos_dir_restored = pointed
             if os.path.isdir(eos_dir_restored):
-                from proteus.interior_energetics.melting_guard import warn_resumed_limits
-
                 self.directories['spider_eos_dir'] = eos_dir_restored
                 solidus_ps = os.path.join(eos_dir_restored, 'solidus_P-S.dat')
                 liquidus_ps = os.path.join(eos_dir_restored, 'liquidus_P-S.dat')
@@ -1333,6 +1332,9 @@ class Proteus:
                 and self.config.interior_energetics.module == 'aragog'
             ):
                 self._resync_zalmoxis_mesh()
+            if self.config.interior_struct.module == 'zalmoxis':
+                # An update that left the valid range stopped after it wrote its mesh.
+                check_structure(self.directories, self.hf_row, self.config)
 
         log.info(' ')
 

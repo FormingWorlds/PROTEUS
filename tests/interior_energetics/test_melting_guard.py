@@ -439,7 +439,7 @@ def test_the_derivation_stores_the_range_and_warns_about_a_late_first_row(
         'set': 'my_set',
         'valid_from': pytest.approx(first_gpa * GPA),
         'valid_to': pytest.approx(500.0 * GPA),
-        'reason': 'the liquidus reaches the highest temperature of its EOS table',
+        'reason': 'the liquidus reaches the edge of its EOS table',
     }
     messages = [r.getMessage() for r in caplog.records]
     assert sum("'my_set' start at" in m for m in messages) == warns

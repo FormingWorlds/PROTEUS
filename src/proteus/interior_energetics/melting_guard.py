@@ -4,7 +4,8 @@ A set is the solidus and the liquidus file of ``interior_struct.melting_dir``. I
 with ``set`` (name), ``valid_from`` and ``valid_to`` [Pa] and ``reason``, the check that ends it:
 
 - the files end, or the solidus passes the liquidus (every reader);
-- the liquidus reaches the highest T of the EOS table that maps it to entropy (SPIDER, Aragog);
+- the liquidus reaches the edge of the EOS table that maps it to entropy, or the entropy of the
+  solidus passes that of the liquidus (SPIDER, Aragog);
 - the stored limit of a served record (``FILE_LIMITS``; readers without an EOS table).
 
 A mantle deeper than ``valid_to`` raises ``MeltingCurveRangeError``. A mantle that starts above
@@ -40,24 +41,45 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
     Raises
     ------
     ValueError
-        Not 2 columns, fewer than 2 rows, a value that is not finite, a negative pressure, or
-        2 rows at 1 pressure.
+        A file that is not a table of numbers in 2 columns, fewer than 2 rows, a value that is not
+        finite, a negative pressure, a temperature that is not above 0, or 2 rows at 1 pressure.
     """
-    data = np.loadtxt(path, comments='#', ndmin=2)
+    try:
+        data = np.loadtxt(path, comments='#', ndmin=2)
+    except ValueError as exc:
+        raise ValueError(f'{path}: {exc}') from exc
     if data.shape[1] != 2 or data.shape[0] < 2:
         raise ValueError(f'{path}: expected 2-column (P, T) format, got shape {data.shape}')
     P, T = data[np.argsort(data[:, 0], kind='stable')].T
-    if not np.all(np.isfinite(data)) or P[0] < 0.0 or np.any(np.diff(P) == 0.0):
-        raise ValueError(f'{path}: needs finite values and 1 row per pressure, at 0 Pa or more')
+    if not np.all(np.isfinite(data)) or P[0] < 0.0 or T.min() <= 0.0 or np.any(np.diff(P) == 0):
+        raise ValueError(
+            f'{path}: needs finite values, temperatures above 0 K and 1 row per pressure, '
+            'at 0 Pa or more'
+        )
     return P, T
 
 
 def last_valid(P: np.ndarray, bad: np.ndarray) -> float:
-    """Pressure [Pa] before the first bad row in ascending order, clamped to row zero."""
+    """Pressure of the last row before the first bad row of an ascending ``P``; 0 without one.
+
+    Every mantle reaches a pressure above 0, so a range that ends at 0 stops every run.
+    """
     if not np.any(bad):
         return float(P[-1])
     first_bad = int(np.argmax(bad))
-    return float(P[max(first_bad - 1, 0)])
+    return float(P[first_bad - 1]) if first_bad else 0.0
+
+
+def ordered_to(P_s, solidus, P_l, liquidus) -> float:
+    """Highest pressure to which ``solidus`` stays at or below ``liquidus``, T or entropy.
+
+    Both curves are interpolated to the rows of either one, so a crossing between the rows of one
+    file is found. Below its first row a curve holds its first value, as it does in the solvers.
+    """
+    P = np.union1d(P_s, P_l)
+    P = P[P <= min(P_s[-1], P_l[-1])]
+    crossed = np.interp(P, P_s, solidus) > np.interp(P, P_l, liquidus) * (1.0 + MARGIN)
+    return last_valid(P, crossed)
 
 
 def lower_end(limits: dict, valid_to: float, reason: str) -> None:
@@ -67,11 +89,7 @@ def lower_end(limits: dict, valid_to: float, reason: str) -> None:
 
 
 def file_range(name: str, solidus_path, liquidus_path) -> dict:
-    """Range of a P-T pair from its files: the rows both files cover, and the order check.
-
-    Both curves are interpolated to the rows of either file, so a crossing between the rows of
-    one file is found. Equal curves are valid.
-    """
+    """Range of a P-T pair from its files: the rows both files cover, and the order check."""
     P_s, T_s = read_pt_curve(solidus_path)
     P_l, T_l = read_pt_curve(liquidus_path)
     end, path = min((P_s[-1], solidus_path), (P_l[-1], liquidus_path))
@@ -81,11 +99,7 @@ def file_range(name: str, solidus_path, liquidus_path) -> dict:
         'valid_to': float(end),
         'reason': f'last row of {path}, with the first column read in Pa',
     }
-    P = np.union1d(P_s, P_l)
-    P = P[(P >= limits['valid_from']) & (P <= end)]
-    crossed = np.interp(P, P_s, T_s) > np.interp(P, P_l, T_l) * (1.0 + MARGIN)
-    if P.size:
-        lower_end(limits, last_valid(P, crossed), 'the solidus lies above the liquidus')
+    lower_end(limits, ordered_to(P_s, T_s, P_l, T_l), 'the solidus lies above the liquidus')
     return limits
 
 
@@ -181,9 +195,9 @@ def warn_resumed_limits(config, eos_dir: str) -> None:
 def mantle_pressures(hf_row: dict, dirs: dict) -> tuple[float, float]:
     """Highest and lowest mantle pressure [Pa] of the last structure solve.
 
-    The highest of ``hf_row['P_cmb']``, ``dirs['mantle_pressure_max']`` (SPIDER structure) and the
-    mesh file of the dummy and Zalmoxis structures. The lowest is that of the mesh, 0 without one;
-    nodes at P <= 0 are padding past the surface.
+    The highest is that of the solver in ``dirs['mantle_pressure_max']`` where it integrates its own
+    pressure, else the higher one of ``hf_row['P_cmb']`` and the Zalmoxis mesh file. The lowest is
+    that of the mesh, 0 without one; nodes at P <= 0 are padding past the surface.
 
     Raises
     ------
@@ -195,10 +209,10 @@ def mantle_pressures(hf_row: dict, dirs: dict) -> tuple[float, float]:
     mesh = mesh_path(dirs['output'])
     P = np.loadtxt(mesh, ndmin=2)[:, 1] if os.path.isfile(mesh) else np.empty(0)
     P = P[~(P <= 0.0)]
-    P_max = np.max(
-        [hf_row.get('P_cmb') or 0.0, dirs.get('mantle_pressure_max') or 0.0, P.max(initial=0.0)]
+    P_max = dirs.get('mantle_pressure_max') or np.maximum(
+        hf_row.get('P_cmb') or 0.0, P.max(initial=0.0)
     )
-    if not np.isfinite(P_max) or P_max == 0.0:
+    if not (np.isfinite(P_max) and P_max > 0.0):
         raise ValueError(
             f'the highest mantle pressure must be finite and above 0, got {P_max} Pa'
         )
