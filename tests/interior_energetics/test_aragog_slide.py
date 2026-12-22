@@ -260,6 +260,29 @@ def test_the_update_of_a_resume_resets_the_solver_once_on_the_moved_grid(
         assert row['R_int'] == pytest.approx((0.998 - 0.2 * 0.002) * R_INT, rel=1e-9)
 
 
+@pytest.mark.parametrize(
+    'running, resume, expected',
+    [(False, True, 1), (True, True, 0), (False, False, 0)],
+    ids=['first step of a resume', 'later step of a resumed run', 'first step of a run'],
+)
+def test_only_the_first_step_of_a_resume_replays_its_update(running, resume, expected):
+    """The setup of a resume leaves the grid at the structure of the snapshot, so 1 update
+    follows. Each other step moves the grid in the setup itself, and a second update would add
+    its compression work twice."""
+    config, row = _config(), _row()[0]
+    config.params.resume = resume
+    interior_o = SimpleNamespace(aragog_solver=MagicMock() if running else None, ic=2)
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=4e4),
+        patch.object(AragogRunner, 'setup_or_update_solver') as setup,
+        patch.object(AragogRunner, '_replay_structure_update') as replay,
+    ):
+        AragogRunner(config, {'output': 'run'}, row, pd.DataFrame([row]), interior_o)
+    assert setup.call_count == 1 and setup.call_args.args[3] == pytest.approx(4e4)
+    assert replay.call_count == expected
+
+
 def test_a_missing_snapshot_holds_no_slid_structure(tmp_path):
     """Without the snapshot of the row there is no state, and no mesh file is written."""
     (tmp_path / 'data').mkdir()
