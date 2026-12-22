@@ -2880,3 +2880,168 @@ def test_mixed_ledger(tmp_path):
     report = json.loads((tmp_path / 'report.json').read_text())
     assert set(report) == {'05', '16'}
     assert all(r['state'] == 'FAIL' and 'wrong commit' in r['reason'] for r in report.values())
+
+
+def _steps(seed=0, dt=1.0, case=5):
+    """Sample a linear cooling path at 12 advances of dt yr."""
+    job, meta, _ = _starts(1)[0]
+    job.update(case=case, key=f'{case:02}', seed=seed, impact='same' if case == 21 else None)
+    meta.update(code=12, phi_crit=None, wall_s=12.0)
+    t = np.arange(13) * dt
+    rows = track().iloc[[0] * 13].reset_index(drop=True)
+    return job, meta, rows.assign(Time=t, T_magma=3500 - 10 * t, runtime=2 * np.arange(13))
+
+
+def test_shorter_extension_keeps_pair_excess():
+    """A late excess in a reference pair cannot disappear behind shorter starts."""
+    runs = {i: _steps(i, 1.0 if i < 2 else 0.9) for i in range(4)}
+    runs[1][2].loc[12, 'T_magma'] += 200.0
+    pair = suite.snapshot({i: runs[i] for i in (0, 1)}, [], True)
+    assert 'T_magma' in suite.above_half_percent(pair)
+    full = suite.snapshot(runs, [], True)
+    assert 'T_magma' in suite.above_half_percent(full)
+    assert 'unstable reference' in _outcome(suite.evaluate, runs, full)
+
+
+def test_shorter_window_exposes_spread():
+    """Keep the current measurement when a new common age exposes excess scatter."""
+    runs = {i: _steps(i) for i in range(2)}
+    runs[1][2].loc[8, 'T_magma'] += 30.0
+    ref = suite.snapshot(runs, [], True)
+    assert not suite.above_half_percent(ref)
+    snap, changes = suite.evaluate({0: _steps(dt=2 / 3)}, ref)
+    assert snap['values']['end_yr'] == pytest.approx(8.0)
+    assert 'T_magma' in changes['reference']['scatter']
+
+
+def test_step_collapse_and_uncompared_mass():
+    """Retain the cost per simulated year and the actual final mass."""
+    ref = suite.snapshot({i: _steps(i) for i in range(2)}, [], True)
+    tiny = {0: _steps(dt=0.0001)}
+    assert suite.evaluate(tiny, ref)[1]['reference']
+    longer = {0: _steps(dt=1.1)}
+    assert not suite.evaluate(longer, ref)[1]['reference']
+    longer[0][2].loc[12, 'M_planet'] *= 5
+    assert suite.evaluate(longer, ref)[1]['reference']
+
+
+def test_impact_sample_and_file():
+    """Use one common age on the same side of each impact in the batch."""
+    runs = {i: _steps(i, case=21) for i in range(2)}
+    for _, _, frame in runs.values():
+        frame['Time'] = [0.0, 1.0, 2.0, 2.8, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
+        frame.loc[4:, 'n_impacts_applied'] = 1
+        frame.loc[4:, 'T_magma'] += 500.0
+    runs[1][2].loc[3, 'Time'] = 2.9
+    ref = suite.snapshot(runs, [], True)
+    assert not any(2.8 < t < 4.0 for t in ref['ages'])
+    assert not suite.evaluate(runs, ref)[1]['reference']
+    runs[1][0]['impact'] = 'wrong'
+    assert 'mixed' in _outcome(suite.snapshot, runs, [], True)
+
+
+def test_impact_uncertainty_and_floor():
+    """Allow the configured mass precision while checking each lost kilogram."""
+    cfg = read_config_object(CASES[21])
+    mass = pd.read_csv(suite.INPUT / 'impact.csv').M_impactor.iloc[0]
+    rows = inventory().assign(n_impacts_applied=[0, 0, 1, 1, 1])
+    rows['M_accreted_rock'] = mass * rows.n_impacts_applied
+    rows['M_planet'] += rows.M_accreted_rock
+    rows.loc[2:, 'M_planet'] *= 1 + cfg.interior_struct.zalmoxis.newton_tol
+    rows.loc[2:, 'C_kg_total'] -= 2
+    rows.loc[2:, 'C_kg_atm'] -= 2
+    rows.loc[2:, 'C_kg_floor_deleted'] = 2
+    assert _outcome(suite.closure, rows, cfg) == 'accepted'
+    rows.loc[2:, 'C_kg_floor_deleted'] = 1
+    assert 'impact delivery' in _outcome(suite.closure, rows, cfg)
+
+
+@pytest.mark.parametrize('bad', ['core', 'solver'])
+def test_secondary_heat_residuals(tmp_path, bad):
+    """Large core or solver errors must remain visible despite global heat balance."""
+    rows = inventory().assign(runtime=np.arange(5))
+    if bad == 'core':
+        rows['E_core_residual_frac'] = 0.9
+    else:
+        rows['solver_residual_J'] = np.arange(5) * 1e30
+        rows['step_solver_residual_J'] = 1e30
+    flags = suite.run_flags(rows, tmp_path)
+    assert flags['max_abs_residual'] == 0
+    assert bad + '_residual' in flags['marks']
+    records = _starts(1)
+    records[0][1]['flags'].update(flags)
+    assert bad + '_residual' in suite.snapshot(records, [], False)['review']
+
+
+def test_commit_before_summary(tmp_path, monkeypatch):
+    """Do not present a missing case commit as a successful comparison."""
+    import yaml
+
+    jobs = yaml.load(
+        (_ROOT / '.github/workflows/regime-set.yml').read_text(), Loader=yaml.BaseLoader
+    )['jobs']
+    monkeypatch.chdir(tmp_path)
+    for key, value in dict(
+        SHA='a' * 40, RUN_ID='42', EVENT_PATH='event.json', STEP_SUMMARY='summary'
+    ).items():
+        monkeypatch.setenv('GITHUB_' + key, value)
+    exec(jobs['request']['steps'][0]['run'], {})
+    request = json.loads(Path('request.json').read_text())
+    cases = {
+        key: dict(verdict='pass', sha=request['sha'])
+        for group in ('github', 'norma', 'known_failures', 'variants')
+        for key in request[group]
+    }
+    del cases['05']['sha']
+    reply = dict(sha=request['sha'], run_id='42', cases=cases)
+    Path('event.json').write_text(json.dumps(dict(client_payload=reply)))
+
+    def validate():
+        """Run the workflow scripts with their declared environment."""
+        for step in jobs['report']['steps']:
+            for key, value in step.get('env', {}).items():
+                monkeypatch.setenv(key, value)
+            if step.get('shell') == 'python':
+                exec(step['run'], {})
+
+    assert 'commit' in _outcome(validate).lower()
+    assert not Path('summary').exists()
+
+
+def test_scheduler_before_compute(tmp_path, monkeypatch, worker):
+    """Refuse an unknown Slurm ID before opening a case or running a leg."""
+    monkeypatch.delenv('SLURM_JOB_ID', raising=False)
+    suite.write(tmp_path / 'job.json', dict(host='habrok', case=5, seed=0, data=None))
+    assert 'scheduler' in _outcome(suite.execute)
+    assert not Path('planet').exists()
+
+
+def test_restart_control_scale():
+    """The uninterrupted pressure sets the bound on negative restart differences."""
+    starts = _starts(1)
+    for _, meta, frame in starts.values():
+        frame['P_surf'] = [900.0, 995.01, 995.01, 995.01, 995.01]
+        meta['diagnostics']['restart_P_surf'] = 4.99
+    ref = suite.snapshot(starts, [], True)
+    assert ref['review'] == []
+    assert suite.evaluate(starts, ref)[1] == {'reference': {}}
+
+
+def test_buffer_difference_roundoff():
+    """A one-bit oxygen difference is negligible relative to the inventory."""
+    starts = _starts(1)
+    for seed, (_, meta, frame) in starts.items():
+        frame['O_kg_total'] = 1e21
+        meta['diagnostics']['O_change_kg'] = seed * np.spacing(1e21)
+    ref = suite.snapshot(starts, [], True)
+    assert not suite.above_half_percent(ref)
+    starts[0][1]['diagnostics']['O_change_kg'] = -np.spacing(1e21)
+    assert not suite.evaluate(starts, ref)[1]['reference']
+
+
+def test_mixed_impact_files():
+    """Reject starts with identical TOML but different timeline files."""
+    runs = {i: _steps(i, case=21) for i in range(2)}
+    assert suite.snapshot(runs, [], True)['impact'] == 'same'
+    runs[1][0]['impact'] = 'wrong'
+    assert 'mixed' in _outcome(suite.snapshot, runs, [], True)
