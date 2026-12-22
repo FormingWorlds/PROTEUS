@@ -1232,9 +1232,9 @@ class Interior_t:
         # during retries.
         self._spider_cumulative_time = 0.0
 
-        # A slowdown sets the count to hysteresis_iters. Each adaptive
-        # speed-up decision uses one count, even if a later cap shortens the step.
+        # All attempts at one step start from the last accepted count.
         self.dt_hysteresis_remaining = 0
+        self.dt_hysteresis_next = 0
 
         # Landing time [yr] of the next giant impact, the last time of its chain
         # (accretion.common.landing_time); the time-stepper clamps dt to it. Infinite if none.

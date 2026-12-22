@@ -51,7 +51,8 @@ A dummy atmosphere needs no atmosphere snapshot.
 ### Time step limits on resume
 
 After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
-The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-up decisions use this limit.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` gives the number of requests for a longer step that still use this [growth limit](../Explanations/coupling_loop.md#time-stepping).
+Each accepted step that requests an increase uses one count.
 A restart keeps the count from the last complete snapshot.
 If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
@@ -66,10 +67,24 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 
 ### Resuming a run with star-planet tides
 
-With `orbit.star_planet_model = 'sp1d'`, PROTEUS saves no orbit snapshot, so the first step after restart is approximate.
+For `orbit.star_planet_model = 'sp1d'`, set `orbit.perturber = 'star'`.
+PROTEUS needs the response of the planet to the star to save and restore this orbit.
+Keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
+PROTEUS checks the orbit model and tidal module against the configuration.
+The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
+
+**With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
+The first orbit step uses the saved response of the planet to the star.
+The adaptive orbit solver uses the saved substep.
+If the snapshot has no substep (`dt_yr = -1`), the solver starts from `orbit.solver.dt0_yr`.
+PROTEUS then computes the response for the next step.
+
+**If the file is missing, damaged or inconsistent**, PROTEUS warns you that the first step is approximate.
 The interior can read the heating and melt fraction from `data/tides_recent.dat`, which can belong to a different step.
 After that interior step, PROTEUS computes the planet's response to the star before it advances the orbit.
 The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
+
+**If the file check is inconclusive**, PROTEUS stops with [`SnapshotCheckError`](troubleshooting.md#orbit-snapshot-check).
 
 ### Resuming a run with a satellite
 
@@ -120,7 +135,7 @@ The selected row can precede the last helpfile row.
 
 PROTEUS schedules snapshots by step count (`params.out.write_mod`) and elapsed time (`params.out.dt_write_rel`).
 If the last accepted step fell between scheduled snapshots, it can have a final atmosphere snapshot but no orbit snapshot.
-The [satellite checks](#resuming-a-run-with-a-satellite) still apply.
+If PROTEUS selects that row, follow the instructions for a missing orbit snapshot under [star-planet tides](#resuming-a-run-with-star-planet-tides) or [satellite tides](#resuming-a-run-with-a-satellite).
 For `ps1d_evec`, the default `params.out.write_mod = 1` saves the orbit at each accepted step once both responses are available.
 
 !!! note "The resumed run can stop again"

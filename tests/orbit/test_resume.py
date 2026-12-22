@@ -1,4 +1,4 @@
-"""Satellite orbit snapshots, including incomplete and older runs."""
+"""Orbit snapshots, including incomplete and older runs."""
 
 from __future__ import annotations
 
@@ -69,15 +69,21 @@ def _case(model='ps1d_evec'):
 def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
     """The selected time can be fractional and the response can have either sign."""
     orbit, row, tides, interior = _case(model)
+    row.update(semimajorax=1.5e11, eccentricity=0.07)
     if model == 'ps1d':
         tides.resonance_state = {}
         tides.evection_ecc_history = []
         tides.dt_yr = None
     save_orbit(orbit, tmp_path, row, tides, interior)
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path) as ds:
+        assert 'semimajorax_sat' in ds.ncattrs() and 'semimajorax' not in ds.ncattrs()
+        assert ds.semimajorax_sat == row['semimajorax_sat']
     archive.create(str(tmp_path))
     assert not list(tmp_path.glob('*_orbit.nc'))
     archive.extract_latest(str(tmp_path))
-    target = SimpleNamespace(nlev_s=2)
+    target = SimpleNamespace(nlev_s=2, phi=None, tides=None)
     result = restore_orbit(orbit, tmp_path, row, target)
     for key in ('phi', 'tides'):
         np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
@@ -179,12 +185,13 @@ def test_invalid_evection_controller_requires_fresh_spectra(tmp_path, caplog, ke
 
 
 @pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
-def test_no_checkpoint_without_satellite(model):
-    """A disabled satellite must never open the data directory."""
+def test_no_checkpoint_without_satellite(tmp_path, model):
+    """A disabled satellite neither writes nor requests a snapshot."""
     orbit, row, tides, interior = _case(model)
     orbit.satellite.include_satellite = False
-    assert save_orbit(orbit, None, row, tides, interior) is None
-    assert restore_orbit(orbit, None, row, interior) == Tides_t()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert not list(tmp_path.iterdir())
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t()
 
 
 def test_drop_later_orbit_with_incomplete_snapshot(tmp_path):
@@ -220,13 +227,14 @@ def test_unreadable_orbit_uses_fresh_tides(tmp_path, monkeypatch, caplog):
     assert 'unreadable' in caplog.text
 
 
-def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
+@pytest.mark.parametrize('model', ['ps1d_evec', 'sp1d'])
+def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch, model):
     """Invalid substeps must never enter the adaptive loop."""
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
     from hypothesis import strategies as st
 
-    orbit, row, tides, interior = _case()
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case()
     save_orbit(orbit, tmp_path, row, tides, interior)
     path = next(tmp_path.glob('*_orbit.nc'))
     monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
@@ -250,25 +258,29 @@ def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
     check()
 
 
-@pytest.mark.parametrize('angle', [np.nextafter(1.0, 2.0), np.nan])
-def test_orbit_matches_the_helpfile_on_disk(tmp_path, angle):
+@pytest.mark.parametrize(
+    'model,angle', [('ps1d', np.nextafter(1.0, 2.0)), ('ps1d', np.nan), ('sp1d', None)]
+)
+def test_orbit_matches_the_helpfile_on_disk(tmp_path, model, angle):
     """The selected row must retain each orbit value to the last bit."""
-    from proteus.orbit.resume import _ROW
+    from proteus.orbit.resume import _ROW, _STAR_ROW
     from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, WriteHelpfileToCSV
 
-    orbit, row, tides, interior = _case('ps1d')
-    row = {key: np.nextafter(row[key], np.inf) for key in _ROW}
-    row['evection_angle'] = angle
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
+    fields = _STAR_ROW if model == 'sp1d' else _ROW
+    row = {key: np.nextafter(row[key], np.inf) for key in fields}
+    if angle is not None:
+        row['evection_angle'] = angle
     save_orbit(orbit, tmp_path, row, tides, interior)
     WriteHelpfileToCSV(
         str(tmp_path), pd.DataFrame([dict.fromkeys(GetHelpfileKeys(), 0.0) | row])
     )
     disk = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
-    np.testing.assert_array_equal([disk[k] for k in _ROW], [row[k] for k in _ROW])
+    np.testing.assert_array_equal([disk[k] for k in fields], [row[k] for k in fields])
     result = restore_orbit(orbit, tmp_path, disk, interior)
     assert not result.needs_response
     assert result.dt_yr == pytest.approx(tides.dt_yr)
-    disk['evection_angle'] = 1.0
+    disk['eccentricity' if model == 'sp1d' else 'evection_angle'] = 1.0
     assert restore_orbit(orbit, tmp_path, disk, interior).needs_response
 
 
@@ -491,11 +503,13 @@ def test_bad_snapshot_stops_near_resonance(tmp_path, bad_mode):
     assert vars(target) == {'nlev_s': 2}
 
 
-def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
+@pytest.mark.parametrize('model', ['ps1d', 'sp1d'])
+def test_lost_heat_data_does_not_restore_zero_heating(tmp_path, model):
     """A full-length file with lost heat data still has a readable header."""
-    orbit, row, tides, interior = _case('ps1d')
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     save_orbit(orbit, tmp_path, row, tides, interior)
-    path = next(tmp_path.glob('*_orbit.nc'))
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
     data = path.read_bytes()
     heat = interior.tides.tobytes()
     assert data.count(heat) == 1
@@ -505,17 +519,208 @@ def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
     assert vars(target) == {'nlev_s': 2}
 
 
-def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
-    """The first step uses the latest heating file and the initial orbit substep."""
+def _star_case():
+    """Give the planet a signed spectrum and omit all satellite fields."""
     orbit, row, tides, interior = _case(None)
     orbit.star_planet_model = 'sp1d'
+    orbit.perturber = 'star'
     orbit.satellite.include_satellite = False
+    response = tides.get('planet', 'satellite')
+    response.perturber = 'star'
+    return (
+        orbit,
+        dict(
+            Time=row['Time'],
+            semimajorax=1.5e10,
+            eccentricity=0.07,
+            axial_period=row['axial_period'],
+        ),
+        Tides_t(interactions=[response], dt_yr=tides.dt_yr),
+        interior,
+    )
+
+
+@pytest.mark.parametrize('response', ['star', 'satellite'])
+def test_star_checkpoint_requires_stellar_forcing(tmp_path, caplog, response):
+    """A satellite perturber cannot supply the spectrum for a star orbit."""
+    orbit, row, tides, interior = _star_case()
+    orbit.perturber = 'satellite'
+    tides.interactions[0].perturber = response
     save_orbit(orbit, tmp_path, row, tides, interior)
     assert not list(tmp_path.iterdir())
+    assert caplog.messages == [
+        f"Cannot save {tmp_path}/12p250_orbit.nc (sp1d requires orbit.perturber = 'star')."
+    ]
+    assert caplog.records[0].levelname == 'WARNING'
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
+
+
+def test_no_checkpoint_before_first_response(tmp_path):
+    """An empty response list needs no lookup and leaves no file."""
+    orbit, row, source, interior = _star_case()
+    tides = Tides_t()
+    tides.get = Mock(return_value=source.interactions[0])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    tides.get.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('module,step', [('obliqua', 0.3), ('lovepy', None)])
+def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
+    """A fractional checkpoint carries one spectrum and the next interior source."""
+    orbit, row, tides, interior = _star_case()
+    orbit.module = module
+    tides.dt_yr = step
+    if step is None:
+        # Even with other responses in memory, only the star drives this orbit.
+        _, satellite_row, other, _ = _case()
+        row.update(satellite_row)
+        tides.interactions.extend(other.interactions)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path) as ds:
+        assert ds.model == 'sp1d' and ds.module == module
+        assert set(ds.variables) == {
+            'nmk',
+            'planet_sigma',
+            'planet_real',
+            'planet_imag',
+            'phi',
+            'tides',
+        }
+        assert set(ds.dimensions) == {'mode', 'index', 'cell'}
+        assert all(v.filters()['fletcher32'] for v in ds.variables.values())
+        assert set(ds.ncattrs()) == {
+            'model',
+            'module',
+            'Time',
+            'semimajorax',
+            'eccentricity',
+            'axial_period',
+            'dt_yr',
+        }
+    archive.create(str(tmp_path))
+    assert not path.exists()
+    archive.extract_latest(str(tmp_path))
+    target = SimpleNamespace(nlev_s=2, phi=None, tides=None)
+    result = restore_orbit(orbit, tmp_path, row, target)
+    assert not result.needs_response and len(result.interactions) == 1
+    assert result.dt_yr == step
+    for key in ('nmk', 'sigma', 'LNk'):
+        np.testing.assert_array_equal(
+            getattr(result.get('planet', 'star'), key),
+            getattr(tides.get('planet', 'star'), key),
+        )
+    for key in ('phi', 'tides'):
+        np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
+    assert 'approximate' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        'missing',
+        'model',
+        'module',
+        'perturber',
+        'Time',
+        'semimajorax',
+        'eccentricity',
+        'axial_period',
+        'cells',
+    ],
+)
+def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
+    """Reject the entire response even for a one-bit orbit mismatch."""
+    orbit, row, tides, interior = _star_case()
+    if bad != 'missing':
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        path = tmp_path / '12p250_orbit.nc'
+        assert path.is_file()
+        if bad == 'perturber':
+            orbit.perturber = 'satellite'
+        elif bad in ('model', 'module'):
+            with nc.Dataset(path, 'a') as ds:
+                ds.setncattr(bad, 'ps1d' if bad == 'model' else 'obliqua')
+        elif bad in row:
+            row[bad] = np.nextafter(row[bad], np.inf)
+    cells = 3 if bad == 'cells' else 2
+    target = SimpleNamespace(nlev_s=cells)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': cells}
+    assert caplog.text.count('dt0_yr') == 1 and 'tides_recent.dat' in caplog.text
+    reason = {
+        'missing': 'missing orbit snapshot',
+        'cells': 'bad orbit field phi',
+        'perturber': "sp1d requires orbit.perturber = 'star'",
+    }
+    assert reason.get(bad, 'does not match') in caplog.text
+
+
+@pytest.mark.parametrize('eccentricity_sat', [np.nan, 0.96])
+def test_star_restart_ignores_the_satellite_eccentricity(tmp_path, caplog, eccentricity_sat):
+    """The Hansen limit of a satellite orbit does not apply to a run without a moon."""
+    orbit, row, tides, interior = _star_case()
+    orbit.module = 'obliqua'
+    row['eccentricity_sat'] = eccentricity_sat
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    reason = None
+    try:
+        result = restore_orbit(orbit, tmp_path, row, interior)
+    except ValueError as exc:
+        reason = str(exc)
+    assert reason is None and not caplog.messages
+    np.testing.assert_array_equal(
+        result.get('planet', 'star').LNk, tides.get('planet', 'star').LNk
+    )
+
+
+@pytest.mark.parametrize('field', ['Time', 'semimajorax', 'eccentricity', 'axial_period'])
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
+    """Reject nonfinite star orbits on write and on restart from a damaged file."""
+    orbit, row, tides, interior = _star_case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    good = tmp_path / '12p250_orbit.nc'
+    original = good.read_bytes()
+    row[field] = value
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert list(tmp_path.iterdir()) == [good]
+    assert good.read_bytes() == original
+
+    path = tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc')
+    assert caplog.messages == [f'Cannot save {path} (nonfinite star orbit coordinate {field}).']
+    assert caplog.records[0].levelname == 'WARNING'
+    caplog.clear()
+    damaged = good.rename(path)
+    with nc.Dataset(damaged, 'a') as ds:
+        ds.setncattr(field, value)
     target = SimpleNamespace(nlev_s=2)
-    assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': 2}
-    assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
+    assert f'nonfinite star orbit coordinate {field}' in caplog.text
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize(
+    'field', ['planet_real', 'planet_imag', 'planet_sigma', 'phi', 'tides', 'dt_yr']
+)
+def test_star_damage_discards_every_field(tmp_path, monkeypatch, field, value):
+    """Invalid clocks or nonfinite data cannot leave heat or a partial spectrum."""
+    orbit, row, tides, interior = _star_case()
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path, 'a') as ds:
+        if field == 'dt_yr':
+            ds.dt_yr = value
+        else:
+            ds[field][-1] = value
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
 
 
 def test_ps0d_law_on_every_candidate_row(tmp_path):

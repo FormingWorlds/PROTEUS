@@ -404,6 +404,22 @@ class TestHysteresis:
             'Time-stepping intent: hold' if carried[-1] else 'Time-stepping intent: speed up'
         )
 
+    @pytest.mark.physics_invariant
+    def test_static_step_keeps_the_accepted_hysteresis_count(self):
+        """The static step of 1 yr replaces a stale proposal with the accepted count."""
+        from proteus.interior_energetics.timestep import next_step
+
+        interior = _make_interior_o()
+        interior.dt_hysteresis_remaining = 2
+        interior.dt_hysteresis_next = 1
+        row = {'Time': 1.0, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        dt = next_step(
+            _make_config(hysteresis_iters=3), {}, row, _make_hf_all(n_rows=1), 1.0, interior
+        )
+        assert dt == pytest.approx(1.0)
+        assert interior.dt_hysteresis_remaining == 2
+        assert interior.dt_hysteresis_next == 2
+
     def test_held_step_keeps_the_hysteresis_counter(self):
         """A held step is no speed-up, so the gentler window after a slow-down
         is not used up on carried rows."""
@@ -418,7 +434,7 @@ class TestHysteresis:
         hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(1.0e3, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 2
+        assert interior_o.dt_hysteresis_next == 2
 
     def test_rejected_row_with_its_own_fluxes_uses_the_hysteresis_window(self):
         """A rejected last row that keeps its own fluxes is a real speed-up: the step
@@ -435,7 +451,7 @@ class TestHysteresis:
         hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(1.0e3 * 1.1, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 1
+        assert interior_o.dt_hysteresis_next == 1
 
     def test_carried_last_row_still_slows_down(self):
         """The hold replaces only a speed-up; a slow-down on a carried row stays."""
@@ -448,21 +464,24 @@ class TestHysteresis:
         interior_o = _make_interior_o()
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(0.8e3, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 2  # the slow-down armed the window
+        assert interior_o.dt_hysteresis_next == 2  # the slow-down armed the window
 
     def test_slow_down_arms_counter(self):
-        """A slow-down decision sets ``dt_hysteresis_remaining``."""
+        """A slowdown proposes the full window and leaves the accepted count at 1,
+        because only an accepted step may change that count."""
         from proteus.interior_energetics.timestep import next_step
 
         config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
         hf_all = self._hf_forcing_slow_down()
         hf_row = {'Time': 1e5, 'F_atm': 1.0e6, 'Phi_global': 1.0}
         interior_o = _make_interior_o()
-        assert interior_o.dt_hysteresis_remaining == 0
+        # 1 differs from the window of 3 and from a reset to 0.
+        interior_o.dt_hysteresis_remaining = 1
         next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
-        assert interior_o.dt_hysteresis_remaining == 3, (
-            f'Expected counter=3 after slow-down, got {interior_o.dt_hysteresis_remaining}'
+        assert interior_o.dt_hysteresis_next == 3, (
+            f'Expected counter=3 after slow-down, got {interior_o.dt_hysteresis_next}'
         )
+        assert interior_o.dt_hysteresis_remaining == 1
 
     def test_active_hysteresis_replaces_sfinc(self):
         """While counter > 0, the speed-up factor is ``hysteresis_sfinc``."""
@@ -493,8 +512,8 @@ class TestHysteresis:
             f'Expected gentler dt = 1.1e3 while hysteresis active, got {dt}'
         )
         # Counter was 2, should now be 1 after this speed-up call.
-        assert interior_o.dt_hysteresis_remaining == 1, (
-            f'Expected counter decremented to 1, got {interior_o.dt_hysteresis_remaining}'
+        assert interior_o.dt_hysteresis_next == 1, (
+            f'Expected counter decremented to 1, got {interior_o.dt_hysteresis_next}'
         )
 
     @pytest.mark.physics_invariant
@@ -530,6 +549,33 @@ class TestHysteresis:
         # factor would land there.
         assert abs(dt - 1.1e3) > 100.0
 
+    @pytest.mark.physics_invariant
+    def test_hysteresis_proposal_is_independent_of_retries(self):
+        """Only the last accepted count determines the limit on each retry."""
+        from hypothesis import given, settings
+        from hypothesis import strategies as st
+
+        from proteus.interior_energetics.timestep import next_step
+
+        history = self._hf_forcing_speed_up(dt_prev=1000.0)
+        row = {'Time': 1e5, 'F_atm': 1e4, 'Phi_global': 1.0}
+
+        @settings(derandomize=True, max_examples=50)
+        @given(count=st.integers(0, 50), attempts=st.integers(1, 8))
+        def check(count, attempts):
+            """Compare repeated requests with the growth law before acceptance."""
+            config = _make_config(hysteresis_iters=count)
+            state = _make_interior_o()
+            state.dt_hysteresis_remaining = count
+            for i in range(attempts):
+                scale = 0.95**i
+                dt = next_step(config, {}, row, history, scale, interior_o=state)
+                assert dt == pytest.approx((1100.0 if count else 1600.0) * scale)
+                assert state.dt_hysteresis_remaining == count
+                assert state.dt_hysteresis_next == max(0, count - 1)
+
+        check()
+
     def test_counter_decrements_to_zero(self):
         """After enough speed-ups the counter returns to 0 and SFINC
         goes back to its full value."""
@@ -556,6 +602,7 @@ class TestHysteresis:
                 interior_o=interior_o,
             )
             dts.append(dt)
+            interior_o.dt_hysteresis_remaining = interior_o.dt_hysteresis_next
             # Simulate PROTEUS advancing: next dtprev would be the
             # dt we just computed, so update hf_all tail time by dt.
             last = hf_all.iloc[-1].copy()

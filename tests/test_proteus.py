@@ -211,6 +211,7 @@ def _resume_with_patches(p, hf_df, *extra):
         mock_int = MagicMock()
         mock_int.ic = 1
         mock_int.dt_hysteresis_remaining = 0
+        mock_int.dt_hysteresis_next = 0
         mock_int.escape_dt_limit = np.inf
         mock_interior_t.return_value = mock_int
 
@@ -628,7 +629,10 @@ def _resume_through_first_interior_step(p, interior, *extra, restore=None, hf_df
     'remaining,window,decision,expected',
     [
         (3, 3, 'grow', 2),
+        (3, 3, 'retry', 2),
+        (1, 3, 'retry', 0),
         (2, 3, 'grow', 1),
+        (2, 3, 'abort', 1),
         (1, 3, 'grow', 0),
         (0, 3, 'grow', 0),
         (0, 0, 'grow', 0),
@@ -676,7 +680,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
     if remaining and window:
         continuous.dt_hysteresis_remaining = remaining
     dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
-    assert continuous.dt_hysteresis_remaining == expected
+    assert continuous.dt_hysteresis_next == expected
     # The final helpfile row has no snapshot and a different counter.
     time = frame.iloc[-1]['Time']
     (tmp_path / 'data').mkdir(exist_ok=True)
@@ -697,7 +701,12 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
 
     def advance(dirs, cfg, history, row, interior, **kwargs):
         """Use the restored state in the adaptive controller."""
+        if decision in ('retry', 'hold', 'slow'):
+            for scale in (1.0, 0.3, 0.09):
+                next_step(config, dirs, row, history, scale, interior_o=interior)
         steps.append(next_step(config, dirs, row, history, 1.0, interior_o=interior))
+        if decision == 'abort':
+            raise RuntimeError('interior aborted')
 
     error = _resume_through_first_interior_step(
         p,
@@ -705,6 +714,11 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
         patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot),
     )
+    if decision == 'abort':
+        assert isinstance(error, RuntimeError) and str(error) == 'interior aborted'
+        assert steps == [dt]
+        assert p.interior_o.dt_hysteresis_remaining == p.hf_row[key] == remaining
+        return
     assert error is None
     assert p.hf_row['Time'] == time
     warnings = [
@@ -719,6 +733,21 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         assert dt == max(limit, floor)
     assert p.interior_o.dt_hysteresis_remaining == expected
     assert p.hf_row[key] == expected
+
+
+def test_resume_preserves_hysteresis_without_a_timestep_request(tmp_path):
+    """A first interior step without a controller call keeps the count from the helpfile."""
+    p = _make_proteus_instance(tmp_path)
+    p.config.params.dt.hysteresis_iters = 3
+    frame = _make_hf_df()
+    frame['dt_hysteresis_remaining'] = 2
+    advance = MagicMock(return_value=None)
+
+    error = _resume_through_first_interior_step(p, advance, hf_df=frame)
+    assert error is None
+    advance.assert_called_once()
+    assert p.interior_o.dt_hysteresis_remaining == 2
+    assert p.hf_row['dt_hysteresis_remaining'] == 2
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, -1, 0.5])
@@ -7235,12 +7264,13 @@ def test_chemistry_target_without_response_writes_helpfile(tmp_path):
     assert not list((tmp_path / 'data').glob('*_orbit.nc'))
 
 
+@pytest.mark.parametrize('star', [False, True])
 @pytest.mark.parametrize(
     'stop, write_mod',
     [(1, 1), (5, 1), (5, 3), (None, 2)],
     ids=['initial', 'later', 'between', 'normal'],
 )
-def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
+def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, star):
     """Only a normal stop writes the final orbit between scheduled snapshots."""
     import netCDF4 as nc
 
@@ -7254,8 +7284,11 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
     from proteus.utils.helper import format_subyear_time
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
-    p.config.orbit.planet_satellite_model = 'ps1d'
-    p.config.orbit.satellite.include_satellite = True
+    p.config.orbit.star_planet_model = 'sp1d' if star else None
+    p.config.orbit.planet_satellite_model = None if star else 'ps1d'
+    p.config.orbit.perturber = 'star' if star else 'satellite'
+    p.config.orbit.satellite.include_satellite = not star
+    pairs = [('planet', 'star')] if star else [('planet', 'satellite'), ('satellite', 'planet')]
 
     p.config.orbit.module = 'obliqua'
 
@@ -7263,7 +7296,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         """Mark the discarded trial with a different heating rate and spectrum."""
         p.interior_o.phi = np.array([0.5])
         p.interior_o.tides = np.array([1e-7])
-        for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
+        for pair in pairs:
             response = p.tides_o.add(*pair)
             response.nmk = np.array([[2, 2, 1]])
             response.sigma = np.array([1e-5])
@@ -7271,7 +7304,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         p.tides_o.dt_yr = 0.5
         if p.loops['total'] == stop:
             p.tides_o.dt_yr = 0.25
-            p.tides_o.get('satellite', 'planet').LNk *= 2
+            p.tides_o.get(*pairs[-1]).LNk *= 2
             p.interior_o.tides *= 2
             raise OxygenTraceSpent(0.0, 1.0)
 
@@ -7301,7 +7334,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
     with nc.Dataset(paths[-1]) as ds:
         assert ds.Time == times[-1]
         assert ds.dt_yr == pytest.approx(0.5)
-        assert ds['satellite_imag'][0] == pytest.approx(-0.01)
+        assert ds['planet_imag' if star else 'satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)
 
 

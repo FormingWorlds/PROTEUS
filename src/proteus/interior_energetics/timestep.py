@@ -489,8 +489,10 @@ def next_step(
     """
     Determine the size of the next interior time-step.
 
-    A slowdown limits growth for the next ``hysteresis_iters`` speed-up
-    decisions. A hold leaves the count unchanged.
+    Each attempt reads the last accepted count and proposes the count
+    for the next step in ``interior_o.dt_hysteresis_next``. A slowdown
+    resets it to ``hysteresis_iters``, a hold leaves it unchanged and
+    a speed-up uses one count even if another limit shortens the step.
 
     Parameters
     -----------
@@ -505,12 +507,8 @@ def next_step(
         step_sf : float
             Scale factor to apply to step size
         interior_o : Interior_t, optional
-            Interior object used to persist stiffness-aware adaptive
-            state (hysteresis counter, evection growth-limiter cooldown
-            counter) across calls. When ``None``, the hysteresis,
-            stiffness logging, and evection growth-limiter features are
-            disabled and the controller runs without them. Pass
-            ``interior_o`` when available.
+            Interior state with the step limits and hysteresis count.
+            Without it the controller does not apply hysteresis.
 
     Returns
     -----------
@@ -523,6 +521,10 @@ def next_step(
     dt_window = int(config.params.dt.window)
     dt_sfinc = float(config.params.dt.scale_incr)
     dt_sfdec = float(config.params.dt.scale_decr)
+
+    hyst_remaining = getattr(interior_o, 'dt_hysteresis_remaining', 0)
+    if interior_o is not None:
+        interior_o.dt_hysteresis_next = hyst_remaining
 
     # First years, use small step
     if hf_row['Time'] < 2.0:
@@ -569,11 +571,6 @@ def next_step(
             speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
-            hyst_remaining = (
-                getattr(interior_o, 'dt_hysteresis_remaining', 0)
-                if interior_o is not None
-                else 0
-            )
             sfinc_effective = dt_sfinc
             if hyst_remaining > 0:
                 sfinc_effective = min(float(config.params.dt.hysteresis_sfinc), dt_sfinc)
@@ -596,15 +593,14 @@ def next_step(
             elif speed_up:
                 dtswitch = dtprev * sfinc_effective
                 log.info('Time-stepping intent: speed up')
-                # A real speed-up uses up the gentler window after a slow-down.
-                if interior_o is not None and interior_o.dt_hysteresis_remaining > 0:
-                    interior_o.dt_hysteresis_remaining -= 1
+                if hyst_remaining > 0:
+                    interior_o.dt_hysteresis_next = hyst_remaining - 1
             else:
                 dtswitch = dtprev * dt_sfdec
                 log.info('Time-stepping intent: slow down')
                 # Arm the hysteresis timer on every slow-down.
                 if interior_o is not None:
-                    interior_o.dt_hysteresis_remaining = int(config.params.dt.hysteresis_iters)
+                    interior_o.dt_hysteresis_next = int(config.params.dt.hysteresis_iters)
 
             # Do not allow step size to exceed predicted point of termination
             if config.params.stop.solid.enabled:
