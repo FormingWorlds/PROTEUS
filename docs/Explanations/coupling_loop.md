@@ -162,7 +162,7 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   Zero disables this limit. A hold preserves the count. Another slowdown resets it.
   Each accepted step that requests an increase uses one count, even if a retry
   or another limit shortens the step. This includes a fallback step that keeps
-  the previous interior state. Failed attempts use no counts.
+  the previous interior state (see [Steps with a failed solve](#steps-with-a-failed-solve)). Failed attempts use no counts.
 
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
@@ -297,6 +297,25 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
+
+## Steps with a failed solve
+
+What does a run do when a solver finds no solution in a step, and can you still use such a run?
+
+One failed solve does not end the run. The loop keeps the old state of that module, runs the other modules and tries again in the next step. A column of the helpfile marks the row: +1 for a solve, a negative number for a failure, 0 for no solve or no record.
+
+| Column | What a failure does | When the run stops |
+|--------|---------------------|--------------------|
+| `interior_converged` | Aragog and SPIDER keep the old mantle (a skipped step). The boundary interior ends the step early. | third skipped step in a row |
+| `struct_converged` | The planet keeps its old radius and density profile. The value is -2 when both structure solves of a row fail. | eighth failure in a row |
+| `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
+| `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
+
+**What a skipped step means.** In a skipped step time goes on, but the mantle does not cool, and the next solve does not catch up. The mantle is therefore late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. Such a run is still usable when the sum of its skipped steps is short compared with the time over which your result changes, for example the time to solidify. The length of a step is the time difference to the row before. Do not use a marked row itself as a result, and look closely at a skipped step during fast change. When many rows are marked, find the cause before you use the run.
+
+The end of the log gives the number of marked rows for each module. The `plot_global` figures draw a thin red line at each of them, and `proteus grid-summarise` counts the [completed cases with skipped steps](../How-to/usage_grids.md#viewing-grid-status). A resumed run counts the failures before and after the restart as one streak.
+
+**Where this is checked.** `tests/integration/test_integration_solve_outcomes.py` runs the loop with skipped steps, in one run and across a restart.
 
 ## Mass conservation
 

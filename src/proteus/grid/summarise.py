@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from proteus.utils.coupler import HelpfileFormatError, helpfile_path, read_helpfile_table
 from proteus.utils.helper import CommentFromStatus, ReadStatus
 
 log = logging.getLogger('fwl.' + __name__)
@@ -40,6 +41,21 @@ def status_category(code: int) -> str:
     return 'Unknown'
 
 
+def skipped_steps(case_dir: Path) -> int | None:
+    """Count the rows of a case in which a failed interior step kept the old state.
+
+    Returns None without a record of every row: no readable helpfile, no
+    ``interior_converged`` column, or a row at 0 that an older run wrote.
+    """
+    try:
+        outcomes = read_helpfile_table(helpfile_path(case_dir), min_rows=1)[
+            'interior_converged'
+        ]
+    except (OSError, KeyError, HelpfileFormatError):
+        return None
+    return None if (outcomes == 0).any() else int((outcomes < 0).sum())
+
+
 def summarise(pgrid_dir: str, tgt_status: str = None):
     """
     Summarise current status of grid.
@@ -47,7 +63,8 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
     Parameters
     -------------
     * `pgrid_dir`   path to grid folder.
-    * `tgt_status`  optional; print case numbers of all runs which have this status.
+    * `tgt_status`  optional; print case numbers of all runs which have this status, or
+                    'skipped' for the completed runs with skipped interior steps.
     """
     if (not os.path.exists(pgrid_dir)) or (not os.path.isdir(pgrid_dir)):
         raise FileNotFoundError("Invalid path '%s'" % pgrid_dir)
@@ -68,7 +85,7 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
     # Check `utils.helper.CommentFromStatus` for information on error codes. A case
     # without a readable status file counts as unknown (STATUS_MISSING).
     log.info('Checking statuses...')
-    case_status = {}
+    case_status, case_paths = {}, {}
     for case_dir in case_dirs:
         name = case_dir.name
         try:
@@ -77,6 +94,7 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
             log.warning("Ignoring folder with unexpected name '%s'", name)
             continue
         case_status[idx] = ReadStatus(case_dir)
+        case_paths[idx] = case_dir
 
     # Sorted indices and the matching array of status codes
     indices = sorted(case_status.keys())
@@ -91,6 +109,18 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
             continue
         pct = float(count) / N * 100.0
         log.info('  %-5d (%2d%%) %s', count, pct, CommentFromStatus(i))
+
+    # A completed run can hold steps in which the interior kept its old state
+    completed = [i for i in indices if status_category(case_status[i]) == 'Completed']
+    skips = {i: skipped_steps(case_paths[i]) for i in completed}
+    n_skipped = sum(bool(n) for n in skips.values())
+    n_unknown = sum(n is None for n in skips.values())
+    log.info(
+        'Completed: %d, of these %d with skipped interior steps, %d without a record',
+        len(completed),
+        n_skipped,
+        n_unknown,
+    )
 
     # Check options
     gen_cases = {
@@ -127,6 +157,15 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
                     log.info('  Case %-5d : Code %-2d - %s', idx, s, CommentFromStatus(s))
             if not e_any:
                 log.info('  (None)')
+
+    if tgt_status == 'skipped':
+        matched = True
+        log.info('Completed cases with skipped interior steps:')
+        for idx, n in skips.items():
+            if n:
+                log.info('  Case %-5d : %d skipped interior steps', idx, n)
+        if not n_skipped:
+            log.info('  (None)')
 
     # code cases
     tgt_status = tgt_status.replace('status=', 'code=')

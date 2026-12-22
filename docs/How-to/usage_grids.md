@@ -266,6 +266,18 @@ proteus grid-summarise -o output/grid_demo/ -s completed
 
 A case without a readable status file, because it stopped before PROTEUS wrote one or has not started yet (a config in `cfgs/` but no case folder: still queued, or its job ended before it started), counts as unknown with code -1, and the summary logs how many cases have not started; `-s unknown` lists those cases together with any unrecognised codes, and `-s code=-1` lists them alone.
 
+A completed case can still hold steps in which the interior solver failed and the mantle kept its old state. The summary counts these cases:
+
+```console
+Completed: 265, of these 3 with skipped interior steps, 2 without a record
+```
+
+A case is without a record when its helpfile is missing or cannot be read, or when an older PROTEUS version wrote some of its rows. The command below lists the cases with skipped steps and the number of these steps in each. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains when such a case is still usable.
+
+```console
+proteus grid-summarise -o output/grid_demo/ -s skipped
+```
+
 ## Packaging grid results
 
 Use the CLI to package the results of a grid into a zip file; for example to share or back it up. The command below creates `pack.zip` in the `grid_demo/` folder. This does not store all the data for each case, only the most important files: the 1D resolved interior and atmospheric data are dropped, while files containing global parameters and auto-generated plots are preserved.

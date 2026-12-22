@@ -85,16 +85,24 @@ def restore_fail_counts(interior_o: Interior_t, hf_all: pd.DataFrame) -> None:
         )
 
 
+def failed_times(hf_all: pd.DataFrame) -> dict[str, pd.Series]:
+    """Return the model times [yr] of the rows with a failed solve, for each module on record."""
+    return {
+        name: hf_all['Time'][hf_all[column] < 0]
+        for name, column in OUTCOME_COLUMNS.items()
+        if column in hf_all
+    }
+
+
 def summarise_outcomes(hf_all: pd.DataFrame) -> str:
     """Log and return one line with the number of rows with a failed solve, for each module.
 
     The line is a warning when a solve failed, and it gives the model time [yr] of the first one.
     """
     parts = []
-    for name, column in OUTCOME_COLUMNS.items():
-        failed = hf_all['Time'][hf_all[column] < 0]
-        first = f' (first at {failed.iloc[0]:.3e} yr)' if len(failed) else ''
-        parts.append(f'{name} {len(failed)}{first}')
+    for name, times in failed_times(hf_all).items():
+        first = f' (first at {times.iloc[0]:.3e} yr)' if len(times) else ''
+        parts.append(f'{name} {len(times)}{first}')
     line = f'Rows with a failed solve, of {len(hf_all)}: ' + ', '.join(parts)
     log.log(logging.WARNING if 'first at' in line else logging.INFO, line)
     return line

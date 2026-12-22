@@ -17,12 +17,31 @@ from proteus.utils.plot import (
     latexify,
     style_neutral,
 )
+from proteus.utils.solve_outcomes import failed_times
 
 if TYPE_CHECKING:
     from proteus import Proteus
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
+
+
+def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
+    """Draw a thin red line in each panel at each row with a failed solve, and name the counts.
+
+    The lines are behind the curves, and fainter the more there are. The text above the panels
+    counts the rows of the whole run, also those outside the time axis. A run without a failure,
+    or written without the outcome columns, leaves the figure as it is.
+    """
+    failed = {name: times for name, times in failed_times(hf_all).items() if len(times)}
+    if not failed:
+        return
+    times = np.unique(np.concatenate(list(failed.values())))
+    style = {'color': 'tab:red', 'lw': 0.8, 'alpha': max(0.12, 0.7 / len(times) ** 0.3)}
+    for ax in fig.axes:
+        ax.vlines(times, 0, 1, transform=ax.get_xaxis_transform(), zorder=0.5, **style)
+    counts = ', '.join(f'{name} {len(times)}' for name, times in failed.items())
+    fig.text(0.125, 0.925, f'Red lines: rows with a failed solve ({counts})', fontsize=11)
 
 
 def plot_global(
@@ -321,6 +340,7 @@ def plot_global(
         ncol = 1 if leg_length <= 6 else 2
         leg = ax_br.legend(loc='best', ncol=ncol, fontsize=10, **leg_kwargs)
     leg.set_zorder(999)
+    mark_failed_rows(fig, hf_all)
 
     # Save plot
     fig.subplots_adjust(wspace=0.05, hspace=0.2)

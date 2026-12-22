@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import matplotlib as mpl
 import numpy as np
 import pandas as pd
 import pytest
@@ -338,3 +339,46 @@ def test_plot_global_text_boxes_do_not_collide(draw_real, tmp_path, logt, rc, n_
         'top y label taller than its panel': False,
         'legends on more curves than their best place needs': [],
     }
+
+
+@pytest.mark.parametrize('style', ['default', 'dark_background'], ids=['light', 'dark'])
+@pytest.mark.parametrize('n_failed', [0, 1, 400])
+def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_failed):
+    """Each failed row is 1 line in all 6 panels, behind the curves and fainter in a crowd. The
+    counts stand above the panels, on no curve, panel or other text. Without a failure the
+    figure has the artists of a helpfile that has no outcome columns."""
+    (tmp_path / 'plots').mkdir()
+    config = _make_config()
+    config.interior_struct.core_frac = 0.325
+    config.params.out.plot_fmt = 'png'
+    bare = _full_helpfile(n=600, n_gases=6)
+    rows = bare.assign(interior_converged=1.0, atm_converged=1.0)
+    rows.loc[rows.index[100 : 100 + n_failed], 'interior_converged'] = -1.0
+    if n_failed:  # the same row fails twice: still 1 line
+        rows.loc[100, 'atm_converged'] = -1.0
+
+    rc = {} if style == 'default' else mpl.style.library[style]
+    (plain,) = draw_real(global_mod.plot_global, bare, str(tmp_path), config, rc=rc)
+    (fig,) = draw_real(global_mod.plot_global, rows, str(tmp_path), config, rc=rc)
+    marks = [ax.collections for ax in fig.axes]
+    assert len(fig.axes) == 6
+    if not n_failed:
+        assert not any(len(m) for m in marks) and not fig.texts
+        assert [len(ax.get_children()) for ax in fig.axes] == [
+            len(ax.get_children()) for ax in plain.axes
+        ]
+        return
+
+    failed = rows['Time'].iloc[100 : 100 + n_failed]
+    for ax, (lines,) in zip(fig.axes, marks):
+        assert [seg[0][0] for seg in lines.get_segments()] == pytest.approx(list(failed))
+        assert lines.get_zorder() < min(line.get_zorder() for line in ax.lines)
+        assert lines.get_alpha() == pytest.approx(0.7 if n_failed == 1 else 0.12)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    (key,) = fig.texts
+    box = key.get_window_extent(renderer)
+    assert key.get_text().endswith(f'(interior {n_failed}, atmosphere 1)')
+    others = [ax.bbox for ax in fig.axes]
+    others += [ax._left_title.get_window_extent(renderer) for ax in fig.axes]
+    assert not any(box.overlaps(other) for other in others)

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 
+import pandas as pd
 import pytest
 
 import proteus.grid.summarise as summarise_mod
@@ -377,3 +378,63 @@ def test_status_19_counts_as_completed():
 
     assert status_category(19) == 'Completed'
     assert CommentFromStatus(19) == 'Completed (volatile O spent)'
+
+
+# ---------------------------------------------------------------------------
+# Skipped interior steps
+# ---------------------------------------------------------------------------
+
+
+def _write_outcomes(case_dir, outcomes):
+    """Write a helpfile with the given interior outcomes, or without the column for None."""
+    n = len(outcomes) if outcomes is not None else 3
+    rows = pd.DataFrame({'Time': [10.0 * i for i in range(n)], 'T_magma': 2500.0})
+    if outcomes is not None:
+        rows['interior_converged'] = [float(value) for value in outcomes]
+    rows.to_csv(case_dir / 'runtime_helpfile.csv', sep='\t', index=False)
+
+
+def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, caplog):
+    """A completed run with skipped interior steps is counted and listed. A run whose record is
+    absent or has a gap is counted apart, so it is not taken for a clean one, and a run that is
+    still going or stopped with an error is in neither number."""
+    outcomes = {
+        0: [1, 1, 1],  # clean
+        1: [1, -1, -1, 1],  # 2 skipped steps
+        2: None,  # written without the column
+        3: [0, 0, -1, 1],  # an older run that a newer PROTEUS continued
+        5: [1, -1],  # still running
+        6: [1, -1],  # stopped with an error
+    }
+    grid = _make_grid(tmp_path, statuses=[10, 11, 14, 10, 10, 1, 21, 10])
+    for index, values in outcomes.items():
+        _write_outcomes(grid / f'case_{index:06d}', values)
+    (grid / 'case_000007' / 'runtime_helpfile.csv').write_text('Time\tinterior_conv')
+    (grid / 'cfgs').mkdir()
+    (grid / 'cfgs' / 'case_000008.toml').write_text('')  # not started
+
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        assert summarise_mod.summarise(str(grid), 'skipped') is True
+    # Cases 2, 3, 4 (no helpfile) and 7 (cut file) have no full record.
+    assert (
+        'Completed: 6, of these 1 with skipped interior steps, 4 without a record'
+        in caplog.messages
+    )
+    start = caplog.messages.index('Completed cases with skipped interior steps:')
+    assert caplog.messages[start + 1 :] == ['  Case 1     : 2 skipped interior steps']
+
+
+def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):
+    """A grid without a skipped step says so, in the form of the other lists."""
+    grid = _make_grid(tmp_path, statuses=[10])
+    _write_outcomes(grid / 'case_000000', [1, 1])
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        assert summarise_mod.summarise(str(grid), 'Skipped') is True
+    assert caplog.messages[-2:] == [
+        'Completed cases with skipped interior steps:',
+        '  (None)',
+    ]
+    assert (
+        'Completed: 1, of these 0 with skipped interior steps, 0 without a record'
+        in caplog.messages
+    )
