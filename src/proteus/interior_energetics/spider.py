@@ -21,6 +21,7 @@ from proteus.interior_energetics.common import (
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_struct.common import solvus_radius
+from proteus.orbit.heat import plan_heat
 from proteus.utils.constants import radnuc_data
 from proteus.utils.data import RELOCATE_HINT, find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, recursive_get
@@ -727,7 +728,7 @@ def _try_spider(
             UpdateStatusfile(dirs, 21)
             raise ValueError("JSON file '%s' could not be loaded" % json_path)
         step = json_file.get_dict(['step'])
-        from proteus.utils.coupler import has_solver_clock
+        from proteus.utils.coupler import _snapshot_belongs_to, has_solver_clock
 
         own_clock = has_solver_clock(hf_row, 'spider')
         if interior_o is not None:
@@ -735,8 +736,6 @@ def _try_spider(
             interior_o.tidal_start_yr = float(json_file.get_dict(['time_years']))
             interior_o.tidal_end_yr = interior_o.tidal_start_yr
             if own_clock:
-                from proteus.utils.coupler import _snapshot_belongs_to
-
                 if not _snapshot_belongs_to(json_path, hf_row['ps0d_time_yr'], exact=True):
                     UpdateStatusfile(dirs, 21)
                     raise ValueError(
@@ -748,6 +747,8 @@ def _try_spider(
         # Get new time-step (pass interior_o for stiffness hysteresis parity
         # with Aragog's compute_time_step, which always passes interior_o)
         dtswitch = next_step(config, dirs, hf_row, hf_all, step_sf, interior_o=interior_o)
+        if interior_o is not None and interior_o.tides_o is not None:
+            plan_heat(dtswitch, hf_row, config, dirs, interior_o)
 
         # Number of total steps until currently desired switch/end time
         nsteps = 1

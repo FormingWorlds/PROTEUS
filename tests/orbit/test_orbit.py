@@ -1252,14 +1252,14 @@ def test_sp1d_resume_advances_with_the_planet_response(
     for key in ('phi', 'porosity', *OBLIQUA_PROFILES):
         if key not in ('density', 'radius'):
             setattr(interior, key, np.ones(len(interior.density)))
-    interior.nlev_s = len(interior.phi)
+    interior.nlev_s, interior.tides_o = len(interior.phi), None
+    interior.tides = np.full_like(interior.phi, 1e-8)
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)
     if saved:
         reference.dt_yr = 0.25
         response = reference.get('planet', 'star')
         response.sigma = np.arange(len(response.nmk), dtype=float)
-        interior.tides = np.full_like(interior.phi, 1e-8)
         save_orbit(config.orbit, tmp_path, row, reference, interior)
     evolve_orbit_star(expected, config, {}, reference, interior)
     calls = []

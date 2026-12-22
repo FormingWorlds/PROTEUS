@@ -1726,7 +1726,7 @@ def test_first_orbit_after_resume_without_spectra(
     config.params.stop = SimpleNamespace(disint=offsets, disint_sat=offsets)
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1.0
-    interior.phi = np.ones(19)
+    interior.phi, interior.tides, interior.tides_o = np.ones(19), np.zeros(19), None
     row = dict(
         _make_evolve_hf_row(),
         evection_angle=0.0,

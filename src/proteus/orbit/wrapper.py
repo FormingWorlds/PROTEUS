@@ -356,7 +356,10 @@ def run_orbit(
             update_period(hf_row)
             if satellite:
                 update_period_sat(hf_row)
+            taken = interior_o.tides
             _update_tides(hf_row, config, dirs, tides_o, interior_o)
+            # The interior step before used another profile than this call
+            interior_o.tides = taken
         tides_o.needs_response = False
 
     # Use config parameters as initial guess. The ps0d orbit pays for every solve after the
@@ -474,10 +477,11 @@ def run_orbit(
                 raise
             hf_row['M_planet_ps0d'] = hf_row['M_planet']
             hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
+    if circular or interior_o.tides_o is not None:
         # SPIDER restarts from its own state, the other modules at the model time.
         own_state = initial or config.interior_energetics.module == 'spider'
         hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if own_state else hf_row['Time']
-        hf_row['ps0d_law'] = 1.0
+        hf_row['ps0d_law'] = 1.0 if circular else 2.0
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

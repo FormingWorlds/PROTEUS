@@ -168,7 +168,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
 | `plan_star_am` | `kg m2 s-1` | angular momentum of star+planet | `orbit/orbit.py` | orbit.evolve = true |   |
-| `tidal_heat_owed` | `J` | tidal energy lost by the sp1d orbit that the interior has not taken yet | `orbit/heat.py` | always | orbit |
+| `tidal_heat_owed` | `J` | energy lost by the sp1d orbit and the spin, less the tidal heat the interior took | `orbit/heat.py` | always | orbit |
 | `axial_period` | `s` | day length of planet around its axis | `orbit/common.py`<br>`orbit/orbit.py`<br>`orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true; orbit.satellite = true | atmos_clim, orbit, plot, utils |
 | `Imk2` | `1` | Imaginary part of k2 Love Number | `orbit/wrapper.py` | always | orbit |
 | `longitude` | `deg` | column longitude relative to substellar point | `atmos_clim/agni.py`<br>`orbit/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim |
@@ -188,8 +188,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
 | `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_dt_yr` | `yr` | next orbital substep for ps0d | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
-| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, utils |
-| `ps0d_time_yr` | `yr` | interior time up to which the ps0d or sp1d orbit has lost the tidal heat | `orbit/heat.py`<br>`orbit/wrapper.py` | always | interior_energetics, main loop, utils |
+| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, utils |
+| `ps0d_time_yr` | `yr` | interior time up to which the ps0d or sp1d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, main loop, utils |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |
@@ -318,7 +318,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
-| `step_dE_Q_tidal_J` | `J` | per-call ∫ +Q_tidal dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
+| `step_dE_Q_tidal_J` | `J` | per-call ∫ +Q_tidal dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | orbit, utils |
 | `step_dE_Q_radio_cons_J` | `J` | per-call ∫ +Q_radio dt (frozen-mass, diagnostic) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
 | `step_dE_Q_tidal_cons_J` | `J` | per-call ∫ +Q_tidal dt (frozen-mass, diagnostic) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
 | `step_solver_residual_J` | `J` | per-call entropy-ODE LHS-RHS | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |

@@ -7292,6 +7292,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
         WriteHelpfileToCSV,
     )
     from proteus.utils.helper import format_subyear_time
+    from tests.orbit.test_resume import PROFILES
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.orbit.star_planet_model = 'sp1d' if star else None
@@ -7304,6 +7305,8 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
 
     def exhaust_oxygen(*args):
         """Mark the discarded trial with a different heating rate and spectrum."""
+        for key in PROFILES:
+            setattr(p.interior_o, key, np.ones(1 + (key == 'radius')))
         p.interior_o.phi = np.array([0.5])
         p.interior_o.tides = np.array([1e-7])
         for pair in pairs:

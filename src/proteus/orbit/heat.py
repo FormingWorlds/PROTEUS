@@ -30,13 +30,10 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
     other models keep the profile of the call for the whole step. The interior and Obliqua
     heat the mass density times volume of each layer, not the mesh mass of SPIDER.
     """
-    orbit, interior = config.orbit, config.interior_energetics
-    if (
-        orbit.star_planet_model == 'sp1d'
-        and orbit.module == 'obliqua'
-        and interior.heat_tidal
-        and interior.module in ('aragog', 'spider')
-    ):
+    interior = config.interior_energetics
+    models = (config.orbit.star_planet_model, config.orbit.module)
+    planned = models == ('sp1d', 'obliqua') and interior.module in ('aragog', 'spider')
+    if planned and interior.heat_tidal:
         tides_o.call_heat, tides_o.response = interior_o.tides.copy(), None
         shells = 4 / 3 * np.pi * np.abs(np.diff(interior_o.radius**3))
         tides_o.heated_mass = interior_o.density * shells
@@ -46,9 +43,9 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
 def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: Interior_t):
     """Set the tidal heating profile of an interior step from a trial of its orbit step.
 
-    The profile keeps the shape of the last tidal call. A repeat with another step length
-    starts from the profile of the call again. The heat is never negative: an interior that
-    took too much gets none until the orbit has lost as much.
+    Each attempt of a solver calls this with its own step length. The profile keeps the shape
+    of the last tidal call. The heat is never negative: an interior that took too much gets
+    none until the orbit has lost as much.
 
     Parameters
     ----------
@@ -59,7 +56,13 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
     config, dirs
         See ``evolve_orbit_star``.
     interior_o : Interior_t
-        Interior with the tidal response of the last call; ``tides`` [W/kg] changes in place.
+        Interior with the tidal response of the last call; ``tides`` [W/kg] changes in place
+        and goes to the file that SPIDER reads.
+
+    Raises
+    ------
+    ValueError
+        If the heating of a layer is negative or not finite.
     """
     from proteus.orbit.orbit import follow_response
 
@@ -68,23 +71,24 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
     if hf_row['Time'] + dt > 1:
         # A lagging SPIDER solves dt from its own time, but the orbit starts at Time. When
         # SPIDER does not reach Time, its step takes only its share of the heat owed.
-        orbit_yr = interior_o.tidal_start_yr + dt - hf_row['Time']
+        lag = hf_row['Time'] - interior_o.tidal_start_yr
         trial = copy(interior_o)
-        trial.dt = max(orbit_yr, 0)
+        trial.dt = max(dt - lag, 0)
         lost, tides_o.response = follow_response(
             dict(hf_row), config, dirs, copy(tides_o), trial
         )
         owed = hf_row['tidal_heat_owed']
-        if lost is not None or owed or (orbit_yr > 0 and not np.isclose(orbit_yr, dt)):
-            heat = max(_lost_heat(lost, tides_o, trial) + owed, 0)
-            power = heat / ((dt - min(orbit_yr, 0)) * secs_per_year)
-            if not np.isfinite(power):
-                raise ValueError(f'Tidal heating of the next step is {power} W')
+        lagging = 4 * np.spacing(hf_row['Time']) < abs(lag) and lag < dt
+        if lost is not None or owed or lagging:
             call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
+            heat = max(_lost_heat(lost, call_power, trial) + owed, 0)
+            power = heat / (max(dt, lag) * secs_per_year)
             if call_power > 0:
                 interior_o.tides *= power / call_power
             else:
                 interior_o.tides[:] = power / np.sum(tides_o.heated_mass)
+    if not np.all((interior_o.tides >= 0) & (interior_o.tides < np.inf)):
+        raise ValueError(f'Tidal heating of the next step is {interior_o.tides} W/kg')
     interior_o.write_tides(dirs['output'])
 
 
@@ -94,25 +98,25 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
     Parameters
     ----------
     hf_row : dict
-        Runtime variables after the step; updates ``tidal_heat_owed`` [J] and the interior
-        time ``ps0d_time_yr`` [yr] up to which the orbit has lost the heat.
+        Runtime variables after the step; updates ``tidal_heat_owed`` [J].
     lost : float or None
         Energy that the orbit and the spin lost in the step [J], None for a step that kept
         the Love numbers of the call and so the power of the call.
     tides_o, interior_o
         See ``evolve_orbit_star``.
     """
-    hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr
     solved_yr = interior_o.tidal_dt_yr
     call_heat_taken = np.array_equal(interior_o.tides, tides_o.call_heat)
-    if lost is None and call_heat_taken and np.isclose(solved_yr, interior_o.dt):
+    # The clocks agree to their rounding when the interior solved the step of the orbit
+    same_step = abs(solved_yr - interior_o.dt) <= 4 * np.spacing(hf_row['Time'])
+    if lost is None and call_heat_taken and same_step and not hf_row['tidal_heat_owed']:
         return
     # Aragog integrates its heat over the step; SPIDER reports only the power at the end
     taken = hf_row['step_dE_Q_tidal_J'] or hf_row['Q_tidal_W'] * solved_yr * secs_per_year
-    hf_row['tidal_heat_owed'] += _lost_heat(lost, tides_o, interior_o) - taken
-
-
-def _lost_heat(lost, tides_o, interior_o):
-    """Energy [J] that the orbit and the spin lose in the ``interior_o.dt`` years of a step."""
     call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
+    hf_row['tidal_heat_owed'] += _lost_heat(lost, call_power, interior_o) - taken
+
+
+def _lost_heat(lost, call_power, interior_o):
+    """Energy [J] that orbit and spin lose in a step, at the power [W] of the call if None."""
     return call_power * interior_o.dt * secs_per_year if lost is None else lost

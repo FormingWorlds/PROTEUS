@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -126,7 +125,7 @@ def _make_interior_o(t_next_impact=float('inf')):
     """Minimal stand-in for Interior_t that exposes the fields the
     controller reads/writes. The default impact time is infinite, which
     is what a run with accretion switched off carries."""
-    return SimpleNamespace(dt_hysteresis_remaining=0, t_next_impact=t_next_impact, tides_o=None)
+    return SimpleNamespace(dt_hysteresis_remaining=0, t_next_impact=t_next_impact)
 
 
 # ---------------------------------------------------------------------------
@@ -713,28 +712,6 @@ def test_next_step_caps_dt_to_remaining_final_time():
 
     assert dt == pytest.approx(5.0)
     assert hf_row['Time'] + dt <= config.params.stop.time.maximum
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize('step_sf', [1.0, 0.1])
-def test_next_step_plans_the_tidal_heat_of_the_final_step(monkeypatch, step_sf):
-    """The heat belongs to the step after every cap and retry factor, and an interior without
-    a tidal response keeps its heating profile."""
-    from proteus.interior_energetics.timestep import next_step
-
-    plan = Mock()
-    monkeypatch.setattr('proteus.orbit.heat.plan_heat', plan)
-    config = _make_overshoot_config(
-        dt_maximum=20.0, stop_time_enabled=True, stop_time_maximum=55.0
-    )
-    row, dirs, interior = {'Time': 50.0}, {'output': 'run'}, _make_interior_o()
-    args = (config, dirs, row, _make_overshoot_hf_all(), step_sf)
-    kept = next_step(*args, interior_o=interior)
-    plan.assert_not_called()
-    interior.tides_o = object()
-    dt = next_step(*args, interior_o=interior)
-    plan.assert_called_once_with(dt, row, config, dirs, interior)
-    assert dt == kept <= 5.0
 
 
 @pytest.mark.unit

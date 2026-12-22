@@ -258,7 +258,7 @@
     {
       "name": "tidal_heat_owed",
       "unit": "J",
-      "description": "tidal energy lost by the sp1d orbit that the interior has not taken yet",
+      "description": "energy lost by the sp1d orbit and the spin, less the tidal heat the interior took",
       "group": "Orbital and spin parameters of planet",
       "origin": "literal",
       "producers": [
@@ -553,7 +553,7 @@
     {
       "name": "ps0d_law",
       "unit": "1",
-      "description": "1 for ps0d with reduced mass, 0 otherwise",
+      "description": "1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise",
       "group": "Satellite system",
       "origin": "literal",
       "producers": [
@@ -575,10 +575,6 @@
       "group": "Satellite system",
       "origin": "literal",
       "producers": [
-        {
-          "file": "src/proteus/orbit/heat.py",
-          "condition": "always"
-        },
         {
           "file": "src/proteus/orbit/wrapper.py",
           "condition": "always"
@@ -2956,6 +2952,7 @@
         }
       ],
       "consumers": [
+        "orbit",
         "utils"
       ],
       "consumers_possible": []

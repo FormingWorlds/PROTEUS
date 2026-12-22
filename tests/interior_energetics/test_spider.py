@@ -2711,6 +2711,7 @@ def test_try_spider_limits_the_growth_after_a_slow_down(
     interior = _make_interior_o()
     interior.dt_hysteresis_remaining = remaining
     interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+    interior.tides_o = None
 
     with (
         patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),

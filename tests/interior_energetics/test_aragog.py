@@ -1400,7 +1400,7 @@ def _retry_ladder_runner(
     runner._config = MagicMock()
     runner._config.planet.mass_tot = mass_tot
     runner.settings_log = settings  # (atol_sf, rtol) of every attempt
-    interior_o = SimpleNamespace(aragog_step_progress=[], _last_entropy=None)
+    interior_o = SimpleNamespace(aragog_step_progress=[], _last_entropy=None, tides_o=None)
     return runner, interior_o, attempts
 
 
@@ -1455,7 +1455,9 @@ def test_a_retry_starts_from_the_state_the_call_started_from(extra):
     runner.aragog_solver = solver
     runner._config = MagicMock()
     runner._config.planet.mass_tot = 1.0
-    interior_o = SimpleNamespace(aragog_step_progress=[], _last_entropy=np.full(n_stag, 3000.0))
+    interior_o = SimpleNamespace(
+        aragog_step_progress=[], _last_entropy=np.full(n_stag, 3000.0), tides_o=None
+    )
 
     out = runner._solve_with_retry({'Time': 202.0, 'T_cmb': 4000.0}, interior_o)
 
@@ -1807,7 +1809,12 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     runner._write_output_ncdf = _write
     ledger = dict(_core_t_end=5000.0, _core_impact_booked=(1.0e30, 0.0))
     interior_o = SimpleNamespace(
-        aragog_solver=solver, aragog_step_progress=[], _last_entropy=None, tides=None, **ledger
+        aragog_solver=solver,
+        aragog_step_progress=[],
+        _last_entropy=None,
+        tides=None,
+        tides_o=None,
+        **ledger,
     )
     hf_row = {
         'boundary_layer_thickness': 0.01,
@@ -1891,7 +1898,7 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
         solver.get_state.return_value = out
         runner.aragog_solver = solver
 
-        interior_o = MagicMock()
+        interior_o = MagicMock(tides_o=None)
         interior_o._last_entropy = None
 
         hf_row = {'Time': 2.15e5, 'T_cmb': 0.0}
@@ -1939,7 +1946,7 @@ def test_a_cmb_closure_error_leaves_the_retry_ladder_on_its_first_attempt():
     solver._dSdr_cmb_init = None
     solver.solve.side_effect = CMBClosureError('CMB closure: node slope (dT/dS)_P = -1')
     runner.aragog_solver = solver
-    interior_o = MagicMock()
+    interior_o = MagicMock(tides_o=None)
     interior_o._last_entropy = None
     with pytest.raises(CMBClosureError, match='node slope'):
         runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 0.0}, interior_o)
@@ -2105,7 +2112,7 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
     # A crawl broken by an ordinary step every other step covers 100 yr of
     # every 20000 yr it asks for. That is still going nowhere, and a count of
     # consecutive short steps would never reach its limit here.
-    alternating = SimpleNamespace(aragog_step_progress=[], _last_entropy=None)
+    alternating = SimpleNamespace(aragog_step_progress=[], _last_entropy=None, tides_o=None)
     crawler, _, _ = _retry_ladder_runner(status=1, dt_actual=crawl)
     stepper, _, _ = _retry_ladder_runner(status=1, dt_actual=1.0)
     with pytest.raises(InteriorStalledError):
@@ -2115,7 +2122,7 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
 
     # A run that covers half of what it asks for is left alone, even though
     # every one of its steps was cut short by the event.
-    healthy = SimpleNamespace(aragog_step_progress=[], _last_entropy=None)
+    healthy = SimpleNamespace(aragog_step_progress=[], _last_entropy=None, tides_o=None)
     halver, _, _ = _retry_ladder_runner(status=1, dt_actual=50.0)
     for _ in range(2 * _STEP_PROGRESS_WINDOW):
         halver._solve_with_retry(hf_row, healthy)
@@ -2948,7 +2955,7 @@ def _retry_runner(solver, monkeypatch, *, T_core_pre=2000.0, mass_tot=1.0):
     runner._config.interior_energetics.aragog.solver_method = 'cvode'
     runner._config.planet.mass_tot = mass_tot
     runner.aragog_solver = solver
-    interior_o = MagicMock()
+    interior_o = MagicMock(tides_o=None)
     interior_o._last_entropy = None
     hf_row = {'Time': 1.0e6, 'T_cmb': T_core_pre}
     return runner, interior_o, hf_row

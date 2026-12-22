@@ -185,9 +185,10 @@ def follow_response(
     Returns
     -------
         lost : float or None
-            Energy that the orbit and the spin lost in a repeated step [J], else None
+            Energy that the orbit and the spin lost [J], None for a step that kept the Love
+            numbers of the call
         response : ResponseTable or None
-            Loss of the planet in a repeated step; ``tides_o.response`` where it exists
+            Loss of the planet; ``tides_o.response`` where it exists
     """
     modes = tides_o.get(primary='planet', perturber='star').nmk
     sma = hf_row['semimajorax']
@@ -215,7 +216,7 @@ def follow_response(
             pass
         else:
             hf_row.update(kept)
-            return None, None
+            return None, tides_o.response
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
     response = tides_o.response or planet_response(present, dirs, interior_o, config, modes)
@@ -229,7 +230,7 @@ def follow_response(
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
-    return (sum(lost) if lost else None), response
+    return (sum(lost) if follow else None), response
 
 
 class _ResponseOutdated(Exception):

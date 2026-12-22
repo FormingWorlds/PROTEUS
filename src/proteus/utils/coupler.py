@@ -1155,7 +1155,7 @@ def GetHelpfileKeys():
         'ecc_dot_planet',   # eccentricity derivative [1 s-1]
         'dEdt_orb',         # orbital energy rate of a prescribed track [W]
         'plan_star_am',     # angular momentum of star+planet [kg m2 s-1]
-        'tidal_heat_owed',  # tidal energy lost by the sp1d orbit that the interior has not taken yet [J]
+        'tidal_heat_owed',  # energy lost by the sp1d orbit and the spin, less the tidal heat the interior took [J]
         'axial_period',     # day length of planet around its axis [s]
 
         'Imk2',             # Imaginary part of k2 Love Number [1]
@@ -1174,7 +1174,7 @@ def GetHelpfileKeys():
         'plan_sat_am',      # angular momentum of satellite+planet [kg m2 s-1]
         'M_planet_ps0d',    # planet mass at the last accepted ps0d orbit [kg]
         'ps0d_dt_yr',       # next orbital substep for ps0d [yr]
-        'ps0d_law',         # 1 for ps0d with reduced mass, 0 otherwise [1]
+        'ps0d_law',         # 1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise [1]
         'ps0d_time_yr',     # interior time up to which the ps0d or sp1d orbit has lost the tidal heat [yr]
         'axial_period_sat', # day length of satellite around its axis [s]
 
@@ -2555,12 +2555,11 @@ def _snapshot_belongs_to(path: str, time: float, exact: bool = False) -> bool:
 def has_solver_clock(row, interior_module: str) -> bool:
     """Whether ``ps0d_time_yr`` gives the time of the interior state behind a helpfile row.
 
-    SPIDER has its own clock, which lags ``Time`` after a skipped solve. A ``ps0d`` row,
-    and an ``sp1d`` row with Obliqua after its first step, keep the time [yr] of the state
-    whose heat the orbit has lost.
+    SPIDER has its own clock, which lags ``Time`` after a skipped solve. The rows of an orbit
+    that follows the heat of the interior have a ``ps0d_law`` and keep the time [yr] of the
+    state whose heat the orbit has lost, which can be 0 yr.
     """
-    follows_heat = row.get('ps0d_law') == 1 or row.get('ps0d_time_yr', 0) > 0
-    return interior_module == 'spider' and follows_heat
+    return interior_module == 'spider' and row.get('ps0d_law', 0) > 0
 
 
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
@@ -2726,7 +2725,7 @@ def select_resumable_snapshot(
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which
     no row backs, is moved aside in the same way (`_unreadable_orphans`).
-    For ps0d, a row takes the SPIDER snapshot of ``ps0d_time_yr``, to 1 rounding
+    A row with a ``ps0d_law`` takes the SPIDER snapshot of ``ps0d_time_yr``, to 1 rounding
     unit, and every later one is set aside even if readable, because SPIDER restarts
     from the latest JSON file. The other readable files of the dropped rows stay under
     their names until every move is done, and are then deleted: the helpfile is
@@ -2798,8 +2797,6 @@ def select_resumable_snapshot(
     """
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
-    own_clock = has_solver_clock(hf_all.iloc[-1] if times else {}, interior_module)
-    state_times = hf_all['ps0d_time_yr'].tolist() if own_clock else times
     dropped: list[int] = []
     impacts: list[float] = []
     ledger = None
@@ -2812,9 +2809,11 @@ def select_resumable_snapshot(
     try:
         for i in range(len(times) - 1, -1, -1):
             t = times[i]
+            own_clock = has_solver_clock(hf_all.iloc[i], interior_module)
+            state_time = float(hf_all['ps0d_time_yr'].iloc[i]) if own_clock else t
             int_paths = [
                 os.path.join(data_dir, n)
-                for n in _interior_snapshot_names(state_times[i], interior_module)
+                for n in _interior_snapshot_names(state_time, interior_module)
             ]
             atm_paths = (
                 [os.path.join(data_dir, n) for n in _atm_snapshot_names(t)]
@@ -2836,7 +2835,7 @@ def select_resumable_snapshot(
                 stamp = format_subyear_time(t)
                 names = {
                     *map(os.path.basename, int_paths + atm_paths),
-                    format_subyear_time(state_times[i]) + '_redox.nc',
+                    format_subyear_time(state_time) + '_redox.nc',
                     stamp + '_zalmoxis.dat',
                     stamp + '_orbit.nc',
                 }
@@ -2848,7 +2847,7 @@ def select_resumable_snapshot(
             int_ok = (not int_paths) or any(
                 p not in claimed
                 and _snapshot_readable(p)
-                and _snapshot_belongs_to(p, state_times[i], exact=own_clock)
+                and _snapshot_belongs_to(p, state_time, exact=own_clock)
                 for p in int_paths
             )
             atm_ok = (not require_atm) or any(
@@ -2948,8 +2947,8 @@ def select_resumable_snapshot(
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
-    if own_clock:
-        set_aside_interior_after(data_dir, state_times[keep_idx], interior_module)
+    if own_clock or has_solver_clock(hf_all.iloc[-1], interior_module):
+        set_aside_interior_after(data_dir, state_time, interior_module)
     if not dropped:
         return hf_all, []
     if impacts:
