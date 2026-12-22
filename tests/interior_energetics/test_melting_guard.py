@@ -359,7 +359,7 @@ def test_the_derivation_ends_the_range_at_the_edge_of_the_eos_table(tmp_path):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'P, valid_gpa, clipped',
-    [([0.0, 149.0, 900.0], 0.0, 1), ([0.0, 500.0, 1010.0, 1100.0], 500.0, 0)],
+    [([0.0, 151.0, 900.0], 0.0, 1), ([0.0, 500.0, 1010.0, 1100.0], 500.0, 0)],
     ids=['ceiling_between_the_table_pressures', 'past_the_last_table_pressure'],
 )
 def test_the_range_ends_at_the_table_edge_between_and_past_its_pressures(
@@ -369,7 +369,7 @@ def test_the_range_ends_at_the_table_edge_between_and_past_its_pressures(
     difference is 49 K here), and no row past the last table pressure counts."""
     _write_eos_tables(tmp_path)
     P = np.array(P) * GPA
-    T = _table_T(P, S_MAX) + np.where(P == 149.0 * GPA, 20.0, -500.0)
+    T = _table_T(P, S_MAX) + np.where(P == 151.0 * GPA, 20.0, -500.0)
     pt = _write_pt(tmp_path / 'c.dat', P, T)
     summary = wrapper._derive_ps_melting_curve(
         str(pt), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat'), label='c'
