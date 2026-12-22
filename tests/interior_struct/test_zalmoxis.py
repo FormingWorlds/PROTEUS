@@ -5593,11 +5593,12 @@ def test_ps_cache_key_ignores_the_header_of_the_extension(tmp_path):
 
     common = _ps_lowt_common(tmp_path)
     a = tmp_path / 'a.dat'
+    # Vary the size on each write because both file timestamps can stay the same.
     a.write_text('# Generated: 1\n1 2 3\n')
     key = _ps_cache_key(**common, generator='g', lowt_file=str(a))
-    a.write_text('# Generated: 2\n1 2 3\n')
+    a.write_text('# Generated: 22\n1 2 3\n')
     assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) == key
-    a.write_text('# Generated: 2\n1 2 4\n')
+    a.write_text('# Generated: 22\n1 2 44\n')
     assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) != key
 
 
