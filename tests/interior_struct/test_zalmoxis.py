@@ -6111,6 +6111,28 @@ def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeyp
     assert '.cache_info.txt' in caplog.text
 
 
+def test_shared_grid_keeps_a_directory_per_generator(tmp_path, monkeypatch):
+    """Changing the generator must leave the first grid available for reuse."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+
+    def generate(identity):
+        """Return the directory recorded for resume and the table generator."""
+        monkeypatch.setattr(zmod, '_ps_generator_identity', lambda: identity)
+        result, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        directory = result['eos_dir']
+        assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) == directory
+        return directory, tables
+
+    first, _ = generate('a')
+    second, _ = generate('b')
+    assert first != second
+    reused, tables = generate('a')
+    assert reused == first
+    tables.assert_not_called()
+
+
 def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
     """No other writer can publish between the marker check and the new marker write."""
     import fcntl
