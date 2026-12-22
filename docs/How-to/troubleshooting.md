@@ -25,7 +25,7 @@ step-by-step guide or the advice below,
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
-| `melting curves '...' are valid to`, `melting curves '...' fail the`, `melting curves '...': the mantle top` or `the adiabatic gradient of the two-phase mantle EOS reads no value` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
+| `melting curves '...' are valid to`, `melting curves '...' start at` or `no pressure limits of the melting curves` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
@@ -106,26 +106,20 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 
 ### A run stops on its melting curves {#a-run-stops-on-its-melting-curves}
 
-A run stops after a structure solve with `MeltingCurveRangeError` and a message in one of 4 forms (the message gives the full path of the file):
+The mantle leaves the pressure range in which the set of `interior_struct.melting_dir` is valid. The message has one of 2 forms:
 
 ```console
-melting curves 'my_set' are valid to 10 GPa (file end, last row at 10 GPa in Melting_curves/my_set/liquidus_P-T.dat); the mantle reaches 20 GPa
-melting curves 'Monteux+600' fail the order check, solidus above liquidus from 0 GPa; the mantle reaches 10 GPa
-melting curves 'my_set': the mantle top, which the structure anchors at the surface pressure P_surf, lies at ... GPa, less than ...; ... Add a first row at 0 GPa to the set
-melting curves 'my_set': the mantle reaches ... GPa, less than ...; the adiabatic gradient of the two-phase mantle EOS reads no value there ... Add a first row at 0 GPa to the set
+melting curves 'my_set' are valid to 10 GPa (the solidus lies above the liquidus); the mantle reaches 20 GPa
+melting curves 'my_set' start at 1 GPa, but the mantle starts at 0.0001 GPa, where they give no melting temperature. Add a first row at 0 GPa
 ```
 
-The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, a served set passes its stored file limit, or a file ends.
+1. Use a set that covers the mantle. [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set) lists the range of each served set.
+2. If the range ends at 10<sup>-6</sup> GPa or less, the files hold pressure in GPa. Write the first column in Pa.
+3. If the set starts too deep, add a row at 0 GPa to both files.
 
-1. Use a set that covers the mantle pressure. The valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
-2. If the message ends with `a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa`, the P-T files hold pressure in GPa. Write the first column of the files in Pa.
-3. A set whose files start at a pressure higher than the mantle top stops the run in 2 cases:
-    - the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle (the third form);
-    - the `boundary` interior with `melt_model = 'adiabat'` and the `dummy` structure, with a two-phase mantle EOS in `interior_struct.zalmoxis.mantle_eos` such as `PALEOS-2phase:MgSiO3` (the fourth form).
+PROTEUS also stops with a `ValueError` that names the file when a P-T file does not have 2 columns and at least 2 rows, holds a value that is not finite, holds a pressure below 0 Pa, or has 2 rows at 1 pressure.
 
-    Add a first row at 0 GPa to the set.
-
-A P-T file with 2 rows at 1 pressure, or with a pressure below 0 Pa, stops the run with a `ValueError` that names the file and the pressure. Give each pressure 1 row, at 0 Pa or more.
+A resumed run that warns `no pressure limits of the melting curves` holds entropy curves without a stored range, so PROTEUS cannot check them. Compare the mantle pressure with the range of the set, or start a new run.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
