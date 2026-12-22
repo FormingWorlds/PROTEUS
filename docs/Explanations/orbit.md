@@ -300,11 +300,13 @@ $$
 
 Here, $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial, $\Delta t$ is the planned interior step in s, and $D$ is the heat still owed to the mantle in J. The heat keeps the depth profile of the last call. If that call gave no heat, each kg takes the same power.
 
-The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that the orbit really lost and subtracts the heat that the interior took in the time $\Delta t_\mathrm{solved}$:
+The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that the orbit really lost and subtracts the heat $Q$ in J that the interior took:
 
 $$
-D \leftarrow D + E - P\,\Delta t_\mathrm{solved}
+D \leftarrow D + E - Q
 $$
+
+Aragog integrates $Q$ over its step, because the heated mass changes as the mantle expands or shrinks. For SPIDER, $Q$ is its tidal power times the time it solved.
 
 The column `tidal_heat_owed` records $D$, and the next step takes it. If $D$ is negative, the mantle took too much. It then takes less heat, or none, until the orbit has lost as much. The tide never cools the mantle.
 
