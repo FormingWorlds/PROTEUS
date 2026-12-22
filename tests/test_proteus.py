@@ -6895,30 +6895,73 @@ def test_resume_names_melting_curves_without_matching_limits(
     assert message is None or message in found[0]
 
 
-@pytest.mark.parametrize('module, stops', [('zalmoxis', True), ('dummy', False)])
-def test_resume_checks_the_mesh_that_a_stopped_structure_update_left(tmp_path, module, stops):
+@pytest.mark.parametrize(
+    'energetics, melting_dir, live_gpa, synced_gpa, stops',
+    [
+        ('spider', 'my_set', 398.0, None, True),
+        ('spider', 'other', 390.0, None, False),
+        ('aragog', 'my_set', 398.0, 390.0, False),
+        ('aragog', 'my_set', 390.0, 398.0, True),
+    ],
+)
+def test_resume_checks_the_mesh_that_the_solver_reads(
+    tmp_path, energetics, melting_dir, live_gpa, synced_gpa, stops
+):
     """A Zalmoxis update that leaves the valid range stops the run after it wrote the new mesh.
-    The resume reads that mesh, so it stops too. The dummy structure writes no mesh."""
+    SPIDER reads that mesh on resume, and Aragog the mesh that matches the row. Only the curves
+    in the run folder count, not those that another melting_dir names (a set without files here)."""
     from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
 
-    p = _make_resume_main_loop_proteus(tmp_path)
-    p.config.interior_struct.module = module
-    p.config.interior_struct.melting_dir = 'my_set'
-    p.config.interior_struct.zalmoxis.mantle_eos = 'Chabrier:H'
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.melting_dir = melting_dir
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     p.config.interior_energetics.const_properties = False
     eos_dir = tmp_path / 'data' / 'spider_eos'
     eos_dir.mkdir(parents=True)
     limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
     (eos_dir / 'melting_curve_limits.json').write_text(limits)
-    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', [[4e6, 3.98e11], [7e6, 1e5]])
+
+    def mesh(P_gpa):
+        np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', [[4e6, P_gpa * 1e9], [7e6, 1e5]])
+
+    mesh(live_gpa)
     steps = MagicMock()
     error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
-    with error if stops else nullcontext():
+    with (
+        patch.object(type(p), '_resync_zalmoxis_mesh', lambda self: mesh(synced_gpa)),
+        error if stops else nullcontext(),
+    ):
         _run_resumed_loop_until_stop(
             p, _make_resume_checkpoint_df(), steps, _StopAfterAtmosphereCall
         )
     assert steps.call_count == int(not stops)
     assert p.directories['spider_eos_dir'] == str(eos_dir)
+
+
+@pytest.mark.parametrize('P_gpa, stops', [(398.0, True), (390.0, False)])
+def test_the_loop_checks_the_pressure_of_the_solver_after_its_step(tmp_path, P_gpa, stops):
+    """On the dummy structure Aragog integrates its own pressure, first known in its step."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.melting_dir = 'my_set'
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    p.config.interior_energetics.const_properties = False
+    eos_dir = tmp_path / 'data' / 'spider_eos'
+    eos_dir.mkdir(parents=True)
+    limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
+    (eos_dir / 'melting_curve_limits.json').write_text(limits)
+
+    def step(*args, **kwargs):
+        p.interior_o.aragog_solver = MagicMock(_P_basic_flat=np.array([P_gpa * 1e9, 0.0]))
+
+    atmosphere = MagicMock(side_effect=_StopAfterAtmosphereCall)
+    error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
+    with error if stops else nullcontext():
+        _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), step, atmosphere)
+    assert atmosphere.call_count == int(not stops)
+    assert p.interior_o.aragog_solver is not None
 
 
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):

@@ -77,7 +77,7 @@ def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot):
 
     limits = _limits(tables, 'Wolf_Bower+2018')
     assert limits['valid_to'] == pytest.approx(397.0 * GPA, rel=1e-9)
-    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
+    assert limits['reason'] == 'a curve reaches the edge of its EOS table'
     sol, liq = _pair('Wolf_Bower+2018')
     assert mg.FILE_LIMITS[sol.parent.name] == limits['valid_to']
     order = mg.file_range('Wolf_Bower+2018', sol, liq)
@@ -120,7 +120,7 @@ def test_monteux_minus_600_ends_at_its_liquidus_table_edge(tables):
     """Monteux-600 (r15728138): the liquidus leaves the 1 TPa table at 714 GPa; no order fault."""
     limits = _limits(tables, 'Monteux-600')
     assert limits['valid_to'] == pytest.approx(713.0 * GPA, rel=1e-9)
-    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
+    assert limits['reason'] == 'a curve reaches the edge of its EOS table'
     files = mg.file_range('Monteux-600', *_pair('Monteux-600'))
     assert files['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9)
 
@@ -133,6 +133,25 @@ def test_monteux_plus_600_has_no_valid_pressure(tables):
     assert limits['valid_to'] == 0.0
     with pytest.raises(mg.MeltingCurveRangeError, match='the solidus lies above the liquidus'):
         mg.check_range(limits, 10.0 * GPA)
+
+
+@pytest.mark.physics_invariant
+def test_stixrude_2014_ends_where_its_entropy_of_fusion_changes_sign(tables, tmp_path):
+    """The exported stixrude_2014 pair is in order in temperature from 1 to 1000 GPa, but on the
+    1 TPa tables its liquidus has the lower entropy at the rows from 2.5 to 6.5 GPa."""
+    from proteus.interior_energetics.wrapper import _override_melting_curves_from_pt
+    from tests.tools.test_solidus_func import _load_solidus_func_module
+
+    P_s, T_s, P_l, T_l = _load_solidus_func_module().get_melting_curves(
+        'stixrude_2014', Pmin=1.0, n=2000
+    )
+    sol = _write_pt(tmp_path / 's.dat', P_s * GPA, T_s)
+    liq = _write_pt(tmp_path / 'l.dat', P_l * GPA, T_l)
+    assert mg.file_range('X', sol, liq)['valid_to'] == pytest.approx(1000.0 * GPA)
+    _override_melting_curves_from_pt(str(tables), str(sol), str(liq), name='X')
+    limits = mg.read_limits(str(tables))
+    assert limits['valid_to'] == pytest.approx(2.0 * GPA, rel=1e-3)
+    assert 'entropy of fusion' in limits['reason']
 
 
 @pytest.mark.physics_invariant

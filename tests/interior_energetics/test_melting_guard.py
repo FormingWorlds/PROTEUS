@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -203,18 +203,17 @@ def test_file_range_is_the_range_that_both_files_cover(tmp_path):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'P_sol, T_sol, T_liq',
-    [([1.0, 90.0], [2600.0, 3600.0], [2500.0, 3500.0]), ([5.0, 90.0], [2600.0, 2700.0], None)],
+    'sol_gpa, liq_gpa, T_sol',
+    [(1.0, 1.0, [2600.0, 3600.0]), (5.0, 0.0, [2550.0, 2700.0])],
     ids=['swapped_from_a_late_first_row', 'held_solidus_above_the_liquidus'],
 )
 def test_a_pair_in_the_wrong_order_at_the_mantle_top_has_no_valid_pressure(
-    tmp_path, P_sol, T_sol, T_liq
+    tmp_path, sol_gpa, liq_gpa, T_sol
 ):
     """The solver holds the first value, so a pair that is reversed there stops every mantle,
-    also one that ends above the first row."""
-    sol = _write_pt(tmp_path / 's.dat', np.array(P_sol) * GPA, T_sol)
-    P_liq = P_sol if T_liq else [0.0, 90.0]
-    liq = _write_pt(tmp_path / 'l.dat', np.array(P_liq) * GPA, T_liq or [2500.0, 3500.0])
+    also one that ends above the first row. The held pair is in order where both files have rows."""
+    sol = _write_pt(tmp_path / 's.dat', np.array([sol_gpa, 90.0]) * GPA, T_sol)
+    liq = _write_pt(tmp_path / 'l.dat', np.array([liq_gpa, 90.0]) * GPA, [2500.0, 3500.0])
     limits = mg.file_range('X', sol, liq)
     assert limits['reason'] == 'the solidus lies above the liquidus'
     assert 'valid to 0 GPa' in _stop(mg.check_range, limits, 0.8 * GPA)
@@ -235,6 +234,15 @@ def test_check_range_stops_exactly_outside_the_range(valid_from, valid_to, P_max
     assert ('are valid to' in message) == (P_max > valid_to)
     late_start = P_min is not None and P_min < valid_from
     assert (message != '') == (P_max > valid_to or late_start)
+
+
+@pytest.mark.parametrize('P_max', [np.nan, np.inf, 0.0, -1.0e9])
+def test_check_range_refuses_a_pressure_that_is_not_finite_and_above_0(P_max):
+    """NaN passes each comparison and 0 means that no solve has set the pressure: both raise."""
+    limits = {'set': 'X', 'valid_from': 0.0, 'valid_to': np.inf, 'reason': 'r'}
+    with pytest.raises(ValueError, match='finite and above 0') as exc:
+        mg.check_range(limits, P_max)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 
 def test_the_messages_give_the_range_the_reason_and_the_mantle_pressure():
@@ -266,49 +274,26 @@ def _write_mesh(folder: Path, P) -> None:
 
 
 @pytest.mark.parametrize(
-    'row, stored, mesh, expected',
+    'P_cmb, mesh, expected',
     [
-        ({'P_cmb': 140.0e9}, None, None, (140.0e9, 0.0)),
-        ({}, 380.0e9, None, (380.0e9, 0.0)),
-        ({'P_cmb': 265.0e9}, 248.0e9, None, (248.0e9, 0.0)),
-        ({'P_cmb': 0.0}, None, [135.0e9, 60.0e9, 2.0e5], (135.0e9, 2.0e5)),
-        ({'P_cmb': 140.0e9}, None, [135.0e9, 2.0e5, 0.0], (140.0e9, 2.0e5)),
+        (140.0e9, None, (140.0e9, 0.0)),
+        (None, [135.0e9, 60.0e9, 2.0e5], (135.0e9, 2.0e5)),
+        (140.0e9, [135.0e9, 2.0e5, 0.0], (140.0e9, 2.0e5)),
+        (140.0e9, [np.nan, 2.0e5], (np.nan, np.nan)),
+        (np.nan, [135.0e9, 2.0e5], (np.nan, 2.0e5)),
     ],
-    ids=['row', 'solver', 'solver_before_row', 'mesh', 'row_and_padded_mesh'],
+    ids=['row', 'mesh', 'row_and_padded_mesh', 'nan_in_mesh', 'nan_in_row'],
 )
 def test_mantle_pressures_take_the_deepest_and_the_shallowest_value(
-    tmp_path, row, stored, mesh, expected
+    tmp_path, P_cmb, mesh, expected
 ):
-    """The solver's own pressure counts first, then the deeper of the row and the mesh; padding
-    at 0 Pa is not the mantle top."""
+    """The deeper of the row and the mesh counts, a NaN in either one reaches the check, and
+    padding at 0 Pa is not the mantle top."""
     if mesh is not None:
         _write_mesh(tmp_path, mesh)
-    dirs = {'output': str(tmp_path), 'mantle_pressure_max': stored}
-    P_max, P_min = mg.mantle_pressures(row, dirs)
-    assert P_max == pytest.approx(expected[0], rel=1e-12)
-    assert P_min == pytest.approx(expected[1], rel=1e-12)
-
-
-@pytest.mark.parametrize(
-    'P_cmb, mesh',
-    [
-        (np.nan, None),
-        (np.inf, None),
-        (-1.0e9, None),
-        (None, None),
-        (0.0, [0.0, 0.0]),
-        (140.0e9, [135.0e9, np.nan]),
-    ],
-)
-def test_mantle_pressures_refuse_a_mantle_without_a_finite_positive_pressure(
-    tmp_path, P_cmb, mesh
-):
-    """A value that would pass every comparison raises instead, from the row and from the mesh."""
-    if mesh is not None:
-        _write_mesh(tmp_path, mesh)
-    with pytest.raises(ValueError, match='finite and above 0') as exc:
-        mg.mantle_pressures({'P_cmb': P_cmb}, {'output': str(tmp_path)})
-    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
+    P_max, P_min = mg.mantle_pressures({'P_cmb': P_cmb}, {'output': str(tmp_path)})
+    assert P_max == pytest.approx(expected[0], rel=1e-12, nan_ok=True)
+    assert P_min == pytest.approx(expected[1], rel=1e-12, nan_ok=True)
 
 
 @pytest.mark.parametrize(
@@ -333,7 +318,7 @@ def test_only_a_run_that_reads_the_entropy_curves_uses_their_range(
     config = _run_config(**fields)
     assert mg.reads_entropy_curves(config) is reads
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
-        mg.warn_resumed_limits(config, str(tmp_path))
+        mg.check_resumed_limits({'spider_eos_dir': str(tmp_path)}, {}, config)
     assert len(caplog.records) == int(reads)
 
 
@@ -357,31 +342,44 @@ def test_the_derivation_ends_the_range_at_the_edge_of_the_eos_table(tmp_path):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'P, valid_gpa, clipped',
-    [([0.0, 151.0, 900.0], 0.0, 1), ([0.0, 500.0, 1010.0, 1100.0], 500.0, 0)],
-    ids=['ceiling_between_the_table_pressures', 'past_the_last_table_pressure'],
-)
-def test_the_range_ends_at_the_table_edge_between_and_past_its_pressures(
-    tmp_path, P, valid_gpa, clipped
-):
-    """The ceiling is that of the row pressure, not of the nearest table pressure (their
-    difference is 49 K here), and no row past the last table pressure counts."""
+def test_the_ceiling_is_that_of_the_row_pressure(tmp_path):
+    """A row 20 K above the ceiling at 151 GPa ends the range; the nearest table pressure, 200 GPa,
+    has a ceiling 49 K higher."""
     _write_eos_tables(tmp_path)
-    P = np.array(P) * GPA
-    T = _table_T(P, S_MAX) + np.where(P == 151.0 * GPA, 20.0, -500.0)
-    pt = _write_pt(tmp_path / 'c.dat', P, T)
+    P = np.array([0.0, 151.0, 900.0]) * GPA
+    pt = _write_pt(tmp_path / 'c.dat', P, _table_T(P, S_MAX) + [-500.0, 20.0, -500.0])
     summary = wrapper._derive_ps_melting_curve(
         str(pt), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat'), label='c'
     )
-    assert summary['P_valid_to'] == pytest.approx(valid_gpa * GPA)
-    assert summary['n_clipped_above'] == clipped
+    assert summary['P_valid_to'] == 0.0
+    assert summary['n_clipped_above'] == 1
 
 
 @pytest.mark.physics_invariant
-def test_the_range_ends_where_the_entropies_of_the_two_curves_cross(tmp_path):
-    """The melt table is 400 K hotter than the solid table at 1 entropy here, so a liquidus less
-    than 400 K above the solidus gets the lower entropy, although its temperature is higher."""
+@pytest.mark.parametrize('late', ['solidus', 'liquidus'])
+def test_rows_past_the_last_table_pressure_are_left_out_of_the_entropy_curve(tmp_path, late):
+    """The tables end at 1000 GPa. 2 later rows of either file would share that pressure, with an
+    undefined entropy gradient above the row at 500 GPa. The other curve goes to 1000 GPa."""
+    _write_eos_tables(tmp_path)
+    paths = {}
+    for name, dT in (('solidus', -1500.0), ('liquidus', -500.0)):
+        P = (
+            np.array([0.0, 500.0, 1010.0, 1100.0] if name == late else [0.0, 500.0, 1000.0])
+            * GPA
+        )
+        paths[name] = str(_write_pt(tmp_path / f'{name}.dat', P, _table_T(P, S_MAX) + dT))
+    wrapper._override_melting_curves_from_pt(str(tmp_path), *paths.values(), name='X')
+    assert mg.read_limits(str(tmp_path))['valid_to'] == pytest.approx(500.0 * GPA)
+    P_out = {name: np.loadtxt(tmp_path / f'{name}_P-S.dat')[:, 0] for name in paths}
+    np.testing.assert_allclose(P_out.pop(late), [0.0, 500.0])
+    np.testing.assert_allclose(*P_out.values(), [0.0, 500.0, 1000.0])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('gap, valid_gpa', [(200.0, 100.0), (400.0, 100.0), (401.0, 300.0)])
+def test_the_range_ends_where_the_entropy_of_fusion_is_not_positive(tmp_path, gap, valid_gpa):
+    """The melt table is 400 K hotter than the solid table at 1 entropy here, so a liquidus 400 K
+    above the solidus gets the same entropy and a closer one a lower entropy."""
     P_eos, S_eos = np.linspace(0.0, 1.0e12, 11), np.linspace(100.0, S_MAX, 30)
     _write_synthetic_ps_phase_table(tmp_path / 'temperature_solid.dat', P_eos, S_eos, _table_T)
     _write_synthetic_ps_phase_table(
@@ -389,11 +387,11 @@ def test_the_range_ends_where_the_entropies_of_the_two_curves_cross(tmp_path):
     )
     P = np.array([0.0, 100.0, 200.0, 300.0])
     T_sol = 2000.0 + P
-    sol, liq = _pair(tmp_path, P, T_sol, T_sol + [600.0, 600.0, 200.0, 600.0])
+    sol, liq = _pair(tmp_path, P, T_sol, T_sol + [600.0, 600.0, gap, 600.0])
     wrapper._override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='X')
     limits = mg.read_limits(str(tmp_path))
-    assert limits['valid_to'] == pytest.approx(100.0 * GPA)
-    assert limits['reason'] == 'the solidus entropy lies above the liquidus entropy'
+    assert limits['valid_to'] == pytest.approx(valid_gpa * GPA)
+    assert ('entropy of fusion' in limits['reason']) == (valid_gpa < 300.0)
 
 
 def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path):
@@ -447,7 +445,7 @@ def test_the_derivation_stores_the_range_and_warns_about_a_late_first_row(
         'set': 'my_set',
         'valid_from': pytest.approx(first_gpa * GPA),
         'valid_to': pytest.approx(500.0 * GPA),
-        'reason': 'the liquidus reaches the edge of its EOS table',
+        'reason': 'a curve reaches the edge of its EOS table',
     }
     messages = [r.getMessage() for r in caplog.records]
     assert sum("'my_set' start at" in m for m in messages) == warns
@@ -458,11 +456,13 @@ def test_solve_structure_checks_the_solved_structure(tmp_path, monkeypatch, stop
     """The check reads the pressures of the new structure, not those of the row before it."""
     monkeypatch.setattr(
         wrapper,
-        'determine_interior_radius_with_dummy',
+        'determine_interior_radius_with_zalmoxis',
         lambda dirs, config, hf_all, hf_row, *a, **k: hf_row.update(P_cmb=431.0 * GPA),
     )
-    config = _run_config('dummy')
+    config = _run_config('zalmoxis')
     config.planet = SimpleNamespace(mass_tot=1.0)
+    config.orbit = SimpleNamespace(module=None)
+    config.params = SimpleNamespace(stop=SimpleNamespace(solid=SimpleNamespace(phi_crit=0.01)))
     limits = {'set': 'my_set', 'valid_from': 0.0, 'reason': 'r'}
     mg.write_limits(str(tmp_path), limits | {'valid_to': (430.0 if stop else 432.0) * GPA})
     dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
@@ -531,33 +531,6 @@ def test_a_structure_update_checks_the_new_structure(tmp_path):
         config = _mock_config()
         wrapper.update_structure_from_interior(_mock_dirs(), config, row, interior, True)
     assert interior.structure_stale is False
-
-
-@pytest.mark.parametrize(
-    'solver, expected',
-    [(None, 380.0e9), (SimpleNamespace(_P_basic_flat=np.array([391.0e9, 2.0e5])), 391.0e9)],
-    ids=['spider', 'aragog'],
-)
-def test_the_spider_structure_stores_its_deepest_pressure(monkeypatch, solver, expected):
-    """SPIDER gives its levels; Aragog gives its basic nodes, which reach the core."""
-    for name in ('calculate_core_mass', 'update_gravity', 'update_planet_mass', 'run_interior'):
-        monkeypatch.setattr(wrapper, name, lambda *a, **k: None)
-    monkeypatch.setattr(wrapper, 'calc_target_elemental_inventories', lambda *a: None)
-    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 10)
-    interior = SimpleNamespace(pres=np.linspace(1.0e5, 380.0e9, 10), aragog_solver=solver)
-    monkeypatch.setattr(wrapper, 'Interior_t', lambda *a, **k: interior)
-    root = SimpleNamespace(converged=True, root=6.4e6)
-    monkeypatch.setattr(wrapper.optimise, 'root_scalar', lambda f, **k: root)
-    config = _run_config(energetics='dummy')
-    config.interior_struct.eos_dir = None
-    deepest = []
-    for override in (6.4e6, None):
-        config.planet = SimpleNamespace(R_int_override=override, mass_tot=1.0)
-        dirs = {}
-        wrapper.determine_interior_radius(dirs, config, None, {'M_planet': 6.0e24}, '/o')
-        deepest.append(dirs.get('mantle_pressure_max'))
-    assert deepest[0] == pytest.approx(expected, rel=1e-12), 'R_int_override'
-    assert deepest[1] == pytest.approx(expected, rel=1e-12), 'secant'
 
 
 @pytest.mark.parametrize(
@@ -630,36 +603,20 @@ def test_the_mesh_of_zalmoxis_stays_in_the_range_of_its_files(
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('P_aragog, stops', [(398.0, True), (300.0, False)])
-def test_aragog_on_the_dummy_structure_is_checked_at_its_own_pressure(
-    tmp_path, P_aragog, stops
+@pytest.mark.parametrize('module', ['dummy', 'spider'])
+@pytest.mark.parametrize('P_aragog, stops', [(398.0, True), (300.0, False), (None, True)])
+def test_a_solver_that_integrates_its_own_pressure_is_checked_at_that_pressure(
+    tmp_path, module, P_aragog, stops
 ):
-    """The dummy structure gives Aragog no mesh, so Aragog integrates another pressure than the
-    P_cmb of the row. Only the pressure of Aragog decides, before its first solve."""
-    from tests.interior_energetics.test_wrapper import _make_run_interior_config
-
-    config = _make_run_interior_config(prevent_warming=False, module='aragog')
-    config.interior_struct = _run_config('dummy').interior_struct
-    config.interior_energetics.const_properties = False
+    """Aragog gives its basic nodes, whatever P_cmb the row holds; SPIDER writes P_cmb."""
     limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': 397.0 * GPA, 'reason': 'r'}
     mg.write_limits(str(tmp_path), limits)
-    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
-    interior = SimpleNamespace(
-        aragog_fail_count=0,
-        aragog_solver=SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA),
-    )
-    runner = MagicMock()
-    runner.run_solver.side_effect = KeyError('solve')
-    row = {'P_cmb': (700.0 - P_aragog) * GPA}
-    expected = mg.MeltingCurveRangeError if stops else KeyError
-    with (
-        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
-        patch.object(wrapper, 'lid_flux_provider', return_value=None),
-        pytest.raises(expected, match='reaches 398 GPa' if stops else 'solve'),
-    ):
-        wrapper.run_interior(dirs, config, None, row, interior)
-    assert runner.run_solver.called != stops
-    assert dirs['mantle_pressure_max'] == pytest.approx(P_aragog * GPA)
+    solver = P_aragog and SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA)
+    row = {'P_cmb': (302.0 if P_aragog == 398.0 else 400.0) * GPA}
+    args = {'spider_eos_dir': str(tmp_path)}, row, _run_config(module), solver
+    message = _stop(mg.check_solver, *args)
+    assert (message != '') == stops, message
+    assert stops is False or f'reaches {P_aragog or 400.0:.0f} GPa' in message
 
 
 def test_a_structure_without_zalmoxis_does_not_read_its_mantle_mixture(tmp_path):
@@ -681,8 +638,8 @@ def test_a_run_with_constant_properties_reads_no_limits(tmp_path, const_properti
     _write_eos_tables(tmp_path)
     sol, liq = _grid_pair(tmp_path, cross_gpa=475.0)
     wrapper._override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='my_set')
-    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
+    dirs = {'spider_eos_dir': str(tmp_path)}
     args = dirs, {'P_cmb': 480.0 * GPA}, _run_config(const_properties=const_properties)
-    message = _stop(mg.check_structure, *args)
+    message = _stop(mg.check_solver, *args)
     assert (message == '') == const_properties, message
     assert ('valid to 474 GPa' in message) != const_properties
