@@ -2561,7 +2561,8 @@ def has_solver_clock(row, interior_module: str) -> bool:
 
 def interior_state_time(row, interior_module: str) -> float:
     """Time [yr] of the interior state behind a helpfile row (`has_solver_clock`)."""
-    return row['ps0d_time_yr' if has_solver_clock(row, interior_module) else 'Time']
+    own_clock = has_solver_clock(row, interior_module)
+    return row['ps0d_time_yr'] if own_clock else row['Time']
 
 
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:

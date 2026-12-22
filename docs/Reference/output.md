@@ -170,7 +170,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_dt_yr` | `yr` | next orbital substep for ps0d | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, utils |
-| `ps0d_time_yr` | `yr` | interior time up to which the ps0d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, main loop, utils |
+| `ps0d_time_yr` | `yr` | interior time up to which the ps0d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, utils |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |

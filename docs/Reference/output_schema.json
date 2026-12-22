@@ -565,7 +565,6 @@
       ],
       "consumers": [
         "interior_energetics",
-        "main loop",
         "utils"
       ],
       "consumers_possible": []
