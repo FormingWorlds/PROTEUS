@@ -1400,3 +1400,59 @@ def test_a_set_without_a_valid_row_prints_the_fault_apart_from_the_mantle():
         mg.check_limits(limits, 300.0001 * GPA)
     assert 'from 300 GPa; the mantle reaches 300.0001 GPa' in str(exc.value)
     assert str(exc.value).startswith("melting curves 'X' fail the order check")
+
+
+def _run_config(module='spider', mantle='WolfBower2018:MgSiO3', const_properties=False):
+    """The config fields that the structure check reads, with Aragog energetics."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        interior_struct=SimpleNamespace(
+            module=module, melting_dir='my_set', zalmoxis=SimpleNamespace(mantle_eos=mantle)
+        ),
+        interior_energetics=SimpleNamespace(module='aragog', const_properties=const_properties),
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('pad_pa, stops', [(0.0, False), (5.0e4, True)])
+def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, stops):
+    """Mesh nodes at P = 0 past a surface stop are padding: a set from 1 bar passes under a
+    1 bar surface. A real node at 0.5 bar, where the set has no value, stops the run."""
+    from proteus.utils import data as data_mod
+
+    P = np.linspace(1.0e5, 400.0 * GPA, 50)
+    pair = [
+        _write_pt(tmp_path / f'{k}.dat', P, 1500.0 + d + P / GPA)
+        for k, d in (('s', 0), ('l', 300))
+    ]
+    monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, **k: pair)
+    (tmp_path / 'data').mkdir()
+    mesh = np.zeros((5, 2))
+    mesh[:, 1] = [140.0 * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa]
+    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh)
+    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}, _run_config('zalmoxis')
+    if stops:
+        with pytest.raises(mg.MeltingCurveRangeError, match='first row at 0 GPa'):
+            mg.check_structure(*args)
+    else:
+        _no_stop(mg.check_structure, *args)
+
+
+@pytest.mark.parametrize('const_properties', [True, False])
+def test_a_run_with_constant_properties_reads_no_limits(tmp_path, const_properties):
+    """A set valid to 474 GPa stops a mantle that reaches 480 GPa, unless the solver uses
+    constant properties and reads no melting curves."""
+    from proteus.interior_energetics.wrapper import _override_melting_curves_from_pt
+
+    for name in ('temperature_melt.dat', 'temperature_solid.dat'):
+        _write_eos_table(tmp_path / name)
+    sol, liq = _grid_pair(tmp_path, cross_gpa=475.0)
+    _override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='my_set')
+    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
+    args = dirs, {'P_cmb': 480.0 * GPA}, _run_config(const_properties=const_properties)
+    if const_properties:
+        _no_stop(mg.check_structure, *args)
+    else:
+        with pytest.raises(mg.MeltingCurveRangeError, match='474 GPa'):
+            mg.check_structure(*args)

@@ -6829,23 +6829,41 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert ReadStatus(tmp_path) == 25
 
 
-class _StopAtCleanDir(Exception):
-    pass
-
-
 @pytest.mark.unit
-def test_start_clears_the_melting_curve_warnings_of_an_earlier_run(tmp_path):
-    """Each run in a process warns again on a melting-curve set (inference workers loop over start)."""
-    from proteus.interior_energetics import melting_guard as mg
-
-    p = _make_proteus_instance(tmp_path, struct_module='dummy')
-    mg._warned_records.add(('file start', 'earlier run', ('s.dat',)))
-    with (
-        patch('proteus.proteus.CleanDir', side_effect=_StopAtCleanDir),
-        pytest.raises(_StopAtCleanDir),
-    ):
-        p.start()
-    assert not mg._warned_records
+@pytest.mark.parametrize(
+    'stored, mantle, message',
+    [
+        (None, 'WolfBower2018:MgSiO3', "no pressure limits of the melting curves 'my_set'"),
+        (
+            'Monteux-600',
+            'WolfBower2018:MgSiO3',
+            "'Monteux-600', but melting_dir names 'my_set'",
+        ),
+        ('my_set', 'WolfBower2018:MgSiO3', None),
+        (None, 'PALEOS:MgSiO3', None),
+    ],
+)
+def test_resume_names_melting_curves_without_matching_limits(
+    tmp_path, caplog, stored, mantle, message
+):
+    """A resumed run warns once when its folder holds no pressure limits for the curves it
+    reads, or those of another set; a PALEOS mantle reads no melting_dir and gives no warning."""
+    p = _make_resume_main_loop_proteus(tmp_path)
+    p.config.interior_struct.melting_dir = 'my_set'
+    p.config.interior_struct.zalmoxis.mantle_eos = mantle
+    p.config.interior_energetics.const_properties = False
+    eos_dir = tmp_path / 'data' / 'spider_eos'
+    eos_dir.mkdir(parents=True)
+    if stored:
+        limits = '{"set": "%s", "valid_to": 7e11, "reason": "table edge"}' % stored
+        (eos_dir / 'melting_curve_limits.json').write_text(limits)
+    with caplog.at_level('WARNING'):
+        _run_resumed_loop_until_stop(
+            p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
+        )
+    found = [r.getMessage() for r in caplog.records if r.name.endswith('melting_guard')]
+    assert len(found) == (message is not None)
+    assert message is None or message in found[0]
 
 
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
