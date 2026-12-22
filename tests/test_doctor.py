@@ -4460,11 +4460,15 @@ def _socrates_and_agni(tmp_path, wrapper: bool, agni: bool = True) -> dict:
 
 
 def _all_checks(dirs: dict) -> list:
-    """run_all_checks on the PROTEUS directories ``dirs``, without the package and pin checks."""
-    from proteus.doctor import run_all_checks
+    """run_all_checks on the PROTEUS directories ``dirs``, without the package and pin checks.
 
+    The package check is a stub, since the real one calls git in the installed checkouts."""
+    from proteus.doctor import PASS, CheckResult, run_all_checks
+
+    package = CheckResult('package', 'versions', PASS, 'not checked')
     with (
         patch('proteus.doctor._dependency_specs', return_value={}),
+        patch('proteus.doctor.check_python_package', return_value=package),
         patch('proteus.doctor._module_pins', return_value={}),
         patch('proteus.doctor.get_proteus_directories', return_value=dirs),
     ):
@@ -4474,7 +4478,8 @@ def _all_checks(dirs: dict) -> list:
 @pytest.mark.parametrize('wrapper', [False, True], ids=['wrapper missing', 'wrapper built'])
 def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     """A SOCRATES build without the wrapper library of AGNI fails the doctor with the command that
-    builds it; with the library the check passes."""
+    builds it; with the library the check passes. The fix is manual here, as the AGNI folder of the
+    test is no git clone."""
     from proteus.doctor import FAIL, PASS
 
     dirs = _socrates_and_agni(tmp_path, wrapper)
@@ -4485,7 +4490,8 @@ def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     if wrapper:
         assert result.fix_cmd is None
     else:
-        assert result.auto_fixable
+        assert result.auto_fixable is False
+        assert 'AGNI folder: not a git clone of its own' in result.message
         fix = [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
         assert shlex.split(result.fix_cmd) == fix
 
@@ -4526,7 +4532,8 @@ def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
     tmp_path, monkeypatch, case, rad_status
 ):
     """Without an installed AGNI, or without a SOCRATES build in RAD_DIR, there is no wrapper to
-    expect: the check gives no result, and the RAD_DIR check reports the missing build."""
+    expect: the check gives no result, and the RAD_DIR check reports the missing build. An absent
+    AGNI is installed by ``proteus update``."""
     from proteus import doctor
 
     dirs = _socrates_and_agni(tmp_path, wrapper=False, agni=case != 'no AGNI')
@@ -4542,3 +4549,5 @@ def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
     results = _all_checks(dirs)
     assert 'SOCRATES wrapper' not in [r.name for r in results]
     assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]
+    if case == 'no AGNI':  # no clone to protect, so its install stays automatic
+        assert [r.auto_fixable for r in results if r.name == 'AGNI'] == [True]

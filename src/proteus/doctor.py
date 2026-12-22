@@ -1461,6 +1461,24 @@ def below_floor_fixes() -> list[str]:
     return [f'{p}: {r.fix_cmd}' for p, r in results.items() if r.status == FAIL]
 
 
+def _hold_agni_fixes(results: list[CheckResult], agni_dir: str) -> None:
+    """Make each fix that runs ``tools/get_agni.sh`` manual while AGNI holds local work.
+
+    The script checks out the pinned commit in the AGNI folder. ``cli._agni_update_blocker``
+    decides, as for ``proteus update-all``, and its reason is added to the message.
+    """
+    moving = [r for r in results if r.auto_fixable and 'tools/get_agni.sh' in (r.fix_cmd or '')]
+    if not moving or not _is_git_module_present(agni_dir):
+        return
+    from .cli import _agni_update_blocker
+
+    if found := _agni_update_blocker(Path(agni_dir)):
+        note = f'; not automatic, as the fix checks out the AGNI pin. AGNI folder: {found}'
+        for r in moving:
+            r.auto_fixable = False
+            r.message += note
+
+
 def run_all_checks() -> list[CheckResult]:
     """Run all diagnostic checks. Returns a flat list of results.
 
@@ -1589,6 +1607,7 @@ def run_all_checks() -> list[CheckResult]:
                 )
             )
 
+    _hold_agni_fixes(results, dirs.get('agni', ''))
     return results
 
 

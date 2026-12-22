@@ -3524,7 +3524,7 @@ def test_update_leaves_an_agni_clone_with_a_local_commit_where_it_is(
     out = capsys.readouterr().out
     assert _git(site.agni, 'rev-parse', 'HEAD') == local
     assert 'bash tools/get_agni.sh' in out
-    assert 'AGNI holds 1 local commit' in out
+    assert 'AGNI folder: 1 local commit' in out
     assert 'Fixing: ' not in out
 
     _git(site.agni, 'checkout', '-q', '--detach', site.commits[0])
@@ -3533,7 +3533,7 @@ def test_update_leaves_an_agni_clone_with_a_local_commit_where_it_is(
     out = capsys.readouterr().out
     assert _git(site.agni, 'rev-parse', 'HEAD') == site.commits[1]
     assert 'Fixing: ' in out
-    assert 'AGNI holds' not in out
+    assert 'not automatic' not in out
 
 
 @pytest.mark.unit

@@ -87,7 +87,7 @@ If the wrapper is missing, use the absolute path in the `fix:` line. This fix ne
 | The variable is set, but the path does not exist | warn | Correct the value. The doctor prints no fix line. | No |
 | `RAD_DIR` exists, but `bin/radlib.a` is missing | warn | SOCRATES is not compiled. The doctor prints no fix line. See the command below. | No |
 | `$RAD_DIR/julia/lib/libSOCRATES_C.so` exists | ok | Nothing | |
-| `$RAD_DIR/julia/lib/libSOCRATES_C.so` is missing | FAIL | `RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes |
+| `$RAD_DIR/julia/lib/libSOCRATES_C.so` is missing | FAIL | `RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
 
 !!! warning "Save untracked files before you reinstall SOCRATES"
     In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The second part rebuilds AGNI and needs Julia.
@@ -231,8 +231,8 @@ For AGNI, SOCRATES and Obliqua, the doctor compares the commit of the checkout w
 | The AGNI folder is missing or empty | FAIL | `bash tools/get_agni.sh` | Yes |
 | The SOCRATES folder is missing or empty | FAIL | `bash tools/get_socrates.sh "$RAD_DIR"`. With `RAD_DIR` not set: `bash tools/get_socrates.sh` | Yes |
 | The Obliqua folder is missing or empty | warn | `bash tools/get_obliqua.sh` | Yes |
-| AGNI is not at its pin | warn | `bash tools/get_agni.sh` | Yes |
-| SOCRATES is not at its pin | warn | `bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0` | Yes |
+| AGNI is not at its pin | warn | `bash tools/get_agni.sh` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
+| SOCRATES is not at its pin | warn | `bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
 | Obliqua is not at its pin | warn | `bash tools/get_obliqua.sh --force <folder>` | No |
 | Obliqua is at its pin, with no `Manifest.toml` | warn | `bash tools/get_obliqua.sh`, which instantiates its Julia environment | Yes |
 
@@ -254,6 +254,16 @@ The Obliqua fix replaces the folder with a new clone at the pin, so you run it b
 
     To change which versions PROTEUS pins, see
     [Updating module pins](update_module_pins.md).
+
+##### AGNI with work of your own
+
+`tools/get_agni.sh` checks out the pinned commit in the AGNI folder. `proteus update` runs no fix with this script in 3 cases:
+
+- AGNI has modified tracked files.
+- AGNI has commits that are on no remote branch and under no tag.
+- The folder is not a git clone of its own, or Git cannot read its state.
+
+The line of the check then ends with the reason. Before you run the fix by hand, save your work. The command `git -C AGNI branch my-agni-work` keeps the commits on a branch.
 
 ### JSON output
 
