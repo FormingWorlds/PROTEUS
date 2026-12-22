@@ -17,7 +17,6 @@ import pytest
 
 pytest.importorskip('calliope')
 
-from proteus.interior_chem import redox
 from proteus.outgas.calliope import calc_surface_pressures
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
@@ -27,17 +26,9 @@ from tests.outgas._calliope_helpers import (  # noqa: F401
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
-# P_surf [bar] of the seeded low-H cold start. At 1 bar sastre27 uses the Hirschmann fit.
-_LOW_H_P_SURF = {'fischer': 24.8673, 'hirschmann': 25.0959}
+# P_surf [bar] of the seeded low-H cold start; sastre27 is the Hirschmann (2021) fit at 1 bar.
+_LOW_H_P_SURF = 25.0959
 _LOW_H_REL = 1e-4
-
-
-def _low_h_p_surf():
-    """Return the low-H reference pressure [bar] for the selected IW buffer."""
-    model = 'hirschmann' if redox.IW_BUFFER == 'sastre27' else redox.IW_BUFFER
-    if model not in _LOW_H_P_SURF:
-        pytest.fail(f'no pinned low-H P_surf for the IW buffer {model!r}')
-    return _LOW_H_P_SURF[model]
 
 
 def _cold_start(caller_seed, config=None):
@@ -106,11 +97,10 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 
 @pytest.mark.physics_invariant
 def test_seeded_low_h_cold_start_returns_the_physical_root(tmp_path, monkeypatch):
-    """The low-H root at IW+2 and 1500 K is independent of the CALLIOPE default."""
-    import calliope.oxygen_fugacity as fug
+    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root whatever the
+    default buffer of CALLIOPE is: positive H2O and H2, and each element closes."""
     import calliope.solve as solve
 
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
     monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
     config = _cold_start_config()
     config.outgas.fO2_shift_IW = 2.0
@@ -120,25 +110,11 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(tmp_path, monkeypatch
     calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
-    assert hf_row['P_surf'] == pytest.approx(_low_h_p_surf(), rel=_LOW_H_REL)
+    assert hf_row['P_surf'] == pytest.approx(_LOW_H_P_SURF, rel=_LOW_H_REL)
     gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
         assert abs(held - m) <= gate, e
-
-
-def test_low_h_pin_follows_the_iw_buffer_and_names_a_buffer_without_a_pin(monkeypatch):
-    """The two 1 bar fits have distinct pressure pins. An unknown buffer fails by name."""
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'fischer')
-    fischer = _low_h_p_surf()
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'hirschmann')
-    hirschmann = _low_h_p_surf()
-    assert hirschmann != pytest.approx(fischer, rel=_LOW_H_REL)
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'sastre27')
-    assert _low_h_p_surf() == hirschmann
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'oneill')
-    with pytest.raises(pytest.fail.Exception, match="IW buffer 'oneill'"):
-        _low_h_p_surf()
 
 
 def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):

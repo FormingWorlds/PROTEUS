@@ -46,7 +46,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Fraction of the mantle mass; the oxygen rise of an 8.6 M_E IW+2 case stays within 6e-5.
 O_RISE_WARN_FRAC = 1e-3
-# Temperature range [K] of the IW buffer of each outgassing module.
+# Temperature range [K] of IW_BUFFER (proteus.interior_chem.redox), per outgassing module.
 BUFFER_T_RANGE_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (1000.0, 3000.0)}
 
 
@@ -105,11 +105,6 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     module = config.outgas.module
     if module not in BUFFER_T_RANGE_K:
         return
-    if module == 'calliope':
-        from proteus.interior_chem.redox import IW_BUFFER
-
-        if IW_BUFFER not in ('sastre27', 'hirschmann'):
-            return
     lo, hi = BUFFER_T_RANGE_K[module]
     seed = _column(hf_all.get('T_O_seed'), len(hf_all))  # 0 without a seed
     seed_lo = 833.0 if module == 'atmodeller' else lo  # a colder seed uses its own buffer

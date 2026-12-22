@@ -42,37 +42,11 @@ def dummy_run():
     runner.start(offline=True)
 
 
-def _status_reference():
-    """Return the status for the IW buffer used in the solve at 1 bar."""
-    from proteus.interior_chem.redox import IW_BUFFER
-
-    model = 'hirschmann' if IW_BUFFER == 'sastre27' else IW_BUFFER
-    ref = ref_dir / f'status_{model}'
-    if not ref.is_file():
-        pytest.fail(f'no reference status of the all-dummy run for the IW buffer {IW_BUFFER!r}')
-    return ref
-
-
-def test_status_reference_follows_the_iw_buffer(monkeypatch):
-    """Each IW buffer with a reference gets its own status; a buffer without one fails by name."""
-    import calliope.oxygen_fugacity as fo2
-
-    from proteus.interior_chem import redox
-
-    monkeypatch.setattr(fo2, 'DEFAULT_FO2_MODEL', 'fischer')
-    for model, status in [('fischer', '15'), ('hirschmann', '13'), ('sastre27', '13')]:
-        monkeypatch.setattr(redox, 'IW_BUFFER', model)
-        assert _status_reference().read_text().splitlines()[0] == status
-    monkeypatch.setattr(redox, 'IW_BUFFER', 'oneill')
-    with pytest.raises(pytest.fail.Exception, match="IW buffer 'oneill'"):
-        _status_reference()
-
-
 # run the integration
 @pytest.mark.slow
 def test_dummy_run(dummy_run):
-    """The dummy run ends with the status for the selected IW buffer."""
-    assert filecmp.cmp(out_dir / 'status', _status_reference(), shallow=False)
+    """The all-dummy run reaches its target time (status 13), as the stored status file says."""
+    assert filecmp.cmp(out_dir / 'status', ref_dir / 'status', shallow=False)
     # Discrimination: the bit-comparison above would pass on two empty
     # files. Pin a non-zero size so a regression that emitted an empty
     # status file (or skipped the write entirely) is caught.

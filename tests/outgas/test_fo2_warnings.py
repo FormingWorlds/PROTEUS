@@ -361,27 +361,17 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'buffer,default,warnings',
-    [('sastre27', 'fischer', 1), ('hirschmann', 'fischer', 1), ('fischer', 'hirschmann', 0)],
-)
-def test_buffer_warning_follows_the_iw_buffer_of_the_solve(
-    caplog, monkeypatch, buffer, default, warnings
-):
-    """Only the selected CALLIOPE fit determines whether 3500 K exceeds its range, for a row
-    and for the O seed."""
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_the_library_default_does_not_change_the_buffer_warnings(caplog, monkeypatch, module):
+    """The solves name their buffer: a CALLIOPE with Fischer (2011) as its default still warns
+    for a row and for an O seed at 3500 K."""
     import calliope.oxygen_fugacity as fug
 
-    from proteus.interior_chem import redox
-
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', default)
-    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
-    rows = _rows([0.0, 0.0], T=[2000.0, 3500.0])
-    assert _run(_config(), rows, caplog)[1] == warnings
-    assert _run(_config(module='atmodeller'), rows, caplog)[1] == 1
-    assert 'The O seed is made' not in caplog.text
-    _run(_config(), rows.iloc[:1].assign(T_O_seed=3500.0), caplog)
-    assert caplog.text.count('The O seed is made') == warnings
+    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
+    rows = _rows([0.0, 0.0], T=[2000.0, 3500.0]).assign(T_O_seed=3500.0)
+    assert _run(_config(module=module), rows.iloc[:1], caplog)[1] == 0
+    assert caplog.text.count('The O seed is made') == 1
+    assert _run(_config(module=module), rows, caplog)[1] == 1
 
 
 _FIXED = 'its fO2 there is an extrapolation'
@@ -442,17 +432,6 @@ def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
     assert len(first) == (named is not None) and (named is None or named in first[0])
     _run(config, hf, caplog)
     assert [m for m in caplog.messages if 'The O seed is made' in m] == first
-
-
-@pytest.mark.physics_invariant
-def test_buffer_warning_needs_no_calliope_default(caplog, monkeypatch):
-    """With no library default the selected fit still warns once on each side."""
-    import calliope.oxygen_fugacity as fug
-
-    monkeypatch.delattr(fug, 'DEFAULT_FO2_MODEL')
-    rows = _rows([0.0] * 3, T=[3500.0, 3600.0, 800.0])
-    assert _run(_config(), rows, caplog)[1] == 2
-    assert '3500.0 K' in caplog.text and '800.0 K' in caplog.text
 
 
 @pytest.mark.physics_invariant
