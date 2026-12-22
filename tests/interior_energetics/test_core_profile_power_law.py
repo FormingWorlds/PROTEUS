@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -292,3 +293,20 @@ def test_shift_assignment_accepts_the_same_values_as_construction(mode, value):
     core.adiabat_pressure_shift = 'none'
     assert core.adiabat_pressure_shift == default
     assert config_core_params(core).get('adiabat_pressure_shift') == default
+
+
+@pytest.mark.parametrize('kind', [np.float32, np.int64, Fraction])
+def test_a_numpy_or_fraction_setting_is_stored_as_a_float(tmp_path, kind):
+    """A grid script can assign any real number [Pa, 1]; the config file and Aragog read floats."""
+    config = read_config_object(Path(__file__).parents[2] / 'input/dummy.toml')
+    core = config.interior_energetics.aragog.core_module
+    core.adiabat_mode = 'power_law'
+    core.adiabat_pressure_shift = kind(7e9)
+    core.adiabat_exponent = kind(1)
+    assert type(core.adiabat_pressure_shift) is float and type(core.adiabat_exponent) is float
+    assert (core.adiabat_pressure_shift, core.adiabat_exponent) == (7e9, 1.0)
+    config.write(str(tmp_path / 'core.toml'))
+    assert (
+        read_config_object(tmp_path / 'core.toml').interior_energetics.aragog.core_module
+        == core
+    )

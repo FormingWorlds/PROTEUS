@@ -73,6 +73,15 @@ def test_accepts_none_probe_discriminates_converters(schema):
     assert by_path['planet.mass_tot']['accepts_none'] is False
 
 
+def test_a_converter_that_reads_the_section_is_documented_with_the_section_defaults(schema):
+    """The core pressure shift takes a number or 'none', and its tie to the law is a constraint."""
+    path = 'interior_energetics.aragog.core_module.adiabat_pressure_shift'
+    shift = next(f for f in schema['fields'] if f['path'] == path)
+    assert shift['type'] == 'float or none' and shift['accepts_none'] is True
+    assert shift['default'] == 'none'
+    assert any(path in c['paths'] for c in schema['constraints'])
+
+
 def test_unannotated_fields_survive_with_declared_types(schema):
     """Fields with no source annotation (edge case: attrs reports type=None)
     must appear with the display type declared in ANNOTATION_OVERRIDES, not
