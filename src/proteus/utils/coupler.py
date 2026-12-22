@@ -1082,8 +1082,6 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
-        # zero reads as no solve recorded: the structure takes the melt fraction of the row
-        'Phi_outgas',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
@@ -2155,6 +2153,20 @@ def GetPostprocessingKeys():
     return keys
 
 
+def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
+    """Add ``Phi_outgas`` [1] to the helpfile of a run that predates the column.
+
+    It is ``Phi_global`` of the last row with an outgassing solve, or of the row itself where
+    no solve is recorded. A helpfile without ``Phi_global`` is returned as it is.
+    """
+    if 'Phi_global' not in hf_all:
+        return hf_all
+    phi = hf_all['Phi_global']
+    if 'outgas_called' in hf_all:
+        phi = phi.where(hf_all['outgas_called'] == 1).ffill().fillna(phi)
+    return hf_all.assign(Phi_outgas=phi)
+
+
 def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None = None):
     """
     Read helpfile from disk CSV file to DataFrame
@@ -2212,6 +2224,8 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
     hf_all = read_helpfile_table(fpath)
 
+    if 'Phi_outgas' in required_columns and 'Phi_outgas' not in hf_all:
+        hf_all = _restore_phi_outgas(hf_all)
     missing = sorted(set(required_columns) - set(hf_all.columns))
     # A run that predates the condensed reservoir held its condensate in
     # `_kg_solid`, so reading the new columns as zero keeps its totals; the

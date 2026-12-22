@@ -7894,8 +7894,12 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'called, expected',
-    [([1, 1, 0, 0], [0.4, 0.3, 0.3, 0.3]), (None, [0.4, 0.3, 0.2, 0.05])],
-    ids=['no outgassing after row 2', 'no record of the calls'],
+    [
+        ([1, 1, 0, 0], [0.4, 0.3, 0.3, 0.3]),
+        ([0, 0, 1, 0], [0.4, 0.3, 0.2, 0.2]),
+        (None, [0.4, 0.3, 0.2, 0.05]),
+    ],
+    ids=['no outgassing after row 2', 'no record before row 3', 'no record of the calls'],
 )
 def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_solve(
     tmp_path, called, expected
