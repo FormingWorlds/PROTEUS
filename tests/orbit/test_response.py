@@ -1189,9 +1189,12 @@ def test_wrong_orbit_rate_still_stops_an_eccentric_planet(monkeypatch, eccentric
         rates[1] *= 1 + 1e-5
         return rates, power
 
-    monkeypatch.setattr(orbit_mod, '_sp1d_rates', wrong)
-    with pytest.raises(RuntimeError, match='angular momentum'):
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError, match='angular momentum'):
+        patch.setattr(orbit_mod, '_sp1d_rates', wrong)
         eccentric_planet('Radau')
+    # The same step with the right rate keeps the limit by a factor of 1000
+    (momentum, _), limits, _ = eccentric_planet('Radau')[1][-1]
+    assert abs(momentum) < 1e-3 * limits[0]
 
 
 @pytest.mark.physics_invariant
