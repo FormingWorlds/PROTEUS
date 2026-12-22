@@ -1102,9 +1102,8 @@ class AragogRunner:
         The solver is on the structure of its snapshot, with the snapshot state as
         its start vector. It moves to the structure of ``hf_row`` through the update
         a running loop makes, which carries the entropy by mass parcel from the
-        earlier mesh. That update reads the core heat before it from a solution, so
-        the start vector is handed to the solver as one for the length of the update.
-        The private solver names used are ``_solution`` and ``_S0``.
+        earlier mesh. For the length of the update the start vector ``_S0`` stands in
+        for the solution, from which ``heat_before_update`` reads the core heat [J].
         """
         solver = interior_o.aragog_solver
         previous = getattr(solver, '_solution', None)
@@ -2765,7 +2764,6 @@ class AragogRunner:
         t_start = float(solver.parameters.solver.start_time)
         t_end = float(solver.parameters.solver.end_time)
         dt_requested = t_end - t_start
-        # The state vector this call starts from; every retry starts from it again.
         if S0_entry is None:
             S0_entry = solver._S0.copy()
         # Pre-rename helpfiles store this column as T_core; fall back so

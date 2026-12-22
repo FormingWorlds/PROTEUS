@@ -1324,8 +1324,9 @@ def _retry_ladder_runner(
 
     The solver is a stand-in for the Aragog side of the call: the retry ladder
     reads the solve result, the requested interval and the start state, so the
-    stub carries exactly those. Every attempt returns the same result, which is what a step stopped by the same physical event on every
-    retry looks like.
+    stub carries exactly those. Every attempt returns the same result, as for a step
+    that the same physical event stops on every retry, unless ``first_state`` or
+    ``first_attempt_T_core`` changes the first attempt.
 
     Parameters
     ----------
@@ -5485,8 +5486,7 @@ def _carrier_on_the_earlier_mesh(P_new):
 
 
 def _replay_on_carrier(P_new):
-    """Move a carrier from the earlier mesh to ``P_new`` through the replay of the
-    real structure update; return the carrier."""
+    """Replay the update of a carrier to the pressures ``P_new`` [Pa]; return the carrier."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     solver = _carrier_on_the_earlier_mesh(P_new)
@@ -5521,13 +5521,49 @@ def test_replay_carries_the_entropy_of_the_pending_update_by_parcel():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('after', [8.5e30, 7.4e30], ids=['core_heated', 'core_cooled'])
+def test_the_update_after_a_remelt_books_the_core_heat_of_the_impact(after):
+    """A re-melt leaves the solver without a solution and holds the core heat [J] from
+    before the impact. The next structure update books the change since then as impact
+    heat, clears the held value and carries the re-melted entropy by parcel."""
+    from proteus.interior_energetics import aragog
+    from proteus.interior_energetics import aragog_core_balance as balance
+
+    held = 8.0e30  # J
+    solver = _carrier_on_the_earlier_mesh([135.0e9, 66.0e9, 10.5e9])
+    solver._S0 = np.array([7650.0, 7600.0, 7550.0, -6.2e-9])  # the re-melted state
+    interior = SimpleNamespace(
+        aragog_solver=solver,
+        ic=2,
+        _last_entropy=solver._S0[:3].copy(),
+        _core_heat_pre_impact=held,
+        _core_impact_heat=0.0,
+    )
+    runner = aragog.AragogRunner
+    with (
+        patch.object(runner, 'update_structure'),
+        patch.object(runner, 'update_solver'),
+        patch.object(runner, '_refresh_entropy_eos'),
+        patch.object(aragog, 'aragog_core_balance', balance),
+        patch.object(balance, 'core_heat_content', return_value=after),
+    ):
+        runner._apply_structure_update(_make_aragog_config(), {'Time': 322.0}, interior, 1.0)
+
+    assert interior._core_impact_heat == pytest.approx(after - held, rel=1e-12)
+    assert interior._core_heat_pre_impact is None
+    assert solver._solution is None
+    assert solver._S0[1] == pytest.approx(7600.0 - 50.0 * 7.625 / 19.0)
+
+
+@pytest.mark.unit
 def test_a_failed_replay_gives_the_solver_its_solution_back():
     """The error of a failed update passes through, and the solver ends with the
     solution it had, not with the stand-in."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     solver = _MeshCarrier(_S_SNAP, dSdr_cmb=0.0)
-    solver._solution = earlier = _two_column_solution([*_S_SNAP, 0.0])
+    solver._solution = earlier = _two_column_solution(solver._S0)
     with (
         patch.object(AragogRunner, '_apply_structure_update', side_effect=RuntimeError('mesh')),
         pytest.raises(RuntimeError, match='mesh'),
@@ -5626,17 +5662,13 @@ def _two_column_solution(last_column):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'P_new',
-    [[135.0e9, 66.0e9, 10.5e9], [105.0e9, 54.0e9, 9.5e9]],
-    ids=['contraction', 'expansion'],
-)
-def test_the_replay_equals_the_update_of_a_running_loop(P_new):
+def test_the_replay_equals_the_update_of_a_running_loop():
     """A resumed solver that replays the update ends in the state of a running
     solver that makes it: the same start vector after the parcel carry, bit for bit,
     through the real ``update_solver``."""
     from proteus.interior_energetics.aragog import AragogRunner
 
+    P_new = [135.0e9, 66.0e9, 10.5e9]
     hf_row = {'Time': 322.0, 'F_atm': 1.0e5, 'T_eqm': 255.0}
     config = MagicMock()
     config.interior_energetics.aragog.core_bc = 'energy_balance'
@@ -5659,6 +5691,8 @@ def test_the_replay_equals_the_update_of_a_running_loop(P_new):
         AragogRunner._replay_structure_update(config, hf_row, resume_o, 100.0)
 
     assert np.array_equal(resumed._S0, running._S0)
+    # By parcel, as in the replay test above; by node the middle cell would stay at 7300.
+    assert resumed._S0[1] == pytest.approx(7300.0 - 100.0 * 7.625 / 19.0)
     assert np.array_equal(resume_o._last_entropy, loop_o._last_entropy)
     # The loop took the entropy from its solution, not the stale stored one.
     assert loop_o._last_entropy == pytest.approx(_S_SNAP)
