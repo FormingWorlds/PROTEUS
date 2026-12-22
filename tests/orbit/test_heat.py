@@ -33,6 +33,7 @@ from tests.orbit.test_response import (
     MSTAR,
     SMA,
     cold,
+    finish_figure,
     hansen_nodes,  # noqa: F401
     kept_modes,
     ocean,
@@ -52,9 +53,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 # Interior profiles of the response table
 PROFILES = ('porosity', *OBLIQUA_PROFILES)
-# Heating per unit mass relative to its mean, and the mass of the layers [kg]
+# Heating per unit mass relative to its mean, and the heated mass of the layers [kg]
 SHAPE = np.array([0.2, 0.9, 1.7])
 LAYERS = np.array([1.0, 2.0, 1.0]) * 1e24
+EDGES = np.array([0.55, 0.7, 0.85, 1.0]) * 6.371e6  # radius of the layer edges [m]
 
 
 class Run:
@@ -70,7 +72,11 @@ class Run:
         self.config = orbit_config()
         self.config.interior_energetics = SimpleNamespace(module=module, heat_tidal=True)
         self.interior = Interior_t(4)
-        self.interior.mass = LAYERS.copy()
+        self.interior.radius = EDGES[::-1] if module == 'spider' else EDGES
+        shells = 4 / 3 * np.pi * np.abs(np.diff(self.interior.radius**3))
+        self.interior.density = LAYERS / shells
+        # SPIDER has a second mass, from the density of its mesh, which it does not heat
+        self.interior.mass = LAYERS * ([1.1, 1.2, 1.8] if module == 'spider' else 1.0)
         self.interior.write_tides = Mock()
         self.clock, self.given = self.row['Time'], 0.0
         self.response = Mock(return_value=self.loss)
@@ -156,9 +162,10 @@ def test_repeated_step_gives_the_interior_the_energy_of_the_orbit(
 
 
 @pytest.mark.physics_invariant
-def test_kept_step_does_not_change_the_heat_by_a_bit(monkeypatch):
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_kept_step_does_not_change_the_heat_by_a_bit(monkeypatch, module):
     """Far from a resonance the interior takes the profile of the call, and nothing is owed."""
-    run = Run(monkeypatch, cold, 1.7, 0.1)
+    run = Run(monkeypatch, cold, 1.7, 0.1, module)
     call = run.interior.tides.copy()
     assert run.plan(4.0).tobytes() == call.tobytes()
     run.step(4.0)
@@ -354,7 +361,7 @@ def test_restart_during_repeated_steps_is_exact(monkeypatch, tmp_path):
     for i, key in enumerate(PROFILES):
         setattr(run.interior, key, (i + 1) * SHAPE)
     run.interior.density, run.interior.mass = 4e3 * SHAPE, LAYERS.copy()
-    run.interior.radius = np.linspace(0.5, 1, 4) * 6.371e6
+    run.interior.radius = EDGES
     get_C_planet(run.row, run.config, run.interior)
 
     def response(row, dirs, interior, *_):
@@ -381,3 +388,48 @@ def test_restart_during_repeated_steps_is_exact(monkeypatch, tmp_path):
         ends.append(state)
     assert ends[0] == ends[1]
     assert ends[0]['tidal_heat_owed'] != 0
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_interior_of_a_despinning_planet_takes_the_energy_lost(monkeypatch, validation_plot):
+    """Heat of the interior against the energy that spin and orbit lose, over 8 steps.
+
+    The energy comes from the state alone: C w^2 / 2 for the spin and -G M m / (2 a) for the
+    orbit. A liquid planet starts at 1.5 orbital frequencies and a cold one at 1.7. In each
+    run the interior stops early after 30 % and 60 % of a step and fails in 1 step. The heat
+    and the heat owed equal the energy after each step to 1e-6, and the heat alone equals it
+    at the end to 1 %. The power of the last call misses it by more than 10 %.
+    """
+    solved, planets = (1, 0.3, 1, 0, 1, 0.6, 1, 1), {}
+    for name, loss, spin, dt in (('Liquid', ocean, 1.5, 300.0), ('Cold', cold, 1.7, 700.0)):
+        run = Run(monkeypatch, loss, spin, 0.1)
+        start, first, call, rows = run.energy(), run.row['Time'], 0.0, [(0.0,) * 4]
+        for part in solved:
+            power = tidal_power(run.tides.call_heat, LAYERS)
+            run.step(dt, solved=part)
+            call += power * run.interior.tidal_dt_yr * secs_per_year
+            lost = start - run.energy()
+            assert run.given + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+            rows.append((run.row['Time'] - first, lost, run.given, call))
+        time, lost, heat, call = planets[name] = np.array(rows).T
+        assert heat[-1] == pytest.approx(lost[-1], rel=0.01)
+        assert np.max(np.abs(call[1:] / heat[1:] - 1)) > 0.1
+        # The failed solve gives no heat, and the next step gives the heat of both
+        assert heat[4] == heat[3] < 0.95 * lost[4]
+        assert heat[5] == pytest.approx(lost[5], rel=1e-6)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
+        for ax, (name, (time, lost, heat, call)) in zip(axes, planets.items()):
+            ax.plot(time / 1e3, lost / 1e26, '-', label='energy lost')
+            ax.plot(time / 1e3, heat / 1e26, 'o', label='heat taken')
+            ax.plot(time / 1e3, call / 1e26, 's', fillstyle='none', label='heat of the call')
+            ax.set_title(f'{name} planet')
+            ax.set_xlabel('Time [kyr]')
+        axes[0].set_ylabel(r'Energy [$10^{26}$ J]')
+        return finish_figure(fig, axes[1])
+
+    validation_plot(figure, 'orbit_response_heat_balance')
