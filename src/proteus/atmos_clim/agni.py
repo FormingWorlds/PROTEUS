@@ -633,7 +633,8 @@ def init_agni_atmos(
         FileNotFoundError
             The spectral file needs the stellar spectrum and ``star_file`` does not exist.
         ValueError
-            The stellar spectrum goes into the spectral file and the path of
+            The opacity file is missing or does not resolve to the companion of the
+            spectral file, or the stellar spectrum needs insertion and the path of
             ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
 
     """
@@ -675,7 +676,16 @@ def init_agni_atmos(
         if not os.path.isfile(star_file):
             UpdateStatusfile(dirs, 20)
             raise FileNotFoundError(f'No stellar spectrum at {star_file}')
-        input_sf = require_spfile_path(dirs, config)
+        # Julia copies a symlink as a link. AGNI then edits the copy in place.
+        base_sf = require_spfile_path(dirs, config)
+        input_sf = os.path.realpath(base_sf)
+        companion = base_sf + '_k'
+        if not os.path.isfile(companion) or os.path.realpath(companion) != input_sf + '_k':
+            UpdateStatusfile(dirs, 20)
+            raise ValueError(
+                f'AGNI needs {companion} to point to a regular file at {input_sf}_k '
+                'beside the resolved spectral file.'
+            )
         input_star = star_file
 
         # The cache is consulted once the aerosol species are known, because they
@@ -765,7 +775,7 @@ def init_agni_atmos(
     # spectrum, and skip the insertion.
     if cache_candidate:
         key = cache_key(
-            input_sf,
+            base_sf,
             star_file,
             config.atmos_clim.spectral_group,
             config.atmos_clim.spectral_bands,
