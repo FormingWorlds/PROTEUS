@@ -122,9 +122,11 @@ def test_each_step_hands_the_solver_one_consistent_moved_structure(tmp_path, sli
         }
 
 
-def _resume(tmp_path, stored, **config):
-    """Start an AragogRunner on the snapshot of a row, with the solver mocked. Returns the
-    calls in order, the interior and the row."""
+def _resume(tmp_path, stored, pending=None, real_update=False, **config):
+    """Start an AragogRunner on the snapshot of a row, with the solver mocked, and the replay of
+    the structure update too unless ``real_update``. ``pending`` is the earlier structure that
+    the search finds. Returns the calls in order, the search, the interior, the row and the
+    table."""
     (tmp_path / 'data').mkdir()
     row, mesh = _row()
     np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh, fmt='%.17e')
@@ -136,9 +138,11 @@ def _resume(tmp_path, stored, **config):
     solver.parameters.solver.end_time = 0.0
     solver.initialize.side_effect = lambda: calls.initialize()
     solver.set_initial_entropy.side_effect = lambda S: calls.set_initial_entropy()
-    interior_o = SimpleNamespace(
-        aragog_solver=None, ic=2, _last_entropy=np.array([7.4e3, 7.3e3, 7.2e3])
-    )
+    file = str(tmp_path / 'data' / 'zalmoxis_output.dat')
+    solver.parameters.mesh = SimpleNamespace(eos_file=file, core_density=1.0e4)
+    solver._S0, solver._last_compression_J = np.array([7.4e3, 7.3e3, 7.2e3]), 1e27
+    solver.reset.side_effect = lambda: calls.reset(solver._solution, np.loadtxt(file))
+    interior_o = SimpleNamespace(aragog_solver=None, ic=2, _last_entropy=solver._S0, tides=None)
     interior_o._last_dSdr_cmb, interior_o.structure_slide = -6.2e-9, None
 
     def _setup(config, build_row, interior_o, outdir, mesh_file=None):
@@ -147,6 +151,8 @@ def _resume(tmp_path, stored, **config):
         )
         interior_o.aragog_solver = solver
 
+    replay = {} if real_update else {'side_effect': calls.replay}
+    replay |= {'wraps': AragogRunner._replay_structure_update} if real_update else {}
     with (
         patch.object(aragog, 'require_cvode'),
         patch.object(aragog, 'ode_solver_name', return_value='CVODE'),
@@ -157,15 +163,14 @@ def _resume(tmp_path, stored, **config):
         patch.object(aragog_resume, 'refuse_another_mesh'),
         patch.object(AragogRunner, 'setup_logger'),
         patch.object(AragogRunner, 'compute_time_step', return_value=4e4) as step,
-        patch.object(AragogRunner, '_pending_structure_update', return_value=None) as search,
+        patch.object(AragogRunner, '_pending_structure_update', return_value=pending) as search,
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+        patch.object(aragog.aragog_core_balance, 'heat_before_update'),
+        patch.object(aragog.aragog_core_balance, 'book_core_across_update'),
         patch.object(AragogRunner, 'setup_solver', side_effect=_setup),
         patch.object(AragogRunner, 'update_solver'),
         patch.object(AragogRunner, '_maybe_install_jax_cvode_factory'),
-        patch.object(
-            AragogRunner,
-            '_replay_structure_update',
-            side_effect=lambda c, row, i, dt, hf_all=None: calls.replay(row, i, dt, hf_all),
-        ),
+        patch.object(AragogRunner, '_replay_structure_update', **replay),
     ):
         table = pd.DataFrame([row])
         AragogRunner(_config(**config), {'output': str(tmp_path)}, row, table, interior_o)
@@ -192,21 +197,61 @@ def test_a_resume_starts_on_the_grid_of_its_snapshot(tmp_path, core_bc, top_cell
     assert {k: build_row[k] for k in KEYS} == {k: stored.row[k] for k in KEYS}
     assert build_row['Time'] == pytest.approx(2e5)
     assert build_row['R_int'] - row['R_int'] == pytest.approx(0.002 * R_INT, rel=1e-9)
-    assert calls.replay.call_args.args == (row, interior_o, 4e4, table)
+    assert calls.replay.call_args.args[1:] == (row, interior_o, 4e4)
+    assert calls.replay.call_args.kwargs['hf_all'] is table
     assert np.array_equal(interior_o.structure_slide.grid, stored.grid)
     assert row == _row()[0]
     assert not search.called
 
 
-def test_a_resume_without_a_stored_grid_takes_the_structure_of_its_row(tmp_path):
-    """A snapshot of a run with the switch off, and a resume with the switch off, use the
-    search for an earlier structure and replay nothing of the slide."""
-    for name, stored, slide in (('new', None, True), ('off', _state(), False)):
-        (tmp_path / name).mkdir()
-        calls, search, interior_o, row, _ = _resume(tmp_path / name, stored, slide=slide)
-        assert [c[0] for c in calls.mock_calls][-1] == 'set_initial_entropy'
-        assert calls.setup_solver.call_args.args == (row, None)
-        assert search.call_count == 1 and interior_o.structure_slide is None
+@pytest.mark.parametrize('found', [False, True], ids=['on its row', 'on an earlier structure'])
+@pytest.mark.parametrize('slide', [True, False])
+def test_a_resume_without_a_stored_grid_searches_for_its_structure(tmp_path, slide, found):
+    """The snapshot of a run with the switch off holds no moved grid, and a resume with the
+    switch off does not read one: the solver starts on the structure of the row, or on the
+    earlier one that the search finds. With the switch on, 1 update moves the grid to the end
+    of the step; with it off, only a pending structure update is applied."""
+    file = str(tmp_path / 'earlier.dat')
+    np.savetxt(file, _planet(1.0, 280.0e5), fmt='%.17e')
+    pending = ({**_row()[0], 'R_int': R_INT}, file) if found else None
+    stored = None if slide else _state()
+    calls, search, interior_o, row, _ = _resume(tmp_path, stored, pending, slide=slide)
+    build_row, grid = calls.setup_solver.call_args.args
+    assert build_row == {**row, 'R_int': R_INT if found else row['R_int']}
+    assert (grid is None) is not found
+    assert calls.replay.call_count == (1 if slide or found else 0)
+    assert all(call.args[3] == pytest.approx(4e4) for call in calls.replay.call_args_list)
+    assert search.call_count == 1 and interior_o.structure_slide is None
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'stored, found',
+    [(True, False), (False, False), (False, True)],
+    ids=['stored grid', 'switched on now', 'switched on with an update pending'],
+)
+def test_the_update_of_a_resume_books_its_compression_once(tmp_path, stored, found):
+    """The update of the resume runs in full: the solver takes the grid at the end of the step
+    once, with the entropy of the snapshot as its solution, which is what the compression work
+    is measured from. The solve of the row starts the next interval of a stored state."""
+    state = _state() if stored else None
+    pending = (_row()[0], None) if found else None
+    calls, _, interior_o, row, _ = _resume(tmp_path, state, pending, real_update=True)
+    assert [c[0] for c in calls.mock_calls][-3:] == [
+        'set_initial_entropy',
+        'reset',
+        'set_initial_entropy',
+    ]
+    (solution, grid), slide = calls.reset.call_args.args, interior_o.structure_slide
+    assert calls.reset.call_count == 1
+    assert np.array_equal(solution.y[:3, -1], [7.4e3, 7.3e3, 7.2e3])
+    assert np.array_equal(grid, slide.grid) and row['R_int'] == grid[-1, 0]
+    assert np.array_equal(slide.solve.mesh, _row()[1])
+    if stored:
+        assert np.array_equal(slide.before.mesh, state.solve.mesh)
+        assert row['struct_slide_q'] == pytest.approx(0.0, abs=1e-12)  # no trend in 1 row
+    else:
+        assert slide.before is None
 
 
 def test_a_missing_snapshot_holds_no_slid_structure(tmp_path):

@@ -1488,18 +1488,22 @@ def test_monotonic_radius_guard_accepts_genuine_contraction(tmp_path):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('miss, kept', [(2.0e3, True), (6.0e3, False)])
+@pytest.mark.parametrize(
+    'step, impacts, kept', [(2.0e3, 0, True), (6.0e3, 0, False), (-1.0e3, 1, True)]
+)
 def test_the_radius_guard_compares_a_solve_with_the_last_solve_when_the_grid_moves(
-    tmp_path, miss, kept
+    tmp_path, step, impacts, kept
 ):
     """The grid moved 5 km inwards since the last solve, 2 km too far. The new solve is 2 km
     above the moved radius and still 3 km below the last solve, so the planet contracted and
-    the solve is kept. A solve 1 km above the last solve is refused, and the moved structure
-    and its file stay, so the slide goes on from the same 2 solves."""
+    the solve is kept, at the position 0 of its interval. A solve 1 km above the last solve is
+    refused, and the moved structure, its position and its file stay, so the slide goes on from
+    the same 2 solves. After a giant impact the row holds the grown planet, whose radius is the
+    bound; the last solve of the smaller planet is not."""
     from proteus.interior_struct.slide import StructureSlide, StructureSolve
 
     R_solve, M_target = 1.2007e7, 5.972e24
-    R_slid = R_solve - 5.0e3
+    R_slid = R_solve + (9.0e3 if impacts else -5.0e3)  # radius of the row [m]
     config = _monotonic_config(module='aragog', temperature_mode='liquidus_super')
     config.interior_struct.zalmoxis.slide_between_updates = True
     interior_o = _monotonic_interior_o()
@@ -1508,12 +1512,15 @@ def test_the_radius_guard_compares_a_solve_with_the_last_solve_when_the_grid_mov
     moved = 'MOVED GRID: R_int=%.6e m\n' % R_slid
     dirs, out_path = _monotonic_dirs(tmp_path, moved)
     hf_row = _monotonic_hf_row(R_slid, M_target=M_target)
+    hf_row |= {'n_impacts_applied': float(impacts), 'struct_slide_q': 0.7}
+    R_new = R_slid + step
 
     _run_monotonic_resolve(
-        config, dirs, hf_row, interior_o, R_int_returned=R_slid + miss, M_target=M_target
+        config, dirs, hf_row, interior_o, R_int_returned=R_new, M_target=M_target
     )
 
-    assert hf_row['R_int'] == pytest.approx(R_slid + (miss if kept else 0.0), rel=1e-12)
+    assert hf_row['R_int'] == pytest.approx(R_new if kept else R_slid, rel=1e-12)
+    assert hf_row['struct_slide_q'] == pytest.approx(0.0 if kept else 0.7, abs=1e-12)
     assert ('RESOLVE GEOMETRY' in out_path.read_text()) is kept
     assert (out_path.read_text() == moved) is not kept
     assert interior_o.zalmoxis_fail_count == 0

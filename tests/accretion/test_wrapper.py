@@ -483,9 +483,12 @@ def test_impact_grows_the_planet_by_the_impactor_mass_and_re_solves(monkeypatch)
         M_impactor=0.5 * M_earth,
         M_merged_after=6.5 * M_earth,
     )
+    handler.hf_row['struct_slide_q'] = 0.7  # the grid of the step was moved
     apply_impact(handler, event)
 
     assert handler.config.planet.mass_tot == pytest.approx(1.5, rel=1e-12)
+    # The row takes the grid of the solve for the grown planet, which was not moved.
+    assert handler.hf_row['struct_slide_q'] == pytest.approx(0.0, abs=1e-12)
     # Discrimination: adding the merged mass instead would land near 7.5,
     # five Earth masses away, far outside any tolerance.
     assert abs(handler.config.planet.mass_tot - (1.0 + 6.5)) > 1.0

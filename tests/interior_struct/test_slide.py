@@ -10,6 +10,7 @@ with x^-2 and P - P_surf with x^-4, so each answer is known in closed form.
 
 from __future__ import annotations
 
+from itertools import product
 from types import SimpleNamespace
 
 import netCDF4 as nc
@@ -57,9 +58,14 @@ def _solve(x=1.0, Phi=0.3, P_surf=3.0e7, **grid):
     return StructureSolve(mesh, Phi, mesh[0, 1] + 2.3e11 / x**4)
 
 
-def _mass(mesh):
+def _below(mesh):
+    """Mantle mass [kg] below each node."""
     dm_dr = 4.0 * np.pi * mesh[:, 0] ** 2 * mesh[:, 2]
-    return np.sum(0.5 * (dm_dr[1:] + dm_dr[:-1]) * np.diff(mesh[:, 0]))
+    return np.r_[0.0, np.cumsum(0.5 * (dm_dr[1:] + dm_dr[:-1]) * np.diff(mesh[:, 0]))]
+
+
+def _mass(mesh):
+    return _below(mesh)[-1]
 
 
 @pytest.mark.physics_invariant
@@ -164,9 +170,34 @@ def test_a_homologous_contraction_goes_on_with_its_scaling_laws(validation_plot)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('first', [0.02, 0.499, 0.5, 0.501, 1.0])
+def test_layers_keep_their_mass_on_uneven_nodes(first):
+    """The outer mantle contracts more than the deep one, and the first layer above the core is
+    2 to 100 % as thick as on an even grid, as in a structure solve. Each density follows from
+    the thickness of its layer, dm = 4 pi r^2 rho dr, and each node keeps the mass below it."""
+    mesh = _planet(nodes=250)
+    mesh[1] = _planet(nodes=100_001)[int(round(first * 100_000 / 249))]
+    r, s = mesh[:, 0], (mesh[:, 0] - R_CORE) / (R_INT - R_CORE)
+    old, new = (r * (1.0 + sign * 0.004 * s**2) for sign in (1.0, -1.0))
+    stretch = [
+        1.0 + sign * 0.004 * (s**2 + 2.0 * r * s / (R_INT - R_CORE)) for sign in (1.0, -1.0)
+    ]  # dr_old/dr and dr_new/dr
+    wide = mesh.copy()
+    wide[:, 0], wide[:, 2] = old, mesh[:, 2] * (r / old) ** 2 / stretch[0]
+    moved = slid_mesh(
+        StructureSolve(mesh, 0.25, 4e11), StructureSolve(wide, 0.3, 4e11), 1.0, 3e7
+    )
+    assert moved[:, 0] == pytest.approx(new, rel=1e-5)
+    assert moved[:, 2] == pytest.approx(mesh[:, 2] * (r / new) ** 2 / stretch[1], rel=2e-3)
+    assert _below(moved) == pytest.approx(_below(mesh), abs=1e-4 * _mass(mesh))
+    assert abs(stretch[1][-1] - 1.0) > 0.01  # the held density is off by more
+
+
+@pytest.mark.physics_invariant
 def test_each_slid_grid_is_a_hydrostatic_mantle_of_the_same_mass():
     """Over the whole range of contraction, expansion, surface pressure and position in the
-    interval: mass of the solve, monotone r and P, P_surf on top, and g r^2 = G M(r)."""
+    interval: mass of the solve below each node, monotone r and P, P_surf on top, and
+    g r^2 = G M(r)."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
 
@@ -186,6 +217,7 @@ def test_each_slid_grid_is_a_hydrostatic_mantle_of_the_same_mass():
         mesh = slid_mesh(solve, before, q, P_surf)
         assert 0.0 <= q <= 2.0
         assert _mass(mesh) == pytest.approx(_mass(solve.mesh), rel=1e-12)
+        assert _below(mesh) == pytest.approx(_below(solve.mesh), abs=1e-3 * _mass(mesh))
         assert (np.diff(mesh[:, 0]) > 0).all() and (np.diff(mesh[:, 1]) < 0).all()
         assert mesh[-1, 1] == pytest.approx(P_surf, rel=1e-15, abs=0.0)
         assert (mesh[:, 2] > 0).all()
@@ -250,7 +282,9 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
     puffed[:, 2] *= np.gradient(r**3, edge_order=2) / np.gradient(
         puffed[:, 0] ** 3, edge_order=2
     )
-    with pytest.raises(RuntimeError, match=r'smallest radius step -.* solve = (1\.000|0\.999)'):
+    with pytest.raises(
+        RuntimeError, match=r'smallest radius step -.* misses \d\.\d+e-(0[4-9]|1\d) of'
+    ):
         slid_mesh(solve, StructureSolve(puffed, 0.3, 4e11), 1.0, 3e7)
     cold = before.mesh.copy()
     cold[5, 4] = np.nan  # a solve without a temperature in 1 node
@@ -260,7 +294,7 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
     coarse = _solve(1.0, 0.25, nodes=4)
     uneven = coarse.mesh.copy()
     uneven[:, 0] *= 1.0 + 0.08 * np.linspace(0.0, 1.0, 4) ** 2
-    with pytest.raises(RuntimeError, match=r'mass of the solve = 0\.99[678]'):
+    with pytest.raises(RuntimeError, match=r'misses [1-9]\.\d+e-03 of the mantle mass'):
         slid_mesh(coarse, StructureSolve(uneven, 0.3, 4e11), 1.0, 3e7)
     assert np.array_equal(slid_mesh(solve, before, 0.0, 3e7), solve.mesh)
 
@@ -310,15 +344,16 @@ def test_the_state_at_the_end_of_the_step_continues_the_last_rows(rows, dt, expe
 
 def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     """The jump of a giant impact is no trend: the row of the impact is taken as it is, and the
-    row after it follows the impact row. A NaN in the row or in the row before stops the run."""
+    row after it follows the impact row. A value that is not finite, in the row or in the row
+    before, stops the run: the bounds of the prediction must not hide it."""
     rows = [(0.0, 0.1, 100.0), (1e5, 0.09, 101.0), (2e5, 0.9, 900.0), (3e5, 0.8, 800.0)]
     table, _ = _rows(*rows, impacts=[0.0, 0.0, 1.0, 1.0])
     assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (0.9, 900.0)
     after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
     assert after == (pytest.approx(0.7), pytest.approx(700.0))
-    for i, name in ((0, 'P_surf'), (0, 'Phi_global'), (1, 'P_surf'), (1, 'Phi_global')):
-        bad, row = _rows(*rows[:2])
-        bad.loc[i, name] = np.nan
+    for i, name, value in product((0, 1), ('P_surf', 'Phi_global'), (np.nan, np.inf, -np.inf)):
+        bad, _ = _rows(*rows[:2])
+        bad.loc[i, name] = value
         with pytest.raises(RuntimeError, match='No grid for the step'):
             state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
 
@@ -383,6 +418,24 @@ def test_the_row_and_the_mesh_file_hold_the_same_slid_structure(tmp_path):
     # The core contracts with its mass: P_center - P_cmb goes with R_core^-4.
     assert row['P_center'] - row['P_cmb'] == pytest.approx(2.3e11 / 0.986**4, rel=1e-9)
     assert abs(2.3e11 / 0.988**4 - 2.3e11 / 0.986**4) > 1e9  # the held value
+
+
+@pytest.mark.physics_invariant
+def test_a_planet_that_lost_its_atmosphere_carries_1_atm(tmp_path):
+    """Without an atmosphere the grid ends at 1 atm, the floor of the structure solve for bare
+    rock, and not at the 300 bar of gas that the run started with."""
+    run = _Run(tmp_path)
+    run.step(0.35, 0.0)
+    run.end_row()
+    CONFIG.planet.gas_prs.H2O = 300.0
+    try:
+        run.step(0.30, 0.0)
+    finally:
+        del CONFIG.planet.gas_prs.H2O
+    assert run.state.grid[-1, 1] == pytest.approx(101325.0, rel=1e-12)
+    drop = run.state.solve.mesh[:, 1] - run.state.grid[:, 1]
+    assert drop == pytest.approx(300.0e5 - 101325.0, rel=1e-6)
+    assert run.row['P_cmb'] == run.state.grid[0, 1]
 
 
 @pytest.mark.physics_invariant
