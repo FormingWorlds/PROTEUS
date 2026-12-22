@@ -45,7 +45,7 @@ The circular model `ps0d` stores its orbit in the helpfile. A restart requires a
 - Both `init_coupler.toml` and the requested config select `ps0d`.
 - Every row has `ps0d_law = 1` and `eccentricity_sat = 0`.
 - Every row has a positive, finite planet mass `M_planet_ps0d` (kg) and next orbital substep `ps0d_dt_yr` (yr).
-- Every row has a finite interior time `ps0d_time_yr` (yr) of zero or more. With SPIDER this can be earlier than `Time`.
+- Every row has a finite interior time `ps0d_time_yr` (yr) of zero or more. It is zero in the initial loops. With SPIDER it can be earlier than `Time`.
 
 An earlier row can supply the restart. Escape can change `M_planet` after the orbital advance, so the solver uses the mass at the last accepted orbit and its saved substep.
 If a required column is missing or invalid, start a new run at zero time.

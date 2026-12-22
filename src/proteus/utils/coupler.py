@@ -2565,7 +2565,7 @@ def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     Aragog names its snapshot with the sub-year form ``format_subyear_time(time) + '_int.nc'``
     (e.g. ``'884p700_int.nc'``). The dot-decimal form (``'884.700_int.nc'``) and the
     whole-year form (``'884_int.nc'``) are accepted as fallbacks. SPIDER names its
-    JSON with the whole-year form ``'%.0f.json'``; the SPIDER binary writes that
+    JSON with the whole year, half years rounded up; the SPIDER binary writes that
     name, so PROTEUS matches it rather than choosing it. The dummy and boundary
     interiors write no snapshot, so resume imposes no interior constraint (empty
     list). Unknown module falls back to Aragog.
@@ -2578,7 +2578,7 @@ def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     if suffix is None:
         return []
     if suffix == '.json':
-        return ['%.0f.json' % time]
+        return [f'{int(time) + (time % 1 >= 0.5)}.json']
     return [format_subyear_time(time) + suffix, '%.3f' % time + suffix, '%.0f' % time + suffix]
 
 
@@ -2647,7 +2647,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'<year>.json'``, ``'%d.sflux'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2739,7 +2739,7 @@ def select_resumable_snapshot(
     Each half is probed with the candidate names for its writer. The interior
     name depends on the module: Aragog uses the sub-year form ``'884p700_int.nc'``
     and answers to the whole-year form ``'%.0f_int.nc'``, SPIDER uses the
-    whole-year form ``'%.0f.json'``, and the dummy and boundary interiors write
+    whole-year form ``'<year>.json'``, and the dummy and boundary interiors write
     no snapshot at all (no interior constraint). The atmosphere half uses the
     sub-year form ``'884p700_atm.nc'`` and answers to the whole-year form
     ``'%.0f_atm.nc'``. See ``_interior_snapshot_names`` /
@@ -2830,7 +2830,9 @@ def select_resumable_snapshot(
                 if archived is None:
                     archived = archive.member_names(data_dir)
                 stamp = format_subyear_time(t)
-                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
+                redox = format_subyear_time(state_times[i]) + '_redox.nc'
+                names = [*int_paths, *atm_paths, redox]
+                names += [stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
                 if wanted := archived.intersection(map(os.path.basename, names)):
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A

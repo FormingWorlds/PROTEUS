@@ -358,8 +358,11 @@ def run_orbit(
             _update_tides(hf_row, config, dirs, tides_o, interior_o)
         tides_o.needs_response = False
 
-    # Use config parameters as initial guess
-    if current_time <= 1:
+    # Use config parameters as initial guess. The ps0d orbit pays for every solve after the
+    # initial loops, also within the first year.
+    circular = config.orbit.planet_satellite_model == 'ps0d'
+    initial = current_time <= 1 and not (circular and interior_o.ic == 2)
+    if initial:
         # Set independent orbital parameters from config.
         hf_row['semimajorax'] = config.orbit.semimajoraxis * AU
         hf_row['eccentricity'] = config.orbit.eccentricity
@@ -459,8 +462,8 @@ def run_orbit(
         # Update satellite orbital period, from independent variables above
         update_period_sat(hf_row)
 
-    if config.orbit.planet_satellite_model == 'ps0d':
-        if current_time <= 1:
+    if circular:
+        if initial:
             from proteus.orbit.satellite import SatelliteOrbitError, check_ps0d_surface
 
             try:
@@ -470,9 +473,9 @@ def run_orbit(
                 raise
             hf_row['M_planet_ps0d'] = hf_row['M_planet']
             hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
-        # SPIDER restarts from its own state. The other modules start at the model time.
-        spider = config.interior_energetics.module == 'spider'
-        hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if spider else hf_row['Time']
+        # SPIDER restarts from its own state, the other modules at the model time.
+        own_state = initial or config.interior_energetics.module == 'spider'
+        hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if own_state else hf_row['Time']
         hf_row['ps0d_law'] = 1.0
 
     # Inform user

@@ -4905,7 +4905,7 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     Aragog names its snapshot with the sub-year form ``'884p700_int.nc'`` and
     also answers to the dot-decimal and whole-year forms, so a directory
-    carrying any of them resumes. SPIDER writes ``'%.0f.json'``. The dummy
+    carrying any of them resumes. SPIDER writes the rounded year. The dummy
     and boundary interiors write no snapshot at all.
     """
     # Aragog: p-form first, dot-form second, whole-year last.

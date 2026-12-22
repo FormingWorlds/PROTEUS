@@ -936,7 +936,7 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
     hf_row = _make_init_branch_hf_row()
     hf_row['Time'] = time_yr
     tides = MagicMock(needs_response=needs_response)
-    interior_o = MagicMock()
+    interior_o = MagicMock(tidal_end_yr=0.0)
     interior_o.dt = 1.0
     interior_o.phi = np.zeros(3)
 
@@ -951,7 +951,7 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
         assert hf_row['ps0d_law'] == pytest.approx(1.0)
         assert hf_row['M_planet_ps0d'] == hf_row['M_planet']
         assert hf_row['ps0d_dt_yr'] == config.orbit.solver.dt0_yr
-        assert hf_row['ps0d_time_yr'] == time_yr
+        assert hf_row['ps0d_time_yr'] == 0.0
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response
     else:
@@ -1756,10 +1756,16 @@ def test_ps0d_keeps_the_accepted_substep():
     cfg.interior_energetics.module = 'aragog'
     row = dict(_make_init_branch_hf_row(), core_density=5500.0, Q_tidal_W=0.0)
     interior = types.SimpleNamespace(
-        dt=1.0, radius=np.linspace(0, R_earth, 4), density=np.full(3, 5500.0), phi=np.ones(3)
+        ic=1,
+        dt=1.0,
+        tidal_end_yr=0.0,
+        radius=np.linspace(0, R_earth, 4),
+        density=np.full(3, 5500.0),
+        phi=np.ones(3),
     )
     tides = Tides_t()
     run_orbit(row, cfg, {}, tides, interior)
+    interior.ic = 2
     product = row['semimajorax_sat'] * (row['M_planet'] + row['M_sat'])
     row.update(Time=2.0, M_planet=0.95 * row['M_planet'])
     run_orbit(row, cfg, {}, tides, interior)

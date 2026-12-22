@@ -555,7 +555,7 @@ The heat budget excludes the work due to a change in inertia.
 A skipped interior solve adds no heat, even if the table still shows the last power.
 Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
-The orbit loses the heat produced between the actual start and end of the solve.
+The orbit loses the heat produced between the actual start and end of the solve, from the first solve after the initial loops.
 The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
 On resume, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
 If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
