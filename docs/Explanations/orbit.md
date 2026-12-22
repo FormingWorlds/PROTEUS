@@ -274,17 +274,19 @@ With `obliqua`, `sp1d` keeps the Love numbers of the last `obliqua` call unless 
 
 PROTEUS checks each point of the step. When a point fails, it takes the whole step again, with the loss as a function of frequency.
 
-One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, and PROTEUS interpolates between them. Below the lowest sample, the loss is proportional to $\sigma$. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$.
+One extra `obliqua` call gives $k_2$ at 4 frequencies per factor of 10, and PROTEUS interpolates between them. Below the lowest sample, the loss is proportional to $\sigma$. Above the highest sample, it stays constant or falls. The loss is odd: $-\mathrm{Im}\,k_2(-\sigma) = \mathrm{Im}\,k_2(\sigma)$. The modes with $m = 0$ and $m = 2$ use the same values, because the models of `obliqua` do not include the rotation of the planet.
 
 A planet with a magma ocean and an eccentricity of 0.1 settles at 1.06 orbital frequencies. A cold planet that spins down can stop at 1.5 instead.
 
 Limits of a repeated step:
 
-- PROTEUS drops noisy `solid1d` samples. With fewer than 2 good samples, it keeps the Love numbers.
+- `solid1d` loses its precision at low frequencies. PROTEUS starts at the lowest factor of 10 in frequency where the samples follow a relaxing body: with rising $\sigma$, the power $\sigma \times$ loss does not fall, and loss $/\,\sigma$ does not rise. It drops all samples below. If a loss maximum lies there, the loss at low $\sigma$ is too small.
+- With fewer than 2 good samples, PROTEUS keeps the Love numbers of the last call and writes a warning to the log. The spin can then miss a resonance.
 - `solid1d-relax` needs about 1 minute.
 - The samples can miss a narrow resonance of a fluid layer.
+- A frequency below $10^{-12}\,n$ counts as zero. An Earth-size planet with a period of 9 days and a viscosity above $3 \times 10^{27}$ Pa s has its loss maximum below this value. A resonance then does not hold its spin.
 - `Radau` replaces an explicit `orbit.solver.method`.
-- The run stops when spin and orbit together change their angular momentum by $10^{-4}\,C w$, or gain $10^{-4}\,C w^2$ of energy, in 1 substep. Here, $C$ is the moment of inertia and $w$ the larger of $\omega$ and $n$.
+- The run stops when spin and orbit together change their angular momentum by more than $10^{-4}\,C w$, or gain more than $10^{-4}\,C w^2$ of energy, in 1 substep. Here, $C$ is the moment of inertia and $w$ the larger of $\omega$ and $n$. Both limits also include 100 times the tolerance of the solver in the orbit, which is about $10^{-6}$ of the change of the orbit. This matters for a small or distant planet, whose orbit can have $10^7$ times the angular momentum of its spin.
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
 
