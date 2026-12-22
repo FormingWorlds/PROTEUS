@@ -37,7 +37,8 @@ def test_regime_input(path):
     assert cfg.interior_struct.module == 'zalmoxis'
     assert cfg.interior_energetics.module == 'aragog'
     assert cfg.outgas.module == ('atmodeller' if case in (5, 22) else 'calliope')
-    assert cfg.planet.fO2_source == 'user_constant'
+    assert cfg.planet.fO2_source == ('user_constant' if chili else 'from_O_budget')
+    assert cfg.planet.elements.O_mode == 'ic_chemistry'
     atm = cfg.atmos_clim
     assert atm.module == 'agni'
     assert (atm.spectral_group, atm.spectral_bands) == (
@@ -974,6 +975,7 @@ def test_escape_integral():
     from proteus.utils.constants import secs_per_year
 
     cfg = read_config_object(CASES[9])
+    cfg.planet.fO2_source = 'user_constant'
     rate = np.array([0, 4, 1, 0, 0]) / secs_per_year
     hydrogen = np.array([0, 1, 0.5, 0, 0]) / secs_per_year
     rows = inventory().assign(
@@ -1073,6 +1075,7 @@ def test_escape_across_impact():
 def test_buffered_oxygen_phase_sum():
     """A changing oxygen total must still equal the sum of its phases."""
     cfg = read_config_object(CASES[9])
+    cfg.planet.fO2_source = 'user_constant'
     rows = inventory().assign(O_kg_total=[10, 10, 10, 10, 2e5], O_kg_atm=[3, 3, 3, 3, 2e5 - 7])
     assert suite.closure(rows, cfg)['O_change_kg'] == pytest.approx(199990)
     with pytest.raises(ValueError, match='reservoir'):
