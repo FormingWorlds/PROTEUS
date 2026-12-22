@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins; command: pytest tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.499999948032724, 1.7, 1.5290954786612272, -0.027377204970384247], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.0000000927231467, 1.7, 1.268849674775358, -0.15717124129095073], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.0000000000075788, 1.7, 1.2418140438047025, -0.15946217804649887], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.000000007667938, 1.7, 1.2485873652510557, -0.16062487687833302]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins; command: pytest tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.4999999480327246, 1.7, 1.529095478663514, -0.027377204972099587], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.0000000927231467, 1.7, 1.268849674775358, -0.15717124129095073], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.0000000000075786, 1.7, 1.241814044594109, -0.1594621782209735], [9, 0.0, 5.6, 2.8, 1.1666666666666667, 1.000000007667938, 1.7, 1.2485873652510557, -0.16062487687833302]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -732,9 +732,9 @@ z
    <g id="line2d_17">
     <path d="M 66.595779 20.076875 
 L 89.156905 51.37833 
-L 111.718031 84.733918 
+L 111.718031 84.733917 
 L 134.279157 121.191259 
-L 156.840283 163.899584 
+L 156.840283 163.899583 
 L 179.401409 200.353125 
 L 201.962535 200.353125 
 L 224.523661 200.353125 
@@ -751,9 +751,9 @@ z
     <g clip-path="url(#pcf68a5528e)">
      <use xlink:href="#mf7014047b5" x="66.595779" y="20.076875" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="89.156905" y="51.37833" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
-     <use xlink:href="#mf7014047b5" x="111.718031" y="84.733918" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
+     <use xlink:href="#mf7014047b5" x="111.718031" y="84.733917" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="134.279157" y="121.191259" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
-     <use xlink:href="#mf7014047b5" x="156.840283" y="163.899584" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
+     <use xlink:href="#mf7014047b5" x="156.840283" y="163.899583" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="179.401409" y="200.353125" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="201.962535" y="200.353125" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="224.523661" y="200.353125" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
