@@ -632,9 +632,8 @@ def _override_melting_curves_from_pt(
         liq_phase,
     )
 
-    limits = file_range(
-        name, solidus_pt_path, liquidus_pt_path
-    )  # refuses a file before a write
+    # Read both files first: a refused file leaves the derived curves as they are.
+    limits = file_range(name, solidus_pt_path, liquidus_pt_path)
     summary_sol = _derive_ps_melting_curve(
         solidus_pt_path,
         sol_phase,
