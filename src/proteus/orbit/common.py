@@ -302,14 +302,14 @@ def run_adaptive_orbit_substeps(
     hf_row : dict
         Runtime state; mutated only once a substep is accepted.
     config : Config
-        Reads `config.orbit.solver` for every tolerance/controller knob.
+        Solver tolerances and limits from `config.orbit.solver`.
     dirs : dict
         Directory paths, used only for logging and error messages.
     tides_o : Tides_t
         `tides_o.dt_yr` carries the controller's step-size state across
         calls (one call per PROTEUS main-loop iteration).
     interior_o : Interior_t
-        `interior_o.dt` is the total elapsed time to advance by, in years.
+        `interior_o.dt` gives the model step in years when `duration_yr` is absent.
     model : str
         Name of the active model.
     step_fn : callable(attempt, dt_yr, t_elapsed_yr) -> Any

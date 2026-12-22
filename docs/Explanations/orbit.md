@@ -382,7 +382,7 @@ The spectral models read the response at each frequency from `tides_o`.
 | `sp0d` | `hf_row['Imk2']` | `dummy`, `lovepy`, `obliqua` (requires `orbit.obliqua.n == [2]`) |
 | `sp1d` | `tides_o`, (`primary='planet', perturber='star'`) | `lovepy`, `obliqua` |
 | `parameterized` | -- | none (`orbit.module = 'none'` is required) |
-| `ps0d` | `hf_row['Q_tidal_W']` | `dummy`, `lovepy`, `obliqua` |
+| `ps0d` | `hf_row['Q_tidal_W']` | `dummy`, or `lovepy` and `obliqua` with `orbit.perturber = 'satellite'` |
 | `ps1d` | `tides_o`, (both `primary='planet', perturber='satellite'` and `primary='satellite', perturber='planet'`) | `lovepy`, `obliqua` |
 | `ps1d_evec` | Same as `ps1d`, plus `evection_angle` | `lovepy`, `obliqua` (Note that `lovepy` breaks down at high eccentricities, so it is not recommended for this case) |
 
@@ -542,6 +542,8 @@ A step can reach year 1 because the model still sets the initial orbit there.
 Near synchronism, a small energy difference can keep the step below the usual minimum for many successive steps.
 If the estimated interval is too short to advance the model clock, the orbit solver checks the requested step for synchronism instead.
 
+### Which interval supplies the heat?
+
 After each accepted substep, `ps0d` checks the cumulative changes in $a$ and $I\Omega$.
 The latter measures the fractional spin change due to tides alone.
 If either limit is exceeded, the solver completes the interior step and logs the largest value of each change.
@@ -551,6 +553,8 @@ The heat budget excludes the work due to a change in inertia.
 A skipped interior solve adds no heat, even if the table still shows the last power.
 Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier.
+On resume, PROTEUS sets aside any later SPIDER file without a matching orbit.
+The run stops if SPIDER still selects a file ahead of the orbit.
 The orbit loses the heat produced between the actual start and end of the solve.
 The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.
 

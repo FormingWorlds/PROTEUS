@@ -43,7 +43,7 @@ pair of files per available source.
 The circular model `ps0d` stores its orbit in the helpfile. A restart requires all of the following.
 
 - Both `init_coupler.toml` and the requested config select `ps0d`.
-- Every row has `ps0d_law = 1`.
+- Every row has `ps0d_law = 1` and `eccentricity_sat = 0`.
 - Every row has a positive, finite planet mass `M_planet_ps0d` (kg) and next orbital substep `ps0d_dt_yr` (yr).
 
 An earlier row can supply the restart. Escape can change `M_planet` after the orbital advance, so the solver uses the mass at the last accepted orbit and its saved substep.

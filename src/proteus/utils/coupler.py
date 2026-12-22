@@ -2706,7 +2706,9 @@ def select_resumable_snapshot(
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which
-    no row backs, is moved aside in the same way (`_unreadable_orphans`). The
+    no row backs, is moved aside in the same way (`_unreadable_orphans`).
+    For ps0d, later SPIDER snapshots with no matching orbit are set aside
+    even if readable, because SPIDER restarts from the latest JSON file. The
     readable files of the dropped rows stay under their names until every move
     is done, and are then deleted: the helpfile is truncated below their rows, so
     they can never back a resume and would otherwise be swept into the final
@@ -2916,6 +2918,8 @@ def select_resumable_snapshot(
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
+    if interior_module == 'spider' and hf_all.iloc[keep_idx].get('ps0d_law') == 1:
+        set_aside_interior_after(data_dir, kept_time, interior_module)
     if not dropped:
         return hf_all, []
     if impacts:

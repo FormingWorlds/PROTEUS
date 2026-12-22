@@ -261,9 +261,8 @@ def evolve_orbit_satellite(
     interior_o: Interior_t,
 ):
     """Advance the orbit over the interior heat interval for ps0d or the
-    model step for the spectral models. Dispatches to the requested model (`ps0d`, `ps1d`, `ps1d_evec`),
-    all three via the shared adaptive substep controller (see
-    docs/Explanations/orbit.md).
+    model step for the spectral models. All three models use the shared
+    adaptive substep controller (see docs/Explanations/orbit.md).
 
     Before the tidal advance, ps0d accounts for a change in planet
     mass at fixed specific orbital angular momentum. The two spectral
@@ -603,7 +602,7 @@ def check_ps0d_surface(row):
     """Stop when the circular orbit reaches the surface (both radii in m)."""
     if row['semimajorax_sat'] <= row['R_int']:
         raise SatelliteOrbitError(
-            f'ps0d reached the planet surface at {row["Time"]:.12g} yr. '
+            f'ps0d reached the planet surface during the step ending at {row["Time"]:.12g} yr. '
             f'Distance {row["semimajorax_sat"]:.12g} m, radius {row["R_int"]:.12g} m.'
         )
 
@@ -660,7 +659,7 @@ def _rescale_ps0d_mass(row, skipped):
         old_n = np.sqrt(const_G * (accepted + moon) / a**3)
         new_n = np.sqrt(const_G * (mass + moon) / (a * ratio) ** 3)
         if (spin - old_n) * (spin - new_n) <= 0:
-            raise SynchronousRotationError(row)
+            raise SynchronousRotationError(dict(row, semimajorax_sat=a * ratio))
 
     # On the first advance ps0d derives the total from the adjusted orbit.
     if row['plan_sat_am']:

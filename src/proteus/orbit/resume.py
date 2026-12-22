@@ -79,6 +79,8 @@ def check_ps0d_restart(orbit, output):
             raise RuntimeError(
                 f'Missing or invalid {key} in the helpfile. Start a new run at t = 0.'
             )
+    if 'eccentricity_sat' not in rows or not rows['eccentricity_sat'].eq(0).all():
+        raise RuntimeError('A ps0d restart requires eccentricity_sat = 0 in every row.')
 
 
 def _active(orbit):
