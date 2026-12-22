@@ -889,4 +889,8 @@ def next_step(
         interior_o._tau_drain_cap_valid = bool(dtswitch <= tau_drain)
 
     log.info('New time-step target is %.2e years' % dtswitch)
+    if interior_o is not None and interior_o.tides_o is not None:
+        from proteus.orbit.heat import plan_heat
+
+        plan_heat(dtswitch, hf_row, config, dirs, interior_o)
     return dtswitch

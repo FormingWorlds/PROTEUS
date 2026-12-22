@@ -14,6 +14,7 @@ from proteus.orbit.common import (
     solve_ivp,
 )
 from proteus.orbit.hansen import get_all_m_hansen
+from proteus.orbit.heat import settle_heat
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
     update_orbital_energy_rate,
@@ -143,7 +144,9 @@ def evolve_orbit_star(
         sp0d(hf_row, interior_o.dt, config)
 
     elif model == 'sp1d' and config.orbit.module == 'obliqua':
-        _follow_response(hf_row, config, dirs, tides_o, interior_o)
+        lost, _ = follow_response(hf_row, config, dirs, tides_o, interior_o)
+        if tides_o.call_heat is not None:
+            settle_heat(hf_row, lost, tides_o, interior_o)
 
     elif model == 'sp1d':
         _advance_sp1d(hf_row, config, dirs, tides_o, interior_o)
@@ -168,9 +171,9 @@ def evolve_orbit_star(
         raise ValueError(f'unrecognised star_planet_model: {model!r}')
 
 
-def _follow_response(
+def follow_response(
     hf_row: dict, config: Config, dirs: dict, tides_o: Tides_t, interior_o: Interior_t
-):
+) -> tuple[float | None, ResponseTable | None]:
     """Advance sp1d with a tidal loss that holds at the present rotation.
 
     The step first runs with the Love numbers of the last tidal call. When a forcing
@@ -178,6 +181,13 @@ def _follow_response(
     with the loss of the planet as a function of frequency. The first run leaves no trace.
     See "Response at the present rotation" in docs/Explanations/orbit.md. The parameters
     are those of ``evolve_orbit_star``.
+
+    Returns
+    -------
+        lost : float or None
+            Energy that the orbit and the spin lost in a repeated step [J], else None
+        response : ResponseTable or None
+            Loss of the planet in a repeated step; ``tides_o.response`` where it exists
     """
     modes = tides_o.get(primary='planet', perturber='star').nmk
     sma = hf_row['semimajorax']
@@ -205,14 +215,21 @@ def _follow_response(
             pass
         else:
             hf_row.update(kept)
-            return
+            return None, None
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
-    response = planet_response(present, dirs, interior_o, config, modes)
-    follow = () if response is None else (response, grav_param, _check_conserved)
+    response = tides_o.response or planet_response(present, dirs, interior_o, config, modes)
+    lost = []
+
+    def add_loss(_, step):
+        _check_conserved(_, step)
+        lost.append(-step[1][2])
+
+    follow = () if response is None else (response, grav_param, add_loss)
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
+    return (sum(lost) if lost else None), response
 
 
 class _ResponseOutdated(Exception):
@@ -221,7 +238,7 @@ class _ResponseOutdated(Exception):
 
 def _check_conserved(_, step):
     """Stop the run when an accepted substep of ``_sp1d_present`` breaks a conservation law."""
-    momentum, energy = step[1]
+    momentum, energy = step[1][:2]
     if not (abs(momentum) < 1e-4 and energy < 1e-4):
         raise RuntimeError(
             f'Tides changed the angular momentum of spin and orbit by {momentum:.3e} and their '
@@ -548,7 +565,8 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
             Tidal power at the start [W]
         changes : tuple
             Changes of the angular momentum and of the energy of spin and orbit, over C_p w and
-            C_p w^2 for the larger of the spin and the mean motion w at the start
+            C_p w^2 for the larger of the spin and the mean motion w at the start, and the
+            change of the energy [J]
     """
     spin_0, sma_0, ecc_0 = start
     k = np.arange(p['kmin'], p['kmax'] + 1)
@@ -604,7 +622,7 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
     energy = np.sum((states[0, 1:] + states[0, :-1]) / 2 * np.diff(spin_momentum))
     energy += p['G'] * p['M_p'] * p['M_s'] / (2 * sma_0) * d_sma / (1 + d_sma)
     fastest = max(spin_0, motion_0)
-    changes = momentum / (p['C_p'] * fastest), energy / (p['C_p'] * fastest**2)
+    changes = momentum / (p['C_p'] * fastest), energy / (p['C_p'] * fastest**2), energy
     return states, _sp1d_rates(states[:, 0], p, loss, sigma[:, 0])[1], changes
 
 
@@ -646,7 +664,7 @@ def sp1d(
         path : ndarray
             Spin [rad/s] (row 0) and semi-major axis [m] (row 1) at the accepted points
         changes : tuple or None
-            With ``response``, the relative changes of ``_sp1d_present``
+            With ``response``, the changes of ``_sp1d_present``
 
     Raises
     ------

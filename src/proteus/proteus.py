@@ -797,6 +797,7 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
+        from proteus.orbit.heat import keep_call_heat
         from proteus.orbit.resume import restore_orbit
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
@@ -1267,7 +1268,9 @@ class Proteus:
             self.tides_o = restore_orbit(
                 self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o
             )
-            if self.config.orbit.module is not None and not self.tides_o.interactions:
+            if self.tides_o.interactions:
+                keep_call_heat(self.config, self.tides_o, self.interior_o)
+            elif self.config.orbit.module is not None:
                 self.interior_o.resume_tides(self.directories['output'])
 
             # Restore the stale-structure flag so a resume that lands on a

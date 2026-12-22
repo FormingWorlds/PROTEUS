@@ -8,6 +8,7 @@ import numpy as np
 
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
+from proteus.orbit.heat import keep_call_heat
 from proteus.utils.constants import (
     AU,
     L_sun,
@@ -576,6 +577,8 @@ def _update_tides(hf_row, config, dirs, tides_o, interior_o):
 
     else:
         hf_row['Imk2'] = 0.0
+
+    keep_call_heat(config, tides_o, interior_o)
 
     # Print info
     if config.orbit.module == 'obliqua':

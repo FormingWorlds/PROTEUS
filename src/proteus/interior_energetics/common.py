@@ -1208,6 +1208,8 @@ class Interior_t:
         self.tidal_start_yr = 0.0
         self.tidal_end_yr = 0.0
         self.tidal_dt_yr: float | None = None
+        # Tidal response (Tides_t) that plans the heat of a step; None keeps ``tides``
+        self.tides_o = None
 
         # Consecutive solver-failure counters, reset on each success.
         # Per-run state by construction: every run builds a fresh

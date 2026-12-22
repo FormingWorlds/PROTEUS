@@ -1102,6 +1102,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'struct_ref_w_H2_liquid',
         'struct_ref_w_H2O_liquid',
         'T_magma_clipped',
+        'tidal_heat_owed',
         # Melt-redox offset: rewritten by update_melt_redox every step before the
         # outgassing reads it, so a stored value is never read back.
         'fO2_shift_IW_mantle',
@@ -1154,6 +1155,7 @@ def GetHelpfileKeys():
         'ecc_dot_planet',   # eccentricity derivative [1 s-1]
         'dEdt_orb',         # orbital energy rate of a prescribed track [W]
         'plan_star_am',     # angular momentum of star+planet [kg m2 s-1]
+        'tidal_heat_owed',  # tidal energy lost by the sp1d orbit that the interior has not taken yet [J]
         'axial_period',     # day length of planet around its axis [s]
 
         'Imk2',             # Imaginary part of k2 Love Number [1]
@@ -1173,7 +1175,7 @@ def GetHelpfileKeys():
         'M_planet_ps0d',    # planet mass at the last accepted ps0d orbit [kg]
         'ps0d_dt_yr',       # next orbital substep for ps0d [yr]
         'ps0d_law',         # 1 for ps0d with reduced mass, 0 otherwise [1]
-        'ps0d_time_yr',     # interior time up to which the ps0d orbit has lost the tidal heat [yr]
+        'ps0d_time_yr',     # interior time up to which the ps0d or sp1d orbit has lost the tidal heat [yr]
         'axial_period_sat', # day length of satellite around its axis [s]
 
         'R_sat',            # radius of satellite [m]
@@ -2553,10 +2555,12 @@ def _snapshot_belongs_to(path: str, time: float, exact: bool = False) -> bool:
 def has_solver_clock(row, interior_module: str) -> bool:
     """Whether ``ps0d_time_yr`` gives the time of the interior state behind a helpfile row.
 
-    SPIDER has its own clock, which lags ``Time`` after a skipped solve. A ``ps0d``
-    row keeps the time [yr] of the state whose heat the orbit has lost.
+    SPIDER has its own clock, which lags ``Time`` after a skipped solve. A ``ps0d`` row,
+    and an ``sp1d`` row with Obliqua after its first step, keep the time [yr] of the state
+    whose heat the orbit has lost.
     """
-    return interior_module == 'spider' and row.get('ps0d_law') == 1
+    follows_heat = row.get('ps0d_law') == 1 or row.get('ps0d_time_yr', 0) > 0
+    return interior_module == 'spider' and follows_heat
 
 
 def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:

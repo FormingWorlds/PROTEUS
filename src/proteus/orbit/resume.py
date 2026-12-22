@@ -9,7 +9,7 @@ from functools import partial
 import netCDF4 as nc
 import numpy as np
 
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t, kmin_kmax_for_m0_mirror
 from proteus.orbit.hansen import (
     HansenEccentricityError,
     check_hansen_eccentricity,
@@ -121,6 +121,12 @@ def _fields(model, row):
     return _PAIRS, {key: row[key] for key in _ROW}, _CLOCKS
 
 
+def _profiles(orbit, model):
+    """Name the interior profiles that the first step after a restart needs."""
+    samples_response = model == 'sp1d' and orbit.module == 'obliqua'
+    return ('phi', 'tides') + (('porosity', *OBLIQUA_PROFILES) if samples_response else ())
+
+
 def _path(folder, row):
     """Use the subyear time of the selected helpfile row."""
     return os.path.join(folder, format_subyear_time(row['Time']) + '_orbit.nc')
@@ -129,8 +135,8 @@ def _path(folder, row):
 def save_orbit(orbit, folder, row, tides, interior):
     """Write the tidal responses and the controller state beside the interior snapshot.
 
-    The responses share the mode indices. Frequencies are in rad/s, clocks
-    in years, and the tidal heat source in W/kg.
+    The responses share the mode indices. Frequencies are in rad/s, clocks in years,
+    the tidal heat source in W/kg and the other interior profiles in SI units.
     """
     model = _model(orbit)
     if not model or not tides.interactions:
@@ -162,8 +168,12 @@ def save_orbit(orbit, folder, row, tides, interior):
                 ('imag', response.LNk.imag),
             ):
                 variable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
-        for key in ('phi', 'tides'):
-            variable(key, 'f8', ('cell',))[:] = getattr(interior, key)
+        profiles = _profiles(orbit, model)
+        if 'radius' in profiles:
+            ds.createDimension('edge', len(interior.radius))
+        for key in profiles:
+            grid = 'edge' if key == 'radius' else 'cell'
+            variable(key, 'f8', (grid,))[:] = getattr(interior, key)
         if model == 'sp1d':
             return
         band = tides.resonance_state
@@ -250,7 +260,8 @@ def _read(ds, orbit, model, row, cells):
         )
     if model != 'sp1d':
         _read_evection(ds, tides)
-    return tides, _array(ds, 'phi', (cells,)), _array(ds, 'tides', (cells,))
+    sizes = {key: cells + (key == 'radius') for key in _profiles(orbit, model)}
+    return tides, {key: _array(ds, key, (size,)) for key, size in sizes.items()}
 
 
 def _read_evection(ds, tides):
@@ -303,7 +314,7 @@ def restore_orbit(orbit, folder, row, interior):
                 'Check whether another process holds it open.'
             ) from exc
         with ds:
-            tides, phi, heat = _read(ds, orbit, model, row, interior.nlev_s)
+            tides, profiles = _read(ds, orbit, model, row, interior.nlev_s)
     except (SnapshotCheckError, HansenEccentricityError):
         raise
     except (
@@ -355,5 +366,5 @@ def restore_orbit(orbit, folder, row, interior):
             else '',
         )
         return Tides_t(needs_response=True)
-    interior.phi, interior.tides = phi, heat
+    vars(interior).update(profiles)
     return tides

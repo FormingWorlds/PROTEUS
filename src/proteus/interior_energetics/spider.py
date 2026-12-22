@@ -727,18 +727,21 @@ def _try_spider(
             UpdateStatusfile(dirs, 21)
             raise ValueError("JSON file '%s' could not be loaded" % json_path)
         step = json_file.get_dict(['step'])
+        from proteus.utils.coupler import has_solver_clock
+
+        own_clock = has_solver_clock(hf_row, 'spider')
         if interior_o is not None:
             # SPIDER starts at the time inside this file, in unrounded years.
             interior_o.tidal_start_yr = float(json_file.get_dict(['time_years']))
             interior_o.tidal_end_yr = interior_o.tidal_start_yr
-            if config.orbit.planet_satellite_model == 'ps0d':
+            if own_clock:
                 from proteus.utils.coupler import _snapshot_belongs_to
 
                 if not _snapshot_belongs_to(json_path, hf_row['ps0d_time_yr'], exact=True):
                     UpdateStatusfile(dirs, 21)
                     raise ValueError(
                         f'SPIDER snapshot {json_path} ends at {interior_o.tidal_start_yr} yr, '
-                        'but the ps0d orbit accounts for the heat until '
+                        'but the orbit accounts for the heat until '
                         f'{hf_row["ps0d_time_yr"]} yr. Resume from a complete snapshot pair.'
                     )
 
@@ -1191,7 +1194,7 @@ def _try_spider(
     if spider_print != sp.DEVNULL:
         spider_print.close()
 
-    if not spider_succ and IC_INTERIOR == 2 and config.orbit.planet_satellite_model == 'ps0d':
+    if not spider_succ and IC_INTERIOR == 2 and own_clock:
         from proteus.utils.coupler import _snapshot_time, set_aside_interior_after
 
         # A failed process can still write a snapshot. Its heat has

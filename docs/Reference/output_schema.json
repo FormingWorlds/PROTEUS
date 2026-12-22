@@ -256,6 +256,23 @@
       "consumers_possible": []
     },
     {
+      "name": "tidal_heat_owed",
+      "unit": "J",
+      "description": "tidal energy lost by the sp1d orbit that the interior has not taken yet",
+      "group": "Orbital and spin parameters of planet",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/heat.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "orbit"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "axial_period",
       "unit": "s",
       "description": "day length of planet around its axis",
@@ -554,10 +571,14 @@
     {
       "name": "ps0d_time_yr",
       "unit": "yr",
-      "description": "interior time up to which the ps0d orbit has lost the tidal heat",
+      "description": "interior time up to which the ps0d or sp1d orbit has lost the tidal heat",
       "group": "Satellite system",
       "origin": "literal",
       "producers": [
+        {
+          "file": "src/proteus/orbit/heat.py",
+          "condition": "always"
+        },
         {
           "file": "src/proteus/orbit/wrapper.py",
           "condition": "always"

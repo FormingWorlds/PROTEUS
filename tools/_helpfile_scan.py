@@ -201,7 +201,7 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # evolve_orbit_satellite (satellite.py).
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
     # A step of sp1d on a copy of the row, whose columns sp1d already writes.
-    ('orbit/orbit.py', '_follow_response'),
+    ('orbit/orbit.py', 'follow_response'),
     # The accepted trial row copies the columns already attributed to the lunar step.
     ('orbit/satellite.py', 'evolve_orbit_satellite'),
     # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.

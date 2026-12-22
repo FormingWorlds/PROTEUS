@@ -14,7 +14,7 @@ from juliacall import Main as jl
 from scipy.interpolate import interp1d
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t
 from proteus.orbit.hansen import kmin_kmax_for_e, padded_k_range_for_evection
 from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import UpdateStatusfile
@@ -287,18 +287,7 @@ def _interior_arrays(dirs: dict, interior_o: Interior_t, config: Config) -> dict
         )
 
     # Copy the interior arrays
-    arr_keys = (
-        'density',
-        'visc',
-        'bulk_visc',
-        'shear',
-        'bulk',
-        *_RHEOLOGY_PROFILES,
-        'phi',
-        'perm',
-        'mass',
-        'radius',
-    )
+    arr_keys = ('phi', *OBLIQUA_PROFILES)
     lov = {k: np.array(getattr(interior_o, k), copy=True, dtype=float) for k in arr_keys}
     # Obliqua takes the melt volume fraction (porosity) as phi; the interior's phi is by mass
     porosity = getattr(interior_o, 'porosity', None)

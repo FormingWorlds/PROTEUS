@@ -18,6 +18,20 @@ from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Interior profiles that Obliqua takes, besides the melt fraction
+OBLIQUA_PROFILES = (
+    'density',
+    'visc',
+    'bulk_visc',
+    'shear',
+    'bulk',
+    'bulkd',
+    'bulk_liq',
+    'perm',
+    'mass',
+    'radius',
+)
+
 
 @dataclass
 class TidalInteraction:
@@ -54,6 +68,9 @@ class Tides_t:
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
     needs_response: bool = False
+    # Heating profile of the last tidal call [W/kg] and the response table of the planned step
+    call_heat: Optional[NDArray[np.floating]] = None
+    response: Any = None
 
     def add(self, primary, perturber):
         """Add a new tidal interaction between the primary and the perturber.
