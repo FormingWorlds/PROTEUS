@@ -321,7 +321,7 @@ $$P_\mathrm{surf} = \frac{g \sum_i m_i}{4\pi R_\mathrm{int}^2},$$
 
 with the total mass $m_i$ \[kg\] of each noble gas. The mixing ratios are the mole fractions, and `fO2_shift_IW_derived` and `O_res` are NaN.
 
-This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986), a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
+This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986)[^cite-jambon1986], a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
 
 **Where this is checked.** `tests/outgas/test_atmodeller_empty_constraints.py::test_noble_gases_left_alone_are_the_atmosphere` holds the pressure, the mixing ratios and the mean molar mass.
 
@@ -666,3 +666,4 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
+[^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).

@@ -250,7 +250,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `gravity` | `m s-2` | surface gravity | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, outgas, utils |
+| `gravity` | `m s-2` | surface gravity | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, outgas, utils |
 | `Phi_global` | `1` | mantle melt mass-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`outgas/layer_trapping.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | accretion, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `Phi_global_vol` | `1` | mantle melt volume-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `RF_depth` | `1` | depth of rheological front | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics, plot |
@@ -337,7 +337,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `M_ele` | `kg` | total mass of volatile and noble elements; rock vapour excluded | `interior_energetics/wrapper.py`<br>`outgas/wrapper.py` | always | interior_energetics, outgas |
-| `M_atm` | `kg` | total mass of atmosphere | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | interior_energetics, outgas, plot, utils |
+| `M_atm` | `kg` | total mass of atmosphere | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | escape, interior_energetics, outgas, plot, utils |
 | `P_surf` | `bar` | total surface pressure | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `P_vap` | `bar` | rock vapour surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `P_vol` | `bar` | volatiles surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
@@ -369,7 +369,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') | `escape/wrapper.py` | always | escape, outgas |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
-| `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
+| `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | escape, outgas |
 
 ### Solid-phase volatile trapping
 
@@ -1331,6 +1331,8 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
+- `src/proteus/outgas/atmodeller.py::_write_unsolved_atmosphere`: `template <g>_kg_atm`
+- `src/proteus/outgas/atmodeller.py::_write_unsolved_atmosphere`: `template <g>_mol_atm`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)

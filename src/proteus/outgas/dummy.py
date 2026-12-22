@@ -78,11 +78,10 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
     for element in element_list:
         saved_element_kg[element] = float(hf_row.get(f'{element}_kg_total', 0.0))
 
-    last_composition = {k: hf_row.get(k, 0.0) for k in EMPTY_ATMOSPHERE_KEPT_KEYS}
-
-    # Initialize all expected keys to zero (M_atm is set by wrapper)
+    # Initialize all expected keys to zero (M_atm is set by wrapper). An atmosphere that
+    # stays empty keeps its last composition, as in run_desiccated.
     for key in expected_keys():
-        if key != 'M_atm':
+        if key != 'M_atm' and key not in EMPTY_ATMOSPHERE_KEPT_KEYS:
             hf_row[key] = 0.0
 
     # Partition coefficient: fraction in atmosphere vs dissolved in melt.
@@ -131,8 +130,6 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
         for s in gas_list:
             hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_total
         hf_row['atm_kg_per_mol'] = sum(hf_row[f'{s}_vmr'] * eval_gas_mmw(s) for s in gas_list)
-    else:  # an empty atmosphere keeps its last composition, as in run_desiccated
-        hf_row.update(last_composition)
 
     # Element reservoir masses (from species)
     _species_elements = {

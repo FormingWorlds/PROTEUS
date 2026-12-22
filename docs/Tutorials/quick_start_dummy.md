@@ -140,6 +140,46 @@ series. Key columns:
     The first and second prints show 1.0 as minimum and maximum; the third
     prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
+## A planet that loses its atmosphere
+
+The run above has no escape. This second run takes the atmosphere of a molten planet away until the surface pressure is 0.001 bar.
+
+1. Write the config. The planet has trace volatiles and a constant escape rate, and the run stops at a low pressure:
+
+    ```python
+    import toml
+
+    config = toml.load('input/dummy.toml')
+    config['params']['out']['path'] = 'thin_atmosphere'
+    config['params']['dt'].update(initial=30.0, minimum=30.0, maximum=30.0)  # [yr]
+    config['params']['stop']['time'].update(minimum=0.0)
+    config['params']['stop']['solid'].update(enabled=False)
+    config['params']['stop']['escape'].update(enabled=True, p_stop=0.001)  # [bar]
+    config['planet']['elements'].update(H_budget=0.01, C_budget=0.03, N_budget=0.01, S_budget=0.01)
+    config['escape']['dummy'].update(rate=3e7)  # [kg s-1]
+    with open('input/thin_atmosphere.toml', 'w') as file:
+        toml.dump(config, file)
+    ```
+
+2. Run it. It takes about 1 minute:
+
+    ```bash
+    proteus start --offline -c input/thin_atmosphere.toml
+    ```
+
+3. Read the result:
+
+    ```python
+    import pandas as pd
+
+    df = pd.read_csv('output/thin_atmosphere/runtime_helpfile.csv', sep=r'\s+')
+    print(df[['Time', 'P_surf', 'M_atm', 'esc_kg_cumulative']].iloc[[4, -1]])
+    ```
+
+The run ends with status 15, "Completed (volatiles escaped)". The pressure falls from 0.018 bar to 0.001 bar in 940 yr. Escape takes 8.3 $\times$ 10$^{17}$ kg, 9 times the first atmosphere, because the melt holds 9/10 of the volatiles and outgasses them as the atmosphere shrinks.
+
+The key `params.stop.time.minimum = 0` matters: with its default of 1000 yr the run goes on after it reaches the stop pressure. [The mass threshold of a thin atmosphere](../Explanations/outgas.md#the-mass-threshold-of-a-thin-atmosphere) explains how escape can reach such a low pressure.
+
 ## Next steps
 
 - **Vary the greenhouse effect**: increase `atmos_clim.dummy.gamma` toward

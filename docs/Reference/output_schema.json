@@ -2090,6 +2090,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "outgas",
@@ -3611,6 +3612,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "interior_energetics",
         "outgas",
         "plot",
@@ -4335,6 +4337,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -31501,6 +31504,18 @@
       "kind": "read",
       "reason": "dynamic key key",
       "function": "_get_mix"
+    },
+    {
+      "file": "src/proteus/outgas/atmodeller.py",
+      "kind": "read",
+      "reason": "template <g>_kg_atm",
+      "function": "_write_unsolved_atmosphere"
+    },
+    {
+      "file": "src/proteus/outgas/atmodeller.py",
+      "kind": "read",
+      "reason": "template <g>_mol_atm",
+      "function": "_write_unsolved_atmosphere"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",
