@@ -78,53 +78,89 @@ def test_the_grid_at_a_solve_is_the_solve_bit_by_bit():
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize(
-    'load', [3.7e7, -2.9e7], ids=['atmosphere grows', 'atmosphere escapes']
-)
-def test_a_surface_load_moves_the_pressure_of_each_layer_by_the_load(load):
+def test_a_surface_load_moves_the_pressure_of_each_layer_by_the_load(validation_plot):
     """Layers of fixed mass and radius: the hydrostatic equation in mass coordinates,
     dP/dm = -G m / (4 pi r^4) (Zhang & Rogers 2022, doi 10.3847/1538-4357/ac8e65), holds no
-    pressure, so the load of the atmosphere adds at each depth."""
+    pressure, so the load of the atmosphere adds at each depth. Checked for an atmosphere that
+    grows and for one that escapes."""
     solve = _solve(P_surf=3.0e7)
-    mesh = slid_mesh(solve, None, 0.0, 3.0e7 + load)
-
     r = solve.mesh[:, 0]
     m = M_CORE + _mantle_mass(r)
     dP_dm = -G * m / (4.0 * np.pi * r**4)
     layers = np.r_[np.cumsum((0.5 * (dP_dm[1:] + dP_dm[:-1]) * np.diff(m))[::-1])[::-1], 0.0]
-    with_load, without = 3.0e7 + load - layers, 3.0e7 - layers  # the same integral, 2 tops
-    assert mesh[:, 1] - solve.mesh[:, 1] == pytest.approx(with_load - without, rel=1e-6)
-    assert mesh[:, 1] == pytest.approx(solve.mesh[:, 1] + load, rel=1e-12)
-    assert np.array_equal(mesh[:, [0, 2, 3, 4]], solve.mesh[:, [0, 2, 3, 4]])
-    # Discrimination: a pressure scaled with the surface pressure is off by GPa at the core.
-    assert abs(solve.mesh[0, 1] * (3.0e7 + load) / 3.0e7 - mesh[0, 1]) > 1e9
+    change = {}
+    for load in (3.7e7, -2.9e7):
+        mesh = slid_mesh(solve, None, 0.0, 3.0e7 + load)
+        with_load, without = 3.0e7 + load - layers, 3.0e7 - layers  # the same integral, 2 tops
+        change[load] = mesh[:, 1] - solve.mesh[:, 1], with_load - without
+        assert change[load][0] == pytest.approx(change[load][1], rel=1e-6)
+        assert mesh[:, 1] == pytest.approx(solve.mesh[:, 1] + load, rel=1e-12)
+        assert np.array_equal(mesh[:, [0, 2, 3, 4]], solve.mesh[:, [0, 2, 3, 4]])
+        # Discrimination: a pressure scaled with the surface pressure is off by GPa at the core.
+        assert abs(solve.mesh[0, 1] * (3.0e7 + load) / 3.0e7 - mesh[0, 1]) > 1e9
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7, 4), layout='constrained')
+        f = _mantle_mass(r) / _mantle_mass(r[-1])
+        for i, (load, (got, exact)) in enumerate(change.items()):
+            name = f'{load / 1e6:+.0f} MPa'
+            ax.plot(f, exact / 1e6, color=f'C{i}', label=f'exact, {name}')
+            ax.plot(f[::6], got[::6] / 1e6, 'o', color=f'C{i}', label=f'code, {name}')
+        ax.set(xlabel='mantle mass fraction', ylabel='pressure change [MPa]')
+        ax.set(xlim=(-0.02, 1.02), ylim=(-45, 45))
+        fig.legend(loc='outside upper center', ncols=2, frameon=False)
+        return fig
+
+    validation_plot(figure, 'interior_struct_slide_surface_load')
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('nodes', [70, 53], ids=['equal nodes', 'other nodes'])
-def test_a_homologous_contraction_goes_on_with_its_scaling_laws(nodes):
+def test_a_homologous_contraction_goes_on_with_its_scaling_laws(validation_plot):
     """2 solves contracted by x = 1 and 0.998 give at q = 1 the planet of x = 0.996: r with x,
     density with x^-3, gravity with x^-2, and the pressure change of the last interval again.
-    The earlier solve can have other nodes, since the change is read at equal mass."""
-    before, solve = _solve(1.0, 0.30, nodes=nodes, power=1.0), _solve(0.998, 0.25)
-    q = interval_fraction(0.20, solve, before)
-    mesh, start = slid_mesh(solve, before, q, solve.mesh[-1, 1]), _planet(1.0)
+    The earlier solve can have other nodes (53 for 70), since the change is read at equal mass.
+    The surface pressure rises from 10 to 30 and 45 MPa, and this load counts once."""
+    solve, start = _solve(0.998, 0.25, 3.0e7), _planet(1.0, 1.0e7)
+    truth = _planet(0.996, 4.5e7)
+    change = (solve.mesh[:, 1] - 3.0e7) - (start[:, 1] - 1.0e7) + 1.5e7
+    grids = {}
+    for nodes in (70, 53):
+        before, exact = _solve(1.0, 0.30, 1.0e7, nodes=nodes), nodes == 70
+        q = interval_fraction(0.20, solve, before)
+        mesh = grids[nodes] = slid_mesh(solve, before, q, 4.5e7)
+        assert q == pytest.approx(1.0, rel=1e-12)
+        assert mesh[:, 0] == pytest.approx(0.996 * start[:, 0], rel=1e-12 if exact else 2e-6)
+        assert mesh[:, 2] == pytest.approx(0.996**-3 * start[:, 2], rel=1e-9 if exact else 2e-4)
+        assert mesh[:, 3] == pytest.approx(0.996**-2 * start[:, 3], rel=1e-9 if exact else 4e-6)
+        assert mesh[:, 1] - solve.mesh[:, 1] == pytest.approx(change, abs=1.0 if exact else 1e6)
+        # The planet of x = 0.996 has x^-4 in the pressure: the straight line misses the core
+        # pressure by the second-order term, below 2 % of the change; the held grid misses all.
+        assert abs(mesh[0, 1] - truth[0, 1]) < 0.02 * (truth[0, 1] - solve.mesh[0, 1])
+    assert truth[0, 1] - solve.mesh[0, 1] > 1.0e9
 
-    assert q == pytest.approx(1.0, rel=1e-12)
-    exact = nodes == 70
-    assert mesh[:, 0] == pytest.approx(0.996 * start[:, 0], rel=1e-12 if exact else 2e-6)
-    assert mesh[:, 2] == pytest.approx(0.996**-3 * start[:, 2], rel=1e-9 if exact else 2e-4)
-    assert mesh[:, 3] == pytest.approx(0.996**-2 * start[:, 3], rel=1e-9 if exact else 4e-6)
-    change = solve.mesh[:, 1] - start[:, 1]
-    assert mesh[:-1, 1] - solve.mesh[:-1, 1] == pytest.approx(
-        change[:-1], abs=1.0 if exact else 1e6
+    def figure(column, unit, label):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7, 4), layout='constrained')
+        f = _mantle_mass(start[:, 0]) / _mantle_mass(start[-1, 0])
+        ax.plot(f, (truth - solve.mesh)[:, column] / unit, label='exact')
+        for nodes, marker, first in ((70, 'o', 0), (53, 'x', 4)):
+            got = (grids[nodes] - solve.mesh)[first::8, column] / unit
+            ax.plot(f[first::8], got, marker, label=f'code, {nodes} nodes')
+        ax.plot([0.0, 1.0], [0.0, 0.0], ':', label='grid held')
+        ax.set(xlabel='mantle mass fraction', ylabel=label)
+        fig.legend(loc='outside upper center', ncols=2, frameon=False)
+        return fig
+
+    validation_plot(
+        lambda: figure(1, 1e9, 'pressure change [GPa]'), 'interior_struct_slide_pressure'
     )
-    # The planet of x = 0.996 has x^-4 in the pressure: the straight line misses the core
-    # pressure by the second-order term, 4 % of the change; the held grid misses all of it.
-    truth = _planet(0.996)[0, 1]
-    assert abs(mesh[0, 1] - truth) < 0.02 * (truth - solve.mesh[0, 1])
-    assert truth - solve.mesh[0, 1] > 1.0e9
+    validation_plot(
+        lambda: figure(0, 1e3, 'radius change [km]'), 'interior_struct_slide_radius'
+    )
 
 
 @pytest.mark.physics_invariant

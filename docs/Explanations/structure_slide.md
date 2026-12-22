@@ -1,0 +1,64 @@
+# The interior grid between two structure updates
+
+How does the interior know that the planet contracts, when the structure is solved only now and then?
+
+Zalmoxis solves the structure of the planet (radii, pressure, density, gravity) at some rows of a run only. With `interior_struct.zalmoxis.slide_between_updates = true`, PROTEUS moves the grid of the interior in each step between two of these solves. The surface pressure of the row moves the pressure of all layers. The contraction of the last interval goes on, with the melt fraction of the mantle as its clock.
+
+The option is off by default. It needs the zalmoxis structure and the aragog interior.
+
+## Why the grid must move
+
+A mantle that freezes contracts, so the pressure in the planet rises. A higher pressure heats a layer that keeps its entropy, as a bicycle pump heats air. The core and the deep mantle feel this heating at all times.
+
+Without the option, the grid keeps the radii and the pressures of the last solve. The next solve brings the whole contraction of the interval in one step, and with it all of the heating. The temperature at the core-mantle boundary (CMB) then jumps in that row. The energy is right over a full interval, but it comes too late.
+
+The surface has a similar error. The melt at the top of the mantle follows an adiabat that starts at the surface pressure. With an old surface pressure in the grid, the surface temperature is too low while the atmosphere grows, and too high while it escapes. This error changes the heat loss of the planet.
+
+## How the grid moves
+
+All changes are read at equal mass fraction $f$ of the mantle: $f = 0$ at the CMB and $f = 1$ at the surface. A layer thus keeps its mass. In the equations, $k$ is the last solve and $k-1$ the solve before it.
+
+**The clock.** The melt fraction $\Phi$ of the whole mantle says how far the planet is in its contraction. The position $q$ is 0 at the last solve, and 1 when $\Phi$ has changed by as much as in the last interval:
+
+$$q = \frac{\Phi - \Phi_k}{\Phi_k - \Phi_{k-1}}, \qquad 0 \le q \le 2.$$
+
+**The radius** $r$ repeats the change of the last interval:
+
+$$r(f) = r_k + q\,(r_k - r_{k-1}).$$
+
+**The pressure** $P$ gets the change of the surface pressure $P_s$ at each depth, and $q$ times the part of the last change that did not come from the surface:
+
+$$P(f) = P_k + (P_s - P_{s,k}) + q\,\left[(P_k - P_{k-1}) - (P_{s,k} - P_{s,k-1})\right].$$
+
+The surface pressure adds the same amount at each depth because of the hydrostatic equation in mass coordinates, $\mathrm{d}P/\mathrm{d}m = -G m / (4 \pi r^4)$ (Zhang & Rogers 2022[^cite-zhangrogers2022], Eqs. 1 and 2). Here $m$ is the mass inside $r$, and $G$ the gravitational constant. The right side holds no pressure. A layer of fixed mass and radius therefore keeps its pressure difference when the load on top changes.
+
+**Density and gravity** follow from the mass. The density of a layer changes with the inverse of its volume, and the gravity with $r^{-2}$. The central pressure follows from a core that contracts evenly: the pressure difference from the centre to the CMB grows with $R_\mathrm{core}^{-4}$.
+
+## Which state the grid belongs to
+
+The interior needs the grid at the end of its step, but $\Phi$ and $P_s$ are known only at the start. PROTEUS continues their last change over the real step, the first-order predictor of Piperno & Farhat (2000)[^cite-pipernofarhat2000]. It reads the change over at least half of the step, so a very short last row cannot give a wild value. The predicted $\Phi$ stays between 0 and 1, and the predicted $P_s$ within a factor of 2 of the row.
+
+Each step computes the grid again from the 2 solves. An error of the prediction in one step is therefore gone in the next one and does not add up.
+
+## Example: GJ 9827 d
+
+A run of the planet GJ 9827 d (3 Earth masses) with a melt fraction of 0.304 takes a step of 100,000 yr, some time after a solve. The position is $q = 0.69$. Against the last solve, the surface pressure is 0.12 GPa higher, the CMB pressure 0.88 GPa higher, the planet radius 11.1 km smaller and the core radius 1.1 km smaller.
+
+## Limits
+
+- **First interval.** There is only 1 solve after the start of a run and after a giant impact. Then $q = 0$, and only the surface pressure moves the grid.
+- **Melt fraction that does not change.** When $\Phi$ changed by less than 1 % between the 2 solves, or by less than $10^{-6}$, it is no clock and $q = 0$. A fully molten or fully solid mantle is such a case.
+- **Melt fraction that turns back.** When the mantle melts again after it froze in the last interval, $q$ stays at 0 until the next solve.
+- **Long interval.** The last interval is repeated at most twice, so $q$ stops at 2.
+- **Change of speed.** The contraction per change of $\Phi$ is not constant. The grid runs ahead of the next solve when the contraction slows down, and behind it when the contraction speeds up. The next solve corrects this in one step.
+- **Failed solve.** PROTEUS keeps the previous structure, and the grid goes on from the last good solve.
+- **Grid that is no planet.** The run stops when the radius does not rise outwards, when the pressure does not fall outwards, or when the layers miss the mass of the solve by more than 0.1 %.
+
+## What a run writes
+
+The moved grid replaces `data/zalmoxis_output.dat`, so this file holds the grid of the current row. The [output columns](../Reference/output.md) `R_int`, `R_core`, `P_cmb`, `P_center`, `gravity` and `core_density` follow the grid, and `struct_slide_q` holds $q$. The interior snapshot `data/<time>_int.nc` keeps the 2 solves and the grid. A run that stops between two solves therefore resumes on the grid it had.
+
+**Where this is checked.** [The interior grid between two structure updates](../Validation/interior_struct/slide.md).
+
+[^cite-zhangrogers2022]: J. Zhang, L. A. Rogers, *[Thermal Evolution and Magnetic History of Rocky Planets](https://doi.org/10.3847/1538-4357/ac8e65)*, The Astrophysical Journal, 938, 131, 2022. [SciX](https://scixplorer.org/abs/2022ApJ...938..131Z/abstract).
+[^cite-pipernofarhat2000]: S. Piperno, C. Farhat, *[Design of Efficient Partitioned Procedures for the Transient Solution of Aeroelastic Problems](https://doi.org/10.1080/12506559.2000.10511480)*, Revue Européenne des Éléments Finis, 9, 655-680, 2000.

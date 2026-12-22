@@ -61,6 +61,7 @@ nav:
   - Explanations:
       - Scientific background:
           - Model description: Explanations/model.md
+          - Interior grid between two structure updates: Explanations/structure_slide.md
           - Orbital dynamics and tides: Explanations/orbit.md
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
@@ -104,6 +105,7 @@ nav:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
+          - Interior grid between two structure updates (slide.py): Validation/interior_struct/slide.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
           - Orbital evolution (orbit.py): Validation/orbit/orbit.md
@@ -149,6 +151,7 @@ nav:
       - Bibliography: Reference/bibliography.md
       - API:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
+          - Interior grid between two structure updates: Reference/api/interior_struct_slide.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Outgassing:
