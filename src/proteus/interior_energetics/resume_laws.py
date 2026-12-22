@@ -48,12 +48,9 @@ MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 CORE_KEY = 'interior_energetics.aragog.core_module'
-RA_CRIT_KEY = f'{CORE_KEY}.ra_crit_cmb'
 ADIABAT_PARAMETERS = ('adiabat_exponent', 'adiabat_pressure_shift')  # read with 'power_law'
-# The core temperature law a core_module record without the setting ran under.
-UNRECORDED_ADIABAT = 'exact'
-# The critical Rayleigh number a core_module record without the setting ran under.
-UNRECORDED_RA_CRIT = 450.0
+# The core laws and the values a core_module record without the setting ran under.
+UNRECORDED_CORE = {'ra_crit_cmb': 450.0, 'adiabat_mode': 'exact'}
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
 # The permission to switch a separation law holds for one resume, so the record keeps it off.
@@ -276,23 +273,24 @@ def check_resume_separation_laws(
                 'rheology.mlt_bottom_slope', SLOPE_KEY, old, aragog.rheology.mlt_bottom_slope
             )
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
-        core = stored.get('core_module')
-        core = core if isinstance(core, dict) else {}
-        old = core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
-        new = aragog.core_module.ra_crit_cmb
-        if old != new:
-            switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
-        old_mode = core.get('adiabat_mode', UNRECORDED_ADIABAT)
-        if old_mode != aragog.core_module.adiabat_mode:
-            fields = ('adiabat_mode',)
-        else:
-            fields = ADIABAT_PARAMETERS if old_mode == 'power_law' else ()
-        for field in fields:
-            old = core.get(field, UNRECORDED_ADIABAT)
-            new = getattr(aragog.core_module, field)
-            if old != new:
-                switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+        for field, old, new in _core_changes(stored.get('core_module'), aragog.core_module):
+            switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     return _finish(switches, refusals, notes)
+
+
+def _core_changes(recorded, core) -> list[tuple[str, object, object]]:
+    """Return ``(field, recorded value, new value)`` for each changed law of the live core.
+
+    The exponent and the shift [Pa] count only when both runs use the pressure law.
+    """
+    recorded = recorded if isinstance(recorded, dict) else {}
+    laws = dict(UNRECORDED_CORE)
+    if recorded.get('adiabat_mode') == core.adiabat_mode == 'power_law':
+        laws |= dict.fromkeys(ADIABAT_PARAMETERS)
+    changes = (
+        (field, recorded.get(field, old), getattr(core, field)) for field, old in laws.items()
+    )
+    return [change for change in changes if change[1] != change[2]]
 
 
 def _finish(switches, refusals, notes) -> list[tuple[str, object, str]]:

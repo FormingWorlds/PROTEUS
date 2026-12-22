@@ -363,7 +363,16 @@ def _default_shift(mode):
 
 def _pressure_shift(value, core):
     """Use the mode default in Pa for an omitted shift or a TOML reset."""
-    return _default_shift(core.adiabat_mode) if value == 'none' else value
+    return _default_shift(core.adiabat_mode) if value == 'none' else _number_as_float(value)
+
+
+def _check_pressure_shift(instance, attribute, value):
+    """The core pressure shift needs the 'power_law' core temperature law."""
+    if instance.adiabat_mode == 'power_law':
+        _finite_number(instance, attribute, value)
+        ge(0)(instance, attribute, value)
+    elif value is not None:
+        raise ValueError('adiabat_pressure_shift requires adiabat_mode = power_law')
 
 
 def _change_adiabat(core, attribute, mode):
@@ -489,20 +498,14 @@ class AragogCoreModule:
         validator=in_(('exact', 'power_law')),
         on_setattr=[setters.validate, _change_adiabat],
     )
-    adiabat_exponent: float = field(default=0.37, validator=(_finite_number, gt(0)))
-    adiabat_pressure_shift: float | str = field(
-        default='none', converter=Converter(_pressure_shift, takes_self=True)
+    adiabat_exponent: float = field(
+        default=0.37, validator=(_finite_number, gt(0)), converter=_number_as_float
     )
-
-    @adiabat_pressure_shift.validator
-    def _check_pressure_shift(self, attribute, value):
-        """Accept a finite nonnegative pressure [Pa] only for the power law."""
-        if self.adiabat_mode == 'power_law':
-            _finite_number(self, attribute, value)
-            ge(0)(self, attribute, value)
-        elif value is not None:
-            raise ValueError('adiabat_pressure_shift requires adiabat_mode = power_law')
-
+    adiabat_pressure_shift: float | str = field(
+        default='none',
+        converter=Converter(_pressure_shift, takes_self=True),
+        validator=_check_pressure_shift,
+    )
     melting_curve: str = field(default='iron', validator=in_(('iron', 'quadratic')))
     light_element_fraction: float = field(default=0.0, validator=(ge(0), lt(1)))
     depression: float = field(default=0.0, validator=ge(0))

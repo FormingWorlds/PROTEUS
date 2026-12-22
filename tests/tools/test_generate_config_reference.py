@@ -79,7 +79,7 @@ def test_a_converter_that_reads_the_section_is_documented_with_the_section_defau
     shift = next(f for f in schema['fields'] if f['path'] == path)
     assert shift['type'] == 'float or none' and shift['accepts_none'] is True
     assert shift['default'] == 'none'
-    assert any(path in c['paths'] for c in schema['constraints'])
+    assert any(path in c['attached_to'] for c in schema['constraints'])
 
 
 def test_unannotated_fields_survive_with_declared_types(schema):

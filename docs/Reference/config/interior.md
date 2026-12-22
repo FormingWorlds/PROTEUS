@@ -432,7 +432,7 @@ keys with every `core_bc` and with SPIDER.
 | `c_p` | float | `840.0` | Core specific heat capacity \[J kg-1 K-1\]. Used for that Gaussian core in the same way. Must be > 0. |
 | `adiabat_mode` | str | `"exact"` | Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n for liquid iron. The core temperature table of a Zalmoxis structure follows it with every core_bc and with SPIDER, the core energy budget only with core_bc = 'core_module'. A resume of a core_module run that changes the law stops unless allow_resume_law_change is true. Choices: `"exact"`, `"power_law"`. |
 | `adiabat_exponent` | float | `0.37` | High-pressure exponent n \[dimensionless\], finite and positive. The default 0.37 is the fit of Aragog to liquid iron (Li et al. (2022)[^cite-li2022]) over 15 to 2000 GPa. Read only with 'power_law'. Must be > 0. |
-| `adiabat_pressure_shift` | float or str | `"none"` | Shift P_h \[Pa\], finite and nonnegative, for 'power_law' only. 'none' stands for the value of the same fit, 2.1e10 Pa, with 'power_law' and for no shift with 'exact'. Zero gives a constant exponent. A change of adiabat_mode resets the shift, so a grid must list adiabat_mode first. |
+| `adiabat_pressure_shift` | float or none | `none` | Shift P_h \[Pa\], finite and nonnegative, for 'power_law' only. 'none' stands for the value of the same fit, 2.1e10 Pa, with 'power_law' and for no shift with 'exact'. Zero gives a constant exponent. A change of adiabat_mode resets the shift, so a grid must list adiabat_mode first. |
 | `melting_curve` | str | `"iron"` | 'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation). Choices: `"iron"`, `"quadratic"`. |
 | `light_element_fraction` | float | `0.0` | Mole fraction of light elements depressing the iron melting curve. Must be >= 0 and < 1. |
 | `depression` | float | `0.0` | Melting-point depression per unit mole fraction, as a fraction of the melting temperature \[1\]; its product with light_element_fraction must stay below 1. Must be >= 0. |
@@ -603,6 +603,7 @@ Cross-field constraints enforced when the config file loads:
 - Aragog requires constant mixing length for the energy_balance and gradient core conditions.
 - Reject the Aragog solid rheology when another interior module runs.
 - Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions.
+- The core pressure shift needs the 'power_law' core temperature law.
 - Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
 - Require ``interior_struct.melting_dir`` for Aragog without a PALEOS table set.
 - Advise when a configured melting curve folder is bypassed by the boundary backend.

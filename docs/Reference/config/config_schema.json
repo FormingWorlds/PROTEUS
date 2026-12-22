@@ -5993,9 +5993,9 @@
       "path": "interior_energetics.aragog.core_module.adiabat_pressure_shift",
       "toml_section": "interior_energetics.aragog.core_module",
       "class": "AragogCoreModule",
-      "type": "float or str",
-      "accepts_none": false,
-      "default": "\"none\"",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
       "bounds": null,
       "description": "Shift P_h [Pa], finite and nonnegative, for 'power_law' only. 'none' stands for the value of the same fit, 2.1e10 Pa, with 'power_law' and for no shift with 'exact'. Zero gives a constant exponent. A change of adiabat_mode resets the shift, so a grid must list adiabat_mode first.",
@@ -14808,6 +14808,17 @@
         "interior_energetics.surface_bc_mode"
       ],
       "doc": "Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."
+    },
+    {
+      "validator": "_check_pressure_shift",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.core_module.adiabat_pressure_shift"
+      ],
+      "touches": [
+        "adiabat_mode"
+      ],
+      "doc": "The core pressure shift needs the 'power_law' core temperature law."
     },
     {
       "validator": "_check_top_cell_dt_rel_dT_pair",
