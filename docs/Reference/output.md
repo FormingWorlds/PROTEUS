@@ -85,7 +85,7 @@ description. The codes are:
 | 16 | Completed: planet disintegrated |
 | 17 | Completed: satellite escaped |
 | 18 | Completed: satellite disintegrated |
-| 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
+| 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of the [mass threshold](../Explanations/outgas.md#terms-used-on-this-page) and 10$^6$ kg while H, C, N or S is above the mass threshold) |
 | 20 | Error: configuration |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |
