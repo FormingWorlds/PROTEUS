@@ -856,8 +856,14 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         assert calls == [('planet', prefix_rows, False)]
         assert not (tmp_path / 'result.json').exists()
         return
+    monkeypatch.setattr(
+        suite, 'julia_manifest_digest', lambda: 'active' if calls else 'initial'
+    )
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
+    manifest_path = tmp_path / 'manifest.json'
+    assert json.loads(manifest_path.read_text()).get('julia_manifest_sha256') == 'active'
+    assert result['manifest'] == suite.digest(manifest_path)
     assert result['code'] == code
     assert agni.write_atmos_ncdf is save
     if case == 4:
@@ -1033,7 +1039,12 @@ def test_compute_manifest(tmp_path, monkeypatch):
     monkeypatch.setenv('RAD_DIR', str(root / 'socrates'))
     manifest = tmp_path / 'Manifest.toml'
     manifest.write_text('manifest_format = "2.0"')
-    base = SimpleNamespace(active_project=lambda: str(tmp_path / 'Project.toml'))
+    versioned = tmp_path / 'Manifest-v1.13.toml'
+    versioned.write_text('manifest_format = "2.0"\n')
+    base = SimpleNamespace(
+        active_project=lambda: str(tmp_path / 'Project.toml'),
+        project_file_manifest_path=lambda _: str(versioned),
+    )
     monkeypatch.setitem(
         sys.modules, 'juliacall', SimpleNamespace(Main=SimpleNamespace(Base=base))
     )
@@ -1047,7 +1058,9 @@ def test_compute_manifest(tmp_path, monkeypatch):
     assert result['modules'] == dict(proteus='abc', aragog='abc')
     assert result['packages']['probe-pkg'] == version('probe-pkg') == '1'
     assert result['rad_dir'] == str(root / 'socrates')
-    assert result['julia_manifest_sha256'] == suite.digest(manifest)
+    assert suite.julia_manifest_digest() == suite.digest(versioned)
+    monkeypatch.delitem(sys.modules, 'juliacall')
+    assert suite.julia_manifest_digest() is None
     for name in ('socrates', 'prt', 'AGNI.kept-20261222-1'):
         (root / name / '.git').mkdir(parents=True)
 
@@ -2166,7 +2179,18 @@ def test_stop_boundaries(case, code, change, expected):
     assert expected in _outcome(
         suite.check_end, rows.assign(**change), case, code, stop, short=code == 13
     )
+    if expected != 'accepted':
+        assert _outcome(suite.check_end, rows, case, code, stop) == 'accepted'
+
+
+def test_late_escape_requires_preparation(tmp_path):
+    """Case 18 starts with a search for the escape event."""
+    from types import SimpleNamespace
+
+    args = SimpleNamespace(case=[18], prepare=False, ledger=tmp_path)
     assert 18 in suite.EVENTS
+    assert '--prepare' in _outcome(suite.submission_plan, args)
+    assert not list(tmp_path.iterdir())
 
 
 def test_first_threshold_and_exclusive_sidecar(tmp_path):
@@ -2299,15 +2323,10 @@ def _starts(case):
 
 
 @pytest.mark.parametrize(
-    ('fault', 'reason'),
-    [
-        ('ages', 'incompatible'),
-        ('config', 'incompatible'),
-        ('machine', 'incompatible'),
-        ('code', 'incompatible'),
-    ],
+    'fault',
+    ['ages', 'config', 'machine', 'code'],
 )
-def test_scalar_comparators(fault, reason):
+def test_scalar_comparators(fault):
     """Keep the reference scatter when the previous batch has no spread."""
     records = _starts(1)
     records[1][2]['T_magma'] += 10
@@ -2315,7 +2334,7 @@ def test_scalar_comparators(fault, reason):
     prior = suite.snapshot(records, ref['ages'], False)
     records[0][2]['T_magma'] += 5
     assert suite.evaluate(records, ref, prior)[1] == dict(reference={}, previous={})
-    assert reason in _outcome(suite.evaluate, records, ref, prior | {fault: None})
+    assert 'incompatible' in _outcome(suite.evaluate, records, ref, prior | {fault: None})
 
 
 @pytest.mark.parametrize(
@@ -2345,16 +2364,8 @@ def test_measurement_verdict(tmp_path, monkeypatch, fault, expected):
     monkeypatch.setattr(
         suite, 'collect_run', lambda folder, fetch: records[int(folder.name[-1])]
     )
-    args = [
-        'collect',
-        '--case',
-        str(case),
-        '--ledger',
-        str(tmp_path),
-        '--measure',
-        '--scatter',
-        '2',
-    ]
+    args = ['collect', '--case', str(case), '--ledger', str(tmp_path)]
+    args += ['--measure', '--scatter', '2']
     if fault == 'ledger':
         assert not suite.main(args)
         records[0][2]['T_magma'] += 10
@@ -2384,80 +2395,148 @@ def test_cooling_verdicts():
     assert 'incompatible' in _outcome(suite.evaluate, records, ref, prior)
 
 
+def test_shorter_previous_interval(tmp_path, monkeypatch):
+    """A shorter overlap can exclude a melt crossing from only one reference start."""
+    refs, previous = tmp_path / 'refs', tmp_path / 'previous'
+    refs.mkdir()
+    previous.mkdir()
+    starts = _starts(12)
+    for seed, (job, result, _) in list(starts.items()):
+        frame = _cooling_record(frozen=False)[2].assign(P_surf=1.0, F_atm=1.0)
+        frame.loc[2, 'Phi_global'] = 0.41 if seed else 0.39
+        starts[seed] = job, result | {'code': 11}, frame
+    ref = suite.snapshot(starts, [], True)
+    assert not ref['mixed_crossings']
+    job, result, frame = starts[0]
+    shortened = suite.interval(frame, 0, 2.0625)
+    elapsed = shortened.runtime.iloc[-1]
+    shortened.loc[3, 'runtime'] = suite.LIMIT
+    prior = job, result, shortened
+    suite.save_csv(refs / '12.csv', ref)
+    suite.save_csv(previous / '12.csv', suite.snapshot({0: prior}, [], False))
+    monkeypatch.setattr(suite, 'collect_run', lambda *_: starts[0])
+    args = ['collect', '--ledger', str(tmp_path), '--case', '12']
+    args += ['--reference', str(refs), '--previous', str(previous)]
+    assert suite.main(args)
+    row = json.loads((tmp_path / 'report.json').read_text())['12']
+    assert row['changes']['reference'] == {}
+    assert 'crossings' in row['changes']['previous']
+    assert row['comparison_end_yr'] == pytest.approx(4.0)
+    assert row['previous_end_yr'] == pytest.approx(2.0625)
+    assert row['previous_wall_s'] == pytest.approx(elapsed)
+
+
+def test_publish_each_case(tmp_path, monkeypatch):
+    """Keep other case entries and finish a verdict before the next fetch."""
+    refs = tmp_path / 'refs'
+    refs.mkdir()
+    records = _starts(1)
+    suite.save_csv(refs / '01.csv', suite.snapshot(records, [1.0, 2.0, 3.0], True))
+    report = tmp_path / 'report.json'
+
+    def fetch(folder, *_):
+        """Interleave a report update with a fetch, then interrupt the next fetch."""
+        if folder.name.startswith('01'):
+            suite.write(report, {'03': dict(state='FAIL')})
+            return records[0]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(suite, 'collect_run', fetch)
+    args = ['collect', '--ledger', str(tmp_path), '--case', '1', '2']
+    args += ['--reference', str(refs), '--previous', str(refs)]
+    with pytest.raises(KeyboardInterrupt):
+        suite.main(args)
+    saved = json.loads(report.read_text())
+    assert saved['01']['state'] == 'PASS'
+    assert saved['03']['state'] == 'FAIL'
+
+
 @pytest.mark.parametrize(
-    'fault',
+    ('fault', 'cause'),
     [
-        'absent',
-        'empty',
-        'cut',
-        'partial',
-        'huge',
-        'bad',
-        'machine',
-        'ages',
-        'code',
-        'config',
-        'directory',
-        'reference',
-        'intact',
+        ('absent', 'missing'),
+        ('empty', 'metadata'),
+        ('cut', 'incomplete measurements'),
+        ('partial', 'incomplete CSV row'),
+        ('huge', 'field larger'),
+        ('deep', 'recursion'),
+        ('bad', 'decode'),
+        ('machine', 'incompatible'),
+        ('ages', 'incompatible'),
+        ('code', 'incompatible'),
+        ('config', 'incompatible'),
+        ('directory', 'directory'),
+        ('reference', 'field larger'),
+        ('empty_reference', 'metadata'),
+        ('starts', 'number of starts'),
+        ('nan', 'invalid measurement'),
+        ('spread', 'invalid measurement'),
+        ('overflow', 'non-finite'),
+        ('intact', None),
     ],
 )
-def test_previous_batch(tmp_path, monkeypatch, fault):
+def test_previous_batch(tmp_path, monkeypatch, fault, cause):
     """Publish the current result before consulting a separate previous ledger."""
     ledger, refs, prev = [tmp_path / p for p in ('week', 'refs', 'previous')]
     for path in (ledger, refs, prev):
         path.mkdir()
     records = _starts(1)
     sample = suite.snapshot(records, [1.0, 2.0, 3.0], True)
-    suite.save_csv(refs / '01.csv', sample)
+    ref = refs / '01.csv'
+    suite.save_csv(ref, sample)
     path = prev / '01.csv'
-    if fault in ('empty', 'cut', 'partial', 'huge', 'bad', 'reference'):
-        content = {
-            'empty': b'',
-            'cut': b''.join((refs / '01.csv').read_bytes().splitlines(keepends=True)[:-1]),
-            'partial': (refs / '01.csv').read_bytes()[:-3],
-            'huge': b'"' + b'a' * 200000 + b'\n',
-            'bad': b'\xff',
-            'reference': b'"' + b'a' * 200000 + b'\n',
-        }
-        (refs / '01.csv' if fault == 'reference' else path).write_bytes(content[fault])
+    huge = b'"' + b'a' * 200000 + b'\n'
+    content = {
+        'empty': b'',
+        'cut': b''.join(ref.read_bytes().splitlines(keepends=True)[:-1]),
+        'partial': ref.read_bytes()[:-3],
+        'huge': huge,
+        'bad': b'\xff',
+        'deep': b'meta,' + b'[' * 50000 + b'\n',
+        'reference': huge,
+        'empty_reference': b'',
+    }
+    if fault in content:
+        (ref if fault.endswith('reference') else path).write_bytes(content[fault])
     elif fault == 'directory':
         path.mkdir()
     elif fault != 'absent':
-        suite.save_csv(path, sample if fault == 'intact' else sample | {fault: None})
+        if fault in ('nan', 'overflow'):
+            sample['values']['P_surf'] = float('nan') if fault == 'nan' else 1e-320
+        elif fault == 'spread':
+            sample['spread']['P_surf'] = -1
+        elif fault != 'intact':
+            sample[fault] = None
+        suite.save_csv(path, sample)
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(suite, 'collect_run', lambda *_: records[0])
-    args = [
-        'collect',
-        '--case',
-        '1',
-        '--ledger',
-        str(ledger),
-        '--reference',
-        str(refs),
-        '--previous',
-        str(prev),
-    ]
+    args = ['collect', '--case', '1', '--ledger', str(ledger)]
+    args += ['--reference', str(refs), '--previous', prev.name]
     assert _outcome(suite.main, [*args[:-1], str(ledger)]) == '2'
     original = suite.reference_path
     visits = []
 
     def lookup(folder, key):
         """Read the on-disk verdict at the first access to the previous batch."""
-        if folder == prev:
+        if folder.resolve() == prev.resolve():
             visits.append(key)
             saved = json.loads((ledger / 'report.json').read_text())['01']
-            assert saved['changes']['reference'] == {}
+            assert saved['changes'] == {'reference': {}}
+            assert saved['state'] == 'REVIEW' and 'pending' in saved['reason']
             assert (ledger / '01.csv').is_file()
         return original(folder, key)
 
     monkeypatch.setattr(suite, 'reference_path', lookup)
     assert suite.main(args) == (fault != 'intact')
     row = json.loads((ledger / 'report.json').read_text())['01']
-    if fault == 'reference':
+    if fault.endswith('reference'):
         assert row['state'] == 'FAIL' and not visits
+        assert str(ref.resolve()) in row['reason'] and cause in row['reason']
     elif fault == 'intact':
         assert row['state'] == 'PASS' and visits == ['01']
+        assert row['previous_file'] == str(path.resolve())
     else:
-        assert row['state'] == 'REVIEW' and '01.csv' in row['reason']
+        assert row['state'] == 'REVIEW' and cause in row['reason'].lower()
+        assert str(path.resolve()) in row['reason']
         assert row['changes'] == {'reference': {}}
         assert visits == ['01']
