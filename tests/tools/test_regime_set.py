@@ -2982,3 +2982,18 @@ def test_mixed_impact_files():
     assert suite.snapshot(runs, [], True)['impact'] == 'same'
     runs[1][0]['impact'] = 'wrong'
     assert 'mixed' in _outcome(suite.snapshot, runs, [], True)
+
+
+@pytest.mark.parametrize('row,direction', [(3, -np.inf), (4, np.inf)])
+def test_shared_age_at_impact_endpoint(row, direction):
+    """Keep a nominal sample one floating-point step from either side of the impact."""
+    runs = {i: _steps(i, case=21) for i in range(2)}
+    for _, _, frame in runs.values():
+        frame.loc[4:, 'n_impacts_applied'] = 1
+        frame.loc[4:, 'T_magma'] += 500.0
+        if row == 4:
+            frame.loc[3, 'Time'] = 2.8
+        frame.loc[row, 'Time'] = np.nextafter(3.0, direction)
+    ref = suite.snapshot(runs, [], True)
+    assert ref['ages'] == [3.0, 6.0, 9.0]
+    assert ref['values']['T_magma@3.0'] == runs[0][2].loc[row, 'T_magma']
