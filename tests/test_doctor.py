@@ -4551,3 +4551,29 @@ def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
     assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]
     if case == 'no AGNI':  # no clone to protect, so its install stays automatic
         assert [r.auto_fixable for r in results if r.name == 'AGNI'] == [True]
+
+
+def test_each_automatic_fix_that_moves_agni_becomes_manual(tmp_path):
+    """With local work in AGNI, every automatic fix that runs tools/get_agni.sh becomes manual and
+    names the work. Another fix, and advice that is manual already, keep their text; without a fix
+    that moves AGNI, its clone is not read."""
+    from proteus.doctor import WARN, CheckResult, _hold_agni_fixes
+
+    def row(fix, auto=True):
+        return CheckResult('row', 'versions', WARN, 'text', fix, auto)
+
+    (tmp_path / 'Project.toml').touch()
+    moving = [row('RAD_DIR=x bash tools/get_agni.sh 0'), row('bash tools/get_agni.sh')]
+    other = [row('pip install -U fwl-io'), row(None), row('delete x: tools/get_agni.sh', False)]
+    with patch('proteus.cli._agni_update_blocker', return_value='1 local commit') as blocker:
+        _hold_agni_fixes(other, str(tmp_path))
+        blocker.assert_not_called()
+        _hold_agni_fixes([*other, *moving], str(tmp_path))
+    blocker.assert_called_once_with(tmp_path)
+    assert [r.auto_fixable for r in moving] == [False, False]
+    assert all(r.message.endswith('AGNI folder: 1 local commit') for r in moving)
+    assert [(r.message, r.auto_fixable) for r in other] == [
+        ('text', True),
+        ('text', True),
+        ('text', False),
+    ]
