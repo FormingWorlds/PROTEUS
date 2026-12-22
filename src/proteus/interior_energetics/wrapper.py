@@ -2705,7 +2705,7 @@ def run_interior(
     """
 
     interior_o.trap_snapshot = None
-    interior_o.tidal_start_yr = interior_o.tidal_end_yr = float(hf_row['Time'])
+    interior_o.tidal_start_yr = float(hf_row['Time'])
     interior_o.tidal_dt_yr = 0.0
     # Use the appropriate interior model
     if verbose:
