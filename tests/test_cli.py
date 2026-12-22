@@ -4349,7 +4349,7 @@ def test_a_failed_cvode_install_warns_and_the_command_goes_on(
 
     out = res.output.replace('\n', ' ')
     assert res.exit_code == 0, res.output
-    assert '[!] CVODE (scikits-odes-sundials)' in out
+    assert '[!] CVODE (sundials4py==7.9.0)' in out
     assert 'stops at setup until it does' in out
     assert 'bash tools/get_cvode.sh' in out
     assert 'radau' in out and 'bdf' in out

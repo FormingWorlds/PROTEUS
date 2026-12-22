@@ -1457,6 +1457,7 @@ class Proteus:
                 self.interior_o,
                 atmos_o=self.atmos_o,
                 write_data=is_snapshot,
+                save_history_on_error=pending_record is None,
             )
             self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
