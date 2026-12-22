@@ -186,7 +186,7 @@ def follow_response(
     -------
         lost : float or None
             Energy that the orbit and the spin lost [J], None for a step that kept the Love
-            numbers of the call
+            numbers of the call or has no length
         response : ResponseTable or None
             Loss of the planet; ``tides_o.response`` where it exists
     """
@@ -230,7 +230,7 @@ def follow_response(
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
-    return (sum(lost) if follow else None), response
+    return (sum(lost) if follow and interior_o.dt else None), response
 
 
 class _ResponseOutdated(Exception):
