@@ -5931,9 +5931,9 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
     assert w == pytest.approx(524e-6 * _LATE_MUSH_P_H2O**0.5, rel=1e-3)
     wrong = _LATE_MUSH['H2O_kg_liquid'] / (_LATE_MUSH['Phi_global'] * _LATE_MUSH['M_mantle'])
     assert wrong > 3.5 * w
-    # Edge case: no melt is left at all, and the fraction is still that of the last melt.
+    # Edge case: a mantle without melt holds no dissolved water.
     solid = build_volatile_profile(_LATE_MUSH | {'Phi_global': 0.0}, 'PALEOS:MgSiO3')
-    assert solid.w_liquid['PALEOS:H2O'] == pytest.approx(w, rel=1e-14)
+    assert solid.w_liquid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
 
 
 @pytest.mark.physics_invariant
@@ -5948,7 +5948,9 @@ def test_volatile_profile_conserves_the_water_when_an_impact_remelts_the_mantle(
     held = profile.w_liquid['PALEOS:H2O'] * row['M_mantle']
     assert held == pytest.approx(row['H2O_kg_liquid'], rel=1e-14)
     assert row['H2O_kg_liquid'] / row['Phi_outgas'] > 1000 * held
-    # Edge case: the solid is gone, and its fraction stays that of the mantle before the impact.
+    # Edge case: the solid is gone, and a rest of 0.1 % solid keeps the fraction it had.
+    assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
+    profile = build_volatile_profile(row | {'Phi_global': 0.999}, 'PALEOS:MgSiO3')
     w_solid = 3.0e20 / ((1 - row['Phi_outgas']) * row['M_mantle'])
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(w_solid, rel=1e-14)
 
@@ -5956,7 +5958,8 @@ def test_volatile_profile_conserves_the_water_when_an_impact_remelts_the_mantle(
 @pytest.mark.physics_invariant
 def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     """For all melt fractions of the chemistry and of the row, each phase holds at most the
-    fraction the chemistry gave it and at most its inventory, and reaches one of the two."""
+    fraction the chemistry gave it and at most its inventory, and reaches one of the two; an
+    absent phase holds nothing."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
     from proteus.interior_struct.zalmoxis import build_volatile_profile
@@ -5988,7 +5991,9 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
             held = share_now * m_mantle * w
             assert 0.0 <= w <= w_chem * (1 + 1e-9)
             assert held <= mass * (1 + 1e-9) + 1e-9  # kg
-            if mass > 0.0 and share_now >= share_out:
+            if share_now == 0.0:
+                assert w == pytest.approx(0.0, abs=1e-30)
+            elif mass > 0.0 and share_now >= share_out:
                 assert held == pytest.approx(mass, rel=1e-9, abs=1e-9)
             elif mass > 0.0:
                 assert w == pytest.approx(w_chem, rel=1e-9)

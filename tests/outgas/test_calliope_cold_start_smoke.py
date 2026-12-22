@@ -175,7 +175,7 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
     run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
     law = 524e-6 * hf_row['H2O_bar'] ** 0.5
-    for phi in (0.2, 0.05, 0.0):
+    for phi in (0.2, 0.05, 1e-6):
         hf_row['Phi_global'] = phi
         w = build_volatile_profile(hf_row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
         assert w == pytest.approx(law, rel=1e-9)
