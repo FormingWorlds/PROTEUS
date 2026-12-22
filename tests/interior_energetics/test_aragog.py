@@ -1807,7 +1807,12 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     runner._write_output_ncdf = _write
     ledger = dict(_core_t_end=5000.0, _core_impact_booked=(1.0e30, 0.0))
     interior_o = SimpleNamespace(
-        aragog_solver=solver, aragog_step_progress=[], _last_entropy=None, tides=None, **ledger
+        structure_slide=None,
+        aragog_solver=solver,
+        aragog_step_progress=[],
+        _last_entropy=None,
+        tides=None,
+        **ledger,
     )
     hf_row = {
         'boundary_layer_thickness': 0.01,
@@ -3948,6 +3953,16 @@ def test_setup_solver_missing_ps_tables_names_the_fetch_command(tmp_path):
     assert not mock_solver.called
 
 
+def _slide_state():
+    """Grid between 2 structure solves that ``run_solver`` stores in its snapshot."""
+    from proteus.interior_struct.slide import StructureSlide, StructureSolve
+
+    r = np.linspace(3.5e6, 6.371e6, 7)
+    mesh = np.c_[r, 135e9 * (r[-1] - r) / 2.871e6, 5e3 + 0 * r, 9.8 + 0 * r, 3e3 + 0 * r]
+    row = {'R_int': 6.371e6, 'R_core': 3.5e6}
+    return StructureSlide(StructureSolve(mesh, 0.3, 3.6e11), None, mesh * 0.999, row, 0.0)
+
+
 def _snapshot_output(n_stag=6, diagnostics=False):
     """Minimal SolverOutput stand-in for ``_write_output_ncdf``: a molten
     mantle column with physical profiles (entropy near 3000 J/kg/K), with the
@@ -4198,11 +4213,12 @@ def test_final_snapshot_keeps_the_resume_state(tmp_path, core_bc, diagnostics):
 @pytest.mark.parametrize('core_bc', ['energy_balance', 'bower2018'])
 def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     """Every in-loop snapshot written by ``run_solver`` carries the CMB
-    gradient state for energy_balance (bower2018 stores none) and the mesh
-    surface pressure, so a resume from any written step restores both."""
+    gradient state for energy_balance (bower2018 stores none), the mesh surface
+    pressure and the moved grid, so a resume from any written step restores them."""
     from types import SimpleNamespace
 
     from proteus.interior_energetics.aragog import AragogRunner, _snapshot_scalar
+    from proteus.interior_struct.slide import read_slide_state
 
     (tmp_path / 'data').mkdir()
     runner = AragogRunner.__new__(AragogRunner)
@@ -4215,7 +4231,8 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     runner._solve_with_retry = lambda hf_row, interior_o, S0_entry: out
     runner._build_helpfile_output = lambda *a, **k: {}
     interior_o = SimpleNamespace(
-        aragog_solver=_StateSolver(-5.254e-08 if core_bc == 'energy_balance' else 4100.0)
+        structure_slide=_slide_state(),
+        aragog_solver=_StateSolver(-5.254e-08 if core_bc == 'energy_balance' else 4100.0),
     )
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
@@ -4243,6 +4260,9 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
         assert (got, status) == (None, 'absent')
     P_mesh, status = _snapshot_scalar(str(tmp_path), sim_time, 'mesh_surface_pressure')
     assert status == 'ok' and P_mesh == pytest.approx(8.12e8, rel=1e-15, abs=0.0)
+    (snapshot,) = (tmp_path / 'data').glob('*_int.nc')
+    grid = read_slide_state(str(snapshot)).grid
+    np.testing.assert_array_equal(grid, interior_o.structure_slide.grid)
     # Limit input: a suppressed write (dt_write) leaves no snapshot behind.
     runner.run_solver(
         {
@@ -4279,7 +4299,9 @@ def test_a_step_ending_short_of_an_impact_writes_its_snapshot_at_the_impact_time
     out.dt_actual = math.nextafter(math.nextafter(t_impact, 0.0), 0.0) - 1.0e3
     runner._solve_with_retry = lambda hf_row, interior_o, S0_entry: out
     runner._build_helpfile_output = lambda *a, **k: {}
-    interior_o = SimpleNamespace(aragog_solver=_StateSolver(4100.0), t_next_impact=t_impact)
+    interior_o = SimpleNamespace(
+        aragog_solver=_StateSolver(4100.0), t_next_impact=t_impact, structure_slide=None
+    )
     sim_time, _ = runner.run_solver(
         {
             'boundary_layer_thickness': 0.01,
@@ -5069,7 +5091,7 @@ def test_run_solver_invokes_core_module_diagnostics_when_active(tmp_path):
         diag_called.append((output, dt_actual_yr, out))
         output['core_flux'] = 12.34
 
-    interior_o = SimpleNamespace(aragog_solver=_StateSolver(4500.0))
+    interior_o = SimpleNamespace(aragog_solver=_StateSolver(4500.0), structure_slide=None)
     hf_row = {
         'boundary_layer_thickness': 0.01,
         'boundary_layer_conductivity': 2.0,
@@ -5113,7 +5135,9 @@ def test_run_solver_writes_the_core_impact_heat_booked_at_the_reset(tmp_path):
     runner._build_helpfile_output = lambda *a, **k: {}
 
     interior_o = SimpleNamespace(
-        aragog_solver=_StateSolver(4500.0), _core_impact_booked=(1.79e30, 5.2e29)
+        structure_slide=None,
+        aragog_solver=_StateSolver(4500.0),
+        _core_impact_booked=(1.79e30, 5.2e29),
     )
     with (
         patch(f'{_CORE}.write_core_diagnostics'),
@@ -6243,13 +6267,15 @@ def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
     """On resume with top_cell_dt_limit = True, AragogRunner computes dt once after
     setup_or_update_solver populates aragog_solver and updates end_time."""
     from proteus.config._interior import Aragog
+    from proteus.config._struct import Zalmoxis
     from proteus.interior_energetics.aragog import AragogRunner
 
     config = SimpleNamespace(
+        interior_struct=SimpleNamespace(zalmoxis=Zalmoxis(slide_between_updates=False)),
         interior_energetics=SimpleNamespace(
             module='aragog',
             aragog=Aragog(top_cell_dt_limit=True),
-        )
+        ),
     )
     hf_row = {'Time': 3102.5}
     hf_all = MagicMock()
@@ -6345,13 +6371,15 @@ def test_aragog_runner_existing_solver_top_cell_dt_limit_on_computes_dt_once_bef
 def test_aragog_runner_resume_top_cell_dt_limit_off_no_recompute():
     """With top_cell_dt_limit = False, AragogRunner computes the time step once on resume."""
     from proteus.config._interior import Aragog
+    from proteus.config._struct import Zalmoxis
     from proteus.interior_energetics.aragog import AragogRunner
 
     config = SimpleNamespace(
+        interior_struct=SimpleNamespace(zalmoxis=Zalmoxis(slide_between_updates=False)),
         interior_energetics=SimpleNamespace(
             module='aragog',
             aragog=Aragog(top_cell_dt_limit=False),
-        )
+        ),
     )
     hf_row = {'Time': 3102.5}
     hf_all = MagicMock()

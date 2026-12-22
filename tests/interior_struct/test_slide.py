@@ -1,0 +1,410 @@
+"""The grid of the interior between two structure solves.
+
+Module under test: ``proteus.interior_struct.slide``.
+Invariants: each layer keeps its mass, the pressure falls and the radius rises outwards, the
+top pressure is the surface pressure, G M(r) = g r^2 in each node, and the last interval is
+repeated at most twice. The solves are planets of a constant-density core and a mantle whose
+density rises with depth, contracted homologously: r scales with x, density with x^-3, gravity
+with x^-2 and P - P_surf with x^-4, so each answer is known in closed form.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import netCDF4 as nc
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.constants import G
+
+from proteus.interior_struct.slide import (
+    StructureSlide,
+    StructureSolve,
+    interval_fraction,
+    read_slide_state,
+    slid_mesh,
+    slide_structure,
+    state_at_step_end,
+    write_slide_state,
+)
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+R_CORE, R_INT, M_CORE = 3.4e6, 6.5e6, 1.9e24  # [m], [m], [kg]
+CONFIG = SimpleNamespace(planet=SimpleNamespace(gas_prs=SimpleNamespace()))
+
+
+def _mantle_mass(r):
+    """Mantle mass [kg] below r [m] for the density 7000 - 5e-4 r [kg m-3]."""
+    return 4.0 * np.pi * (7000.0 * (r**3 - R_CORE**3) / 3.0 - 5e-4 * (r**4 - R_CORE**4) / 4.0)
+
+
+def _planet(x=1.0, P_surf=3.0e7, nodes=70, power=1.0):
+    """Hydrostatic mantle contracted by ``x``, on ``nodes`` nodes that ``power`` stretches."""
+    r = R_CORE + (R_INT - R_CORE) * np.linspace(0.0, 1.0, nodes) ** power
+    rho, fine = 7000.0 - 5e-4 * r, np.linspace(R_CORE, R_INT, 200_001)
+    g_fine = G * (M_CORE + _mantle_mass(fine)) / fine**2
+    weight = (7000.0 - 5e-4 * fine) * g_fine
+    below = np.r_[0.0, np.cumsum(0.5 * (weight[1:] + weight[:-1]) * np.diff(fine))]
+    P = below[-1] - np.interp(r, fine, below)
+    g = G * (M_CORE + _mantle_mass(r)) / r**2
+    return np.c_[x * r, P_surf + P / x**4, rho / x**3, g / x**2, np.linspace(5e3, 2e3, nodes)]
+
+
+def _solve(x=1.0, Phi=0.3, P_surf=3.0e7, **grid):
+    mesh = _planet(x, P_surf, **grid)
+    return StructureSolve(mesh, Phi, mesh[0, 1] + 2.3e11 / x**4)
+
+
+def _mass(mesh):
+    dm_dr = 4.0 * np.pi * mesh[:, 0] ** 2 * mesh[:, 2]
+    return np.sum(0.5 * (dm_dr[1:] + dm_dr[:-1]) * np.diff(mesh[:, 0]))
+
+
+@pytest.mark.physics_invariant
+def test_the_grid_at_a_solve_is_the_solve_bit_by_bit():
+    """At the melt fraction and surface pressure of the solve nothing moves, with and without
+    an earlier solve, and the arrays of the solve are not changed by a later slide."""
+    before, solve = _solve(1.0, 0.3), _solve(0.998, 0.25)
+    kept = solve.mesh.copy()
+    for earlier in (before, None):
+        q = interval_fraction(0.25, solve, earlier)
+        assert np.array_equal(slid_mesh(solve, earlier, q, solve.mesh[-1, 1]), kept)
+    moved = slid_mesh(solve, before, 1.0, 5.0e7)
+    assert not np.array_equal(moved, kept)
+    assert np.array_equal(solve.mesh, kept)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(
+    'load', [3.7e7, -2.9e7], ids=['atmosphere grows', 'atmosphere escapes']
+)
+def test_a_surface_load_moves_the_pressure_of_each_layer_by_the_load(load):
+    """Layers of fixed mass and radius: the hydrostatic equation in mass coordinates,
+    dP/dm = -G m / (4 pi r^4) (Zhang & Rogers 2022, doi 10.3847/1538-4357/ac8e65), holds no
+    pressure, so the load of the atmosphere adds at each depth."""
+    solve = _solve(P_surf=3.0e7)
+    mesh = slid_mesh(solve, None, 0.0, 3.0e7 + load)
+
+    r = solve.mesh[:, 0]
+    m = M_CORE + _mantle_mass(r)
+    dP_dm = -G * m / (4.0 * np.pi * r**4)
+    layers = np.r_[np.cumsum((0.5 * (dP_dm[1:] + dP_dm[:-1]) * np.diff(m))[::-1])[::-1], 0.0]
+    with_load, without = 3.0e7 + load - layers, 3.0e7 - layers  # the same integral, 2 tops
+    assert mesh[:, 1] - solve.mesh[:, 1] == pytest.approx(with_load - without, rel=1e-6)
+    assert mesh[:, 1] == pytest.approx(solve.mesh[:, 1] + load, rel=1e-12)
+    assert np.array_equal(mesh[:, [0, 2, 3, 4]], solve.mesh[:, [0, 2, 3, 4]])
+    # Discrimination: a pressure scaled with the surface pressure is off by GPa at the core.
+    assert abs(solve.mesh[0, 1] * (3.0e7 + load) / 3.0e7 - mesh[0, 1]) > 1e9
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('nodes', [70, 53], ids=['equal nodes', 'other nodes'])
+def test_a_homologous_contraction_goes_on_with_its_scaling_laws(nodes):
+    """2 solves contracted by x = 1 and 0.998 give at q = 1 the planet of x = 0.996: r with x,
+    density with x^-3, gravity with x^-2, and the pressure change of the last interval again.
+    The earlier solve can have other nodes, since the change is read at equal mass."""
+    before, solve = _solve(1.0, 0.30, nodes=nodes, power=1.0), _solve(0.998, 0.25)
+    q = interval_fraction(0.20, solve, before)
+    mesh, start = slid_mesh(solve, before, q, solve.mesh[-1, 1]), _planet(1.0)
+
+    assert q == pytest.approx(1.0, rel=1e-12)
+    exact = nodes == 70
+    assert mesh[:, 0] == pytest.approx(0.996 * start[:, 0], rel=1e-12 if exact else 2e-6)
+    assert mesh[:, 2] == pytest.approx(0.996**-3 * start[:, 2], rel=1e-9 if exact else 2e-4)
+    assert mesh[:, 3] == pytest.approx(0.996**-2 * start[:, 3], rel=1e-9 if exact else 4e-6)
+    change = solve.mesh[:, 1] - start[:, 1]
+    assert mesh[:-1, 1] - solve.mesh[:-1, 1] == pytest.approx(
+        change[:-1], abs=1.0 if exact else 1e6
+    )
+    # The planet of x = 0.996 has x^-4 in the pressure: the straight line misses the core
+    # pressure by the second-order term, 4 % of the change; the held grid misses all of it.
+    truth = _planet(0.996)[0, 1]
+    assert abs(mesh[0, 1] - truth) < 0.02 * (truth - solve.mesh[0, 1])
+    assert truth - solve.mesh[0, 1] > 1.0e9
+
+
+@pytest.mark.physics_invariant
+def test_each_slid_grid_is_a_hydrostatic_mantle_of_the_same_mass():
+    """Over the whole range of contraction, expansion, surface pressure and position in the
+    interval: mass of the solve, monotone r and P, P_surf on top, and g r^2 = G M(r)."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(max_examples=150, deadline=None)
+    @hypothesis.given(
+        x=st.floats(0.98, 1.02),
+        Phi=st.floats(0.0, 1.0),
+        P_surf=st.floats(0.0, 1e10),
+        nodes=st.integers(20, 90),
+        power=st.floats(0.6, 1.6),
+    )
+    @hypothesis.example(x=0.98, Phi=0.0, P_surf=0.0, nodes=20, power=0.6)
+    @hypothesis.example(x=1.02, Phi=1.0, P_surf=1e10, nodes=90, power=1.6)
+    def _check(x, Phi, P_surf, nodes, power):
+        before, solve = _solve(1.0, 0.40, nodes=nodes, power=power), _solve(x, 0.35)
+        q = interval_fraction(Phi, solve, before)
+        mesh = slid_mesh(solve, before, q, P_surf)
+        assert 0.0 <= q <= 2.0
+        assert _mass(mesh) == pytest.approx(_mass(solve.mesh), rel=1e-12)
+        assert (np.diff(mesh[:, 0]) > 0).all() and (np.diff(mesh[:, 1]) < 0).all()
+        assert mesh[-1, 1] == pytest.approx(P_surf, rel=1e-15, abs=0.0)
+        assert (mesh[:, 2] > 0).all()
+        assert mesh[:, 3] * mesh[:, 0] ** 2 == pytest.approx(
+            solve.mesh[:, 3] * solve.mesh[:, 0] ** 2, rel=1e-12
+        )
+
+    _check()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'Phi_before, Phi_solve, Phi, expected',
+    [
+        (0.30, 0.25, 0.225, 0.5),
+        (0.30, 0.25, 0.10, 2.0),
+        (0.30, 0.25, 0.27, 0.0),
+        (0.25, 0.30, 0.325, 0.5),
+        (np.nan, 0.25, 0.20, 0.0),
+        (1.0, 1.0, 0.9, 0.0),
+        (1.0, 0.999, 0.9, 0.0),
+        (1.05e-5, 1.0e-5, 0.0, 0.0),
+        (1.0e-3, 0.0, 0.0, 0.0),
+    ],
+    ids=[
+        'half an interval',
+        'cut at 2',
+        'melt fraction rises again',
+        'mantle that melts',
+        'first interval after the start',
+        'molten mantle',
+        'first crystals',
+        'last melt',
+        'solid mantle',
+    ],
+)
+def test_the_melt_fraction_is_the_clock_of_the_interval(Phi_before, Phi_solve, Phi, expected):
+    """q counts intervals of the melt fraction, 0 when it moves back and at most 2. An interval
+    in which it hardly moved is no clock: the first crystals of a molten mantle (0.1 % of Phi
+    while it cooled by 5 %) must not repeat that cooling twice at once."""
+    solve, before = _solve(0.998, Phi_solve), _solve(1.0, Phi_before)
+    assert interval_fraction(Phi, solve, before) == pytest.approx(expected, rel=1e-9)
+    assert interval_fraction(Phi, solve, None) == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.physics_invariant
+def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
+    """A pressure below 0, a value that is not finite, a position outside the 2 intervals and
+    layers that cross stop the run with the numbers in the message."""
+    before, solve = _solve(1.0, 0.3), _solve(0.998, 0.25)
+    for q, P_surf in ((0.0, -1.0), (0.0, np.nan), (2.5, 3e7), (-0.1, 3e7), (np.nan, 3e7)):
+        with pytest.raises(RuntimeError, match='not a hydrostatic mantle'):
+            slid_mesh(solve, before, q, P_surf)
+    crossed = before.mesh.copy()
+    crossed[:30, 1] += 6e9  # falls again in the next interval, below the 2 GPa of 1 layer
+    with pytest.raises(RuntimeError, match=r'largest pressure step [1-9].*e\+09 Pa'):
+        slid_mesh(solve, StructureSolve(crossed, 0.3, 4e11), 1.0, 3e7)
+    assert np.array_equal(slid_mesh(solve, before, 0.0, 3e7), solve.mesh)
+
+
+def _rows(*rows, impacts=None):
+    table = pd.DataFrame(rows, columns=['Time', 'Phi_global', 'P_surf'])
+    table['n_impacts_applied'] = [0.0] * len(rows) if impacts is None else impacts
+    return table, table.iloc[-1].to_dict()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'rows, dt, expected',
+    [
+        ([(0.0, 0.40, 100.0), (1e5, 0.38, 110.0)], 1e5, (0.36, 120.0)),
+        ([(0.0, 0.40, 100.0), (1e5, 0.38, 110.0)], 2e4, (0.376, 112.0)),
+        ([(0.0, 0.40, 100.0), (1e5, 0.38, 110.0), (1.01e5, 0.37, 130.0)], 1e5, (0.3403, 159.7)),
+        ([(0.0, 0.40, 100.0), (1e5, 0.38, 50.0)], 1e5, (0.36, 25.0)),
+        ([(0.0, 0.40, 10.0), (1e5, 0.38, 110.0)], 2e5, (0.34, 220.0)),
+        ([(0.0, 0.20, 100.0), (1e5, 0.02, 110.0)], 1e5, (0.0, 120.0)),
+        ([(0.0, 0.40, 100.0), (0.0, 0.38, 110.0)], 1e5, (0.38, 110.0)),
+        ([(0.0, 0.40, 0.0), (1e5, 0.38, 0.0)], 1e5, (0.36, 0.0)),
+    ],
+    ids=[
+        'equal steps',
+        'last short step',
+        'step after a short row',
+        'pressure falls by half',
+        'pressure rises 11 times',
+        'end of the mush',
+        'first step after the start',
+        'no atmosphere',
+    ],
+)
+def test_the_state_at_the_end_of_the_step_continues_the_last_rows(rows, dt, expected):
+    """Straight line over the real step from at least half a step back; the melt fraction
+    stays in 0..1 and the surface pressure within a factor of 2 of the row."""
+    table, row = _rows(*rows)
+    Phi, P_surf = state_at_step_end(row, table, dt)
+    assert Phi == pytest.approx(expected[0], rel=1e-3, abs=1e-12)
+    assert P_surf == pytest.approx(expected[1], rel=1e-3, abs=1e-12)
+    assert state_at_step_end(row, table, 0.0) == (row['Phi_global'], row['P_surf'])
+    assert state_at_step_end(row, None, dt) == (row['Phi_global'], row['P_surf'])
+
+
+def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
+    """The jump of a giant impact is no trend: the row of the impact is taken as it is, and the
+    row after it follows the impact row. A NaN in the row or in the row before stops the run."""
+    rows = [(0.0, 0.1, 100.0), (1e5, 0.09, 101.0), (2e5, 0.9, 900.0), (3e5, 0.8, 800.0)]
+    table, _ = _rows(*rows, impacts=[0.0, 0.0, 1.0, 1.0])
+    assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (0.9, 900.0)
+    after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
+    assert after == (pytest.approx(0.7), pytest.approx(700.0))
+    for i, name in ((0, 'P_surf'), (0, 'Phi_global'), (1, 'P_surf'), (1, 'Phi_global')):
+        bad, row = _rows(*rows[:2])
+        bad.loc[i, name] = np.nan
+        with pytest.raises(RuntimeError, match='No grid for the step'):
+            state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
+
+
+class _Run:
+    """The part of a coupled run that the grid sees: the mesh file, the rows and the solves."""
+
+    def __init__(self, tmp_path):
+        self.file, self.state = str(tmp_path / 'zalmoxis_output.dat'), None
+        self.row = {'Time': 0.0, 'Phi_global': 0.40, 'P_surf': 300.0, 'n_impacts_applied': 0.0}
+        self.row |= {'M_core': M_CORE, 'M_int': M_CORE + _mantle_mass(R_INT)}
+        self.solve(1.0)
+        self.rows = [dict(self.row)]
+
+    def solve(self, x, **grid):
+        """A structure solve: the file and the structure keys of the row."""
+        mesh = _planet(x, self.row['P_surf'] * 1e5, **grid)
+        np.savetxt(self.file, mesh, fmt='%.17e')
+        self.row |= {'R_core': mesh[0, 0], 'R_int': mesh[-1, 0], 'P_cmb': mesh[0, 1]}
+        self.row |= {'P_center': mesh[0, 1] + 2.3e11 / x**4}
+        self.row |= {'struct_ref_Phi': self.row['Phi_global']}
+
+    def step(self, Phi, P_surf, dt=1e5):
+        """Slide for the step, then the state at its end."""
+        table = pd.DataFrame(self.rows)
+        self.state = slide_structure(CONFIG, self.row, table, self.state, dt, self.file)
+        self.row |= {'Time': self.row['Time'] + dt, 'Phi_global': Phi, 'P_surf': P_surf}
+
+    def end_row(self):
+        self.rows.append(dict(self.row))
+
+
+@pytest.mark.physics_invariant
+def test_the_row_and_the_mesh_file_hold_the_same_slid_structure(tmp_path):
+    """From the second interval on the radii shrink between the solves. The file, the state and
+    the row agree, and the row keeps G M_int = g R_int^2 and the core its mass. The structure
+    of the initial condition starts no interval, so until then only the load moves."""
+    run = _Run(tmp_path)
+    run.step(0.35, 280.0)
+    assert run.row['struct_slide_q'] == pytest.approx(0.0, abs=1e-30)
+    run.solve(0.99)  # another temperature representation than the initial condition
+    run.end_row()
+    run.step(0.30, 260.0)
+    assert run.row['struct_slide_q'] == pytest.approx(0.0, abs=1e-30)
+    assert run.row['R_int'] == pytest.approx(0.99 * R_INT, rel=1e-14)
+    assert run.state.grid[-1, 1] == pytest.approx(260.0e5, rel=1e-14)  # end of the step
+    run.solve(0.988)
+    run.end_row()
+    run.step(0.25, 240.0)
+
+    grid, row = np.loadtxt(run.file), run.row
+    assert np.array_equal(grid, run.state.grid)
+    assert row['struct_slide_q'] == pytest.approx(1.0, rel=1e-9)
+    assert (row['R_core'], row['R_int'], row['P_cmb']) == (*grid[[0, -1], 0], grid[0, 1])
+    assert row['R_int'] == pytest.approx(0.986 * R_INT, rel=1e-9)
+    # 1e-5: the constants of the model and of scipy differ by 3e-6 in G.
+    assert row['gravity'] * row['R_int'] ** 2 == pytest.approx(G * row['M_int'], rel=1e-5)
+    assert row['gravity'] == pytest.approx(grid[-1, 3], rel=1e-5)
+    stored = run.state.row
+    volume = 4.0 / 3.0 * np.pi * row['R_core'] ** 3
+    assert stored['core_density'] * volume == pytest.approx(M_CORE, rel=1e-12)
+    # The core contracts with its mass: P_center - P_cmb goes with R_core^-4.
+    assert row['P_center'] - row['P_cmb'] == pytest.approx(2.3e11 / 0.986**4, rel=1e-9)
+    assert abs(2.3e11 / 0.988**4 - 2.3e11 / 0.986**4) > 1e9  # the held value
+
+
+@pytest.mark.physics_invariant
+def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
+    """A failed or refused solve puts the mesh file back and moves the reference melt fraction
+    of the triggers. The slide goes on from the last 2 solves, not from the failed attempt."""
+    run = _Run(tmp_path)
+    for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988)):
+        run.step(Phi, P_surf)
+        run.solve(x)
+        run.end_row()
+    run.step(0.28, 250.0)
+    run.row['struct_ref_Phi'] = 0.28  # the attempt after this step fails, the file is kept
+    run.end_row()
+    run.step(0.26, 240.0)
+
+    assert (run.state.solve.Phi, run.state.before.Phi) == (0.30, 0.35)
+    assert run.row['struct_slide_q'] == pytest.approx(0.8, rel=1e-9)  # (0.30 - 0.26) / 0.05
+    assert run.row['R_int'] == pytest.approx((0.988 - 0.8 * 0.002) * R_INT, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_giant_impact_starts_the_slide_again(tmp_path):
+    """After an impact the grid is that of its structure solve: no interval and no trend over
+    the impact, and the next solve starts the first interval."""
+    run = _Run(tmp_path)
+    for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988)):
+        run.step(Phi, P_surf)
+        run.solve(x)
+        run.end_row()
+    run.step(0.28, 250.0)
+    run.row |= {'n_impacts_applied': 1.0, 'Phi_global': 0.95, 'P_surf': 900.0}
+    run.solve(1.03)
+    run.end_row()
+    run.step(0.90, 880.0)
+
+    assert run.state.before is None and np.isnan(run.state.solve.Phi)
+    assert np.array_equal(run.state.grid, _planet(1.03, 900.0e5))
+    run.solve(1.02)
+    run.end_row()
+    run.step(0.85, 860.0)
+    assert run.row['struct_slide_q'] == pytest.approx(0.0, abs=1e-30)
+    assert run.row['R_int'] == pytest.approx(1.02 * R_INT, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'solved', [True, False], ids=['row with a solve', 'row between solves']
+)
+def test_a_run_that_stops_between_two_solves_goes_on_with_the_same_grid(tmp_path, solved):
+    """The state in the interior snapshot gives the next grid bit by bit, also when a structure
+    solve came after the interior step of the last row. The first state holds no earlier solve
+    and a melt fraction of NaN; it comes back as it was."""
+    run = _Run(tmp_path)
+    snapshot = tmp_path / '100p000_int.nc'
+    for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988), (0.28, 250.0, 0.987)):
+        run.step(Phi, P_surf)
+        with nc.Dataset(snapshot, 'w') as ds:
+            write_slide_state(ds, run.state)
+        stored = read_slide_state(snapshot)
+        assert np.array_equal(stored.grid, run.state.grid) and stored.row == run.state.row
+        assert (stored.before is None) is (x == 0.990)
+        if x != 0.987 or solved:
+            run.solve(x)
+        run.end_row()
+
+    mesh, row, table = np.loadtxt(run.file), dict(run.row), pd.DataFrame(run.rows)
+    run.step(0.26, 240.0)
+    np.savetxt(run.file, mesh, fmt='%.17e')
+    again = slide_structure(CONFIG, row, table, stored, 1e5, run.file)
+    assert isinstance(again, StructureSlide) and np.array_equal(again.grid, run.state.grid)
+    assert again.row == run.state.row and again.solve.Phi == run.state.solve.Phi
+    assert run.row['struct_slide_q'] > 0.1
+
+
+def test_a_snapshot_without_a_slid_grid_holds_no_state(tmp_path):
+    """A snapshot of a run without the slide reads as no state; a missing file is an error."""
+    with nc.Dataset(tmp_path / 'a_int.nc', 'w') as ds:
+        ds.createDimension('basic', 3)
+    assert read_slide_state(str(tmp_path / 'a_int.nc')) is None
+    with pytest.raises(FileNotFoundError):
+        read_slide_state(str(tmp_path / 'b_int.nc'))

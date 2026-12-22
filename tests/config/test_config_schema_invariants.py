@@ -2055,6 +2055,54 @@ def test_tidal_moduli_rules_are_enforced_on_config_load(tmp_path):
         _load('two_phase', 'obliqua', '\n[orbit.obliqua]\nmodule_fluid = "fluid1d-relax"\n')
 
 
+# slide_between_updates_needs_aragog_on_zalmoxis: positive + negative
+@pytest.mark.unit
+def test_slide_between_updates_property_over_modules_and_settings():
+    """Over each interior and structure module, update interval and gravity setting, exactly
+    the switch set to True outside Aragog on updated Zalmoxis meshes with a gravity profile is
+    refused. The message names the setting to change, and for SPIDER the reason."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    from proteus.config._config import slide_between_updates_needs_aragog_on_zalmoxis as check
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(
+        slide=st.one_of(st.booleans(), st.integers(), st.none(), st.text(max_size=4)),
+        interior=st.sampled_from(['spider', 'aragog', 'dummy', 'boundary']),
+        struct=st.sampled_from(['zalmoxis', 'spider', 'dummy']),
+        interval=st.one_of(st.just(0.0), st.floats(0.0, 1e10)),
+        scalar_gravity=st.booleans(),
+    )
+    @hypothesis.example(True, 'spider', 'zalmoxis', 1e9, False)
+    @hypothesis.example(True, 'aragog', 'dummy', 1e9, False)
+    @hypothesis.example(True, 'aragog', 'zalmoxis', 0.0, False)
+    @hypothesis.example(True, 'aragog', 'zalmoxis', 1e9, True)
+    @hypothesis.example(True, 'aragog', 'zalmoxis', 1e9, False)
+    def _check(slide, interior, struct, interval, scalar_gravity):
+        cfg = _make_config_instance(**{'interior_energetics.module': interior})
+        cfg.interior_energetics.aragog = SimpleNamespace(scalar_gravity_override=scalar_gravity)
+        zalmoxis = SimpleNamespace(slide_between_updates=slide, update_interval=interval)
+        cfg.interior_struct = SimpleNamespace(module=struct, zalmoxis=zalmoxis)
+        need = None
+        if slide is True and interior != 'aragog':
+            need = 'module = "aragog"'
+        elif slide is True and struct != 'zalmoxis':
+            need = 'module = "zalmoxis"'
+        elif slide is True and interval == 0:
+            need = 'update_interval > 0'
+        elif slide is True and scalar_gravity:
+            need = 'scalar_gravity_override = false'
+        if need is None:
+            assert check(cfg, None, None) is None
+            return
+        with pytest.raises(ValueError, match='slide_between_updates = true requires') as err:
+            check(cfg, None, None)
+        assert need in str(err.value)
+        assert ('SPIDER reads the mesh file' in str(err.value)) is (interior == 'spider')
+
+    _check()
+
+
 # lowt_extension_requires_aragog: positive + negative
 @pytest.mark.unit
 def test_lowt_extension_requires_the_aragog_interior():

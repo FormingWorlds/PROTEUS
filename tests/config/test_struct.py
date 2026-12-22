@@ -386,6 +386,28 @@ def test_lowt_extension_refuses_a_value_that_is_not_a_bool(value):
     assert Zalmoxis(lowt_extension=True).lowt_extension is True
 
 
+def test_slide_between_updates_is_off_by_default_and_takes_only_a_bool():
+    """The grid stays on the last structure update unless the switch is a TOML bool ``true``;
+    a number, a string, NaN, a list or nothing is refused, not cast."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    assert Zalmoxis().slide_between_updates is False
+    assert Zalmoxis(slide_between_updates=True).slide_between_updates is True
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(
+        st.one_of(st.integers(), st.floats(), st.text(), st.none(), st.lists(st.booleans()))
+    )
+    @hypothesis.example(1)
+    @hypothesis.example(0.0)
+    @hypothesis.example('true')
+    def _check(value):
+        with pytest.raises(TypeError, match='slide_between_updates'):
+            Zalmoxis(slide_between_updates=value)
+
+    _check()
+
+
 def test_lowt_extension_property_only_bools_pass():
     """Every value of the common TOML types except a bool is refused."""
     hypothesis = pytest.importorskip('hypothesis')

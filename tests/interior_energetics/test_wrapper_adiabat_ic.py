@@ -1283,6 +1283,7 @@ def _monotonic_config(
                 update_dtmagma_frac=10.0,
                 update_dw_comp_abs=10.0,
                 mesh_max_shift=0.05,
+                slide_between_updates=False,
                 global_miscibility=False,
             ),
         ),
@@ -1484,6 +1485,39 @@ def test_monotonic_radius_guard_accepts_genuine_contraction(tmp_path):
     assert 'RESOLVE GEOMETRY' in out_path.read_text()
     # A success also resets the failure streak (it was already zero here).
     assert interior_o.zalmoxis_fail_count == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('miss, kept', [(2.0e3, True), (6.0e3, False)])
+def test_the_radius_guard_compares_a_solve_with_the_last_solve_when_the_grid_moves(
+    tmp_path, miss, kept
+):
+    """The grid moved 5 km inwards since the last solve, 2 km too far. The new solve is 2 km
+    above the moved radius and still 3 km below the last solve, so the planet contracted and
+    the solve is kept. A solve 1 km above the last solve is refused, and the moved structure
+    and its file stay, so the slide goes on from the same 2 solves."""
+    from proteus.interior_struct.slide import StructureSlide, StructureSolve
+
+    R_solve, M_target = 1.2007e7, 5.972e24
+    R_slid = R_solve - 5.0e3
+    config = _monotonic_config(module='aragog', temperature_mode='liquidus_super')
+    config.interior_struct.zalmoxis.slide_between_updates = True
+    interior_o = _monotonic_interior_o()
+    solve = StructureSolve(np.array([[3.504e6], [R_solve]]), 0.85, 1.6e12)
+    interior_o.structure_slide = StructureSlide(solve, None, solve.mesh, {}, 0.0)
+    moved = 'MOVED GRID: R_int=%.6e m\n' % R_slid
+    dirs, out_path = _monotonic_dirs(tmp_path, moved)
+    hf_row = _monotonic_hf_row(R_slid, M_target=M_target)
+
+    _run_monotonic_resolve(
+        config, dirs, hf_row, interior_o, R_int_returned=R_slid + miss, M_target=M_target
+    )
+
+    assert hf_row['R_int'] == pytest.approx(R_slid + (miss if kept else 0.0), rel=1e-12)
+    assert ('RESOLVE GEOMETRY' in out_path.read_text()) is kept
+    assert (out_path.read_text() == moved) is not kept
+    assert interior_o.zalmoxis_fail_count == 0
+    assert interior_o.structure_slide.solve is solve
 
 
 @pytest.mark.physics_invariant

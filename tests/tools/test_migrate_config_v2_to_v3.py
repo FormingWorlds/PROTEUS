@@ -342,6 +342,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_struct.zalmoxis.newton_relative_tolerance',
         'interior_struct.zalmoxis.newton_tol',
         'interior_struct.zalmoxis.outer_solver',
+        'interior_struct.zalmoxis.slide_between_updates',
         'interior_struct.zalmoxis.update_dw_comp_abs',
         'interior_struct.zalmoxis.update_stale_ceiling',
         'interior_struct.zalmoxis.use_anderson',

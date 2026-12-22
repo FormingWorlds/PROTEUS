@@ -1,0 +1,251 @@
+"""The interior grid that moves between structure solves, on the Aragog side.
+
+Modules under test: ``proteus.interior_energetics.aragog`` (the update of each step, the
+snapshot, the resume), ``proteus.interior_energetics.aragog_resume.slid_structure``.
+Invariants: the solver takes the grid, the radii, the gravity and the core density of one
+structure, the core keeps its mass, and a resumed run starts from the grid of its snapshot.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import netCDF4 as nc
+import numpy as np
+import pandas as pd
+import pytest
+
+from proteus.interior_energetics import aragog, aragog_resume
+from proteus.interior_energetics.aragog import AragogRunner
+from proteus.interior_struct.slide import (
+    StructureSlide,
+    StructureSolve,
+    read_slide_state,
+    slid_mesh,
+    write_slide_state,
+)
+from tests.interior_energetics.test_aragog import _snapshot_output
+from tests.interior_struct.test_slide import M_CORE, R_INT, _mantle_mass, _planet
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+RADII = ('R_int', 'R_core')
+KEYS = aragog_resume.STRUCTURE_ROW_KEYS
+
+
+def _config(slide=True, core_bc='energy_balance', top_cell_dt_limit=False):
+    return SimpleNamespace(
+        params=SimpleNamespace(resume=True, out=SimpleNamespace(logging='INFO')),
+        planet=SimpleNamespace(gas_prs=SimpleNamespace()),
+        interior_struct=SimpleNamespace(
+            module='zalmoxis',
+            core_frac=0.55,
+            zalmoxis=SimpleNamespace(slide_between_updates=slide),
+        ),
+        interior_energetics=SimpleNamespace(
+            num_levels=4,
+            aragog=SimpleNamespace(core_bc=core_bc, top_cell_dt_limit=top_cell_dt_limit),
+        ),
+    )
+
+
+def _row(time=2e5, Phi=0.25, P_surf=260.0):
+    """Row at a structure solve contracted by 0.998 (P_surf in bar)."""
+    mesh = _planet(0.998, P_surf * 1e5)
+    row = {'Time': time, 'Phi_global': Phi, 'P_surf': P_surf, 'n_impacts_applied': 0.0}
+    row |= {'struct_ref_Phi': Phi, 'M_core': M_CORE, 'core_density': 1.0e4}
+    row |= {'M_int': M_CORE + _mantle_mass(R_INT), 'P_center': 3.7e11, 'P_cmb': mesh[0, 1]}
+    return row | {'R_int': mesh[-1, 0], 'R_core': mesh[0, 0], 'gravity': mesh[-1, 3]}, mesh
+
+
+def _state(before_x=1.0):
+    """State of the step before: a solve at Phi = 0.30 and its grid moved for the load."""
+    solve = StructureSolve(_planet(before_x, 280.0e5), 0.30, 3.69e11)
+    grid = slid_mesh(solve, None, 0.0, 270.0e5)
+    row = {'R_int': grid[-1, 0], 'R_core': grid[0, 0], 'gravity': grid[-1, 3]}
+    volume = 4.0 / 3.0 * np.pi * grid[0, 0] ** 3
+    row |= {'M_core': M_CORE, 'core_density': M_CORE / volume}
+    return StructureSlide(solve, None, grid, row, 0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slide, ic', [(True, 2), (False, 2), (True, 1)])
+def test_each_step_hands_the_solver_one_consistent_moved_structure(tmp_path, slide, ic):
+    """With the switch on, the mesh file, the row and the solver hold the structure at the end
+    of the step when the solver reads it: contracted by half an interval of Phi, on the
+    expected surface pressure, with a core of fixed mass. With the switch off, and in the
+    equilibration of the initial condition, the row and the file stay as they are."""
+    row, mesh = _row()
+    table = pd.DataFrame([{**row, 'Time': 1e5, 'Phi_global': 0.275, 'P_surf': 270.0}, row])
+    file = tmp_path / 'zalmoxis_output.dat'
+    np.savetxt(file, mesh, fmt='%.17e')
+    before, state = dict(row), _state()
+    volume = 4.0 / 3.0 * np.pi * row['R_core'] ** 3
+    solver = MagicMock(solution=None)
+    solver.parameters.mesh = SimpleNamespace(eos_file=str(file), core_density=M_CORE / volume)
+    seen = {}
+
+    def _reset():
+        seen.update(vars(solver.parameters.mesh), grid=np.loadtxt(file))
+
+    solver.reset.side_effect = _reset
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, ic=ic, tides=None, structure_slide=state, _last_entropy=None
+    )
+    with (
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+        patch.object(aragog.aragog_core_balance, 'heat_before_update'),
+    ):
+        AragogRunner._apply_structure_update(_config(slide), row, interior_o, 1e5, hf_all=table)
+
+    grid = seen['grid']
+    assert (seen['outer_radius'], seen['inner_radius']) == (grid[-1, 0], grid[0, 0])
+    assert (row['R_int'], row['R_core']) == (grid[-1, 0], grid[0, 0])
+    assert seen['gravitational_acceleration'] == pytest.approx(grid[-1, 3], rel=1e-5)
+    mass = seen['core_density'] * 4.0 / 3.0 * np.pi * grid[0, 0] ** 3
+    assert mass == pytest.approx(M_CORE, rel=1e-12)
+    if slide and ic == 2:
+        assert interior_o.structure_slide.before is state.solve
+        assert np.array_equal(interior_o.structure_slide.grid, grid)
+        assert row['struct_slide_q'] == pytest.approx(0.5, rel=1e-9)
+        assert row['R_int'] == pytest.approx((0.998 - 0.5 * 0.002) * R_INT, rel=1e-9)
+        assert grid[-1, 1] == pytest.approx(250.0e5, rel=1e-9)  # 260 bar less 10 bar
+        assert row['P_cmb'] - mesh[0, 1] > 1e8  # the contraction outweighs the load of 1 MPa
+    else:
+        assert interior_o.structure_slide is state
+        assert np.array_equal(grid, mesh)
+        assert {k: row[k] for k in before if k != 'core_density'} == {
+            k: v for k, v in before.items() if k != 'core_density'
+        }
+
+
+def _resume(tmp_path, stored, **config):
+    """Start an AragogRunner on the snapshot of a row, with the solver mocked. Returns the
+    calls in order, the interior and the row."""
+    (tmp_path / 'data').mkdir()
+    row, mesh = _row()
+    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh, fmt='%.17e')
+    with nc.Dataset(tmp_path / 'data' / '200000p000_int.nc', 'w') as ds:
+        if stored is not None:
+            write_slide_state(ds, stored)
+    calls, solver = MagicMock(), MagicMock()
+    solver._n_stag, solver._n_lid = 3, 0
+    solver.parameters.solver.end_time = 0.0
+    solver.initialize.side_effect = lambda: calls.initialize()
+    solver.set_initial_entropy.side_effect = lambda S: calls.set_initial_entropy()
+    interior_o = SimpleNamespace(
+        aragog_solver=None, ic=2, _last_entropy=np.array([7.4e3, 7.3e3, 7.2e3])
+    )
+    interior_o._last_dSdr_cmb, interior_o.structure_slide = -6.2e-9, None
+
+    def _setup(config, build_row, interior_o, outdir, mesh_file=None):
+        calls.setup_solver(
+            dict(build_row), None if mesh_file is None else np.loadtxt(mesh_file)
+        )
+        interior_o.aragog_solver = solver
+
+    with (
+        patch.object(aragog, 'require_cvode'),
+        patch.object(aragog, 'ode_solver_name', return_value='CVODE'),
+        patch.object(aragog, '_maybe_log_solver_environment'),
+        patch.object(aragog, 'check_solver_buoyancy'),
+        patch.object(aragog, 'restore_lid_start'),
+        patch.object(aragog, 'aragog_core'),
+        patch.object(aragog_resume, 'refuse_another_mesh'),
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=4e4) as step,
+        patch.object(AragogRunner, '_pending_structure_update', return_value=None) as search,
+        patch.object(AragogRunner, 'setup_solver', side_effect=_setup),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_maybe_install_jax_cvode_factory'),
+        patch.object(
+            AragogRunner,
+            '_replay_structure_update',
+            side_effect=lambda c, row, i, dt, hf_all=None: calls.replay(row, i, dt, hf_all),
+        ),
+    ):
+        table = pd.DataFrame([row])
+        AragogRunner(_config(**config), {'output': str(tmp_path)}, row, table, interior_o)
+    assert step.call_count == 1  # its hysteresis counters move with each call
+    return calls, search, interior_o, row, table
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('top_cell_dt_limit', [False, True], ids=['dt known', 'dt after setup'])
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'core_module'])
+def test_a_resume_starts_on_the_grid_of_its_snapshot(tmp_path, core_bc, top_cell_dt_limit):
+    """A resumed run builds the solver on the stored grid, bit by bit, and its 5 structure
+    keys, restores the entropy on it, and then takes the update of the next step with the real
+    step length, for both core boundary conditions, also when the step length is known only
+    after the setup. The row of the resume, which is on a later solve, does not change."""
+    stored = _state()
+    calls, search, interior_o, row, table = _resume(
+        tmp_path, stored, core_bc=core_bc, top_cell_dt_limit=top_cell_dt_limit
+    )
+    names = [c[0] for c in calls.mock_calls]
+    assert names == ['setup_solver', 'initialize', 'set_initial_entropy', 'replay']
+    build_row, grid = calls.setup_solver.call_args.args
+    assert np.array_equal(grid, stored.grid)
+    assert {k: build_row[k] for k in KEYS} == {k: stored.row[k] for k in KEYS}
+    assert build_row['Time'] == pytest.approx(2e5)
+    assert build_row['R_int'] - row['R_int'] == pytest.approx(0.002 * R_INT, rel=1e-9)
+    assert calls.replay.call_args.args == (row, interior_o, 4e4, table)
+    assert np.array_equal(interior_o.structure_slide.grid, stored.grid)
+    assert row == _row()[0]
+    assert not search.called
+
+
+def test_a_resume_without_a_stored_grid_takes_the_structure_of_its_row(tmp_path):
+    """A snapshot of a run with the switch off, and a resume with the switch off, use the
+    search for an earlier structure and replay nothing of the slide."""
+    for name, stored, slide in (('new', None, True), ('off', _state(), False)):
+        (tmp_path / name).mkdir()
+        calls, search, interior_o, row, _ = _resume(tmp_path / name, stored, slide=slide)
+        assert [c[0] for c in calls.mock_calls][-1] == 'set_initial_entropy'
+        assert calls.setup_solver.call_args.args == (row, None)
+        assert search.call_count == 1 and interior_o.structure_slide is None
+
+
+def test_a_missing_snapshot_holds_no_slid_structure(tmp_path):
+    """Without the snapshot of the row there is no state, and no mesh file is written."""
+    (tmp_path / 'data').mkdir()
+    assert aragog_resume.slid_structure(str(tmp_path), {'Time': 2e5}) == (None, None)
+    assert list((tmp_path / 'data').iterdir()) == []
+
+
+@pytest.mark.parametrize('on', [True, False])
+def test_the_interior_snapshot_holds_the_grid_and_its_solves(tmp_path, on):
+    """The in-loop and the final snapshot store the state next to the entropy; without the
+    slide no variable of it is in the file."""
+    (tmp_path / 'data').mkdir()
+    state, out = _state() if on else None, _snapshot_output()
+    solver = MagicMock(get_state=lambda: out)
+    interior_o = SimpleNamespace(aragog_solver=solver, structure_slide=state)
+    with (
+        patch.object(aragog, 'aragog_core', MagicMock(frozen_profile=lambda i: None)) as core,
+        patch.object(aragog, 'cmb_gradient_state', return_value=None),
+        patch.object(aragog, 'mesh_surface_pressure_state', return_value=None),
+        patch.object(aragog, 'finish_snapshot'),
+    ):
+        core.core_temperature_state.return_value = None
+        config = SimpleNamespace(
+            interior_energetics=SimpleNamespace(
+                write_flux_diagnostics=False, aragog=SimpleNamespace(core_bc='energy_balance')
+            )
+        )
+        aragog.write_final_snapshot(
+            config, interior_o, {'output': str(tmp_path)}, {'Time': 2e5, 'T_surf': 2000.0}
+        )
+    (file,) = Path(tmp_path / 'data').glob('*_int.nc')
+    stored = read_slide_state(str(file))
+    with nc.Dataset(file) as ds:
+        np.testing.assert_array_equal(ds['entropy_s'][:], out.S_final)
+        assert any(name.startswith('slide') for name in ds.variables) is on
+    if on:
+        assert np.array_equal(stored.solve.mesh, state.solve.mesh)
+        assert np.array_equal(stored.grid, state.grid) and stored.row == state.row
+    else:
+        assert stored is None
