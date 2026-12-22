@@ -3031,13 +3031,13 @@ def test_retry_of_a_planned_step_starts_from_the_same_spider_state(
     monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
     interior = Interior_t(4)
     interior.ic, interior.tides_o = 2, object() if response else None
-    starts = []
+    starts, heating = [], []
     plan = MagicMock()
     monkeypatch.setattr(spider, 'plan_heat', plan)
 
     def run(command, **kwargs):
         starts.append(interior.tidal_start_yr)
-        assert command[command.index('-HTIDAL') + 1] == '2'
+        heating.append(command[command.index('-HTIDAL') + 1])
         if len(starts) == 1:
             state = json.dumps({'step': 6, 'time_years': 1050.0})
             (data / '1050.json').write_text(state)
@@ -3046,4 +3046,5 @@ def test_retry_of_a_planned_step_starts_from_the_same_spider_state(
     monkeypatch.setattr(spider.sp, 'run', run)
     assert spider.RunSPIDER(dirs, cfg, None, row, interior)
     assert starts == [1000.0, 1000.0]
+    assert heating == ['2', '2']
     assert plan.call_count == 2 * response
