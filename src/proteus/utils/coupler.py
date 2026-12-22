@@ -2604,13 +2604,13 @@ def _atm_snapshot_names(time: float) -> list[str]:
 
 def _unreadable_orphans(
     data_dir: str, kept_time: float, state_time: float, require_atm: bool, interior_module: str
-) -> list[tuple[str, bool]]:
-    """Paths of the unreadable snapshot files recorded after the kept helpfile row.
+) -> list[tuple[str, str]]:
+    """Paths of the unreadable snapshot files recorded after the kept snapshots.
 
     A run that stops while it writes the snapshot of a step leaves that file with no
     helpfile row, and the resumed run repeats the step and reads it again. A file counts
-    when its name parses to a time after the kept row, or is one of the kept row's own
-    names (one that rounds down is the name the AGNI setup opens), and it does not open
+    when its name parses to a time after the kept snapshot of its kind, or is one of the
+    names of that snapshot (one that rounds down is the name the AGNI setup opens), and it does not open
     (`_snapshot_readable`). Readable files and names that hold no time are left out.
 
     Parameters
@@ -2638,16 +2638,16 @@ def _unreadable_orphans(
         names = _interior_snapshot_names(state_time, interior_module)
         halves.append((interior, state_time, names))
     orphans = []
-    for suffix, row_time, kept_names in halves:
+    for suffix, kept_at, kept_names in halves:
         for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
             name = os.path.basename(path)
             try:
                 time = parse_subyear_time(name[: -len(suffix)])
             except ValueError:
                 continue
-            if (time > row_time or name in kept_names) and not _snapshot_readable(path):
+            if (time > kept_at or name in kept_names) and not _snapshot_readable(path):
                 where = 'under a name of' if name in kept_names else 'after'
-                orphans.append((path, f'{where} the kept snapshot at t = {row_time:.6e} yr'))
+                orphans.append((path, f'{where} the kept snapshot at t = {kept_at:.6e} yr'))
     return orphans
 
 

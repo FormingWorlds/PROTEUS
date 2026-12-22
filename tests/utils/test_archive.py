@@ -725,18 +725,18 @@ def test_archive_old_handles_json_snapshots_alongside_nc(tmp_path):
 
 
 @pytest.mark.parametrize(
-    'states,before,moved',
+    'years,before,moved_nc',
     [
         ([9], 9.9, []),
         ([100, 900, 1000], 1188.0, ['900p000_atm.nc', '1000p000_atm.nc']),
         ([100, 900, 1000], 1e5, ['900p000_atm.nc', '1000p000_atm.nc', '1200p000_atm.nc']),
     ],
 )
-def test_archive_old_keeps_the_state_that_spider_starts_from(tmp_path, states, before, moved):
+def test_archive_old_keeps_the_state_that_spider_starts_from(tmp_path, years, before, moved_nc):
     """The newest SPIDER state stays at any lag behind the model time [yr]. Each older
     state and the old atmosphere files move, also those of the time of that state."""
-    states = [f'{year}.json' for year in states]
-    moved = states[:-1] + moved
+    states = [f'{year}.json' for year in years]
+    moved = states[:-1] + moved_nc
     names = states + ['900p000_atm.nc', '1000p000_atm.nc', '1200p000_atm.nc']
     for name in names:
         (tmp_path / name).write_text(name, encoding='utf-8')

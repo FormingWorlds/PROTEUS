@@ -202,8 +202,8 @@ A run that stops while it writes a snapshot, for example on a fault of the file 
 
 A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open and belong to that row are deleted (a file that records the time of another row stays where it is), and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
 
-- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept row`);
-- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept row`);
+- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept snapshot`);
+- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept snapshot`);
 - leaves a readable file where it is;
 - uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
