@@ -45,7 +45,7 @@ The range ends at the lowest of these pressures:
 |---|---|
 | the last row that both files cover | every set |
 | the last row before the solidus passes the liquidus | every set; equal curves are allowed |
-| the last row before a curve reaches the highest temperature of its equation of state (EOS) table, or the last pressure of that table | SPIDER and Aragog, which map each row to an entropy; past the edge the entropy is that of the table, not of the curve |
+| the last row before the liquidus reaches the highest temperature of its equation of state (EOS) table | SPIDER and Aragog, which map each row to an entropy; above that temperature the entropy is that of the table, not of the curve |
 | the stored limit of a served record | `Wolf_Bower+2018`, where the curves are read without an EOS table: the `boundary` module with `melt_model = 'adiabat'`, and the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle |
 
 The range starts at the first row that both files cover. What happens when the mantle starts at a lower pressure depends on the reader:
@@ -61,20 +61,24 @@ PROTEUS reads the first column of a P-T file as pressure in Pa and the second as
 
 | `melting_dir` | Record | Valid to | Why |
 |---|---|---|---|
-| `Wolf_Bower+2018` | [15728072](https://doi.org/10.5281/zenodo.15728072) | 397 GPa | the liquidus follows the edge of the EOS table from 398 GPa; the solidus passes the liquidus at 475 GPa |
-| `Monteux-600` | [15728138](https://doi.org/10.5281/zenodo.15728138) | 713 GPa with SPIDER and Aragog, else 999 GPa | the liquidus reaches the edge of the EOS table at 714 GPa |
+| `Wolf_Bower+2018` | [15728072](https://doi.org/10.5281/zenodo.15728072) | 397 GPa | the liquidus follows the highest temperature of the EOS table from 398 GPa; the solidus passes the liquidus at 475 GPa |
+| `Monteux-600` | [15728138](https://doi.org/10.5281/zenodo.15728138) | 713 GPa with SPIDER and Aragog, else 999 GPa | the liquidus reaches the highest temperature of the EOS table at 714 GPa |
 | `Monteux+600` | [15728091](https://doi.org/10.5281/zenodo.15728091) | no pressure | the solidus lies above the liquidus on every row |
 
-The sets of the exporter below can cover a shorter range. With the default arguments of `python tools/solidus_func.py --all`:
+The sets that the exporter writes with `python tools/solidus_func.py --all` cover these ranges:
 
-| Parametrisation | Pressure range |
-|---|---|
-| `belonoshko_2005`, `fiquet_2010`, `lin_2024` | 0 to 1000 GPa |
-| `fei_2021`, `stixrude_2014` | 1 to 1000 GPa |
-| `andrault_2011` | 6.5 to 653.8 GPa |
-| `monteux_2016` | 0 to 491.2 GPa |
-| `wolf_bower_2018`, `katz_2003` | 0 to 477.2 GPa |
-| `hirschmann_2000` | 0 to 10 GPa |
+| Parametrisation | Rows | Valid to with SPIDER and Aragog |
+|---|---|---|
+| `belonoshko_2005` | 0 to 1000 GPa | 1000 GPa |
+| `fei_2021` | 1 to 1000 GPa | 1000 GPa |
+| `andrault_2011` | 6.5 to 653.8 GPa | 653.8 GPa |
+| `fiquet_2010` | 0 to 1000 GPa | 547.8 GPa |
+| `monteux_2016` | 0 to 491.2 GPa | 491.2 GPa |
+| `katz_2003` | 0 to 477.2 GPa | 477.2 GPa |
+| `stixrude_2014` | 1 to 1000 GPa | 462.8 GPa |
+| `wolf_bower_2018` | 0 to 477.2 GPa | 397.7 GPa |
+| `lin_2024` | 0 to 1000 GPa | 251.6 GPa |
+| `hirschmann_2000` | 0 to 10 GPa | 10 GPa |
 
 `fei_2021`, `stixrude_2014` and `andrault_2011` need a first row at 0 GPa for the 2 readers above that get no value.
 

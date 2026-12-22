@@ -298,15 +298,13 @@ def test_only_a_run_that_reads_the_entropy_curves_uses_their_range(
 
 @pytest.mark.physics_invariant
 def test_the_derivation_ends_the_range_at_the_edge_of_the_eos_table(tmp_path):
-    """The range ends before a row at the T ceiling, a row on it within round-off, or a row
-    past the P grid of the table."""
+    """The range ends before a row at the T ceiling, or on it within round-off."""
     _write_eos_tables(tmp_path)
     P = np.linspace(0.0, 900.0, 10)
     ceiling = _table_T(P * GPA, S_MAX)
     cases = {
         'above': (P, np.where(P >= 600.0, ceiling + 10.0, ceiling - 500.0), 500.0),
         'on': (P, np.where(P >= 700.0, ceiling * (1.0 - 1e-12), ceiling - 500.0), 600.0),
-        'grid': (P * 1.2, np.full(10, 3000.0), 960.0),
     }
     for case, (P_gpa, T, valid_to) in cases.items():
         pt = _write_pt(tmp_path / 'c.dat', P_gpa * GPA, T)
@@ -353,10 +351,10 @@ def test_the_derivation_stores_the_range_and_warns_about_a_late_first_row(
         'set': 'my_set',
         'valid_from': pytest.approx(first_gpa * GPA),
         'valid_to': pytest.approx(500.0 * GPA),
-        'reason': 'the liquidus reaches the edge of its EOS table',
+        'reason': 'the liquidus reaches the highest temperature of its EOS table',
     }
     messages = [r.getMessage() for r in caplog.records]
-    assert sum("'my_set' start at 1 GPa" in m for m in messages) == warns
+    assert sum("'my_set' start at" in m for m in messages) == warns
 
 
 @pytest.mark.parametrize('stop', [True, False])

@@ -468,7 +468,7 @@ def _derive_ps_melting_curve(
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
           - ``P_valid_to``: pressure [Pa] of the last row before the first one
-            at or above the T ceiling of the table, or past its P grid.
+            at or above the T ceiling of the table.
 
     Notes
     -----
@@ -501,7 +501,7 @@ def _derive_ps_melting_curve(
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
-    at_edge = P_target > P_grid[-1]
+    at_ceiling = np.zeros(len(P_target), dtype=bool)
     residuals = []
     S_out = np.empty_like(P_clipped)
     # Pre-find P bracket indices for efficiency
@@ -525,7 +525,7 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
-        at_edge[i] |= T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
+        at_ceiling[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -571,7 +571,7 @@ def _derive_ps_melting_curve(
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
-        'P_valid_to': last_valid(P_target, at_edge),
+        'P_valid_to': last_valid(P_target, at_ceiling),
     }
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
@@ -665,9 +665,10 @@ def _override_melting_curves_from_pt(
         )
 
     limits = file_range(name, solidus_pt_path, liquidus_pt_path)
-    for curve, summary in (('solidus', summary_sol), ('liquidus', summary_liq)):
-        reason = f'the {curve} reaches the edge of its EOS table'
-        lower_end(limits, summary['P_valid_to'], reason)
+    # The solid table reaches higher temperatures than the melt table at every pressure, so a
+    # solidus below the liquidus is never the first curve at its ceiling.
+    reason = 'the liquidus reaches the highest temperature of its EOS table'
+    lower_end(limits, summary_liq['P_valid_to'], reason)
     write_limits(eos_dir, limits)
     if limits['valid_from'] > 1e5:
         log.warning(

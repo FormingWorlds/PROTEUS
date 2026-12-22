@@ -77,7 +77,7 @@ def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot):
 
     limits = _limits(tables, 'Wolf_Bower+2018')
     assert limits['valid_to'] == pytest.approx(397.0 * GPA, rel=1e-9)
-    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
+    assert limits['reason'] == 'the liquidus reaches the highest temperature of its EOS table'
     sol, liq = _pair('Wolf_Bower+2018')
     assert mg.FILE_LIMITS[sol.parent.name] == limits['valid_to']
     order = mg.file_range('Wolf_Bower+2018', sol, liq)
@@ -120,7 +120,7 @@ def test_monteux_minus_600_ends_at_its_liquidus_table_edge(tables):
     """Monteux-600 (r15728138): the liquidus leaves the 1 TPa table at 714 GPa; no order fault."""
     limits = _limits(tables, 'Monteux-600')
     assert limits['valid_to'] == pytest.approx(713.0 * GPA, rel=1e-9)
-    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
+    assert limits['reason'] == 'the liquidus reaches the highest temperature of its EOS table'
     files = mg.file_range('Monteux-600', *_pair('Monteux-600'))
     assert files['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9)
 

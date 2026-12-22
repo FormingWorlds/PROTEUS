@@ -4,7 +4,7 @@ A set is the solidus and the liquidus file of ``interior_struct.melting_dir``. I
 with ``set`` (name), ``valid_from`` and ``valid_to`` [Pa] and ``reason``, the check that ends it:
 
 - the files end, or the solidus passes the liquidus (every reader);
-- a row reaches the edge of the EOS table that maps the curve to entropy (SPIDER and Aragog);
+- the liquidus reaches the highest T of the EOS table that maps it to entropy (SPIDER, Aragog);
 - the stored limit of a served record (``FILE_LIMITS``; readers without an EOS table).
 
 A mantle deeper than ``valid_to`` raises ``MeltingCurveRangeError``. A mantle that starts above
