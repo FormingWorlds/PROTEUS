@@ -141,6 +141,6 @@ In the default mode the core table is the adiabat of a core with a constant expa
 | `tests/interior_energetics/test_wrapper_adiabat_ic.py::test_an_impact_solve_anchors_the_core_table_at_the_row_t_cmb` | A solve after a giant impact takes the row `T_cmb`, else the deepest mantle temperature; a start-up solve the deepest mantle temperature | Row `T_cmb` 5700 K, 0, NaN, negative; start-up | 2026-11-22 |
 
 ## Last verified
-The structure comparison uses PALEOS v2, checked on 2026-12-18. The other checks date from 2026-11-22.
+The structure comparison uses PALEOS v2, checked on 2026-12-18. The shift in the structure table and the pressure change were checked on 2026-12-22 with Aragog 26.12.22. The other checks date from 2026-11-22.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
