@@ -13,7 +13,7 @@ from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
 from ._interior import _number_as_float
-from ._outgas import _finite_positive
+from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -131,12 +131,15 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
     Raises
     ------
     ValueError
-        If ``p_top`` or ``num_levels`` is invalid or the grid does not fit.
+        If ``p_top``, ``num_levels`` or ``agni.psurf_thresh`` is invalid or the grid does not
+        fit.
     """
     # AGNI places the first centre 0.1 of a log step below the top. Each centre
     # and its adjacent edges need a pressure ratio of at least 1.0001.
     if not math.isfinite(top) or top <= 0 or levels < 15:
         raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
+    if limit <= 0:
+        raise ValueError(f'AGNI needs agni.psurf_thresh above 0 bar and p_top, got {limit:g}')
     log_top, log_gap = math.log10(top), math.log10(1.0001)
     # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
     span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
@@ -264,7 +267,8 @@ class Agni:
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float
         Use the transparent solver below this surface pressure [bar]. At the limit
-        AGNI solves the full column. The grid must fit above p_top at this pressure.
+        AGNI solves the full column. With AGNI the grid must fit above p_top at this
+        pressure, so 0 is refused. The other modules do not read it.
     dx_max: float
         Nominal maximum step size to T(p) during the solver process, although this is dynamic.
     dx_max_ini: float
@@ -361,7 +365,7 @@ class Agni:
     real_gas: bool = field(default=False)
     thermo_functions: bool = field(default=True)
     psurf_thresh: float = field(
-        default=1e-4, converter=_number_as_float, validator=[_finite_positive, gt(0)]
+        default=1e-4, converter=_number_as_float, validator=[_finite_nonnegative, ge(0)]
     )
     dx_max: float = field(default=35.0, validator=gt(1))
     dx_max_ini: float = field(default=50.0, validator=gt(1))

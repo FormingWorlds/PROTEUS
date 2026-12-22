@@ -737,8 +737,11 @@ def test_agni_grid_preserves_top(levels, top, ratio):
         )
 
     for factor in (1.0, ratio - 1e-6):
-        with pytest.raises(ValueError, match='psurf_thresh'):
+        with pytest.raises(ValueError, match='psurf_thresh') as error:
             column(factor)
+        # The message names the smallest limit in bar.
+        named = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
+        assert named == pytest.approx(ratio * top, rel=1e-6, abs=0)
     assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
 
 
@@ -764,7 +767,8 @@ def test_agni_pressure_domain(value):
     if isinstance(value, float) and math.isfinite(value) and value >= 0:
         agni = Agni(psurf_thresh=value)
         assert agni.psurf_thresh == value
-        assert AtmosClim(module='dummy', agni=agni).agni.psurf_thresh == value
+        dummy = AtmosClim(module='dummy', rayleigh=False, agni=agni)
+        assert dummy.agni.psurf_thresh == value
     else:
         with pytest.raises(ValueError, match='psurf_thresh'):
             Agni(psurf_thresh=value)
@@ -778,4 +782,5 @@ def test_only_agni_refuses_a_zero_transparent_limit(module):
         with pytest.raises(ValueError, match=r'agni\.psurf_thresh above 0 bar.*got 0'):
             AtmosClim(module=module, agni=agni)
     else:
-        assert AtmosClim(module=module, agni=agni).agni.psurf_thresh == 0
+        atm = AtmosClim(module=module, rayleigh=False, agni=agni)
+        assert atm.agni.psurf_thresh == 0

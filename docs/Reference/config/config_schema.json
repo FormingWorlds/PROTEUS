@@ -9943,11 +9943,11 @@
       "choices": null,
       "bounds": [
         {
-          "op": ">",
+          "op": ">=",
           "value": 0
         }
       ],
-      "description": "Use the transparent solver below this surface pressure [bar]. At the limit AGNI solves the full column. The grid must fit above p_top at this pressure.",
+      "description": "Use the transparent solver below this surface pressure [bar]. At the limit AGNI solves the full column. With AGNI the grid must fit above p_top at this pressure, so 0 is refused. The other modules do not read it.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,

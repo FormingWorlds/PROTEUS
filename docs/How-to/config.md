@@ -125,9 +125,9 @@ The tool updates `config_version` and removes the unused keys `orbit.obliqua.sol
 It preserves comments except those on the lines it removes.
 
 !!! warning "Transparent pressure limit in version 3.4"
-    The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar.
+    The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and names the smallest limit that loads.
 
-    New files use 0.0001 bar by default. Between 0.0001 and 0.1 bar this can change the [heat loss](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit). The limit must be positive. Check that `atmos_clim.p_top` leaves room for the [pressure grid](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent) before you remove `psurf_thresh` to use the default.
+    New files use 0.0001 bar by default. Between 0.0001 and 0.1 bar this can change the [heat loss](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit). AGNI needs a limit above 0. The other atmosphere modules do not read it. Check that `atmos_clim.p_top` leaves room for the [pressure grid](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent) before you remove `psurf_thresh` to use the default.
 
 !!! warning "Results of AGNI runs change with version 3.2"
     Both migration tools print a notice after `Wrote` for an AGNI or grid file from before 3.2 that omits `atmos_clim.continua`. They leave the key unset. AGNI includes the [gas continuum](../Explanations/model.md#the-gas-continuum) by default when it uses a spectral file. Set `atmos_clim.continua = false` only for a comparison.

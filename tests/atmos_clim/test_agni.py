@@ -4902,6 +4902,8 @@ def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
     bottom_pa = 1.1 * top_pa if thin else pressure * 1e5
     ends = pytest.approx([top_pa, bottom_pa], rel=1e-13, abs=0)
     assert [column.p_toa, column.p_boa] == ends
+    if not thin:
+        assert column.p_oboa == pytest.approx(pressure * 1e5, rel=1e-13, abs=0)
     assert row['P_surf'] == pytest.approx(pressure, rel=0, abs=0)
 
 
