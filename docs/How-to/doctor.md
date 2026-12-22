@@ -336,7 +336,7 @@ It does these steps in order:
 3. It runs `bash tools/get_cvode.sh` to check and repair [CVODE](#cvode). A failure gives a warning.
 4. It stops when the `FWL_DATA` folder does not exist.
 5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
-6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
+6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers, in the build that `RAD_DIR` names or else in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
 7. It prints the setup command for Morrigan, VULCAN, atmodeller or Obliqua when that module is not installed.
 8. It refreshes the reference data for the config file that `--config-path` names. The default is `input/all_options.toml`. With no such file, it skips this step.
 

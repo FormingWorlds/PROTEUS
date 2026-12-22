@@ -1339,9 +1339,10 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
             if [ "$socrates_rebuilt" = true ]; then
                 die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
             fi
-            warn "Could not build the AGNI wrapper in $RAD_DIR. AGNI needs this wrapper to run."
             printf -v agni_retry 'RAD_DIR=%q LD_LIBRARY_PATH="" %q --startup-file=no %q nodata' \
                 "$RAD_DIR" "$PYTHON_JULIAPKG_EXE" "$SCRIPT_DIR/AGNI/deps/build.jl"
+            warn "Could not build the AGNI wrapper in $RAD_DIR. AGNI needs this wrapper to run. To repeat the step:"
+            warn "  $agni_retry"
             FAILED_MODULES="${FAILED_MODULES:-}${FAILED_MODULES:+; }AGNI wrapper ($agni_retry)"
         fi
     fi

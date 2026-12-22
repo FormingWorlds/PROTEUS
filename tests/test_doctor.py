@@ -4481,13 +4481,13 @@ def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
     (result,) = [r for r in _all_checks(dirs) if r.name == 'SOCRATES wrapper']
     assert result.status == (PASS if wrapper else FAIL)
-    if not wrapper:
-        assert result.auto_fixable
     assert 'libSOCRATES_C.so' in result.message
-    fix = (
-        None if wrapper else [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
-    )
-    assert (result.fix_cmd and shlex.split(result.fix_cmd)) == fix
+    if wrapper:
+        assert result.fix_cmd is None
+    else:
+        assert result.auto_fixable
+        fix = [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
+        assert shlex.split(result.fix_cmd) == fix
 
 
 @pytest.mark.parametrize('rad', ['socrates', 'link/../socrates'], ids=['name', 'link and ..'])

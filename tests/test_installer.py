@@ -3145,7 +3145,7 @@ class TestAgniJuliaVersion:
         assert result.stdout.splitlines() == ['N', 'EXE=kept']
         assert log.read_text().splitlines() == [_JULIAUP_READ]
 
-    def test_phase_5_checks_an_existing_agni_and_does_not_rebuild_it(self):
+    def test_phase_5_checks_an_existing_agni_and_does_not_reinstall_it(self):
         """The check runs in the branch for an existing AGNI, whose one build step runs only
         after a new SOCRATES build or without the SOCRATES wrapper library."""
         lines = INSTALL_SH.read_text().splitlines()

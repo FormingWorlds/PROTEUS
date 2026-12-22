@@ -2608,10 +2608,7 @@ def test_export_env_records_no_rad_dir_without_a_built_socrates(monkeypatch, tmp
     assert lines == [f"export {name}='{value}'" for name, value in expected.items()]
     (call,) = [c for c in calls if c[0] == 'conda']
     assert [a for a in call if a.startswith('RAD_DIR=')] == []
-    assert (
-        res.output.count(f'[!] No SOCRATES build (bin/radlib.a) in {tmp_path / "socrates"}')
-        == 1
-    )
+    assert res.output.count(f'(bin/radlib.a) in RAD_DIR or in {tmp_path / "socrates"}, so') == 1
     assert os.environ['RAD_DIR'] == str(tmp_path / 'missing')
 
 

@@ -964,12 +964,12 @@ def _built_socrates(root: Path) -> Path | None:
     Returns
     -------
     Path or None
-        The first build in ``RAD_DIR`` or the resolved ``<root>/socrates`` folder,
-        or None if neither holds a build.
+        The first build in ``RAD_DIR`` (a relative path is resolved) or the resolved
+        ``<root>/socrates`` folder, or None if neither holds a build.
     """
     rad_dir = os.environ.get('RAD_DIR')
     if rad_dir and (Path(rad_dir) / 'bin' / 'radlib.a').is_file():
-        return Path(rad_dir)
+        return Path(rad_dir) if os.path.isabs(rad_dir) else Path(rad_dir).resolve()
     if (root / 'socrates' / 'bin' / 'radlib.a').is_file():
         return (root / 'socrates').resolve()
     return None
@@ -1007,7 +1007,7 @@ def _install_vars(root: Path, fwl_data: Path, rad_dir: Path | None) -> dict[str,
         variables['RAD_DIR'] = str(rad_dir)
     else:
         click.secho(
-            f'[!] No SOCRATES build (bin/radlib.a) in {root / "socrates"} or in RAD_DIR, so '
+            f'[!] No SOCRATES build (bin/radlib.a) in RAD_DIR or in {root / "socrates"}, so '
             'RAD_DIR is not recorded; bash tools/get_socrates.sh builds it.',
             fg='yellow',
         )
@@ -1539,8 +1539,7 @@ def install_all(export_env: bool, config_path: Path | None):
     _install_cvode(root)
 
     # --- Step 2: Install SOCRATES ---
-    socrates_dir = root / 'socrates'
-    if not socrates_dir.exists():
+    if not (root / 'socrates').exists() and _built_socrates(root) is None:
         click.secho('[+] Installing SOCRATES...', fg='blue')
         try:
             subprocess.run(['bash', str(root / 'tools' / 'get_socrates.sh')], check=True)
@@ -1553,7 +1552,7 @@ def install_all(export_env: bool, config_path: Path | None):
 
     rad_dir = _built_socrates(root)
     if rad_dir is not None:
-        os.environ.setdefault('RAD_DIR', str(rad_dir))
+        os.environ['RAD_DIR'] = str(rad_dir)
 
     # --- Step 3: Julia check ---
     if not is_julia_installed():
@@ -1684,7 +1683,7 @@ def update_all(export_env: bool, config_path: Path | None):
 
     rad_dir = _built_socrates(root)
     if rad_dir is not None:
-        os.environ.setdefault('RAD_DIR', str(rad_dir))
+        os.environ['RAD_DIR'] = str(rad_dir)
 
     # --- Step 4: Julia check ---
     if not is_julia_installed():
