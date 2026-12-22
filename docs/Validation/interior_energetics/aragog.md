@@ -2,19 +2,23 @@
 
 ## What this page checks
 
-This page checks 2 heat fluxes in Aragog.
 The first 4 cases check how the mixing length sets the heat flux out of the core (`interior_energetics.mixing_length`).
 The last case checks the [radiogenic flux](#radiogenic-power-and-surface-flux) that enters the radiative equilibrium test.
 
-The mixing length is the distance a hot or cold parcel of mantle rock moves before it mixes with its surroundings; a longer length gives stronger convection.
-PROTEUS uses the `constant` length by default, and `nearest` on request; [Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) in the Aragog documentation explains both.
-The same setting selects the mixing length of SPIDER (`-mixing_length 1` for `nearest`, 2 for `constant`); this page checks Aragog only.
-A resume that changes the setting is refused unless `interior_energetics.aragog.allow_resume_law_change` is true; this field of the Aragog table also covers a SPIDER run.
-Validation here means that we run the code on cases where physics gives a clear requirement, and check that the runs meet it.
-For the mixing length we require that heat leaves a hot core while the mantle above it convects, and that the result does not depend on the mesh.
-If this part of the model is wrong, the core stops cooling for tens of thousands of years, while the mantle above it cools too fast.
-Each case below says why the check exists, what it tests, how we know the right answer and why it matters.
-The box "Test details" at the end of each case gives the reference, the tolerance, the test id and the command.
+The mixing length sets how far mantle rock moves before it mixes with its surroundings.
+We check whether heat leaves a hot core under a convecting mantle on meshes of different resolutions.
+If the core loses too little heat, the mantle can cool too fast.
+Each case compares stored fluxes or temperatures with a physical requirement or a reference run.
+The test details give the tolerance and the command to repeat the check.
+
+### Which settings apply
+
+PROTEUS uses `interior_energetics.mixing_length = "constant"` by default.
+Aragog requires this choice for `core_bc = "energy_balance"` and `core_bc = "gradient"`, because `nearest` gives zero length at the core boundary.
+[Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) explains both choices.
+The same field selects the SPIDER mixing length (`-mixing_length 1` for `nearest`, 2 for `constant`).
+For either solver, a change at resume requires `interior_energetics.aragog.allow_resume_law_change = true`.
+This permission does not override the restriction on the Aragog core boundary.
 
 ## Terms of this page
 
@@ -35,6 +39,7 @@ The 4 mixing-length cases use PALEOS v1 and the lid-seal tutorial configuration 
 Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The 4 mixing-length tests read this file.
+When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
 The radiogenic power test uses `input/dummy.toml` with Aragog and PALEOS v2.
 It runs PROTEUS from the initial state and from 2 restarts.
 The table lists the 5 `reference_pinned` tests on this page.
@@ -82,7 +87,8 @@ The y-axis is $|F_\mathrm{cmb}|$ in W m$^{-2}$ on a log scale, one line per mesh
 The dashed line marks 100 W m$^{-2}$.
 The lines stay above it, apart from single rows on the 2 meshes with a CMB cell.
 A triangle marks a row with $F_\mathrm{cmb} < 0$: the log axis shows its absolute value, so such a row can lie above the dashed line and is still a dip.
-A pass means that no line stays below the dashed line for 2 rows.
+The test counts the signed flux, including negative values marked by triangles.
+After 10 kyr, 3 consecutive rows below 100 W m$^{-2}$ fail the flux check.
 
 **Known limit.**
 With a CMB cell, `constant` gives single dips: 3 rows on the 3000 m cell, at 22.0, 28.4 and 38.1 kyr, and 2 rows on the 1500 m cell.
@@ -191,7 +197,7 @@ The default must keep the heat flux with the rheology on as well as off.
 The axes are as in the plots above.
 The `constant` line stays above the dashed line, apart from 2 single rows; a triangle marks a row with $F_\mathrm{cmb} < 0$.
 The `nearest` line falls below it for 30.3 kyr, as on the 3000 m cell without the rheology.
-A pass means that the `constant` line never stays below the dashed line for 2 rows.
+For `constant`, 3 consecutive rows with signed flux below 100 W m$^{-2}$ after 10 kyr fail the flux check.
 
 ??? info "Test details"
     - Reference: the requirement of the first case.
