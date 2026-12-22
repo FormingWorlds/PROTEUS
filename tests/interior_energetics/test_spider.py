@@ -2811,16 +2811,27 @@ def test_try_spider_passes_the_mixing_length(tmp_path, mixing_length, flag):
 
 
 @pytest.mark.physics_invariant
-def test_ps0d_refuses_a_later_spider_snapshot(tmp_path, monkeypatch):
-    """A retry cannot adopt heat from a step that the orbit never accepted."""
+@pytest.mark.parametrize(
+    'model,steps,stop', [('ps0d', 1, False), ('ps0d', 2, True), ('ps1d', 2, False)]
+)
+def test_ps0d_refuses_a_later_spider_snapshot(tmp_path, monkeypatch, model, steps, stop):
+    """Allow one rounding unit when the model reconstructs the solver end time."""
+    import math
+
     from proteus.interior_energetics import spider
 
     dirs, cfg, row, *_ = _setup_spider_env(tmp_path)
-    cfg.orbit.planet_satellite_model = 'ps0d'
+    cfg.orbit.planet_satellite_model = model
     row['Time'] = 1000.25
-    path = Path(dirs['output/data']) / '1040.json'
-    path.write_text(json.dumps({'step': 6, 'time_years': 1040.25}))
-    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: pytest.fail('future step'))
-    with pytest.raises(ValueError, match='later than the ps0d orbit'):
+    time = math.nextafter(row['Time'], math.inf, steps=steps)
+    path = Path(dirs['output/data']) / '1000.json'
+    path.write_text(json.dumps({'step': 6, 'time_years': time}))
+    next_step = MagicMock(side_effect=StopIteration)
+    monkeypatch.setattr(spider, 'next_step', next_step)
+    with pytest.raises(ValueError if stop else StopIteration) as error:
         spider._try_spider(dirs, cfg, 2, None, row, 1.0, 1.0, interior_o=MagicMock())
     assert path.is_file()
+    assert next_step.called != stop
+    if stop:
+        assert 'later than the ps0d orbit' in str(error.value)
+        assert (Path(dirs['output']) / 'status').read_text().splitlines()[0] == '21'

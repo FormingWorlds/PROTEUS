@@ -1077,7 +1077,9 @@ def test_lovepy_satellite_uses_lunar_tides():
     flat, report = _translate(v2)
     assert flat['orbit.planet_satellite_model'] == 'ps0d'
     assert flat['orbit.perturber'] == 'satellite'
-    assert any('orbit.perturber' in warning for warning in report.warnings)
+    assert any(
+        'orbit.perturber' in warning and 'zero' in warning for warning in report.warnings
+    )
 
 
 def test_orbit_satellite_sma_converts_metres_to_earth_radii():

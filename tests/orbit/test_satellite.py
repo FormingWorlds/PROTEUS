@@ -1084,9 +1084,13 @@ def test_ps0d_rejects_wrong_heat_at_fixed_momentum(monkeypatch):
     before = row.copy()
     interior = _make_interior_for_c_planet(density=5500.0)
     interior.dt = 10.0
-    with pytest.raises(SatelliteOrbitError, match='energy.*rtol.*atol'):
+    message = ''
+    try:
         evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    except SatelliteOrbitError as exc:
+        message = str(exc)
     assert row == before
+    assert 'energy' in message and 'rtol' in message and 'atol' in message
 
 
 def test_ps0d_refuses_partial_heat_interval():
@@ -1907,8 +1911,10 @@ def test_ps0d_stops_at_synchronism(factor):
     n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (20 * R_earth) ** 3)
     row = _circular_row(20, 2 * np.pi / (factor * n))
     before = row.copy()
-    with pytest.raises(RuntimeError, match='synchron'):
+    with pytest.raises(SynchronousRotationError, match='synchron') as exc:
         ps0d(row, 100, _precise_config())
+    assert f'orbital period is {2 * np.pi / n:.12g} s' in str(exc.value)
+    assert f'day is {row["axial_period"]:.12g} s' in str(exc.value)
     assert row == before
     row['Q_tidal_W'] = 0
     ps0d(row, 100, _precise_config())
@@ -2570,17 +2576,22 @@ def test_ps0d_inertia_crossing_in_controller():
     """The first inertia update reverses the torque before the first transfer."""
     n = np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) / _PS0D_SMA**3)
     row = _make_evolve_hf_row(axial_period=2 * np.pi / (n * 1.0003))
-    row.update(C_int=8 * np.pi * 5500 * _PS0D_RPL**5 / 15 / 1.002, Q_tidal_W=3e15)
+    # The heat alone is too small to reach synchronism after the change in inertia.
+    row.update(C_int=8 * np.pi * 5500 * _PS0D_RPL**5 / 15 / 1.002, Q_tidal_W=1e13)
     before = row.copy()
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1.0
-    with pytest.raises(SatelliteOrbitError, match='synchronism') as error:
+    message = ''
+    try:
         evolve_orbit_satellite(
             row, _make_satellite_config('ps0d'), {}, Tides_t(dt_yr=1.0), interior
         )
+    except SynchronousRotationError as exc:
+        message = str(exc)
     assert row == before
-    assert '100 yr' in str(error.value)
-    assert 'day' in str(error.value) and 'orbital period' in str(error.value)
+    assert 'synchronism' in message and '100 yr' in message
+    assert f'orbital period is {2 * np.pi / n:.12g} s' in message
+    assert f'day is {row["axial_period"] * 1.002:.12g} s' in message
 
 
 @pytest.mark.physics_invariant

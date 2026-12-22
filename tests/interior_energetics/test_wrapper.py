@@ -9573,6 +9573,8 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, failures, years, resume):
     def advance(args, **kwargs):
         """Use the restart and macro step passed to the executable."""
         if index < failures:
+            # Even a failed process can leave a readable, unaccepted state.
+            (data / '1040.json').write_text(json.dumps({'step': 6, 'time_years': 1040.25}))
             return SimpleNamespace(returncode=1)
         path = Path(args[args.index('-ic_interior_filename') + 1])
         t0 = json.loads(path.read_text())['time_years']
@@ -9589,7 +9591,7 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, failures, years, resume):
         if resume and index == failures:
             # The interior wrote a later step that has no matching orbit.
             orphan = data / '1040.json'
-            orphan.write_text(json.dumps({'step': 6, 'time_years': 1040.25}))
+            orphan.write_text(json.dumps({'step': 7, 'time_years': 1040.25}))
             kept, _ = select_resumable_snapshot(
                 dirs['output'], pd.DataFrame(rows), require_atm=False, interior_module='spider'
             )
@@ -9616,7 +9618,9 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, failures, years, resume):
     assert endpoints == [(1000.25, 1000.25 + years)]
     if resume:
         assert not orphan.exists()
-        assert json.loads((data / '1040.json.incomplete').read_text())['step'] == 6
+        assert {
+            json.loads(p.read_text())['step'] for p in data.glob('1040.json.incomplete*')
+        } == {6, 7}
     expected_dt = years if resume else years - 100 * failures
     assert interior.dt == pytest.approx(expected_dt if expected_dt > 0 else 100.0)
     spin = (
