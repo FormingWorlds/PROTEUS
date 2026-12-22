@@ -1259,6 +1259,7 @@ def test_sp1d_resume_advances_with_the_planet_response(
         if key not in ('density', 'radius'):
             setattr(interior, key, np.ones(len(interior.density)))
     interior.nlev_s, interior.tides_o = len(interior.phi), None
+    interior.impact_reset = False
     interior.tides = np.full_like(interior.phi, 1e-8)
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)

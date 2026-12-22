@@ -64,6 +64,7 @@ For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
 
 With `sp1d` and `obliqua`, the file also holds the interior profiles from which PROTEUS computes the response again.
 The helpfile column `tidal_heat_owed` holds the heat in J that the mantle must still take. A negative value means that it took too much.
+If an older helpfile lacks this column, PROTEUS warns and starts from zero. It cannot recover the earlier balance.
 
 With SPIDER, a restart also needs the interior snapshot of the time that the row gives; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat) A time of 0 yr is valid.
 
@@ -71,7 +72,7 @@ With SPIDER, a restart also needs the interior snapshot of the time that the row
 |---|---|---|
 | 0 | Every other case | `Time` |
 | 1 | `ps0d` | `ps0d_time_yr` |
-| 2 | `sp1d` with planned heat | `ps0d_time_yr` |
+| 2 | `sp1d` with planned heat, or after it until SPIDER reaches `Time` | `ps0d_time_yr` |
 
 In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 *Satellite* means `ps1d` and `ps1d_evec`.
@@ -199,7 +200,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
 | `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_dt_yr` | `yr` | next orbital substep for ps0d | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
-| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, utils |
+| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, orbit, utils |
 | `ps0d_time_yr` | `yr` | interior time up to which the ps0d or sp1d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, main loop, utils |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |

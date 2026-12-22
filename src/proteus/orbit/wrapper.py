@@ -477,12 +477,18 @@ def run_orbit(
                 raise
             hf_row['M_planet_ps0d'] = hf_row['M_planet']
             hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
-    if circular or interior_o.tides_o is not None:
+    spider = config.interior_energetics.module == 'spider'
+    follows = circular or interior_o.tides_o is not None
+    if not follows and spider and hf_row.get('ps0d_law') == 2:
+        # Without planned heat, a SPIDER that is behind keeps its clock until it catches up
+        lag = hf_row['Time'] - interior_o.tidal_end_yr
+        follows = lag > 4 * np.spacing(hf_row['Time'])
+    if follows:
         # SPIDER restarts from its own state, the other modules at the model time.
-        own_state = initial or config.interior_energetics.module == 'spider'
+        own_state = initial or spider
         hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if own_state else hf_row['Time']
     # The row starts as a copy of the last one, which can have another law
-    hf_row['ps0d_law'] = 1.0 if circular else 2.0 * (interior_o.tides_o is not None)
+    hf_row['ps0d_law'] = 1.0 if circular else 2.0 * follows
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

@@ -324,7 +324,8 @@ The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took to
 - The run stops if the trial breaks a conservation law or if `obliqua` fails in it.
 - A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small while no forcing frequency moves by more than 2 %. With fewer than 2 good samples a frequency can move more, and the error grows.
 - The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
-- After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). The heat then waits in $D$, and the mantle lacks it until SPIDER catches up.
+- After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). Each step then takes a part of $D$, and the rest waits until SPIDER catches up.
+- After a giant impact, the orbit step uses the response of the molten mantle, but the interior has already taken the heat of the mantle before the impact. The difference goes into $D$.
 
 ## Planet-satellite models (`orbit.planet_satellite_model`)
 
@@ -652,8 +653,9 @@ Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
 The orbit loses the heat produced between the actual start and end of the solve, from the first solve after the initial loops.
 The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
-With [planned heat](#heat-of-a-repeated-step), `sp1d` uses the same column. The column `ps0d_law` is 1 in a row of `ps0d`, 2 in a row of `sp1d` with planned heat, and 0 in all other rows.
-On resume from a row with a law of 1 or 2, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
+With [planned heat](#heat-of-a-repeated-step), `sp1d` uses the same column. The column `ps0d_law` says which [rows use this time](../Reference/output.md#orbit-snapshots).
+On resume from such a row, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit.
+It sets aside every later SPIDER file, because SPIDER restarts from the latest one.
 If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
 Before each solve the run stops if the restart file does not match `ps0d_time_yr`, and after a failed solve if that solve changed the file.
 The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.

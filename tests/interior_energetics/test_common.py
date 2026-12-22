@@ -423,7 +423,7 @@ def test_write_tides_refuses_heat_that_cools_a_layer(tmp_path, layer):
     interior.tides = np.array([0.0, 2e-8, 2e-8])
     (tmp_path / 'data').mkdir()
     interior.write_tides(str(tmp_path))
-    interior.tides = np.array([layer, 2e-8, 2e-8])
+    interior.tides[0] = layer
     with pytest.raises(ValueError, match='Tidal heating'):
         interior.write_tides(str(tmp_path))
     restarted = Interior_t(4)

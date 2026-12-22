@@ -5711,19 +5711,20 @@ def test_select_resumable_snapshot_matches_a_spider_row_to_its_own_json(tmp_path
 
 
 @pytest.mark.unit
-def test_select_resumable_snapshot_leaves_another_spider_steps_json_in_place(tmp_path):
-    """Dropping a SPIDER row does not take a JSON written for another step.
+def test_select_resumable_snapshot_keeps_the_state_of_another_spider_step(tmp_path):
+    """Dropping a SPIDER row does not delete a JSON written for another step.
 
     Contract clause: a row without a complete pair has its own halves moved
     aside so the module's latest-file glob cannot pick them up. A JSON that
     records a different time is another step's, however closely its rounded
-    name fits this row, and removing it would destroy the only copy of that
-    step's interior state.
+    name fits this row, and deleting it would destroy the only copy of that
+    step's interior state. SPIDER restarts from the latest name, so a state after
+    the kept row moves aside.
 
     Verifies:
     - The row is dropped and its own atmosphere half is swept.
-    - The JSON recording another step's time is still on disk afterwards and
-      still records that step.
+    - The JSON recording another step's time is still on disk afterwards, out of
+      the reach of the restart, and still records that step.
     """
     data = tmp_path / 'data'
     data.mkdir()
@@ -5743,11 +5744,13 @@ def test_select_resumable_snapshot_leaves_another_spider_steps_json_in_place(tmp
     assert dropped == [70]
     assert out.iloc[-1]['Time'] == pytest.approx(2.0)
     assert not (data / '70_atm.nc').exists()
-    assert (data / '70.json').is_file(), (
+    aside = data / '70.json.incomplete'
+    assert aside.is_file(), (
         'dropping the row deleted a SPIDER snapshot belonging to a different '
         'step, which is state no other file carries'
     )
-    assert _snapshot_time(str(data / '70.json')) == pytest.approx(70.4, rel=1e-12)
+    assert json.loads(aside.read_text())['time_years'] == pytest.approx(70.4, rel=1e-12)
+    assert max(int(p.stem) for p in data.glob('*.json')) == 2
 
 
 # =============================================================================

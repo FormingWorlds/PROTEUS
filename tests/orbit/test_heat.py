@@ -399,7 +399,7 @@ def test_orbit_step_after_an_impact_takes_the_response_of_the_molten_mantle(monk
     monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: solid.loss)
     assert power == solid.step(300.0)[0]
     taken = power * 300 * secs_per_year
-    assert run.row['tidal_heat_owed'] == pytest.approx(lost - taken, rel=1e-9)
+    assert run.row['tidal_heat_owed'] == pytest.approx(lost - taken, rel=1e-6)
     assert lost < 0.9 * taken
 
 

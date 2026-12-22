@@ -211,7 +211,7 @@ def evolve(
         row['orbital_period'] = 2 * np.pi / MOTION * (row['semimajorax'] / SMA) ** 1.5
         tides = kept_modes(loss, spin_ratio(row))
         tides.dt_yr = dt_solver
-        interior = SimpleNamespace(dt=dt_yr)
+        interior = SimpleNamespace(impact_reset=False, dt=dt_yr)
         orbit_mod.evolve_orbit_star(row, orbit_config(**solver), {}, tides, interior)
         dt_solver = tides.dt_yr
         assert 'only advanced' not in str(warning.call_args_list), 'the step is incomplete'
@@ -654,7 +654,7 @@ def test_circular_lock_holds_under_an_atmosphere(monkeypatch, escaped):
     row = planet_row(1.0, 0.0, orbital_period=period, axial_period=period)
     row['M_planet'] = (1.1 - escaped) * MASS
     orbit_mod.evolve_orbit_star(
-        row, orbit_config(), {}, kept_modes(cold), SimpleNamespace(dt=1e4)
+        row, orbit_config(), {}, kept_modes(cold), SimpleNamespace(impact_reset=False, dt=1e4)
     )
     response.assert_not_called()
     assert row['axial_period'] == pytest.approx(period, rel=1e-15)
@@ -684,7 +684,9 @@ def test_step_far_from_a_resonance_keeps_the_love_numbers(monkeypatch, module):
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     row, tides, config = planet_row(1.7, 0.1), kept_modes(cold, 1.7), orbit_config()
     config.orbit.module = module
-    orbit_mod.evolve_orbit_star(row, config, {}, tides, SimpleNamespace(dt=4.0))
+    orbit_mod.evolve_orbit_star(
+        row, config, {}, tides, SimpleNamespace(impact_reset=False, dt=4.0)
+    )
     response.assert_not_called()
     assert 2 * np.pi / row['axial_period'] / MOTION == pytest.approx(
         1.6992485302008398, rel=1e-11
@@ -707,7 +709,9 @@ def test_step_after_an_impact_follows_the_new_orbit(
     the frequencies of the new orbit. On a circular orbit the planet becomes synchronous."""
     calls = patch_spectrum(cold)
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
-    interior = SimpleNamespace(dt=1e3, visc=np.full(3, 1e21), shear=np.full(3, 8e10))
+    interior = SimpleNamespace(
+        impact_reset=False, dt=1e3, visc=np.full(3, 1e21), shear=np.full(3, 8e10)
+    )
     rows = []
     for period in (1.0, factor**1.5):
         rows.append(planet_row(spin, ecc, semimajorax=factor * SMA))
@@ -820,7 +824,7 @@ def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
     tides.dt_yr = 0.25
-    interior = SimpleNamespace(dt=300.0)
+    interior = SimpleNamespace(impact_reset=False, dt=300.0)
     orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, interior)
     assert [response for *_, response in starts] == [False, True]
     assert starts[0][:2] == starts[1][:2]
@@ -839,7 +843,9 @@ def test_step_keeps_the_love_numbers_when_the_response_is_unusable(monkeypatch):
     """Without a usable response a repeated step gives the numbers of the kept Love numbers."""
     spins, repeats = evolve(monkeypatch, ocean, 1.3, 0.1, 300.0, 1, follow=False)
     row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
-    orbit_mod._advance_sp1d(row, orbit_config(), {}, tides, SimpleNamespace(dt=300.0))
+    orbit_mod._advance_sp1d(
+        row, orbit_config(), {}, tides, SimpleNamespace(impact_reset=False, dt=300.0)
+    )
     assert repeats == 1
     assert spins[0] == spin_ratio(row)
 
@@ -854,7 +860,9 @@ def test_step_with_a_missing_love_number_keeps_the_orbit(monkeypatch):
     row, tides = planet_row(1.7, 0.1), kept_modes(cold, 1.7)
     tides.get('planet', 'star').LNk[10] = complex(np.nan, np.nan)
     before = dict(row)
-    orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, SimpleNamespace(dt=10.0))
+    orbit_mod.evolve_orbit_star(
+        row, orbit_config(), {}, tides, SimpleNamespace(impact_reset=False, dt=10.0)
+    )
     assert row == before
     response.assert_not_called()
 
@@ -888,7 +896,7 @@ def test_narrow_resonance_holds_the_spin(monkeypatch, tolerance):
         orbit_config(),
         {},
         kept_modes(),
-        SimpleNamespace(dt=1.1 * crossing),
+        SimpleNamespace(impact_reset=False, dt=1.1 * crossing),
         table,
         MOTION**2 * SMA**3,
     )
@@ -941,7 +949,9 @@ def test_angular_momentum_is_continuous_over_a_repeated_step(monkeypatch):
     motion = np.sqrt(const_G * (MSTAR + 1.1 * MASS) / SMA**3)
     for years in (0.01, 300.0, 0.01):
         row['orbital_period'] = 2 * np.pi / motion * (row['semimajorax'] / SMA) ** 1.5
-        orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, SimpleNamespace(dt=years))
+        orbit_mod.evolve_orbit_star(
+            row, orbit_config(), {}, tides, SimpleNamespace(impact_reset=False, dt=years)
+        )
         recorded.append(row['plan_star_am'])
     np.testing.assert_allclose(recorded, recorded[0], rtol=1e-12)
     assert spin_ratio(row) < 1.26
@@ -1107,7 +1117,11 @@ def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
     before = dict(row)
     with pytest.raises(RuntimeError, match='angular momentum') as error:
         orbit_mod.evolve_orbit_star(
-            row, orbit_config(), {}, kept_modes(ocean, 2.4), SimpleNamespace(dt=1e4)
+            row,
+            orbit_config(),
+            {},
+            kept_modes(ocean, 2.4),
+            SimpleNamespace(impact_reset=False, dt=1e4),
         )
     momentum, energy = map(float, re.findall(r'by (\S+)', str(error.value)))
     assert (abs(momentum) if fault == 'spin_rate' else energy) > 1e-4
@@ -1157,7 +1171,7 @@ def eccentric_planet(monkeypatch):
         row |= {'C_int': 0.33 * mass * radius**2, 'orbital_period': 2 * np.pi / motion}
         row['axial_period'] = 2 * np.pi / spin
         tides.dt_yr = 1.1e7
-        interior = SimpleNamespace(dt=1.1e7)
+        interior = SimpleNamespace(impact_reset=False, dt=1.1e7)
         orbit_mod.evolve_orbit_star(row, orbit_config(method=method), {}, tides, interior)
         return row, steps
 
@@ -1236,7 +1250,9 @@ def test_too_long_trial_substep_does_not_stop_the_run(monkeypatch):
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     tides = kept_modes(ocean)
     tides.dt_yr = 200.0
-    orbit_mod.evolve_orbit_star(row, config, {}, tides, SimpleNamespace(dt=200.0))
+    orbit_mod.evolve_orbit_star(
+        row, config, {}, tides, SimpleNamespace(impact_reset=False, dt=200.0)
+    )
     assert refused
     assert row['eccentricity'] == pytest.approx(refused[0], rel=1e-4)
 
@@ -1328,7 +1344,7 @@ def test_first_run_ends_at_the_first_point_that_needs_the_response(monkeypatch):
         [soft(s) for s in (MODES[:, 1] * 1.3 - MODES[:, 2]) * motion]
     )
     orbit_mod.evolve_orbit_star(
-        row, orbit_config(method='RK45'), {}, tides, SimpleNamespace(dt=0.1)
+        row, orbit_config(method='RK45'), {}, tides, SimpleNamespace(impact_reset=False, dt=0.1)
     )
     assert before[0] < 5_000
     assert 2 * np.pi / row['axial_period'] < 1.3 * motion

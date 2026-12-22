@@ -2557,7 +2557,8 @@ def has_solver_clock(row, interior_module: str) -> bool:
 
     SPIDER has its own clock, which lags ``Time`` after a skipped solve. The rows of an orbit
     that follows the heat of the interior have a ``ps0d_law`` and keep the time [yr] of the
-    state whose heat the orbit has lost, which can be 0 yr.
+    state whose heat the orbit has lost, which can be 0 yr. The law stays after planned heat
+    is switched off, until SPIDER has reached ``Time``.
     """
     return interior_module == 'spider' and row.get('ps0d_law', 0) > 0
 
@@ -2726,9 +2727,9 @@ def select_resumable_snapshot(
     overwritten. An unreadable snapshot file recorded after the kept row, which
     no row backs, is moved aside in the same way (`_unreadable_orphans`).
     A row with a ``ps0d_law`` takes the SPIDER snapshot of ``ps0d_time_yr``, to 1 rounding
-    unit, and every later one is set aside even if readable, because SPIDER restarts
-    from the latest JSON file. The other readable files of the dropped rows stay under
-    their names until every move is done, and are then deleted: the helpfile is
+    unit. Every SPIDER snapshot later than that of the kept row is set aside even if
+    readable, because SPIDER restarts from the latest JSON file. The other readable files
+    of the dropped rows stay under their names until every move is done, and are then deleted: the helpfile is
     truncated below their rows, so they can never back a resume and would otherwise be
     swept into the final data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
@@ -2947,7 +2948,7 @@ def select_resumable_snapshot(
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
-    if any(has_solver_clock(row, interior_module) for _, row in hf_all[keep_idx:].iterrows()):
+    if interior_module == 'spider':  # restarts from its latest file, also one without a row
         set_aside_interior_after(data_dir, state_time, interior_module)
     if not dropped:
         return hf_all, []

@@ -1839,7 +1839,11 @@ class Proteus:
             ):
                 log.info('Updating archive of model output data')
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                archive.archive_old(self.directories['output/data'], self.hf_row['Time'] * 0.99)
+                state_yr = self.hf_row['Time']
+                if self.config.interior_energetics.module == 'spider':
+                    # A SPIDER that is behind starts its next step from its last snapshot
+                    state_yr = min(state_yr, self.interior_o.tidal_end_yr)
+                archive.archive_old(self.directories['output/data'], state_yr * 0.99)
                 if _IT_TIMING_ENABLED:
                     _t_mod['archive'] = time.perf_counter() - _t0
 

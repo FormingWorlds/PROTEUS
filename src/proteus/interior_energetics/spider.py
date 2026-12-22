@@ -21,7 +21,7 @@ from proteus.interior_energetics.common import (
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_struct.common import solvus_radius
-from proteus.orbit.heat import plan_heat
+from proteus.orbit.heat import plan_heat, plans_heat
 from proteus.utils.constants import radnuc_data
 from proteus.utils.data import RELOCATE_HINT, find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, recursive_get
@@ -747,8 +747,9 @@ def _try_spider(
         # Get new time-step (pass interior_o for stiffness hysteresis parity
         # with Aragog's compute_time_step, which always passes interior_o)
         dtswitch = next_step(config, dirs, hf_row, hf_all, step_sf, interior_o=interior_o)
+        # A failed attempt leaves its later state behind, also without a response to plan from
+        own_clock = own_clock or plans_heat(config)
         if interior_o is not None and interior_o.tides_o is not None:
-            own_clock = True  # a failed attempt leaves its later state behind
             # The step that SPIDER reads from its command line
             plan_heat(float('%.6e' % dtswitch), hf_row, config, dirs, interior_o)
 

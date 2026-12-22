@@ -191,8 +191,9 @@ def follow_response(
             Energy that the orbit and the spin lost [J], None for a step that kept the Love
             numbers of the call or has no length
         response : ResponseTable or None
-            Loss of the planet, ``tides_o.response`` where it exists; None for a step that
-            kept the Love numbers, so a later step samples the interior that it follows
+            Loss of the planet, ``tides_o.response`` where it exists and no impact came after
+            it; None for a step that kept the Love numbers, so a later step samples the
+            interior that it follows
     """
     modes = tides_o.get(primary='planet', perturber='star').nmk
     sma = hf_row['semimajorax']
@@ -223,7 +224,9 @@ def follow_response(
             return None, None
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
-    response = tides_o.response or planet_response(present, dirs, interior_o, config, modes)
+    # An impact melts the mantle after the interior step that sampled the response
+    response = None if interior_o.impact_reset else tides_o.response
+    response = response or planet_response(present, dirs, interior_o, config, modes)
     lost = []
 
     def add_loss(_, step):

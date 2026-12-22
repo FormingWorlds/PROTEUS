@@ -154,7 +154,7 @@ Each case says what can go wrong, how we know the right answer and how to read i
 ??? info "Test details"
     - Reference: conservation of energy (closed form).
     - Tolerance: relative 1e-6 for the heat taken plus the heat owed after each step, and for the heat taken after step 5; 1 % for the heat taken at the end.
-    - The test must also see the errors: the heat taken after the failed step 4 is below 95 % of the energy lost, and the heat of the last tidal call misses the heat taken by more than 10 % in at least 1 step.
+    - The test must also see the errors: all sums run from the start. After the failed step 4, the heat taken is below 95 % of the energy lost. After at least 1 step, the heat of the last tidal calls misses the heat taken by more than 10 %.
     - Test id: `tests/orbit/test_heat.py::test_interior_of_a_despinning_planet_takes_the_energy_lost`
     - Command: `pytest -m reference_pinned tests/orbit/test_heat.py --validation-plots`
     - Last compared: 2026-12-22.

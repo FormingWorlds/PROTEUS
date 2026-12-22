@@ -564,6 +564,7 @@
       ],
       "consumers": [
         "interior_energetics",
+        "orbit",
         "utils"
       ],
       "consumers_possible": []

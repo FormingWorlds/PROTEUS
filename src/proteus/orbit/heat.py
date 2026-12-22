@@ -24,6 +24,14 @@ if TYPE_CHECKING:
     from proteus.orbit.common import Tides_t
 
 
+def plans_heat(config: Config) -> bool:
+    """Whether the interior takes the heat of a trial of its orbit step (``plan_heat``)."""
+    interior = config.interior_energetics
+    models = (config.orbit.star_planet_model, config.orbit.module)
+    planned = models == ('sp1d', 'obliqua') and interior.module in ('aragog', 'spider')
+    return planned and interior.heat_tidal
+
+
 def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
     """Keep the heating profile of a tidal call, from which the next step plans its heat.
 
@@ -40,10 +48,7 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
     interior_o : Interior_t
         Interior with the heating profile of the call; ``tides_o`` is set if it plans its heat.
     """
-    interior = config.interior_energetics
-    models = (config.orbit.star_planet_model, config.orbit.module)
-    planned = models == ('sp1d', 'obliqua') and interior.module in ('aragog', 'spider')
-    if planned and interior.heat_tidal:
+    if plans_heat(config):
         tides_o.call_heat, tides_o.response = interior_o.tides.copy(), None
         shells = 4 / 3 * np.pi * np.abs(np.diff(interior_o.radius**3))
         tides_o.heated_mass = interior_o.density * shells
@@ -74,8 +79,8 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
     Raises
     ------
     ArithmeticError
-        If the trial of the orbit fails. The interior solvers would count a RuntimeError as
-        their own failure and go on.
+        If the trial of the orbit fails for any reason. The interior solvers would count a
+        RuntimeError as their own failure and go on.
     ValueError
         If the heating of a layer is negative or not finite (``Interior_t.write_tides``).
     """
@@ -93,7 +98,7 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
             lost, tides_o.response = follow_response(
                 dict(hf_row), config, dirs, copy(tides_o), trial
             )
-        except RuntimeError as err:
+        except Exception as err:
             UpdateStatusfile(dirs, 26)
             raise ArithmeticError('The orbit failed in the trial of an interior step') from err
         lagging = 4 * np.spacing(hf_row['Time']) < abs(lag) and lag < dt
