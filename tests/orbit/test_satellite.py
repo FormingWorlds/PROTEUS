@@ -2457,7 +2457,7 @@ def test_ps0d_resume_after_mass_loss(tmp_path):
     )
 
     row = ZeroHelpfileRow()
-    row.update(_make_evolve_hf_row(), ps0d_law=1.0, Q_tidal_W=3e15)
+    row.update(_make_evolve_hf_row(), ps0d_law=1.0, Q_tidal_W=3e15, eccentricity_sat=0.0)
     config = _make_satellite_config('ps0d')
     config.orbit.star_planet_model = None
     config.orbit.satellite = SimpleNamespace(include_satellite=True)
