@@ -290,7 +290,7 @@ def test_two_writers_with_one_process_number_never_publish_a_partial_file(
         assert [entry.read_bytes() for entry in entries] == [b'from_first', b'from_first_k']
     finally:
         resume.set()
-        if writer.ident is not None:
+        if writer.is_alive():
             writer.join(10)
 
     assert stored == [True]
@@ -347,7 +347,7 @@ def test_a_run_that_built_nothing_stores_nothing(tmp_path):
 
 
 @pytest.mark.unit
-def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path):
+def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path, caplog):
     """A cache that cannot be written or read leaves the run to build its own
     file. Bookkeeping around a simulation must not decide whether it runs, so
     both directions report the failure and return rather than raising.
@@ -361,13 +361,19 @@ def test_an_unusable_cache_costs_time_and_not_correctness(tmp_path):
     assert store_in_cache(blocked, 'abc123', run) is False
 
     # Reading a cache folder that was never created is a miss, not an error.
+    caplog.clear()
     assert seed_from_cache(tmp_path / 'never_made', 'abc123', tmp_path / 'out') is False
+    assert caplog.messages == []
 
     # Errors other than a missing file, as an unreadable folder gives, are a miss too.
     # A name above the length limit raises one for every user, root included.
     unreadable = tmp_path / ('x' * 300)
     assert seed_from_cache(unreadable, 'abc123', tmp_path / 'out') is False
     assert store_in_cache(tmp_path / 'cache', 'abc123', unreadable) is False
+    # Each error is reported once, unlike the plain miss above
+    seed_warning, store_warning = caplog.messages
+    assert seed_warning.startswith('Could not seed spectral file from cache')
+    assert store_warning.startswith('Could not store spectral file in cache')
 
     # Discrimination: against a usable folder the same call succeeds, so the
     # False above came from the blocked path rather than from a writer that
