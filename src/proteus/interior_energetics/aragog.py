@@ -1276,7 +1276,6 @@ class AragogRunner:
         spider_mesh = os.path.join(outdir, 'data', 'spider_mesh.dat')
         if config.interior_struct.module in ('zalmoxis', 'dummy'):
             mesh.eos_method = 2
-            # The profile file of the run, or the given copy of one.
             mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
         elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
             mesh.eos_method = 2

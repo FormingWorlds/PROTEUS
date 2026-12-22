@@ -72,10 +72,9 @@ def _mesh_mass_error(tmp_path, num_levels, core_frac=0.325):
 
     outdir = tmp_path / f'n{num_levels}_c{core_frac}'
     hf_row = {}
-    solve_dummy_structure(
-        _config(num_levels, core_frac), hf_row, str(outdir), mass=0.95 * M_earth
-    )
-    r, P, rho, g, _ = np.loadtxt(outdir / 'data' / 'zalmoxis_output.dat', unpack=True)
+    config = _config(num_levels, core_frac)
+    solve_dummy_structure(config, hf_row, str(outdir), mass=0.95 * M_earth)
+    r, P, rho, _, _ = np.loadtxt(outdir / 'data' / 'zalmoxis_output.dat', unpack=True)
     assert len(r) == num_levels
     assert np.ptp(rho) == 0.0, 'the dummy mantle has one density'
 
@@ -96,7 +95,7 @@ def _mesh_mass_error(tmp_path, num_levels, core_frac=0.325):
     assert rho[0] * 4.0 / 3.0 * np.pi * (b**3 - a**3) == pytest.approx(mantle, rel=1e-12)
     row = dict(hf_row, M_int=0.0, M_mantle=mesh_mass)
     row.update(M_mantle_liquid=0.25 * mesh_mass, M_mantle_solid=0.75 * mesh_mass)
-    apply_structure_mass(_config(num_levels, core_frac), row)
+    apply_structure_mass(config, row)
     assert row['M_int'] == pytest.approx(hf_row['M_int_struct'], rel=0)
     assert row['M_mantle'] == pytest.approx(mantle, rel=0)
     assert row['M_mantle_liquid'] == pytest.approx(0.25 * mantle, rel=1e-14)
@@ -260,19 +259,18 @@ def test_a_run_on_another_mantle_profile_is_refused(tmp_path, factor, refused):
     assert _files(tmp_path) == files
 
 
-def _write_snapshot(out, num_levels, name='1500_int.nc', variables=('radius_b', 'entropy_s')):
-    """Write the ``variables`` of an interior snapshot ``name`` with ``num_levels`` nodes:
-    basic radii [km] and cell entropies [J kg-1 K-1]."""
+def _write_snapshot(out, num_levels, variable, name='1500_int.nc'):
+    """Write basic radii [km] or cell entropies [J kg-1 K-1] for a snapshot."""
     import netCDF4
 
     with netCDF4.Dataset(out / 'data' / name, 'w') as ds:
         ds.createDimension('basic', num_levels)
         ds.createDimension('staggered', num_levels - 1)
-        if 'radius_b' in variables:
+        if variable == 'radius_b':
             ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
                 3.4e3, 6.2e3, num_levels
             )
-        if 'entropy_s' in variables:
+        elif variable == 'entropy_s':
             ds.createVariable('entropy_s', 'f8', ('staggered',))[:] = 3000.0
 
 
@@ -297,7 +295,7 @@ def test_a_resume_with_another_level_count_is_refused(tmp_path, stored, num_leve
     name = 'zalmoxis_output.dat'
     if stored != 'profile':
         row['Time'], name = 1500.25, '1500p250_int.nc'  # a time between whole years
-        _write_snapshot(tmp_path, 80, name, (stored,))
+        _write_snapshot(tmp_path, 80, stored, name)
     files = _files(tmp_path)
     with pytest.raises(RuntimeError, match=f'num_levels = {num_levels}, but .*{name} holds 80'):
         rewrite_structure_profile(_config(num_levels), row, str(tmp_path))
@@ -311,7 +309,7 @@ def test_a_snapshot_level_count_is_refused_without_a_profile(tmp_path, stored):
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path, _config(79))
-    _write_snapshot(tmp_path, 80, variables=(stored,))
+    _write_snapshot(tmp_path, 80, stored)
     _profile(tmp_path).unlink()
     with pytest.raises(RuntimeError, match='num_levels = 79, but .*1500_int.nc holds 80'):
         rewrite_structure_profile(_config(79), row, str(tmp_path))
@@ -329,7 +327,7 @@ def test_a_cut_profile_is_written_again_when_the_snapshot_has_the_levels(
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
-    _write_snapshot(tmp_path, 80, variables=(stored,))
+    _write_snapshot(tmp_path, 80, stored)
     files = _files(tmp_path)
     _cut_profile(tmp_path, 39, in_row)
     assert _files(tmp_path) != files
@@ -357,7 +355,7 @@ def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
     from proteus.interior_energetics.aragog_resume import read_snapshot_levels
 
     (tmp_path / 'data').mkdir()
-    _write_snapshot(tmp_path, 80, variables=('radius_b',))
+    _write_snapshot(tmp_path, 80, 'radius_b')
     snapshot = tmp_path / 'data' / '1500_int.nc'
     with netCDF4.Dataset(snapshot, 'a') as ds:
         ds.createDimension('cells', 60)

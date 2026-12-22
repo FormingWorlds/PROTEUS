@@ -189,7 +189,7 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
         fall = post['M_planet'].iloc[0] - post['M_planet']
         assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
-        curves[name] = (mass_err, lost, fall)
+        curves[name] = (lost, fall)
     lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
     assert lost > 1e2 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
 
@@ -197,10 +197,10 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 4.0))
-        for marker, z, (name, (_, lost, fall)) in zip('os', (3, 2), curves.items()):
+        for marker, z, (name, (lost, fall)) in zip('os', (3, 2), curves.items()):
             label = name.split()[0] if name.startswith('escape') else name
             ax.plot(lost / 1e18, fall / 1e18, marker, label=label, zorder=z)
-        top = max(float(lost.max()) for _, lost, _ in curves.values()) / 1e18
+        top = max(float(lost.max()) for lost, _ in curves.values()) / 1e18
         ax.plot([0.0, top], [0.0, top], '-', alpha=0.5, label='equality')
         ax.set_xlabel('Escaped mass [1e18 kg]')
         ax.set_ylabel('Mass fall [1e18 kg]')

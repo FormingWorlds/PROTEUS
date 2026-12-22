@@ -514,8 +514,6 @@ def test_a_refused_profile_rewrite_stops_the_resume_before_the_accretion_state(t
             patch('proteus.orbit.wrapper.init_orbit'),
             patch('proteus.accretion.wrapper.init_accretion', return_value=[]),
             patch('proteus.accretion.wrapper.restore_accretion_state', restore),
-            patch('proteus.interior_struct.dummy.refuse_whole_mass_interior'),
-            patch('proteus.interior_struct.dummy.restore_structure_mass'),
             patch(
                 'proteus.interior_struct.dummy.rewrite_structure_profile',
                 side_effect=RuntimeError('Resume refused: probe'),

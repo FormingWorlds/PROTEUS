@@ -117,7 +117,7 @@ The run stops at 1500 yr, 500 yr after the impact.
 The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` (10 yr here) and `params.dt.maximum` (100 yr here, plus the model time, since `params.dt.maximum_rel` is 1 by default) bound the time step after the start-up steps.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
-The numbers on this page come from runs on the PALEOS tables [v1.3.0](https://doi.org/10.5281/zenodo.22776069), with the separate solid and liquid MgSiO3 tables [v1.1.0](https://doi.org/10.5281/zenodo.19680050); with other versions your numbers differ.
+The numbers on this page come from runs on the PALEOS tables [v1.3.0](https://doi.org/10.5281/zenodo.22776069), with the separate solid and liquid MgSiO3 tables [v1.1.0](https://doi.org/10.5281/zenodo.19680050); with other versions, such as the [current defaults](../Reference/data.md#equations-of-state), your numbers differ.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.

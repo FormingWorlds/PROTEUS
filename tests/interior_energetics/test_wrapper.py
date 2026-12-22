@@ -2886,8 +2886,9 @@ def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
     assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
 
 
-def _structure_row(m_mantle_out, *, phi=0.3):
+def _structure_row(m_mantle_out):
     """Energetics output on a dummy structure with a 2e24 kg core."""
+    phi = 0.3
     return {
         'T_magma': 2990.0,
         'T_surf': 2790.0,

@@ -132,17 +132,16 @@ def _refuse_another_level_count(config: Config, time: float, outdir: str) -> Non
     from proteus.interior_energetics.aragog_resume import read_snapshot_levels
 
     num_levels = int(config.interior_energetics.num_levels)
-    profile = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
     path, levels = read_snapshot_levels(outdir, time)
     if levels is None:
-        if not os.path.isfile(profile):
+        path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+        if not os.path.isfile(path):
             return
-        path = profile
         try:
-            levels = np.loadtxt(profile, ndmin=2).shape[0]
+            levels = np.loadtxt(path, ndmin=2).shape[0]
         except ValueError as err:
             raise RuntimeError(
-                f'Resume refused: {profile} cannot be read ({err}), and no interior snapshot '
+                f'Resume refused: {path} cannot be read ({err}), and no interior snapshot '
                 f'at {time:.6e} yr holds the entropy to resume from. Start the run again '
                 'from t = 0.'
             ) from err
@@ -179,13 +178,13 @@ def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
         ``M_int_struct``. Also if the solved ``M_core``, ``R_core``, ``R_int`` or
         ``core_density`` is more than 1e-9 off the row.
     """
-    units = {'M_int_struct': 'kg', 'M_int': 'kg', 'M_core': 'kg', 'R_core': 'm', 'R_int': 'm'}
-    for key in (*units, 'core_density'):
+    core_units = {'M_core': 'kg', 'R_core': 'm', 'R_int': 'm', 'core_density': 'kg m-3'}
+    for key, unit in {'M_int_struct': 'kg', 'M_int': 'kg', **core_units}.items():
         raw = row.get(key)
         value = np.nan if raw is None else float(raw)
         if not 0.0 < value < np.inf:
             raise RuntimeError(
-                f'Resume refused: {key} = {value!r} {units.get(key, "kg m-3")} of the last row '
+                f'Resume refused: {key} = {value!r} {unit} of the last row '
                 'is not finite and positive, so the dummy structure profile cannot be written.'
             )
     mass = float(row['M_int_struct'])
@@ -201,7 +200,7 @@ def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
     with tempfile.TemporaryDirectory(dir=outdir) as scratch:
         solved = dict(row)
         solve_dummy_structure(config, solved, scratch, mass=mass, check_range=False)
-        for key in ('M_core', 'R_core', 'R_int', 'core_density'):
+        for key in core_units:
             if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
                 raise RuntimeError(
                     f'Resume refused: the dummy structure at M_int_struct = {mass:.9e} kg gives '

@@ -91,21 +91,16 @@ def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, facto
     assert row == before
 
 
-def _mantle_at_the_bound(num_levels, side):
-    """Structure mass, core mass and Aragog mantle mass [kg] whose difference is exactly
-    1 / (N - 1)^2 of the structure mantle: multiples of 2^68 kg, without round-off."""
-    k, unit = (num_levels - 1) ** 2, 2.0**68
-    core = 16384 * unit
-    return k * unit + core, core, (k + side) * unit
-
-
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('num_levels', [40, 65, 80, 160])
 @pytest.mark.parametrize('side', [-1, 1], ids=['below', 'above'])
 def test_the_bound_holds_at_equality_and_not_one_float_beyond(num_levels, side):
     """An Aragog mantle exactly at the bound passes; the next float beyond it raises and
     leaves the row as it was."""
-    m_struct, m_core, m_out = _mantle_at_the_bound(num_levels, side)
+    # Multiples of 2^68 kg put the relative difference exactly at 1 / (N - 1)^2.
+    k, unit = (num_levels - 1) ** 2, 2.0**68
+    m_core = 16384 * unit
+    m_struct, m_out = k * unit + m_core, (k + side) * unit
     row = _row(m_out, m_struct=m_struct) | {'M_core': m_core}
     apply_structure_mass(_config('aragog', num_levels), row)
     assert row['M_mantle'] == pytest.approx(m_struct - m_core, rel=0)
@@ -114,7 +109,7 @@ def test_the_bound_holds_at_equality_and_not_one_float_beyond(num_levels, side):
     beyond = float(np.nextafter(m_out, side * np.inf))
     row = _row(beyond, m_struct=m_struct) | {'M_core': m_core}
     before = dict(row)
-    bound = re.escape(f'by more than 1 / (N - 1)^2 = {1.0 / (num_levels - 1) ** 2:.3e}.')
+    bound = re.escape(f'by more than 1 / (N - 1)^2 = {1.0 / k:.3e}.')
     with pytest.raises(StructureMassError, match=bound):
         apply_structure_mass(_config('aragog', num_levels), row)
     assert row == before
