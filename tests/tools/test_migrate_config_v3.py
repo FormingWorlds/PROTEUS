@@ -330,16 +330,35 @@ def test_migration_names_a_limit_that_leaves_no_room(tmp_path, capsys, module, t
     assert read_config_object(target).atmos_clim.p_top == pytest.approx(top, rel=1e-12)
 
 
-@pytest.mark.parametrize('limit', ['0', '-1.0', '"thin"', '1e-4'])
-def test_migration_keeps_any_stated_limit(tmp_path, capsys, limit):
-    """The tool writes the stated value, also one that AGNI refuses."""
-    body = '[atmos_clim]\nmodule = "agni"\n[atmos_clim.agni]\npsurf_thresh = ' + limit
+@pytest.mark.parametrize(
+    'module, limit, refused',
+    [
+        ('agni', '0', True),
+        ('agni', '1e-4', False),
+        ('agni', 'inf', True),
+        ('agni', 'true', True),
+        ('agni', '"0.1"', True),
+        ('janus', '0', False),
+        ('janus', '-1.0', True),
+    ],
+)
+def test_migration_keeps_a_stated_limit_and_names_one_that_does_not_load(
+    tmp_path, capsys, module, limit, refused
+):
+    """The tool writes the stated value, and names the limit exactly when PROTEUS refuses it."""
+    body = f'[atmos_clim]\nmodule = "{module}"\n[atmos_clim.agni]\npsurf_thresh = {limit}'
     target = tmp_path / 'current.toml'
     source = _write(tmp_path, f'config_version = "3.3"\n{body}\n')
     assert mig.main([str(source), '-o', str(target)]) == 0
-    refused = 'PROTEUS refuses the new file' in capsys.readouterr().out
-    assert refused is (limit != '1e-4')
-    assert f'psurf_thresh = {limit}\n' in target.read_text()
+    assert f'psurf_thresh = {limit}' in target.read_text()
+    notice = re.search('refuses the new file: .*psurf_thresh', capsys.readouterr().out)
+    assert (notice is not None) is refused
+    try:
+        read_config_object(target)
+    except Exception as exc:
+        assert refused and 'psurf_thresh' in str(exc)
+    else:
+        assert not refused
 
 
 @pytest.mark.parametrize('version', ['3.1', '3.2', '3.3'])
