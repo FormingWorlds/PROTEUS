@@ -927,8 +927,8 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
         mass_sat=0.0123,
         radius_sat=0.273,
         c_factor_sat=0.4,
-        semimajoraxis_sat=0.00257,
-        eccentricity_sat=0.05,
+        semimajoraxis_sat=3.5 if model == 'ps0d' else 0.00257,
+        eccentricity_sat=0.0 if model == 'ps0d' else 0.05,
         evection_angle=10.0,
         axial_period_sat=None,
     )
@@ -964,8 +964,10 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
     )
     # semimajoraxis_sat is interpreted in R_earth, not AU (matching
     # radius_sat/R_sat's own convention on the same config section).
-    assert hf_row['semimajorax_sat'] == pytest.approx(0.00257 * R_earth, rel=1e-12)
-    assert hf_row['eccentricity_sat'] == pytest.approx(0.05, rel=1e-12)
+    assert hf_row['semimajorax_sat'] == pytest.approx(
+        satellite.semimajoraxis_sat * R_earth, rel=1e-12
+    )
+    assert hf_row['eccentricity_sat'] == pytest.approx(satellite.eccentricity_sat, rel=1e-12)
     assert hf_row['evection_angle'] == pytest.approx(np.deg2rad(10.0), rel=1e-12)
     # 1:1 spin-orbit resonance: axial_period_sat == orbital_period_sat.
     assert hf_row['axial_period_sat'] == pytest.approx(hf_row['orbital_period_sat'], rel=1e-12)
@@ -1765,3 +1767,21 @@ def test_ps0d_keeps_the_accepted_substep():
     assert row['semimajorax_sat'] * (row['M_planet'] + row['M_sat']) == pytest.approx(
         product, rel=1e-12
     )
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_refuses_initial_surface_contact(tmp_path):
+    """Stop before initialising an orbit at the planet surface."""
+    from proteus.orbit.satellite import SatelliteOrbitError
+
+    moon = _make_satellite_config_stub()
+    moon.include_satellite = True
+    moon.semimajoraxis_sat = 1.0
+    config = _make_init_branch_config(planet_satellite_model='ps0d', satellite=moon)
+    config.orbit.star_planet_model = None
+    row = _make_init_branch_hf_row()
+    with pytest.raises(SatelliteOrbitError, match='surface') as error:
+        run_orbit(row, config, {'output': str(tmp_path)}, MagicMock(), MagicMock())
+    lines = (tmp_path / 'status').read_text().splitlines()
+    assert lines[0] == '26' and lines[2] == str(error.value)
+    assert 'ps0d_law' not in row

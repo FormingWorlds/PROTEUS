@@ -7309,7 +7309,10 @@ def test_ps0d_refusal_preserves_output(tmp_path, requested):
     assert len(before) >= 3
     with (
         patch('proteus.proteus.UpdateStatusfile', side_effect=AssertionError('status write')),
-        pytest.raises(RuntimeError, match='reduced-mass spin law'),
+        pytest.raises(
+            RuntimeError,
+            match='reduced-mass spin law' if requested else 'different satellite model',
+        ),
     ):
         p.start(resume=True, offline=True)
     assert checksums() == before

@@ -3933,3 +3933,29 @@ def test_ps0d_requires_circular_satellite_tides(module):
     else:
         with pytest.raises(ValueError, match='perturber'):
             ps0d_requires_satellite(None, None, orbit)
+
+
+@pytest.mark.unit
+def test_ps0d_eccentricity_domain():
+    """Only a numeric zero denotes a circular satellite orbit."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    from proteus.config._config import ps0d_requires_satellite
+    from proteus.config._orbit import Orbit, Satellite
+
+    @given(st.floats() | st.booleans() | st.just(0))
+    def check(value):
+        """Exercise the satellite field and the model validator together."""
+        if not isinstance(value, bool) and value == 0:
+            moon = Satellite(include_satellite=True, eccentricity_sat=value)
+            orbit = Orbit(planet_satellite_model='ps0d', satellite=moon)
+            assert ps0d_requires_satellite(None, None, orbit) is None
+            return
+        with pytest.raises(ValueError):
+            moon = Satellite(include_satellite=True, eccentricity_sat=value)
+            orbit = Orbit(planet_satellite_model='ps0d', satellite=moon)
+            ps0d_requires_satellite(None, None, orbit)
+
+    check()
