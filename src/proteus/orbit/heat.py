@@ -75,7 +75,7 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
             dict(hf_row), config, dirs, copy(tides_o), trial
         )
         owed = hf_row['tidal_heat_owed']
-        if lost is not None or owed or not np.isclose(trial.dt, dt):
+        if lost is not None or owed or (orbit_yr > 0 and not np.isclose(orbit_yr, dt)):
             heat = max(_lost_heat(lost, tides_o, trial) + owed, 0)
             power = heat / ((dt - min(orbit_yr, 0)) * secs_per_year)
             if not np.isfinite(power):
