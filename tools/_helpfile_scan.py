@@ -200,6 +200,8 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # on a rejected adaptive step; shared by evolve_orbit_star (orbit.py) and
     # evolve_orbit_satellite (satellite.py).
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
+    # A step of sp1d on a copy of the row, whose columns sp1d already writes.
+    ('orbit/orbit.py', '_follow_response'),
     # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
     ('outgas/fo2_start.py', 'seed_call'),
 }
