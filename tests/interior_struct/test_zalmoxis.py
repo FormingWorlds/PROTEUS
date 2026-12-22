@@ -5941,9 +5941,10 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
 
 
 @pytest.mark.physics_invariant
-def test_volatile_profile_conserves_the_water_when_an_impact_remelts_the_mantle():
-    """A remelt from 0.1 % to full melt dilutes the dissolved water: the profile holds the
-    inventory, where the old water fraction in the new melt would hold 1050 times as much."""
+def test_volatile_profile_dilutes_the_dissolved_water_when_an_impact_remelts_the_mantle():
+    """A remelt from 0.1 % to full melt dilutes the dissolved water: the melt holds the mass it
+    had, where the old water fraction in the new melt would hold 1050 times as much. The water
+    of the rock that melted counts again after the trapping and the outgassing, not here."""
     row = _LATE_MUSH | {'Phi_global': 1.0, 'H2O_kg_solid': 3.0e20}
     profile = _paleos_profile(row)
 
@@ -6006,11 +6007,10 @@ def test_volatile_profile_of_a_row_without_the_outgassing_melt_fraction():
     """A row without ``Phi_outgas``, or with the value of the row, divides by the phase masses
     of the row to the last bit; round-off below 0 or above 1 is a solid or a molten mantle,
     and a value that is not finite stops the solve."""
-    row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22}
+    row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22, 'Phi_global': 0.4}
     for phi in (0.27, 0.4):
-        row['Phi_global'] = phi
         for extra in ({}, {'Phi_outgas': phi}):
-            profile = _paleos_profile(row | extra)
+            profile = _paleos_profile(row | {'Phi_global': phi} | extra)
             assert profile.w_liquid['PALEOS:H2O'] == 6.1e22 / (phi * 4.0e24)
             assert profile.w_solid['PALEOS:H2O'] == 4e22 / ((1.0 - phi) * 4.0e24)
     molten = _paleos_profile(row | {'Phi_outgas': 1.0 + 1e-9})

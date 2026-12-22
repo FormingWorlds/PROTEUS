@@ -1806,6 +1806,7 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
         config.outgas.fO2_shift_IW = 2.0
 
         def solve(dirs, cfg, hf_row, initial):
+            seen.append(hf_row['Phi_global'])
             if not solved:
                 hf_row['outgas_called'] = 0.0
 
@@ -1813,9 +1814,11 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
         with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
             run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
 
+    seen = []
     row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
     row |= {'P_surf': 0.0, 'atm_kg_per_mol': 0.018, 'Phi_global': 0.6, 'trap_Phi_ocean': 0.25}
     outgas(row, initial=True)
+    assert seen == [0.25]
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
 
     row['Phi_global'] = 0.1

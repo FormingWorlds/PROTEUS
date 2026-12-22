@@ -2154,10 +2154,9 @@ def GetPostprocessingKeys():
 
 
 def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
-    """Add ``Phi_outgas`` [1] to the helpfile of a run that predates the column.
+    """Add ``Phi_outgas`` [1], ``Phi_global`` at the last recorded outgassing solve.
 
-    It is ``Phi_global`` of the last row with an outgassing solve, or of the row itself where
-    no solve is recorded.
+    Until the first recorded solve it is the ``Phi_global`` of each row.
     """
     phi = hf_all['Phi_global']
     if 'outgas_called' in hf_all:

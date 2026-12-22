@@ -7896,10 +7896,16 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
     'called, expected',
     [
         ([1, 1, 1, 0], [0.4, 0.1, 0.3, 0.3]),
+        ([0, 0, 1, 0], [0.4, 0.1, 0.3, 0.3]),
         ([0, 1, 0, 0], [0.4, 0.1, 0.1, 0.1]),
         (None, [0.4, 0.1, 0.3, 0.05]),
     ],
-    ids=['last solve after a remelt', 'no record before row 2', 'no record of the calls'],
+    ids=[
+        'last solve after a remelt',
+        'no record in 2 rows',
+        'last solve 2 rows ago',
+        'no record of the calls',
+    ],
 )
 def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_solve(
     tmp_path, called, expected
@@ -7915,12 +7921,12 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
     if called:
         columns['outgas_called'] = called
 
-    def resume(data):
-        table = pd.DataFrame(data, index=range(4))
+    def read(table, **kwargs):
         table.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
-        return ReadHelpfileFromCSV(str(tmp_path))
+        return ReadHelpfileFromCSV(str(tmp_path), **kwargs)
 
-    loaded = resume(columns)
+    old = pd.DataFrame(columns)
+    loaded = read(old)
     assert loaded['Phi_outgas'].tolist() == pytest.approx(expected, rel=1e-12)
     profile = build_volatile_profile(
         dict(loaded.iloc[-1]) | {'Phi_global': 0.01}, 'PALEOS:MgSiO3'
@@ -7930,7 +7936,10 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.007 / 0.99, rel=1e-12)
 
     # Edge cases: a stored column is read back as it is, and a run without Phi_global is refused.
-    assert resume(columns | {'Phi_outgas': 0.6})['Phi_outgas'].tolist() == [0.6] * 4
-    del columns['Phi_global']
+    assert read(old.assign(Phi_outgas=0.6))['Phi_outgas'].tolist() == [0.6] * len(old)
     with pytest.raises(HelpfileSchemaDriftError, match='Phi_global'):
-        resume(columns)
+        read(old.drop(columns='Phi_global'))
+    # Postprocessing does not require the column, and gets the same one.
+    loaded = read(old, required_columns=GetPostprocessingKeys())
+    assert 'Phi_outgas' in loaded
+    assert loaded['Phi_outgas'].tolist() == pytest.approx(expected, rel=1e-12)
