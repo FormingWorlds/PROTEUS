@@ -19,6 +19,27 @@ ENV_FILE_NAME = '.proteus-env.sh'
 REQUIRED_JULIA = '1.13'
 
 
+def require_aragog_cvode() -> None:
+    """Check the binding that Aragog uses for CVODE.
+
+    Raises
+    ------
+    ImportError
+        If Aragog lacks the binding or cannot load its SUNDIALS extension.
+    """
+    try:
+        from aragog.solver.cvode import IMPORT_ERROR, available
+
+        if not available():
+            raise ImportError(IMPORT_ERROR)
+    except (ImportError, OSError) as exc:
+        raise ImportError(
+            'Aragog needs the SUNDIALS CVODE solver (sundials4py==7.9.0). '
+            f'The binding could not load ({exc}). Run "bash tools/get_cvode.sh" '
+            'from the PROTEUS root.'
+        ) from exc
+
+
 def julia_depot_entries(value: str | None) -> list[str]:
     """Return the depot folders that Julia reads from a ``JULIA_DEPOT_PATH`` value.
 
@@ -343,3 +364,13 @@ def export_install_vars(root: Path, variables: dict[str, str]) -> tuple[Path, st
     prefix = active_conda_prefix()
     bound = prefix is not None and bind_to_conda_env(prefix, variables)
     return path, prefix, bound
+
+
+if __name__ == '__main__':
+    import sys
+
+    try:
+        require_aragog_cvode()
+    except ImportError as exc:
+        print(exc)
+        sys.exit(3)

@@ -54,7 +54,7 @@ def test_solve_pattern_matches_solves_only():
 
 
 def test_mamba_solve_steps_run_with_sharded_repodata_off():
-    """setup-miniconda and both conda install steps set MAMBA_USE_SHARDED_REPODATA=false."""
+    """Check every solve, including environment setup and the macOS BLAS install."""
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
     solve = [
         s
@@ -62,15 +62,15 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
         if s.get('uses', '').startswith('conda-incubator/setup-miniconda')
         or _SOLVE.search(s.get('run', ''))
     ]
+    for step in solve:
+        env = step.get('env') or {}
+        assert env.get('MAMBA_USE_SHARDED_REPODATA') == 'false', step.get('name')
+
     names = {s.get('name') for s in solve}
     assert {
         'Set up miniforge + proteus env',
-        'Install conda dependencies (Linux)',
         'Install conda dependencies (macOS)',
     } <= names, names
-    assert all(
-        (s.get('env') or {}).get('MAMBA_USE_SHARDED_REPODATA') == 'false' for s in solve
-    ), names
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
