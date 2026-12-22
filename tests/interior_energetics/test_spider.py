@@ -2894,6 +2894,8 @@ def test_try_spider_passes_the_mixing_length(tmp_path, mixing_length, flag):
         ('ps0d', -1, False),
         ('ps0d', 2, True),
         ('ps0d', -2, True),
+        ('sp1d', 1, False),
+        ('sp1d', 2, True),
         ('ps1d', 2, False),
     ],
 )
@@ -2906,8 +2908,9 @@ def test_ps0d_refuses_a_spider_state_the_orbit_does_not_match(
     from proteus.interior_energetics import spider
 
     dirs, cfg, row, *_ = _setup_spider_env(tmp_path)
-    cfg.orbit.planet_satellite_model = model
-    row.update(Time=1100.25, ps0d_time_yr=1000.25)
+    # Only the orbit models that follow the heat of the interior write its time
+    row.update(Time=1100.25, ps0d_law=float(model == 'ps0d'))
+    row['ps0d_time_yr'] = 0.0 if model == 'ps1d' else 1000.25
     time = math.nextafter(1000.25, math.copysign(math.inf, steps), steps=abs(steps))
     path = Path(dirs['output/data']) / '1000.json'
     path.write_text(json.dumps({'step': 6, 'time_years': time}))
@@ -2931,7 +2934,6 @@ def test_ps0d_stops_when_a_failed_solve_changes_the_restart_file(tmp_path, monke
     from proteus.interior_energetics import spider
 
     dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
-    cfg.orbit.planet_satellite_model = 'ps0d'
     row.update(Time=1100.25, ps0d_time_yr=1000.25)
     path = Path(dirs['output/data']) / '1000.json'
     path.write_text(json.dumps({'step': 5, 'time_years': 1000.25}))

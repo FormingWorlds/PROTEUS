@@ -1,0 +1,383 @@
+"""Tests of the tidal heat that the interior takes in a step (``proteus.orbit.heat``).
+
+Invariants: the heat given to the interior and the heat still owed equal the energy that the
+orbit and the spin lost, over any sequence of early stops, failed solves and retries; the heat
+is never negative; a step that keeps the Love numbers of the last tidal call does not change
+by a single bit.
+
+The analytic bodies of ``test_response`` stand in for Obliqua. See
+docs/Validation/orbit/response.md.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from proteus.interior_energetics.common import Interior_t, get_C_planet
+from proteus.interior_energetics.resolved_mantle import tidal_power
+from proteus.orbit import orbit as orbit_mod
+from proteus.orbit.common import OBLIQUA_PROFILES
+from proteus.orbit.heat import keep_call_heat, plan_heat, settle_heat
+from proteus.orbit.resume import restore_orbit, save_orbit
+from proteus.orbit.wrapper import _update_tides
+from proteus.utils.constants import const_G, secs_per_year
+from tests.orbit.test_response import (
+    INERTIA,
+    MASS,
+    MODES,
+    MOTION,
+    MSTAR,
+    SMA,
+    cold,
+    hansen_nodes,  # noqa: F401
+    kept_modes,
+    ocean,
+    orbit_config,
+    planet_row,
+    present_loss,
+    rate_parameters,
+    sampled,
+    spin_ratio,
+)
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
+
+# Interior profiles of the response table
+PROFILES = ('porosity', *OBLIQUA_PROFILES)
+# Heating per unit mass relative to its mean, and the mass of the layers [kg]
+SHAPE = np.array([0.2, 0.9, 1.7])
+LAYERS = np.array([1.0, 2.0, 1.0]) * 1e24
+
+
+class Run:
+    """Main loop of a planet whose interior only records its tidal heat.
+
+    Each step plans the heat, solves the interior, advances the orbit and calls the tide, in
+    the order of ``Proteus.start``.
+    """
+
+    def __init__(self, monkeypatch, loss, spin, ecc, module='aragog'):
+        self.loss = sampled(loss)
+        self.row = planet_row(spin, ecc, tidal_heat_owed=0.0, Q_tidal_W=0.0)
+        self.config = orbit_config()
+        self.config.interior_energetics = SimpleNamespace(module=module, heat_tidal=True)
+        self.interior = Interior_t(4)
+        self.interior.mass = LAYERS.copy()
+        self.interior.write_tides = Mock()
+        self.clock, self.given = self.row['Time'], 0.0
+        self.response = Mock(return_value=self.loss)
+        monkeypatch.setattr(orbit_mod, 'planet_response', self.response)
+        monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
+        self.settled = Mock(side_effect=settle_heat)
+        monkeypatch.setattr(orbit_mod, 'settle_heat', self.settled)
+        self.tides = kept_modes()
+        self.tides.dt_yr = 100.0  # first substep [yr]
+        self.call()
+
+    def call(self):
+        """Love numbers and heating profile at the present rotation."""
+        row, spin = self.row, spin_ratio(self.row)
+        entry = self.tides.get('planet', 'star')
+        entry.LNk = kept_modes(self.loss, spin).get('planet', 'star').LNk
+        row['orbital_period'] = 2 * np.pi / MOTION * (row['semimajorax'] / SMA) ** 1.5
+        state = (2 * np.pi / row['axial_period'], row['semimajorax'], row['eccentricity'])
+        power = orbit_mod._sp1d_rates(state, rate_parameters(), present_loss(self.loss))[1]
+        self.interior.tides = power * SHAPE / np.dot(SHAPE, LAYERS)
+        keep_call_heat(self.config, self.tides, self.interior)
+
+    def plan(self, dt):
+        """Plan the heat of a step and return the heating profile [W/kg]."""
+        self.interior.tidal_start_yr = self.clock
+        plan_heat(dt, self.row, self.config, {'output': ''}, self.interior)
+        return self.interior.tides.copy()
+
+    def energy(self):
+        """Energy [J] of spin and orbit."""
+        spin = 2 * np.pi / self.row['axial_period']
+        orbit = const_G * MSTAR * MASS / (2 * self.row['semimajorax'])
+        return INERTIA * spin**2 / 2 - orbit
+
+    def step(self, dt, solved=1.0):
+        """Take a step of dt years, of which the interior solves the given fraction.
+
+        Returns the power [W] in the interior and the energy [J] that spin and orbit lose.
+        """
+        heat, before = self.plan(dt), self.energy()
+        interior, row = self.interior, self.row
+        end = interior.tidal_start_yr + solved * dt
+        if self.config.interior_energetics.module == 'aragog' and not solved:
+            self.clock += dt  # Aragog has no time of its own
+        interior.tidal_end_yr, interior.tidal_dt_yr = end, end - interior.tidal_start_yr
+        if solved:
+            row['Q_tidal_W'], self.clock = tidal_power(heat, LAYERS), end
+        interior.dt = end - row['Time'] if solved and end > row['Time'] else dt
+        row['Time'] += interior.dt
+        self.given += tidal_power(heat, LAYERS) * interior.tidal_dt_yr * secs_per_year
+        orbit_mod.evolve_orbit_star(row, self.config, {}, self.tides, interior)
+        lost = before - self.energy()
+        self.call()
+        return row['Q_tidal_W'], lost
+
+
+# ---------------------------------------------------------------------------
+# One step
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'module,loss,spin,dt',
+    [('aragog', ocean, 1.5, 300.0), ('spider', ocean, 1.5, 300.0), ('aragog', cold, 1.7, 1e5)],
+)
+def test_repeated_step_gives_the_interior_the_energy_of_the_orbit(
+    monkeypatch, module, loss, spin, dt
+):
+    """The interior takes the energy that spin and orbit lose in the step, with the shape of
+    the last call, and nothing stays owed. The power of the call is wrong by more than 20 %."""
+    run = Run(monkeypatch, loss, spin, 0.1, module)
+    call = run.interior.tides.copy()
+    heat = run.plan(dt)
+    power, lost = run.step(dt)
+    assert lost > 0
+    assert power * dt * secs_per_year == pytest.approx(lost, rel=1e-6)
+    assert abs(tidal_power(call, LAYERS) / power - 1) > 0.2
+    np.testing.assert_allclose(heat / call, heat[0] / call[0], rtol=1e-12)
+    assert abs(run.row['tidal_heat_owed']) < 1e-12 * lost
+    # Both plans and the orbit step share 1 table
+    assert run.response.call_count == 1
+
+
+@pytest.mark.physics_invariant
+def test_kept_step_does_not_change_the_heat_by_a_bit(monkeypatch):
+    """Far from a resonance the interior takes the profile of the call, and nothing is owed."""
+    run = Run(monkeypatch, cold, 1.7, 0.1)
+    call = run.interior.tides.copy()
+    assert run.plan(4.0).tobytes() == call.tobytes()
+    run.step(4.0)
+    # An early stop shortens the orbit step as well
+    run.step(4.0, solved=0.3)
+    assert run.row['tidal_heat_owed'] == 0.0
+    run.response.assert_not_called()
+
+
+@pytest.mark.physics_invariant
+def test_step_within_the_first_year_keeps_the_heat_of_the_call(monkeypatch):
+    """The orbit does not advance before 1 yr, so it cannot give the heat of such a step."""
+    run = Run(monkeypatch, cold, 1.5001, 0.1)
+    run.row['Time'] = run.clock = 0.0
+    call = run.interior.tides.copy()
+    np.testing.assert_array_equal(run.plan(1.0), call)
+    run.response.assert_not_called()
+    assert np.all(run.plan(1e5) != call)
+
+
+@pytest.mark.physics_invariant
+def test_retry_starts_from_the_profile_of_the_call(monkeypatch):
+    """A failed attempt leaves no trace in the heat of the next, shorter attempt. The attempts
+    share 1 response table, and SPIDER reads each profile from the file."""
+    first, second = (Run(monkeypatch, ocean, 1.5, 0.1, 'spider') for _ in range(2))
+    long = first.plan(1e3)
+    np.testing.assert_array_equal(first.plan(100.0), second.plan(100.0))
+    assert tidal_power(long, LAYERS) < 0.9 * tidal_power(first.interior.tides, LAYERS)
+    assert first.interior.write_tides.call_count == 2
+    assert second.response.call_count == 2  # shared by both runs, 1 call each
+
+
+@pytest.mark.physics_invariant
+def test_heat_owed_to_the_orbit_waits_and_never_cools_the_mantle(monkeypatch):
+    """An interior that took too much heat gets none until the orbit has lost as much."""
+    run = Run(monkeypatch, cold, 1.7, 0.1)
+    per_step = tidal_power(run.interior.tides, LAYERS) * 4 * secs_per_year
+    run.row['tidal_heat_owed'] = -2.5 * per_step
+    powers = [run.step(4.0)[0] for _ in range(4)]
+    assert powers[:2] == [0.0, 0.0]
+    # The power of the call changes by less than 2 % over the 4 steps
+    np.testing.assert_allclose(
+        np.array(powers[2:]) * 4 * secs_per_year / per_step, [0.5, 1.0], atol=0.02
+    )
+    assert abs(run.row['tidal_heat_owed']) < 1e-9 * per_step
+
+
+@pytest.mark.physics_invariant
+def test_heat_owed_to_a_planet_without_tides_spreads_evenly(monkeypatch):
+    """A planet that is back in a circular lock has no tidal heat and no profile. The heat still
+    owed then goes to all layers with the same power per unit mass."""
+    run = Run(monkeypatch, ocean, 1.0, 0.0)
+    run.interior.tides = np.zeros(3)
+    keep_call_heat(run.config, run.tides, run.interior)
+    assert not run.plan(1e3).any()
+    run.row['tidal_heat_owed'] = 1e20
+    heat = run.plan(1e3)
+    assert np.dot(heat, LAYERS) * 1e3 * secs_per_year == pytest.approx(1e20, rel=1e-12)
+    np.testing.assert_allclose(heat, heat[0], rtol=1e-14)
+    run.step(1e3)
+    assert abs(run.row['tidal_heat_owed']) < 1e8
+
+
+def test_heat_that_is_not_finite_stops_the_run(monkeypatch):
+    """A broken balance must not reach the interior."""
+    run = Run(monkeypatch, cold, 1.7, 0.1)
+    run.row['tidal_heat_owed'] = np.nan
+    with pytest.raises(ValueError, match='nan W'):
+        run.plan(4.0)
+
+
+# ---------------------------------------------------------------------------
+# Balance over many steps
+# ---------------------------------------------------------------------------
+
+SOLVED = st.sampled_from([1.0, 1.0, 1.0, 0.37, 0.05, 0.0])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
+    """The heat in the interior and the heat owed equal the energy that spin and orbit lost.
+    A step that keeps the Love numbers holds the power of the call, so it can add an error of
+    2 % of its own heat, the largest shift of a frequency in such a step."""
+
+    @settings(max_examples=12, deadline=None)
+    @given(
+        spin=st.floats(1.001, 1.7),
+        steps=st.lists(st.tuples(st.floats(1, 3), SOLVED), min_size=2, max_size=5),
+    )
+    @example(spin=1.5, steps=[(2.5, 0.05), (2.5, 1.0), (2.5, 1.0)])
+    @example(spin=1.5, steps=[(2.5, 0.0), (2.0, 1.0), (2.5, 1.0)])
+    @example(spin=1.5, steps=[(2.5, 0.0), (2.5, 0.0), (2.9, 0.37), (1.0, 1.0)])
+    def check(spin, steps):
+        run = Run(monkeypatch, ocean, spin, 0.1, module)
+        total = kept = 0.0
+        for log_dt, solved in steps:
+            power, lost = run.step(10**log_dt, solved)
+            assert power >= 0 and (run.interior.tides >= 0).all()
+            total += lost
+            kept += lost if run.settled.call_args.args[1] is None else 0.0
+        balance = run.given + run.row['tidal_heat_owed']
+        round_off = 4 * len(steps) * np.finfo(float).eps * abs(run.energy())
+        assert balance == pytest.approx(total, abs=0.02 * kept + 1e-6 * total + round_off)
+        assert round_off < 1e-3 * total
+
+    check()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_next_step_pays_for_a_failed_solve(monkeypatch, module):
+    """After a skipped solve the orbit has moved on alone. The next solve takes the heat of
+    both steps: SPIDER over the longer interval from its own time, Aragog as a higher power."""
+    run = Run(monkeypatch, cold, 1.7, 0.1, module)
+    call = tidal_power(run.interior.tides, LAYERS)
+    run.step(4.0, solved=0.0)
+    assert run.row['tidal_heat_owed'] == pytest.approx(call * 4 * secs_per_year, rel=1e-9)
+    assert run.row['ps0d_time_yr'] == run.row['Time'] - 4.0
+    power, _ = run.step(8.0)
+    assert power == pytest.approx(call * (1.0 if module == 'spider' else 1.5), rel=1e-3)
+    assert abs(run.row['tidal_heat_owed']) < 1e-9 * call * 8 * secs_per_year
+    assert run.row['ps0d_time_yr'] == run.clock
+
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    'change,planned',
+    [
+        ({}, True),
+        ({'star_planet_model': 'sp0d'}, False),
+        ({'module': 'lovepy'}, False),
+        ({'interior': 'dummy'}, False),
+        ({'interior': 'boundary'}, False),
+        ({'interior': 'spider'}, True),
+        ({'heat_tidal': False}, False),
+    ],
+)
+def test_only_an_interior_that_takes_the_heat_plans_it(change, planned):
+    """The other models keep the heat of the call and owe nothing."""
+    config = orbit_config()
+    config.interior_energetics = SimpleNamespace(
+        module=change.get('interior', 'aragog'), heat_tidal=change.get('heat_tidal', True)
+    )
+    for key in ('star_planet_model', 'module'):
+        setattr(config.orbit, key, change.get(key, getattr(config.orbit, key)))
+    interior, tides = Interior_t(4), kept_modes()
+    tides.response = 'table of the last step'
+    interior.tides = SHAPE.copy()
+    keep_call_heat(config, tides, interior)
+    assert (interior.tides_o is tides) == planned
+    if planned:
+        assert tides.response is None
+        np.testing.assert_array_equal(tides.call_heat, SHAPE)
+        assert tides.call_heat is not interior.tides
+    else:
+        assert tides.call_heat is None
+
+
+def test_tidal_call_keeps_its_profile_for_the_next_step(monkeypatch):
+    """The stored profile is that of the finished call, not the zeros at its start."""
+    pytest.importorskip('juliacall')
+
+    def run_obliqua(hf_row, dirs, interior, *_):
+        interior.tides[:] = SHAPE
+        return 0.1
+
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', run_obliqua)
+    config = orbit_config()
+    config.orbit.planet_satellite_model, config.orbit.obliqua.n = None, [2]
+    config.interior_energetics.heat_tidal = True
+    interior, tides, row = Interior_t(4), kept_modes(), {}
+    _update_tides(row, config, {}, tides, interior)
+    assert row['Imk2'] == 0.1
+    assert interior.tides_o is tides
+    np.testing.assert_array_equal(tides.call_heat, SHAPE)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('snapshot_hansen_limits')
+def test_restart_during_repeated_steps_is_exact(monkeypatch, tmp_path):
+    """The orbit snapshot holds each profile behind the response table, so the first step after
+    a restart plans the same heat and ends at the same orbit to the last bit."""
+    run = Run(monkeypatch, ocean, 1.5, 0.1)
+    monkeypatch.setattr('proteus.orbit.common.get_C_planet', get_C_planet)
+    run.config.orbit.perturber, run.config.orbit.planet_satellite_model = 'star', None
+    run.tides.get('planet', 'star').sigma = MOTION * np.arange(len(MODES))
+    run.row.update(core_density=1.1e4, tidal_heat_owed=3e24)
+    for i, key in enumerate(PROFILES):
+        setattr(run.interior, key, (i + 1) * SHAPE)
+    run.interior.density, run.interior.mass = 4e3 * SHAPE, LAYERS.copy()
+    run.interior.radius = np.linspace(0.5, 1, 4) * 6.371e6
+    get_C_planet(run.row, run.config, run.interior)
+
+    def response(row, dirs, interior, *_):
+        """Loss that depends on each profile that the table needs."""
+        scale = sum(np.sum(getattr(interior, key)[:3] / SHAPE) for key in PROFILES)
+        return sampled(lambda sigma: ocean(sigma) * scale / 1e25)
+
+    monkeypatch.setattr(orbit_mod, 'planet_response', response)
+    save_orbit(run.config.orbit, tmp_path, run.row, run.tides, run.interior)
+    interior, row = Interior_t(4), dict(run.row)
+    interior.write_tides = Mock()
+    tides = restore_orbit(run.config.orbit, tmp_path, row, interior)
+    keep_call_heat(run.config, tides, interior)
+    heat = run.plan(300.0)
+    assert abs(tidal_power(heat, LAYERS) / tidal_power(tides.call_heat, LAYERS) - 1) > 0.05
+    interior.tidal_start_yr = row['Time']
+    plan_heat(300.0, row, run.config, {'output': ''}, interior)
+    assert interior.tides.tobytes() == heat.tobytes()
+    ends = []
+    for state, tide, planet in ((run.row, run.tides, run.interior), (row, tides, interior)):
+        planet.dt = planet.tidal_dt_yr = 300.0
+        state['Q_tidal_W'] = tidal_power(planet.tides, LAYERS)
+        orbit_mod.evolve_orbit_star(state, run.config, {}, tide, planet)
+        ends.append(state)
+    assert ends[0] == ends[1]
+    assert ends[0]['tidal_heat_owed'] != 0

@@ -7782,12 +7782,16 @@ def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
     ],
 )
 def test_only_spider_with_ps0d_has_its_own_clock_on_a_row(module, law, own):
-    """The other modules restart at the model time of the row."""
+    """The other modules restart at the model time of the row. An sp1d row with Obliqua has no
+    ps0d law, but it keeps the time of the SPIDER state from its first step on."""
     from proteus.utils.coupler import has_solver_clock
 
     row = {} if law is None else {'ps0d_law': law}
     assert has_solver_clock(row, module) == own
     assert has_solver_clock(pd.Series(row, dtype=float), module) == own
+    row = {'ps0d_law': 0.0, 'ps0d_time_yr': 12.5}
+    assert has_solver_clock(row, module) == (module == 'spider')
+    assert not has_solver_clock(row | {'ps0d_time_yr': 0.0}, module)
 
 
 @pytest.mark.unit

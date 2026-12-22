@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from proteus.config._orbit import OrbitSolver
-from proteus.orbit.common import Tides_t
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
 from proteus.utils.constants import M_earth, R_earth
@@ -23,6 +23,9 @@ pytestmark = [
     pytest.mark.timeout(30),
     pytest.mark.usefixtures('snapshot_hansen_limits'),
 ]
+
+# Interior profiles of the response table of a star orbit
+PROFILES = ('porosity', *OBLIQUA_PROFILES)
 
 
 def _case(model='ps1d_evec'):
@@ -527,6 +530,8 @@ def _star_case():
     orbit.satellite.include_satellite = False
     response = tides.get('planet', 'satellite')
     response.perturber = 'star'
+    for i, key in enumerate(PROFILES):
+        setattr(interior, key, 1.1 ** np.arange(2.0 + (key == 'radius')) * 10**i)
     return (
         orbit,
         dict(
@@ -570,6 +575,8 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
     """A fractional checkpoint carries one spectrum and the next interior source."""
     orbit, row, tides, interior = _star_case()
     orbit.module = module
+    # Only Obliqua samples the response at the present rotation
+    profiles = PROFILES if module == 'obliqua' else ()
     tides.dt_yr = step
     if step is None:
         # Even with other responses in memory, only the star drives this orbit.
@@ -588,8 +595,11 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
             'planet_imag',
             'phi',
             'tides',
+            *profiles,
         }
-        assert set(ds.dimensions) == {'mode', 'index', 'cell'}
+        assert set(ds.dimensions) == {'mode', 'index', 'cell'} | (
+            {'edge'} if profiles else set()
+        )
         assert all(v.filters()['fletcher32'] for v in ds.variables.values())
         assert set(ds.ncattrs()) == {
             'model',
@@ -612,8 +622,9 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
             getattr(result.get('planet', 'star'), key),
             getattr(tides.get('planet', 'star'), key),
         )
-    for key in ('phi', 'tides'):
+    for key in ('phi', 'tides', *profiles):
         np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
+    assert set(vars(target)) == {'nlev_s', 'phi', 'tides', *profiles}
     assert 'approximate' not in caplog.text
 
 

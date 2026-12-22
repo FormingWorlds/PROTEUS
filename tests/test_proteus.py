@@ -7192,9 +7192,10 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
     p.config.write.assert_not_called()
 
 
-@pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module'])
+@pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module', 'star'])
 def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
-    """Read the latest heat file only when the selected row lacks a saved response."""
+    """Read the latest heat file only when the selected row lacks a saved response. The saved
+    heat of a star orbit starts the plan of the next step."""
     from proteus.orbit.common import Tides_t
 
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
@@ -7205,6 +7206,10 @@ def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
     if source == 'snapshot':
         tides.add('planet', 'satellite')
         tides.add('satellite', 'planet')
+    if source == 'star':
+        tides.add('planet', 'star')
+        p.config.orbit.planet_satellite_model = None
+        p.config.orbit.star_planet_model = 'sp1d'
     restore = MagicMock(return_value=tides)
     _resume_with_patches(p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', restore))
     restore.assert_called_once_with(
@@ -7212,7 +7217,10 @@ def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
     )
     assert p.hf_row['Time'] == pytest.approx(400.0)
     assert p.tides_o is tides
-    if source == 'snapshot':
+    assert (tides.call_heat is not None) == (source == 'star')
+    if source == 'star':
+        assert p.interior_o.tides_o is tides
+    if source in ('snapshot', 'star'):
         p.interior_o.resume_tides.assert_not_called()
     else:
         p.interior_o.resume_tides.assert_called_once_with(p.directories['output'])
