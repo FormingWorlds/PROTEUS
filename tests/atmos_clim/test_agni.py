@@ -1022,7 +1022,7 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
 
 @pytest.mark.parametrize(
     'defect',
-    ['missing', 'dangling', 'split', 'no_neighbour', 'linked_companion', 'only_opacity_linked'],
+    ['missing', 'dangling', 'split', 'no_neighbour', 'linked_neighbour', 'only_opacity_linked'],
 )
 def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
     """Setup stops unless both resolved files are regular files side by side."""
@@ -1039,7 +1039,7 @@ def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp
     elif defect == 'dangling':
         configured_k.unlink()
         configured_k.symlink_to(source_k)
-    elif defect == 'linked_companion':
+    elif defect == 'linked_neighbour':
         source_k.symlink_to(configured_k)
     else:
         if defect == 'split':
@@ -1051,10 +1051,14 @@ def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp
 
     missing = defect in ('missing', 'dangling')
     error = FileNotFoundError if missing else ValueError
-    message = 'Missing opacity file' if missing else 'real copies of both files in one folder.$'
+    message = 'Missing opacity file' if missing else 'not a matching pair .* in one folder.$'
     with pytest.raises(error, match=message) as exc:
         init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     assert str(configured_k) in str(exc.value)
+    if not missing:
+        resolved = f'resolve to {ctx.base_sf.resolve()} and {configured_k.resolve()},'
+        assert resolved in str(exc.value)
+        assert str(exc.value).endswith('Put real copies of both files in one folder.')
     assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
     assert ctx.fake_agni.last_setup_args is None
 
