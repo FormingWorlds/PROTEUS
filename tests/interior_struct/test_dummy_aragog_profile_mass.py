@@ -352,6 +352,20 @@ def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
     assert _files(tmp_path) == files
 
 
+@pytest.mark.parametrize('header', [True, False], ids=['header_only', 'empty'])
+def test_a_profile_without_a_level_is_refused_without_a_snapshot(tmp_path, header):
+    """A profile that an interrupted write left without any level refuses the resume as one that
+    cannot be read. The message does not ask for num_levels = 0, and every file stays."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path)
+    _profile(tmp_path).write_text('# Radius [m], Pressure [Pa]\n' if header else '')
+    files = _files(tmp_path)
+    with pytest.raises(RuntimeError, match='output.dat cannot be read .*again from t = 0'):
+        rewrite_structure_profile(_config(80), row, str(tmp_path))
+    assert _files(tmp_path) == files
+
+
 def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
     """A snapshot whose radii and cell entropies disagree gives the count of the radii."""
     import netCDF4
