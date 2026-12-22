@@ -15,8 +15,9 @@ A hotter core is less dense, so it is larger and the central pressure is lower.
 [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve) explains the rule.
 
 !!! note "Oxygen in the example results"
-    For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
+    The numbers below are from runs with the oxygen fugacity held at IW+2 (2 log10 units above the iron-wüstite buffer).
     The tutorial configuration uses the oxygen budget, so the offset can change.
+    To compare numbers, set `planet.fO2_source = "user_constant"` in the configuration before Step 2; the copies in the later steps keep it.
     The results are from Aragog 26.12.22 and the PALEOS v2 tables.
 
 ## Prerequisites
@@ -156,12 +157,21 @@ tutorial_core_table_power
 ```
 
 Compare this with `tutorial_core_table_cm` in Step 4.
-The pressure law gives a hotter centre for the same CMB temperature, so the core is less dense: at the start its radius is 12.7 km larger and its central pressure 5.4 GPa lower.
-After 450 yr this core has cooled by 14 K, and the core with the constant expansion coefficient by 30 K.
-Most of this difference comes from the structure updates.
+
+| Quantity | `"exact"` | `"power_law"` |
+|---|---|---|
+| Core radius at 0 yr [km] | 4061.4 | 4074.1 |
+| Central pressure at 0 yr [GPa] | 447.43 | 442.03 |
+| Cooling of the core from 0 to 450 yr [K] | 30 | 14 |
+| Heating at the first 3 structure updates, sum [K] | 14 | 29 |
+
+The pressure law gives a hotter centre for the same CMB temperature, so the core is less dense: its radius is larger and its central pressure lower.
+
+Most of the difference in the cooling comes from the structure updates.
 At each update the CMB pressure rises and compresses the core, which heats it.
-Over the first 3 updates this heating adds up to 29 K with the pressure law and to 14 K with the constant expansion coefficient; the log gives it in the lines `core across the structure update`.
+The log gives this heating in the lines `core across the structure update`.
 PROTEUS applies the heating at the next interior step, so the update at 450 yr does not show in `T_cmb`.
+
 ## Where to go next
 
 - [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve): the rule and its limits.

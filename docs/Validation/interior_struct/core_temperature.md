@@ -84,9 +84,9 @@ This case has no plot: it checks an exact identity of 2 tables.
     - Test id: `tests/integration/test_slow_core_table_resume.py::test_the_resumed_run_builds_the_core_table_of_the_stopped_run`
     - Command: `pytest tests/integration/test_slow_core_table_resume.py`
 
-## The shift in the structure table
+## The core table follows the pressure law
 
-**Why this check exists.** The `power_law` mode needs its pressure shift in Pa. If the code passed the shift in GPa, the shift would nearly vanish and the centre would be too hot. The config accepts a value of 21 without an error, so write `2.1e10`.
+**Why this check exists.** The `power_law` mode needs its pressure shift in Pa. If the code passed the shift in GPa, the shift would nearly vanish and the centre would be too hot.
 
 **What it tests.** The test builds the Zalmoxis core table with `power_law` at a CMB temperature of 4300 K. The core is a Gaussian core: a density profile fitted to the last structure. Pressure rises from 133.3 GPa at the CMB to 367.6 GPa at the centre. The test compares all 161 temperatures with the pressure law. A second test fits the core energy budget with an exponent of 0.33 and shifts of 0 and 7 GPa, and compares the centre temperature of that budget with the table.
 
@@ -111,7 +111,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 **Why this check exists.** A structure update changes the CMB pressure, so the core takes a new temperature. For a liquid core the update must follow the same adiabat as the temperature profile. If the update used a constant expansion coefficient with a `power_law` profile, the entropy of the core would change.
 
-**What it tests.** The test runs the update of the Aragog core with `core_bc = "core_module"`. It fits 3 core profiles at one core mass. From a CMB pressure of 111.4017 GPa and a CMB temperature of 6500 K, it tests a pressure increase, a decrease and no change. The core stays liquid in all 3.
+**What it tests.** The test calls the temperature rule that a structure update applies to the Aragog core with `core_bc = "core_module"`. It fits 3 core profiles at one core mass. From a CMB pressure of 111.4017 GPa and a CMB temperature of 6500 K, it tests a pressure increase, a decrease and no change. The core stays liquid in all 3. `test_liquid_core_follows_the_pressure_law_at_a_structure_update`, in the table at the end of this page, runs the full update.
 
 **How we know the right answer.** On the [liquid adiabat](../../Explanations/model.md#how-pressure-sets-the-core-temperature), $T/(P+P_h)^{n_\infty}$ stays constant. Here $T$ is the CMB temperature in K, $P$ the CMB pressure, $P_h$ is the pressure shift of 21 GPa, and $n_\infty$ is the exponent 0.37. With the initial pressure $P_0$, and both pressures in GPa, the ratio of the final to the initial temperature is $[(P+21)/(P_0+21)]^{0.37}$.
 
@@ -122,7 +122,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 ![Liquid core temperature ratios for compression and decompression](../../assets/validation/core_update_pressure_ratio.svg#only-light){ width="80%" }
 ![Liquid core temperature ratios for compression and decompression](../../assets/validation/core_update_pressure_ratio_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis gives the final CMB pressure in GPa. The vertical axis gives the final CMB temperature divided by the initial value. The circles must lie on the solid curve. The dashed curve omits the pressure shift and meets the solid curve only at the initial pressure.
+**How to read the plot.** The horizontal axis gives the final CMB pressure in GPa. The vertical axis gives the final CMB temperature divided by the initial value. The circles are the ratios that the rule returns at the 3 pressures; they must lie on the solid curve. The dashed curve omits the pressure shift and meets the solid curve only at the initial pressure.
 
 ??? info "Test details"
     - Reference: the liquid adiabat at fixed core mass with a pressure shift of 21 GPa.
@@ -132,7 +132,16 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## What the table does not include
 
-In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity; with `power_law` it follows the pressure law. No case on this page compares either with the isentrope (temperature against pressure at constant entropy) of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from that isentrope. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
+In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity; with `power_law` it follows the pressure law. No case on this page compares either with the isentrope (temperature against pressure at constant entropy) of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from that isentrope.
+
+The table below gives the size of the difference in 2 examples: the core of the 1 Earth-mass planet of the [tutorial](../../Tutorials/core_table.md) and a core of 0.4 Earth masses in a planet of 4 Earth masses (core mass fraction 0.1). Each row starts at the CMB temperature and integrates the adiabatic gradient of the PALEOS table over the pressure from the CMB to the centre. The pressure law is a fit to another model of liquid iron, that of Li et al. (2022), so part of the difference is a difference between the 2 models.
+
+| Planet mass [Earth masses] | CMB temperature [K] | Pressure from the CMB to the centre [GPa] | Centre with `"exact"` against the isentrope | Centre with `"power_law"` against the isentrope |
+|---|---|---|---|---|
+| 1 | 5839 | 88 to 442 | 19 % colder | 14 % colder |
+| 4 | 9725 | 536 to 935 | 14 % hotter | 7 % colder |
+
+The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
 
 ## Other checks of the core table
 
@@ -147,7 +156,7 @@ In the default mode the core table is the adiabat of a core with a constant expa
 | `tests/interior_energetics/test_aragog_core.py::test_pressure_law_keeps_the_entropy_of_fusion` | The entropy balance with the change of the solid mass | A core that starts 150 K below its onset of freezing, shift 21 GPa, `abs=1e-8` K | 2026-12-22 |
 
 ## Last verified
-The structure comparison uses PALEOS v2, checked on 2026-12-18. The shift in the structure table and the pressure change were checked on 2026-12-22 with Aragog 26.12.22. The other checks date from 2026-11-22.
+The structure comparison uses PALEOS v2, checked on 2026-12-18. The 2 cases of the pressure law were checked on 2026-12-22 with Aragog 26.12.22. The other checks date from 2026-11-22.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 

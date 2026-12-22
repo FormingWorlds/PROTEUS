@@ -63,6 +63,8 @@ default `energy_balance` mode.
 
 ## What happens in a run
 
+### At the start and at a resume
+
 The core temperature is a state of the Aragog solver. It starts at the
 temperature of the base of the mantle, so the heat flux through the
 core-mantle boundary (CMB) is zero at the start and follows the temperature
@@ -80,10 +82,12 @@ from the interior snapshot. A snapshot without a core temperature restarts the
 core from `T_cmb` of the resumed row. A resume that changes the core temperature
 law (`adiabat_mode`, and with `"power_law"` its exponent or pressure shift) stops,
 unless `interior_energetics.aragog.allow_resume_law_change = true`. PROTEUS does not
-compare `alpha` and `c_p`: a change of them changes the heat content of the core at the
-resume with no message.
+compare `alpha` and `c_p`, so a change of them gives no message. A change of `c_p` changes
+the heat content of the core at the resume; a change of `alpha` does so with `"exact"` only.
 
-A structure update moves the CMB radius and pressure. Each structure update gives
+### At a structure update
+
+A structure update moves the CMB radius and pressure. It gives
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
 adiabat, which goes through the core temperature at the CMB
 ([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).
@@ -114,10 +118,12 @@ The log gives, for each update, the temperature ratio of the rule and of the
 single mass parcels; a warning marks an update where the parcels differ by
 more than 1 percent, which means that the fitted profile is far from the old
 one compressed. With `adiabat_mode = "power_law"` each parcel has the ratio of the
-rule, so this warning does not occur and the log gives no check of the fitted
+rule, so this warning does not occur and the parcels do not test the fitted
 profile. The profile is fitted to the central pressure of the
 structure, whose own core mass can differ from the mass the core keeps; the
 log prints both ratios.
+
+### After a giant impact
 
 With an accretion module, a giant impact that re-melts the mantle raises the
 core temperature to at least the temperature of the re-melted base (a partial
@@ -148,16 +154,19 @@ temperature, and the run ends with the status `Error (Interior model)`:
 - with `stratification = true`, the inner core reaches the base of the
   resolved shell.
 
-With the default iron melting curve, the default core fraction and
-`adiabat_mode = "exact"`, the core of
-a planet of 1 Earth mass freezes from the centre, while the cores of planets
-of 2, 3 and 5 Earth masses meet the melting curve first away from the centre,
-so such a run ends when its core starts to freeze. With `"power_law"` pure iron
-cores freeze from the centre
-([checked in Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html#where-pure-iron-first-freezes)
-for planets of 0.5 to 10 Earth masses). With `"exact"`, the quadratic curve with
-its default coefficients gives growth from the centre for 1, 2 and 3 Earth
-masses, and not for 5.
+Where the core starts to freeze depends on the temperature law and the melting
+curve:
+
+- `"exact"` with the default iron melting curve and the default core fraction:
+  the core of a planet of 1 Earth mass freezes from the centre. The cores of
+  planets of 2, 3 and 5 Earth masses meet the melting curve first away from the
+  centre, so such a run ends when its core starts to freeze.
+- `"exact"` with the quadratic curve and its default coefficients: growth starts
+  at the centre for 1, 2 and 3 Earth masses, and not for 5.
+- `"power_law"` with its default exponent and shift, the default iron melting curve
+  and a core of pure iron: the core freezes from the centre in
+  planets of 0.5 to 10 Earth masses
+  ([checked in Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html#where-pure-iron-first-freezes)).
 
 A run ends with the same status when the structure gives no positive core
 mass or central pressure, and when the density profile cannot be fitted to the
