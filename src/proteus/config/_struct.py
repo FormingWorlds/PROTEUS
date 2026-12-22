@@ -232,6 +232,14 @@ class Zalmoxis:
         `update_min_interval`. On resume the last attempt before the stop
         counts, as the helpfile row stores it. Has an effect only if smaller than `update_interval`,
         and only while the last re-solve has failed; 0 disables.
+    slide_between_updates: bool
+        Move the interior grid in each step between two structure updates.
+        The surface pressure moves the pressure of all layers, and the
+        contraction of the last interval goes on with the global melt
+        fraction, at most twice. False keeps the grid of the last update,
+        so all of the contraction enters the energy budget in the step of
+        the next one. True needs the zalmoxis structure and the aragog
+        interior.
     mesh_max_shift: float
         Maximum fractional radius shift per structure update.
     mesh_convergence_interval: float
@@ -286,6 +294,7 @@ class Zalmoxis:
     # T_magma and Phi triggers above.
     update_dw_comp_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
     update_stale_ceiling: float = field(default=2.5e4, validator=ge(0))
+    slide_between_updates: bool = field(default=False, validator=is_bool)
 
     # Mesh smoothing
     mesh_max_shift: float = field(default=0.05, validator=(gt(0), lt(1)))
@@ -527,6 +536,7 @@ DOC_GROUPS = {
                 'update_interval',
                 'update_min_interval',
                 'update_stale_ceiling',
+                'slide_between_updates',
                 'mesh_max_shift',
                 'mesh_convergence_interval',
             ),

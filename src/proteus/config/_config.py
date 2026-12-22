@@ -685,6 +685,32 @@ def lowt_extension_requires_aragog(instance, attribute, value):
         )
 
 
+def slide_between_updates_needs_aragog_on_zalmoxis(instance, attribute, value):
+    """The grid moves between structure updates only for Aragog on updated Zalmoxis meshes."""
+    struct, energetics = instance.interior_struct, instance.interior_energetics
+    if struct.zalmoxis.slide_between_updates is not True:
+        return
+    if energetics.module != 'aragog':
+        why = (
+            'SPIDER reads the mesh file of the last structure update, which the slide does not move'
+            if energetics.module == 'spider'
+            else f'the "{energetics.module}" interior has no pressure grid to move'
+        )
+        need = f'interior_energetics.module = "aragog", not "{energetics.module}": {why}'
+    elif struct.module != 'zalmoxis':
+        need = f'interior_struct.module = "zalmoxis", not "{struct.module}"'
+    elif struct.zalmoxis.update_interval <= 0:
+        need = 'interior_struct.zalmoxis.update_interval > 0: 0 turns the structure updates off'
+    elif energetics.aragog.scalar_gravity_override:
+        need = (
+            'interior_energetics.aragog.scalar_gravity_override = false: the slide keeps '
+            'g r^2 = G M(r) in each layer'
+        )
+    else:
+        return
+    raise ValueError(f'interior_struct.zalmoxis.slide_between_updates = true requires {need}.')
+
+
 def lowt_extension_requires_ps_tables(instance, attribute, value):
     """The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy
     structures build from the standard PALEOS solid table."""
@@ -1119,6 +1145,7 @@ class Config:
             two_phase_tides_need_nur_moduli,
             lowt_extension_requires_aragog,
             lowt_extension_requires_ps_tables,
+            slide_between_updates_needs_aragog_on_zalmoxis,
             spider_struct_needs_mass_from_interior,
         ),
     )
