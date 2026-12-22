@@ -2908,15 +2908,15 @@ def test_ps0d_refuses_a_spider_state_the_orbit_does_not_match(
     from proteus.interior_energetics import spider
 
     dirs, cfg, row, *_ = _setup_spider_env(tmp_path)
-    # Only the orbit models that follow the heat of the interior write its time
-    row.update(Time=1100.25, ps0d_law=float(model == 'ps0d'))
-    row['ps0d_time_yr'] = 0.0 if model == 'ps1d' else 1000.25
+    # The law of the row names the orbit models that follow the heat of the interior
+    law = {'ps0d': 1.0, 'sp1d': 2.0, 'ps1d': 0.0}[model]
+    row.update(Time=1100.25, ps0d_law=law, ps0d_time_yr=1000.25)
     time = math.nextafter(1000.25, math.copysign(math.inf, steps), steps=abs(steps))
     path = Path(dirs['output/data']) / '1000.json'
     path.write_text(json.dumps({'step': 6, 'time_years': time}))
     next_step = MagicMock(side_effect=StopIteration)
     monkeypatch.setattr(spider, 'next_step', next_step)
-    interior = MagicMock()
+    interior = MagicMock(tides_o=None)
     with pytest.raises((ValueError, StopIteration)) as error:
         spider._try_spider(dirs, cfg, 2, None, row, 1.0, 1.0, interior_o=interior)
     assert path.is_file()
@@ -2929,14 +2929,18 @@ def test_ps0d_refuses_a_spider_state_the_orbit_does_not_match(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('damage', ['later', 'truncated', 'missing'])
-def test_ps0d_stops_when_a_failed_solve_changes_the_restart_file(tmp_path, monkeypatch, damage):
-    """A failed process can write a later state of the same year under the same name."""
+@pytest.mark.parametrize('law,start', [(1.0, 1000.25), (2.0, 1000.25), (2.0, 0.0)])
+def test_run_stops_when_a_failed_solve_changes_the_restart_file(
+    tmp_path, monkeypatch, damage, law, start
+):
+    """A failed process can write a later state of the same year under the same name. The first
+    solve of a run starts at 0 yr, and its heat counts as well."""
     from proteus.interior_energetics import spider
 
     dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
-    row.update(Time=1100.25, ps0d_time_yr=1000.25)
-    path = Path(dirs['output/data']) / '1000.json'
-    path.write_text(json.dumps({'step': 5, 'time_years': 1000.25}))
+    row.update(Time=start + 1, ps0d_law=law, ps0d_time_yr=start)
+    path = Path(dirs['output/data']) / f'{start:.0f}.json'
+    path.write_text(json.dumps({'step': 5, 'time_years': start}))
     monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
     monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
     monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 0.15)
@@ -2948,12 +2952,50 @@ def test_ps0d_stops_when_a_failed_solve_changes_the_restart_file(tmp_path, monke
         elif damage == 'truncated':
             path.write_text('{')
         else:
-            path.write_text(json.dumps({'step': 6, 'time_years': 1000.4}))
+            path.write_text(json.dumps({'step': 6, 'time_years': start + 0.15}))
         return MagicMock(returncode=1)
 
     run = MagicMock(side_effect=fail)
     monkeypatch.setattr(spider.sp, 'run', run)
     with pytest.raises(ValueError, match='SPIDER lost its restart state'):
-        spider.RunSPIDER(dirs, cfg, None, row, MagicMock(ic=2))
+        spider.RunSPIDER(dirs, cfg, None, row, MagicMock(ic=2, tides_o=None))
     assert run.call_count == 1
     assert (Path(dirs['output']) / 'status').read_text().splitlines()[0] == '21'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('planned', [True, False])
+def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeypatch, planned):
+    """SPIDER reads the tidal heat from a file when its process starts, so the heat of each
+    shorter attempt is written before that attempt. An orbit without a plan writes none."""
+    from proteus.interior_energetics import spider
+    from proteus.orbit import heat
+
+    dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    row.update(Time=1000.25, ps0d_law=2.0 * planned, ps0d_time_yr=1000.25 * planned)
+    path = Path(dirs['output/data']) / '1000.json'
+    path.write_text(json.dumps({'step': 5, 'time_years': 1000.25}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
+    events = []
+    interior = MagicMock(ic=2, tides=np.ones(3), tides_o=object() if planned else None)
+
+    def plan(dt, *args):
+        assert args == (row, cfg, dirs, interior)
+        assert interior.tidal_start_yr == 1000.25
+        events.append(('plan', dt))
+
+    def run(command, **kwargs):
+        events.append(('solve', float(command[command.index('-dtmacro') + 1])))
+        return MagicMock(returncode=int(len([e for e in events if e[0] == 'solve']) < 3))
+
+    monkeypatch.setattr(heat, 'plan_heat', plan)
+    monkeypatch.setattr(spider, 'plan_heat', plan, raising=False)
+    monkeypatch.setattr(spider.sp, 'run', run)
+    assert spider.RunSPIDER(dirs, cfg, None, row, interior)
+    solved = [dt for name, dt in events if name == 'solve']
+    assert len(solved) == 3 and solved[0] > solved[1] > solved[2]
+    names = ['plan', 'solve'] if planned else ['solve']
+    assert [name for name, _ in events] == names * 3
+    assert [dt for _, dt in events][:: len(names)] == pytest.approx(solved, rel=1e-6)

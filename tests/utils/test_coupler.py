@@ -7775,23 +7775,60 @@ def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
     'module,law,own',
     [
         ('spider', 1.0, True),
+        ('spider', 2.0, True),
         ('spider', 0.0, False),
         ('spider', None, False),
         ('aragog', 1.0, False),
+        ('aragog', 2.0, False),
         ('dummy', 1.0, False),
     ],
 )
-def test_only_spider_with_ps0d_has_its_own_clock_on_a_row(module, law, own):
-    """The other modules restart at the model time of the row. An sp1d row with Obliqua has no
-    ps0d law, but it keeps the time of the SPIDER state from its first step on."""
+def test_only_spider_with_an_orbit_that_follows_it_has_its_own_clock(module, law, own):
+    """The other modules restart at the model time of the row. The law of the row decides, not
+    the time: SPIDER can still be at 0 yr, and a time without a law belongs to no orbit."""
     from proteus.utils.coupler import has_solver_clock
 
     row = {} if law is None else {'ps0d_law': law}
     assert has_solver_clock(row, module) == own
     assert has_solver_clock(pd.Series(row, dtype=float), module) == own
-    row = {'ps0d_law': 0.0, 'ps0d_time_yr': 12.5}
-    assert has_solver_clock(row, module) == (module == 'spider')
-    assert not has_solver_clock(row | {'ps0d_time_yr': 0.0}, module)
+    for time in (0.0, 12.5):
+        assert has_solver_clock(row | {'ps0d_time_yr': time}, module) == own
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('laws', [(0, 2), (2, 0), (2, 2), (0, 0)])
+def test_each_row_of_a_resume_decides_which_clock_it_uses(tmp_path, laws):
+    """A run can start without the tidal heat of the orbit step and go on with it. A row without
+    the law has a time of 0 yr, which is not the time of its interior state."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for time in (0, 1000, 1100):
+        _write_spider_json(str(data / f'{time}.json'), float(time))
+    _write_valid_nc(str(data / (format_subyear_time(1000) + '_atm.nc')))
+    _write_corrupt_nc(str(data / (format_subyear_time(1100) + '_atm.nc')))
+    table = _hf_times([1000.0, 1100.0]).assign(
+        ps0d_law=[float(law) for law in laws],
+        ps0d_time_yr=[1000.0 * (laws[0] > 0), 1100.0 * (laws[1] > 0)],
+    )
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == [1000.0] and dropped == [1100]
+    # SPIDER starts from the largest name
+    assert sorted(p.name for p in data.glob('*.json')) == ['0.json', '1000.json']
+
+
+@pytest.mark.unit
+def test_a_resume_keeps_the_rows_of_a_spider_that_never_advanced(tmp_path):
+    """After a failed first solve SPIDER is still at 0 yr, and the later rows are valid."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_spider_json(str(data / '0.json'), 0.0)
+    times = [0.0, 1.0, 2.0]
+    for time in times:
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times(times).assign(ps0d_law=2.0, ps0d_time_yr=0.0)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == times and dropped == []
+    assert [p.name for p in data.glob('*.json*')] == ['0.json']
 
 
 @pytest.mark.unit

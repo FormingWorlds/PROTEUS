@@ -1801,6 +1801,42 @@ def test_ps0d_records_the_time_of_the_interior_state(module, start_yr, time_yr):
         run_orbit(row, config, {}, MagicMock(), interior)
     assert evolve.called
     assert row['ps0d_time_yr'] == (0.25 if module == 'spider' else time_yr)
+    assert row['ps0d_law'] == 1
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['spider', 'aragog'])
+@pytest.mark.parametrize('follows', [True, False])
+@pytest.mark.parametrize('time_yr', [1.0, 1000.0])
+def test_star_orbit_that_follows_the_interior_records_its_time(module, follows, time_yr):
+    """The rows from the first tidal call on name the SPIDER state behind them, also in the
+    first year, when the orbit does not move yet."""
+    satellite = types.SimpleNamespace(include_satellite=False)
+    config = _make_init_branch_config(planet_satellite_model=None, satellite=satellite)
+    config.orbit.star_planet_model = 'sp1d'
+    config.interior_energetics.module = module
+    row = dict(_make_init_branch_hf_row(), Time=time_yr)
+    row.update(semimajorax=1.5e11, eccentricity=0.0, axial_period=1e5)
+    row.update(M_sat=0.0, semimajorax_sat=0.0)
+    interior = types.SimpleNamespace(
+        ic=2,
+        dt=1.0,
+        tidal_end_yr=0.0,
+        tidal_dt_yr=0.0,
+        phi=np.ones(3),
+        tides_o=object() if follows else None,
+    )
+    tides = MagicMock(needs_response=False)
+    with patch('proteus.orbit.orbit.evolve_orbit_star') as evolve:
+        run_orbit(row, config, {}, tides, interior)
+    assert evolve.called == (time_yr > 1)
+    if follows:
+        assert row.get('ps0d_law') == 2
+        # SPIDER is still at its start; Aragog restarts at the model time
+        assert row['ps0d_time_yr'] == (0 if module == 'spider' or time_yr == 1 else time_yr)
+        assert 'M_planet_ps0d' not in row
+    else:
+        assert 'ps0d_law' not in row and 'ps0d_time_yr' not in row
 
 
 @pytest.mark.physics_invariant

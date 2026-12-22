@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from proteus.config._orbit import OrbitSolver
-from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t
+from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
 from proteus.utils.constants import M_earth, R_earth
@@ -24,8 +24,20 @@ pytestmark = [
     pytest.mark.usefixtures('snapshot_hansen_limits'),
 ]
 
-# Interior profiles of the response table of a star orbit
-PROFILES = ('porosity', *OBLIQUA_PROFILES)
+# Interior profiles that Obliqua reads for the response table of a star orbit
+PROFILES = (
+    'porosity',
+    'density',
+    'visc',
+    'bulk_visc',
+    'shear',
+    'bulk',
+    'bulkd',
+    'bulk_liq',
+    'perm',
+    'mass',
+    'radius',
+)
 
 
 def _case(model='ps1d_evec'):

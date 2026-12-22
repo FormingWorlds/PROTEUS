@@ -268,12 +268,14 @@ def test_resume_uses_the_history_returned_by_the_snapshot_selector(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'module,law,time', [('spider', 1, 300), ('spider', 0, 400), ('aragog', 1, 400)]
+    'module,law,time',
+    [('spider', 1, 300), ('spider', 2, 300), ('spider', 0, 400), ('aragog', 2, 400)],
 )
 def test_resume_reads_the_redox_tracker_at_the_time_of_the_interior_state(
     tmp_path, module, law, time
 ):
-    """A lagging SPIDER with ps0d resumes from the state at ``ps0d_time_yr``."""
+    """A lagging SPIDER with ps0d (law 1) or sp1d (law 2) resumes from the state at
+    ``ps0d_time_yr``."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module=module)
     history = _make_hf_df().assign(ps0d_law=law, ps0d_time_yr=300)
     seen = []
