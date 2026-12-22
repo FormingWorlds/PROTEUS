@@ -179,7 +179,8 @@ def state_at_step_end(
     now = np.array([hf_row['Time'], hf_row['Phi_global'], hf_row['P_surf']], dtype=float)
     Phi, P_surf = now[1], now[2]
     if hf_all is not None and dt > 0.0:
-        rows = hf_all[['Time', 'Phi_global', 'P_surf']].to_numpy(dtype=float)
+        columns = hf_all['Time'], hf_all['Phi_global'], hf_all['P_surf']
+        rows = np.column_stack(columns).astype(float)
         same = hf_all['n_impacts_applied'].to_numpy(dtype=float) == hf_row['n_impacts_applied']
         earlier = rows[same & (rows[:, 0] <= now[0] - 0.5 * dt)]
         if len(earlier):
@@ -243,19 +244,24 @@ def slide_structure(
     write_mesh_file(mesh_file, grid)
 
     R_core, R_int, P_cmb = float(grid[0, 0]), float(grid[-1, 0]), float(grid[0, 1])
-    M_core = float(hf_row['M_core'])
     # A core of fixed mass that contracts by the factor x in radius has x^-4 times the pressure
     # difference from its centre to the CMB (dP/dm = -G m / (4 pi r^4)).
-    contraction = solve.mesh[0, 0] / R_core
-    P_center = P_cmb + (solve.P_center - float(solve.mesh[0, 1])) * contraction**4
+    contraction = float(solve.mesh[0, 0]) / R_core
+    P_core = solve.P_center - float(solve.mesh[0, 1])
+    hf_row['R_int'] = R_int
+    hf_row['R_core'] = R_core
+    hf_row['gravity'] = surface_gravity(float(hf_row['M_int']), R_int)
+    hf_row['core_density'] = float(hf_row['M_core']) / (4.0 / 3.0 * np.pi * R_core**3)
+    hf_row['P_cmb'] = P_cmb
+    hf_row['P_center'] = P_cmb + P_core * contraction**4
+    hf_row['struct_slide_q'] = q
     row = {
         'R_int': R_int,
         'R_core': R_core,
-        'gravity': surface_gravity(float(hf_row['M_int']), R_int),
-        'M_core': M_core,
-        'core_density': M_core / (4.0 / 3.0 * np.pi * R_core**3),
+        'gravity': hf_row['gravity'],
+        'M_core': float(hf_row['M_core']),
+        'core_density': hf_row['core_density'],
     }
-    hf_row.update(row, P_cmb=P_cmb, P_center=float(P_center), struct_slide_q=q)
     log.info(
         'Interior grid moved between structure solves: q = %.4f, P_surf %+.4e Pa, P_cmb %+.4e Pa, '
         'R_int %+.3e m, R_core %+.3e m from the last solve',
