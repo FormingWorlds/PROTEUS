@@ -198,11 +198,11 @@ def _follow_response(
             raise _ResponseOutdated
 
     if not outdated((spin, sma)):
-        kept, dt_yr = dict(hf_row), tides_o.dt_yr
+        kept = dict(hf_row)
         try:
             _advance_sp1d(kept, config, dirs, tides_o, interior_o, on_accept=check_path)
         except _ResponseOutdated:
-            tides_o.dt_yr = dt_yr
+            pass
         else:
             hf_row.update(kept)
             return
