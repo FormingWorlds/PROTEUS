@@ -1379,6 +1379,7 @@ def test_proteus_start_clears_the_superliquidus_caches(monkeypatch, tmp_path):
     zal._SUPERLIQ_LAST_SURFACE = 4241.0
     zal._SUPERLIQ_LAST_ANCHOR_FOR = (500.0, 'PALEOS-2phase:MgSiO3')
     zal._SUPERLIQ_FAILED[(100000, 500.0, 'x')] = common.InitialConditionError('old')
+    zal._SUPERLIQ_CACHE[(100000, 500.0, 'x')] = (8765.0, 4241.0)
 
     class _StopAtTheCvodeCheck(Exception):
         pass
@@ -1401,6 +1402,7 @@ def test_proteus_start_clears_the_superliquidus_caches(monkeypatch, tmp_path):
     assert zal._SUPERLIQ_LAST_SURFACE is None
     assert zal._SUPERLIQ_LAST_ANCHOR_FOR is None
     assert not zal._SUPERLIQ_FAILED
+    assert not zal._SUPERLIQ_CACHE
 
 
 def test_zalmoxis_route_without_a_zalmoxis_section_raises(fake_tables):

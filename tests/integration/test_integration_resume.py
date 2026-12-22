@@ -736,31 +736,54 @@ def _run_with_satellite(output_dir, iters_max, *, resume=False):
     return runner.hf_all
 
 
+# The orbit and spin columns of the satellite, and the atmosphere column that reads the spin
+ORBIT_STEP_COLUMNS = [
+    'axial_period',
+    'orbital_period_sat',
+    'perigee',
+    'semimajorax_sat',
+    'separation_sat',
+    'wtg_surf',
+]
+
+
+class OrbitStepNotRestored(Exception):
+    """The resumed orbit solver took another substep, so its columns differ at round-off."""
+
+
 @pytest.mark.integration
 @pytest.mark.physics_invariant
 @pytest.mark.xfail(
-    raises=AssertionError,
+    raises=OrbitStepNotRestored,
     strict=True,
     reason='restore_orbit does not restore the orbit substep tides_o.dt_yr of ps0d',
 )
 def test_resume_reproduces_uninterrupted_run_with_a_satellite(tmp_path):
     """A stop and a resume leave the orbit of a satellite, the spin of the planet and every
-    other helpfile column equal, bit by bit, to those of the uninterrupted run.
+    other helpfile column except ``runtime`` exactly equal to the uninterrupted run.
 
     Tides must move the satellite in each step after the resume: a constant distance would
-    agree even if the resume lost the state of the orbit solver.
+    agree even if the resume lost the state of the orbit solver. The expected failure covers
+    a difference below 1e-12 in ORBIT_STEP_COLUMNS alone; any other one fails the test.
     """
     reference = _run_with_satellite(tmp_path / 'uninterrupted', 16)
     first = _run_with_satellite(tmp_path / 'restarted', 9)
     resumed = _run_with_satellite(tmp_path / 'restarted', 16, resume=True)
 
-    if len(first) >= len(reference):
-        pytest.fail('the first leg did not stop early')
-    if not reference['semimajorax_sat'].iloc[len(first) - 1 :].is_unique:
-        pytest.fail('the satellite does not move')
-    pd.testing.assert_frame_equal(
-        resumed.drop(columns='runtime'), reference.drop(columns='runtime'), check_exact=True
-    )
+    assert len(first) < len(reference), 'the first leg did not stop early'
+    assert reference.notna().all(axis=None)
+    moves = resumed['semimajorax_sat'].iloc[len(first) - 1 :].diff().iloc[1:]
+    assert (moves.abs() > 0.0).all(), 'the satellite does not move'
+    # The resumed run keeps the rows of the first leg, with their wall-clock times
+    pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
+
+    resumed, reference = (df.drop(columns='runtime') for df in (resumed, reference))
+    others = reference.columns.drop(ORBIT_STEP_COLUMNS)
+    pd.testing.assert_frame_equal(resumed[others], reference[others], check_exact=True)
+    orbit, expected = resumed[ORBIT_STEP_COLUMNS], reference[ORBIT_STEP_COLUMNS]
+    pd.testing.assert_frame_equal(orbit, expected, rtol=1e-12, atol=0.0)
+    if not orbit.equals(expected):
+        raise OrbitStepNotRestored
 
 
 @pytest.mark.integration

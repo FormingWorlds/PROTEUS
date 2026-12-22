@@ -7,7 +7,8 @@ the profile from the ``_atm.nc`` file of its row and builds the AGNI struct agai
 
 Invariants asserted:
 
-- Every helpfile column except ``runtime`` is equal, bit by bit, to the uninterrupted run.
+- Every helpfile column except ``runtime`` is exactly equal to the uninterrupted run,
+  and the rows of the first leg stay as they are, with their wall-clock times.
 - AGNI converges in every compared row, and the outgoing flux and the surface temperature
   change in each step after the resume, so the comparison is not between frozen states.
 - T_surf > 0 K, P_surf > 0 bar.
@@ -23,6 +24,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from helpers import PROTEUS_ROOT
@@ -76,10 +78,12 @@ def test_agni_resume_reproduces_uninterrupted_run():
         resumed = _run(Path(short) / 'two', 9, resume=True)
 
     assert (len(first), len(reference)) == (7, 10)
-    after = reference.iloc[len(first) - 1 :]
-    assert after['atm_converged'].astype(bool).all()
-    assert after['F_olr'].is_unique and after['T_surf'].is_unique
-    assert (after[['T_surf', 'P_surf']] > 0.0).all(axis=None)
+    assert reference['atm_converged'].eq(1.0).all()  # -1 marks a failed solve
+    assert np.isfinite(reference).all(axis=None)
+    assert (reference[['T_surf', 'P_surf']] > 0.0).all(axis=None)
+    steps = reference[['F_olr', 'T_surf']].iloc[len(first) - 1 :].diff().iloc[1:]
+    assert (steps.abs() > 0.0).all(axis=None)
+    pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
     pd.testing.assert_frame_equal(
         resumed.drop(columns='runtime'), reference.drop(columns='runtime'), check_exact=True
     )

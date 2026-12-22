@@ -4009,7 +4009,7 @@ def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):
 
 
 # Calls of a fresh run in the order start() makes them: the set-up, one pass of the main
-# loop and the end of the run. _CALL_PASSES gives the passes of the calls that not every pass makes.
+# loop and the end of the run. _expected_pass leaves out the calls that a pass does not make.
 _SETUP_CALLS = """
     CleanDir CleanDir CleanDir CleanDir CleanDir UpdateStatusfile print_header
     print_system_configuration print_module_configuration validate_module_versions
@@ -4018,15 +4018,18 @@ _SETUP_CALLS = """
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _PASS_CALLS = """
-    exit_if_stopped run_interior apply_due_impacts _solve_structure_baseline_if_needed
-    update_structure_from_interior assert_gravity_follows_mass run_trapping
+    exit_if_stopped run_interior _advance_to_step_end apply_due_impacts
+    _solve_structure_baseline_if_needed update_structure_from_interior
+    assert_gravity_follows_mass run_trapping
     desiccated_after_trapping run_orbit update_stellar_quantities scale_spectrum_to_toa
-    write_spectrum run_escape calc_target_elemental_inventories check_desiccation
-    run_outgassing_and_vapourisation check_ic_oxygen_budget equilibrate_dummy_structure
+    write_spectrum run_escape calc_target_elemental_inventories _check_crystallization
+    check_desiccation run_outgassing_and_vapourisation check_ic_oxygen_budget equilibrate_dummy_structure
     rescale_mantle_split refresh_mass_dependent_orbit update_planet_mass check_planet_mass
-    assert_mass_conservation assert_surface_pressure_consistency update_surface_skin
+    assert_mass_conservation assert_surface_pressure_consistency warn_dry_gravity
+    update_surface_skin
     run_atmosphere _check_atmosphere_deadlock _end_init_stage_if_due assert_gravity_follows_mass
-    check_fo2_warnings _save_zalmoxis_output _save_orbit WriteHelpfileToCSV PrintCurrentState
+    CreateHelpfileFromDict ExtendHelpfile check_fo2_warnings _save_zalmoxis_output _save_orbit
+    WriteHelpfileToCSV _write_chemistry_target_snapshot PrintCurrentState check_termination
     UpdatePlots archive_old
 """.split()
 _END_CALLS = """
@@ -4035,75 +4038,90 @@ _END_CALLS = """
     remove_excess_files update print_stoptime print_citation
 """.split()
 _INIT_PASSES, _LAST_PASS = 4, 7
-_CALL_PASSES = {
-    'update_structure_from_interior': lambda struct, n: (
-        struct == 'zalmoxis' and n > _INIT_PASSES
-    ),
-    **dict.fromkeys(
-        (
-            'equilibrate_dummy_structure',
-            'rescale_mantle_split',
-            'refresh_mass_dependent_orbit',
-            'check_planet_mass',
-        ),
-        lambda struct, n: struct == 'dummy' and n <= _INIT_PASSES,
-    ),
-    **dict.fromkeys(
-        ('update_stellar_quantities', 'scale_spectrum_to_toa', 'write_spectrum'),
-        lambda struct, n: n == 1,
-    ),
-    'calc_target_elemental_inventories': lambda struct, n: n <= _INIT_PASSES,
-    'check_desiccation': lambda struct, n: n > _INIT_PASSES,
-    'run_escape': lambda struct, n: n == _LAST_PASS,
-    **dict.fromkeys(('UpdatePlots', 'archive_old'), lambda struct, n: n < _LAST_PASS),
-}
 
-# Callees of start() that the loop helper does not patch, or patches without a record
-_FRESH_ONLY_TARGETS = [
-    'proteus.accretion.wrapper.apply_due_impacts',
+
+def _expected_pass(struct, n):
+    """Return the calls of pass ``n`` (from 1) in order; every second pass is a snapshot."""
+    first, init, last = n == 1, n <= _INIT_PASSES, n == _LAST_PASS
+    snapshot = n % 2 == 1
+    dummy_init = init and struct == 'dummy'
+    made = {
+        'update_structure_from_interior': not init and struct == 'zalmoxis',
+        'update_stellar_quantities': first,
+        'scale_spectrum_to_toa': first,
+        'write_spectrum': first,
+        'run_escape': last,
+        'calc_target_elemental_inventories': init,
+        '_check_crystallization': not init,
+        'check_desiccation': not init,
+        'equilibrate_dummy_structure': dummy_init,
+        'rescale_mantle_split': dummy_init,
+        'refresh_mass_dependent_orbit': dummy_init,
+        'check_planet_mass': dummy_init,
+        'CreateHelpfileFromDict': first,
+        'ExtendHelpfile': not first,
+        '_save_zalmoxis_output': snapshot,
+        '_save_orbit': snapshot,
+        'WriteHelpfileToCSV': snapshot,
+        '_write_chemistry_target_snapshot': not snapshot,
+        'check_termination': n >= _INIT_PASSES,
+        'UpdatePlots': not last,
+        'archive_old': snapshot and not last,
+    }
+    return [name for name in _PASS_CALLS if made.get(name, True)]
+
+
+# Callees that a fresh run and a resume share
+_COMMON_TARGETS = [
     'proteus.accretion.wrapper.init_accretion',
     'proteus.accretion.wrapper.restore_accretion_state',
+    'proteus.orbit.wrapper.init_orbit',
+    'proteus.proteus.CleanDir',
+    'proteus.star.wrapper.init_star',
+]
+# Callees of a fresh run that the loop helper does not patch, or patches without a record
+_FRESH_TARGETS = _COMMON_TARGETS + [
+    'proteus.accretion.wrapper.apply_due_impacts',
     'proteus.atmos_clim.common.warn_continuum_off',
     'proteus.atmos_clim.common.warn_janus_bands',
     'proteus.atmos_clim.surface_skin.update_surface_skin',
     'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
     'proteus.interior_energetics.rheology_prf.warn_tidal_rheology',
     'proteus.interior_energetics.wrapper.update_structure_from_interior',
-    'proteus.interior_struct.common.warn_dry_gravity',
-    'proteus.orbit.wrapper.init_orbit',
     'proteus.outgas.fo2_warnings.check_fo2_warnings',
     'proteus.outgas.fo2_warnings.summarise_trace_oxygen',
     'proteus.outgas.trapping.run_trapping',
     'proteus.outgas.wrapper.desiccated_after_trapping',
-    'proteus.proteus.CleanDir',
+    'proteus.proteus.Proteus._advance_to_step_end',
     'proteus.proteus.Proteus._check_atmosphere_deadlock',
+    'proteus.proteus.Proteus._check_crystallization',
     'proteus.proteus.Proteus._end_init_stage_if_due',
     'proteus.proteus.Proteus._postprocess_chemistry',
     'proteus.proteus.Proteus._save_orbit',
     'proteus.proteus.Proteus._save_zalmoxis_output',
     'proteus.proteus.Proteus._solve_structure_baseline_if_needed',
+    'proteus.proteus.Proteus._write_chemistry_target_snapshot',
     'proteus.proteus.UpdateStatusfile',
     'proteus.proteus.exit_if_stopped',
-    'proteus.star.wrapper.init_star',
+    'proteus.proteus.warn_dry_gravity',
     'proteus.utils.archive.archive_old',
     'proteus.utils.archive.update',
+    'proteus.utils.coupler.CreateHelpfileFromDict',
+    'proteus.utils.coupler.ExtendHelpfile',
     'proteus.utils.coupler.UpdatePlots',
     'proteus.utils.coupler.assert_mass_conservation',
+    'proteus.utils.terminate.check_termination',
 ]
 
 
-def _recording_patches(targets, **behaviour):
-    """Patch each target with a mock that records its calls, in order, on one manager.
-
-    ``behaviour`` holds the MagicMock arguments of a target by its last name; the others
-    return None. Returns the manager and the patches.
-    """
+def _recording_patches(targets):
+    """Patch each target with a mock that returns None and records its calls, in order, on
+    one manager under the last name of the target. Returns the manager and the patches."""
     manager = MagicMock()
     patches = []
     for target in targets:
-        name = target.rsplit('.', 1)[1]
-        mock = MagicMock(**{'return_value': None, **behaviour.get(name, {})})
-        manager.attach_mock(mock, name)
+        mock = MagicMock(return_value=None)
+        manager.attach_mock(mock, target.rsplit('.', 1)[1])
         patches.append(patch(target, mock))
     return manager, patches
 
@@ -4113,71 +4131,80 @@ def test_fresh_run_calls_every_stage_in_order(tmp_path, struct):
     """A fresh run makes the calls of the 3 lists above in that order, over 4 init passes
     and 3 evolving ones, with every optional stage of the end on and 1 impact pending.
 
-    Each pass works on its own row, so a later pass cannot change a stored one.
+    A step is 100 yr. The init rows go back to 0 yr after the step, and each later pass
+    continues from the row before it. The modules get the time, the snapshot switch and the
+    init switch of their pass.
     """
     from functools import partial
     from types import SimpleNamespace
 
-    from proteus.proteus import Proteus
+    from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
-    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=2, dt_write_rel=0.0)
     p.config.observe.module = 'platon'
     p.config.atmos_chem.mode = 'offline'
     p.config.params.out.archive_mod = 1
     p.config.interior_struct.module = struct
     p.config.interior_struct.zalmoxis.update_interval = 1.0
     p.config.interior_struct.zalmoxis.equilibrate_init = False
+    times = {'run_interior': [], 'apply_due_impacts': [], 'run_atmosphere': []}
     rows = []
 
-    def interior(_dirs, _config, _hf_all, hf_row, *_args, **_kwargs):
-        rows.append(hf_row)
-        assert len(rows) <= _LAST_PASS, (
-            'the loop does not stop'
-        )  # recorded calls fill the memory
+    def note_time(name, *_args, **_kwargs):
+        times[name].append(p.hf_row['Time'])
+        rows.append(p.hf_row)
+        # An endless loop would fill the memory with recorded calls
+        assert len(times[name]) <= _LAST_PASS, 'the loop does not stop'
 
-    manager, patches = _recording_patches(
-        _MAIN_LOOP_NOOP_PATCHES + _FRESH_ONLY_TARGETS,
-        run_interior={'side_effect': interior},
-        init_accretion={'return_value': [SimpleNamespace(time=1.0e9)]},
-        _end_init_stage_if_due={'side_effect': partial(Proteus._end_init_stage_if_due, p)},
-        **dict.fromkeys(
-            ('check_desiccation', 'desiccated_after_trapping', 'warn_dry_gravity'),
-            {'return_value': False},
-        ),
-    )
+    def terminate(handler):
+        handler.finished_both = handler.loops['total'] >= _LAST_PASS
+
+    manager, patches = _recording_patches(_MAIN_LOOP_NOOP_PATCHES + _FRESH_TARGETS)
+    for name in times:
+        getattr(manager, name).side_effect = partial(note_time, name)
+    manager.init_accretion.return_value = [SimpleNamespace(time=1.0e9)]
+    manager._advance_to_step_end.side_effect = p._advance_to_step_end
+    manager._end_init_stage_if_due.side_effect = p._end_init_stage_if_due
+    manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
+    manager.ExtendHelpfile.side_effect = ExtendHelpfile
+    manager.check_termination.side_effect = terminate
     _run_main_loop_capturing_plots(p, *patches, stop_at_loop=_LAST_PASS)
 
-    unordered = {'refuse_whole_mass_interior', 'restore_structure_mass', 'warn_dry_gravity'}
+    unordered = {'refuse_whole_mass_interior', 'restore_structure_mass'}
     calls = [c[0] for c in manager.mock_calls if c[0] not in unordered]
-    zalmoxis = struct == 'zalmoxis'
-    expected = [n for n in _SETUP_CALLS if n != 'require_paleos_tables' or zalmoxis]
-    for i in range(1, _LAST_PASS + 1):
-        expected += [n for n in _PASS_CALLS if _CALL_PASSES.get(n, lambda *_: True)(struct, i)]
+    expected = [n for n in _SETUP_CALLS if n != 'require_paleos_tables' or struct == 'zalmoxis']
+    for n in range(1, _LAST_PASS + 1):
+        expected += _expected_pass(struct, n)
     assert calls == expected + _END_CALLS
 
+    assert times['run_interior'] == [0.0, 0.0, 0.0, 0.0, 100.0, 200.0, 300.0]
+    assert times['apply_due_impacts'] == [100.0, 100.0, 100.0, 100.0, 200.0, 300.0, 400.0]
+    assert times['run_atmosphere'] == times['apply_due_impacts']
+    assert len({id(row) for row in rows}) == _LAST_PASS, 'a pass writes into the row before it'
+    assert p.hf_all['Time'].to_list() == [0.0, 0.0, 0.0, 100.0, 200.0, 300.0, 400.0]
+    assert (p.hf_all['runtime'].diff().fillna(p.hf_all['runtime']) > 0.0).all()
+    for module in (manager.run_interior, manager.run_atmosphere):
+        written = [c.kwargs['write_data'] for c in module.call_args_list]
+        assert written == [True, False, True, False, True, False, True]
+    outgassing = manager.run_outgassing_and_vapourisation.call_args_list
+    assert [c.args[3] for c in outgassing] == [True] * 4 + [False] * 3
+    assert [c.args[1] for c in manager.UpdateStatusfile.call_args_list] == [0, 1]
     assert [c.kwargs for c in manager.UpdatePlots.call_args_list] == [{}] * 6 + [{'end': True}]
-    assert len({id(row) for row in rows}) == len(rows) == p.loops['total'] == _LAST_PASS
-    assert all(row['runtime'] > 0.0 for row in rows)
     assert p.interior_o.ic == 2
-    assert p.last_write_time == p.hf_row['Time'] > 0.0
+    assert p.last_write_time == pytest.approx(400.0)
 
 
-_RESUME_TARGETS = [
-    'proteus.accretion.wrapper.init_accretion',
-    'proteus.accretion.wrapper.restore_accretion_state',
+_RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.atmos_clim.escape_profile.restore_escape_profile',
     'proteus.atmos_clim.wrapper.restore_atmos_counts',
     'proteus.interior_chem.redox.restore_tracker_state',
     'proteus.interior_struct.zalmoxis.require_paleos_tables',
     'proteus.interior_struct.zalmoxis.restore_dissolved_target',
     'proteus.orbit.resume.restore_orbit',
-    'proteus.orbit.wrapper.init_orbit',
     'proteus.outgas.fo2_start.restore_seed',
     'proteus.outgas.layer_trapping.restore_node_record',
     'proteus.outgas.lid_seal.restore_seal_state',
     'proteus.outgas.wrapper.check_desiccation',
-    'proteus.proteus.CleanDir',
-    'proteus.star.wrapper.init_star',
     'proteus.utils.coupler.select_resumable_snapshot',
     'proteus.utils.data.download_sufficient_data',
 ]
@@ -4193,6 +4220,9 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     """A resume of a SPIDER run on the Zalmoxis structure chooses the row, repairs it and
     restores the module states in the order of _RESUME_CALLS, then holds the table paths,
     the loop counters and the flags of an evolving run. It never cleans the output.
+
+    The chosen row is the fourth of 5, at 300 yr. The restores get it after both repairs:
+    the dissolved mass and the structure reference, which this old row does not have.
     """
     p = _make_proteus_instance(tmp_path)
     p.agni_deadlock_count = 2  # stale
@@ -4200,37 +4230,62 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     tables.mkdir(parents=True)
     for name in ('solidus', 'liquidus'):
         (tables / f'{name}_P-S.dat').write_text('x')
-    manager, patches = _recording_patches(
-        _RESUME_TARGETS,
-        select_resumable_snapshot={'side_effect': lambda _out, hf_all, **_kwargs: (hf_all, 0)},
-    )
+    restored = {}
+
+    def select(_output_dir, hf_all, **_kwargs):
+        return hf_all.iloc[:4].copy(), 0
+
+    def repair(config, hf_all):
+        hf_all['M_dissolved_target'] = 5.0e20
+
+    def restore_record(config, dirs, hf_row, interior_o):
+        restored.update(hf_row)
+
+    def restore_tracker(config, dirs, time, interior_o):
+        restored['tracker_time'] = time
+
+    manager, patches = _recording_patches(_RESUME_TARGETS)
+    manager.select_resumable_snapshot.side_effect = select
+    manager.restore_dissolved_target.side_effect = repair
+    manager.restore_node_record.side_effect = restore_record
+    manager.restore_tracker_state.side_effect = restore_tracker
     assert _resume_to_main_loop(p, *patches) is None
 
     assert [c[0] for c in manager.mock_calls] == _RESUME_CALLS
-    assert manager.restore_node_record.call_args.args[2]['Time'] == pytest.approx(400.0)
+    row = _make_hf_df().iloc[3]
+    assert row['Time'] == pytest.approx(300.0)
+    assert restored['Time'] == restored['tracker_time'] == row['Time']
+    assert restored.get('M_dissolved_target') == pytest.approx(5.0e20)
+    assert [restored.get(k) for k in _STRUCT_REF_KEYS] == [
+        row[k] for k in ('Time', 'T_magma', 'Phi_global')
+    ]
     assert {k: v for k, v in p.directories.items() if k.startswith('spider_')} == {
         'spider_eos_dir': str(tables),
         'spider_solidus_ps': str(tables / 'solidus_P-S.dat'),
         'spider_liquidus_ps': str(tables / 'liquidus_P-S.dat'),
     }
-    assert p.loops == {'total': 5, 'total_min': 10, 'total_loops': 1000, 'init_loops': 3}
+    assert p.loops == {'total': 4, 'total_min': 10, 'total_loops': 1000, 'init_loops': 3}
     assert (p.init_stage, p._baseline_structure_done) == (False, True)
     assert (p.interior_o.ic, p.agni_deadlock_count, p.last_write_time) == (2, 0, -np.inf)
 
 
-def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path):
+@pytest.mark.parametrize('curve', ['solidus', 'liquidus'])
+def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path, curve):
     """Without tables in the run folder, a resume takes the shared folder that the pointer
-    names; a boundary file which that folder lacks gets no path."""
+    names; the boundary file that this folder has gets a path and the missing one none."""
     from proteus.interior_struct.zalmoxis import _write_ps_cache_pointer
 
     p = _make_proteus_instance(tmp_path)
     shared = tmp_path / 'cache'
     for folder in (shared, tmp_path / 'data'):
         folder.mkdir()
+    (shared / f'{curve}_P-S.dat').write_text('x')
     _write_ps_cache_pointer(p.directories['output'], str(shared))
     assert _resume_to_main_loop(p) is None
-    assert p.directories.get('spider_eos_dir') == str(shared)
-    assert not {'spider_solidus_ps', 'spider_liquidus_ps'} & set(p.directories)
+    assert {k: v for k, v in p.directories.items() if k.startswith('spider_')} == {
+        'spider_eos_dir': str(shared),
+        f'spider_{curve}_ps': str(shared / f'{curve}_P-S.dat'),
+    }
 
 
 class _StopHere(Exception):
@@ -4239,8 +4294,8 @@ class _StopHere(Exception):
 
 @pytest.mark.parametrize('resume', [False, True])
 def test_start_cleans_only_a_fresh_output(tmp_path, resume):
-    """A fresh start empties the 5 output folders and a resume keeps them; both arguments
-    of start() reach the config, over the opposite values that it held."""
+    """A fresh start leaves 5 empty output folders and a resume keeps the files in them; both
+    arguments of start() reach the config, over the opposite values that it held."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     _set_explicit_oxygen_request(p, tmp_path)
     p.config.params.resume, p.config.params.offline = not resume, False
@@ -4248,23 +4303,26 @@ def test_start_cleans_only_a_fresh_output(tmp_path, resume):
     for file in old:
         file.write_text('x')
     with (
-        patch('proteus.utils.coupler.print_module_configuration', side_effect=_StopHere),
+        patch('proteus.utils.coupler.print_system_configuration', side_effect=_StopHere),
         pytest.raises(_StopHere),
     ):
         p.start(resume=resume, offline=True)
     assert (p.config.params.resume, p.config.params.offline) == (resume, True)
+    assert [file.parent.is_dir() for file in old] == [True] * 5
     assert [file.exists() for file in old] == [resume] * 5
 
 
 @pytest.mark.parametrize(
-    'flux_guess, flux', [(-1.0, 287062.7), (0.0, 0.0)], ids=['black_body', 'zero_is_a_value']
+    'flux_guess, flux',
+    [(-1.0, 287062.7), (0.0, 0.0), (1234.5, 1234.5)],
+    ids=['black_body', 'zero_is_a_value', 'prescribed'],
 )
 def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flux_guess, flux):
     """The structure solve gets the first row with its times and fluxes, and the
     equilibration gets the gas inventory and the reference of the solved structure.
 
-    A negative flux guess stands for sigma * T**4 of the initial surface, 1500 K here; its
-    exponent error T**3 gives 191 W m-2. Zero is a flux of its own. A volatile of the
+    A negative flux guess [W m-2] stands for sigma * T**4 of the initial surface, 1500 K
+    here; the number of the wrong power T**3 is 191. Zero is a flux of its own. A volatile of the
     config gets its pressure with a floor of 1e-30 bar, O2 always gets the floor, and a
     gas that is left out, a noble gas and rock vapour start at 0 over a stale 7 bar.
     """
@@ -4295,14 +4353,19 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
     with ExitStack() as stack:
         for target in _MAIN_LOOP_NOOP_PATCHES:
             stack.enter_context(patch(target))
-        stack.enter_context(patch(f'{wrapper}.solve_structure', side_effect=solve))
-        stack.enter_context(
-            patch(f'{wrapper}.equilibrate_initial_state', side_effect=equilibrate)
+        solve_mock, equilibrate_mock = (
+            stack.enter_context(patch(f'{wrapper}.{name}', side_effect=effect))
+            for name, effect in (
+                ('solve_structure', solve),
+                ('equilibrate_initial_state', equilibrate),
+            )
         )
         stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
         stack.enter_context(pytest.raises(_StopHere))
         p.start(resume=False, offline=True)
 
+    solve_mock.assert_called_once()
+    equilibrate_mock.assert_called_once()
     first = {'Time': 0.0, 'age_star': 1.0e8, 'F_atm': flux, 'F_int': flux, 'T_eqm': 2000.0}
     assert {k: solved[k] for k in first} == pytest.approx(first, rel=1e-6)
     assert {solved[k] for k in ESCAPE_NOT_EVALUATED_KEYS} == {-1.0}
@@ -4321,22 +4384,34 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
     assert p.interior_o.ic == 1
 
 
-def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(tmp_path):
+@pytest.mark.parametrize(
+    'mode, struct, refused',
+    [
+        ('accretion', 'spider', True),
+        ('accretion', 'zalmoxis', False),
+        ('isothermal', 'spider', False),
+    ],
+)
+def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(
+    tmp_path, mode, struct, refused
+):
     """The accretion temperature mode needs the Zalmoxis structure: with the SPIDER structure
-    a run stops with an error that names both, before it solves the structure."""
+    a run stops with an error that names both, before it solves the structure. Each of the 2
+    alone goes through the solve to the star."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
-    p.config.planet.temperature_mode = 'accretion'
-    p.config.interior_struct.module = 'spider'
+    p.config.planet.temperature_mode = mode
+    p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
     with ExitStack() as stack:
         mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
         stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
         with pytest.raises((ValueError, _StopHere)) as stop:
             p.start(resume=False, offline=True)
-    assert "temperature_mode='accretion' requires interior_struct.module='zalmoxis'" in str(
-        stop.value
-    )
+    message = "temperature_mode='accretion' requires interior_struct.module='zalmoxis'"
+    assert (message in str(stop.value)) == refused == (stop.type is ValueError)
     mocks['proteus.utils.data.download_sufficient_data'].assert_called_once()
-    mocks['proteus.interior_energetics.wrapper.solve_structure'].assert_not_called()
+    solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
+    assert solve.call_count == (0 if refused else 1)
 
 
 @pytest.mark.parametrize(
