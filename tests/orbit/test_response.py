@@ -680,6 +680,21 @@ def test_repeated_step_takes_the_stricter_tolerances(monkeypatch, config, used):
         assert solve.call_args[1]['atol'] == expected[1]
 
 
+@pytest.mark.parametrize('method', ['Radau', 'BDF', 'LSODA', 'RK45'])
+def test_repeated_step_takes_an_implicit_method(monkeypatch, method):
+    """A step with the response takes the configured method when it is implicit, else Radau; a
+    step with the kept Love numbers takes the configured one. The planet spins down in both."""
+    solve = Mock(side_effect=orbit_mod.solve_ivp)
+    monkeypatch.setattr(orbit_mod, 'solve_ivp', solve)
+    implicit = 'Radau' if method == 'RK45' else method
+    for response, expected in ((sampled(ocean), implicit), (None, method)):
+        row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
+        solver = orbit_config(method=method)
+        orbit_mod.sp1d(row, tides, 0.1, solver, response, MOTION**2 * SMA**3)
+        assert solve.call_args[1]['method'] == expected
+        assert spin_ratio(row) < 1.3
+
+
 def test_absolute_tolerance_resolves_the_lowest_sample(monkeypatch):
     """The loss of a very stiff body has its maximum below the usual tolerance of 1e-13."""
     solve = Mock(side_effect=orbit_mod.solve_ivp)
