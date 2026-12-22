@@ -158,6 +158,69 @@ def test_a_stored_entry_is_seeded_back_for_a_later_run(tmp_path):
     assert not (third / 'runtime.sf').exists()
 
 
+@pytest.mark.parametrize('fail_copy', [False, True])
+def test_seed_replaces_runtime_links_without_writing_to_the_sources(
+    tmp_path, monkeypatch, fail_copy
+):
+    """Protect both source files even if the opacity copy fails part way through."""
+    import shutil
+
+    cache = tmp_path / 'cache'
+    run = tmp_path / 'run'
+    original = tmp_path / 'original'
+    _make_prepared(original, marker=b'source')
+    _make_prepared(run)
+    assert store_in_cache(cache, 'abc123', run)
+    for name in ('runtime.sf', 'runtime.sf_k'):
+        (run / name).unlink()
+        (run / name).symlink_to(original / name)
+
+    if fail_copy:
+        copy = shutil.copyfile
+
+        def interrupted(src, dst):
+            """Leave an incomplete second file for the cache to remove."""
+            if dst.name == 'runtime.sf_k':
+                dst.write_bytes(b'partial')
+                raise OSError('incomplete opacity table')
+            return copy(src, dst)
+
+        monkeypatch.setattr(shutil, 'copyfile', interrupted)
+
+    assert seed_from_cache(cache, 'abc123', run) is not fail_copy
+    for suffix in ('', '_k'):
+        name = f'runtime.sf{suffix}'
+        assert (original / name).read_bytes() == b'source' + suffix.encode()
+        target = run / name
+        assert not target.is_symlink()
+        if fail_copy:
+            assert not target.exists()
+        else:
+            assert target.is_file()
+            assert target.read_bytes() == b'prepared' + suffix.encode()
+
+
+def test_store_replaces_links_at_temporary_cache_paths(tmp_path):
+    """A stale temporary link must not redirect a write or enter the cache."""
+    import os
+
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    run = tmp_path / 'run'
+    _make_prepared(run)
+    for suffix in ('', '_k'):
+        source = tmp_path / f'base.sf{suffix}'
+        source.write_bytes(b'source' + suffix.encode())
+        (cache / f'abc123.sf{suffix}.{os.getpid()}.tmp').symlink_to(source)
+
+    assert store_in_cache(cache, 'abc123', run)
+    for suffix in ('', '_k'):
+        assert (tmp_path / f'base.sf{suffix}').read_bytes() == b'source' + suffix.encode()
+        entry = cache / f'abc123.sf{suffix}'
+        assert not entry.is_symlink()
+        assert entry.read_bytes() == b'prepared' + suffix.encode()
+
+
 @pytest.mark.unit
 def test_a_half_written_entry_is_not_served(tmp_path):
     """An entry is usable only once both files are in place. A reader that
