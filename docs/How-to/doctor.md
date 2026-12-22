@@ -89,10 +89,10 @@ If the wrapper is missing, use the absolute path in the `fix:` line. This fix ne
 | `$RAD_DIR/julia/lib/libSOCRATES_C.so` exists | ok | Nothing | |
 | `$RAD_DIR/julia/lib/libSOCRATES_C.so` is missing | FAIL | `RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes |
 
-To compile SOCRATES, run this command:
-
 !!! warning "Save untracked files before you reinstall SOCRATES"
     In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The second part rebuilds AGNI and needs Julia.
+
+To compile SOCRATES, run this command:
 
 ```console
 bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
