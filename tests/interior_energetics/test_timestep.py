@@ -467,18 +467,21 @@ class TestHysteresis:
         assert interior_o.dt_hysteresis_next == 2  # the slow-down armed the window
 
     def test_slow_down_arms_counter(self):
-        """A slowdown proposes the full window for the next step."""
+        """A slowdown proposes the full window and leaves the accepted count at 1,
+        because only an accepted step may change that count."""
         from proteus.interior_energetics.timestep import next_step
 
         config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
         hf_all = self._hf_forcing_slow_down()
         hf_row = {'Time': 1e5, 'F_atm': 1.0e6, 'Phi_global': 1.0}
         interior_o = _make_interior_o()
-        assert interior_o.dt_hysteresis_remaining == 0
+        # 1 differs from the window of 3 and from a reset to 0.
+        interior_o.dt_hysteresis_remaining = 1
         next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert interior_o.dt_hysteresis_next == 3, (
             f'Expected counter=3 after slow-down, got {interior_o.dt_hysteresis_next}'
         )
+        assert interior_o.dt_hysteresis_remaining == 1
 
     def test_active_hysteresis_replaces_sfinc(self):
         """While counter > 0, the speed-up factor is ``hysteresis_sfinc``."""
@@ -546,6 +549,7 @@ class TestHysteresis:
         # factor would land there.
         assert abs(dt - 1.1e3) > 100.0
 
+    @pytest.mark.physics_invariant
     def test_hysteresis_proposal_is_independent_of_retries(self):
         """Only the last accepted count determines the limit on each retry."""
         from hypothesis import given, settings

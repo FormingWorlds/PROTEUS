@@ -2683,6 +2683,50 @@ def test_try_spider_resume_ic2(tmp_path):
     assert call_args[idx + 1] == '6'
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('remaining', 'expected_dt', 'expected_next'),
+    [(3, 1100.0, 2), (0, 1600.0, 0)],
+    ids=['after-slow-down', 'no-recent-slow-down'],
+)
+def test_try_spider_limits_the_growth_after_a_slow_down(
+    tmp_path, remaining, expected_dt, expected_next
+):
+    """SPIDER receives a step that grows by 1.1 while the count of the last slow-down
+    is active, and by 1.6 without it. The previous step is 1000 yr."""
+    from proteus.interior_energetics.spider import _try_spider
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    controller = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
+    for section in ('params', 'star', 'escape', 'planet'):
+        setattr(config, section, getattr(controller, section))
+    history = _make_hf_all(dt_prev=1000.0)
+    hf_row.update(history.iloc[-1].to_dict())
+    _make_spider_json(str(tmp_path / 'output' / 'data' / '9000.json'), step=5)
+    interior = _make_interior_o()
+    interior.dt_hysteresis_remaining = remaining
+    interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(dirs, config, 2, history, hf_row, 1.0, 1.0, interior_o=interior)
+
+    command = mock_run.call_args[0][0]
+    # SPIDER reads the step with 7 significant digits.
+    step = float(command[command.index('-dtmacro') + 1])
+    assert step == pytest.approx(expected_dt, rel=1e-6)
+    assert interior.dt_hysteresis_next == expected_next
+
+
 # ============================================================================
 # _try_spider with heat_radiogen=True
 # ============================================================================
