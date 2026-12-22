@@ -232,10 +232,10 @@ def check_resumed_limits(dirs: dict, hf_row: dict, config) -> None:
     applies whatever ``melting_dir`` names. A Zalmoxis update that left the range stopped the run
     after it wrote its mesh, so that mesh is checked.
     """
-    eos_dir = dirs.get('spider_eos_dir')
-    if not eos_dir or not reads_entropy_curves(config):
+    if not reads_entropy_curves(config):
         return
-    limits, name = read_limits(eos_dir), config.interior_struct.melting_dir
+    eos_dir, name = dirs.get('spider_eos_dir'), config.interior_struct.melting_dir
+    limits = read_limits(eos_dir)
     if limits is None:
         log.warning(
             '%s holds no pressure limits of the melting curves %r: this run does not check '
