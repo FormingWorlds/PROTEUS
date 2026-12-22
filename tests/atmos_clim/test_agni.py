@@ -49,7 +49,7 @@ from proteus.atmos_clim.agni import (
     init_agni_atmos,
     write_atmos_ncdf,
 )
-from proteus.atmos_clim.common import Atmos_t
+from proteus.atmos_clim.common import Atmos_t, get_spfile_path
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
@@ -923,9 +923,6 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     sflux.write_text('400.0 1.0\n500.0 2.0\n', encoding='utf-8')
 
     fwl_dir = tmp_path / 'fwl'
-    fwl_dir.mkdir(parents=True, exist_ok=True)
-    base_sf = fwl_dir / 'Honeyside.sf'
-    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
 
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
@@ -936,12 +933,15 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     config.atmos_clim.spectral_group = 'Honeyside'
     config.atmos_clim.spectral_bands = '16'
     config.atmos_clim.spectral_cache = str(cache_dir)
+    base_sf = Path(get_spfile_path(str(fwl_dir), config))
+    base_sf.parent.mkdir(parents=True)
+    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
+    base_sf.with_suffix('.sf_k').write_bytes(b'opacity')
 
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
-    monkeypatch.setattr(agni_mod, 'require_spfile_path', lambda *_a, **_k: str(base_sf))
     # The fake AGNI runs no SOCRATES tool, and tmp_path can be longer than they read
     monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', 10**4)
 
@@ -973,6 +973,57 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         base_sf=base_sf,
         sflux=sflux,
     )
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_agni_copies_the_real_spectral_pair_under_the_configured_cache_key(
+    monkeypatch, tmp_path, linked
+):
+    """AGNI copies links as links and inserts the stellar spectrum into its copy."""
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    source = ctx.base_sf
+    if linked:
+        source = tmp_path / 'original.sf'
+        for suffix in ('.sf', '.sf_k'):
+            link = ctx.base_sf.with_suffix(suffix)
+            link.rename(source.with_suffix(suffix))
+            link.symlink_to(source.with_suffix(suffix))
+
+    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+
+    assert ctx.fake_agni.last_setup_args[2] == str(source.resolve())
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert (cache / f'{key}.sf').is_file()
+
+
+@pytest.mark.parametrize('defect', ['missing', 'split', 'linked_companion'])
+def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
+    """A second table beside the source must not hide a link to a different one."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    source = tmp_path / 'original.sf'
+    ctx.base_sf.rename(source)
+    ctx.base_sf.symlink_to(source)
+    companion = source.with_suffix('.sf_k')
+    link = ctx.base_sf.with_suffix('.sf_k')
+    if defect == 'linked_companion':
+        companion.symlink_to(link)
+    else:
+        link.unlink()
+        if defect == 'split':
+            companion.write_bytes(b'different opacity')
+            other = tmp_path / 'other' / companion.name
+            other.parent.mkdir()
+            other.write_bytes(b'opacity')
+            link.symlink_to(other)
+        else:
+            link.symlink_to(companion)
+
+    with pytest.raises(ValueError, match='original.sf_k'):
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
+    assert ctx.fake_agni.last_setup_args is None
 
 
 @pytest.mark.unit
