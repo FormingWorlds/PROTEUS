@@ -139,10 +139,11 @@ def test_last_valid_is_the_row_before_the_first_bad_row(bad, expected):
 
 
 @pytest.mark.physics_invariant
-def test_file_range_ends_before_the_solidus_passes_the_liquidus(tmp_path):
-    """A solidus above the liquidus from 475 GPa ends the range at 474 GPa."""
-    limits = mg.file_range('X', *_grid_pair(tmp_path, cross_gpa=475.0))
-    assert limits['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-12)
+@pytest.mark.parametrize('cross_gpa, valid_gpa', [(475.0, 474.0), (0.0, 0.0)])
+def test_file_range_ends_before_the_solidus_passes_the_liquidus(tmp_path, cross_gpa, valid_gpa):
+    """The range ends at the row before the crossing, and at 0 GPa for a swapped pair."""
+    limits = mg.file_range('X', *_grid_pair(tmp_path, cross_gpa))
+    assert limits['valid_to'] == pytest.approx(valid_gpa * GPA, rel=1e-12)
     assert (limits['set'], limits['valid_from']) == ('X', 0.0)
     assert limits['reason'] == 'the solidus lies above the liquidus'
 
