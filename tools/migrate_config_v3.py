@@ -8,7 +8,7 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
 - 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
 
-The tool pins the escape, pressure and spectral defaults where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
 

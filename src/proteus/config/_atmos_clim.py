@@ -131,12 +131,11 @@ def _check_agni_pressure_grid(instance):
     limit = instance.agni.psurf_thresh
     if not math.isfinite(top) or top <= 0 or levels < 15:
         raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
+    log_top, log_gap = math.log10(top), math.log10(1.0001)
     # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
-    span = 10 * math.log10(1.0001) * (levels - 2) / (1 - 0.4 / (levels - 1))
-    minimum = max(
-        (math.log10(top) + 5 + span) / 0.9999 - 5,
-        math.log10(top) + 2 * levels * math.log10(1.0001),
-    )
+    span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
+    first_centre_fits = (log_top + 5 + span) / 0.9999 - 5
+    minimum = max(first_centre_fits, log_top + 2 * levels * log_gap)
     if minimum > math.log10(sys.float_info.max) - 5:
         raise ValueError(
             'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'

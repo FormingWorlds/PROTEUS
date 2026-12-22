@@ -708,8 +708,9 @@ def test_janus_refuses_continua_false():
 
 def test_agni_default_transparent_pressure():
     """The default limit is 10 Pa, with a much lower pressure at the top."""
-    assert AtmosClim(module='agni').agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
-    assert AtmosClim(module='agni').p_top < 1e-4
+    atm = AtmosClim(module='agni')
+    assert atm.agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
+    assert atm.p_top < 1e-4
 
 
 @pytest.mark.parametrize(

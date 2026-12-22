@@ -291,13 +291,16 @@ def test_oxygen_migration(tmp_path, version, source):
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
 @pytest.mark.parametrize('limit', [None, 0.1, 0.001])
 def test_migrate_agni_limit(tmp_path, version, limit):
-    """Keep the original pressure limit in bar through every migration step."""
+    """Keep the original pressure limit in bar and the oxygen law of the version."""
     body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\np_top = 0.0001\n'
     if limit is not None:
         body += f'[atmos_clim.agni]\npsurf_thresh = {limit}\n'
     target = tmp_path / 'current.toml'
     assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
-    atm = read_config_object(target).atmos_clim
+    config = read_config_object(target)
+    law = 'from_O_budget' if version == '3.3' else 'user_constant'
+    assert config.planet.fO2_source == law
+    atm = config.atmos_clim
     expected = 0.1 if limit is None else limit
     assert atm.agni.psurf_thresh == pytest.approx(expected, rel=1e-12)
     assert 'psurf_thresh' in target.read_text()

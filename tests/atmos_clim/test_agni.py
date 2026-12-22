@@ -556,7 +556,7 @@ class _FakeAtmosphere:
         self.tmp = [300.0]
         self.tmpl = [295.0, 305.0]
         self.pl = [1e4, 1e5]
-        self.p_toa = 1e4
+        self.p_toa = self.pl[0]
         self.p_boa = 1e5
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
@@ -3664,7 +3664,7 @@ class _ProfileAtmosphere:
             + [self.p[-1] * 2.0]
         )
         self.tmpl = [self.tmp[0]] * (len(self.tmp) + 1)
-        self.p_toa = 1.0
+        self.p_toa = _ProfileAGNI.P_TOP
         self.p_boa = self.pl[-1]
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0
@@ -4860,30 +4860,32 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'pressure, thin',
+    'limit, pressure, thin',
     [
-        (2e-5, True),
-        (np.nextafter(1e-4, 0), True),
-        (1e-4, False),
-        (np.nextafter(1e-4, 1), False),
-        (0.01, False),
+        (1e-4, 2e-5, True),
+        (1e-4, np.nextafter(1e-4, 0), True),
+        (1e-4, 1e-4, False),
+        (1e-4, np.nextafter(1e-4, 1), False),
+        (1e-4, 0.01, False),
+        (0.1, 0.01, True),
+        (0.1, 0.1, False),
     ],
 )
-def test_transparent_limit_in_bar(monkeypatch, pressure, thin):
-    """The full column includes the limit and reaches the supplied pressure in Pa."""
+def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
+    """The full column includes the stated limit and reaches the supplied pressure in Pa."""
     from proteus.config._atmos_clim import Agni
 
     solver = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, solver)
     cfg = _build_profile_config()
-    cfg.atmos_clim.agni = Agni()
+    cfg.atmos_clim.agni = Agni(psurf_thresh=limit)
     row = _saturation_update_row(0.01, 2.0)
     row['P_surf'] = pressure
     column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
     agni_mod.update_agni_atmos(column, row, {}, cfg)
     assert ('make_transparent' in solver.calls) is thin
     assert ('generate_pgrid' in solver.calls) is not thin
-    expected_pa = 10.0 if thin else pressure * 1e5
+    expected_pa = (limit if thin else pressure) * 1e5
     assert column.p_boa == pytest.approx(expected_pa, rel=1e-13, abs=0)
 
 
@@ -4894,6 +4896,7 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
     solver = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, solver)
     column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    column.p_toa = solver.P_TOP = 1e-5  # Pa, the default top pressure
 
     def displace(atmos):
         """Move one edge by a relative error of 1e-8."""

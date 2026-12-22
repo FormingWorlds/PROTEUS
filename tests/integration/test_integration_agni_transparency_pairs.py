@@ -65,17 +65,18 @@ def test_agni_transparency_pairs(validation_plot):
     pairs = pd.read_csv(PAIRS)
     keys = ['gas', 'reference_K', 'pressure_bar']
     expected = pd.MultiIndex.from_product([GASES, (800, 1680), PRESSURES], names=keys)
-    assert pairs.set_index(keys).index.equals(expected)
+    indexed = pairs.set_index(keys)
+    assert indexed.index.equals(expected)
     for mode in ('full', 'transparent'):
         cost = pairs['residual_Wm2_' + mode]
         tolerance = pairs['tolerance_Wm2_' + mode]
         assert ((cost >= 0) & (cost < tolerance)).all()
         surface = pairs['T_K_' + mode]
         assert (surface > 0).all()
-        # The 50 flux differences and the skin residual sum to the top flux
-        # minus conduction through a 0.01 m skin of conductivity 2 W/(m K).
+        # Conduction through a 0.01 m skin of conductivity 2 W/(m K). The full residual is
+        # the fourth norm of 51 terms; the transparent one is the mismatch itself.
         mismatch = abs(pairs['F_Wm2_' + mode] - 200 * (pairs.magma_K - surface))
-        assert (mismatch < 51**0.75 * tolerance).all()
+        assert (mismatch <= (51**0.75 if mode == 'full' else 1) * cost + 1e-6).all()
 
     hot_hydrogen = (pairs.gas == 'H2') & (pairs.reference_K == 1680)
     assert (~pairs.bound_full == (hot_hydrogen & pairs.pressure_bar.isin([0.03, 0.01]))).all()
@@ -85,9 +86,8 @@ def test_agni_transparency_pairs(validation_plot):
     assert (pairs.F_Wm2_transparent > 0).all()
     pairs['flux_change'] = 100 * (pairs.F_Wm2_full / pairs.F_Wm2_transparent - 1)
     pairs['temperature_change'] = pairs.T_K_full - pairs.T_K_transparent
-    steam = pairs[(pairs.gas == 'H2O') & (pairs.reference_K == 800)]
     limit = Agni().psurf_thresh
     assert limit == min(PRESSURES)
-    assert steam.loc[steam.pressure_bar.eq(limit), 'F_Wm2_full'].item() > 0
-    assert steam.loc[steam.pressure_bar.eq(0.1), 'F_Wm2_full'].item() < 0
+    assert indexed.at[('H2O', 800, limit), 'F_Wm2_full'] > 0
+    assert indexed.at[('H2O', 800, 0.1), 'F_Wm2_full'] < 0
     validation_plot(lambda: _plot_pairs(pairs), 'atmos_clim_agni_transparency')
