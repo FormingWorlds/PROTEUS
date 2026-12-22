@@ -5915,6 +5915,12 @@ _LATE_MUSH = {
 _LATE_MUSH_P_H2O = 30682.44912746571  # bar
 
 
+def _paleos_profile(row):
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    return build_volatile_profile(row, 'PALEOS:MgSiO3')
+
+
 @pytest.mark.physics_invariant
 def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freezes():
     """At the end of the mush the melt fraction falls 3.5 times in one step, and the water
@@ -5924,15 +5930,13 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
     https://doi.org/10.1016/j.epsl.2022.117894), 0.0918 here. Dividing by the melt of the
     new row gives 0.325.
     """
-    from proteus.interior_struct.zalmoxis import build_volatile_profile
-
-    w = build_volatile_profile(_LATE_MUSH, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
+    w = _paleos_profile(_LATE_MUSH).w_liquid['PALEOS:H2O']
 
     assert w == pytest.approx(524e-6 * _LATE_MUSH_P_H2O**0.5, rel=1e-3)
     wrong = _LATE_MUSH['H2O_kg_liquid'] / (_LATE_MUSH['Phi_global'] * _LATE_MUSH['M_mantle'])
     assert wrong > 3.5 * w
     # Edge case: a mantle without melt holds no dissolved water.
-    solid = build_volatile_profile(_LATE_MUSH | {'Phi_global': 0.0}, 'PALEOS:MgSiO3')
+    solid = _paleos_profile(_LATE_MUSH | {'Phi_global': 0.0})
     assert solid.w_liquid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
 
 
@@ -5940,17 +5944,15 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
 def test_volatile_profile_conserves_the_water_when_an_impact_remelts_the_mantle():
     """A remelt from 0.1 % to full melt dilutes the dissolved water: the profile holds the
     inventory, where the old water fraction in the new melt would hold 1050 times as much."""
-    from proteus.interior_struct.zalmoxis import build_volatile_profile
-
     row = _LATE_MUSH | {'Phi_global': 1.0, 'H2O_kg_solid': 3.0e20}
-    profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
+    profile = _paleos_profile(row)
 
     held = profile.w_liquid['PALEOS:H2O'] * row['M_mantle']
     assert held == pytest.approx(row['H2O_kg_liquid'], rel=1e-14)
     assert row['H2O_kg_liquid'] / row['Phi_outgas'] > 1000 * held
     # Edge case: the solid is gone, and a rest of 0.1 % solid keeps the fraction it had.
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
-    profile = build_volatile_profile(row | {'Phi_global': 0.999}, 'PALEOS:MgSiO3')
+    profile = _paleos_profile(row | {'Phi_global': 0.999})
     w_solid = 3.0e20 / ((1 - row['Phi_outgas']) * row['M_mantle'])
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(w_solid, rel=1e-14)
 
@@ -5962,8 +5964,6 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     absent phase holds nothing."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
-    from proteus.interior_struct.zalmoxis import build_volatile_profile
-
     m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
 
     @hypothesis.settings(max_examples=300, deadline=None)
@@ -5981,7 +5981,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
             'H2O_kg_liquid': phi_out * m_mantle * w_melt,
             'H2O_kg_solid': (1.0 - phi_out) * m_mantle * w_rock,
         }
-        profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
+        profile = _paleos_profile(row)
         for phase, w_chem, share_out, share_now in (
             ('liquid', w_melt, phi_out, phi_now),
             ('solid', w_rock, 1.0 - phi_out, 1.0 - phi_now),
@@ -6003,20 +6003,24 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
 
 @pytest.mark.physics_invariant
 def test_volatile_profile_of_a_row_without_the_outgassing_melt_fraction():
-    """A row without ``Phi_outgas``, or with the 0 a resume of an older helpfile fills in,
-    takes the melt of the row itself; round-off below 0 or above 1 is a solid or a molten
-    mantle, and a value that is not finite stops the solve."""
-    from proteus.interior_struct.zalmoxis import build_volatile_profile
-
-    row = {'M_mantle': 4.0e24, 'Phi_global': 0.3, 'H2O_kg_liquid': 6.0e22}
-    for extra in ({}, {'Phi_outgas': 0.0}, {'Phi_outgas': 0.3}):
-        w = build_volatile_profile(row | extra, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
-        assert w == pytest.approx(0.05, rel=1e-14)
-    molten = build_volatile_profile(row | {'Phi_outgas': 1.0 + 1e-9}, 'PALEOS:MgSiO3')
-    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.0e22 / 4.0e24, rel=1e-14)
-    frozen = row | {'H2O_kg_solid': 4.0e22, 'Phi_outgas': -1e-9}
-    solid = build_volatile_profile(frozen, 'PALEOS:MgSiO3')
+    """A row without ``Phi_outgas``, or with the value of the row, divides by the phase masses
+    of the row to the last bit; round-off below 0 or above 1 is a solid or a molten mantle,
+    and a value that is not finite stops the solve."""
+    row = {
+        'M_mantle': 4.0e24,
+        'Phi_global': 0.27,
+        'H2O_kg_liquid': 6.1e22,
+        'H2O_kg_solid': 4e22,
+    }
+    w_melt, w_rock = 6.1e22 / (0.27 * 4.0e24), 4e22 / ((1.0 - 0.27) * 4.0e24)
+    for extra in ({}, {'Phi_outgas': 0.27}):
+        profile = _paleos_profile(row | extra)
+        assert profile.w_liquid['PALEOS:H2O'] == w_melt
+        assert profile.w_solid['PALEOS:H2O'] == w_rock
+    molten = _paleos_profile(row | {'Phi_outgas': 1.0 + 1e-9})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'Phi_outgas': -1e-9})
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
     for bad in (float('nan'), float('inf'), float('-inf')):
         with pytest.raises(ValueError, match='Phi_outgas'):
-            build_volatile_profile(row | {'Phi_outgas': bad}, 'PALEOS:MgSiO3')
+            _paleos_profile(row | {'Phi_outgas': bad})

@@ -175,11 +175,12 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     hf_row |= _surface_pressure_hf_row() | {'Phi_global': 0.2}
     run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
     law = 524e-6 * hf_row['H2O_bar'] ** 0.5
+
+    def water_fraction(phi):
+        row = hf_row | {'Phi_global': phi}
+        return build_volatile_profile(row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
+
     for phi in (0.2, 0.05, 1e-6):
-        hf_row['Phi_global'] = phi
-        w = build_volatile_profile(hf_row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
-        assert w == pytest.approx(law, rel=1e-9)
+        assert water_fraction(phi) == pytest.approx(law, rel=1e-9)
     # Error contract: more melt than at the solve dilutes the water below the law.
-    hf_row['Phi_global'] = 0.8
-    w = build_volatile_profile(hf_row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
-    assert w == pytest.approx(law / 4, rel=1e-9)
+    assert water_fraction(0.8) == pytest.approx(law / 4, rel=1e-9)

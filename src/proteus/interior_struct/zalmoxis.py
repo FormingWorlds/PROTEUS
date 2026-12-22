@@ -471,12 +471,12 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     idealization for standalone Zalmoxis runs with no chemistry coupled;
     it is deliberately not used here.
 
-    The structure solve runs after the interior step and before the outgassing, so the
-    dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing solve
-    and not to ``Phi_global``. Each phase mass is the larger of the two: a phase that shrank
-    keeps the mass fraction the chemistry gave it, which is at most the solubility, and a
-    phase that grew (remelt, giant impact) holds its inventory and no more. An absent phase
-    holds nothing.
+    In a time step the structure solve runs after the interior and before the outgassing, so
+    the dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing
+    solve. The mass of each phase is divided by ``M_mantle`` times the larger of its share at
+    that solve and its share now: a phase that shrank keeps the mass fraction of that solve,
+    and a phase that grew (remelt, giant impact) dilutes its inventory. An absent phase holds
+    nothing.
 
     Parameters
     ----------
@@ -497,7 +497,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     Raises
     ------
     ValueError
-        If ``Phi_outgas`` is not finite.
+        If the split comes from ``M_mantle`` and ``Phi_outgas`` is not finite.
     """
     from zalmoxis.mixing import VolatileProfile
 

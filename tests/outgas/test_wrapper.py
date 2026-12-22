@@ -45,7 +45,14 @@ from proteus.outgas.wrapper import (
     run_outgassing,
     run_outgassing_and_vapourisation,
 )
-from proteus.utils.constants import element_list, gas_list, noble_gases, vap_list, vol_list
+from proteus.utils.constants import (
+    element_list,
+    gas_list,
+    noble_gases,
+    secs_per_year,
+    vap_list,
+    vol_list,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1794,9 +1801,10 @@ def test_run_outgassing_dissolves_into_the_ocean_melt_of_the_layer_scheme():
 def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
     """``Phi_outgas`` is the ``Phi_global`` that the dissolved masses of the row belong to: a
     solve writes the whole melt also when the layer scheme shows the solver the ocean alone,
-    and a call that runs no solve or a frozen mantle keeps the value of the last solve."""
+    and a call that runs no solve, or escape over a frozen mantle, keeps the value of the last
+    solve. The solve at the start of a run writes it too."""
 
-    def outgas(row, solved=True):
+    def outgas(row, solved=True, initial=False):
         config = MagicMock()
         config.outgas.module = 'calliope'
         config.outgas.trap_mode = 'layers'
@@ -1807,19 +1815,19 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
             hf_row['outgas_called'] = float(solved)
 
         with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
-            run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
+            run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
 
     row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
     row |= {'P_surf': 0.0, 'atm_kg_per_mol': 0.018, 'Phi_global': 0.6, 'trap_Phi_ocean': 0.25}
-    outgas(row)
+    outgas(row, initial=True)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
 
     row['Phi_global'] = 0.1
     outgas(row, solved=False)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
-    frozen = MagicMock()
-    frozen.escape.effective_reservoir = 'outgas'
-    run_crystallized(frozen, row, 1.0e3)
+    row |= {'M_atm': 100.0, 'H2O_kg_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year}
+    run_crystallized(_cryst_cfg(), row, 1.0)  # 10 of 100 kg escape
+    assert row['M_atm'] == pytest.approx(90.0, rel=1e-12)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
 
     # Edge case: a mantle without melt.
