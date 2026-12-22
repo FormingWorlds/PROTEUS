@@ -458,6 +458,17 @@ def test_run_desiccated_skips_vapourisation_for_a_crystallised_mantle():
 
 
 @pytest.mark.unit
+def test_run_desiccated_clears_the_fo2_uncertainty_and_keeps_the_o_seed():
+    """The uncertainty belongs to the solve of an atmosphere that is gone; the seed and its
+    temperature describe the start of the run."""
+    row = {'atm_kg_per_mol': 0.029, 'Phi_global': 0.5, 'fO2_shift_uncertainty': 2e-3}
+    row |= {'O_kg_seed': 1.2e21, 'T_O_seed': 2173.0, 'P_surf': 5.0}
+    run_desiccated({}, _vapourise_config(False), row, False)
+    assert (row['fO2_shift_uncertainty'], row['P_surf']) == (0.0, 0.0)
+    assert (row['O_kg_seed'], row['T_O_seed']) == (1.2e21, 2173.0)
+
+
+@pytest.mark.unit
 def test_run_outgassing_calliope_calculation():
     """
     Test run_outgassing calls CALLIOPE and aggregates atmosphere mass.
@@ -1845,7 +1856,7 @@ def test_config_load_defaults_O_mode_to_ic_chemistry(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1888,7 +1899,7 @@ def _minimal_valid_toml(extra_planet: str = '', extra_elements: str = '') -> str
     backend, so pinning the module here keeps the fixture portable.
     """
     return f"""
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1972,13 +1983,9 @@ def test_config_rejects_from_mantle_redox_with_dummy_interior(tmp_path):
 
 
 @pytest.mark.unit
-def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
-    """planet.fO2_source = 'from_O_budget' requires an authoritative O
-    budget. O_mode = 'ic_chemistry' defers O to the chemistry solver,
-    which contradicts from_O_budget; there is nothing to invert against.
-
-    Discriminating: error message names both fields so the user knows
-    which one to change.
+def test_config_loads_from_O_budget_with_ic_chemistry_as_the_start_mode(tmp_path):
+    """planet.fO2_source = 'from_O_budget' with O_mode = 'ic_chemistry' loads: the first
+    outgassing call seeds the O budget at outgas.fO2_shift_IW (proteus.outgas.fo2_start).
     """
     from proteus.config import read_config_object
 
@@ -1988,15 +1995,9 @@ def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
         'from_O_budget_ic_chem.toml',
         _minimal_valid_toml(extra_planet='    fO2_source = "from_O_budget"\n'),
     )
-
-    with pytest.raises(ValueError, match='ic_chemistry'):
-        read_config_object(str(cfg_path))
-    # The error must also name the other half of the incompatible
-    # pair so a user reading the message in isolation can find both
-    # fields. A regression that dropped fO2_source from the wording
-    # would still match 'ic_chemistry' but offer half a clue.
-    with pytest.raises(ValueError, match='from_O_budget'):
-        read_config_object(str(cfg_path))
+    config = read_config_object(str(cfg_path))
+    assert config.planet.fO2_source == 'from_O_budget'
+    assert config.planet.elements.O_mode == 'ic_chemistry'
 
 
 @pytest.mark.unit
@@ -2013,7 +2014,7 @@ def test_config_rejects_from_O_budget_with_gas_prs(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2064,7 +2065,7 @@ def test_config_accepts_from_O_budget_with_concrete_O_mode(tmp_path, o_mode, o_b
     from proteus.config import read_config_object
 
     toml_text = f"""
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2107,7 +2108,7 @@ def test_config_accepts_from_O_budget_with_atmodeller_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2144,7 +2145,7 @@ def test_config_rejects_from_O_budget_with_dummy_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2176,15 +2177,8 @@ config_version = "3.1"
 
 
 @pytest.mark.unit
-def test_config_fO2_source_default_is_user_constant(tmp_path):
-    """Configs that omit fO2_source default to 'user_constant', preserving
-    the legacy behaviour for the 108 already-migrated TOMLs without
-    requiring a second migration pass.
-
-    Strong-form assertion: also confirm the rest of the minimal config
-    parsed correctly (mass_tot, O_mode), so a regression that breaks the
-    TOML parse but leaves fO2_source readable does not pass silently.
-    """
+def test_config_fO2_source_defaults_to_the_oxygen_budget(tmp_path):
+    """An omitted source seeds the free oxygen inventory from chemistry."""
     from proteus.config import read_config_object
 
     cfg_path = _write_toml(
@@ -2194,7 +2188,7 @@ def test_config_fO2_source_default_is_user_constant(tmp_path):
     )
     cfg = read_config_object(str(cfg_path))
 
-    assert cfg.planet.fO2_source == 'user_constant'
+    assert cfg.planet.fO2_source == 'from_O_budget'
     assert cfg.planet.elements.O_mode == 'ic_chemistry'
     assert cfg.planet.mass_tot == pytest.approx(1.0)
 
@@ -2247,7 +2241,7 @@ def test_config_warns_when_fO2_shift_IW_set_with_from_O_budget(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.1"
+config_version = "3.3"
 
 [orbit]
     semimajoraxis = 1.0

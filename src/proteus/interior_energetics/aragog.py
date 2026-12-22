@@ -2,7 +2,6 @@
 from __future__ import annotations  # noqa: I001
 
 import glob
-import importlib.util
 import inspect
 import logging
 import os
@@ -31,6 +30,7 @@ from aragog.parser import (
     _Radionuclide,
     _SolverParameters,
 )
+from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
 from proteus.atmos_clim.common import (
     lid_acts,
@@ -53,7 +53,7 @@ from proteus.interior_energetics.aragog_phase import (
     solid_rheology_kwargs,
     check_solver_buoyancy,
 )
-from proteus.interior_energetics.common import Interior_t
+from proteus.interior_energetics.common import Interior_t, finish_snapshot
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
@@ -256,30 +256,6 @@ _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
 
 
-def _cvode_loads() -> bool:
-    """Report whether CVODE is importable, extension included.
-
-    Locating the package is not enough to know a run is integrating with it.
-    The wrapper is compiled against the SUNDIALS C library, so a version or
-    ABI mismatch leaves a package that is found and then fails on import, and
-    Aragog quietly falls back to the scipy integrator. Loading the submodule
-    is the same test the solver itself and `proteus doctor` apply, which is
-    what keeps a stall on a broken build from being reported as a healthy one.
-
-    Returns
-    -------
-    bool
-        True when ``scikits_odes_sundials.cvode`` imports.
-    """
-    if importlib.util.find_spec('scikits_odes_sundials') is None:
-        return False
-    try:
-        importlib.import_module('scikits_odes_sundials.cvode')
-    except Exception:
-        return False
-    return True
-
-
 def _resolve_step_cap(cap: float) -> float:
     """Map a configured per-call step cap to the value Aragog receives.
 
@@ -373,43 +349,30 @@ _DIAG_ENV_LOGGED = False
 
 
 def require_cvode(config: Config) -> None:
-    """Stop when Aragog is asked for CVODE and CVODE cannot be imported.
-
-    The default Aragog integrator is SUNDIALS CVODE, imported by Aragog from
-    ``scikits_odes_sundials``. Aragog itself falls back to scipy Radau when
-    that import fails, which is a different integrator and not a like-for-like
-    substitute. Only an explicit ``solver_method`` of ``radau`` or ``bdf``
-    selects scipy, so this refuses to continue without CVODE otherwise.
+    """Refuse the fallback to Radau when Aragog must use CVODE.
 
     Parameters
     ----------
     config : Config
-        PROTEUS configuration. Nothing is checked unless the interior module is
-        Aragog and ``interior_energetics.aragog.solver_method`` is ``'cvode'``.
+        Interior module and solver selection.
 
     Raises
     ------
     ImportError
-        When ``scikits_odes_sundials.cvode`` or one of the three names Aragog
-        imports from it (``CVODE``, ``CV_RootFunction``, ``StatusEnum``) cannot be
-        imported. The message names the package, the install command and the
-        explicit scipy options.
+        If the selected solver cannot load its binding.
     """
     if config.interior_energetics.module != 'aragog':
         return
     if config.interior_energetics.aragog.solver_method != 'cvode':
         return
     try:
-        from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum  # noqa: F401
+        require_aragog_cvode()
     except ImportError as exc:
         raise ImportError(
-            'Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but '
-            f'scikits_odes_sundials.cvode cannot be imported ({exc}). Install it with '
-            '"bash tools/get_cvode.sh" from the PROTEUS root (needs an active conda '
-            'environment), or choose scipy explicitly with '
+            f'{exc} To select SciPy explicitly, set '
             '[interior_energetics.aragog] solver_method = "radau" or "bdf".'
         ) from exc
-    log.debug('CVODE (scikits_odes_sundials) is available for Aragog')
+    log.debug('CVODE (sundials4py) is available for Aragog')
 
 
 def ode_solver_name(config: Config) -> str:
@@ -1059,6 +1022,7 @@ class AragogRunner:
         """Move the solver to the structure of ``hf_row`` and hand it its entropy again."""
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
+            interior_o.aragog_solver.parameters.energy.tidal_array = interior_o.tides
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -1078,7 +1042,18 @@ class AragogRunner:
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
-        solver.reset()
+        # A re-melt leaves no solution, from which reset() alone would book no compression work.
+        remelted = (
+            getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
+        )
+        if remelted:
+            solver._solution = state_solution(solver._S0, hf_row['Time'])
+        try:
+            solver.reset()
+        finally:
+            if remelted:
+                solver._solution = None
+        interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -1466,7 +1441,7 @@ class AragogRunner:
             # the 2-phase registry key that matches the requested EOS family
             # so PALEOS-API runs consume API-generated tables (not the
             # shipped-Zenodo ones that live under the PALEOS-2phase key).
-            # The -highres variant (Zenodo 19680050, 600 pts/decade) is
+            # The -highres variant (Zenodo 25242964, 600 pts/decade) is
             # opt-in; default is the 150-pts/decade tables.
             from proteus.interior_struct.zalmoxis import twophase_registry_key
 
@@ -1660,7 +1635,8 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with.
+            the freezing front with. The blended viscosity ``visc`` is the one
+            the trapping step compacts the mush with.
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
@@ -1853,11 +1829,12 @@ class AragogRunner:
                 # JAX trace at the live integrator time, restoring
                 # verify_jax_vs_numpy_rhs parity at all mid-step times.
                 heating_static = jnp.zeros(n_stag)
-                tidal_arr = np.asarray(getattr(solver.parameters.energy, 'tidal_array', [0.0]))
-                if tidal_arr.size == n_stag:
-                    heating_static = jnp.asarray(tidal_arr)
-                elif tidal_arr.size == 1 and tidal_arr[0] != 0.0:
-                    heating_static = jnp.full(n_stag, float(tidal_arr[0]))
+                if config.interior_energetics.heat_tidal:
+                    tidal_arr = np.asarray(solver.parameters.energy.tidal_array)
+                    if tidal_arr.size == n_stag:
+                        heating_static = jnp.asarray(tidal_arr)
+                    elif tidal_arr.size == 1:
+                        heating_static = jnp.full(n_stag, float(tidal_arr.item()))
 
                 radionuclides = getattr(solver.parameters, 'radionuclides', [])
                 if radionuclides:
@@ -3193,23 +3170,8 @@ class AragogRunner:
         )
 
     def _stall_remedy(self) -> str:
-        """Name the remedy that fits the integrator this run actually used.
-
-        Falling back to scipy and stopping at a sharp front are different
-        problems with the same symptom, and only one of them is fixed by
-        installing a solver. Reporting the install remedy to a run that
-        already integrates with CVODE sends the reader after a package that
-        is present, so the two cases are separated here and the message names
-        the front when the solver is not the cause.
-
-        Returns
-        -------
-        str
-            The remedy sentence for the configured and available integrator.
-        """
-        method = str(self._config.interior_energetics.aragog.solver_method or '')
-
-        if method != 'cvode' or not _cvode_loads():
+        """Name the selected integrator. Setup rejects CVODE if its binding cannot load."""
+        if self._config.interior_energetics.aragog.solver_method != 'cvode':
             return (
                 'The scipy integrator does this where SUNDIALS CVODE integrates '
                 'through: check `proteus doctor` for the CVODE solver and install '
@@ -3243,9 +3205,7 @@ class AragogRunner:
         hf_row : dict
             Current helpfile row.
         interior_o : Interior_t, optional
-            Interior object. When provided, tidal heating flux is
-            computed from the tidal array (matching SPIDER's
-            Htidal_s * mass_s / area convention).
+            Interior object with the solver settings for the lid onset thickness.
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
@@ -3255,9 +3215,8 @@ class AragogRunner:
             surface flux, so ``F_int`` is taken from the surface heat-flux
             node instead.
         t_end : float, optional
-            End of the step [yr], at which the radiogenic heat ``F_radio`` is
-            sampled. The time of ``hf_row`` when not given, for a state with
-            no step.
+            End of the step [yr] for the mean surface flux through a lid.
+            Omit for a state without a step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3267,31 +3226,9 @@ class AragogRunner:
             out.status,
         )
 
-        # Split total heating into radiogenic and tidal components.
-        # SPIDER reports radio and tidal separately (Hradio_s, Htidal_s
-        # integrated over cell masses). Aragog's ``out.F_heat_total`` is
-        # the combined flux summed over the source terms (radio + tidal).
-        # Compute F_radio analytically from the radionuclides at the
-        # current sim time so the helpfile column for each source is
-        # physically correct rather than recovered by subtraction.
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
-        F_tidal = 0.0
-        if interior_o is not None and hasattr(interior_o, 'tides'):
-            tides = np.asarray(interior_o.tides)
-            if tides.size > 0 and np.any(tides > 0):
-                F_tidal = float(np.dot(tides[: len(out.mass_stag)], out.mass_stag)) / area_surf
-        F_radio = 0.0
-        solver_obj = (
-            getattr(interior_o, 'aragog_solver', None) if interior_o is not None else None
-        )
-        if solver_obj is not None:
-            radionuclides = getattr(solver_obj.parameters, 'radionuclides', [])
-            if radionuclides:
-                # The radiogenic heat is sampled at the time of the row this output goes
-                # to: the end of the step, or the time of ``hf_row`` for a state with no step.
-                t_end_yr = float(hf_row.get('Time', 0.0)) if t_end is None else float(t_end)
-                H_radio_per_kg = sum(float(r.get_heating(t_end_yr)) for r in radionuclides)
-                F_radio = H_radio_per_kg * float(out.M_mantle) / area_surf
+        F_radio = out.Q_radio_total / area_surf
+        F_tidal = out.Q_tidal_total / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
 
         return {
@@ -3442,6 +3379,10 @@ class AragogRunner:
             _add('pres_s', out.P_stag / 1e9, 'staggered', 'GPa')
             _add('radius_b', out.r_basic / 1e3, 'basic', 'km')
             _add('log10visc_s', np.log10(np.maximum(out.visc_stag, 1e-10)), 'staggered', 'Pa s')
+            visc_solid = getattr(out, 'visc_solid_stag', None)
+            if visc_solid is not None:
+                log10_solid = np.log10(np.maximum(visc_solid, 1e-10))
+                _add('log10visc_solid_s', log10_solid, 'staggered', 'Pa s')
             _add('density_s', out.rho_stag, 'staggered', 'kg m-3')
             _add('Ftotal_b', out.heat_flux, 'basic', 'W m-2')
             _add('Htotal_s', out.heating, 'staggered', 'W kg-1')
@@ -3461,11 +3402,11 @@ class AragogRunner:
                 _add('rho_basic_b', out.rho_basic, 'basic', 'kg m-3')
 
             ds.createVariable('time', np.float64)
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
             ds['time'].units = 'yr'
 
             ds.createVariable('phi_global', np.float64)
-            ds['phi_global'][0] = out.Phi_global
+            ds['phi_global'][...] = out.Phi_global
 
             for name, value, units in (
                 ('T_surf_coupled', T_surf_coupled, 'K'),
@@ -3485,7 +3426,7 @@ class AragogRunner:
                     )
                     continue
                 ds.createVariable(name, np.float64)
-                ds[name][0] = value
+                ds[name][...] = value
                 ds[name].units = units
 
             t_shell = getattr(out, 'core_T_shell', None)
@@ -3651,6 +3592,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     hf_row : dict
         Final helpfile row.
     """
+    interior_o.trap_snapshot = None
     if _DIFFRAX_RESEARCH_ONLY:
         # The diffrax runner writes its own snapshots; the numpy solver is stale.
         return
@@ -3670,9 +3612,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     )
     # The rewrite above replaces the file, so restore the fO2 profile that
     # the in-loop step appended to it.
-    from proteus.interior_chem.redox import store_profile_snapshot
-
-    store_profile_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
+    finish_snapshot(config, dirs, hf_row['Time'], interior_o, hf_row)
 
 
 def infer_mesh_surface_pressure(output_dir: str, time: float, mesh) -> float | None:

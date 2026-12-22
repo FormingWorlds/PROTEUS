@@ -83,9 +83,8 @@ A structure update moves the CMB radius and pressure. Each structure update give
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
 adiabat, which goes through the core temperature at the CMB
 ([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).
-That adiabat has a constant expansion coefficient and heat capacity;
-[the limits of the core temperature table](../Explanations/model.md#limits-of-the-core-temperature-table)
-give its difference from the PALEOS liquid iron isentrope.
+That adiabat assumes a constant expansion coefficient and heat capacity.
+See [the limits of the core temperature table](../Explanations/model.md#limits-of-the-core-temperature-table).
 The structure is updated
 during the run when `interior_struct.zalmoxis.update_interval > 0` (the
 default), and once after the start for every initial condition except

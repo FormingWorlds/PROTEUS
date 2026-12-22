@@ -27,7 +27,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 IMPACT_MASS = 0.01 * M_earth
 IMPACT_O = 1000.0e-6 * IMPACT_MASS
 
-CONFIG = """config_version = "3.1"
+CONFIG = """config_version = "3.3"
 [params]
 [params.dt]
 minimum = 100.0

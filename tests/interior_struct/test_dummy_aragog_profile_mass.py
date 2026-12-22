@@ -358,10 +358,15 @@ def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
 
     (tmp_path / 'data').mkdir()
     _write_snapshot(tmp_path, 80, variables=('radius_b',))
-    with netCDF4.Dataset(tmp_path / 'data' / '1500_int.nc', 'a') as ds:
+    snapshot = tmp_path / 'data' / '1500_int.nc'
+    with netCDF4.Dataset(snapshot, 'a') as ds:
         ds.createDimension('cells', 60)
         ds.createVariable('entropy_s', 'f8', ('cells',))[:] = 3000.0
-    assert read_snapshot_levels(str(tmp_path), 1500.0)[1] == 80
+    assert read_snapshot_levels(str(tmp_path), 1500.0) == (str(snapshot), 80)
+    # The same entropies without the radii give their own count, so the radii set the 80.
+    with netCDF4.Dataset(snapshot, 'a') as ds:
+        ds.renameVariable('radius_b', 'other')
+    assert read_snapshot_levels(str(tmp_path), 1500.0) == (str(snapshot), 61)
 
 
 def test_a_resume_without_a_profile_folder_writes_the_profile_of_the_row(tmp_path):

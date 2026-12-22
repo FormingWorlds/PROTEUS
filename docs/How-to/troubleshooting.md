@@ -17,6 +17,7 @@ step-by-step guide or the advice below,
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -25,7 +26,8 @@ step-by-step guide or the advice below,
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
-| `Aragog needs the SUNDIALS CVODE solver` / `scikits_odes_sundials.cvode cannot be imported` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
+| `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
+| `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
 | `Refusing to delete it` during an install | [Module checkout kept](#an-install-refuses-to-replace-a-module-checkout) |
@@ -103,16 +105,39 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
-`proteus start` with `interior_energetics.module = "aragog"` stops before any work with `ImportError: Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but scikits_odes_sundials.cvode cannot be imported`. The default Aragog integrator is CVODE from the SUNDIALS library; the Aragog package alone would switch to scipy Radau with only a log warning, so PROTEUS refuses to start instead.
+Aragog needs `sundials4py==7.9.0` for the default `solver_method = "cvode"`.
+A missing or incompatible binding stops a fresh run before PROTEUS clears the output directory.
+An installation with only `scikits.odes` also fails this check.
+On resume, the same error changes status 0 (started) or 1 (running) to 20 (error).
+The saved history stays intact.
 
-Install CVODE into the active conda environment from the PROTEUS root:
+Activate the Python environment that runs PROTEUS. From the PROTEUS root, run
 
 ```bash
 bash tools/get_cvode.sh
-python -c "from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum"
 ```
 
-`proteus install-all`, `proteus update-all` and `install.sh` run the same script and only warn when it fails, so the failure first shows at the start of an Aragog run. To use scipy on purpose, set `solver_method = "radau"` or `"bdf"` in `[interior_energetics.aragog]`; the run then needs no CVODE, and its results are those of a different integrator.
+Check the `cvode` line in `proteus doctor`. If the binding fails to load,
+`install.sh`, `proteus install-all` and `proteus update-all` warn and continue because other interior solvers can still run.
+To select a different
+integrator, set `solver_method = "radau"` or `"bdf"` in `[interior_energetics.aragog]`.
+Both use SciPy and can give different results.
+
+### Aragog reaches the CVODE step bound {#aragog-reaches-the-cvode-step-bound}
+
+If the status file starts with code 21 and the second line includes
+`CVODE steps (bound solver.max_steps_per_call =`, Aragog reached its limit on the
+total number of internal steps in one call. This limit belongs to Aragog.
+It is not a PROTEUS config option. PROTEUS stops without a retry.
+
+Read the second line for the time interval, stop time in years and step count.
+The failed step contributes no row to `runtime_helpfile.csv`.
+If the first interior step on resume fails, PROTEUS leaves the file unchanged.
+Its last row can be later than the last complete snapshot.
+If the run accepts a new step before the failure, PROTEUS writes the history
+through the last accepted step.
+Keep the status file, the run log and the configuration with the last snapshots.
+Report the failed interval and step count with these files so the solver call can be reproduced.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
@@ -132,6 +157,38 @@ Either run the configuration again from `t = 0`, or check out the PROTEUS versio
 `proteus observe` and `proteus offchem` are held to a smaller set of columns, because reading a stored run to synthesise an observation or run offline chemistry touches only a small part of the schema. An archived run stays postprocessable after a schema addition it never used, and stops only when a column those commands actually read is absent. When that happens, the practical remedy for a run that is expensive or no longer possible to reproduce is the second one: check out the PROTEUS version the run was launched with and postprocess it under that version. Re-running from `t = 0` under current code does not reproduce the archived run, it produces a different one.
 
 To keep a long run resumable across an upgrade, note the PROTEUS version it was launched with and stay on it until the run finishes.
+
+### The orbit snapshot check stops a restart {#orbit-snapshot-check}
+
+For a `SnapshotCheckError` that names `data/<time>_orbit.nc`, keep the file in place.
+PROTEUS selects the restart row before it checks the orbit snapshot.
+Moving that file cannot select an earlier row.
+
+- If the check times out, retry when the machine and file system are less busy.
+- If the file opens in the check but fails to open in the run, check whether another process has it open for writing.
+  Wait for the writer to finish before you resume.
+- For an import or permission error, check the Python environment or read access to the file.
+
+If the error persists, copy the run folder before you change any files.
+Restore the orbit snapshot for the selected row from a backup of the same run.
+The initial search in `data/data.tar` extracts snapshots for the latest 10 times and leaves existing files in place.
+
+To recover an older snapshot or replace a damaged file, work in the copy of the run folder.
+For example, for a restart at 21 yr, check that the archive lists `21p000_orbit.nc`.
+Use the exact name for the selected time in both commands.
+
+```bash
+tar -tf data/data.tar 21p000_orbit.nc
+```
+
+If the name appears, move any existing `data/21p000_orbit.nc` to a safe place outside `data/`.
+Then extract the snapshot and resume the copy of the run.
+
+```bash
+tar -xf data/data.tar -C data 21p000_orbit.nc
+```
+
+Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite) can be approximate or stop near evection resonance.
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 
@@ -154,6 +211,8 @@ The renamed file keeps its bytes. Delete it when you no longer need it. When `pa
 
 The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`). When a delete fails, the resume stops with that error after the moves; fix the cause the error names and resume again: the next resume drops the same rows and deletes the rest of their files.
 
+The table below applies to interior and atmosphere snapshots. For `<time>_orbit.nc`, follow the [orbit snapshot instructions](#orbit-snapshot-check).
+
 The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
 
 | Cause in the error | What to do |
@@ -164,7 +223,7 @@ The resume stops with a `SnapshotCheckError` when it cannot find out whether a f
 | `exited with` and `OSError: [Errno 22] Invalid argument` or `OSError: [Errno 7] Argument list too long` | A netCDF3 file with a damaged header can give these errors. The PROTEUS writers write netCDF4 files, so the current PROTEUS did not write such a file. Follow the last row. |
 | `opens in the check but not in the run` | Another process holds the file open for writing (an HDF5 file lock), for example a second run or a program that edits files in the same folder. Stop that process and resume again. Do not move the file. |
 | `exited with` or `failed:` and another error | No cause is known for these errors. Resume again unchanged, and do not move the file. When the error returns for the same file at every resume, see the last row. |
-| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the row leaves the helpfile. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
+| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the next write to the helpfile omits that row. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
 
 A file of full length whose data were lost after it was written, for example one with a zeroed tail, can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
 
@@ -204,7 +263,11 @@ Resume refused:
   interior_energetics.mixing_length is 'constant' (the default; run.toml does not set it), but the run was written with 'nearest' (output/run/init_coupler.toml); set it to 'nearest' to keep the law, or set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
 ```
 
-Set `mixing_length = 'nearest'` in the `[interior_energetics]` table of the config file to continue under the law of the run, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch to `'constant'` at the resume row. The switch also covers a SPIDER run.
+To keep the same law, set `mixing_length = 'nearest'` in `[interior_energetics]`.
+Aragog rejects this value when `core_bc` is `'energy_balance'` or `'gradient'`.
+For either condition, start a new run with `mixing_length = 'constant'` or explicitly change the law at the resume row.
+To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
+This permission also applies to SPIDER.
 
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
@@ -216,7 +279,9 @@ Set `num_levels`, `cmb_cell_thickness` and `surface_cell_thickness` to the value
 
 With the dummy structure and Aragog, before this step the resume compares `num_levels` with the level count of the run, and `M_int` with `M_int_struct` to a relative tolerance of 1e-9. It stops when they differ. The level count comes from the interior snapshot: its node radii `radius_b`, or in an older snapshot its cell entropies `entropy_s`. Only a run whose snapshot holds neither is checked against the stored profile `zalmoxis_output.dat`. If the message says that this file cannot be read, no snapshot of that row holds the entropy to resume from, and the run must start again from t = 0. The [limits of the dummy structure](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve) list these cases.
 
-A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check; set `mixing_length = 'nearest'` as well.
+A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check.
+Keep `nearest` only if the core boundary condition permits it.
+For `energy_balance` or `gradient`, use the instructions above to change the law or start a new run.
 
 ### A resumed run and the uninterrupted run {#a-resumed-run-and-the-uninterrupted-run}
 
@@ -229,7 +294,7 @@ Resume: the interior snapshot at t = 3.220037e+02 yr is on an earlier structure 
 Resume: a structure update was pending at the stop. With core_bc = 'core_module' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
 ```
 
-The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check below); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
+The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
 
 ### A resumed run with the sub-grid lid {#a-resumed-run-with-the-sub-grid-lid}
 
@@ -286,40 +351,69 @@ python -m pip install -U -e .
 
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
-An install script that replaces its checkout on every run (SOCRATES, SPIDER,
-BOREAS, LavAtmos, ThermoEngineLite) stops rather than delete one that holds
-work you would not get back (under `install.sh` the message is in the last lines of
-the failed step and in the log file `install_<date>_<time>.log`):
+The install scripts for SOCRATES, SPIDER, LavAtmos, ThermoEngineLite and petitRADTRANS
+delete an existing clone of the expected repository only if it has its own `.git` directory
+and no linked worktrees. For SPIDER, a non-empty `SPIDER_GIT_URL` replaces the pinned
+URL as the expected repository.
+
+Save untracked files before you reinstall. Git can also miss changes to files marked
+`assume-unchanged` or `skip-worktree`. The scripts delete these files with the clone,
+along with stashed changes and commits that only a tag holds. SOCRATES ignores changes
+to `make/Mk_cmd`, which its build writes again.
+
+If Git reports changes to tracked files or commits on no remote, even on a detached
+HEAD, the scripts move the clone aside. They do the same for other folders, including
+clones of another repository. The module goes into the original path.
+One line names the new location.
 
 ```console
-ERROR: /path/to/socrates has uncommitted changes or commits not on a remote.
-       Refusing to delete it. Commit and push your work, or run
-       bash tools/get_socrates.sh --force  to discard the checkout.
+/path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242; delete it when you no longer need it
 ```
 
-Commit and push the work, and the next run replaces the checkout normally.
+Your files are in the `.kept-` folder. If the installer moved a linked worktree or its
+main checkout, run `git worktree repair` from the saved folder to restore the links.
+Keep the main checkout while any worktree depends on it.
 
-`install.sh` and `proteus install-all` never pass `--force`, so they cannot
-step over this for you. To discard the checkout deliberately, run the script
-the message names by hand, from the PROTEUS folder:
+PETSc comes from an archive, so its script moves every earlier install aside.
+The petitRADTRANS script does the same for an install whose source it patched.
+A symbolic link at the install path stops these scripts, as does a folder that cannot
+be moved or a path with a `..` component. Give the path without `..`.
+
+For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` discards local changes
+and unpushed commits in a clone of the expected repository. Even with `--force`, the
+scripts move aside a clone with linked worktrees or a symbolic link at `.git`.
+
+The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its
+checkout on every run. It stops when the checkout has changes to tracked files or commits
+that are not on a remote:
 
 ```console
-bash tools/get_socrates.sh --force
+ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
+       Refusing to delete it. Commit and push your work, or run
+       bash tools/get_boreas.sh --force  to discard the checkout.
+```
+
+Commit and push the work, and the next run replaces the checkout normally. A folder that is
+not a git clone, a linked worktree, and files that git does not track are deleted without
+this message. To
+discard the checkout deliberately, run from the PROTEUS folder:
+
+```console
+bash tools/get_boreas.sh --force
 ```
 
 A second message reports a checkout git cannot read at all, from a truncated
 copy or a clone interrupted after it started writing refs:
 
 ```console
-ERROR: git could not report the state of /path/to/socrates, so whether
+ERROR: git could not report the state of /path/to/BOREAS, so whether
        it holds local work is unknown. Refusing to delete it.
        Inspect the checkout, or run
-       bash tools/get_socrates.sh --force  to discard it.
+       bash tools/get_boreas.sh --force  to discard it.
 ```
 
 The same `--force` discards it. A clone killed before it committed anything
-is not affected: there is nothing to lose, so the next install refreshes it
-without asking.
+does not get either message: the next install deletes it and clones it again.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
 Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without
