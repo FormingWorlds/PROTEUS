@@ -634,7 +634,7 @@ def init_agni_atmos(
             The spectral file is missing, or the stellar spectrum or opacity file
             needed for stellar insertion is missing.
         ValueError
-            For stellar insertion, the opacity file does not resolve to the file
+            For stellar insertion, the opacity file is not the regular file
             beside the resolved spectral file, or the path of
             ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
 
@@ -687,11 +687,17 @@ def init_agni_atmos(
                 f'Missing opacity file at {companion}. Restore the pair or fetch a '
                 'supported dataset with `proteus get spectral`.'
             )
-        if os.path.realpath(companion) != input_sf + '_k':
+        input_k = input_sf + '_k'
+        if (
+            os.path.islink(input_k)
+            or not os.path.isfile(input_k)
+            or not os.path.samefile(companion, input_k)
+        ):
             UpdateStatusfile(dirs, 20)
             raise ValueError(
-                f'AGNI needs {companion} to point to a regular file at {input_sf}_k '
-                'beside the resolved spectral file.'
+                f'{base_sf} and {companion} resolve to {input_sf} and '
+                f'{os.path.realpath(companion)}, which are not a pair of regular files in '
+                'one folder. Put real copies of both files in one folder.'
             )
         input_star = star_file
 
