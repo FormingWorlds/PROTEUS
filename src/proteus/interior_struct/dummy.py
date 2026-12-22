@@ -200,7 +200,7 @@ def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
     with tempfile.TemporaryDirectory(dir=outdir) as scratch:
         solved = dict(row)
         solve_dummy_structure(config, solved, scratch, mass=mass, check_range=False)
-        for key in core_units:
+        for key in ('M_core', 'R_core', 'R_int', 'core_density'):
             if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
                 raise RuntimeError(
                     f'Resume refused: the dummy structure at M_int_struct = {mass:.9e} kg gives '
