@@ -1131,7 +1131,8 @@ def common_ages(tracks):
         after = max(pair[1] for pair in jumps)
         if len(jumps) != len(frames) or before < start or after > end:
             raise ValueError('no common bracket around impact')
-        ages[(ages > before) & (ages < after)] = after
+        inside = (ages > np.nextafter(before, np.inf)) & (ages < np.nextafter(after, -np.inf))
+        ages[inside] = after
     return start, end, sorted(set(ages.tolist()))
 
 

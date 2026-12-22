@@ -404,7 +404,9 @@ and preserves the current measurement. A 4-start assessment also checks
 each perturbed start against the plain run over their own shared interval.
 
 - The tool samples physical fields at 25%, 50% and 75% of the interval.
-  If a sample falls between the earliest pre-impact row and the latest
+  Preserve a nominal sample within one floating-point step of either
+  endpoint. If a sample falls further inside the gap between the
+  earliest pre-impact row and the latest
   impact row, the tool uses the latter age for every start. Coincident
   ages give one sample. The tool interpolates cumulative masses at both
   boundaries to calculate changes.
