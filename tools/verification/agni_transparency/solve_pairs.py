@@ -26,14 +26,13 @@ column.agni.rainout = column.agni.oceans = False
 column.agni.dx_max, column.agni.max_steps, column.agni.perturb_all = 15.0, 70, True
 run.init_directories()
 run.loops = {'total': 0}
-run.hf_row = row = ZeroHelpfileRow()
+run.hf_row = row = ZeroHelpfileRow() | {'T_surf': T_ref, 'T_magma': T_ref, gas + '_vmr': 1.0}
 row.update(separation=14959787070.0, semimajorax=14959787070.0, Time=1.0, age_star=1.0e7 + 1)
 row.update(M_int=5.971726289518844e24, R_int=6798175.579516274, gravity=8.624214743277909)
 row.update(axial_period=997956.241265176, hill_radius=149652005.7893043, albedo_pl=0.1)
 row.update(boundary_layer_thickness=0.01, boundary_layer_conductivity=2.0)
-row.update({'T_surf': T_ref, 'T_magma': T_ref, gas + '_vmr': 1.0})
-star = run.directories['output'] + '/data/1.sflux'
-os.makedirs(os.path.dirname(star), exist_ok=True)
+star = run.directories['output/data'] + '/1.sflux'
+os.makedirs(run.directories['output/data'], exist_ok=True)
 init_star(run)
 run._run_stellar_step()
 row['F_ins'] = 64588.009054288326  # the row at 122 yr
