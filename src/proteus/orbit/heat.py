@@ -113,5 +113,4 @@ def _lost_heat(lost, tides_o, interior_o):
     """Energy [J] that the orbit and the spin lose in the ``interior_o.dt`` years of a step."""
     if lost is not None:
         return lost
-    call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
-    return call_power * interior_o.dt * secs_per_year
+    return tidal_power(tides_o.call_heat, tides_o.heated_mass) * interior_o.dt * secs_per_year
