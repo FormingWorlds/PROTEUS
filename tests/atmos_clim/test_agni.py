@@ -3395,6 +3395,43 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol
     assert starts[2] == (1602.0, [300.0, 1602.0], [250.0, 700.0, 1602.0])
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'thickness, lid, expected',
+    [
+        (0.1, {}, 1030.45),
+        (
+            0.01,
+            {
+                'lid_weight': 0.25,
+                'lid_conductance': 8.0,
+                'lid_T_base': 2000.0,
+                'lid_T_node': 2600.0,
+            },
+            1350.64,
+        ),
+    ],
+    ids=['thick_skin', 'partial_lid'],
+)
+def test_skin_estimate_follows_the_conductance_of_the_row(
+    monkeypatch, thickness, lid, expected
+):
+    """The estimate balances the conductance and melt temperature that `lid_boundary` returns.
+
+    A skin of 0.1 m and 2 W/m/K conducts 20 W/m2/K. A lid of 8 W/m2/K over 1/4 of a surface with
+    a skin of 200 W/m2/K gives 152 W/m2/K below 2592.105 K. The roots of the flux balance [K] are
+    from bisection. With 200 W/m2/K in their place they are 1723.8 K and 1424.5 K.
+    """
+    row = _saturation_update_row(thickness, 2.0) | {'T_magma': 4227.054} | lid
+    atmos = _make_run_agni_atmos()
+    atmos.tmpl = [200.0, 500.0, 1400.0]
+    atmos.skin_d, atmos.skin_k, atmos.tmp_magma = agni_mod.lid_boundary(row)
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=_ProfileAGNI()))
+    agni_mod._set_skin_retry(atmos)
+    assert atmos.tmp_surf == pytest.approx(expected, abs=0.01)
+    assert atmos.tmp == [atmos.tmp_surf] * 2 and atmos.tmpl == [atmos.tmp_surf] * 3
+
+
 @pytest.mark.parametrize('success', [True, False])
 def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
     """A refused retry raises an error. A successful first attempt needs no reset."""
@@ -4095,23 +4132,30 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'surface, magma, expected',
+    'surface, magma, expected, scale',
     [
-        (1679.433, 3663.299, 1672.498),
-        (1500.0, 3663.0, 1500.0),
-        (1690.0, 1600.0, 1600.0),
-        (1200.0, 3663.0, 1324.473),
+        (1679.433, 3663.299, 1672.498, 1.0),
+        (1500.0, 3663.0, 1500.0, 1.0),
+        (1690.0, 1600.0, 1600.0, 1.0),
+        (1200.0, 3663.0, 1324.473, 1.0),
+        (1100.0, 900.0, 1000.0, 0.65),
     ],
-    ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant'],
+    ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant', 'cap_floor'],
 )
-def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, caplog, surface, magma, expected):
-    """The O2 column at 122 yr loses its hot cell if interpolated in log pressure alone."""
+def test_pressure_drop_keeps_the_hot_bottom_cell(
+    monkeypatch, caplog, surface, magma, expected, scale
+):
+    """The O2 column at 122 yr loses its hot cell if interpolated in log pressure alone.
+
+    A column scaled to 0.65 of its temperatures over melt at 900 K reaches the 1000 K floor of
+    the cap.
+    """
     fake = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, fake)
     # Lowest four centres at 22 yr [Pa, K]. On resume the edges already span the new grid.
     a = _ProfileAtmosphere(
         [6136.776, 9482.618, 12845.564, 14005.269],
-        [1315.513, 1345.291, 1312.879, 1672.498],
+        [scale * t for t in (1315.513, 1345.291, 1312.879, 1672.498)],
     )
     a.pl[-1] = 11368.555
     a.p_boa = a.pl[-1]
@@ -4129,14 +4173,14 @@ def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, caplog, surface, m
     fake.atmosphere.generate_pgrid_b = regrid
     with caplog.at_level('INFO', logger=agni_mod.log.name):
         agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
-    interpolated = 1324.473
+    interpolated = scale * 1324.473
     if surface > interpolated:
         assert f'from {interpolated:.3f} to {expected:.3f} K' in caplog.text
     else:
         assert 'Pressure drop raises' not in caplog.text
     assert a.tmp[-1] == pytest.approx(expected, abs=0.01)
-    assert a.tmp[-2] == pytest.approx(1337.705, abs=0.01)
-    assert a.tmpl[-1] < 1330.0
+    assert a.tmp[-2] == pytest.approx(scale * 1337.705, abs=0.01)
+    assert a.tmpl[-1] < scale * 1330.0
 
 
 def _write_atm_file(path, atmos):
