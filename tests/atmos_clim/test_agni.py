@@ -3399,7 +3399,7 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol
 @pytest.mark.parametrize(
     'thickness, lid, expected',
     [
-        (0.1, {}, 1030.45),
+        (0.1, {}, 1030.444),
         (
             0.01,
             {
@@ -3408,7 +3408,7 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol
                 'lid_T_base': 2000.0,
                 'lid_T_node': 2600.0,
             },
-            1350.64,
+            1350.638,
         ),
     ],
     ids=['thick_skin', 'partial_lid'],
@@ -3416,20 +3416,21 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol
 def test_skin_estimate_follows_the_conductance_of_the_row(
     monkeypatch, thickness, lid, expected
 ):
-    """The estimate balances the conductance and melt temperature that `lid_boundary` returns.
+    """The estimate balances the conductance and melt temperature that `update_agni_atmos` sets.
 
     A skin of 0.1 m and 2 W/m/K conducts 20 W/m2/K. A lid of 8 W/m2/K over 1/4 of a surface with
     a skin of 200 W/m2/K gives 152 W/m2/K below 2592.105 K. The roots of the flux balance [K] are
-    from bisection. With 200 W/m2/K in their place they are 1723.8 K and 1424.5 K.
+    from bisection with sigma = 5.67051196e-8 W/m2/K4. With 200 W/m2/K they are 1723.8 K and
+    1424.5 K.
     """
+    _install_profile_fakes(monkeypatch, _ProfileAGNI())
+    atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
     row = _saturation_update_row(thickness, 2.0) | {'T_magma': 4227.054} | lid
-    atmos = _make_run_agni_atmos()
-    atmos.tmpl = [200.0, 500.0, 1400.0]
-    atmos.skin_d, atmos.skin_k, atmos.tmp_magma = agni_mod.lid_boundary(row)
-    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=_ProfileAGNI()))
+    agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, _build_profile_config())
     agni_mod._set_skin_retry(atmos)
-    assert atmos.tmp_surf == pytest.approx(expected, abs=0.01)
-    assert atmos.tmp == [atmos.tmp_surf] * 2 and atmos.tmpl == [atmos.tmp_surf] * 3
+    assert const_sigma == pytest.approx(5.67051196e-8, rel=1e-12)
+    assert atmos.tmp_surf == pytest.approx(expected, abs=0.001)
+    assert set(atmos.tmp) == set(atmos.tmpl) == {atmos.tmp_surf}
 
 
 @pytest.mark.parametrize('success', [True, False])

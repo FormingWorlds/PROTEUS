@@ -337,7 +337,7 @@ $$
 \sigma T^4 = \frac{k}{d}(T_m-T).
 $$
 
-Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$, $d$ is the skin thickness in m and $T_m$ is the melt temperature in K. Under a [lid](lid_coupling.md), `lid_boundary` in `atmos_clim/common.py` combines the lid and the open surface as parallel conductors. Then $k/d$ is their combined conductance and $T_m$ is the mean of their melt temperatures weighted by conductance. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_m$, emission increases and conduction decreases to zero. They agree at just one temperature.
+Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$, $d$ is the skin thickness in m and $T_m$ is the melt temperature in K. Under a [lid](lid_coupling.md), `lid_boundary` in `atmos_clim/common.py` combines the lid and the open surface as parallel conductors. Then $k/d$ is their combined conductance. $T_m$ is the mean of the lid-base temperature and the open-melt temperature. The weight of each is its conductance times its share of the surface area. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_m$, emission increases and conduction decreases to zero. They agree at just one temperature.
 
 For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and ignores absorption by the atmosphere. PROTEUS uses this estimate even for thick columns, where the final surface can be much hotter.
 
