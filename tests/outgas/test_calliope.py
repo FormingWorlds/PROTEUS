@@ -37,6 +37,7 @@ from proteus.outgas.calliope import (
     RANDOM_SEED,
     _resolve_element,
     calc_surface_pressures,
+    calc_target_masses,
     construct_guess,
     construct_options,
     flag_included_volatiles,
@@ -627,6 +628,30 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
     assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+
+
+@pytest.mark.physics_invariant
+def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
+    """The element masses [kg] from initial partial pressures do not depend on the default
+    buffer of CALLIOPE. Guard: the Fischer buffer gives 6.8% more S at 1800 K and IW+4."""
+    import calliope.solve as solve
+
+    config = _element_mode_config({})
+    config.planet.volatile_mode = 'gas_prs'
+    pressures = {'H2O': 20.0, 'CO2': 30.0, 'N2': 1.0, 'S2': 1.0}  # bar
+    config.planet.gas_prs.get_pressure = lambda s: pressures.get(s, 0.0)
+
+    def masses():
+        row = dict(_HF_ROW)
+        calc_target_masses({}, config, row)
+        return [row[f'{e}_kg_total'] for e in 'HCNS']
+
+    expected = masses()
+    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+    assert masses() == expected
+
+    opts = construct_options({}, config, dict(_HF_ROW)) | {'fO2_model': 'fischer'}
+    assert solve.get_target_from_pressures(opts)['S'] > 1.05 * expected[3] > 0
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
