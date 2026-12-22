@@ -631,11 +631,14 @@ def init_agni_atmos(
     Raises
     ----------
         FileNotFoundError
-            The spectral file is missing, or the stellar spectrum or opacity file
-            needed for stellar insertion is missing.
+            The spectral file is missing. Without a ``spectral_file`` in the config,
+            also when the stellar spectrum or the opacity file is missing.
         ValueError
-            For stellar insertion, the opacity file is not the regular file
-            beside the resolved spectral file, or the path of
+            Without a ``spectral_file`` in the config, the opacity file is not the
+            regular file beside the resolved spectral file. This and a missing opacity
+            file also stop a run whose prepared pair is in the cache, because the next
+            update of the stellar spectrum reads the pair without the cache.
+            Also when AGNI inserts the stellar spectrum and the path of
             ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
 
     """
