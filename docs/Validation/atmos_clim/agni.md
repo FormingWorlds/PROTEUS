@@ -171,7 +171,7 @@ An Earth-mass planet at 0.1 au from a solar-mass star loses its atmosphere throu
 
 **Limit at 0.0001 bar.** Two runs start from the same state at 2082 yr and use the same time steps of at most 40 yr. One run has the default limit, so its column is full until the surface pressure falls below 0.0001 bar. The other run has `psurf_thresh = 0.1`, so its column is transparent at every step. The atmosphere is oxygen with some helium. After 2082 yr each full column passes the acceptance test of AGNI, and the flux of each transparent column equals the flux through the surface skin to 9 W/m².
 
-| Time [yr] | Surface pressure [bar] | `F_atm`, default limit [W/m²] | `F_atm`, transparent [W/m²] | `T_surf`, default limit [K] | `T_surf`, transparent [K] |
+| Time (yr) | Surface pressure (bar) | `F_atm`, default limit (W/m²) | `F_atm`, transparent (W/m²) | `T_surf`, default limit (K) | `T_surf`, transparent (K) |
 |---|---|---|---|---|---|
 | 2121.8 | 0.000129 | 225725 | 225372 | 1471.43 | 1470.28 |
 | 2153.8 | 0.000116 | 223311 | 223453 | 1467.75 | 1467.32 |
