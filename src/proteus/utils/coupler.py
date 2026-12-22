@@ -2157,10 +2157,8 @@ def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
     """Add ``Phi_outgas`` [1] to the helpfile of a run that predates the column.
 
     It is ``Phi_global`` of the last row with an outgassing solve, or of the row itself where
-    no solve is recorded. A helpfile without ``Phi_global`` is returned as it is.
+    no solve is recorded.
     """
-    if 'Phi_global' not in hf_all:
-        return hf_all
     phi = hf_all['Phi_global']
     if 'outgas_called' in hf_all:
         phi = phi.where(hf_all['outgas_called'] == 1).ffill().fillna(phi)
@@ -2224,7 +2222,7 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
     hf_all = read_helpfile_table(fpath)
 
-    if 'Phi_outgas' in required_columns and 'Phi_outgas' not in hf_all:
+    if 'Phi_outgas' not in hf_all and 'Phi_global' in hf_all:
         hf_all = _restore_phi_outgas(hf_all)
     missing = sorted(set(required_columns) - set(hf_all.columns))
     # A run that predates the condensed reservoir held its condensate in

@@ -7916,7 +7916,8 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
         columns['outgas_called'] = called
 
     def resume(data):
-        pd.DataFrame(data).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+        table = pd.DataFrame(data, index=range(4))
+        table.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
         return ReadHelpfileFromCSV(str(tmp_path))
 
     loaded = resume(columns)
@@ -7928,5 +7929,8 @@ def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_
     # The solid grew since the solve: it holds its inventory, over the solid of the new row.
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.007 / 0.99, rel=1e-12)
 
-    # Edge case: a stored column is read back as it is.
+    # Edge cases: a stored column is read back as it is, and a run without Phi_global is refused.
     assert resume(columns | {'Phi_outgas': 0.6})['Phi_outgas'].tolist() == [0.6] * 4
+    del columns['Phi_global']
+    with pytest.raises(HelpfileSchemaDriftError, match='Phi_global'):
+        resume(columns)
