@@ -8,6 +8,7 @@ Contract clauses exercised:
 
 - A step that kept the old interior state is the only row with ``interior_converged = -1``, and
   the run logs the count once, at its end.
+- The mantle is late by the length of the skipped step, as the next solve does not catch up.
 - A streak of failures that spans a restart ends the run after the same number of failures as in
   one run, and the restart keeps the outcomes of the rows before it.
 
@@ -20,6 +21,7 @@ from __future__ import annotations
 import logging
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
 
@@ -55,6 +57,11 @@ def _run(output_dir, failures, iterations, *, resume=False):
 
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner', Runner),
+        # The runner reads no entropy tables.
+        patch(
+            'proteus.interior_struct.zalmoxis.generate_spider_tables',
+            return_value=dict.fromkeys(('eos_dir', 'solidus_path', 'liquidus_path'), ''),
+        ),
         # The runner writes no snapshot, so every row can be the last one of a restart.
         patch(
             'proteus.utils.coupler.select_resumable_snapshot',
@@ -87,6 +94,11 @@ def test_one_failed_step_is_the_only_marked_row_of_the_run(tmp_path, caplog):
         f'Rows with a failed solve, of 13: interior 1 (first at {first:.3e} yr), '
         'structure 0, outgassing 0, atmosphere 0'
     ]
+    # Time at which a run without a failure is as hot as this run is at its last row.
+    clean = _run(tmp_path / 'clean', set(), 12).hf_all
+    same_heat = np.interp(-rows['T_magma'].iloc[-1], -clean['T_magma'], clean['Time'])
+    delay = rows['Time'].iloc[-1] - same_heat
+    assert delay == pytest.approx(rows['Time'].diff().iloc[7], rel=1e-3)
 
 
 def test_a_streak_across_a_restart_stops_the_run_like_one_run(tmp_path):

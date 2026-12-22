@@ -69,12 +69,14 @@ def test_a_row_takes_only_the_documented_outcomes(value):
     check_outcomes(good)
     for column in good:
         lowest = -2 if column == 'struct_converged' else -1
-        row = dict(good, **{column: value})
-        if value in (0, 1, -1) or value == lowest:
-            check_outcomes(row)
-        else:
-            with pytest.raises(ValueError, match=f'{column} = '):
-                check_outcomes(row)
+        try:
+            check_outcomes(dict(good, **{column: value}))
+            message = None
+        except ValueError as error:
+            message = str(error)
+        documented = value in (0, 1, -1) or value == lowest
+        assert (message is None) == documented
+        assert documented or message.startswith(f'{column} = ')
 
 
 def test_a_new_row_forgets_the_solves_of_the_row_before():
