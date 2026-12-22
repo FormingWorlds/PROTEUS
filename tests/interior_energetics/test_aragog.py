@@ -5814,6 +5814,7 @@ def test_state_power_without_a_solver_handle(radio, tidal):
     assert res['Q_tidal_W'] == tidal
     assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
     assert res['F_tidal'] * area == pytest.approx(tidal, rel=1e-12, abs=0)
+    assert 'step_dE_compression_J' not in res
 
 
 def _two_column_solution(last_column):

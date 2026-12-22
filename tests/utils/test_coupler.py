@@ -2506,7 +2506,6 @@ def test_helpfile_keys_include_energy_conservation_columns():
         'E_state_J',
         'step_dE_Q_radio_J',
         'step_dE_Q_tidal_J',
-        'step_dE_compression_J',
     }
     missing = expected - set(keys)
     assert not missing, f'Energy-conservation keys missing from schema: {missing}'
@@ -2525,6 +2524,8 @@ def test_helpfile_keys_include_energy_conservation_columns():
     forbidden = {'F_dil', 'Q_dil_W', 'step_dE_Q_dil_J'}
     leaked = forbidden & set(keys)
     assert not leaked, f'Deleted dilatation columns reappeared in schema: {leaked}'
+    # Aragog takes this work from the pressure at equal node index, not at equal mass.
+    assert 'step_dE_compression_J' not in keys
 
 
 @pytest.mark.unit
