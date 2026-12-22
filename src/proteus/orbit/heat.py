@@ -105,7 +105,8 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
     call_heat_taken = np.array_equal(interior_o.tides, tides_o.call_heat)
     if lost is None and call_heat_taken and np.isclose(solved_yr, interior_o.dt):
         return
-    taken = hf_row['Q_tidal_W'] * solved_yr * secs_per_year
+    # Aragog integrates its heat over the step; SPIDER reports only the power at the end
+    taken = hf_row['step_dE_Q_tidal_J'] or hf_row['Q_tidal_W'] * solved_yr * secs_per_year
     hf_row['tidal_heat_owed'] += _lost_heat(lost, tides_o, interior_o) - taken
 
 
