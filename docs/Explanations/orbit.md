@@ -284,6 +284,7 @@ Limits:
 
 - `solid1d` gives numerical noise at very low frequencies. PROTEUS drops these samples. With fewer than 2 good samples, the step keeps the Love numbers of the last call.
 - `solid1d-relax` needs about 2 s for each frequency, so a repeated step takes about 1 minute.
+- The samples can miss a resonance of a fluid layer that is narrower than the distance between 2 samples.
 - The heat in the interior still comes from the state at the `obliqua` call, not from the mean over a repeated step.
 - PROTEUS stops the run when a repeated step changes the total angular momentum by more than a small tolerance, or when it increases the energy of spin and orbit.
 
