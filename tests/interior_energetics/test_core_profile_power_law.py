@@ -151,6 +151,8 @@ def test_core_pressure_shift_rejects_invalid_values():
             st.sampled_from([np.nan, np.inf, -np.inf]),
         )
     )
+    @hypothesis.example(True)
+    @hypothesis.example(np.inf)
     def check(bad):
         """Check each generated input against the core law."""
         with pytest.raises(ValueError, match='adiabat_pressure_shift'):
@@ -313,8 +315,6 @@ def test_a_numpy_or_fraction_setting_is_stored_as_a_float(tmp_path, kind):
     core.adiabat_exponent = kind(1)
     assert type(core.adiabat_pressure_shift) is float and type(core.adiabat_exponent) is float
     assert (core.adiabat_pressure_shift, core.adiabat_exponent) == (7e9, 1.0)
-    config.write(str(tmp_path / 'core.toml'))
-    assert (
-        read_config_object(tmp_path / 'core.toml').interior_energetics.aragog.core_module
-        == core
-    )
+    path = tmp_path / 'core.toml'
+    config.write(str(path))
+    assert read_config_object(path).interior_energetics.aragog.core_module == core
