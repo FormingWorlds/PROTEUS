@@ -116,11 +116,14 @@ def check_overlap(instance, attribute, value):
         raise ValueError('Overlap type must be one of ' + str(_overlaps))
 
 
-def valid_agni(instance, attribute, value):
-    """Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."""
-    if instance.module != 'agni':
-        return
+def _check_agni_pressure_grid(instance):
+    """Check that the AGNI grid fits between p_top and psurf_thresh, both in bar.
 
+    Raises
+    ------
+    ValueError
+        If ``p_top`` or ``num_levels`` is invalid or the grid does not fit.
+    """
     # AGNI places the first centre 0.1 of a log step below the top. Each centre
     # and its adjacent edges need a pressure ratio of at least 1.0001.
     levels = instance.num_levels
@@ -145,6 +148,14 @@ def valid_agni(instance, attribute, value):
             f'room for the pressure grid. Lower p_top or set agni.psurf_thresh above '
             f'{10**minimum:.8g} bar.'
         )
+
+
+def valid_agni(instance, attribute, value):
+    """Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."""
+    if instance.module != 'agni':
+        return
+
+    _check_agni_pressure_grid(instance)
 
     # ensure p_obs is greater than p_top
     if instance.p_obs is not None and instance.p_top > instance.p_obs:

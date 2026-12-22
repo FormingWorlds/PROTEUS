@@ -919,8 +919,9 @@ def test_a_record_without_oxygen_settings_uses_the_budget(tmp_path, version):
     request = tmp_path / 'request.toml'
     request.write_text('')
     fo2_start.check_resume_oxygen(_config(), request, tmp_path)
-    with pytest.raises(ValueError, match='from_O_budget'):
+    with pytest.raises(ValueError, match='from_O_budget') as exc:
         fo2_start.check_resume_oxygen(_config(source='user_constant'), request, tmp_path)
+    assert 'O_mode' not in str(exc.value)
 
 
 @pytest.mark.parametrize('header', ['', 'config_version = "9.9"\n'])
