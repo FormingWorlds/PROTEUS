@@ -1,4 +1,4 @@
-config_version = "3.2"
+config_version = "3.3"
 
 [star]
 module = "mors"
@@ -25,7 +25,6 @@ temperature_mode = "liquidus_super"
 delta_T_super = 500.0
 volatile_mode = "elements"
 volatile_reservoir = "mantle"
-fO2_source = "user_constant"
 
 [interior_struct]
 module = "zalmoxis"

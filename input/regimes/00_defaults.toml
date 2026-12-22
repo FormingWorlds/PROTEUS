@@ -1,4 +1,4 @@
-config_version = "3.2"
+config_version = "3.3"
 
 [params]
 resume = false
@@ -16,7 +16,6 @@ ini_entropy = 3900.0
 ini_dsdr = -4.698e-6
 f_accretion = 0.04
 f_differentiation = 0.5
-fO2_source = "user_constant"
 volatile_mode = "elements"
 volatile_reservoir = "mantle"
 prevent_warming = false
