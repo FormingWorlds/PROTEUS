@@ -19,6 +19,7 @@ from proteus.orbit.parameterized import (
     update_orbital_energy_rate,
 )
 from proteus.orbit.response import (
+    STATIC_FRACTION,
     ResponseTable,
     planet_response,
     response_outdated,
@@ -185,31 +186,37 @@ def _follow_response(
     # but not the period, and then the masses give the orbital frequency.
     grav_param = const_G * (hf_row['M_star'] + hf_row['M_planet'])
     grav_param_of_call = mean_motion**2 * sma**3
-    if abs(grav_param_of_call / grav_param - 1) < 1e-5:
+    if abs(grav_param_of_call / grav_param - 1) < 1e-9:
         grav_param = grav_param_of_call
 
     def outdated(path):
         motions = np.append(mean_motion, np.sqrt(grav_param / path[1] ** 3))
         return response_outdated(np.append(spin, path[0]), motions, modes)
 
-    repeat = outdated((spin, sma))
-    if not repeat:
+    def check_path(_, step):
+        if outdated(step[0]):
+            raise _ResponseOutdated
+
+    if not outdated((spin, sma)):
         kept, dt_yr = dict(hf_row), tides_o.dt_yr
-
-        def check_path(_, step):
-            nonlocal repeat
-            repeat |= outdated(step[0])
-
-        _advance_sp1d(kept, config, dirs, tides_o, interior_o, on_accept=check_path)
-        if not repeat:
+        try:
+            _advance_sp1d(kept, config, dirs, tides_o, interior_o, on_accept=check_path)
+        except _ResponseOutdated:
+            tides_o.dt_yr = dt_yr
+        else:
             hf_row.update(kept)
             return
-        tides_o.dt_yr = dt_yr
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
     response = planet_response(present, dirs, interior_o, config, modes)
     follow = () if response is None else (response, grav_param, _check_conserved)
-    _advance_sp1d(hf_row, config, dirs, tides_o, interior_o, *follow)
+    repeated = dict(hf_row)
+    _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
+    hf_row.update(repeated)
+
+
+class _ResponseOutdated(Exception):
+    """The Love numbers of the last tidal call do not hold at an accepted point."""
 
 
 def _check_conserved(_, step):
@@ -218,7 +225,7 @@ def _check_conserved(_, step):
     if not (abs(momentum) < 1e-4 and energy < 1e-4):
         raise RuntimeError(
             f'Tides changed the angular momentum of spin and orbit by {momentum:.3e} and their '
-            f'energy by {energy:.3e} of the spin values; the energy must not rise'
+            f'energy by {energy:.3e} of the spin scale; the energy must not rise'
         )
 
 
@@ -241,9 +248,9 @@ def _advance_sp1d(
     solver = config.orbit.solver
 
     def step_fn(attempt, dt_yr, t_elapsed_yr):
-        # The controller rescales the spin for the change of C_int before the substep
-        c_ratio = attempt['axial_period'] / hf_row['axial_period']
-        return sp1d(attempt, tides_o, dt_yr, config, response, grav_param, c_ratio)
+        # The controller rescales the spin of attempt for the change of C_int
+        start_period = hf_row['axial_period']
+        return sp1d(attempt, tides_o, dt_yr, config, response, grav_param, start_period)
 
     def rel_change_fn(attempt, hf_row):
         # A relative-change ratio needs a finite, nonzero prior value.
@@ -500,20 +507,23 @@ def _missed_resonance(sigma, states, inertia, p, loss, samples) -> bool:
     passed = np.searchsorted(samples, sigma)
     for mode, i in np.argwhere(np.diff(passed, axis=1)):
         direction = sigma[mode, i + 1] - sigma[mode, i]
-        for sample in samples[slice(*sorted(passed[mode, i : i + 2]))]:
+        first, stop = sorted(passed[mode, i : i + 2])
+        for sample in samples[first:stop]:
             if all(drift(mode, end, sample) * direction <= 0 for end in (i, i + 1)):
                 return True
     return False
 
 
-def _sp1d_present(start, p, nmk, response, dt, c_ratio, solver):
+def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
     """Integrate sp1d with the loss at the present forcing frequency of each mode.
 
-    A resonance can be 1e-10 of the spin wide. The unknowns are therefore the changes since
-    the start: the relative change of the spin angular momentum, that of the semi-major
-    axis, and the change of the eccentricity. The forcing frequencies come from these
-    changes, because the difference of the spin and the mean motion loses the digits that
-    resolve the resonance.
+    A resonance can be 1e-15 of the spin wide. The unknowns are therefore the relative
+    changes of the spin and the semi-major axis and the change of the eccentricity since the
+    start. The forcing frequencies come from these changes, because the difference of the
+    spin and the mean motion loses the digits that resolve the resonance.
+
+    The spin has the moment of inertia C(t), which goes in a straight line to C_p at the end:
+    C dw/dt = torque - w dC/dt.
 
     Parameters
     ----------
@@ -523,8 +533,12 @@ def _sp1d_present(start, p, nmk, response, dt, c_ratio, solver):
             Parameters of ``_sp1d_rates``
         nmk : ndarray
             Degree, order and harmonic of each mode of the last tidal call
-        response, dt, c_ratio, solver
-            See ``sp1d``; dt in s
+        response, solver
+            See ``sp1d``
+        dt : float
+            Time step [s]
+        spin_start : float
+            Spin before the moment of inertia changes [rad/s]
 
     Returns
     -------
@@ -538,27 +552,32 @@ def _sp1d_present(start, p, nmk, response, dt, c_ratio, solver):
     """
     spin_0, sma_0, ecc_0 = start
     k = np.arange(p['kmin'], p['kmax'] + 1)
-    orbital = k * np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / sma_0**3)
-    c_start = 1 / c_ratio - 1
+    motion_0 = np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / sma_0**3)
+    sigma_0 = 2 * spin_start - k * motion_0
+    sigma_0[np.abs(sigma_0) <= STATIC_FRACTION * motion_0] = 0.0
+    c_start = spin_0 / spin_start - 1
     p = p | {'spin_up': c_start / dt}
     # 1 for each harmonic that the tidal call has, else 0
     has_0, has_2 = (_dense_love(nmk, np.ones(len(nmk)), m, k[0], k[-1]).real for m in (0, 2))
 
-    def loss(sigma_0, sigma_2, mean_motion):
-        return has_0 * response(sigma_0), has_2 * response(sigma_2)
+    def loss(sigma_m0, sigma_m2, mean_motion):
+        return has_0 * response(sigma_m0), has_2 * response(sigma_m2)
 
-    def unpack(t, y):
+    def unpack(y):
         """Spin, semi-major axis and eccentricity, and the frequencies of the modes m = 2."""
-        c_offset = c_start * (1 - t / dt)
-        spin_offset = (y[0] - c_offset) / (1 + c_offset)
-        orbital_offset = np.expm1(-1.5 * np.log1p(y[1]))
-        sigma_2 = 2 * spin_0 - orbital + 2 * spin_0 * spin_offset - orbital * orbital_offset
-        return (spin_0 * (1 + spin_offset), sma_0 * (1 + y[1]), ecc_0 + y[2]), sigma_2
+        sigma_2 = sigma_0 + 2 * spin_start * y[0]
+        sigma_2 -= k * motion_0 * np.expm1(-1.5 * np.log1p(y[1]))
+        return (spin_start * (1 + y[0]), sma_0 * (1 + y[1]), ecc_0 + y[2]), sigma_2
+
+    def inertia(t):
+        """Moment of inertia over C_p."""
+        return 1 + c_start * (1 - t / dt)
 
     def rates(t, y):
-        state, sigma_2 = unpack(t, y)
+        state, sigma_2 = unpack(y)
         spin_rate, sma_rate, ecc_rate = _sp1d_rates(state, p, loss, sigma_2)[0]
-        return [spin_rate / spin_0, sma_rate / sma_0, ecc_rate]
+        spin_rate = (spin_rate + state[0] * p['spin_up']) / inertia(t)
+        return [spin_rate / spin_start, sma_rate / sma_0, ecc_rate]
 
     sol = solve_ivp(
         fun=rates,
@@ -568,25 +587,30 @@ def _sp1d_present(start, p, nmk, response, dt, c_ratio, solver):
         # An explicit method needs 1e7 evaluations to stay in a narrow resonance
         method=solver.method if solver.method in ('Radau', 'BDF', 'LSODA') else 'Radau',
         rtol=min(solver.rtol, 1e-8),
-        atol=min(solver.atol, 1e-13, response.sigma[0] / spin_0),
+        atol=min(solver.atol, 1e-13, response.sigma[0] / spin_start),
     )
-    states, sigma = zip(*(unpack(t, y) for t, y in zip(sol.t, sol.y.T)))
+    states, sigma = zip(*map(unpack, sol.y.T))
     states, sigma = np.transpose(states), np.transpose(sigma)
-    inertia = 1 + c_start * (1 - sol.t / dt)
-    if _missed_resonance(sigma, states, inertia, p, loss, response.sigma):
+    if _missed_resonance(sigma, states, inertia(sol.t), p, loss, response.sigma):
         raise FloatingPointError('The spin jumped over a resonance that holds it')
 
-    momentum = _angular_momentum(states[:, -1], p) - _angular_momentum(start, p)
-    # The tide changes the spin energy by the integral of spin * dL, with dL = C_p spin_0 dy[0]
-    spin = (states[0, 1:] + states[0, :-1]) / 2
-    energy = p['C_p'] * spin_0 * np.sum(spin * np.diff(sol.y[0]))
-    energy += p['G'] * p['M_p'] * p['M_s'] / (2 * sma_0) * sol.y[1, -1] / (1 + sol.y[1, -1])
-    fastest = max(spin_0, np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / sma_0**3))
+    # From the changes, because the orbit can have 1e12 times the angular momentum of the spin
+    _, d_sma, d_ecc = sol.y[:, -1]
+    orbit = np.log1p(d_sma) + np.log1p(-d_ecc * (2 * ecc_0 + d_ecc) / (1 - ecc_0**2))
+    momentum = _angular_momentum((0, sma_0, ecc_0), p) * np.expm1(orbit / 2)
+    momentum += p['C_p'] * (states[0, -1] - spin_0)
+    # The tide changes the spin energy by the integral of spin * d(C * spin)
+    spin_momentum = p['C_p'] * inertia(sol.t) * states[0]
+    energy = np.sum((states[0, 1:] + states[0, :-1]) / 2 * np.diff(spin_momentum))
+    energy += p['G'] * p['M_p'] * p['M_s'] / (2 * sma_0) * d_sma / (1 + d_sma)
+    fastest = max(spin_0, motion_0)
     changes = momentum / (p['C_p'] * fastest), energy / (p['C_p'] * fastest**2)
     return states, _sp1d_rates(states[:, 0], p, loss, sigma[:, 0])[1], changes
 
 
-def sp1d(hf_row, tides_o, dt, config: Config, response=None, grav_param=None, c_ratio=1.0):
+def sp1d(
+    hf_row, tides_o, dt, config: Config, response=None, grav_param=None, start_period=None
+):
     """Evolve the planet's semi-major axis, eccentricity, and spin under
     planetary tides raised by the star, via Correia & Valente (2022);
     angular-momentum-conserving by construction. Structurally identical to
@@ -612,10 +636,10 @@ def sp1d(hf_row, tides_o, dt, config: Config, response=None, grav_param=None, c_
             Gravitational parameter of the orbit [m^3/s^2] of a step with ``response``,
             from the orbital frequency of the last tidal call. A mode that is static in
             that call is then static in the solver too.
-        c_ratio : float, optional
-            Moment of inertia at the end of the step over that at its start. The spin of the
-            row holds the whole change. A step with ``response`` spreads it over the step,
-            so that a resonance can hold the spin against it.
+        start_period : float, optional
+            Axial period [s] before the moment of inertia changes; that of the row holds the
+            whole change. A step with ``response`` spreads the change over the step, so that
+            a resonance can hold the spin against it.
 
     Returns
     -------
@@ -673,8 +697,9 @@ def sp1d(hf_row, tides_o, dt, config: Config, response=None, grav_param=None, c_
         dE_tide_p = _sp1d_rates(y0, params, loss)[1]
     else:
         orbit = params | {'G': grav_param / (params['M_p'] + params['M_s'])}
+        spin_start = 2 * np.pi / (start_period or hf_row['axial_period'])
         states, dE_tide_p, changes = _sp1d_present(
-            y0, orbit, nmk_p, response, dt, c_ratio, solver
+            y0, orbit, nmk_p, response, dt, spin_start, solver
         )
 
     # With const_G on every step, so that the column is continuous over a repeated step
