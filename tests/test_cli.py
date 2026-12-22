@@ -3471,6 +3471,71 @@ def test_update_all_leaves_a_local_commit_on_a_detached_agni_head(monkeypatch, t
     assert _git(site.agni, 'rev-parse', 'HEAD') == site.commits[1]
 
 
+def _doctor_site(monkeypatch, tmp_path: Path, row: str):
+    """An ``_agni_update_site`` where ``row`` is the one check of the doctor with an automatic fix.
+
+    The fix of each row runs the real ``tools/get_agni.sh``: ``'wrapper'`` leaves the AGNI library
+    out of a scratch SOCRATES build, ``'AGNI'`` and ``'SOCRATES'`` pin that module to another commit
+    than its clone holds. The checks of the machine itself are left out.
+    """
+    site = _agni_update_site(monkeypatch, tmp_path, 'real')
+    socrates = site.root / 'socrates'
+    _REAL_RUN(['git', 'init', '-q', str(socrates)], check=True)
+    _git(socrates, 'commit', '-q', '--allow-empty', '-m', 'SOCRATES')
+    for name in ('bin/radlib.a', 'julia/lib/libSOCRATES_C.so'):
+        (socrates / name).parent.mkdir(parents=True)
+        (socrates / name).touch()
+    if row == 'wrapper':
+        (socrates / 'julia/lib/libSOCRATES_C.so').unlink()
+    (site.root / 'tools' / 'get_socrates.sh').write_text('exit 0\n')
+    for clone in (site.agni, socrates):
+        (clone / 'Project.toml').touch()
+
+    pins = {} if row == 'wrapper' else {row.lower(): {'ref': site.commits[1]}}
+    dirs = {'proteus': str(site.root), 'agni': str(site.agni)}
+    monkeypatch.setattr(doctor, 'get_proteus_directories', lambda: dirs)
+    monkeypatch.setattr(doctor, '_repo_root', lambda: site.root)
+    monkeypatch.setattr(doctor, '_module_pins', lambda: pins)
+    monkeypatch.setattr(doctor, 'ENVIRONMENT_VARS', [('RAD_DIR', True, 'bin/radlib.a')])
+    for group in ('PYTHON_PACKAGES', 'STANDARD_MODULE_PACKAGES', 'STANDARD_GIT_MODULES'):
+        monkeypatch.setattr(doctor, group, [])
+    ok = doctor.CheckResult('machine', 'environment', doctor.PASS, 'not checked')
+    for check in ('check_julia', 'check_julia_depot', 'check_cvode'):
+        monkeypatch.setattr(doctor, check, lambda: ok)
+    monkeypatch.setattr(doctor, 'check_fwl_data', lambda: [])
+    monkeypatch.setattr(doctor, 'check_atmodeller_source', lambda: None)
+    return site
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('row', ['wrapper', 'AGNI', 'SOCRATES'])
+def test_update_leaves_an_agni_clone_with_a_local_commit_where_it_is(
+    monkeypatch, tmp_path, capsys, row
+):
+    """``proteus update`` runs no fix that moves an AGNI clone away from a local commit; it shows the
+    fix as manual with the reason. Without the commit, the same fix moves the clone to the pin."""
+    site = _doctor_site(monkeypatch, tmp_path, row)
+    (site.agni / 'version.txt').write_text('my work\n')
+    _git(site.agni, 'commit', '-q', '-am', 'my work')
+    local = _git(site.agni, 'rev-parse', 'HEAD')
+
+    doctor.update_entry()
+
+    out = capsys.readouterr().out
+    assert _git(site.agni, 'rev-parse', 'HEAD') == local
+    assert 'bash tools/get_agni.sh' in out
+    assert 'AGNI holds 1 local commit' in out
+    assert 'Fixing: ' not in out
+
+    _git(site.agni, 'checkout', '-q', '--detach', site.commits[0])
+    doctor.update_entry()
+
+    out = capsys.readouterr().out
+    assert _git(site.agni, 'rev-parse', 'HEAD') == site.commits[1]
+    assert 'Fixing: ' in out
+    assert 'AGNI holds' not in out
+
+
 @pytest.mark.unit
 def test_agni_commit_that_only_a_local_tag_holds_does_not_block(monkeypatch, tmp_path):
     """A commit on a detached HEAD under a tag of the clone, on no remote branch, may move.
