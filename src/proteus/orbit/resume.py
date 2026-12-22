@@ -74,8 +74,12 @@ def check_ps0d_restart(orbit, output):
         raise RuntimeError(
             'The helpfile lacks the reduced-mass spin law. Start a new run at t = 0.'
         )
-    for key in ('M_planet_ps0d', 'ps0d_dt_yr'):
-        if key not in rows or not np.isfinite(rows[key]).all() or not rows[key].gt(0).all():
+    for key, above in (
+        ('M_planet_ps0d', np.greater),
+        ('ps0d_dt_yr', np.greater),
+        ('ps0d_time_yr', np.greater_equal),
+    ):
+        if key not in rows or not (np.isfinite(rows[key]) & above(rows[key], 0)).all():
             raise RuntimeError(
                 f'Missing or invalid {key} in the helpfile. Start a new run at t = 0.'
             )

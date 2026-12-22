@@ -45,6 +45,7 @@ The circular model `ps0d` stores its orbit in the helpfile. A restart requires a
 - Both `init_coupler.toml` and the requested config select `ps0d`.
 - Every row has `ps0d_law = 1` and `eccentricity_sat = 0`.
 - Every row has a positive, finite planet mass `M_planet_ps0d` (kg) and next orbital substep `ps0d_dt_yr` (yr).
+- Every row has a finite interior time `ps0d_time_yr` (yr) of zero or more. With SPIDER this can be earlier than `Time`.
 
 An earlier row can supply the restart. Escape can change `M_planet` after the orbital advance, so the solver uses the mass at the last accepted orbit and its saved substep.
 If a required column is missing or invalid, start a new run at zero time.
@@ -168,7 +169,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `plan_sat_am` | `kg m2 s-1` | angular momentum of satellite+planet | `orbit/satellite.py` | orbit.satellite = true | orbit, plot |
 | `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_dt_yr` | `yr` | next orbital substep for ps0d | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
-| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics |
+| `ps0d_law` | `1` | 1 for ps0d with reduced mass, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, utils |
+| `ps0d_time_yr` | `yr` | interior time up to which the ps0d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, main loop, utils |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |

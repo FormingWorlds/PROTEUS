@@ -470,6 +470,9 @@ def run_orbit(
                 raise
             hf_row['M_planet_ps0d'] = hf_row['M_planet']
             hf_row['ps0d_dt_yr'] = config.orbit.solver.dt0_yr
+        # SPIDER restarts from its own state. The other modules start at the model time.
+        spider = config.interior_energetics.module == 'spider'
+        hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if spider else hf_row['Time']
         hf_row['ps0d_law'] = 1.0
 
     # Inform user

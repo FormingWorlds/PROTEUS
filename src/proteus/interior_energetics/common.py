@@ -1206,6 +1206,7 @@ class Interior_t:
         self.dt = 1.0
         # The solver clock can lag the model clock after a skipped step.
         self.tidal_start_yr = 0.0
+        self.tidal_end_yr = 0.0
         self.tidal_dt_yr: float | None = None
 
         # Consecutive solver-failure counters, reset on each success.

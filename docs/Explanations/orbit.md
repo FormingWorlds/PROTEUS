@@ -554,10 +554,12 @@ The heat budget excludes the work due to a change in inertia.
 
 A skipped interior solve adds no heat, even if the table still shows the last power.
 Aragog starts the next solve at the current model time.
-SPIDER starts at the time inside its restart file, which can be earlier.
-PROTEUS sets aside any later SPIDER file without a matching orbit on resume and before a retry.
-The run stops if SPIDER still selects a file ahead of the orbit.
+SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
 The orbit loses the heat produced between the actual start and end of the solve.
+The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
+On resume, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit, and sets aside every later file.
+If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
+Before each solve the run stops if the restart file does not match `ps0d_time_yr`, and after a failed solve if that solve changed the file.
 The circular model stops if the moon reaches the surface (`R_int`) or if the spin reaches synchronism at positive power.
 
 ## Termination criteria

@@ -542,13 +542,15 @@ def test_ps0d_law_on_every_candidate_row(tmp_path):
         assert table.read_text() == text
 
     check()
-    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\teccentricity_sat\n'
+    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\tps0d_time_yr\teccentricity_sat\n'
 
     @settings(deadline=None)
     @given(st.floats() | st.just(0.0))
     def circular(eccentricity):
         """Check the eccentricity of every possible resume row."""
-        table.write_text(header + f'2\t1\t5e24\t0.5\t{eccentricity}\n3\t1\t6e24\t0.3\t0\n')
+        table.write_text(
+            header + f'2\t1\t5e24\t0.5\t2\t{eccentricity}\n3\t1\t6e24\t0.3\t3\t0\n'
+        )
         if eccentricity == 0:
             assert check_ps0d_restart(orbit, tmp_path) is None
         else:
@@ -623,6 +625,63 @@ def test_ps0d_restart_needs_orbital_state(tmp_path, field):
             check_ps0d_restart(orbit, tmp_path)
 
     invalid()
+
+
+@pytest.mark.parametrize('missing', ['ps0d_time_yr', 'eccentricity_sat'])
+def test_ps0d_restart_names_a_missing_column(tmp_path, missing):
+    """A table without the solver time or the eccentricity cannot restart the orbit."""
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    row = {
+        'Time': 2,
+        'ps0d_law': 1,
+        'M_planet_ps0d': 5e24,
+        'ps0d_dt_yr': 0.5,
+        'ps0d_time_yr': 0,
+        'eccentricity_sat': 0,
+    }
+    table = tmp_path / 'runtime_helpfile.csv'
+    for keys in (row.keys(), row.keys() - {missing}):
+        names = sorted(keys)
+        text = '\n'.join('\t'.join(map(str, line)) for line in (names, [row[n] for n in names]))
+        table.write_text(text + '\n')
+        if missing in keys:
+            assert check_ps0d_restart(orbit, tmp_path) is None
+        else:
+            with pytest.raises(RuntimeError, match=f'{missing}.*Start a new run'):
+                check_ps0d_restart(orbit, tmp_path)
+
+
+def test_ps0d_restart_needs_a_solver_time_on_every_row(tmp_path):
+    """Accept exactly the finite nonnegative solver times, also on an earlier row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.resume import check_ps0d_restart
+
+    orbit = SimpleNamespace(planet_satellite_model='ps0d')
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    table = tmp_path / 'runtime_helpfile.csv'
+    header = 'Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\teccentricity_sat\tps0d_time_yr\n'
+
+    @settings(deadline=None)
+    @example(0.0)
+    @example(-5e-324)
+    @example(float('inf'))
+    @given(st.floats() | st.sampled_from(['true', '', 'bad']))
+    def check(value):
+        """Vary the time of the first of 2 rows."""
+        table.write_text(header + f'2\t1\t5e24\t0.5\t0\t{value}\n3\t1\t5e24\t0.5\t0\t3\n')
+        if isinstance(value, float) and np.isfinite(value) and value >= 0:
+            assert check_ps0d_restart(orbit, tmp_path) is None
+        else:
+            with pytest.raises(RuntimeError, match='ps0d_time_yr'):
+                check_ps0d_restart(orbit, tmp_path)
+
+    check()
 
 
 def test_ps0d_restore_rejects_an_invalid_substep():

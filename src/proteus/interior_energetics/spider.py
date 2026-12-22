@@ -730,12 +730,17 @@ def _try_spider(
         if interior_o is not None:
             # SPIDER starts at the time inside this file, in unrounded years.
             interior_o.tidal_start_yr = float(json_file.get_dict(['time_years']))
-            if (
-                config.orbit.planet_satellite_model == 'ps0d'
-                and interior_o.tidal_start_yr > np.nextafter(hf_row['Time'], np.inf)
-            ):
-                UpdateStatusfile(dirs, 21)
-                raise ValueError(f'SPIDER snapshot {json_path} is later than the ps0d orbit.')
+            interior_o.tidal_end_yr = interior_o.tidal_start_yr
+            if config.orbit.planet_satellite_model == 'ps0d':
+                from proteus.utils.coupler import _snapshot_belongs_to
+
+                if not _snapshot_belongs_to(json_path, hf_row['ps0d_time_yr'], exact=True):
+                    UpdateStatusfile(dirs, 21)
+                    raise ValueError(
+                        f'SPIDER snapshot {json_path} ends at {interior_o.tidal_start_yr} yr, '
+                        'but the ps0d orbit accounts for the heat until '
+                        f'{hf_row["ps0d_time_yr"]} yr. Resume from a complete snapshot pair.'
+                    )
 
         # Get new time-step (pass interior_o for stiffness hysteresis parity
         # with Aragog's compute_time_step, which always passes interior_o)

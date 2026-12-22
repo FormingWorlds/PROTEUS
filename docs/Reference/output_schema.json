@@ -546,7 +546,27 @@
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "ps0d_time_yr",
+      "unit": "yr",
+      "description": "interior time up to which the ps0d orbit has lost the tidal heat",
+      "group": "Satellite system",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/orbit/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "main loop",
+        "utils"
       ],
       "consumers_possible": []
     },

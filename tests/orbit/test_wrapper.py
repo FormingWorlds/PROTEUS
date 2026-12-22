@@ -951,6 +951,7 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
         assert hf_row['ps0d_law'] == pytest.approx(1.0)
         assert hf_row['M_planet_ps0d'] == hf_row['M_planet']
         assert hf_row['ps0d_dt_yr'] == config.orbit.solver.dt0_yr
+        assert hf_row['ps0d_time_yr'] == time_yr
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response
     else:
@@ -1767,6 +1768,31 @@ def test_ps0d_keeps_the_accepted_substep():
     assert row['semimajorax_sat'] * (row['M_planet'] + row['M_sat']) == pytest.approx(
         product, rel=1e-12
     )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module,clock', [('spider', 0.25), ('aragog', None), ('dummy', None)])
+@pytest.mark.parametrize('time_yr', [1.0, 1000.0])
+@pytest.mark.parametrize('heated', [True, False])
+def test_ps0d_records_the_time_of_the_interior_state(module, clock, time_yr, heated):
+    """SPIDER restarts from its own state, and the other modules at the model time."""
+    satellite = _make_satellite_config_stub()
+    satellite.include_satellite = True
+    satellite.semimajoraxis_sat = 3.5
+    config = _make_init_branch_config(planet_satellite_model='ps0d', satellite=satellite)
+    config.orbit.star_planet_model = None
+    config.interior_energetics.module = module
+    row = dict(_make_init_branch_hf_row(), Time=1.0)
+    interior = types.SimpleNamespace(dt=1.0, tidal_end_yr=0.0, tidal_dt_yr=0.0, phi=np.ones(3))
+    run_orbit(row, config, {}, MagicMock(), interior)
+    assert row['ps0d_time_yr'] == (0.0 if module == 'spider' else 1.0)
+
+    row['Time'] = time_yr
+    interior.tidal_end_yr, interior.tidal_dt_yr = 0.25, 0.25 if heated else 0.0
+    with patch('proteus.orbit.satellite.evolve_orbit_satellite') as evolve:
+        run_orbit(row, config, {}, MagicMock(), interior)
+    assert evolve.called == (time_yr > 1)
+    assert row['ps0d_time_yr'] == (time_yr if clock is None else clock)
 
 
 @pytest.mark.physics_invariant

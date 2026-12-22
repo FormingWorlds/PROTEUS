@@ -836,6 +836,7 @@ class Proteus:
             assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
+            has_solver_clock,
             print_citation,
             print_header,
             print_module_configuration,
@@ -1258,9 +1259,10 @@ class Proteus:
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
 
-            restore_tracker_state(
-                self.config, self.directories, self.hf_row['Time'], self.interior_o
-            )
+            state_time = self.hf_row['Time']
+            if has_solver_clock(self.hf_row, self.config.interior_energetics.module):
+                state_time = self.hf_row['ps0d_time_yr']
+            restore_tracker_state(self.config, self.directories, state_time, self.interior_o)
 
             self.tides_o = restore_orbit(
                 self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o
