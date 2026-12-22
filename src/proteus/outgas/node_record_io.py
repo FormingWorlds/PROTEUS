@@ -7,6 +7,9 @@ dimension, so a resumed run reads it back from the snapshot it resumes from.
 
 from __future__ import annotations
 
+import os
+from typing import NamedTuple
+
 import numpy as np
 
 from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
@@ -36,7 +39,36 @@ def _snapshot_name(name: str) -> str:
     return f'trap_{name}_s'
 
 
-def write_record(path: str, record: NodeRecord) -> None:
+class SnapshotIdentity(NamedTuple):
+    """Writer and version of a layer snapshot at model time [yr]."""
+
+    path: str
+    time: float
+    size: int
+    mtime: int
+    inode: int
+    device: int
+    ctime: int
+    pid: int
+
+
+def snapshot_identity(path: str, time: float, st: os.stat_result) -> SnapshotIdentity:
+    """Identify a snapshot of this process at time [yr] by its path and file version."""
+    return SnapshotIdentity(
+        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)),
+        time,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ino,
+        st.st_dev,
+        st.st_ctime_ns,
+        os.getpid(),
+    )
+
+
+def write_record(
+    path: str, record: NodeRecord, expected: SnapshotIdentity | None = None
+) -> os.stat_result:
     """Add the per-node record to an interior snapshot, beside the solver fields.
 
     The snapshot must already hold the ``staggered`` dimension the solver
@@ -45,10 +77,24 @@ def write_record(path: str, record: NodeRecord) -> None:
     the snapshot in one step (``atomic_target``), so a write that fails or is
     stopped leaves the snapshot as it was.
 
+    Parameters
+    ----------
+    path : str
+        Interior snapshot to update.
+    record : NodeRecord
+        Layer state for the same row.
+    expected : SnapshotIdentity, optional
+        File version the layer step accepted before the copy.
+
+    Returns
+    -------
+    os.stat_result
+        File metadata of the completed copy before it replaces the snapshot.
+
     Raises
     ------
     ValueError
-        If the snapshot has no ``staggered`` dimension of the record's size.
+        If the source changed or lacks a ``staggered`` dimension of the record's size.
     """
     import shutil
 
@@ -56,7 +102,13 @@ def write_record(path: str, record: NodeRecord) -> None:
 
     with atomic_target(path) as partial:
         shutil.copyfile(path, partial)
+        if (
+            expected is not None
+            and snapshot_identity(path, expected.time, os.stat(path)) != expected
+        ):
+            raise ValueError('snapshot changed during the copy')
         _append_record(partial, record)
+        return os.stat(partial)
 
 
 def _append_record(path: str, record: NodeRecord) -> None:
