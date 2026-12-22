@@ -1155,7 +1155,7 @@ def GetHelpfileKeys():
         'ecc_dot_planet',   # eccentricity derivative [1 s-1]
         'dEdt_orb',         # orbital energy rate of a prescribed track [W]
         'plan_star_am',     # angular momentum of star+planet [kg m2 s-1]
-        'tidal_heat_owed',  # energy lost by the sp1d orbit and the spin, less the tidal heat the interior took [J]
+        'tidal_heat_owed',  # cumulative energy lost by the sp1d orbit and the spin, less the tidal heat the interior took [J]
         'axial_period',     # day length of planet around its axis [s]
 
         'Imk2',             # Imaginary part of k2 Love Number [1]
@@ -2947,7 +2947,7 @@ def select_resumable_snapshot(
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
         safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
-    if own_clock or has_solver_clock(hf_all.iloc[-1], interior_module):
+    if any(has_solver_clock(row, interior_module) for _, row in hf_all[keep_idx:].iterrows()):
         set_aside_interior_after(data_dir, state_time, interior_module)
     if not dropped:
         return hf_all, []

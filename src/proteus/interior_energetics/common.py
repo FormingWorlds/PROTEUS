@@ -1437,7 +1437,10 @@ class Interior_t:
             log.error('Array length mismatch when reading old tidal data')
 
     def write_tides(self, outdir: str):
-        # Write tidal heating array to file.
+        # Write tidal heating array to file. SPIDER and a restart read it, so the last valid
+        # file stays when a layer would lose heat to the tide.
+        if not np.all((self.tides >= 0) & (self.tides < np.inf)):
+            raise ValueError(f'Tidal heating of the interior is {self.tides} W/kg')
         with open(get_file_tides(outdir), 'w') as hdl:
             # header information
             hdl.write('# 3 %d \n' % self.nlev_s)

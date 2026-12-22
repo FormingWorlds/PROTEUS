@@ -16,6 +16,7 @@ import numpy as np
 
 from proteus.interior_energetics.resolved_mantle import tidal_power
 from proteus.utils.constants import secs_per_year
+from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -29,6 +30,15 @@ def keep_call_heat(config: Config, tides_o: Tides_t, interior_o: Interior_t):
     Only Aragog and SPIDER with the ``sp1d`` orbit and Obliqua take the planned heat; the
     other models keep the profile of the call for the whole step. The interior and Obliqua
     heat the mass density times volume of each layer, not the mesh mass of SPIDER.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    tides_o : Tides_t
+        Response of the call; stores its heating profile [W/kg] and the heated masses [kg].
+    interior_o : Interior_t
+        Interior with the heating profile of the call; ``tides_o`` is set if it plans its heat.
     """
     interior = config.interior_energetics
     models = (config.orbit.star_planet_model, config.orbit.module)
@@ -53,42 +63,47 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
         Interval that the interior solves [yr].
     hf_row : dict
         Runtime variables at the start of the step; reads the heat still owed [J].
-    config, dirs
-        See ``evolve_orbit_star``.
+    config : Config
+        Model configuration.
+    dirs : dict
+        Folders of the run; ``output`` takes the heating file and the status.
     interior_o : Interior_t
         Interior with the tidal response of the last call; ``tides`` [W/kg] changes in place
         and goes to the file that SPIDER reads.
 
     Raises
     ------
+    ArithmeticError
+        If the trial of the orbit fails. The interior solvers would count a RuntimeError as
+        their own failure and go on.
     ValueError
-        If the heating of a layer is negative or not finite.
+        If the heating of a layer is negative or not finite (``Interior_t.write_tides``).
     """
     from proteus.orbit.orbit import follow_response
 
     tides_o = interior_o.tides_o
     interior_o.tides[:] = tides_o.call_heat
-    if hf_row['Time'] + dt > 1:
+    if dt > 0 and hf_row['Time'] + dt > 1:
         # A lagging SPIDER solves dt from its own time, but the orbit starts at Time. When
         # SPIDER does not reach Time, its step takes only its share of the heat owed.
         lag = hf_row['Time'] - interior_o.tidal_start_yr
         trial = copy(interior_o)
         trial.dt = max(dt - lag, 0)
-        lost, tides_o.response = follow_response(
-            dict(hf_row), config, dirs, copy(tides_o), trial
-        )
-        owed = hf_row['tidal_heat_owed']
+        try:
+            lost, tides_o.response = follow_response(
+                dict(hf_row), config, dirs, copy(tides_o), trial
+            )
+        except RuntimeError as err:
+            UpdateStatusfile(dirs, 26)
+            raise ArithmeticError('The orbit failed in the trial of an interior step') from err
         lagging = 4 * np.spacing(hf_row['Time']) < abs(lag) and lag < dt
-        if lost is not None or owed or lagging:
+        if lost is not None or hf_row['tidal_heat_owed'] or lagging:
             call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
-            heat = max(_lost_heat(lost, call_power, trial) + owed, 0)
+            heat = max(_lost_heat(lost, call_power, trial.dt) + hf_row['tidal_heat_owed'], 0)
             power = heat / (max(dt, lag) * secs_per_year)
-            if call_power > 0:
-                interior_o.tides *= power / call_power
-            else:
-                interior_o.tides[:] = power / np.sum(tides_o.heated_mass)
-    if not np.all((interior_o.tides >= 0) & (interior_o.tides < np.inf)):
-        raise ValueError(f'Tidal heating of the next step is {interior_o.tides} W/kg')
+            # A call without heat has no shape: each kilogram then takes the same power
+            shape = tides_o.call_heat if call_power else np.ones(len(interior_o.tides))
+            interior_o.tides[:] = shape * (power / tidal_power(shape, tides_o.heated_mass))
     interior_o.write_tides(dirs['output'])
 
 
@@ -102,11 +117,14 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
     lost : float or None
         Energy that the orbit and the spin lost in the step [J], None for a step that kept
         the Love numbers of the call and so the power of the call.
-    tides_o, interior_o
-        See ``evolve_orbit_star``.
+    tides_o : Tides_t
+        Heating profile [W/kg] and heated masses [kg] of the last call.
+    interior_o : Interior_t
+        Interior after its solve: the heating it took [W/kg], the time it solved
+        (``tidal_dt_yr``) and the step of the orbit (``dt``), both in yr.
     """
     solved_yr = interior_o.tidal_dt_yr
-    call_heat_taken = np.array_equal(interior_o.tides, tides_o.call_heat)
+    call_heat_taken = solved_yr > 0 and np.array_equal(interior_o.tides, tides_o.call_heat)
     # The clocks agree to their rounding when the interior solved the step of the orbit
     same_step = abs(solved_yr - interior_o.dt) <= 4 * np.spacing(hf_row['Time'])
     if lost is None and call_heat_taken and same_step and not hf_row['tidal_heat_owed']:
@@ -114,9 +132,9 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
     # Aragog integrates its heat over the step; SPIDER reports only the power at the end
     taken = hf_row['step_dE_Q_tidal_J'] or hf_row['Q_tidal_W'] * solved_yr * secs_per_year
     call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
-    hf_row['tidal_heat_owed'] += _lost_heat(lost, call_power, interior_o) - taken
+    hf_row['tidal_heat_owed'] += _lost_heat(lost, call_power, interior_o.dt) - taken
 
 
-def _lost_heat(lost, call_power, interior_o):
-    """Energy [J] that orbit and spin lose in a step, at the power [W] of the call if None."""
-    return call_power * interior_o.dt * secs_per_year if lost is None else lost
+def _lost_heat(lost, call_power, dt):
+    """Energy lost [J], or the power of the call [W] over a step of dt [yr] if None."""
+    return call_power * dt * secs_per_year if lost is None else lost

@@ -481,7 +481,8 @@ def run_orbit(
         # SPIDER restarts from its own state, the other modules at the model time.
         own_state = initial or config.interior_energetics.module == 'spider'
         hf_row['ps0d_time_yr'] = interior_o.tidal_end_yr if own_state else hf_row['Time']
-        hf_row['ps0d_law'] = 1.0 if circular else 2.0
+    # The row starts as a copy of the last one, which can have another law
+    hf_row['ps0d_law'] = 1.0 if circular else 2.0 * (interior_o.tides_o is not None)
 
     # Inform user
     log.info('    Planet SMaxis     = %.5f AU  ' % (hf_row['semimajorax'] / AU))

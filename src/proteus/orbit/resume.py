@@ -157,6 +157,7 @@ def save_orbit(orbit, folder, row, tides, interior):
         ds.createDimension('mode', len(planet.nmk))
         ds.createDimension('index', 3)
         ds.createDimension('cell', len(interior.phi))
+        ds.createDimension('edge', len(interior.phi) + 1)
         # A readable header can survive loss of the array data.
         variable = partial(ds.createVariable, fletcher32=True)
         variable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
@@ -168,10 +169,7 @@ def save_orbit(orbit, folder, row, tides, interior):
                 ('imag', response.LNk.imag),
             ):
                 variable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
-        profiles = _profiles(orbit, model)
-        if 'radius' in profiles:
-            ds.createDimension('edge', len(interior.radius))
-        for key in profiles:
+        for key in _profiles(orbit, model):
             grid = 'edge' if key == 'radius' else 'cell'
             variable(key, 'f8', (grid,))[:] = getattr(interior, key)
         if model == 'sp1d':

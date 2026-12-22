@@ -748,7 +748,9 @@ def _try_spider(
         # with Aragog's compute_time_step, which always passes interior_o)
         dtswitch = next_step(config, dirs, hf_row, hf_all, step_sf, interior_o=interior_o)
         if interior_o is not None and interior_o.tides_o is not None:
-            plan_heat(dtswitch, hf_row, config, dirs, interior_o)
+            own_clock = True  # a failed attempt leaves its later state behind
+            # The step that SPIDER reads from its command line
+            plan_heat(float('%.6e' % dtswitch), hf_row, config, dirs, interior_o)
 
         # Number of total steps until currently desired switch/end time
         nsteps = 1

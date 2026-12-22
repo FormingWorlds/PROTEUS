@@ -609,9 +609,7 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
             'tides',
             *profiles,
         }
-        assert set(ds.dimensions) == {'mode', 'index', 'cell'} | (
-            {'edge'} if profiles else set()
-        )
+        assert set(ds.dimensions) == {'mode', 'index', 'cell', 'edge'}
         assert all(v.filters()['fletcher32'] for v in ds.variables.values())
         assert set(ds.ncattrs()) == {
             'model',
