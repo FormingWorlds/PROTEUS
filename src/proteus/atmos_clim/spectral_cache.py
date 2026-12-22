@@ -116,6 +116,7 @@ def seed_from_cache(cache_dir: Path | str, key: str, out_dir: Path | str) -> boo
     try:
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         for entry, target in zip(entries, targets):
+            target.unlink(missing_ok=True)
             shutil.copyfile(entry, target)
     except OSError as err:
         log.warning(f'Could not seed spectral file from cache: {err}')
@@ -158,6 +159,7 @@ def store_in_cache(cache_dir: Path | str, key: str, out_dir: Path | str) -> bool
         for source, entry in zip(sources, _entry_paths(cache_dir, key)):
             tmp = entry.with_name(f'{entry.name}.{os.getpid()}.tmp')
             try:
+                tmp.unlink(missing_ok=True)
                 shutil.copyfile(source, tmp)
                 os.replace(tmp, entry)
             except Exception:
