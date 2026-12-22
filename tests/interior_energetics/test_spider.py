@@ -2808,3 +2808,19 @@ def test_try_spider_passes_the_mixing_length(tmp_path, mixing_length, flag):
         )
     call_args = mock_run.call_args[0][0]
     assert call_args[call_args.index('-mixing_length') + 1] == flag
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_refuses_a_later_spider_snapshot(tmp_path, monkeypatch):
+    """A retry cannot adopt heat from a step that the orbit never accepted."""
+    from proteus.interior_energetics import spider
+
+    dirs, cfg, row, *_ = _setup_spider_env(tmp_path)
+    cfg.orbit.planet_satellite_model = 'ps0d'
+    row['Time'] = 1000.25
+    path = Path(dirs['output/data']) / '1040.json'
+    path.write_text(json.dumps({'step': 6, 'time_years': 1040.25}))
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: pytest.fail('future step'))
+    with pytest.raises(ValueError, match='later than the ps0d orbit'):
+        spider._try_spider(dirs, cfg, 2, None, row, 1.0, 1.0, interior_o=MagicMock())
+    assert path.is_file()
