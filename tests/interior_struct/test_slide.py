@@ -355,7 +355,10 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     prediction must not hide them."""
     rows = [(0.0, 0.1, 100.0), (1e5, 0.09, 101.0), (2e5, 0.9, 900.0), (3e5, 0.8, 800.0)]
     table, _ = _rows(*rows, impacts=[0.0, 0.0, 1.0, 1.0])
-    assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (0.9, 900.0)
+    assert state_at_step_end(table.iloc[2].to_dict(), table[:3], 1e5) == (
+        pytest.approx(0.9, rel=1e-12),
+        pytest.approx(900.0, rel=1e-12),
+    )
     after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
     assert after == (pytest.approx(0.7), pytest.approx(700.0))
     for i, name, value in product((0, 1), ('P_surf', 'Phi_global'), (np.nan, np.inf, -np.inf)):
@@ -469,7 +472,8 @@ def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
     run.end_row()
     run.step(0.26, 240.0)
 
-    assert (run.state.solve.Phi, run.state.before.Phi) == (0.30, 0.35)
+    assert run.state.solve.Phi == pytest.approx(0.30, rel=1e-12)
+    assert run.state.before.Phi == pytest.approx(0.35, rel=1e-12)
     assert run.row['struct_slide_q'] == pytest.approx(0.8, rel=1e-9)  # (0.30 - 0.26) / 0.05
     assert run.row['R_int'] == pytest.approx((0.988 - 0.8 * 0.002) * R_INT, rel=1e-9)
 
@@ -503,14 +507,15 @@ def test_a_run_that_stops_between_two_solves_goes_on_with_the_same_grid(tmp_path
     and a melt fraction of NaN; it comes back as it was."""
     run = _Run(tmp_path)
     snapshot = tmp_path / '100p000_int.nc'
-    for Phi, P_surf, x in ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988), (0.28, 250.0, 0.987)):
+    steps = ((0.35, 280.0, 0.990), (0.30, 260.0, 0.988), (0.28, 250.0, 0.987))
+    for i, (Phi, P_surf, x) in enumerate(steps):
         run.step(Phi, P_surf)
         with nc.Dataset(snapshot, 'w') as ds:
             write_slide_state(ds, run.state)
         stored = read_slide_state(snapshot)
         assert np.array_equal(stored.grid, run.state.grid) and stored.row == run.state.row
-        assert (stored.before is None) is (x == 0.990)
-        if x != 0.987 or solved:
+        assert (stored.before is None) is (i == 0)
+        if i < 2 or solved:
             run.solve(x)
         run.end_row()
 
