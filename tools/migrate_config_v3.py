@@ -123,8 +123,8 @@ def limit_problem(doc) -> str | None:
 
     clim, default = doc.get('atmos_clim', {}), AtmosClim()
     stated = clim.get('agni', {}).get('psurf_thresh', default.agni.psurf_thresh)
-    levels = clim.get('num_levels', default.num_levels)
     try:
+        levels = int(clim.get('num_levels', default.num_levels))
         limit = Agni(psurf_thresh=stated).psurf_thresh
         if clim.get('module', default.module) == 'agni':
             _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
@@ -147,6 +147,7 @@ def _flat(data: dict, prefix: str = '') -> dict:
 def check(before: str, after: str) -> list[str]:
     """Problems with a translation: what changed beyond the version and the pins.
 
+    Values compare by ``repr``, so that NaN equals NaN.
     Both texts are read back with ``tomllib``, so a pin that tomlkit placed
     where it changes the meaning of other keys (after dotted keys, or inside an
     inline table) is caught here rather than by the loader later.
@@ -161,7 +162,7 @@ def check(before: str, after: str) -> list[str]:
     want = {k: v for k, v in old.items() if k not in RETIRED}
     want['config_version'] = NEW_VERSION
     want.update({k: v for k, v in pins.items() if k not in old})
-    problems = [f'{k} is missing or changed' for k in want if new.get(k) != want[k]]
+    problems = [f'{k} is missing or changed' for k in want if repr(new.get(k)) != repr(want[k])]
     problems += [f'{k} was added' for k in new if k not in want]
     return problems
 
