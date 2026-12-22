@@ -193,6 +193,18 @@ def test_step_within_the_first_year_keeps_the_heat_of_the_call(monkeypatch):
 
 
 @pytest.mark.physics_invariant
+def test_spider_that_starts_a_year_behind_keeps_the_heat_of_the_call(monkeypatch):
+    """The first 2 steps are 1 yr long, and SPIDER starts 1 yr behind the model time. The orbit
+    has booked no heat for that year, but the second step of SPIDER must not go without heat."""
+    run = Run(monkeypatch, cold, 1.7, 0.1, 'spider')
+    run.row['Time'], run.clock = 1.0, 0.0
+    call = run.interior.tides.copy()
+    np.testing.assert_array_equal(run.plan(1.0), call)
+    run.row['tidal_heat_owed'] = 0.5 * tidal_power(call, LAYERS) * secs_per_year
+    np.testing.assert_allclose(run.plan(1.0), 0.5 * call, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
 def test_retry_starts_from_the_profile_of_the_call(monkeypatch):
     """A failed attempt leaves no trace in the heat of the next, shorter attempt. The attempts
     share 1 response table, and SPIDER reads each profile from the file."""
