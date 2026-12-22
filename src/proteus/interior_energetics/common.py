@@ -1300,6 +1300,10 @@ class Interior_t:
         # budget; this counter is for visibility, not enforcement.
         self._stale_struct_steps = 0
 
+        # Last 2 structure solves and the grid of the step (interior_struct/slide.py); None
+        # until the first step with interior_struct.zalmoxis.slide_between_updates.
+        self.structure_slide = None
+
         # Number of levels
         self.nlev_b = int(nlev_b)
         self.nlev_s = self.nlev_b - 1

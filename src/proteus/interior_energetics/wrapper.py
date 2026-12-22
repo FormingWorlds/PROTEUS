@@ -24,6 +24,7 @@ from proteus.interior_energetics.common import (
     _mantle_note,
 )
 from proteus.interior_struct.common import solvus_radius
+from proteus.interior_struct.slide import slides
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
@@ -3412,6 +3413,9 @@ def update_structure_from_interior(
     # re-solve only lowers it; the heating, wet composition and mass escapes below can raise it,
     # and the running minimum then re-anchors to that larger committed value.
     R_int_prev = float(hf_row.get('R_int', 0.0) or 0.0)
+    if slides(config) and interior_o.structure_slide is not None:
+        # The row holds the radius moved since the last solve; a solve is compared with a solve.
+        R_int_prev = float(interior_o.structure_slide.solve.mesh[-1, 0])
 
     # A core table that cannot be built stops the run; the fallback below is for the solve
     core_table = _structure_core_table(config, interior_o, hf_row, t_fallback=_T_cmb)

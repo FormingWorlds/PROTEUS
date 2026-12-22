@@ -86,6 +86,7 @@ belong to the experimental binodal-aware mode.
 | `update_interval` | float | `1000000000.0` | Maximum time between structure updates \[yr\]; effectively disabled at the default. Must be >= 0. |
 | `update_min_interval` | float | `0` | Minimum time between structure updates \[yr\]; prevents thrashing. Every trigger waits for it, the recovery of `update_stale_ceiling` included. Only mesh convergence skips it: the extra re-solves, spaced by `mesh_convergence_interval`, that follow an update whose mesh shift was limited to `mesh_max_shift`. Must be >= 0. |
 | `update_stale_ceiling` | float | `25000.0` | Recovery after a failed re-solve \[yr\]: if no other trigger fires, a new re-solve starts once this time has passed since the last attempt. The other triggers can start one sooner, after `update_min_interval`. On resume the last attempt before the stop counts, as the helpfile row stores it. Has an effect only if smaller than `update_interval`, and only while the last re-solve has failed; 0 disables. Must be >= 0. |
+| `slide_between_updates` | bool | `false` | Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step of the next one. True needs the zalmoxis structure and the aragog interior. |
 | `mesh_max_shift` | float | `0.05` | Maximum fractional radius shift per structure update. Must be > 0 and < 1. |
 | `mesh_convergence_interval` | float | `10.0` | Convergence relaxation time after a mesh update \[yr\]. Must be > 0. |
 
@@ -601,6 +602,7 @@ Cross-field constraints enforced when the config file loads:
 - The low-temperature solid extension is run only with the Aragog interior.
 - The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table.
 - The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
+- The grid moves between structure updates only for Aragog on updated Zalmoxis meshes.
 - Refuse the SPIDER structure with an interior that takes its mass from the structure.
 - Interior tidal heating requires an tides module to be enabled.
 - Obliqua and LovePy solve the tidal response from the interior's elastic moduli.
