@@ -128,7 +128,7 @@ def limit_problem(doc) -> str | None:
         limit = Agni(psurf_thresh=stated).psurf_thresh
         if clim.get('module', default.module) == 'agni':
             _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         return str(exc)
     return None
 
