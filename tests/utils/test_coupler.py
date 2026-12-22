@@ -7893,31 +7893,36 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'called, expected',
+    'called, trapped, expected',
     [
-        ([1, 1, 1, 0], [0.4, 0.1, 0.3, 0.3]),
-        ([0, 0, 1, 0], [0.4, 0.1, 0.3, 0.3]),
-        ([0, 1, 0, 0], [0.4, 0.1, 0.1, 0.1]),
-        (None, [0.4, 0.1, 0.3, 0.05]),
+        ([1, 1, 1, 0], 0.0, [0.4, 0.1, 0.3, 0.3]),
+        ([0, 0, 1, 0], 9.0e20, [0.4, 0.1, 0.3, 0.3]),
+        ([0, 1, 0, 0], 0.0, [0.4, 0.1, 0.1, 0.1]),
+        ([0, 1, 0, 0], 9.0e20, [0.4, 0.1, 0.3, 0.3]),
+        (None, 9.0e20, [0.4, 0.1, 0.3, 0.05]),
     ],
     ids=[
         'last solve after a remelt',
         'no record in 2 rows',
         'last solve 2 rows ago',
+        'remelt with trapped volatiles after the last solve',
         'no record of the calls',
     ],
 )
 def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_solve(
-    tmp_path, called, expected
+    tmp_path, called, trapped, expected
 ):
     """A run written before ``Phi_outgas`` resumes with ``Phi_global`` of the last row that ran
-    outgassing, and without a record of the calls with that of each row. The structure solve
-    after the resume then finds the dissolved mass in the melt that took it up."""
+    outgassing, and without a record of the calls with that of each row. A remelt after that
+    row released trapped volatiles into the melt, so its melt fraction counts when the run has
+    trapped any. The structure solve after the resume then finds the dissolved mass in the
+    melt that took it up."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
     melt = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 1.2e23, 'H2O_kg_solid': 2.8e22}
     columns = ZeroHelpfileRow() | melt | {'Phi_global': [0.4, 0.1, 0.3, 0.05]}
     del columns['Phi_outgas'], columns['outgas_called']
+    columns['H2O_kg_trapped'] = trapped
     if called:
         columns['outgas_called'] = called
 

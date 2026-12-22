@@ -245,7 +245,8 @@ def test_remelting_is_decided_node_by_node():
     from 0.825 to 0.925, and only node 6 returns what it held, pore melt and
     crystals' share, 33% of the trapped mass, while node 7 keeps its own. A
     remelt by the share of the solid that melted would return 57% instead. The net return
-    marks the step as a remelting step."""
+    marks the step as a remelting step, and the melt fraction that goes with the dissolved
+    masses follows it."""
     config = _config(melt_log10visc=30.0)
     interior = _interior(_X_FREEZE)
     hf_row = _hf_row(_X_FREEZE)
@@ -258,9 +259,11 @@ def test_remelting_is_decided_node_by_node():
     x[6] = 1.0
     interior.phi = x
     row = dict(hf_row, Time=3.0e4, Phi_global=float(np.mean(x)))
+    row['Phi_outgas'] = hf_row['Phi_global']  # outgassing did not run since the freeze
     step = run_trapping(config, row, hf_all, interior)
 
     assert step.remelted
+    assert row['Phi_outgas'] == pytest.approx(0.925, rel=1e-12)
     assert step.branch == BRANCH_REMELT
     assert trapping_returned_mass(row)
     returned = trapped_before - row['H2O_kg_trapped']
