@@ -545,14 +545,17 @@ def test_circular_lock_stays_exact_without_a_repeat(monkeypatch):
 
 
 @pytest.mark.physics_invariant
-def test_circular_lock_holds_under_an_atmosphere(monkeypatch):
+@pytest.mark.parametrize('escaped', [0.0, 1e-5])
+def test_circular_lock_holds_under_an_atmosphere(monkeypatch, escaped):
     """The orbital period includes the mass of the atmosphere, here 10 % of the planet, and the
-    tide uses the mass of the interior. The synchronous planet still stays synchronous."""
+    tide uses the mass of the interior. The synchronous planet still stays synchronous, also
+    when a part of the atmosphere escaped after the period was set."""
     response = Mock(return_value=sampled(cold))
     monkeypatch.setattr(orbit_mod, 'planet_response', response)
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     period = 2 * np.pi / np.sqrt(const_G * (MSTAR + 1.1 * MASS) / SMA**3)
-    row = planet_row(1.0, 0.0, orbital_period=period, axial_period=period, M_planet=1.1 * MASS)
+    row = planet_row(1.0, 0.0, orbital_period=period, axial_period=period)
+    row['M_planet'] = (1.1 - escaped) * MASS
     orbit_mod.evolve_orbit_star(
         row, orbit_config(), {}, kept_modes(cold), SimpleNamespace(dt=1e4)
     )
@@ -875,6 +878,8 @@ def test_spin_that_jumps_over_a_resonance_is_found():
     before, after = (1.0598 * MOTION, SMA, 0.1), (1.0596 * MOTION, SMA, 0.0995)
     assert not missed([before, after], lag, sample)
     assert missed([before, (*after[:2], 0.1)], lag, sample)
+    # Free at the first point and held only at the second one
+    assert not missed([(*before[:2], 0.0995), (*after[:2], 0.1)], lag, sample)
     # With a large moment of inertia the spin stays and the orbit widens, so the slower mean
     # motion raises the frequency of the mode (2, 2, 3) over the sample
     before, after = ((1.51 * MOTION, sma, 0.1) for sma in (SMA, 1.0023 * SMA))
