@@ -100,8 +100,8 @@ def slid_mesh(
     """Grid of the last solve, moved by ``q`` intervals and to the surface pressure ``P_surf``.
 
     The layers keep their mass, so the density follows from the volume between the nodes and
-    the gravity from the radius. The 2 solves can have other nodes: a monotone cubic reads the earlier one
-    at the mass fractions of the last. The temperature column is that of the solve.
+    the gravity from the radius. The 2 solves can have other nodes: a monotone cubic reads the
+    earlier one at the mass fractions of the last. The temperature column is that of the solve.
 
     Parameters
     ----------
@@ -131,13 +131,12 @@ def slid_mesh(
         dr, dP = (old[:, :2] - PchipInterpolator(f_before, before.mesh[:, :2])(f)).T
         mesh[:, 0] += q * dr
         mesh[:, 1] += q * (dP - dP[-1])
-        # Each layer, from node to node, gets thinner by the ratio of its volumes.
+        # A layer of fixed mass has a density that goes with 1 / volume, known at its middle.
         volume_ratio = np.diff(old[:, 0] ** 3) / np.diff(mesh[:, 0] ** 3)
         mesh[:, 2] *= np.interp(mass, 0.5 * (mass[1:] + mass[:-1]), volume_ratio)
         mesh[:, 3] *= (old[:, 0] / mesh[:, 0]) ** 2
-        mass_new = _cumulative_mass(mesh)
-        misfit = np.abs(mass_new - mass).max() / mass[-1]
-        mesh[:, 2] *= mass[-1] / mass_new[-1]
+        mesh[:, 2] *= mass[-1] / _cumulative_mass(mesh)[-1]
+        misfit = np.abs(_cumulative_mass(mesh) - mass).max() / mass[-1]
     if P_surf != old[-1, 1]:
         mesh[:, 1] += P_surf - old[-1, 1]
         mesh[-1, 1] = P_surf
@@ -164,10 +163,11 @@ def state_at_step_end(
     """Melt fraction [1] and surface pressure [bar] expected at the end of the next step.
 
     Linear continuation of the last rows over the real step, the first-order predictor of
-    Piperno & Farhat (2000), Eq. 2 (https://doi.org/10.1080/12506559.2000.10511480). The change is read over at least half of ``dt``, so a
-    short last row is not extrapolated far. Rows before the last giant impact do not count.
-    Phi stays in 0..1 and the surface pressure within a factor of 2 of the row. A row or a
-    trend that is not finite, or a surface pressure below 0, raises a RuntimeError.
+    Piperno & Farhat (2000), Eq. 2 (https://doi.org/10.1080/12506559.2000.10511480). The change
+    is read over at least half of ``dt``, so a short last row is not extrapolated far. Rows
+    before the last giant impact do not count. Phi stays in 0..1 and the surface pressure within
+    a factor of 2 of the row. A row, a step or a trend that is not finite, or a surface pressure
+    below 0, raises a RuntimeError.
 
     Parameters
     ----------
@@ -186,12 +186,12 @@ def state_at_step_end(
         same = hf_all['n_impacts_applied'].to_numpy(dtype=float) == hf_row['n_impacts_applied']
         earlier = rows[same & (rows[:, 0] <= now[0] - 0.5 * dt)]
         if len(earlier):
-            span, *change = now - earlier[-1]
-            end = end + dt / span * np.array(change)
-    if not (np.isfinite(end).all() and now[2] >= 0.0):
+            change = now - earlier[-1]
+            end = end + dt / change[0] * change[1:]
+    if not (np.isfinite([now[0], dt, *end]).all() and now[2] >= 0.0):
         raise RuntimeError(
-            f'No grid for the step from t = {now[0]:.6e} yr with P_surf = {now[2]} bar: '
-            f'Phi_global = {end[0]}, P_surf = {end[1]} bar at its end.'
+            f'No grid for the step of {dt} yr from t = {now[0]:.6e} yr with P_surf = {now[2]} '
+            f'bar: Phi_global = {end[0]}, P_surf = {end[1]} bar at its end.'
         )
     return float(np.clip(end[0], 0.0, 1.0)), float(np.clip(end[1], now[2] / 2, now[2] * 2))
 

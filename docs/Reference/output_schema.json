@@ -1119,7 +1119,7 @@
     {
       "name": "struct_slide_q",
       "unit": "1",
-      "description": "position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and without slide_between_updates",
+      "description": "position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and in a run without slide_between_updates",
       "group": "Planet structure",
       "origin": "literal",
       "producers": [
@@ -4400,7 +4400,8 @@
         }
       ],
       "consumers": [
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },

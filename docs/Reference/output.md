@@ -190,7 +190,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `struct_ref_Phi` | `1` | Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, interior_struct, main loop |
 | `struct_ref_w_H2O_liquid` | `1` | dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
 | `struct_ref_w_H2_liquid` | `1` | dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
-| `struct_slide_q` | `1` | position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and without slide_between_updates | `accretion/wrapper.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/slide.py` | always |   |
+| `struct_slide_q` | `1` | position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and in a run without slide_between_updates | `accretion/wrapper.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/slide.py` | always |   |
 
 ### Temperatures
 
@@ -376,7 +376,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `trap_dM_RM` | `kg` | mantle mass crystallised this step, negative when it remelted | `outgas/trap_bookkeeping.py` | always | outgas |
+| `trap_dM_RM` | `kg` | mantle mass crystallised this step, negative when it remelted | `outgas/trap_bookkeeping.py` | always | outgas, utils |
 | `trap_F_tl` | `1` | melt mass fraction the mantle that solidified this step keeps | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_kg_step` | `kg` | net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_kg_cumulative` | `kg` | net volatile mass trapped since the run began | `outgas/trap_bookkeeping.py` | always | outgas |

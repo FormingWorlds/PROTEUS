@@ -58,7 +58,7 @@ A run of the planet GJ 9827 d (3 Earth masses) with a melt fraction of 0.304 tak
 
 ## What a run writes
 
-The moved grid replaces `data/zalmoxis_output.dat`, so this file holds the grid of the current row. The [output columns](../Reference/output.md#planet-structure) `R_int`, `R_core`, `P_cmb`, `P_center`, `gravity` and `core_density` follow the grid. `P_surf` is the pressure of the atmosphere in bar and not the predicted value. `struct_slide_q` holds $q$; it is 0 in a row with a structure update, because that row holds the grid of the solve. The interior snapshot `data/<time>_int.nc` keeps the 2 solves and the grid. A run that stops between two solves therefore resumes on the grid it had.
+The moved grid replaces `data/zalmoxis_output.dat`, so this file holds the grid of the current row. The [output columns](../Reference/output.md#planet-structure) `R_int`, `R_core`, `P_cmb`, `P_center`, `gravity` and `core_density` follow the grid. `P_surf` is the pressure of the atmosphere in bar and not the predicted value. `struct_slide_q` holds $q$; it is 0 in a row with a structure update, because that row holds the grid of the solve. The interior snapshot `data/<time>_int.nc` keeps the 2 solves and the grid. A run that stops between two solves therefore resumes on the grid it had. When the option is switched off at such a resume, the grid and $q$ stay as they are until the next structure update.
 
 The output column `step_dE_compression_J` compares the layers by node number and not at equal mass. In the run of the example above it is 9 to 13 % smaller than the work at equal mass. It is a diagnostic: no part of the run and no check uses it.
 

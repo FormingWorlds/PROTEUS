@@ -3447,8 +3447,8 @@ def update_structure_from_interior(
     # re-solve only lowers it; the heating, wet composition and mass escapes below can raise it,
     # and the running minimum then re-anchors to that larger committed value.
     R_int_prev = float(hf_row.get('R_int', 0.0) or 0.0)
-    slide = interior_o.structure_slide
-    if slides(config) and slide is not None and slide.n_impacts == hf_row['n_impacts_applied']:
+    slide = interior_o.structure_slide if slides(config) else None
+    if slide is not None and slide.n_impacts == hf_row['n_impacts_applied']:
         # The row holds the radius moved since the last solve; a solve is compared with a solve.
         R_int_prev = float(slide.solve.mesh[-1, 0])
 
@@ -3718,6 +3718,7 @@ def update_structure_from_interior(
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
         interior_o.write_structure_stale(dirs['output'])
+        hf_row['struct_slide_q'] = 0.0  # the grid is that of a solve again
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
         log.info(
@@ -3919,7 +3920,6 @@ def update_structure_from_interior(
                 )
 
     _commit_structure_refs(hf_row)
-    hf_row['struct_slide_q'] = 0.0  # the grid is that of a solve again
 
     log.info(
         'Structure updated: R_int=%.3e m, gravity=%.3f m/s^2',
