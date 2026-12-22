@@ -9515,20 +9515,26 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
 @pytest.mark.parametrize(
     'script,dropped',
     [
-        ('s1000 s60', 0),
-        ('s1000 x100 s160', 0),
-        ('s1000 x100 x100 s260', 0),
-        ('s1000 x100 s40', 0),
-        ('s1000 x100 restart s160', 0),
-        ('s1000 x100 x100 restart s260', 0),
-        ('s1000 x100 lost40 restart s160', 0),
-        ('s1000 s100 s100 restart s100', 0),
-        ('s1000 x100 s100 s100 restart s100 s100', 0),
-        ('s1000 x100 s100 s100 lost100 restart s100', 0),
-        ('s1000 x100 x100 s100 s100 s100 restart s100', 0),
-        ('s1 s1 s1 s1 restart s1', 0),
-        ('s0.3 s0.3 s0.3 s0.3 s0.3 restart s0.3 s0.3', 0),
-        ('s0.3 s0.3 s0.3 s0.3 s0.3 lost0.3 restart s0.3', 1),
+        ('s1 s1000 s60', 0),
+        ('s1 s1000 x100 s160', 0),
+        ('s1 s1000 x100 x100 s260', 0),
+        ('s1 s1000 x100 s40', 0),
+        ('s1 s1000 x100 restart s160', 0),
+        ('s1 s1000 x100 x100 restart s260', 0),
+        ('s1 s1000 x100 lost40 restart s160', 0),
+        ('s1 s1000 s100 s100 restart s100', 0),
+        ('s1 s1000 x100 s100 s100 restart s100 s100', 0),
+        ('s1 s1000 x100 s100 s100 lost100 restart s100', 0),
+        ('s1 s1000 x100 x100 s100 s100 s100 restart s100', 0),
+        ('s1 s1 s1 s1 s1 restart s1', 0),
+        ('s1 s0.3 s0.3 s0.3 s0.3 s0.3 restart s0.3 s0.3', 0),
+        ('s1 s0.3 s0.3 s0.3 s0.3 s0.3 lost0.3 restart s0.3', 1),
+        ('s1 s1000 x100 s100 restart x100 s100', 0),
+        # SPIDER writes the state at 0.5 yr to 1.json.
+        ('s1 s0.5 restart s0.5', 0),
+        # Solves that end within the first model year.
+        ('s0.4 s0.4 s0.4 s0.4 restart s0.4', 0),
+        ('s0.3 s0.3 x0.3 s0.3 restart s0.4', 0),
     ],
 )
 def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
@@ -9536,7 +9542,7 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
 
     A script lists the steps in years: ``s`` is a completed step, ``x`` a failed
     solve, and ``lost`` a solve that no orbit or helpfile row follows. The first
-    row puts the model clock 1 yr ahead of SPIDER.
+    step only initialises, so it puts the model clock ahead of SPIDER.
     """
     import json
     from pathlib import Path
@@ -9610,8 +9616,8 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
                 'heat': state['heat'] + watts * years * secs_per_year,
                 'watts': watts,
             }
-        # A failed process can leave a later state that no row accepts.
-        (data / f'{state["time_years"]:.0f}.json').write_text(json.dumps(state))
+        # A failed process can leave a later state that no row accepts. SPIDER uses llround.
+        (data / f'{int(state["time_years"] + 0.5)}.json').write_text(json.dumps(state))
         return SimpleNamespace(returncode=int(event == 'x'))
 
     def read(*args, **kwargs):
@@ -9640,7 +9646,7 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
         return interior
 
     interior, tides, rows, removed = start(1), Tides_t(), [], 0
-    for token in ['s1', *script.split()]:
+    for token in script.split():
         if token == 'restart':
             kept, gone = select_resumable_snapshot(
                 dirs['output'], pd.DataFrame(rows), require_atm=False, interior_module='spider'
@@ -9655,11 +9661,11 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
         years = float(token[len(event) :])
         trial = row.copy()
         run_interior(dirs, cfg, history, trial, interior, verbose=False)
-        interior.ic = 2
         if event == 'lost':
             continue
         trial['Time'] += interior.dt
         run_orbit(trial, cfg, dirs, tides, interior)
+        interior.ic = 2
         rows.append(row := trial)
 
     first, last = rows[0], rows[-1]

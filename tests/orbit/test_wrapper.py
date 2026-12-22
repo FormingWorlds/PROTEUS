@@ -1772,9 +1772,8 @@ def test_ps0d_keeps_the_accepted_substep():
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['spider', 'aragog', 'dummy'])
-@pytest.mark.parametrize('time_yr', [1.0, 1000.0])
-@pytest.mark.parametrize('heated', [True, False])
-def test_ps0d_records_the_time_of_the_interior_state(module, time_yr, heated):
+@pytest.mark.parametrize('time_yr', [0.8, 1.0, 1000.0])
+def test_ps0d_records_the_time_of_the_interior_state(module, time_yr):
     """SPIDER restarts from its own state, and the other modules at the model time."""
     satellite = _make_satellite_config_stub()
     satellite.include_satellite = True
@@ -1783,15 +1782,17 @@ def test_ps0d_records_the_time_of_the_interior_state(module, time_yr, heated):
     config.orbit.star_planet_model = None
     config.interior_energetics.module = module
     row = dict(_make_init_branch_hf_row(), Time=1.0)
-    interior = types.SimpleNamespace(dt=1.0, tidal_end_yr=0.0, tidal_dt_yr=0.0, phi=np.ones(3))
+    interior = types.SimpleNamespace(
+        ic=1, dt=1.0, tidal_end_yr=0.0, tidal_dt_yr=0.0, phi=np.ones(3)
+    )
     run_orbit(row, config, {}, MagicMock(), interior)
-    assert row['ps0d_time_yr'] == (0.0 if module == 'spider' else 1.0)
+    assert row['ps0d_time_yr'] == 0.0
 
     row['Time'] = time_yr
-    interior.tidal_end_yr, interior.tidal_dt_yr = 0.25, 0.25 if heated else 0.0
+    interior.ic, interior.tidal_end_yr, interior.tidal_dt_yr = 2, 0.25, 0.25
     with patch('proteus.orbit.satellite.evolve_orbit_satellite') as evolve:
         run_orbit(row, config, {}, MagicMock(), interior)
-    assert evolve.called == (time_yr > 1)
+    assert evolve.called
     assert row['ps0d_time_yr'] == (0.25 if module == 'spider' else time_yr)
 
 

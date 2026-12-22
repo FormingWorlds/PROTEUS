@@ -4922,6 +4922,9 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     # SPIDER keeps the whole-year JSON name (the SPIDER binary owns the file).
     assert _interior_snapshot_names(30.7, 'spider') == ['31.json']
+    # The binary rounds a half year up with llround, also to an odd year.
+    assert _interior_snapshot_names(30.5, 'spider') == ['31.json']
+    assert _interior_snapshot_names(0.49999999999999994, 'spider') == ['0.json']
 
     # Dummy and boundary write no interior snapshot: empty constraint.
     assert _interior_snapshot_names(30.7, 'dummy') == []
@@ -7735,8 +7738,9 @@ def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
         return
     out, _ = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
     assert out.iloc[-1]['Time'] == kept
-    # SPIDER starts from the largest name.
+    # SPIDER starts from the largest name. The later states are kept under another name.
     assert max(int(p.stem) for p in data.glob('*.json')) == left
+    assert len(list(data.glob('*.json*'))) == len(states)
     assert _snapshot_time(str(data / f'{left}.json')) == out.iloc[-1]['ps0d_time_yr']
 
 
@@ -7750,6 +7754,7 @@ def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
     times = np.arange(1000.0, 1200.0, 10.0)
     for time in times:
         _write_spider_json(str(data / f'{time - 100:.0f}.json'), time - 100)
+        _write_valid_nc(str(data / (format_subyear_time(time - 100) + '_redox.nc')))
         _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
     archive.create(str(data))
     archive.extract_latest(str(data))
@@ -7758,6 +7763,8 @@ def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
     out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
     assert dropped == [] and out.iloc[-1]['Time'] == 1190
     assert [p.name for p in data.glob('*.json')] == ['1090.json']
+    # The melt-redox tracker stores its state at the time of SPIDER.
+    assert (data / '1090p000_redox.nc').is_file()
 
 
 @pytest.mark.unit
