@@ -281,6 +281,7 @@ A planet with a magma ocean and an eccentricity of 0.1 settles at 1.06 orbital f
 Limits of a repeated step:
 
 - `solid1d` loses its precision at low frequencies. PROTEUS starts at the lowest factor of 10 in frequency where the samples follow a relaxing body: with rising $\sigma$, the power $\sigma \times$ loss does not fall, and loss $/\,\sigma$ does not rise. It drops all samples below. If a loss maximum lies there, the loss at low $\sigma$ is too small.
+- `solid1d` fails when viscosity $\times\,\sigma$ is below about $10^4$ Pa in a soft layer, for example in a mush below a magma ocean. PROTEUS then samples only the frequencies where this product is above $10^8$ Pa in every solid layer.
 - With fewer than 2 good samples, PROTEUS keeps the Love numbers of the last call and writes a warning to the log. The spin can then miss a resonance.
 - `solid1d-relax` needs about 1 minute.
 - The samples can miss a narrow resonance of a fluid layer.

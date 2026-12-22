@@ -33,6 +33,7 @@ from proteus.orbit.response import (
     planet_response,
     response_outdated,
 )
+from proteus.utils import julia_env
 from proteus.utils.constants import const_G, secs_per_year
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
@@ -459,14 +460,14 @@ def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(
     patch_spectrum(lambda sigma: -maxwell_loss(sigma, 1e21, 8e10))
     with caplog.at_level('WARNING'):
         assert planet_response(row, {}, interior, orbit_config(), MODES) is None
-    assert f'0 of {samples} samples' in caplog.text
+    assert '0 samples of the tidal loss' in caplog.text
     assert 'keeps the Love numbers' in caplog.text
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('visc,first', [(1e15, 1e-7), (1e10, None)], ids=['stiff', 'soft'])
 def test_failure_of_the_layer_solver_does_not_stop_the_run(
-    patch_spectrum, caplog, tmp_path, visc, first
+    patch_spectrum, monkeypatch, caplog, tmp_path, visc, first
 ):
     """solid1d fails where viscosity times frequency of a mush is below 1e4 Pa. The samples then
     start at 1e8 Pa; without a frequency above that, the step keeps the Love numbers."""
@@ -493,6 +494,11 @@ def test_failure_of_the_layer_solver_does_not_stop_the_run(
     else:
         assert table.sigma[0] == pytest.approx(first, rel=1e-9)
         assert table(1e-6) == pytest.approx(maxwell_loss(1e-6, 1e21, 8e10), rel=0.03)
+    # A failure from a stop signal ends the run
+    with monkeypatch.context() as stopped, pytest.raises(SystemExit):
+        stopped.setattr(julia_env, 'STOP_SIGNAL', 15)
+        planet_response(planet_row(1.7, 0.1), dirs, interior, config, MODES)
+    assert ReadStatus(tmp_path) == 25
     # The analytic modules have no such limit, so their failure is an error
     config.orbit.obliqua.module_solid = 'solid0d'
     with pytest.raises(RuntimeError, match='Obliqua'):

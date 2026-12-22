@@ -17,6 +17,8 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy.interpolate import PchipInterpolator
 
 from proteus.utils.constants import const_G
+from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.julia_env import exit_if_stopped
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -206,6 +208,11 @@ def planet_response(
     -------
     ResponseTable or None
         None when Obliqua gives fewer than 2 usable samples.
+
+    Notes
+    -----
+    A layer solver that fails over the whole range gets a second call from the frequency
+    above which its samples are safe. When that fails too, the result is None.
     """
     from proteus.orbit.obliqua import run_love_spectrum
 
@@ -222,16 +229,31 @@ def planet_response(
     )
     if not config.orbit.obliqua.module_solid.startswith('solid1d'):
         unsafe = 0.0  # only the layer solver has this noise
-    samples = int(np.ceil(SAMPLES_PER_DECADE * np.log10(highest / lowest))) + 1
-    sigma, love = run_love_spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples)
-    first = first_trusted_sample(sigma, -love.imag, unsafe)
-    sigma, loss = sigma[first:], -love.imag[first:]
+    sigma = loss = np.empty(0)
+    # The matrices of the layer solver overflow far below the unsafe frequency
+    for start in [lowest, unsafe] if lowest < unsafe < highest else [lowest]:
+        samples = int(np.ceil(SAMPLES_PER_DECADE * np.log10(highest / start))) + 1
+        try:
+            sigma, love = run_love_spectrum(
+                hf_row, dirs, interior_o, config, start, highest, samples
+            )
+        except RuntimeError:
+            if not unsafe:
+                raise
+            exit_if_stopped()
+            UpdateStatusfile(dirs, 1)
+            log.warning(
+                'Obliqua cannot sample the tidal loss from %.1e to %.1e rad/s', start, highest
+            )
+            continue
+        first = first_trusted_sample(sigma, -love.imag, unsafe)
+        sigma, loss = sigma[first:], -love.imag[first:]
+        break
     if len(sigma) < 2:
         log.warning(
-            '%d of %d samples of the tidal loss from %.1e to %.1e rad/s are above the noise. The '
-            'orbit step keeps the Love numbers of the last tidal call, which can miss a resonance',
+            '%d samples of the tidal loss from %.1e to %.1e rad/s are above the noise. The orbit '
+            'step keeps the Love numbers of the last tidal call, which can miss a resonance',
             len(sigma),
-            samples,
             lowest,
             highest,
         )
