@@ -1122,7 +1122,7 @@ def test_orbit_jacobian_uses_spin_tolerance():
     [('sp0d', (1,)), ('sp1d', (2,)), ('ps0d', (0,)), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
 )
 def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
-    """A unit probe resolves the rate derivative for each dimensionless state."""
+    """Check the probe scales and the ps0d helper derivative far from synchronism."""
     from proteus.orbit import common, hansen, orbit, satellite
 
     monkeypatch.setattr(hansen, '_hansen_table', None)

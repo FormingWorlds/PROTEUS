@@ -1184,7 +1184,7 @@ def test_atomic_target_stops_on_a_failed_file_flush_and_ignores_a_directory_flus
 
 @pytest.mark.parametrize('signal', [None, 15])
 def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
-    """The stop signal takes precedence over a solver error and its reason."""
+    """A stop signal suppresses both the solver reason and the orbit detail."""
     from proteus.utils import julia_env
 
     monkeypatch.setattr(julia_env, 'STOP_SIGNAL', signal)
