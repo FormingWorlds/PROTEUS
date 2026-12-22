@@ -697,6 +697,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         thermal_solve=False,
         mass=struct_mass,
     )
+    hf_row['struct_slide_q'] = 0.0  # the grid is that of the solve for the grown planet
 
     # Restore the conserved volatile budgets over the mass-scaled values the
     # structure solve wrote, so the growth adds rock, not volatiles.
