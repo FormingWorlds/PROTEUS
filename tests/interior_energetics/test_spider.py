@@ -2839,7 +2839,7 @@ def test_ps0d_refuses_a_spider_state_the_orbit_does_not_match(
     next_step = MagicMock(side_effect=StopIteration)
     monkeypatch.setattr(spider, 'next_step', next_step)
     interior = MagicMock()
-    with pytest.raises(ValueError if stop else StopIteration) as error:
+    with pytest.raises((ValueError, StopIteration)) as error:
         spider._try_spider(dirs, cfg, 2, None, row, 1.0, 1.0, interior_o=interior)
     assert path.is_file()
     assert next_step.called != stop

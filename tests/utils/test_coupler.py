@@ -7698,6 +7698,8 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
         ([(1100, 1000), (1200, 1100)], {1000: 1000, 1100: 1100, 1200: 1200}, 2, 1200, 1100),
         # A skipped solve: 2 rows share a state, and the last atmosphere file is torn.
         ([(1000, 1000), (1100, 1000)], {1000: 1000}, 1, 1000, 1000),
+        # Above 2.5 Gyr the loose time match of a dropped row accepts the shared state.
+        ([(3e9, 3e9), (3e9 + 100, 3e9)], {3000000000: 3e9}, 1, 3e9, 3000000000),
         # A lost state: the walk goes back to the state before it.
         ([(1100, 1000), (1200, 1100)], {1000: 1000, 1200: 1200}, 2, 1100, 1000),
         # The state of a later step under the same name, far above the rounding of the time.
@@ -7783,6 +7785,7 @@ def test_an_exact_snapshot_match_allows_one_rounding_unit(tmp_path, age):
         (age, True),
         (age + unit, True),
         (age + 2 * unit, False),
+        (age - 2 * unit, False),
         (None, False),
     ]:
         _write_spider_json(path, time)
