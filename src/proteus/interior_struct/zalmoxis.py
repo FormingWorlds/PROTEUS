@@ -475,8 +475,10 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     the dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing
     solve. The volatile mass of each phase is divided by ``M_mantle`` times the larger of the
     share of that phase at that solve and now. A phase that shrank keeps the mass fraction of
-    that solve, a phase that grew (remelt, giant impact) dilutes its inventory, and an absent
-    phase holds nothing.
+    that solve, a phase that grew dilutes its inventory, and an absent phase holds nothing.
+    Rock that melted since that solve gives its volatiles to the melt, so a remelt (e.g. a
+    giant impact) conserves the inventory. Melt that froze gives nothing to the solid: the
+    trapping of the step does that.
 
     Parameters
     ----------
@@ -505,6 +507,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     Phi_global = float(hf_row.get('Phi_global', float('nan')))
+    remelted = 0.0  # share of the solid at the last outgassing that has melted since [1]
     if M_mantle > 0 and np.isfinite(Phi_global):
         Phi_global = min(max(Phi_global, 0.0), 1.0)
         Phi_outgas = float(hf_row.get('Phi_outgas', Phi_global))
@@ -513,6 +516,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         Phi_outgas = min(max(Phi_outgas, 0.0), 1.0)
         M_liq = max(Phi_outgas, Phi_global) * M_mantle if Phi_global > 0 else 0.0
         M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle if Phi_global < 1 else 0.0
+        if Phi_global > Phi_outgas:
+            remelted = (Phi_global - Phi_outgas) / (1.0 - Phi_outgas)
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))
@@ -534,7 +539,7 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
             continue
 
         # Mass fraction in liquid phase
-        w_l = kg_liq / M_liq if M_liq > 0 else 0.0
+        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
         # Mass fraction in solid phase
         w_s = kg_sol / M_sol if M_sol > 0 else 0.0
 
