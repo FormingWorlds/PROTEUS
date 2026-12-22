@@ -6866,6 +6866,29 @@ def test_resume_names_melting_curves_without_matching_limits(
     assert message is None or message in found[0]
 
 
+@pytest.mark.parametrize('module, stops', [('zalmoxis', True), ('dummy', False)])
+def test_resume_checks_the_mesh_that_a_stopped_structure_update_left(tmp_path, module, stops):
+    """A Zalmoxis update that leaves the valid range stops the run after it wrote the new mesh.
+    The resume reads that mesh, so it stops too. The dummy structure writes no mesh."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+
+    p = _make_resume_main_loop_proteus(tmp_path)
+    p.config.interior_struct.module = module
+    p.config.interior_struct.melting_dir = 'my_set'
+    p.config.interior_struct.zalmoxis.mantle_eos = 'Chabrier:H'
+    p.config.interior_energetics.const_properties = False
+    eos_dir = tmp_path / 'data' / 'spider_eos'
+    eos_dir.mkdir(parents=True)
+    limits = '{"set": "my_set", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
+    (eos_dir / 'melting_curve_limits.json').write_text(limits)
+    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', [[4e6, 3.98e11], [7e6, 1e5]])
+    error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
+    with error if stops else nullcontext():
+        _run_resumed_loop_until_stop(
+            p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
+        )
+
+
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
     escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call (with

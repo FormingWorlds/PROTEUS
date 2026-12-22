@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -99,6 +99,7 @@ def _run_config(
         ([0.0, np.inf], [2000.0, 2100.0], 'finite'),
         ([-1.0, 1.0e9], [2000.0, 2100.0], '0 Pa or more'),
         ([1.0e9, 0.0, 1.0e9], [2100.0, 2000.0, 2200.0], '1 row per pressure'),
+        ([0.0, 1.0e9], [0.0, 2000.0], 'temperatures above 0 K'),
     ],
     ids=[
         'one_row',
@@ -107,6 +108,7 @@ def _run_config(
         'inf_pressure',
         'negative_pressure',
         'repeated_pressure',
+        'zero_temperature',
     ],
 )
 def test_read_pt_curve_refuses_invalid_files(tmp_path, P, T, match):
@@ -114,6 +116,15 @@ def test_read_pt_curve_refuses_invalid_files(tmp_path, P, T, match):
     with pytest.raises(ValueError, match=match) as exc:
         mg.read_pt_curve(_write_pt(tmp_path / 'curve.dat', P, T))
     assert 'curve.dat' in str(exc.value)
+
+
+@pytest.mark.parametrize('text', ['0 2000\n1e9 2100 1\n', '0 2000\n1e9 abc\n'])
+def test_read_pt_curve_names_a_file_that_it_cannot_parse(tmp_path, text):
+    """A ragged row or a word instead of a number gives an error with the file name."""
+    (tmp_path / 'curve.dat').write_text(text)
+    with pytest.raises(ValueError, match='curve.dat') as exc:
+        mg.read_pt_curve(tmp_path / 'curve.dat')
+    assert 'columns' in str(exc.value) or 'abc' in str(exc.value)
 
 
 @settings(max_examples=40, deadline=None)
@@ -129,10 +140,10 @@ def test_read_pt_curve_returns_the_rows_in_pressure_order(tmp_path_factory, rows
 
 
 @pytest.mark.parametrize(
-    'bad, expected', [([0, 0, 0], 3.0), ([0, 1, 0], 1.0), ([0, 0, 1], 2.0), ([1, 0, 0], 1.0)]
+    'bad, expected', [([0, 0, 0], 3.0), ([0, 1, 0], 1.0), ([0, 0, 1], 2.0), ([1, 0, 0], 0.0)]
 )
 def test_last_valid_is_the_row_before_the_first_bad_row(bad, expected):
-    """A valid row after a bad row does not extend the range."""
+    """A valid row after a bad row does not extend the range; a bad first row leaves none."""
     P = np.array([1.0, 2.0, 3.0])
     assert mg.last_valid(P, np.array(bad, dtype=bool)) == expected
     assert mg.last_valid(P, np.logical_or.accumulate(bad)) == expected
@@ -171,15 +182,34 @@ def test_file_range_accepts_equal_curves_on_different_rows(tmp_path):
 
 
 def test_file_range_is_the_range_that_both_files_cover(tmp_path):
-    """The higher first row and the lower last row count. The held end values of the shorter file
-    cross the other curve on both sides, which is no order fault."""
-    sol = _write_pt(tmp_path / 's.dat', [2.0 * GPA, 100.0 * GPA], [2000.0, 3500.0])
+    """The higher first row and the lower last row count, and not the solidus past the last
+    liquidus row, where the held liquidus lies below it."""
+    sol = _write_pt(tmp_path / 's.dat', [2.0 * GPA, 100.0 * GPA], [1800.0, 3500.0])
     P_liq = np.array([0.0, 2.0, 80.0, 90.0]) * GPA
     liq = _write_pt(tmp_path / 'l.dat', P_liq, [1900.0, 2500.0, 3300.0, 3400.0])
     limits = mg.file_range('X', sol, liq)
     assert limits['valid_from'] == pytest.approx(2.0 * GPA)
     assert limits['valid_to'] == pytest.approx(90.0 * GPA)
     assert 'l.dat' in limits['reason'] and 'in Pa' in limits['reason']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'P_sol, T_sol, T_liq',
+    [([1.0, 90.0], [2600.0, 3600.0], [2500.0, 3500.0]), ([5.0, 90.0], [2600.0, 2700.0], None)],
+    ids=['swapped_from_a_late_first_row', 'held_solidus_above_the_liquidus'],
+)
+def test_a_pair_in_the_wrong_order_at_the_mantle_top_has_no_valid_pressure(
+    tmp_path, P_sol, T_sol, T_liq
+):
+    """The solver holds the first value, so a pair that is reversed there stops every mantle,
+    also one that ends above the first row."""
+    sol = _write_pt(tmp_path / 's.dat', np.array(P_sol) * GPA, T_sol)
+    P_liq = P_sol if T_liq else [0.0, 90.0]
+    liq = _write_pt(tmp_path / 'l.dat', np.array(P_liq) * GPA, T_liq or [2500.0, 3500.0])
+    limits = mg.file_range('X', sol, liq)
+    assert limits['reason'] == 'the solidus lies above the liquidus'
+    assert 'valid to 0 GPa' in _stop(mg.check_range, limits, 0.8 * GPA)
 
 
 @pytest.mark.physics_invariant
@@ -232,15 +262,17 @@ def _write_mesh(folder: Path, P) -> None:
     [
         ({'P_cmb': 140.0e9}, None, None, (140.0e9, 0.0)),
         ({}, 380.0e9, None, (380.0e9, 0.0)),
+        ({'P_cmb': 265.0e9}, 248.0e9, None, (248.0e9, 0.0)),
         ({'P_cmb': 0.0}, None, [135.0e9, 60.0e9, 2.0e5], (135.0e9, 2.0e5)),
         ({'P_cmb': 140.0e9}, None, [135.0e9, 2.0e5, 0.0], (140.0e9, 2.0e5)),
     ],
-    ids=['row', 'spider_structure', 'mesh', 'row_and_padded_mesh'],
+    ids=['row', 'solver', 'solver_before_row', 'mesh', 'row_and_padded_mesh'],
 )
 def test_mantle_pressures_take_the_deepest_and_the_shallowest_value(
     tmp_path, row, stored, mesh, expected
 ):
-    """The deepest pressure of every source counts; padding at 0 Pa is not the mantle top."""
+    """The solver's own pressure counts first, then the deeper of the row and the mesh; padding
+    at 0 Pa is not the mantle top."""
     if mesh is not None:
         _write_mesh(tmp_path, mesh)
     dirs = {'output': str(tmp_path), 'mantle_pressure_max': stored}
@@ -314,6 +346,61 @@ def test_the_derivation_ends_the_range_at_the_edge_of_the_eos_table(tmp_path):
         )
         assert summary['P_valid_to'] == pytest.approx(valid_to * GPA, rel=1e-12), case
         assert summary['n_clipped_above'] == clipped, case
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'P, valid_gpa, clipped',
+    [([0.0, 149.0, 900.0], 0.0, 1), ([0.0, 500.0, 1010.0, 1100.0], 500.0, 0)],
+    ids=['ceiling_between_the_table_pressures', 'past_the_last_table_pressure'],
+)
+def test_the_range_ends_at_the_table_edge_between_and_past_its_pressures(
+    tmp_path, P, valid_gpa, clipped
+):
+    """The ceiling is that of the row pressure, not of the nearest table pressure (their
+    difference is 49 K here), and no row past the last table pressure counts."""
+    _write_eos_tables(tmp_path)
+    P = np.array(P) * GPA
+    T = _table_T(P, S_MAX) + np.where(P == 149.0 * GPA, 20.0, -500.0)
+    pt = _write_pt(tmp_path / 'c.dat', P, T)
+    summary = wrapper._derive_ps_melting_curve(
+        str(pt), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat'), label='c'
+    )
+    assert summary['P_valid_to'] == pytest.approx(valid_gpa * GPA)
+    assert summary['n_clipped_above'] == clipped
+
+
+@pytest.mark.physics_invariant
+def test_the_range_ends_where_the_entropies_of_the_two_curves_cross(tmp_path):
+    """The melt table is 400 K hotter than the solid table at 1 entropy here, so a liquidus less
+    than 400 K above the solidus gets the lower entropy, although its temperature is higher."""
+    P_eos, S_eos = np.linspace(0.0, 1.0e12, 11), np.linspace(100.0, S_MAX, 30)
+    _write_synthetic_ps_phase_table(tmp_path / 'temperature_solid.dat', P_eos, S_eos, _table_T)
+    _write_synthetic_ps_phase_table(
+        tmp_path / 'temperature_melt.dat', P_eos, S_eos, lambda P, S: _table_T(P, S) + 400.0
+    )
+    P = np.array([0.0, 100.0, 200.0, 300.0])
+    T_sol = 2000.0 + P
+    sol, liq = _pair(tmp_path, P, T_sol, T_sol + [600.0, 600.0, 200.0, 600.0])
+    wrapper._override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='X')
+    limits = mg.read_limits(str(tmp_path))
+    assert limits['valid_to'] == pytest.approx(100.0 * GPA)
+    assert limits['reason'] == 'the solidus entropy lies above the liquidus entropy'
+
+
+def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path):
+    """A faulty liquidus stops the derivation before it writes a new solidus."""
+    _write_eos_tables(tmp_path)
+    P = [0.0, 100.0, 200.0]
+    paths = _pair(tmp_path, P, [2000.0, 2100.0, 2200.0], [2500.0, 2600.0, 2700.0])
+    args = str(tmp_path), *map(str, paths)
+    wrapper._override_melting_curves_from_pt(*args, name='X')
+    names = ('solidus_P-S.dat', 'liquidus_P-S.dat', mg.LIMITS_FILE)
+    before = [(tmp_path / f).read_text() for f in names]
+    _pair(tmp_path, P, [1900.0, 2000.0, 2100.0], [2500.0, np.nan, 2700.0])
+    with pytest.raises(ValueError, match='liquidus.dat'):
+        wrapper._override_melting_curves_from_pt(*args, name='X')
+    assert [(tmp_path / f).read_text() for f in names] == before
 
 
 @pytest.mark.physics_invariant
@@ -505,10 +592,20 @@ def test_the_melt_model_checks_its_mesh(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('mantle', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
-@pytest.mark.parametrize('pad_pa, stops', [(0.0, False), (5.0e4, True)])
-def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, stops, mantle):
+@pytest.mark.parametrize(
+    'pad_pa, deep_gpa, match',
+    [
+        (0.0, 140.0, None),
+        (5.0e4, 140.0, 'first row at 0 GPa'),
+        (0.0, 401.0, 'reaches 401 GPa'),
+    ],
+)
+def test_the_mesh_of_zalmoxis_stays_in_the_range_of_its_files(
+    tmp_path, monkeypatch, pad_pa, deep_gpa, match, mantle
+):
     """Mesh nodes at P = 0 past a surface stop are padding: a set from 1 bar passes under a
-    1 bar surface. A real node at 0.5 bar, where the set has no value, stops the run."""
+    1 bar surface. A real node at 0.5 bar, where the set has no value, stops the run, and so
+    does a node below the last row."""
     from proteus.utils import data as data_mod
 
     P = np.linspace(1.0e5, 400.0 * GPA, 50)
@@ -517,11 +614,54 @@ def test_zalmoxis_padding_is_not_the_mantle_top(tmp_path, monkeypatch, pad_pa, s
         for k, d in (('s', 0), ('l', 300))
     ]
     monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, **k: pair)
-    _write_mesh(tmp_path, [140.0 * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa])
+    _write_mesh(tmp_path, [deep_gpa * GPA, 50.0 * GPA, 1.0e5, pad_pa, pad_pa])
     args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}, _run_config('zalmoxis', mantle)
     message = _stop(mg.check_structure, *args)
-    assert (message != '') == stops, message
-    assert ('first row at 0 GPa' in message) == stops
+    assert (message == '') == (match is None), message
+    assert (match or '') in message
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('P_aragog, stops', [(398.0, True), (300.0, False)])
+def test_aragog_on_the_dummy_structure_is_checked_at_its_own_pressure(
+    tmp_path, P_aragog, stops
+):
+    """The dummy structure gives Aragog no mesh, so Aragog integrates another pressure than the
+    P_cmb of the row. Only the pressure of Aragog decides, before its first solve."""
+    from tests.interior_energetics.test_wrapper import _make_run_interior_config
+
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    config.interior_struct = _run_config('dummy').interior_struct
+    config.interior_energetics.const_properties = False
+    limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': 397.0 * GPA, 'reason': 'r'}
+    mg.write_limits(str(tmp_path), limits)
+    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
+    interior = SimpleNamespace(
+        aragog_fail_count=0,
+        aragog_solver=SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA),
+    )
+    runner = MagicMock()
+    runner.run_solver.side_effect = KeyError('solve')
+    row = {'P_cmb': (700.0 - P_aragog) * GPA}
+    expected = mg.MeltingCurveRangeError if stops else KeyError
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
+        patch.object(wrapper, 'lid_flux_provider', return_value=None),
+        pytest.raises(expected, match='reaches 398 GPa' if stops else 'solve'),
+    ):
+        wrapper.run_interior(dirs, config, None, row, interior)
+
+
+def test_a_structure_without_zalmoxis_does_not_read_its_mantle_mixture(tmp_path):
+    """A mixture of 2 MgSiO3 tables is refused for Zalmoxis; another structure ignores it."""
+    mixture = 'WolfBower2018:MgSiO3:0.5+RTPress100TPa:MgSiO3:0.5'
+    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}
+    with pytest.raises(ValueError, match='MgSiO3'):
+        mg.check_structure(*args, _run_config('zalmoxis', mixture, energetics='boundary'))
+    assert (
+        _stop(mg.check_structure, *args, _run_config('dummy', mixture, energetics='dummy'))
+        == ''
+    )
 
 
 @pytest.mark.parametrize('const_properties', [True, False])
