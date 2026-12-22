@@ -5236,6 +5236,7 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
+    assert interior_o.tidal_dt_yr == 0
     mock_next_step.assert_called_once()
 
     interior_o.aragog_fail_count = 0
@@ -9508,3 +9509,123 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         return
     saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
     assert saved.Time.tolist() == [80.0, 90.0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'failures,years,resume',
+    [(1, 160, False), (2, 260, False), (1, 40, False), (1, 160, True), (0, 60, False)],
+)
+def test_spider_tidal_interval(tmp_path, monkeypatch, failures, years, resume):
+    """Charge the work since the SPIDER snapshot, even after skipped steps."""
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from proteus.config._orbit import OrbitSolver
+    from proteus.interior_energetics import spider, timestep
+    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.satellite import evolve_orbit_satellite
+    from proteus.utils.constants import const_G, secs_per_year
+    from proteus.utils.coupler import select_resumable_snapshot
+    from tests.interior_energetics.test_spider import _setup_spider_env
+
+    dirs, cfg, initial, eos, curves, _ = _setup_spider_env(tmp_path)
+    cfg.interior_energetics.module = 'spider'
+    cfg.interior_energetics.heat_tidal = True
+    cfg.interior_energetics.tmagma_tides_step = 10.0
+    cfg.orbit.star_planet_model = None
+    cfg.orbit.satellite.include_satellite = True
+    cfg.planet.prevent_warming = False
+    cfg.orbit.planet_satellite_model = 'ps0d'
+    cfg.orbit.solver = OrbitSolver()
+    cfg.params.dt.evection_maximum = 0.0
+    history, row = _make_run_interior_state()
+    row.update(
+        initial,
+        Time=1000.25,
+        M_planet=6e24,
+        M_planet_ps0d=6e24,
+        ps0d_dt_yr=1.0,
+        ps0d_law=1.0,
+        M_sat=7.34e22,
+        semimajorax_sat=3.844e8,
+        axial_period=86400.0,
+        axial_period_sat=2.36e6,
+        eccentricity_sat=0.0,
+        Q_tidal_W=3e15,
+        core_density=5500.0,
+        plan_sat_am=0.0,
+        boundary_layer_thickness=0.0,
+    )
+    start = row.copy()
+    data = Path(dirs['output/data'])
+    (data / '1000.json').write_text(json.dumps({'step': 5, 'time_years': row['Time']}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(wrapper, 'update_planet_mass', lambda row: None)
+    monkeypatch.setattr(timestep, 'next_step', lambda *args, **kwargs: 100.0)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: years)
+    endpoints = []
+
+    def advance(args, **kwargs):
+        """Use the restart and macro step passed to the executable."""
+        if index < failures:
+            return SimpleNamespace(returncode=1)
+        path = Path(args[args.index('-ic_interior_filename') + 1])
+        t0 = json.loads(path.read_text())['time_years']
+        end = t0 + float(args[args.index('-dtmacro') + 1])
+        endpoints.append((t0, end))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(spider.sp, 'run', advance)
+    monkeypatch.setattr(
+        spider, 'ReadSPIDER', lambda *args, **kwargs: (endpoints[-1][1], {'Q_tidal_W': 4e16})
+    )
+    rows = [start]
+    for index in range(failures + 1):
+        if resume and index == failures:
+            kept, _ = select_resumable_snapshot(
+                dirs['output'], pd.DataFrame(rows), require_atm=False, interior_module='spider'
+            )
+            row = kept.iloc[-1].to_dict()
+            assert row['Time'] == pytest.approx(start['Time'])
+        if index == 0 or (resume and index == failures):
+            interior = Interior_t(10)
+            interior.update_rheology = MagicMock()
+            interior.tides = np.full(9, 1e-8)
+            interior.ic = 2
+            interior.spider_fail_count = 0
+            interior._spider_cumulative_time = 0.0
+            interior.radius = np.linspace(row['R_int'], 0, 10)
+            interior.density = np.full(9, 5500.0)
+            tides = restore_orbit(cfg.orbit, data, row, interior)
+        run_interior(dirs, cfg, history, row, interior, verbose=False)
+        row['Time'] += interior.dt
+        evolve_orbit_satellite(row, cfg, dirs, tides, interior)
+        rows.append(row.copy())
+        if index < failures:
+            assert row['semimajorax_sat'] == start['semimajorax_sat']
+            assert row['Q_tidal_W'] == start['Q_tidal_W']
+
+    assert endpoints == [(1000.25, 1000.25 + years)]
+    expected_dt = years if resume else years - 100 * failures
+    assert interior.dt == pytest.approx(expected_dt if expected_dt > 0 else 100.0)
+    spin = (
+        row['C_int']
+        * 2
+        * np.pi**2
+        * (1 / start['axial_period'] ** 2 - 1 / row['axial_period'] ** 2)
+    )
+    gain = (
+        const_G
+        * row['M_planet']
+        * row['M_sat']
+        / 2
+        * (1 / start['semimajorax_sat'] - 1 / row['semimajorax_sat'])
+    )
+    charged = (spin - gain) / row['Q_tidal_W'] / secs_per_year
+    assert charged == pytest.approx(years, rel=1e-4)
+    assert row['semimajorax_sat'] > start['semimajorax_sat']

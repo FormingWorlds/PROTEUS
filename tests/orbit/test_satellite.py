@@ -549,6 +549,7 @@ def test_ps0d_initial_momentum(validation_plot):
     validation_plot(figure, 'orbit_satellite_earth_moon_am')
 
 
+@pytest.mark.physics_invariant
 def test_ps0d_domega_dt_vanishes_when_dE_tidal_is_zero():
     """At zero power both the day and the separation stay constant."""
     da_dt, domega_dt = _ps0d_instantaneous_rates(F_tidal=0.0)
@@ -918,6 +919,7 @@ def test_evolve_orbit_satellite_unrecognized_model_raises_immediately(tmp_path):
     assert hf_row['semimajorax_sat'] == pytest.approx(sma_before, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
     """``model='ps0d'`` actually dispatches to and runs ``ps0d``: with
     nonzero tidal power, the semimajor axis must change over the
@@ -965,6 +967,7 @@ def test_ps0d_last_substep_covers_the_remainder():
     assert loss - gain == pytest.approx(heat, rel=1e-4)
 
 
+@pytest.mark.physics_invariant
 def test_ps0d_prediction_on_restart():
     """Bound the heat before the first mesh update and leave the saved orbit intact."""
     from proteus.orbit.satellite import ps0d_step_limit
@@ -1037,6 +1040,7 @@ def test_ps0d_prediction_below_clock_resolution():
 
 
 @pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (620000, 1.0)])
+@pytest.mark.physics_invariant
 def test_ps0d_completes_excess_drift(years, flux, caplog):
     """Account for all the heat even if the last substep first exceeds a limit."""
     row = _make_evolve_hf_row()
@@ -1070,11 +1074,11 @@ def test_ps0d_completes_excess_drift(years, flux, caplog):
 
 @pytest.mark.physics_invariant
 def test_ps0d_rejects_wrong_heat_at_fixed_momentum(monkeypatch):
-    """Half the torque conserves momentum but accounts for too little heat."""
+    """A 0.1 percent torque error conserves momentum but violates the heat budget."""
     import proteus.orbit.satellite as satellite
 
     exchange = satellite._tidal_exchange
-    monkeypatch.setattr(satellite, '_tidal_exchange', lambda *args: 0.5 * exchange(*args))
+    monkeypatch.setattr(satellite, '_tidal_exchange', lambda *args: 0.999 * exchange(*args))
     row = _make_evolve_hf_row()
     row['Q_tidal_W'] = 1e17
     before = row.copy()
@@ -1923,13 +1927,13 @@ def test_ps0d_invalid_power(bad):
     assert row['plan_sat_am'] == 0
 
 
-@pytest.mark.parametrize('counter', ['spider_fail_count', 'aragog_fail_count'])
-def test_ps0d_skipped_interior_keeps_rate_without_work(counter):
+@pytest.mark.physics_invariant
+def test_ps0d_skipped_interior_keeps_rate_without_work():
     """The last heat rate cannot drive a second orbital advance after a skipped solve."""
     row = _make_evolve_hf_row(plan_sat_am=0.0)
     row.update(Q_tidal_W=3e15, Time=2.0)
     interior = _make_interior_for_c_planet(5500.0)
-    setattr(interior, counter, 1)
+    interior.tidal_dt_yr = 0.0
     interior.dt = 10.0
     evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
     assert row['Q_tidal_W'] == pytest.approx(3e15)
@@ -2145,7 +2149,7 @@ def _advance_ps0d(row, *, skipped=False):
     """Advance one year with a uniform interior and several tidal substeps."""
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1.0
-    interior.aragog_fail_count = int(skipped)
+    interior.tidal_dt_yr = 0.0 if skipped else interior.dt
     config = _make_satellite_config('ps0d')
     config.orbit.solver = OrbitSolver(dt0_yr=0.25, dt_max_yr=0.25)
     evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
@@ -2555,3 +2559,35 @@ def test_satellite_orders_at_hansen_limit(monkeypatch):
     assert not covered('obliqua', [0, 2])
     assert covered('obliqua', [0])
     assert covered('lovepy', [0, 2])
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_inertia_crossing_in_controller():
+    """The first inertia update reverses the torque before the first transfer."""
+    n = np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) / _PS0D_SMA**3)
+    row = _make_evolve_hf_row(axial_period=2 * np.pi / (n * 1.0003))
+    row.update(C_int=8 * np.pi * 5500 * _PS0D_RPL**5 / 15 / 1.002, Q_tidal_W=3e15)
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    with pytest.raises(SatelliteOrbitError, match='synchronism') as error:
+        evolve_orbit_satellite(
+            row, _make_satellite_config('ps0d'), {}, Tides_t(dt_yr=1.0), interior
+        )
+    assert row == before
+    assert '100 yr' in str(error.value)
+    assert 'day' in str(error.value) and 'orbital period' in str(error.value)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('offset', [0.0, 1.0])
+def test_ps0d_stops_at_surface(offset):
+    """Stop at contact or on an inward step through the surface."""
+    row = _make_evolve_hf_row()
+    row.update(semimajorax_sat=row['R_int'] + offset, Q_tidal_W=3e15)
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1e4
+    with pytest.raises(SatelliteOrbitError, match='surface'):
+        evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    assert row == before

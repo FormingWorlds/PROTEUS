@@ -3172,7 +3172,7 @@ class TestMetalActivityCap:
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('period', [86400.0, 4.0e6])
+@pytest.mark.parametrize('period', [86400.0, 4.0e6, 14400.0])
 @pytest.mark.parametrize('flux', [1.0, 10.0, 1e5])
 def test_ps0d_limits_the_heat_interval(period, flux, caplog):
     """A fresh tidal profile limits inward and outward motion even below the floor."""
@@ -3186,6 +3186,8 @@ def test_ps0d_limits_the_heat_interval(period, flux, caplog):
     cfg.orbit = SimpleNamespace(planet_satellite_model='ps0d', solver=OrbitSolver())
     cfg.interior_energetics = SimpleNamespace(module='aragog', heat_tidal=True)
     mass, moon, radius, a = 5.972e24, 7.342e22, 6.371e6, 3.844e8
+    if period == 14400:
+        a = 3.5 * radius
     interior = _make_interior_o()
     interior.mass = np.array([1.0e24, 2.0e24])
     interior.radius = np.array([0.0, radius / 2, radius])
@@ -3234,6 +3236,9 @@ def test_ps0d_limits_the_heat_interval(period, flux, caplog):
         2 * np.pi / period > np.sqrt(const_G * (mass + moon) / a**3)
     )
     assert 0.89 < max(abs(da) / 0.01, abs(dw) / 0.02) < 0.91
+    if period == 14400:
+        assert 0.0089 < da < 0.0091
+        assert abs(dw) < 0.01
     if flux > 10:
         assert dt < cfg.params.dt.minimum
     loss = row['C_int'] * 2 * np.pi**2 * (1 / period**2 - 1 / row['axial_period'] ** 2)

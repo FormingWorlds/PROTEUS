@@ -547,7 +547,7 @@ def test_ps0d_law_on_every_candidate_row(tmp_path):
     )
     assert check_ps0d_restart(orbit, tmp_path) is None
     record.write_text('orbit.planet_satellite_model="ps1d"\n')
-    with pytest.raises(RuntimeError, match='reduced-mass'):
+    with pytest.raises(RuntimeError, match='ps1d.*ps0d'):
         check_ps0d_restart(orbit, tmp_path)
     table.write_text('Time\n2\n')
     orbit.planet_satellite_model = 'ps1d'
@@ -567,8 +567,10 @@ def test_ps0d_needs_both_records(tmp_path, config):
     missing_table = config == 'orbit.planet_satellite_model="ps0d"'
     if not missing_table:
         table.write_text('Time\tps0d_law\tM_planet_ps0d\tps0d_dt_yr\n2\t1\t5e24\t0.5\n')
-    with pytest.raises(RuntimeError, match='Start a new run'):
+    cause = 'helpfile' if missing_table else 'init_coupler.toml'
+    with pytest.raises(RuntimeError, match=cause) as error:
         check_ps0d_restart(SimpleNamespace(planet_satellite_model='ps0d'), tmp_path)
+    assert 'Start a new run' in str(error.value)
     assert table.exists() != missing_table
     assert not (tmp_path / 'status').exists()
 

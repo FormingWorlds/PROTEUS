@@ -3907,3 +3907,29 @@ def test_ps0d_requires_satellite_at_load(tmp_path, include):
     else:
         with pytest.raises(ValueError, match='include_satellite'):
             read_config_object(path)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['lovepy', 'obliqua', 'dummy'])
+def test_ps0d_requires_circular_satellite_tides(module):
+    """Reject eccentricity and prevent stellar tides from moving the moon."""
+    from proteus.config._config import ps0d_requires_satellite
+    from proteus.config._orbit import Orbit, Satellite
+
+    orbit = Orbit(
+        module=module,
+        planet_satellite_model='ps0d',
+        perturber='satellite',
+        satellite=Satellite(include_satellite=True),
+    )
+    assert ps0d_requires_satellite(None, None, orbit) is None
+    orbit.satellite.eccentricity_sat = 0.05
+    with pytest.raises(ValueError, match='eccentricity_sat'):
+        ps0d_requires_satellite(None, None, orbit)
+    orbit.satellite.eccentricity_sat = 0.0
+    orbit.perturber = 'star'
+    if module == 'dummy':
+        assert ps0d_requires_satellite(None, None, orbit) is None
+    else:
+        with pytest.raises(ValueError, match='perturber'):
+            ps0d_requires_satellite(None, None, orbit)
