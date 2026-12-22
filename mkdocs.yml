@@ -108,6 +108,7 @@ nav:
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
           - Orbital evolution (orbit.py): Validation/orbit/orbit.md
+          - Hansen coefficients (hansen.py): Validation/orbit/hansen.md
           - Satellite angular momentum (satellite.py): Validation/orbit/satellite.md
           - Orbit module wrapper (wrapper.py): Validation/orbit/wrapper.md
           - Tidal Love-number lookup (obliqua.py): Validation/orbit/obliqua.md

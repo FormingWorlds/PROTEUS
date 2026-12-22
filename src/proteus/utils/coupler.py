@@ -1393,7 +1393,7 @@ def GetHelpfileKeys():
         'trap_w_matrix_over_vf',  # matrix speed at the top of the front over the front speed, 0 in the layer scheme [1]
         'trap_n_exited',    # mush nodes that reached the porosity floor this step, layer scheme [1]
         'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
-        'trap_n_substeps',  # drainage sub-steps of the layer scheme this step [1]
+        'trap_n_substeps',  # drainage attempts this step, including rejected sub-steps [1]
         'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
         'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
         'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
@@ -2364,7 +2364,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
             env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
         )
     except subprocess.TimeoutExpired as exc:
-        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
+        raise SnapshotCheckError(
+            f'{what} did not finish in {_PROBE_TIMEOUT} s. Check disk access and try again.'
+        ) from exc
     except OSError as exc:
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
@@ -2801,7 +2803,8 @@ def select_resumable_snapshot(
             if impacts and not landed:
                 if archived is None:
                     archived = archive.member_names(data_dir)
-                names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
+                stamp = format_subyear_time(t)
+                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
                 if wanted := archived.intersection(map(os.path.basename, names)):
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
@@ -2906,6 +2909,7 @@ def select_resumable_snapshot(
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
+        safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
     if not dropped:
         return hf_all, []
     if impacts:

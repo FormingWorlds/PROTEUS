@@ -6796,16 +6796,21 @@ def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
     history['n_impacts_applied'] = range(len(times))
     mesh = data / '1p000_zalmoxis.dat'
     mesh.write_text('structure at 1 yr')
+    orbit = data / '1p000_orbit.nc'
+    orbit.write_bytes(b'orbital response at 1 yr')
     archive.create(str(data))
     archive.extract_latest(str(data))
     assert not (data / '1_int.nc').exists()
     assert (data / '2_int.nc').is_file()
 
     assert not mesh.exists()
+    assert not orbit.exists()
     caplog.clear()
     with caplog.at_level(logging.INFO, logger='fwl'):
         kept, dropped = select_resumable_snapshot(str(tmp_path), history)
     assert mesh.read_text() == 'structure at 1 yr'
+    assert orbit.is_file()
+    assert orbit.read_bytes() == b'orbital response at 1 yr'
     assert sum('archived files in' in m for m in caplog.messages) == 1
     assert kept['Time'].tolist() == [1]
     assert dropped == times[1:]
@@ -6987,6 +6992,7 @@ def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
     assert valid in str(err.value)
     if how == 'timeout':
         assert run.timeout == 120
+        assert 'try again' in str(err.value)
 
 
 def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):

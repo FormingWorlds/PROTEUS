@@ -20,7 +20,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.2"
+config_version = "3.3"
 
 # Code execution, outputs, time-stepping, convergence
 [params]

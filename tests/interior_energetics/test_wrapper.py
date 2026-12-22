@@ -2831,6 +2831,7 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = ic
+    interior_o.trap_snapshot = object()
     atmos_o = MagicMock()
 
     with (
@@ -2840,7 +2841,10 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
         ),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
+        run_interior(
+            {}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False, write_data=False
+        )
+    assert interior_o.trap_snapshot is None
     return hf_row
 
 
@@ -9461,3 +9465,46 @@ def test_run_interior_hands_the_config_to_the_rheology():
     cap = 4.0 / 3.0 * interior_o.visc[0] / 1e-15
     assert interior_o.bulk_visc[0] == pytest.approx(cap, rel=1e-12)
     assert interior_o.bulk_visc[0] > 1e10 * interior_o.visc[0] / interior_o.phi[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+@pytest.mark.parametrize('stop', [None, 15])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, monkeypatch):
+    """A fatal step bound must preserve the unsaved row and the reason for the stop."""
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils import julia_env
+    from proteus.utils.coupler import WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.helper import CommentFromStatus
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', stop)
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    error = solver.AragogStepBoundError(90, 100, 95, 500001, 500000)
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    _, trial = _make_run_interior_state()
+    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
+    if history == 'accepted':
+        WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    else:
+        accepted = None if history == 'absent' else accepted.iloc[:0]
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 2
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step') as retry,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
+    assert caught.value is error
+    retry.assert_not_called()
+    assert interior.aragog_fail_count == 2
+    expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
+    assert (tmp_path / 'status').read_text().splitlines() == expected
+    if history != 'accepted':
+        assert not (tmp_path / 'runtime_helpfile.csv').exists()
+        return
+    saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
+    assert saved.Time.tolist() == [80.0, 90.0]

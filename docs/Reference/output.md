@@ -20,10 +20,13 @@ output/<run_name>/
         plot_interior.png
         ...
     data/                   # Module-specific output files
-        <iter>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
-        <iter>_int.nc       # Interior profiles (NetCDF, per snapshot)
+        <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
+        <time>_int.nc       # Aragog interior profile (NetCDF)
+        <year>.json         # SPIDER interior state (whole-year name)
+        tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
+        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
-        <iter>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
+        <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
         ...
     observe/                # Synthetic observations (if enabled)
@@ -34,6 +37,35 @@ output/<run_name>/
 `<source>` is `outgas`, `profile`, or `offchem`, depending on
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
+
+## Orbit snapshots
+
+The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
+The star-planet model `sp1d` writes no orbit snapshot.
+NetCDF checks the Fletcher32 checksum of each array chunk on read.
+If the check fails, PROTEUS treats the snapshot as damaged.
+The check can miss damage that affects both the data and the checksum.
+The time in years has three decimal places, with `p` for the decimal point.
+For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
+See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
+
+| Attribute | Meaning |
+|---|---|
+| `model`, `module` | Satellite orbit model and tidal response module |
+| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
+| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+
+| Array | Meaning |
+|---|---|
+| `nmk` | Degree, order and frequency index for each mode |
+| `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |
+| `planet_real`, `planet_imag`, `satellite_real`, `satellite_imag` | Real and imaginary parts of the dimensionless Love numbers per mode |
+| `phi`, `tides` | Melt fraction and tidal heating in W/kg per interior cell |
+| `ecc_history`, `band_history` | Pairs of time in years and eccentricity, and the last two relative distances from resonance |
 
 ## Status codes
 
@@ -358,7 +390,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `trap_w_matrix_over_vf` | `1` | matrix speed at the top of the front over the front speed, 0 in the layer scheme | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_exited` | `1` | mush nodes that reached the porosity floor this step, layer scheme | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_frac_bound` | `1` | mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed | `outgas/trap_bookkeeping.py` | always |   |
-| `trap_n_substeps` | `1` | drainage sub-steps of the layer scheme this step | `outgas/trap_bookkeeping.py` | always |   |
+| `trap_n_substeps` | `1` | drainage attempts this step, including rejected sub-steps | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_mush` | `1` | mush nodes of the whole mesh, layer scheme; 0 in the front scheme | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
 | `trap_kg_returned` | `kg` | volatile mass trapping returned to the melt this step, by remelting or by drainage | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_Phi_ocean` | `1` | melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |

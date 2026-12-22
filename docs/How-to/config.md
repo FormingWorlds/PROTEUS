@@ -1,6 +1,7 @@
 # Configuration file
 
 PROTEUS uses [TOML](https://toml.io/en/) to structure its configuration files.
+Write numeric settings as numbers. For example, `planet.mass_tot = 1.0` is a number but `"1.0"` is a string.
 This page lists all parameters with their types, defaults, and descriptions.
 For topic-specific parameter guides, see the **configuration reference** pages:
 
@@ -35,6 +36,8 @@ runs the same modules with a grey atmosphere in place of AGNI. It takes about
 45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
 rows. The wall time of both runs is shorter on a machine with several free
 cores.
+Both examples use a [reference solve](../Explanations/fo2_start.md) at IW+2 to set the initial
+oxygen budget, then conserve oxygen apart from losses to space.
 
 **Where to find the default for each parameter.** The configuration reference
 pages listed above give the default value of every parameter in their
@@ -78,9 +81,10 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.2"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
-
-Why refuse a file that would still load? Each version changed defaults that an older file can rely on without stating them, so the file would run differently and not say so. The table lists these settings.
+Set `config_version = "3.3"` in each configuration file.
+PROTEUS refuses other versions because an omitted setting can change the result.
+It treats a missing version as 3.0.
+The table lists the relevant defaults.
 
 | Version | Setting | Value before | Default now |
 |---|---|---|---|
@@ -88,14 +92,36 @@ Why refuse a file that would still load? Each version changed defaults that an o
 | 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
 | 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
+| 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
 
-Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column. One command translates a 3.0 or a 3.1 file:
+By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
+The first output row can have another offset if the starting temperature differs.
+Later solves find the offset that matches the available oxygen.
+For a fixed offset, set `planet.fO2_source = "user_constant"`.
+The default oxygen law requires a chemistry solver and element budgets.
+PROTEUS refuses it with dummy outgassing or initial partial pressures (`planet.volatile_mode = "gas_prs"`).
+
+For the ZEPHYRUS dispatcher, an omitted `escape.reservoir` selects `pxuv`.
+The default for `escape.hill_clamp` is off and the default for `escape.zephyrus.tidal` is on.
+Version 3.0 uses `outgas`, with the clamp on and the tidal correction off.
+The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column.
+
+### Translate a configuration file
+
+Use this command for versions 3.0 through 3.2.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool writes the old value of each setting that changed after the version of the file, wherever the file leaves it unset, with one exception, the gas continuum. A 3.1 file therefore gets at most the 2 spectral settings. The tool keeps every value that PROTEUS still reads, removes the retired keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power` with the comments on their lines, keeps all other comments, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
+The tool preserves explicit settings that PROTEUS reads.
+For omitted settings it writes the defaults of the input version, except for the gas continuum.
+For example, a 3.1 file can receive both spectral settings and `planet.fO2_source = "user_constant"`.
+A 3.2 file receives only the oxygen setting if absent.
+To use the new default, delete the corresponding line from the translated file.
+
+The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
+It preserves comments except those on the lines it removes.
 
 !!! warning "Results of AGNI runs change with version 3.2"
     Both migration tools print a notice after `Wrote` for an AGNI or grid file from before 3.2 that omits `atmos_clim.continua`. They leave the key unset. AGNI includes the [gas continuum](../Explanations/model.md#the-gas-continuum) by default when it uses a spectral file. Set `atmos_clim.continua = false` only for a comparison.
@@ -104,7 +130,21 @@ The tool writes the old value of each setting that changed after the version of 
 
     The [steam test](../Validation/atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) uses Proudspire 64, the default for new files. At 600 K with a water inventory of 270 bar, AGNI emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
 
-A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under an older version is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to the current version in one step by `tools/migrate_config_v2_to_v3.py`.
+For a grid, translate the reference configuration as well, because the tool updates only the version in the grid file.
+Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
+
+### Resume a run
+
+1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
+2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and version 3.3 implies `from_O_budget`. In all four versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
+3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
+4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
+
+Even an explicit request for `from_O_budget` with `ic_chemistry` requires the original oxygen seed.
+The first chemistry solve sets this initial oxygen mass in kg.
+The row selected for the restart must contain a finite, positive `O_kg_seed`.
+If the saved run has no seed, start a new run to set one.
+To keep the oxygen mass of the saved row instead, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 

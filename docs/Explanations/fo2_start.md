@@ -2,7 +2,11 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-The short answer: one chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. By default this solve runs on the start state at a reference temperature of 2173 K, fully molten, so the set offset holds at 2173 K; with `planet.elements.O_seed_at = "start"` it holds at the start state. The oxygen mass of that solve becomes the budget of the run. Later, escape, the escape floor, desiccation and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
+The first chemistry solve sets the oxygen budget for a fully molten mantle at 2173 K by default. It holds the oxygen fugacity (fO$_2$) at the offset from the iron-wüstite (IW) buffer set by `outgas.fO2_shift_IW`. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
+
+Later solves find the fO$_2$ that matches the available mass of free oxygen. Escape, the escape floor and desiccation can remove oxygen. A giant impact can both strip oxygen from the atmosphere and deliver oxygen to the planet.
+
+The defaults are `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. To set the budget at the start state instead, use `planet.elements.O_seed_at = "start"`.
 
 ## Terms used on this page
 
@@ -18,9 +22,9 @@ The short answer: one chemistry solve holds the oxygen fugacity (fO$_2$) at a se
 - **Reference temperature** $T_\mathrm{ref}$: the temperature at which the start offset holds, `planet.elements.O_seed_T` \[K\].
 - **Start temperature** $T_0$: the magma temperature of the first output row, row 0 \[K\].
 
-## How to turn it on
+## How to set up the start mode
 
-Set 3 options:
+This example states the two defaults explicitly and sets the offset to IW$-$2.
 
 ```toml
 [planet]
@@ -132,7 +136,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - **Reference seed.** The code warns when the seed at $T_\mathrm{ref}$ fails and the seed is made at the start state (first call, above).
 - **Start offset.** With `O_seed_at = "start"`, or after a reference seed falls back: in the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above). With atmodeller and a seed below 1000 K this warning can fire on a correct start ([why](../Reference/api/outgas_fo2_start.md#the-start-offset-warning)).
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
-- **Small seed.** The code warns when the seed is at or below `outgas.mass_thresh` \[kg\]. Lower the threshold for such a planet ([why](../Reference/api/outgas_fo2_start.md#the-small-seed-warning)).
+- **Small seed.** The code warns when the seed is at or below `outgas.mass_thresh` \[kg\]. Lower the threshold below the seed mass to keep the oxygen budget as the constraint, or set `planet.fO2_source = "user_constant"` to fix the IW offset without conserving free oxygen ([why](../Reference/api/outgas_fo2_start.md#the-small-seed-warning)).
 - **Extrapolated seed.** The code warns once, at the first output row, when the seed was made outside the data range of its IW buffer: 1000 to 3000 K, or 833 to 3000 K with atmodeller, which uses its own buffer below 1000 K (data from 833 to 1184 K).
 - **Errors.** The run stops when the seed at the start state is not a finite mass above 0 (a reference seed that is not falls back to the start state first), or when a later `O_kg_total` is not finite or is below 0. It also stops when `O_kg_seed` is not finite and above 0 at a resume in this mode, or at a chemistry solve after the initialisation stage, as a seed made then would hold the O of a later state. Start a new run; with `O_mode = "kg"`, a resumed run keeps the O of its last row.
 

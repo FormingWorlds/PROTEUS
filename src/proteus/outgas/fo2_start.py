@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
@@ -57,6 +58,82 @@ def refuse_late_seed(config: Config, hf_row: dict, *, initial: bool) -> None:
             'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
             'the run; a seed made now would hold the O of a later state. Start a new run. With '
             'planet.elements.O_mode = "kg", a resumed run keeps the O of its last row.'
+        )
+
+
+def check_resume_oxygen(
+    config: Config, config_path: Path | str, output_dir: Path | str
+) -> None:
+    """Refuse an implicit change of oxygen law before any resume write.
+
+    Parameters
+    ----------
+    config
+        Requested configuration with defaults applied.
+    config_path
+        Input file that identifies the user's explicit choices.
+    output_dir
+        Run directory with the original configuration in init_coupler.toml.
+    """
+    from proteus.config import read_config
+
+    try:
+        requested = read_config(config_path).get('planet', {})
+    except (OSError, ValueError):
+        requested = {}
+    if not isinstance(requested, dict) or not isinstance(requested.get('elements', {}), dict):
+        raise ValueError(f'Expected planet and planet.elements tables in {config_path}.')
+    explicit_source = 'fO2_source' in requested
+    explicit_mode = 'O_mode' in requested.get('elements', {})
+
+    record = Path(output_dir) / 'init_coupler.toml'
+    try:
+        saved = read_config(record)
+    except (OSError, ValueError):
+        saved = {}
+    version = str(saved.get('config_version'))
+    planet = saved.get('planet', {})
+    elements = planet.get('elements', {}) if isinstance(planet, dict) else None
+    default = source = mode = None
+    if isinstance(planet, dict):
+        if version in ('3.0', '3.1', '3.2'):
+            default = 'user_constant'
+        elif version == '3.3':
+            default = 'from_O_budget'
+        source = planet.get('fO2_source', default)
+        if isinstance(elements, dict):
+            mode = elements.get('O_mode', 'ic_chemistry' if default else None)
+    known_source = source in ('user_constant', 'from_O_budget', 'from_mantle_redox')
+    known_mode = mode in (
+        'ic_chemistry',
+        'kg',
+        'ppmw',
+        'FeO_mantle_wt_pct',
+    )
+    if not (known_source or explicit_source) or not (known_mode or explicit_mode):
+        raise ValueError(
+            f'Cannot determine the oxygen law from {record}. Set the original '
+            'planet.fO2_source and planet.elements.O_mode explicitly to resume.'
+        )
+
+    changes = []
+    if not explicit_source and source != config.planet.fO2_source:
+        changes.append(f'planet.fO2_source = "{source}"')
+    if not explicit_mode and mode != config.planet.elements.O_mode:
+        changes.append(f'planet.elements.O_mode = "{mode}"')
+    if changes:
+        raise ValueError(
+            f'The requested defaults change the oxygen law in {record}. '
+            'To retain the recorded settings, set ' + ' and '.join(changes) + '.'
+        )
+
+    if seeds_o_budget(config) and (
+        (known_source and source != 'from_O_budget') or (known_mode and mode != 'ic_chemistry')
+    ):
+        raise ValueError(
+            f'The oxygen law in {record} supplies no initial O_kg_seed. '
+            'Start a new run to set it, or use planet.elements.O_mode = "kg" '
+            'to keep the oxygen mass of the saved row.'
         )
 
 
@@ -146,7 +223,12 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     attempts fail, raise RuntimeError with both errors.
     """
     offset = float(config.outgas.fO2_shift_IW)
-    T0 = max(float(hf_row['T_magma']), float(config.outgas.T_floor))
+    temperature = float(hf_row['T_magma'])
+    if not np.isfinite(temperature) or temperature <= 0.0:
+        raise RuntimeError(
+            f'T_magma must be finite and above 0 K to set the oxygen budget, got {temperature} K'
+        )
+    T0 = max(temperature, float(config.outgas.T_floor))
     if config.planet.elements.O_seed_at == 'start':
         _seed_at_start(hf_row, solve, T0)
         return None
