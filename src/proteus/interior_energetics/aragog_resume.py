@@ -114,38 +114,6 @@ def pending_structure_update(
     return None
 
 
-def slid_structure(
-    output_dir: str, hf_row: dict
-) -> tuple[StructureSlide | None, tuple[dict, str] | None]:
-    """State of the grid that moves between structure solves, in the snapshot of ``hf_row``.
-
-    Parameters
-    ----------
-    output_dir : str
-        Run directory holding ``data/``.
-    hf_row : dict
-        Row the run resumes from; ``Time`` in yr.
-
-    Returns
-    -------
-    tuple of (StructureSlide or None, tuple of (dict, str) or None)
-        The stored state, and the structure the snapshot was integrated on as in
-        :func:`pending_structure_update`: its row keys and a mesh file with its grid
-        (``zalmoxis_output.dat.prev``). Both None when the snapshot holds no such state.
-    """
-    from proteus.interior_struct.slide import read_slide_state, write_mesh_file
-    from proteus.interior_struct.zalmoxis import get_zalmoxis_output_filepath
-
-    data_dir = os.path.join(output_dir, 'data')
-    snapshot = snapshot_path_for_time(data_dir, float(hf_row['Time']), '_int.nc')
-    state = read_slide_state(snapshot) if os.path.isfile(snapshot) else None
-    if state is None:
-        return None, None
-    mesh_file = get_zalmoxis_output_filepath(output_dir) + '.prev'
-    write_mesh_file(mesh_file, state.grid)
-    return state, (state.row, mesh_file)
-
-
 def refuse_another_mesh(
     output_dir: str, time: float, r_basic, aragog, num_levels: int, config_path: str
 ) -> None:
@@ -223,3 +191,35 @@ def refuse_another_mesh(
         f'{aragog.surface_cell_thickness!r}); the snapshot entropy is put back node by node, so '
         'the resume must build the mesh of the run: set these fields to the values the run used'
     )
+
+
+def slid_structure(
+    output_dir: str, hf_row: dict
+) -> tuple[StructureSlide | None, tuple[dict, str] | None]:
+    """State of the grid that moves between structure solves, in the snapshot of ``hf_row``.
+
+    Parameters
+    ----------
+    output_dir : str
+        Run directory holding ``data/``.
+    hf_row : dict
+        Row the run resumes from; ``Time`` in yr.
+
+    Returns
+    -------
+    tuple of (StructureSlide or None, tuple of (dict, str) or None)
+        The stored state, and the structure the snapshot was integrated on as in
+        :func:`pending_structure_update`: its row keys and a mesh file with its grid
+        (``zalmoxis_output.dat.prev``). Both None when the snapshot holds no such state.
+    """
+    from proteus.interior_struct.slide import read_slide_state, write_mesh_file
+    from proteus.interior_struct.zalmoxis import get_zalmoxis_output_filepath
+
+    data_dir = os.path.join(output_dir, 'data')
+    snapshot = snapshot_path_for_time(data_dir, float(hf_row['Time']), '_int.nc')
+    state = read_slide_state(snapshot) if os.path.isfile(snapshot) else None
+    if state is None:
+        return None, None
+    mesh_file = get_zalmoxis_output_filepath(output_dir) + '.prev'
+    write_mesh_file(mesh_file, state.grid)
+    return state, (state.row, mesh_file)
