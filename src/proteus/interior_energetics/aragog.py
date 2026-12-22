@@ -55,6 +55,12 @@ from proteus.interior_energetics.aragog_phase import (
 )
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
+from proteus.interior_struct.slide import (
+    StructureSlide,
+    slide_structure,
+    slides,
+    write_slide_state,
+)
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -850,6 +856,9 @@ class AragogRunner:
         if defer_dt and getattr(interior_o, 'aragog_solver', None) is not None:
             dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
             interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
+        if solver_was_none and slides(config) and interior_o.structure_slide is not None:
+            # A resume: the grid moves to the end of the step, so the update needs the real dt.
+            AragogRunner._replay_structure_update(config, hf_row, interior_o, dt, hf_all=hf_all)
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
 
         self._config = config
@@ -916,7 +925,12 @@ class AragogRunner:
             _t_setup = time.perf_counter()
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
-            pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
+            slide = pending = None
+            if config.params.resume and slides(config):
+                slide, pending = aragog_resume.slid_structure(dirs['output'], hf_row)
+                interior_o.structure_slide = slide
+            if slide is None:
+                pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
             if pending is None:
                 AragogRunner.setup_solver(config, hf_row, interior_o, dirs['output'])
             else:
@@ -1013,7 +1027,7 @@ class AragogRunner:
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
                         float(np.mean(S_snap)),
                     )
-                    if pending is not None:
+                    if pending is not None and slide is None:
                         AragogRunner._replay_structure_update(
                             config, hf_row, interior_o, dt, hf_all=hf_all
                         )
@@ -1056,7 +1070,11 @@ class AragogRunner:
         dt: float,
         hf_all: pd.DataFrame | None = None,
     ):
-        """Move the solver to the structure of ``hf_row`` and hand it its entropy again."""
+        """Move the solver to the structure of ``hf_row`` and hand it its entropy again.
+
+        With ``interior_struct.zalmoxis.slide_between_updates`` the structure of the row
+        first moves to the end of the step (:mod:`proteus.interior_struct.slide`).
+        """
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
             # Preserve the evolved S field across equilibration resets.
@@ -1068,6 +1086,15 @@ class AragogRunner:
                 S_last = S_block[:, -1] if S_block.ndim > 1 else S_block
                 interior_o._last_entropy = S_last
         else:
+            if slides(config):
+                interior_o.structure_slide = slide_structure(
+                    config,
+                    hf_row,
+                    hf_all,
+                    interior_o.structure_slide,
+                    dt,
+                    interior_o.aragog_solver.parameters.mesh.eos_file,
+                )
             AragogRunner.update_structure(config, hf_row, interior_o)
             AragogRunner.update_solver(dt, hf_row, interior_o, hf_all=hf_all)
         # Refresh before reset() to evaluate new mesh pressures against
@@ -2634,6 +2661,7 @@ class AragogRunner:
                     T_core=aragog_core.core_temperature_state(solver, core_bc),
                     mesh_surface_pressure=mesh_surface_pressure_state(interior_o.aragog_solver),
                     core_profile=aragog_core.frozen_profile(interior_o),
+                    structure_slide=interior_o.structure_slide,
                 )
         except Exception:
             # The row of this step is skipped or the run stops: the solver holds the state
@@ -3404,6 +3432,7 @@ class AragogRunner:
         T_core: float | None = None,
         mesh_surface_pressure: float | None = None,
         core_profile: dict | None = None,
+        structure_slide: StructureSlide | None = None,
     ):
         """Write entropy solver output to NetCDF using SolverOutput.
 
@@ -3436,10 +3465,15 @@ class AragogRunner:
             Surface pressure of the solver's Adams-Williamson mesh [Pa], the
             value fixed at solver setup; a resume rebuilds the same mesh from
             it. None writes nothing.
+        structure_slide : StructureSlide or None
+            Grid of the step and the 2 structure solves it was moved from, for a
+            resume. None writes nothing.
         """
         final = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
         with atomic_target(final) as fpath, nc.Dataset(fpath, mode='w') as ds:
             ds.description = 'Aragog entropy solver output'
+            if structure_slide is not None:
+                write_slide_state(ds, structure_slide)
 
             n_stag = len(out.S_final)
             n_basic = len(out.r_basic)
@@ -3683,6 +3717,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
         ),
         mesh_surface_pressure=mesh_surface_pressure_state(solver),
         core_profile=aragog_core.frozen_profile(interior_o),
+        structure_slide=interior_o.structure_slide,
     )
     # The rewrite above replaces the file, so restore the fO2 profile that
     # the in-loop step appended to it.

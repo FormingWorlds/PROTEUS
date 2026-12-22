@@ -4893,6 +4893,22 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_struct.zalmoxis.slide_between_updates",
+      "toml_section": "interior_struct.zalmoxis",
+      "class": "Zalmoxis",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step of the next one. True needs the zalmoxis structure and the aragog interior.",
+      "doc_source": "attributes",
+      "group_order": 3,
+      "group_position": 6,
+      "group": "Structure update triggers",
+      "group_qualifier": null
+    },
+    {
       "path": "interior_struct.zalmoxis.mesh_max_shift",
       "toml_section": "interior_struct.zalmoxis",
       "class": "Zalmoxis",
@@ -4913,7 +4929,7 @@
       "description": "Maximum fractional radius shift per structure update.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 6,
+      "group_position": 7,
       "group": "Structure update triggers",
       "group_qualifier": null
     },
@@ -4934,7 +4950,7 @@
       "description": "Convergence relaxation time after a mesh update [yr].",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 7,
+      "group_position": 8,
       "group": "Structure update triggers",
       "group_qualifier": null
     },
@@ -14607,6 +14623,18 @@
         "outgas"
       ],
       "doc": "A skin from saturation stays fixed unless atmodeller forms condensates."
+    },
+    {
+      "validator": "slide_between_updates_needs_aragog_on_zalmoxis",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_energetics",
+        "interior_struct"
+      ],
+      "doc": "The grid moves between structure updates only for Aragog on updated Zalmoxis meshes."
     },
     {
       "validator": "sp0d_obliqua_degree_mismatch",

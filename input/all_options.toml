@@ -415,6 +415,7 @@ config_version = "3.2"
         update_interval       = 1e9          # time-cadence ceiling [yr]; the large default leaves refreshes to the dphi/dtmagma/dw triggers; 0 = init only
         update_min_interval   = 0            # min time between updates [yr]
         update_stale_ceiling  = 2.5e4        # recovery after a failed re-solve: re-solve once this time [yr] has passed since the last attempt, if no other trigger fires; 0 = disabled
+        slide_between_updates = false        # move the interior grid between updates with P_surf and the melt fraction (aragog + zalmoxis)
         mesh_max_shift        = 0.05         # max fractional radius shift per update
         mesh_convergence_interval = 10.0     # convergence time after mesh update [yr]
 
