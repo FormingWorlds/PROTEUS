@@ -314,7 +314,7 @@ Limits:
 
 - This rule needs `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the call.
 - A step that keeps its Love numbers counts the power of the call as the energy lost. No forcing frequency moves by more than 2 % in such a step.
-- The mantle receives $D$ over the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, $D$ falls over about 1 planned step length.
+- The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
 
 A resumed run repeats the first step exactly, because `data/<time>_orbit.nc` holds the interior profiles for the trial. After a failed solve, SPIDER lags behind the model time; see [Which interval supplies the heat?](#which-interval-supplies-the-heat) for the column `ps0d_time_yr`. A step that does not reach the model time then takes only its share of $D$: $\Delta t$ divided by the lag.
 
