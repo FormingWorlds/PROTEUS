@@ -122,19 +122,16 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     nguess: int
-        Maximum number of initial-guess samples for the CALLIOPE
-        equilibrium solver. The samples come from a fixed seed, so identical
-        inputs draw the same guesses, and an input that exhausts the samples
-        fails the same way on a rerun. Default 1000.
+        Number of initial guesses in the first search. If CALLIOPE exhausts
+        them without a result, PROTEUS retries once with 10 times this limit.
+        Both searches use seed 42. A fixed-offset search can return a fallback
+        outside an element tolerance. This counts as a result.
     nsolve: int
-        Maximum number of iterations of the CALLIOPE equilibrium
-        solver per call. Default 3000.
+        Limit on function evaluations per root search with fsolve.
     p_guess_max: float
-        Upper bound [bar] of the CALLIOPE Monte-Carlo cold-start surface-
-        pressure draw. Sets where the cold start samples, so raising it helps
-        the solver find a high-pressure (e.g. sub-Neptune) basin faster. It
-        does NOT raise the maximum pressure the solver can accept (CALLIOPE's
-        fixed 1e7 bar box), so it is bounded to (0, 1e7]. Default 1e5.
+        Upper bound [bar] for random partial pressure guesses. This applies
+        to the first draw without a previous solution and to subsequent draws
+        after failed attempts. It does not bound the solution pressure.
     """
 
     include_H2O: bool = field(default=True)
@@ -448,11 +445,15 @@ class Outgas:
     module: str
         Outgassing module to be used. Choices: 'calliope', 'atmodeller', 'dummy'.
     fO2_shift_IW: float
-        Oxygen fugacity relative to Iron-Wustite [log10 units]. With
-        planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start
-        offset that sets the O budget; by default it holds at planet.elements.O_seed_T
-        (2173 K), fully molten, and at the start state with planet.elements.O_seed_at =
-        'start' or when the seed at O_seed_T fails.
+        Offset from the iron-wüstite buffer [dex]. The default oxygen law
+        (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets
+        the free oxygen budget at this offset in a fully molten mantle at
+        planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at =
+        'start' or if the reference solve fails, it uses the start state.
+        With an explicit oxygen budget the offset is an initial guess.
+        With planet.fO2_source = 'user_constant' the offset stays fixed.
+        With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
+        in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent. Escape sets a non-noble element whose reachable mass is below it to its
@@ -462,7 +463,7 @@ class Outgas:
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
-        magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.
+        magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025].
         Not available yet: `true` is rejected when the config loads.
     T_floor: float
         Temperature floor [K]. The outgassing temperature is clamped to
@@ -631,8 +632,8 @@ class Outgas:
 DOC_GROUPS = {
     'Calliope': (
         (
-            'Species switches',
-            'set to `false` to exclude a species from the equilibrium',
+            'Species',
+            'H2O, CO2, N2 and S2 are required',
             (
                 'include_H2O',
                 'include_CO2',
@@ -649,10 +650,9 @@ DOC_GROUPS = {
                 'include_Ar',
                 'include_Kr',
                 'include_Xe',
-                'solubility',
             ),
         ),
-        ('Solver', None, ('nguess', 'nsolve', 'p_guess_max')),
+        ('Solver', None, ('solubility', 'nguess', 'nsolve', 'p_guess_max')),
     ),
     'Atmodeller': (
         (

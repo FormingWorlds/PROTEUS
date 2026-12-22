@@ -39,6 +39,12 @@ describes each step.
 
 ## Physical setup
 
+This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+With the default `false`, every interior module reports zero `F_tidal`.
+The satellite distance then stays constant in `ps0d`.
+The planet can still spin faster or slower as its mass distribution changes.
+
 The physical setup for the orbit and tides tutorial involves defining the 
 properties of the planet and its satellite. For the satellite a data file called 
 `tutorial_earth_moon.json` is included in the `input/tutorials/` directory relative 
@@ -128,7 +134,9 @@ The config at `input/tutorials/tutorial_earth_moon.toml` sets:
   `MgSiO3_Wolf_Bower_2018_1TPa` EOS tables.
 - **Outgassing**: CALLIOPE partitions the hydrogen, carbon, nitrogen and
   sulfur volatiles (among them H$_2$O, CO$_2$, CO, H$_2$, CH$_4$ and N$_2$)
-  between atmosphere and melt at the fO$_2$ = IW+2 buffer.
+  between atmosphere and melt. A [reference solve](../Explanations/fo2_start.md)
+  at IW+2 and 2173 K sets the oxygen inventory for a fully molten mantle.
+  The oxygen fugacity then follows the available oxygen.
 - **Atmosphere**: AGNI computes the radiative fluxes on a prescribed
   temperature profile (`atmos_clim.agni.solve_energy = false`): a dry adiabat
   from the surface, which is held at the magma temperature
@@ -150,7 +158,8 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
-!!! note "Atmosphere settings of the reference run"
+!!! note "Settings of the reference run"
+    The results below use a fixed IW+2 offset (`planet.fO2_source = "user_constant"`).
     The reference run below used the Dayspring spectral file with 48 bands
     (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
     and no gas continuum (`atmos_clim.continua = false`).

@@ -13,7 +13,12 @@ interior mesh into the node above. These tests exercise:
   compaction-limited branch,
 * a uniform column against the analytic rarefaction of the kinematic wave,
 * conservation of the melt of a column plus what leaves it,
-* the matrix deformation time against the load above a node.
+* the matrix deformation time against the load above a node,
+* the bound on the second Runge-Kutta stage: a nearly empty thin node passes
+  on no more melt than it holds, a two-node layer conserves melt and carried
+  mass over its parameter range, a repeated sub-step is shortened by the
+  fraction over its share and the sub-steps after it at most double, and the
+  stops and the guard of a drainage that cannot go on.
 
 See ``docs/How-to/testing.md`` and ``docs/Explanations/test_framework.md``
 for the test framework.
@@ -24,6 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from proteus.outgas import layer_drainage
 from proteus.outgas.compaction import darcy_velocity, drainage_integral
 from proteus.outgas.layer_drainage import (
     PHASE_LIQUID,
@@ -43,6 +49,11 @@ from proteus.outgas.layer_drainage import (
 from proteus.utils.constants import secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+_R_SURF = 6.371e6
+_COARSE_GRAIN = 1.0e-2  # 1 cm grains: fast percolation, so a thin node turns over in years
+_BOUND = 0.42  # solver porosity of both nodes, constant over the step
+_DRAIN_LOG = 'fwl.proteus.outgas.layer_drainage'
 
 # End-member densities with the ten percent contrast of a silicate mush.
 _RHO_S = 4000.0
@@ -739,3 +750,470 @@ def test_a_node_receives_no_more_than_its_free_pore_space():
     # Discrimination: given the whole node as pore space, the upper node fills past 0.3.
     loose = drain_mush_layers(*args, porosity=np.array([0.4, 1.0]), **kwargs)
     assert loose.psi[1] > 0.3
+
+
+def _fed_column(mobility, tau):
+    """Make two nodes of volume 1 and 0.125 m3 with unit areas and compaction times in s."""
+    mob = np.asarray(mobility, dtype=float)
+    return (
+        [np.arange(2)],
+        np.array([1.0, 0.125]),
+        np.ones(2),
+        lambda p, index: mob[index] * p**2,
+        np.asarray(tau, dtype=float),
+    )
+
+
+def _fed_node(mobility=(1.0, 1.0e8), psi=(0.5, 0.0), tau=(1.0, 1.0e-12), seconds=0.4, **kw):
+    """Drain the pair for the given duration [s] with speed proportional to pore melt squared."""
+    return drain_mush_layers(
+        np.asarray(psi, dtype=float), *_fed_column(mobility, tau), seconds, **kw
+    )
+
+
+def _attempts(monkeypatch, *, with_bounds=False):
+    """Record the length [s] and the second-stage share of every sub-step tried."""
+    calls, substep = [], layer_drainage._substep
+
+    def spy(*args):
+        out = substep(*args)
+        calls.append((args[5], out[-1], args[4]) if with_bounds else (args[5], out[-1]))
+        return out
+
+    monkeypatch.setattr(layer_drainage, '_substep', spy)
+    return calls
+
+
+def _two_nodes(top, low, drho_low, psi0, years, rtol):
+    """Drain a layer of two nodes, the upper ``top`` m and the lower ``low`` m thick.
+
+    The upper node has a density contrast of 400 kg/m3, the lower ``drho_low``;
+    the tracer carries the pore melt at concentrations 1 and 2. Asserts that
+    melt and both carried rows held at the end plus what left the layer top
+    equal the start within ``rtol``, and the pore melt lies in [0, solver
+    porosity]. Returns the drainage and the melt volume at the start [m3].
+    """
+    r = np.array([_R_SURF - top - low, _R_SURF - top, _R_SURF])
+    volume, area, centre = node_geometry(r)
+    drho = np.array([drho_low, 400.0])
+    gravity = np.full(2, _G)
+    layers = [np.array([0, 1])]
+
+    def speed(p, index):
+        return darcy_velocity(
+            p, _COARSE_GRAIN, drho[index], gravity[index], 100.0, buoyancy='mixture'
+        )
+
+    psi0 = np.asarray(psi0, dtype=float)
+    tracer = np.vstack([psi0, 2.0 * psi0])
+    out = drain_mush_layers(
+        psi0,
+        layers,
+        volume,
+        area,
+        speed,
+        compaction_times(layers, r, centre, drho, gravity, 1.0e12),
+        years * secs_per_year,
+        tracer=tracer,
+        porosity=np.full(2, _BOUND),
+    )
+    melt0 = float(np.dot(psi0, volume))
+    assert float(np.dot(out.psi, volume)) + out.returned == pytest.approx(melt0, rel=rtol)
+    np.testing.assert_allclose(
+        (out.tracer * volume).sum(axis=1) + out.left, (tracer * volume).sum(axis=1), rtol=rtol
+    )
+    assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
+    return out, melt0
+
+
+@pytest.mark.physics_invariant
+def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
+    """Melt and carried mass of a 119 m and a 100 m node equal the start less what left.
+
+    The upper node starts at a pore melt of 0.001 and the lower at 0.37 with a
+    contrast of 0.01 kg/m3, so the lower node feeds the upper one slowly and the
+    first stage alone sets the sub-step. The upper node fills within the
+    sub-step, and its percolation speed, which grows as the square of its pore
+    melt, rises many times. Without a bound on the second stage the node
+    passes on more than it holds; the clip of the negative stock then adds 8.3 %
+    of the melt and of each carried row. The sub-steps that would overdraw are
+    repeated shorter. A 2000 m pair of nodes, whose second stage stays within
+    its bound, conserves to rounding with no repeat as the control.
+    """
+    for (top, low), drained, repeats in (
+        ((100.0, 119.0), 0.1, True),
+        ((2000.0, 2380.0), 0.0, False),
+    ):
+        out, melt0 = _two_nodes(top, low, 0.01, [0.37, 0.001], 4000.0, rtol=1e-12)
+        # Drainage happened (a fifth of the melt of the thin pair, under 1 % of
+        # the thick one), and only the thin pair repeated a sub-step.
+        assert drained * melt0 < out.returned < 0.9 * melt0
+        assert (out.repeated > 0) is repeats
+
+
+@pytest.mark.physics_invariant
+def test_a_two_node_layer_conserves_melt_and_carried_mass():
+    """Over pore melt, contrast, node thickness and step, nothing is made or lost.
+
+    The pore melt stays within [0, solver porosity], and the melt and both
+    carried rows held at the end plus what left the layer top equal what the
+    layer held at the start, within 1e-10 of it. The rows stay 1 and 2 times
+    the melt, in the nodes and out of the layer, and the step runs to its end.
+    """
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=60, deadline=None, derandomize=True)
+    @given(
+        psi_low=st.floats(0.05, _BOUND),
+        psi_top=st.floats(1.0e-4, _BOUND),
+        drho_low=st.floats(1.0e-3, 400.0),
+        top=st.floats(30.0, 3000.0),
+        ratio=st.floats(0.5, 3.0),
+        years=st.floats(10.0, 1.0e4),
+    )
+    def conserves(psi_low, psi_top, drho_low, top, ratio, years):
+        out, _ = _two_nodes(top, ratio * top, drho_low, [psi_low, psi_top], years, rtol=1e-10)
+        # The rows carry the melt at 1 and 2 per volume, in the nodes and out.
+        np.testing.assert_allclose(out.tracer, [out.psi, 2.0 * out.psi], rtol=1e-9, atol=1e-15)
+        np.testing.assert_allclose(out.left, [out.returned, 2.0 * out.returned], rtol=1e-9)
+        assert out.elapsed == pytest.approx(years * secs_per_year, rel=1e-12)
+
+    conserves()
+
+
+@pytest.mark.physics_invariant
+def test_a_sub_step_after_a_repeat_grows_back():
+    """A fed node completes 10 ms after retries and agrees with a tenfold finer step."""
+    out = _fed_node(seconds=0.01)
+    assert out.repeated >= 2
+    assert out.elapsed == pytest.approx(0.01, rel=1e-12)
+    assert out.n_substeps < 150
+    assert out.psi[1] > 1.0e-4
+    fine = _fed_node(seconds=0.01, substep_fraction=0.01)
+    assert fine.elapsed == out.elapsed
+    np.testing.assert_allclose(out.psi, fine.psi, rtol=1e-9)
+    empty = _fed_node(seconds=0.01, tracer=np.zeros((0, 2)))
+    np.testing.assert_array_equal(empty.psi, out.psi)
+    with pytest.raises(RuntimeError, match='left a node at nan'):
+        _fed_node(mobility=(np.nan, 1.0), psi=(0.3, 0.01))
+
+
+@pytest.mark.physics_invariant
+def test_a_repeated_sub_step_is_shortened_by_the_fraction_over_the_share(monkeypatch):
+    """Check all retries and the growth cap in the first 60 attempts."""
+    calls = _attempts(monkeypatch)
+    for fraction, repeats in ((layer_drainage.SUBSTEP_FRACTION, 3), (0.01, 2)):
+        calls.clear()
+        out = _fed_node(substep_fraction=fraction, max_substeps=60)
+        rejected = [i for i, (_, share) in enumerate(calls) if share > 2 * fraction]
+        assert len(rejected) == out.repeated == repeats
+        assert rejected[0] == 0
+        for i in rejected:
+            dt, share = calls[i]
+            retry, taken = calls[i + 1]
+            assert retry == pytest.approx(dt * fraction / share, rel=1e-14, abs=0)
+            assert taken <= 2 * fraction
+        assert calls[2][0] == pytest.approx(2 * calls[1][0], rel=1e-14, abs=0)
+        lengths = np.array([d for d, _ in calls[1:]])
+        assert np.all(lengths[1:] <= 2.0 * lengths[:-1] * (1.0 + 1e-14))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fraction', [0.5, 0.75, 1.0])
+@pytest.mark.parametrize('mobility', [2.5, 3.7])
+def test_second_stage_never_passes_more_than_the_trial_stock(monkeypatch, fraction, mobility):
+    """At large fractions, retry a share above unity and conserve the initial 0.5 m3."""
+    calls = _attempts(monkeypatch)
+    tracer = np.array([[1.0, 0.0]])
+    out = _fed_node(mobility=(1, mobility), substep_fraction=fraction, tracer=tracer)
+    assert np.all(out.tracer >= 0.0) and out.left[0] > 0.0
+    assert out.tracer[0] @ [1, 0.125] + out.left[0] == pytest.approx(1.0, rel=1e-14)
+    share = 8 * mobility * 0.4**3
+    assert calls[0][1] == pytest.approx(share)
+    assert out.repeated == 1
+    assert calls[1][0] == pytest.approx(0.4 * 0.5 / share)
+    assert out.elapsed == pytest.approx(0.4)
+    assert np.dot(out.psi, [1, 0.125]) + out.returned == pytest.approx(0.5, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+def test_share_equal_to_the_limit_needs_no_repeat(monkeypatch):
+    """At 0.125 s the upper node passes mobility / 64 of its stock."""
+    calls = _attempts(monkeypatch)
+    for fraction, threshold in ((None, 12.8), (0.125, 16.0), (0.75, 64.0), (1.0, 64.0)):
+        for mobility in (threshold - 0.01, threshold, threshold + 0.01):
+            calls.clear()
+            options = {} if fraction is None else {'substep_fraction': fraction}
+            out = _fed_node(mobility=(1, mobility), seconds=0.125, **options)
+            assert calls[0][1] == pytest.approx(mobility / 64)
+            assert out.repeated == int(mobility > threshold)
+            assert out.elapsed == pytest.approx(0.125)
+            if mobility == threshold:
+                # The lower node supplies 1/8 m3/s. The trial pore fraction above is 1/8.
+                released = 0.5 * 0.125 * mobility * 0.125**3
+                assert out.returned == pytest.approx(released, rel=1e-14, abs=0)
+                assert np.dot(out.psi, [1, 0.125]) == pytest.approx(0.5 - released, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+def test_repeated_step_uses_porosity_at_the_shorter_end_time(monkeypatch):
+    """A rejected step consumes no time on the linear porosity ramp."""
+    attempts = _attempts(monkeypatch, with_bounds=True)
+    start, end = np.ones(2), np.array([0.9, 0.8])
+    out = _fed_node(
+        mobility=(1, 1000),
+        porosity_start=start,
+        porosity=end,
+        remelt=np.array([0.3, 0.0]),
+        tracer=np.array([[0.5, 0.0]]),
+        keep=np.ones(1),
+    )
+    assert out.repeated > 0
+    elapsed = 0.0
+    for dt, taken, (lo, hi) in attempts:
+        np.testing.assert_allclose(lo, start + (end - start) * elapsed / 0.4, rtol=1e-14)
+        np.testing.assert_allclose(hi, start + (end - start) * (elapsed + dt) / 0.4, rtol=1e-14)
+        if taken <= 0.2:
+            elapsed += dt
+    assert elapsed == pytest.approx(0.4)
+    np.testing.assert_allclose(out.t_darcy + out.t_matrix, elapsed, rtol=1e-14)
+    # Cooling freezes 0.1 m3 of remelt. Unit partition keeps the tracer concentration at 1.
+    volume = np.array([1.0, 0.125])
+    assert out.psi @ volume + out.returned == pytest.approx(0.4)
+    np.testing.assert_allclose(out.kept, [[0.1, 0.0]], atol=1e-14)
+    np.testing.assert_allclose(out.tracer @ volume + out.left, [0.4], rtol=1e-14)
+    # The fraction of remelt in the outflow lies between 0.5 and 0.6.
+    drained = 0.4 - out.psi[0]
+    assert 0.5 * drained < 0.2 - out.remelt[0] < 0.6 * drained
+
+
+@pytest.mark.physics_invariant
+def test_largest_share_across_open_layers_uses_the_final_pore_space():
+    """The first layer fills its upper node as the porosity falls from 0.2 to 0.1."""
+    psi = np.array([0.5, 0.05, 0.0, 0.5])
+    speed = np.array([0.2, 0.05, 0.0, 0.01])
+    layers = [np.arange(2), np.array([3])]
+    column = (layers, np.ones(4), np.ones(4), lambda p, i: speed[i], np.zeros(4))
+    bounds = (np.array([1.0, 0.2, 0.0, 1.0]), np.array([1.0, 0.1, 0.0, 1.0]))
+    fluxes = layer_drainage._layer_fluxes(psi, *column)
+    new, tracer, _, _, _, share = layer_drainage._substep(
+        psi, np.array([[0.5, 0.0, 0.0, 0.0]]), column, fluxes, bounds, 1.0, 0.2
+    )
+    # Stage 1 sends 0.1 m3. Stage 2 can replace only the 0.005 m3 that leaves.
+    assert new[0] == pytest.approx(0.5 - (0.1 + 0.005) / 2)
+    assert new[3] == pytest.approx(0.5 - (0.005 + 0.00495) / 2)
+    assert tracer[0, 0] == pytest.approx(new[0])
+    assert share == pytest.approx(0.05)
+
+
+@pytest.mark.physics_invariant
+def test_share_uses_the_largest_flux_after_the_inflow_limit():
+    """The upper node frees 0.01 m3 and has room for 0.05 m3 more in 1 s."""
+    fluxes = [(np.array([0.3, 0.01]), None)]
+    rate, _, returned, _, share = layer_drainage._rates(
+        np.full(2, 0.5), None, [np.arange(2)], fluxes, np.ones(2), np.full(2, 0.55), 1.0
+    )
+    np.testing.assert_allclose(rate, [-0.06, 0.05])
+    assert returned == pytest.approx(0.01)
+    assert share == pytest.approx(0.12)
+    for flux, expected in ((0.0, 0.0), (0.01, np.inf)):
+        fluxes = [(np.array([flux]), None)]
+        *_, share = layer_drainage._rates(
+            np.zeros(1), None, [np.arange(1)], fluxes, np.ones(1), np.ones(1), 1.0
+        )
+        assert share == expected
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('carried', [False, True])
+def test_stock_floor_excludes_nodes_outside_the_layer(monkeypatch, carried):
+    """The third node has 100 times the layer maximum and cannot set its rounding scale."""
+    psi = np.array([1.0, 0.5, 100.0])
+    column = ([np.arange(2)], np.ones(3), np.ones(3), None, None)
+    fluxes = [(np.zeros(2), np.zeros(2, dtype=bool))]
+    monkeypatch.setattr(layer_drainage, '_layer_fluxes', lambda *args: fluxes)
+
+    tracer = psi[None, :] * 1.0e-8
+
+    def residual(deficit):
+        """Return the normalised stock after clipping, or None for a rejected state."""
+        change = np.array([0.0, -0.5 - deficit, 0.0])
+
+        def rates(*args):
+            """Return the same rate at both evaluations."""
+            return (
+                np.zeros(3) if carried else change,
+                change[None, :] * 1.0e-8 if carried else np.zeros((1, 3)),
+                0.0,
+                np.zeros(1),
+                0.0,
+            )
+
+        monkeypatch.setattr(layer_drainage, '_rates', rates)
+        try:
+            melt, mass, *_ = layer_drainage._substep(
+                psi, tracer, column, fluxes, (psi, psi), 1.0, 0.2
+            )
+        except RuntimeError as exc:
+            assert 'of its stock' in str(exc)
+            return None
+        assert (melt[1] if carried else mass[0, 1] / 1e-8) == pytest.approx(0.5)
+        return mass[0, 1] / 1e-8 if carried else melt[1]
+
+    assert residual(5e-13) == 0.0
+    assert residual(2e-12) is None
+
+
+@pytest.mark.physics_invariant
+def test_without_a_repeat_the_sub_step_follows_the_step_limit_alone(monkeypatch):
+    """A one-node layer whose speed falls tenfold below a pore melt of 0.48 lengthens its sub-step.
+
+    No sub-step is repeated, so no cap on the growth applies: the second
+    sub-step is about 11.2 times the first, set by the slower node alone, and the step
+    of 40 s ends in 7 sub-steps.
+    """
+    calls = _attempts(monkeypatch)
+    out = drain_mush_layers(
+        np.array([0.5]),
+        [np.arange(1)],
+        np.ones(1),
+        np.ones(1),
+        lambda p, index: np.where(p > 0.48, 1.0, 0.1) * p**2,
+        np.array([1.0e-12]),
+        40.0,
+    )
+    assert out.repeated == 0
+    assert out.elapsed == pytest.approx(40.0, rel=1e-12)
+    assert out.n_substeps == len(calls) == 7
+    assert 11.0 < calls[1][0] / calls[0][0] < 11.3
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.filterwarnings('ignore:overflow encountered in divide:RuntimeWarning')
+def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
+    """A drainage that runs out of sub-steps, or whose repeat cannot shorten, stops and says so.
+
+    With a budget of 1 sub-step the fed empty node repeats its first sub-step
+    and stops with nothing drained; with 2 it drains the repeat only. A node
+    so permeable that its share overflows to infinity gives a repeat of zero
+    length, and the drainage stops at once. Each stop is logged.
+    """
+    caplog.set_level('WARNING', logger=_DRAIN_LOG)
+    one = _fed_node(max_substeps=1)
+    assert (one.n_substeps, one.repeated, one.elapsed, one.returned) == (1, 1, 0.0, 0.0)
+    np.testing.assert_array_equal(one.psi, [0.5, 0.0])
+    two = _fed_node(max_substeps=2)
+    assert (two.n_substeps, two.repeated) == (2, 1)
+    assert 0.0 < two.elapsed < 1.0e-8
+    assert two.psi[1] > 0.0
+    huge = _fed_node(mobility=(4.0e-3, 2.0e307), tau=(1.0, 5.0e-308), seconds=100.0)
+    assert (huge.elapsed, huge.repeated, huge.returned) == (0.0, 1, 0.0)
+    partial = _fed_node(mobility=(1.0, 0.0), seconds=1.0, max_substeps=1)
+    assert partial.elapsed == pytest.approx(0.4)
+    complete = _fed_node(mobility=(1.0, 0.0), seconds=0.4, max_substeps=1)
+    assert complete.elapsed == pytest.approx(0.4)
+    stops = [r.getMessage() for r in caplog.records]
+    assert len(stops) == 4 and all('s undrained' in m for m in stops)
+    assert 'attempts = 1,' in stops[0] and '0 of 0.4 s integrated' in stops[0]
+    assert '100 s undrained' in stops[2]
+    assert '0.6 s undrained' in stops[3]
+
+
+@pytest.mark.physics_invariant
+def test_stalled_column_reports_undrained_time_and_conserves_both_stocks(caplog):
+    """At a mobility ratio of 1e12, all 8 attempts can fail without any transfer."""
+    caplog.set_level('WARNING', logger=_DRAIN_LOG)
+    column = _fed_column((1.0, 1.0e12), (1.0, 1.0))
+    tracer = np.array([[0.7, 0.0], [1e-16, 0.0]])
+    out = drain_mush_layers(
+        np.array([0.5, 0.0]), *column, 0.4, substep_fraction=1.0, max_substeps=8, tracer=tracer
+    )
+    assert (out.n_substeps, out.repeated, out.elapsed) == (8, 8, 0.0)
+    assert out.psi @ column[1] + out.returned == pytest.approx(0.5, rel=1e-14)
+    np.testing.assert_allclose(out.tracer @ column[1] + out.left, tracer[:, 0], rtol=1e-14)
+    warnings = [r for r in caplog.records if r.name == _DRAIN_LOG and r.levelname == 'WARNING']
+    assert len(warnings) == 1
+    assert '0.4 s undrained' in warnings[0].getMessage()
+
+
+@pytest.mark.physics_invariant
+def test_full_turnover_accepts_roundoff_in_the_trial_density():
+    """A small upper node receives the lower node's tracer and passes it on in 1 s."""
+    volume = np.array([620607.2618005902, 0.9195744618976646])
+    out = drain_mush_layers(
+        np.array([volume[1] / volume[0], 0.0]),
+        [np.arange(2)],
+        volume,
+        np.ones(2),
+        lambda p, index: volume[index],
+        np.full(2, 1e-12),
+        1.0,
+        substep_fraction=1.0,
+        tracer=np.array([[1.0, 0.0]]),
+    )
+    assert (out.n_substeps, out.repeated) == (1, 0)
+    assert out.psi @ volume + out.returned == pytest.approx(volume[1], rel=1e-14)
+    np.testing.assert_allclose(out.tracer @ volume + out.left, volume[:1], rtol=1e-14)
+    np.testing.assert_allclose(out.tracer, [[0.5, 0.0]], rtol=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lower_trial', [1.0, 32.0])
+def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch, lower_trial):
+    """A higher trial density in another node or species cannot mask a deficit above 1e-12."""
+    column = _fed_column((1.0, 1.0), (1.0, 1.0))
+    psi = np.full(2, 0.5)
+    tracer = np.array([[1.0, 0.0], [100.0, 100.0]])
+    fluxes = layer_drainage._layer_fluxes(psi, *column)
+
+    def advance(deficit):
+        """Set the upper trial density to 8 kg/m3 and the final one to -8 times deficit."""
+        gain = lower_trial - tracer[0, 0]
+        changes = iter(((gain, 8.0), (-gain, -8.0 * (1.0 + 2.0 * deficit))))
+
+        def rates(*args):
+            """Prescribe the two tracer rates in kg/m3/s."""
+            rate = np.array([next(changes), (0.0, 0.0)])
+            return np.zeros(2), rate, 0.0, np.zeros(2), 1.0
+
+        monkeypatch.setattr(layer_drainage, '_rates', rates)
+        try:
+            _, mass, *_ = layer_drainage._substep(
+                psi, tracer, column, fluxes, (psi, psi), 1.0, 1.0
+            )
+        except RuntimeError as exc:
+            assert 'left a node' in str(exc)
+            return None
+        return mass[0, 1]
+
+    assert advance(0.999e-12) == 0.0
+    assert advance(1.001e-12) is None
+
+
+@pytest.mark.physics_invariant
+def test_the_stage_guard_measures_melt_and_carried_mass_against_their_stock():
+    """A sub-step with no bound on its second stage stops on a negative node, against its stock.
+
+    One sub-step of 0.4 s drives a carried row of 1e-16 in the fed node to
+    -0.00539 of its largest value while the melt stays positive, and one of
+    1.3571e9 s drives a fed node of pore melt 5e-7 to -7.28e-7 of its stock,
+    3.6e-13 in volume fraction. Both stop with the error. The same melt
+    without the carried rows gives a positive state.
+    """
+
+    def substep(psi, mobility, dt, tracer=None):
+        psi = np.asarray(psi, dtype=float)
+        column = _fed_column(mobility, (1.0, 1.0e-12))
+        fluxes = layer_drainage._layer_fluxes(psi, *column)
+        bounds = (np.ones(2), np.ones(2))
+        return layer_drainage._substep(psi, tracer, column, fluxes, bounds, dt, np.inf)
+
+    carried = ([0.5, 0.04], [1.0, 2.82], 0.4)
+    with pytest.raises(RuntimeError, match=r'left a node at -0\.00539 of its stock'):
+        substep(*carried, tracer=np.array([[0.0, 1.0], [1.0e-16, 0.0]]))
+    psi, *_, share = substep(*carried)
+    assert np.all(psi > 0.0) and share > 1.0
+    with pytest.raises(RuntimeError, match=r'left a node at -7\.28e-07 of its stock'):
+        substep([5.0e-7, 0.0], [1.0, 1.0e8], 1.3571e9)

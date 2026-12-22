@@ -258,6 +258,7 @@ def case_deltas(name: str) -> dict:
     deltas = CASE_DELTAS[name]['set']
     protocol = {
         'outgas.fO2_shift_IW': PROTOCOL_FO2_SHIFT_IW,
+        'planet.fO2_source': 'user_constant',
         **PROTOCOL_STOP,
         **RUN_SETTINGS,
         **PROTOCOL_ATMOSPHERE,

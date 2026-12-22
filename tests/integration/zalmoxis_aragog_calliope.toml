@@ -17,7 +17,7 @@
 # solves the mass-radius profile once at the initial condition and the
 # result is held fixed for the rest of the run. The test asserts R_int is
 # constant across rows, which this guarantees by construction.
-config_version = "3.3"
+config_version = "3.4"
 
     [params.out]
         path = "auto"
@@ -54,6 +54,7 @@ config_version = "3.3"
 # Planet: 1 Earth mass with an H-C-N-S volatile inventory so the per-element
 # mass-closure assertions exercise every tracked element.
 [planet]
+    fO2_source = "user_constant"
     mass_tot      = 1.0              # [M_earth]
     # adiabatic_from_cmb keeps the entropy initial condition free of the
     # silicate liquidus lookup, matching the trajectory the coupling test

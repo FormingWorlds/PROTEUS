@@ -24,7 +24,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.3"
+config_version = "3.4"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -145,7 +145,7 @@ config_version = "3.3"
     f_differentiation         = 0.50         # differentiation heat retention [0-1] (accretion only)
 
     # Redox and oxygen budget
-    fO2_source                = "user_constant"  # user_constant | from_O_budget (authoritative O accounting; with O_mode = ic_chemistry the O budget is seeded at outgas.fO2_shift_IW) | from_mantle_redox (tracked Fe3+/Fe2+, requires interior_energetics.module = spider | aragog)
+    fO2_source                = "from_O_budget"  # user_constant | from_O_budget (authoritative O accounting; with O_mode = ic_chemistry the O budget is seeded at outgas.fO2_shift_IW) | from_mantle_redox (tracked Fe3+/Fe2+, requires interior_energetics.module = spider | aragog)
 
     # Initial volatile inventory
     volatile_mode             = 'elements'   # set volatile inventory by: 'elements' | 'gas_prs'
@@ -684,12 +684,12 @@ config_version = "3.3"
         include_Ar            = false
         include_Kr            = false
         include_Xe            = false
-        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
         # Solver
-        nguess                = 1000         # max initial-guess samples for the equilibrium solver
-        nsolve                = 3000         # max solver iterations per call
-        p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
+        solubility            = true         # melt-gas partitioning (false = all in atmosphere)
+        nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
+        nsolve                = 3000         # max function evaluations per fsolve call
+        p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess
 
     [outgas.atmodeller]
         solver_max_steps      = 1024         # root-finder max iterations

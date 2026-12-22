@@ -1281,6 +1281,8 @@ class Interior_t:
 
         # Per-node record of outgas.trap_mode = 'layers', carried between steps.
         self.trap_record = None
+        self.trap_snapshot = None
+        self.trap_seed_snapshot = None
 
         # Melt-redox tracker state (interior_chem/redox.py), created on the first
         # update_melt_redox call under planet.fO2_source = 'from_mantle_redox'.
@@ -1497,6 +1499,28 @@ class Interior_t:
         self.perm = self.porosity * mobility_function(
             self.porosity, float(config.interior_energetics.grain_size)
         )
+
+
+def finish_snapshot(config, dirs, time, interior_o, hf_row):
+    """Append redox data before the layer step takes the file version at time [yr]."""
+    from proteus.interior_chem.redox import store_profile_snapshot
+    from proteus.outgas.node_record_io import snapshot_identity
+    from proteus.utils.helper import format_subyear_time
+
+    interior_o.trap_snapshot = None
+    store_profile_snapshot(config, dirs, time, interior_o, hf_row)
+    if (
+        config.interior_energetics.module == 'aragog'
+        and getattr(config.outgas, 'trap_mode', None) == 'layers'
+        and time > 0
+    ):
+        path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_int.nc')
+        try:
+            st = os.stat(path)
+        except OSError as exc:
+            log.warning('Cannot record %s (%s). A resume skips missing snapshots.', path, exc)
+            return
+        interior_o.trap_snapshot = snapshot_identity(path, time, st)
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):

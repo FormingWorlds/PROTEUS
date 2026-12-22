@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import warnings
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
@@ -64,6 +63,14 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     )
     (Path(output) / 'init_coupler.toml').write_text(text)
     return text
+
+
+def _set_explicit_oxygen_request(p, tmp_path):
+    """Supply the input file that each mock resume reads before the first write."""
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text(
+        'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
 
 
 def _make_proteus_instance(
@@ -112,6 +119,7 @@ def _make_proteus_instance(
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -225,6 +233,60 @@ def _resume_with_patches(p, hf_df, *extra):
 
         with pytest.raises(_StopAfterMeshRestore):
             p.start(resume=True, offline=True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['dummy', None])
+def test_resume_passes_impact_snapshot_limits(tmp_path, module):
+    """Require a full post-init step and an active accretion module for replay."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.accretion.module = module
+    select = MagicMock(side_effect=_StopAfterMeshRestore)
+    _resume_with_patches(
+        p, _make_hf_df(), patch('proteus.utils.coupler.select_resumable_snapshot', select)
+    )
+    assert select.call_args.kwargs['min_rows'] == p.loops['init_loops'] + 2
+    assert select.call_args.kwargs['replay_impacts'] is (module is not None)
+
+
+@pytest.mark.unit
+def test_resume_uses_the_history_returned_by_the_snapshot_selector(tmp_path):
+    """Resume at the last retained row when the final snapshot is incomplete."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    kept = _make_hf_df()
+    history = pd.concat([kept, kept.iloc[[-1]].assign(Time=500.0)], ignore_index=True)
+    select = patch(
+        'proteus.utils.coupler.select_resumable_snapshot', return_value=(kept, [500])
+    )
+
+    _resume_with_patches(p, history, select)
+
+    assert p.hf_all['Time'].tolist() == [0, 100, 200, 300, 400]
+    assert p.hf_row['Time'] == pytest.approx(400.0)
+
+
+@pytest.mark.unit
+def test_short_resume_preserves_snapshots(tmp_path):
+    """Refuse a four-row history after a torn fifth pair and keep both halves."""
+    from netCDF4 import Dataset
+
+    from proteus.utils.coupler import select_resumable_snapshot
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy')
+    p.config.atmos_clim.module = 'agni'
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for time in (300, 400):
+        (data / f'{time}.json').write_text('{"data": {"S": [1.0, 2.0]}}')
+    with Dataset(data / '300_atm.nc', 'w') as ds:
+        ds.createDimension('x', 1)
+    (data / '400_atm.nc').write_bytes(b'torn')
+    before = {path.name: path.read_bytes() for path in data.iterdir()}
+
+    select = patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot)
+    with pytest.raises(RuntimeError, match='too short to be resumed after dropping'):
+        _resume_with_patches(p, _make_hf_df(), select)
+    assert {path.name: path.read_bytes() for path in data.iterdir()} == before
 
 
 @pytest.mark.unit
@@ -796,6 +858,9 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
         repr(overrides)
     )
     with ExitStack() as stack:
+        check_oxygen = stack.enter_context(
+            patch('proteus.outgas.fo2_start.check_resume_oxygen')
+        )
         for target in _START_PATCHES:
             stack.enter_context(patch(target))
         stack.enter_context(patch('proteus.proteus.CleanDir'))
@@ -810,6 +875,7 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
     record = (tmp_path / 'init_coupler.toml').read_text()
     assert "'interior_energetics.aragog.allow_resume_law_change': False" in record
     p.config.write.assert_called_once()
+    check_oxygen.assert_not_called()
 
 
 @pytest.mark.unit
@@ -1165,19 +1231,18 @@ _MODULE_CONFIG = 'proteus.utils.coupler.print_module_configuration'
 
 
 def _in_solver_callback(stop):
-    """The error a C solver raises when `stop` comes from its Python callback: CVODE of
-    scikits.odes (the Aragog solve) gives SystemError with `stop` as its context."""
+    """Simulate a C solver that wraps a stop from a Python callback."""
     exc = SystemError('the right-hand side routine failed')
     exc.__context__ = stop
     return exc
 
 
 @pytest.mark.unit
-def test_cvode_wraps_or_drops_a_stop_in_its_callback():
-    """The premise of the solver-callback cases below, with the real CVODE: a SystemExit
-    from the right-hand side comes back as SystemError with the stop as its context, or
-    CVODE drops it and reports a failed solve; it never passes through as SystemExit."""
-    cvode = pytest.importorskip('scikits_odes_sundials.cvode')
+def test_cvode_propagates_a_stop_in_its_callback():
+    """The Aragog binding must propagate a stop from inside a CVODE step."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     calls = []
 
     def rhs(t, y, ydot):
@@ -1186,13 +1251,10 @@ def test_cvode_wraps_or_drops_a_stop_in_its_callback():
             raise SystemExit(143)
         ydot[0] = -y[0]
 
-    try:
-        out = cvode.CVODE(rhs, old_api=False).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
-    except SystemError as err:
-        assert isinstance(err.__context__, SystemExit)
-        assert err.__context__.code == 143
-    else:
-        assert out.flag < 0
+    with pytest.raises(SystemExit) as exc:
+        cvode.CVODE(rhs, rtol=1e-8, atol=1e-8).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
+    assert exc.value.code == 143
+    assert len(calls) == 5
 
 
 def _stop_with(exc, code_first, seen, dirs):
@@ -5095,6 +5157,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -5188,7 +5251,7 @@ def _run_resumed_loop_until_stop(
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1)
+        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1, trap_snapshot=None)
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
         mock_spectrum = stack.enter_context(patch('proteus.star.wrapper.get_new_spectrum'))
@@ -5481,10 +5544,95 @@ def test_solvus_override_skips_an_unphysical_solvus(tmp_path, r_solvus_frac):
 
 @pytest.fixture
 def cvode_missing(monkeypatch):
-    """Make ``import scikits_odes_sundials.cvode`` fail as on a machine without CVODE."""
-    # aragog reads its CVODE flag once, at first import: load it before hiding the module.
-    pytest.importorskip('aragog.solver.entropy_solver')
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    """The solver cannot use the extension even if another CVODE package imports."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    monkeypatch.setattr(cvode, 'IMPORT_ERROR', 'sundials4py==7.9.0 required')
+
+
+def test_step_bound_on_resume_preserves_the_original_helpfile(tmp_path):
+    """A first failed call must not save the shorter history from snapshot selection."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV, ZeroHelpfileRow
+
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.interior_energetics.heat_tidal = False
+    p.config.atmos_clim.module = 'dummy'
+    frame = pd.DataFrame([ZeroHelpfileRow() | row for row in _make_hf_df().to_dict('records')])
+    frame.loc[len(frame)] = {**frame.iloc[-1], 'Time': 500.0}
+    path = tmp_path / 'runtime_helpfile.csv'
+    frame.drop(columns='escape_dt_limit').copy().assign(retired=17).to_csv(
+        path, sep='\t', index=False
+    )
+    before = path.read_bytes()
+    error = solver.AragogStepBoundError(400, 500, 450, 500001, 500000)
+
+    def select(output, history, **kwargs):
+        """The last row has no complete snapshot."""
+        return history.iloc[:-1].copy(), [500]
+
+    with patch('proteus.interior_energetics.aragog.AragogRunner') as runner:
+        runner.return_value.run_solver.side_effect = error
+        caught = _resume_through_first_interior_step(
+            p,
+            run_interior,
+            patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
+            patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+            patch('proteus.utils.coupler.select_resumable_snapshot', select),
+        )
+    assert caught is error, repr(caught)
+    assert 'retired' not in p.hf_all and 'escape_dt_limit' in p.hf_all
+    assert p.hf_all.Time.iloc[-1] == pytest.approx(400.0)
+    assert path.read_bytes() == before
+
+
+def test_step_bound_after_a_resumed_step_writes_the_accepted_row(tmp_path):
+    """The first accepted step must reach disk even if the next step fails."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_energetics.heat_tidal = False
+    frame = _make_resume_checkpoint_df()
+    path = tmp_path / 'runtime_helpfile.csv'
+    WriteHelpfileToCSV(str(tmp_path), frame)
+    before = path.read_bytes()
+    error = solver.AragogStepBoundError(500, 600, 550, 500001, 500000)
+
+    def advance(dirs, config, history, row, interior, **kwargs):
+        """Accept one step without a snapshot and fail the next."""
+        if len(history) == 5:
+            return
+        assert path.read_bytes() == before
+        with patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV):
+            run_interior(dirs, config, history, row, interior, **kwargs)
+
+    with (
+        patch('proteus.proteus.is_write_snapshot', return_value=False),
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        _run_resumed_loop_until_stop(
+            p, frame, advance, lambda *args, **kwargs: None, terminate_after=2
+        )
+    assert caught.value is error
+    assert pd.read_csv(path, sep='\t').Time.tolist() == [0, 100, 200, 300, 400, 500]
+
+
+@pytest.mark.parametrize('status', [0, 1])
+def test_resume_without_cvode_marks_interrupted_run_as_failed(tmp_path, cvode_missing, status):
+    """An interrupted run keeps its history but loses the running status on setup failure."""
+    p = _make_proteus_instance(tmp_path, interior_module='aragog')
+    p.config.interior_energetics.aragog.solver_method = 'cvode'
+    (tmp_path / 'status').write_text(f'{status}\nInterrupted\n')
+    path = tmp_path / 'runtime_helpfile.csv'
+    path.write_bytes(b'original history')
+    with pytest.raises(ImportError, match='bash tools/get_cvode.sh'):
+        p.start(resume=True, offline=True)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
+    assert path.read_bytes() == b'original history'
 
 
 def test_start_stops_before_touching_output_when_aragog_lacks_cvode(
@@ -6301,9 +6449,11 @@ def test_chemistry_target_snapshot_written_only_at_a_crossed_target(
     with (
         patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot') as mock_write,
         patch('proteus.utils.coupler.WriteHelpfileToCSV') as mock_csv,
+        patch.object(p, '_save_orbit') as save_orbit,
     ):
         result = p._write_chemistry_target_snapshot()
 
+    assert save_orbit.call_count == int(written)
     assert result is written
     assert mock_write.call_count == int(written)
     # the helpfile goes to disk with the snapshot, so a resume sees the snapshot's row
@@ -6918,3 +7068,218 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'saved, request_text, mode, expected_seed',
+    [
+        pytest.param(
+            'config_version = "3.4"\n', '', 'start', (4.2e20, 2173.0), id='budget-default'
+        ),
+        pytest.param(
+            '',
+            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n',
+            'start',
+            (4.2e20, 2173.0),
+            id='explicit-law',
+        ),
+        pytest.param(
+            'config_version = "3.2"\n',
+            'planet.fO2_source = "user_constant"\n',
+            'fixed',
+            (0.0, 0.0),
+            id='fixed-offset',
+        ),
+    ],
+)
+def test_resume_restores_oxygen_for_the_requested_law(
+    tmp_path, saved, request_text, mode, expected_seed
+):
+    """Resume with the last oxygen mass after escape and keep the seed only in start mode."""
+    p, laws = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, mode)
+    p.config_path.write_text(request_text)
+    (tmp_path / 'init_coupler.toml').write_text(saved + laws)
+    hf = _seeded_helpfile(tmp_path, 0.6)
+    last_mass = hf['O_kg_total'].iloc[-1]
+
+    error = _resume_to_init_star(p, hf_df=hf)
+
+    assert error is None, repr(error)
+    assert p.hf_row['O_kg_total'] == last_mass < 4.2e20
+    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == expected_seed
+
+
+@pytest.mark.unit
+def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
+    """The implicit oxygen law must match the saved run on every attempt."""
+    p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, 'start')
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text('config_version = "3.4"\n')
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'config_version = "3.2"\n' + record.read_text()
+    record.write_text(saved)
+    status = tmp_path / 'status'
+    status.write_text('1\n')
+    for _ in range(2):
+        error = _resume_to_init_star(p)
+        assert isinstance(error, ValueError), repr(error)
+        assert 'user_constant' in str(error)
+        assert record.read_text() == saved
+        p.config.write.assert_not_called()
+        assert status.read_text() == '1\n'
+
+    p.config_path.write_text(
+        'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+    status.write_text('10\n')
+    error = _resume_to_init_star(p)
+    assert status.read_text() == '10\n'
+    assert isinstance(error, ValueError), repr(error)
+    assert 'O_kg_seed' in str(error)
+    assert record.read_text() == saved
+    p.config.write.assert_not_called()
+
+
+@pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module'])
+def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
+    """Read the latest heat file only when the selected row lacks a saved response."""
+    from proteus.orbit.common import Tides_t
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.orbit.module = 'obliqua'
+    p.config.orbit.planet_satellite_model = None if source == 'module' else 'ps1d'
+    p.config.orbit.satellite.include_satellite = source != 'module'
+    tides = Tides_t(needs_response=source == 'fallback')
+    if source == 'snapshot':
+        tides.add('planet', 'satellite')
+        tides.add('satellite', 'planet')
+    restore = MagicMock(return_value=tides)
+    _resume_with_patches(p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', restore))
+    restore.assert_called_once_with(
+        p.config.orbit, p.directories['output/data'], p.hf_row, p.interior_o
+    )
+    assert p.hf_row['Time'] == pytest.approx(400.0)
+    assert p.tides_o is tides
+    if source == 'snapshot':
+        p.interior_o.resume_tides.assert_not_called()
+    else:
+        p.interior_o.resume_tides.assert_called_once_with(p.directories['output'])
+
+
+def test_first_pass_stop_without_satellite_response_writes_helpfile(tmp_path):
+    """A stop before the first tidal response must leave a readable row."""
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    def stop(*args):
+        """End the run with the first orbit still unevaluated."""
+        p.finished_both = True
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.orbit.wrapper.run_orbit', side_effect=stop),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=4,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert len(rows) == p.loops['total'] == 1
+    assert not p.tides_o.interactions
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+def test_chemistry_target_without_response_writes_helpfile(tmp_path):
+    """The chemistry target still records its row without an orbit to save."""
+    from proteus.orbit.common import Tides_t
+
+    p = _chemistry_target_proteus(tmp_path, [15.0])
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+    p.tides_o = Tides_t()
+    with (
+        patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot'),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV') as write,
+    ):
+        assert p._write_chemistry_target_snapshot()
+    write.assert_called_once_with(p.directories['output'], p.hf_all)
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+@pytest.mark.parametrize(
+    'stop, write_mod',
+    [(1, 1), (5, 1), (5, 3), (None, 2)],
+    ids=['initial', 'later', 'between', 'normal'],
+)
+def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
+    """Only a normal stop writes the final orbit between scheduled snapshots."""
+    import netCDF4 as nc
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ExtendHelpfile,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+    from proteus.utils.helper import format_subyear_time
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    p.config.orbit.module = 'obliqua'
+
+    def exhaust_oxygen(*args):
+        """Mark the discarded trial with a different heating rate and spectrum."""
+        p.interior_o.phi = np.array([0.5])
+        p.interior_o.tides = np.array([1e-7])
+        for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
+            response = p.tides_o.add(*pair)
+            response.nmk = np.array([[2, 2, 1]])
+            response.sigma = np.array([1e-5])
+            response.LNk = np.array([0.5 - 0.01j])
+        p.tides_o.dt_yr = 0.5
+        if p.loops['total'] == stop:
+            p.tides_o.dt_yr = 0.25
+            p.tides_o.get('satellite', 'planet').LNk *= 2
+            p.interior_o.tides *= 2
+            raise OxygenTraceSpent(0.0, 1.0)
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.orbit.wrapper.init_orbit'),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+        patch(
+            'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
+            side_effect=exhaust_oxygen,
+        ),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=6,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert p.o_trace_stop == (stop is not None)
+    assert len(rows) == (6 if stop is None else stop)
+    assert rows.Time.iloc[-1] == p.hf_row['Time']
+    assert (rows.Time.iloc[-1] > 0) == (stop != 1)
+    times = list(rows.Time.iloc[::write_mod])
+    if stop is None:
+        times.append(rows.Time.iloc[-1])
+    paths = [tmp_path / 'data' / (format_subyear_time(t) + '_orbit.nc') for t in times]
+    assert set((tmp_path / 'data').glob('*_orbit.nc')) == set(paths)
+    with nc.Dataset(paths[-1]) as ds:
+        assert ds.Time == times[-1]
+        assert ds.dt_yr == pytest.approx(0.5)
+        assert ds['satellite_imag'][0] == pytest.approx(-0.01)
+        assert ds['tides'][0] == pytest.approx(1e-7)

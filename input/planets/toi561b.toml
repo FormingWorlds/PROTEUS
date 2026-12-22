@@ -1,7 +1,7 @@
 # PROTEUS configuration file for TOI-561 b.
 # Includes a orbit.parameterized migration track
 
-config_version = "3.3"
+config_version = "3.4"
 
 [atmos_chem]
 Kzz_const = "none"
@@ -187,7 +187,7 @@ tau_migration = 1e7
 T_floor = 700.0
 solver_rtol = 0.0001
 solver_atol = 1e-06
-fO2_shift_IW = 4  # [dex] relative to the iron-wustite buffer
+fO2_shift_IW = 4  # Offset from IW [dex] used to set the oxygen budget, by default at the fully molten reference state.
 module = "calliope"
 
 [outgas.calliope]

@@ -97,7 +97,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
 - This case checks pure steam. The first case tests gas mixtures. None of its 9 states contains HCN, O$_3$ or OCS.
 
 ??? info "Test details"
-    - Reference: Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015), digitised from Hamano et al. (2015) Fig. 12a; data in `res/literature_data/runaway` of AGNI. Stored OLR of the default file in `tests/data/agni_runaway/olr.json`.
+    - Reference: The AGNI files in `res/literature_data/runaway` contain a 2020 DataThief reading of the Goldblatt, Kopparapu and Hamano curves in Fig. 12a of Hamano et al. (2015). An independent reading of the PDF vector paths in `tests/validation/data/agni_runaway/hamano2015_fig12a.csv` includes the Hamano curve at 1300 K. The first shared grid point on that curve is at 1325 K. Stored OLR of the default file in `tests/data/agni_runaway/olr.json`.
     - Tolerance: at 425 to 1500 K, inside \[lowest curve $- s/2$, highest curve $+ s/2$\] of the curves present; mean over 400 to 1500 K in \[264.7, 308.3\] W m$^{-2}$; every temperature equal to its stored value within relative 1e-4. The extended published range alone would pass a change of 5 %.
     - Needs: the Julia AGNI installation; the test skips unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_default_spectral_file_reproduces_the_runaway_radiation_limit`

@@ -2,7 +2,7 @@
 # The Earth analogue of input/tutorials/tutorial_earth.toml at 1.5 AU, under a grey (dummy)
 # atmosphere so that a run takes minutes, with 4e18 kg of N and outgas.trap_mode = "layers".
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params.out]
     path    = "tutorial_layer_trapping"
@@ -100,7 +100,7 @@ config_version = "3.3"
 
 [outgas]
     module       = "calliope"
-    fO2_shift_IW = 2.0
+    fO2_shift_IW = 2.0  # Offset from IW [dex] used to set the oxygen budget, by default at the fully molten reference state.
     trap_mode       = "layers"
     [outgas.calliope]
         include_H2O = true
