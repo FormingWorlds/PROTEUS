@@ -7892,20 +7892,36 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
 
 
 @pytest.mark.unit
-def test_a_helpfile_without_the_outgassing_melt_fraction_resumes_with_no_solve_recorded(
-    tmp_path,
+@pytest.mark.parametrize(
+    'called, expected',
+    [([1, 1, 0, 0], [0.4, 0.3, 0.3, 0.3]), (None, [0.4, 0.3, 0.2, 0.05])],
+    ids=['no outgassing after row 2', 'no record of the calls'],
+)
+def test_a_helpfile_without_the_outgassing_melt_fraction_takes_it_from_the_last_solve(
+    tmp_path, called, expected
 ):
-    """A run written before ``Phi_outgas`` resumes with 0, no melt recorded, and keeps its state;
-    a run that has the column gets its value back."""
-    from proteus.utils.coupler import ReadHelpfileFromCSV
+    """A run written before ``Phi_outgas`` resumes with ``Phi_global`` of the last row that ran
+    outgassing, and without a record of the calls with that of each row. The structure solve
+    after the resume then finds the dissolved mass in the melt that took it up."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-    path = tmp_path / 'runtime_helpfile.csv'
-    row = ZeroHelpfileRow() | {'Phi_global': 0.3, 'Phi_outgas': 0.4}
-    pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
-    assert ReadHelpfileFromCSV(str(tmp_path))['Phi_outgas'].iloc[-1] == pytest.approx(0.4)
+    melt = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 1.2e23, 'H2O_kg_solid': 2.8e22}
+    rows = [ZeroHelpfileRow() | melt | {'Phi_global': phi} for phi in (0.4, 0.3, 0.2, 0.05)]
+    old = pd.DataFrame(rows).drop(columns=['Phi_outgas', 'outgas_called'])
+    if called:
+        old['outgas_called'] = called
+    old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
 
-    del row['Phi_outgas']
-    pd.DataFrame([row]).to_csv(path, sep='\t', index=False)
-    loaded = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
-    assert loaded['Phi_outgas'] == pytest.approx(0.0, abs=1e-30)
-    assert loaded['Phi_global'] == pytest.approx(0.3, rel=1e-12)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded['Phi_outgas'].tolist() == pytest.approx(expected, rel=1e-12)
+    profile = build_volatile_profile(
+        dict(loaded.iloc[-1]) | {'Phi_global': 0.01}, 'PALEOS:MgSiO3'
+    )
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(0.03 / expected[-1], rel=1e-12)
+    # The solid grew since the solve: it holds its inventory, over the solid of the new row.
+    assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.007 / 0.99, rel=1e-12)
+
+    # Edge case: a stored column is read back as it is.
+    old['Phi_outgas'] = 0.6
+    old.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    assert ReadHelpfileFromCSV(str(tmp_path))['Phi_outgas'].tolist() == [0.6] * 4
