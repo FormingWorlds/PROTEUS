@@ -120,10 +120,15 @@ def kept_modes(loss=lambda sigma: 0 * sigma, spin=1.0):
     return tides
 
 
+def present_loss(table):
+    """Loss of all modes of order 0 and 2 from a response table, for ``_sp1d_rates``."""
+    return lambda sigma_0, sigma_2, mean_motion: (table(sigma_0), table(sigma_2))
+
+
 def rate_parameters(**changes):
     """Parameters of ``_sp1d_rates`` for the planet of this file."""
     body = {'M_p': MASS, 'M_s': MSTAR, 'R_p': RADIUS, 'C_p': INERTIA, 'G': const_G}
-    return body | {'kmin': -16, 'kmax': 40} | changes
+    return body | {'kmin': -16, 'kmax': 40, 'spin_up': 0.0} | changes
 
 
 def orbit_config(**solver):
@@ -133,16 +138,28 @@ def orbit_config(**solver):
             star_planet_model='sp1d',
             module='obliqua',
             solver=OrbitSolver(**solver),
-            obliqua=SimpleNamespace(visc_sus=5e5),
+            obliqua=SimpleNamespace(visc_sus=5e5, module_solid='solid1d'),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
     )
 
 
-def evolve(monkeypatch, loss, spin, ecc, dt_yr, steps, follow=True, inertia=INERTIA, **solver):
+def evolve(
+    monkeypatch,
+    loss,
+    spin,
+    ecc,
+    dt_yr,
+    steps,
+    follow=True,
+    inertia=INERTIA,
+    dt_0=None,
+    **solver,
+):
     """Advance the planet with a fresh tidal call after every step.
 
-    Returns the spin ratio after each step and the number of repeated steps.
+    The first substep takes dt_0 years. Returns the spin ratio after each step and the
+    number of repeated steps.
     """
     response = Mock(return_value=sampled(loss) if follow else None)
 
@@ -151,7 +168,7 @@ def evolve(monkeypatch, loss, spin, ecc, dt_yr, steps, follow=True, inertia=INER
 
     monkeypatch.setattr(orbit_mod, 'planet_response', response)
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', set_inertia)
-    row, spins, dt_solver = planet_row(spin, ecc), [], None
+    row, spins, dt_solver = planet_row(spin, ecc), [], dt_0
     for _ in range(steps):
         row['orbital_period'] = 2 * np.pi / MOTION * (row['semimajorax'] / SMA) ** 1.5
         tides = kept_modes(loss, spin_ratio(row))
@@ -264,7 +281,7 @@ def test_samples_start_far_below_the_first_loss_maximum(visc, shear):
     # The loss is proportional to the frequency there
     slope = maxwell_loss(2 * lowest, visc, shear) / maxwell_loss(lowest, visc, shear)
     assert slope == pytest.approx(2, rel=1e-3)
-    assert unsafe == pytest.approx(1e9 / visc)
+    assert unsafe == pytest.approx(1e8 / visc)
 
 
 @pytest.mark.physics_invariant
@@ -276,7 +293,7 @@ def test_samples_of_a_layered_planet_follow_the_stiffest_and_the_softest_layer()
     stiff, _ = lowest_frequencies(visc[:1], shear[:1], 5e5, MASS, RADIUS, 1e-3)
     lowest, unsafe = lowest_frequencies(visc, shear, 5e5, MASS, RADIUS, 1e-3)
     assert lowest == pytest.approx(stiff)
-    assert unsafe == pytest.approx(1e-9)
+    assert unsafe == pytest.approx(1e-10)
     # Without a solid layer the range starts at 1e-4 of the orbital frequency
     assert lowest_frequencies(visc[2:3], shear[2:3], 5e5, MASS, RADIUS, 1e-5) == (1e-9, 0.0)
 
@@ -302,6 +319,32 @@ def test_noise_of_the_layer_solver_is_dropped(noise, first, first_above):
     assert first_trusted_sample(sigma, loss, unsafe=1e-12) == first
     # The same jump above the unsafe range is a property of the body, not noise
     assert first_trusted_sample(sigma, loss, unsafe=0.0) == first_above
+
+
+@pytest.mark.physics_invariant
+def test_only_a_layer_solver_has_noise_to_drop(monkeypatch):
+    """The power falls above an inertial resonance. A homogeneous body keeps these samples, and
+    a layer solver keeps them where its rigidity is above the noise, from 1e8 Pa."""
+    pytest.importorskip('juliacall')
+    from proteus.orbit import obliqua
+
+    def resonance(sigma):
+        return 4e-9 * sigma / ((1 - (sigma / 3e-6) ** 2) ** 2 + (sigma / 3e-5) ** 2)
+
+    def spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples):
+        sigma = np.geomspace(lowest, highest, samples)
+        return sigma, 1 - 1j * resonance(sigma)
+
+    monkeypatch.setattr(obliqua, 'run_love_spectrum', spectrum)
+    config, lowest = orbit_config(), {}
+    for solid, visc in (('solid0d', 1e13), ('solid1d', 1e14), ('solid1d', 1e13)):
+        config.orbit.obliqua.module_solid = solid
+        interior = SimpleNamespace(visc=np.full(3, visc), shear=np.full(3, 8e10))
+        table = planet_response(planet_row(1.7, 0.1), {}, interior, config, MODES)
+        lowest[solid, visc] = table.sigma[0]
+    assert lowest['solid0d', 1e13] < 1e-8
+    assert lowest['solid1d', 1e14] < 1e-8
+    assert lowest['solid1d', 1e13] > 3e-6
 
 
 def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(monkeypatch):
@@ -338,17 +381,17 @@ def test_planet_response_of_a_layered_planet_near_synchronism(monkeypatch, spin)
     from proteus.orbit import obliqua
 
     def loss(sigma):
-        return 0.5 * (maxwell_loss(sigma, 1e21, 8e10) + maxwell_loss(sigma, 1e14, 8e10))
+        return 0.5 * (maxwell_loss(sigma, 1e21, 8e10) + maxwell_loss(sigma, 1e16, 8e10))
 
     def spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples):
         sigma = np.geomspace(lowest, highest, samples)
         return sigma, 1 - 1j * loss(sigma)
 
     monkeypatch.setattr(obliqua, 'run_love_spectrum', spectrum)
-    interior = SimpleNamespace(visc=np.array([1e21, 1e14]), shear=np.full(2, 8e10))
+    interior = SimpleNamespace(visc=np.array([1e21, 1e16]), shear=np.full(2, 8e10))
     circular = np.array([(2, 0, 0), (2, 2, 2)])
     table = planet_response(planet_row(spin, 0.0), {}, interior, orbit_config(), circular)
-    for visc in (1e21, 1e14):
+    for visc in (1e21, 1e16):
         peak = 8e10 / visc / (1 + rigidity_ratio(8e10))
         assert table(peak) == pytest.approx(loss(peak), rel=0.05)
     # The spin can leave the resonance by an orbital frequency within the step
@@ -469,8 +512,10 @@ def test_circular_lock_returns_after_the_mantle_contracts(monkeypatch):
     the present rotation brings it back. The kept response is 0 there, so it cannot."""
     changed = dict(inertia=INERTIA * (1 - 1e-4))
     spins, repeats = evolve(monkeypatch, cold, 1.0, 0.0, 1e3, 3, **changed)
-    assert repeats == 1
-    np.testing.assert_allclose(spins, 1.0, rtol=1e-12)
+    # The changing inertia holds the spin 3e-12 away from 1; the second step removes this
+    assert repeats == 2
+    np.testing.assert_allclose(spins, 1.0, rtol=1e-11)
+    np.testing.assert_allclose(spins[1:], 1.0, rtol=1e-14)
     spins, _ = evolve(monkeypatch, cold, 1.0, 0.0, 1e3, 1, follow=False, **changed)
     assert spins[-1] == pytest.approx(1 + 1e-4, rel=1e-6)
 
@@ -555,9 +600,9 @@ def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
     starts = []
     advance = orbit_mod._advance_sp1d
 
-    def record(row, config, dirs, tides, interior, *response):
+    def record(row, config, dirs, tides, interior, *response, **options):
         starts.append((dict(row), tides.dt_yr, bool(response)))
-        return advance(row, config, dirs, tides, interior, *response)
+        return advance(row, config, dirs, tides, interior, *response, **options)
 
     monkeypatch.setattr(orbit_mod, '_advance_sp1d', record)
     monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: sampled(ocean))
@@ -623,7 +668,7 @@ def test_narrow_resonance_holds_the_spin(monkeypatch, tolerance):
     row = planet_row(1.5005, 0.1)
     rate = abs(
         orbit_mod._sp1d_rates(
-            (1.5005 * MOTION, SMA, 0.1), rate_parameters(), orbit_mod._present_loss(table)
+            (1.5005 * MOTION, SMA, 0.1), rate_parameters(), present_loss(table)
         )[0][0]
     )
     crossing = 0.0005 * MOTION / rate / secs_per_year
@@ -655,17 +700,72 @@ def test_spin_stays_in_a_resonance_that_holds_it(monkeypatch, method):
 
 
 @pytest.mark.physics_invariant
+def test_resonance_holds_a_planet_whose_moment_of_inertia_grows(monkeypatch):
+    """The moment of inertia grows by 0.1 % within one substep. Without a tide the spin falls
+    from 3:2 to 1.4985; the resonance is far narrower than that and holds the planet."""
+    grown = INERTIA * 1.001
+    ends = []
+    for years in (100.0, 0.1):
+        spins, repeats = evolve(
+            monkeypatch, cold, 1.50001, 0.1, years, 1, inertia=grown, dt_0=years
+        )
+        assert repeats == 1
+        ends.append(spins[0])
+    assert ends[0] == pytest.approx(1.5, abs=1e-6)
+    # A growth 1000 times faster is stronger than the tide
+    assert ends[1] == pytest.approx(1.50001 / 1.001, abs=1e-4)
+
+
+@pytest.mark.physics_invariant
+def test_angular_momentum_is_continuous_over_a_repeated_step(monkeypatch):
+    """The orbital frequency of a planet includes its atmosphere, here 10 % of its mass. The
+    recorded angular momentum does not change when a repeated step follows a kept one."""
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: sampled(ocean))
+    monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
+    row, tides, recorded = planet_row(1.3, 0.1), kept_modes(ocean, 1.3), []
+    motion = np.sqrt(const_G * (MSTAR + 1.1 * MASS) / SMA**3)
+    for years in (0.01, 300.0, 0.01):
+        row['orbital_period'] = 2 * np.pi / motion * (row['semimajorax'] / SMA) ** 1.5
+        orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, SimpleNamespace(dt=years))
+        recorded.append(row['plan_star_am'])
+    np.testing.assert_allclose(recorded, recorded[0], rtol=1e-12)
+    assert spin_ratio(row) < 1.26
+
+
+@pytest.mark.physics_invariant
+def test_solver_step_over_a_resonance_is_refused(monkeypatch):
+    """A solver result that jumped over a resonance raises the error that makes the substep
+    controller take a shorter step, and leaves the row unchanged."""
+    monkeypatch.setattr(orbit_mod, '_missed_resonance', lambda *_: True)
+    row = planet_row(1.7, 0.1)
+    before = dict(row)
+    with pytest.raises(FloatingPointError, match='resonance'):
+        orbit_mod.sp1d(
+            row, kept_modes(), 1.0, orbit_config(), sampled(cold), MOTION**2 * SMA**3
+        )
+    assert row == before
+
+
+@pytest.mark.physics_invariant
 def test_spin_that_jumps_over_a_resonance_is_found():
     """A path across a resonance that holds the spin is refused; the same path across one that
     is too weak passes, and so does a path that stays on one side."""
-    parameters, table = rate_parameters(), sampled(cold)
+    table = sampled(cold)
+    rest = rate_parameters(), present_loss(table), table.sigma
 
     def path(ecc, *spins):
         return np.array([[s * MOTION, SMA, ecc] for s in spins]).T
 
-    assert orbit_mod._missed_resonance(path(0.1, 1.51, 1.49), parameters, table)
-    assert not orbit_mod._missed_resonance(path(0.01, 1.51, 1.49), parameters, table)
-    assert not orbit_mod._missed_resonance(path(0.1, 1.52, 1.51), parameters, table)
+    assert orbit_mod._missed_resonance(path(0.1, 1.51, 1.49), *rest)
+    assert not orbit_mod._missed_resonance(path(0.01, 1.51, 1.49), *rest)
+    assert not orbit_mod._missed_resonance(path(0.1, 1.52, 1.51), *rest)
+    # A constant time lag has no resonance. Its spin without a torque, 1 + 6 e^2 orbital
+    # frequencies, falls with the eccentricity from above to below the sample at 1.0597
+    loss, sample = present_loss(sampled(ocean)), np.array([2 * 0.0597 * MOTION])
+    states = np.array([[1.0598 * MOTION, 1.0596 * MOTION], [SMA, SMA], [0.1, 0.0995]])
+    assert not orbit_mod._missed_resonance(states, rate_parameters(), loss, sample)
+    states[2] = 0.1
+    assert orbit_mod._missed_resonance(states, rate_parameters(), loss, sample)
 
 
 @pytest.mark.physics_invariant
@@ -680,7 +780,7 @@ def test_step_with_the_response_conserves_angular_momentum(loss, spin):
         state = (2 * np.pi / row['axial_period'], row['semimajorax'], row['eccentricity'])
         total = orbit_mod._angular_momentum(state, parameters)
         return np.array([INERTIA * state[0], total]), orbit_mod._sp1d_rates(
-            state, parameters, orbit_mod._present_loss(table)
+            state, parameters, present_loss(table)
         )[1]
 
     before, power = momenta()
@@ -695,24 +795,22 @@ def test_step_with_the_response_conserves_angular_momentum(loss, spin):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'fault', ['spin_rate', 'negative_loss'], ids=['wrong_spin_rate', 'tide_gives_energy']
-)
+@pytest.mark.parametrize('fault', ['spin_rate', 'negative_loss', 'reversed_rates'])
 def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
-    """A spin rate that does not match the orbit, or a loss with the wrong sign, stops the
-    run and leaves the row unchanged."""
+    """A spin rate that does not match the orbit, or rates that raise the energy of spin and
+    orbit, stop the run and leave the row unchanged."""
     table, rates = sampled(ocean), orbit_mod._sp1d_rates
 
     def wrong(*args):
         (spin, sma, ecc), power = rates(*args)
         if fault == 'spin_rate':
             return [1.17 * spin, sma, ecc], power
-        return [-spin, -sma, -ecc], -power
+        return [-spin, -sma, -ecc], power if fault == 'reversed_rates' else -power
 
     monkeypatch.setattr(orbit_mod, '_sp1d_rates', wrong)
     row = planet_row(2.4, 0.2)
     before = dict(row)
-    with pytest.raises(RuntimeError, match='angular momentum|tidal power'):
+    with pytest.raises(RuntimeError, match='angular momentum'):
         orbit_mod.sp1d(row, kept_modes(), 1e4, orbit_config(), table, MOTION**2 * SMA**3)
     assert row == before
 
@@ -789,7 +887,7 @@ def test_spin_of_titan_matches_makarov_2015(validation_plot):
             1e-6 * motion,
             1e3 * motion,
         )
-        loss = orbit_mod._present_loss(table)
+        loss = present_loss(table)
         return brentq(
             lambda spin: orbit_mod._sp1d_rates(
                 ((1 + spin) * motion, sma, ecc), rate_parameters(**body), loss
@@ -919,7 +1017,7 @@ def test_despinning_planet_stops_at_the_resonance_of_walterova_2020(validation_p
             row |= body | {'axial_period': 2 * np.pi / (5.6 * motion)}
             parameters = rate_parameters(M_p=mass, M_s=star, R_p=radius, C_p=row['C_int'])
             (rate, *_), _ = orbit_mod._sp1d_rates(
-                (5.6 * motion, sma, ecc), parameters, orbit_mod._present_loss(table)
+                (5.6 * motion, sma, ecc), parameters, present_loss(table)
             )
             # 20 times the despinning time at the start; the orbit changes 1000 times slower
             years = 20 * 5.6 * motion / abs(rate) / secs_per_year
@@ -978,7 +1076,7 @@ def test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins(
             orbit_mod._sp1d_rates(
                 (1.5 * motion + sign * table.sigma[np.argmax(table.loss)] / 2, SMA, ecc),
                 parameters,
-                orbit_mod._present_loss(table),
+                present_loss(table),
             )[0][0]
             for sign in (-1, 1)
         )
@@ -1030,7 +1128,7 @@ def test_torque_and_power_match_hut_1981(validation_plot):
     """
     lag = 1e3
     table, parameters = sampled(lambda sigma: lag * sigma), rate_parameters()
-    loss = orbit_mod._present_loss(table)
+    loss = present_loss(table)
     motion = np.sqrt(const_G * (MSTAR + MASS) / SMA**3)
     mass_ratio, size = MSTAR / MASS, RADIUS / SMA
     strength = lag * const_G * MASS / RADIUS**3 * mass_ratio
