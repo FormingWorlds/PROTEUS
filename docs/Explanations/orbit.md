@@ -283,11 +283,40 @@ Limits of a repeated step:
 - PROTEUS drops noisy `solid1d` samples. With fewer than 2 good samples, it keeps the Love numbers.
 - `solid1d-relax` needs about 1 minute.
 - The samples can miss a narrow resonance of a fluid layer.
-- The interior heat still comes from the state at the `obliqua` call.
 - `Radau` replaces an explicit `orbit.solver.method`.
 - The run stops when spin and orbit together change their angular momentum by $10^{-4}\,C w$, or gain $10^{-4}\,C w^2$ of energy, in 1 substep. Here, $C$ is the moment of inertia and $w$ the larger of $\omega$ and $n$.
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
+
+### Heat of a repeated step
+
+How much tidal heat does the mantle take in a repeated step? The tide turns energy of the orbit and the spin into heat, so the mantle must take the energy that they lose.
+
+The interior solves its step before the orbit advances, so it cannot know this energy. The heating rate of the last `obliqua` call is a poor estimate: a magma ocean that starts at 1.5 orbital frequencies can lose its extra spin in less than 1 step. PROTEUS therefore first tries the orbit step on a copy. The interior then heats with the constant power
+
+$$
+P = \frac{\max(E_\mathrm{trial} + D,\ 0)}{\Delta t}
+$$
+
+Here, $E_\mathrm{trial}$ is the energy in J that orbit and spin lose in the trial, $\Delta t$ is the planned interior step in s, and $D$ is the heat still owed to the mantle in J. The heat keeps the depth profile of the last call. If that call gave no heat, each kg takes the same power.
+
+The interior can stop early or fail, so the real step can differ from the trial. PROTEUS then adds the energy $E$ that the orbit really lost and subtracts the heat that the interior took in the time $\Delta t_\mathrm{solved}$:
+
+$$
+D \leftarrow D + E - P\,\Delta t_\mathrm{solved}
+$$
+
+The column `tidal_heat_owed` records $D$, and the next step takes it. If $D$ is negative, the mantle took too much. It then takes less heat, or none, until the orbit has lost as much. The tide never cools the mantle.
+
+Limits:
+
+- This rule needs `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the call.
+- A step that keeps its Love numbers counts the power of the call as the energy lost. No forcing frequency moves by more than 2 % in such a step.
+- The mantle receives $D$ over the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, $D$ falls over about 1 planned step length.
+
+A resumed run repeats the first step exactly, because `data/<time>_orbit.nc` holds the interior profiles for the trial. After a failed solve, SPIDER lags behind the model time; see [Which interval supplies the heat?](#which-interval-supplies-the-heat) for the column `ps0d_time_yr`.
+
+**Where this is checked.** [Energy balance of a despinning planet](../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
 
 ## Planet-satellite models (`orbit.planet_satellite_model`)
 

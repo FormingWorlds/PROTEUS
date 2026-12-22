@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-The tide of a star changes the spin of a planet and heats its interior. If this part is wrong, a planet has the wrong day length and the wrong tidal heat. This page compares the final spin, the tidal torque and the tidal heat with published results.
+The tide of a star changes the spin of a planet and heats its interior. If this part is wrong, a planet has the wrong day length and the wrong tidal heat. This page compares the final spin, the tidal torque and the tidal heat with published results. The last case checks that the interior takes the energy that spin and orbit lose.
 
 The Love number $k_2$ measures how much a planet deforms. Each test takes the tidal loss, $-\mathrm{Im}(k_2)$, from a formula and samples it as PROTEUS samples Obliqua, so it needs no Obliqua. The section [Response at the present rotation](../../Explanations/orbit.md#response-at-the-present-rotation) explains how `sp1d` uses the loss.
 
@@ -126,6 +126,29 @@ The Love number $k_2$ measures how much a planet deforms. Each test takes the ti
     - Tolerance: relative 2e-4.
     - Test id: `tests/orbit/test_response.py::test_torque_and_power_match_hut_1981`
     - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+## Energy balance of a despinning planet
+
+**Why this check exists.** The mantle takes its tidal heat before the orbit advances. If the code uses the heating rate of the last tidal call, or forgets a step that the interior did not finish, the mantle gets more or less heat than the tide releases.
+
+**What it tests.** A liquid planet starts at 1.5 orbital frequencies and a cold planet at 1.7. Each planet takes 8 steps, of 300 yr and of 700 yr, at an eccentricity of 0.1. The interior stops early after 30 % of step 2 and 60 % of step 6, and it fails in step 4. The sum of the heat taken and the heat still owed must equal the energy lost after every step. At the end, the heat alone must equal it too.
+
+**How we know the right answer.** Energy is conserved. The energy of the spin is $C\omega^2/2$, and the energy of the orbit is $-G M_\star M / (2a)$. Here, $C$ is the moment of inertia, $\omega$ the spin, $G$ the gravitational constant, $M_\star$ and $M$ the masses of the star and the planet, and $a$ the semi-major axis. The test takes the energy lost from these 2 terms, so it does not use the tidal power of the code.
+
+**Why it matters.** The tidal heat sets how long a magma ocean stays liquid. A planet that spins down fast releases much of this heat within a few steps.
+
+**Known limit.** The interior of this test only records its heat. It has no temperature, and its moment of inertia is constant.
+
+![Heat taken by the interior and energy lost by spin and orbit](../../assets/validation/orbit_response_heat_balance.svg#only-light){ width="95%" }
+![Heat taken by the interior and energy lost by spin and orbit](../../assets/validation/orbit_response_heat_balance_dark.svg#only-dark){ width="95%" }
+
+**How to read the plot.** The horizontal axis is time in kyr, and the vertical axis is energy in $10^{26}$ J since the start. The line is the energy that spin and orbit lost. The filled circles are the heat that the interior took. The open squares show the heat if each step used the heating rate of the last tidal call. A circle below the line follows a step that the interior did not finish, and the next circle must be on the line again. A pass means that the last circle lies on the line. The squares must miss the circles by more than 10 % somewhere.
+
+??? info "Test details"
+    - Reference: conservation of energy (closed form).
+    - Tolerance: relative 1e-6 for the heat taken plus the heat owed after each step, and 1 % for the heat taken at the end.
+    - Test id: `tests/orbit/test_heat.py::test_interior_of_a_despinning_planet_takes_the_energy_lost`
+    - Command: `pytest -m reference_pinned tests/orbit/test_heat.py --validation-plots`
 
 [^cite-makarov2015]: V. V. Makarov, *[Equilibrium rotation of semiliquid exoplanets and satellites](https://doi.org/10.1088/0004-637X/810/1/12)*, The Astrophysical Journal, 810, 12, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...810...12M/abstract).
 

@@ -82,6 +82,12 @@ In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 |---|---|---|
 | `nmk` | All | Degree, order and frequency index for each mode |
 | `phi`, `tides` | All | Melt fraction and tidal heating (W/kg) per interior cell |
+| `porosity` | `sp1d` with `obliqua` | Melt fraction by volume per interior cell |
+| `density`, `mass` | `sp1d` with `obliqua` | Density (kg/m$^3$) and mass (kg) per interior cell |
+| `radius` | `sp1d` with `obliqua` | Radius (m) of each cell edge |
+| `visc`, `bulk_visc` | `sp1d` with `obliqua` | Shear and bulk viscosity (Pa s) per interior cell |
+| `shear`, `bulk`, `bulkd`, `bulk_liq` | `sp1d` with `obliqua` | Shear modulus and bulk moduli of the solid, the drained rock and the melt (Pa) per interior cell |
+| `perm` | `sp1d` with `obliqua` | Permeability (m$^2$) per interior cell |
 | `planet_sigma` | All | Forcing frequencies on the planet (rad/s) |
 | `planet_real`, `planet_imag` | All | Real and imaginary parts of the planet's dimensionless Love numbers per mode |
 | `satellite_sigma` | Satellite | Forcing frequencies on the satellite (rad/s) |
