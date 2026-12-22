@@ -366,14 +366,18 @@ def test_migration_keeps_a_stated_limit_and_names_one_that_does_not_load(
         read_config_object(target)
 
 
-@pytest.mark.parametrize('version, top', [('3.4', '0.01'), ('3.3', '"1e-10"')])
-def test_migration_reports_a_top_pressure_that_does_not_load(tmp_path, capsys, version, top):
-    """The tool reports a p_top above the default limit of a current file, and a quoted p_top."""
-    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\np_top = {top}\n'
+@pytest.mark.parametrize(
+    'version, key',
+    [('3.4', 'p_top = 0.01'), ('3.3', 'p_top = "1e-10"'), ('3.3', 'num_levels = inf')],
+)
+def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, version, key):
+    """The tool reports a p_top above the default limit of a current file, a quoted p_top and
+    an infinite number of levels."""
+    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\n{key}\n'
     target = tmp_path / 'current.toml'
     assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
     assert 'PROTEUS refuses the new file' in capsys.readouterr().out
-    with pytest.raises((TypeError, ValueError), match='p_top|must be real number'):
+    with pytest.raises((TypeError, ValueError, OverflowError)):
         read_config_object(target)
 
 
