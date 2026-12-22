@@ -634,11 +634,12 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
 def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
     """The element masses [kg] from initial partial pressures do not depend on the default
     buffer of CALLIOPE, which gets the buffer name and the configured IW offset. Guard: the
-    Fischer buffer gives 6.8% more S at 1800 K and IW+4."""
+    Fischer buffer gives 18% more S at 1800 K and IW+1.5."""
     import calliope.solve as solve
 
     config = _element_mode_config({})
     config.planet.fO2_source = 'user_constant'
+    config.outgas.fO2_shift_IW = 1.5
     config.planet.volatile_mode = 'gas_prs'
     pressures = {'H2O': 20.0, 'CO2': 30.0, 'N2': 1.0, 'S2': 1.0}  # bar
     config.planet.gas_prs.get_pressure = lambda s: pressures.get(s, 0.0)
@@ -654,10 +655,10 @@ def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
     with patch(target, wraps=solve.get_target_from_pressures) as pressure_targets:
         assert masses() == expected
     opts = pressure_targets.call_args.args[0]
-    assert (opts['fO2_model'], opts['fO2_shift_IW']) == ('sastre27', 4.0)
+    assert (opts['fO2_model'], opts['fO2_shift_IW']) == ('sastre27', 1.5)
 
     fischer = solve.get_target_from_pressures(opts | {'fO2_model': 'fischer'})
-    assert fischer['S'] > 1.05 * expected['S'] > 0
+    assert fischer['S'] > 1.1 * expected['S'] > 0
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
