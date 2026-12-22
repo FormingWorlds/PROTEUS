@@ -401,6 +401,22 @@ def test_hansen_lookup_rejects_requests_outside_the_table(monkeypatch):
             get_all_m_hansen(0.05, 2, *bounds)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('e', [1e-5, 1e-4, 1e-3, 1.9e-3])
+def test_coefficients_keep_their_leading_power_below_the_first_node(monkeypatch, e):
+    """Each coefficient grows as e^|k-m|, so its relative error stays small near a circle."""
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_hansen_table(hansen_mod._DEFAULT_E_GRID[:3], -6, 6)
+    k, values = get_all_m_hansen(e, 2, -6, 6)
+    for m in range(-2, 3):
+        expected = _hansen_integral(e, m, k, 256)
+        # The quadrature itself has a round-off error of about 1e-16.
+        np.testing.assert_allclose(values[m], expected, rtol=1e-4, atol=1e-15)
+    # A straight line from the node at zero is 0.002/e times too large for this mode.
+    linear = e / 0.002 * get_all_m_hansen(0.002, 2, 2, 2)[1][0][0]
+    assert abs(linear / (9 / 4 * e**2) - 1) > 0.05
+
+
 def test_get_all_m_hansen_all_m_are_delta_functions_at_zero_eccentricity(monkeypatch):
     """``get_all_m_hansen`` must reproduce the e=0 Kronecker-delta limit
     (see the ``hansen_fft`` test above) for every m from -n to n
