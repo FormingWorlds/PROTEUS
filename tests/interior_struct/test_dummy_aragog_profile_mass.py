@@ -203,18 +203,21 @@ def test_each_saved_core_value_must_match_the_structure_of_the_row(
     tmp_path, key, factor, refused
 ):
     """A saved M_core, R_core, R_int or core_density 2e-9 off the structure solved at
-    M_int_struct refuses the resume and names the value; 5e-10 off passes."""
+    M_int_struct refuses the resume and names the value; 5e-10 off passes. The row keeps its
+    saved values in both cases."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
     files = _files(tmp_path)
     row[key] *= factor
+    before = dict(row)
     if refused:
         with pytest.raises(RuntimeError, match=f'gives {key} = .*M_int_struct is not the mass'):
             rewrite_structure_profile(_config(80), row, str(tmp_path))
     else:
         rewrite_structure_profile(_config(80), row, str(tmp_path))
     assert _files(tmp_path) == files
+    assert row == before
 
 
 @pytest.mark.parametrize(
@@ -223,17 +226,18 @@ def test_each_saved_core_value_must_match_the_structure_of_the_row(
 @pytest.mark.parametrize('value', [np.nan, 0.0, -1.0, np.inf, -np.inf, None, 'missing'])
 def test_a_saved_value_that_is_not_finite_and_positive_is_refused(tmp_path, key, value):
     """A last row whose M_int_struct, M_int, M_core, R_core, R_int or core_density is not
-    finite and positive refuses the resume, names the value and writes no profile."""
+    finite and positive refuses the resume, names the value and changes no file."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
-    row = _solved_row(tmp_path / 'run')
+    row = _solved_row(tmp_path)
+    files = _files(tmp_path)
     if value == 'missing':
         del row[key]
     else:
         row[key] = value
     with pytest.raises(RuntimeError, match=f'{key} = .* of the last row is not finite'):
         rewrite_structure_profile(_config(80), row, str(tmp_path))
-    assert not _profile(tmp_path).exists()
+    assert _files(tmp_path) == files
 
 
 @pytest.mark.physics_invariant

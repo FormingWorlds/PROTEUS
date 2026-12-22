@@ -2887,16 +2887,16 @@ def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
 
 
 def _structure_row(m_mantle_out):
-    """Energetics output on a dummy structure with a 2e24 kg core."""
-    phi = 0.3
+    """Energetics output on a dummy structure with a 2e24 kg core. The liquid share, 0.25, is not
+    Phi_global, so a split made again from Phi_global shows."""
     return {
         'T_magma': 2990.0,
         'T_surf': 2790.0,
-        'Phi_global': phi,
+        'Phi_global': 0.3,
         'F_int': 0.1,
         'M_mantle': m_mantle_out,
-        'M_mantle_liquid': phi * m_mantle_out,
-        'M_mantle_solid': (1.0 - phi) * m_mantle_out,
+        'M_mantle_liquid': 0.25 * m_mantle_out,
+        'M_mantle_solid': 0.75 * m_mantle_out,
         'M_core': 2.0e24,
     }
 
@@ -2922,7 +2922,7 @@ def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
 
     assert hf_row['M_int'] == pytest.approx(5.5e24, rel=0)
     assert hf_row['M_mantle'] == pytest.approx(5.5e24 - 2.0e24, rel=0)
-    assert hf_row['M_mantle_liquid'] / hf_row['M_mantle'] == pytest.approx(0.3, rel=1e-14)
+    assert hf_row['M_mantle_liquid'] / hf_row['M_mantle'] == pytest.approx(0.25, rel=1e-14)
     assert hf_row['M_mantle_liquid'] + hf_row['M_mantle_solid'] == pytest.approx(
         hf_row['M_mantle'], rel=1e-15
     )

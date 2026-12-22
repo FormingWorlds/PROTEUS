@@ -254,7 +254,7 @@ def test_extract_output_mass_closure(tmp_path):
     M_mantle is the structural mass of the solver mesh, not the sum of the EOS cell masses
     rho * vol. Phi_global, the mean of phi over the cell masses, splits it.
 
-    The density falls outward and phi rises, so the volume-weighted mean of phi (0.2) and a
+    The density falls outward and phi rises, so a mean of phi over the volumes and a
     swap of liquid and solid both miss the expected melt mass.
     """
     config = _make_config()
@@ -266,8 +266,8 @@ def test_extract_output_mass_closure(tmp_path):
     mesh = MagicMock()
     P_arr = np.linspace(1.0e9, 1.5e11, n_stag)
     mesh.P_stag = P_arr
-    mesh.volume = np.full(n_stag, 1.0e19)
     mesh.radii_basic = np.linspace(3.0e6, 6.4e6, n_stag + 1)
+    mesh.volume = 4.0 / 3.0 * np.pi * np.diff(mesh.radii_basic**3)
     mesh.radii_stag = np.linspace(3.1e6, 6.3e6, n_stag)
     mesh.quantity_matrix = np.eye(n_stag + 1, n_stag)
 
@@ -280,7 +280,8 @@ def test_extract_output_mass_closure(tmp_path):
     # Mock evaluate_phase so _extract_output can compute Cp / viscosity.
     fake_props = MagicMock()
     fake_props.viscosity = np.full(n_stag, 1.0e2)
-    fake_props.heat_capacity = np.full(n_stag, 1200.0)
+    cp_profile = np.linspace(1000.0, 1400.0, n_stag)
+    fake_props.heat_capacity = cp_profile
 
     # Mock _build_mesh_arrays so the runner takes our mock mesh.
     with patch.object(AragogJAXRunner, '_build_mesh_arrays', return_value=mesh):
@@ -304,8 +305,6 @@ def test_extract_output_mass_closure(tmp_path):
     structure = 4.0 / 3.0 * np.pi * 5500.0 * (r_o**3 - r_i**3)
     assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
     assert abs(structure / np.sum(rho_profile * mesh.volume) - 1.0) > 0.1  # the EOS sum
-    # The mean heat capacity of cells that all hold 1200 J/kg/K.
-    assert out['Cp_eff'] == pytest.approx(1200.0, rel=1e-12)
 
     # Mass closure: the conservation invariant.
     M_mantle = out['M_mantle']
@@ -319,11 +318,15 @@ def test_extract_output_mass_closure(tmp_path):
     assert out['T_magma'] > 0, f'T_magma not positive: {out["T_magma"]}'
     assert 0.0 <= out['Phi_global'] <= 1.0, f'Phi_global out of [0,1]: {out["Phi_global"]}'
 
-    # Equal cell volumes: the EOS mass weights are the densities.
-    phi_mass = float(np.sum(phi_profile * rho_profile) / np.sum(rho_profile))
-    assert abs(phi_mass - phi_profile.mean()) > 0.01
-    assert out['Phi_global'] == pytest.approx(phi_mass, rel=1e-12)
-    assert M_liq == pytest.approx(phi_mass * structure, rel=1e-12)
+    # The cells weigh by EOS mass; a mean by density or by volume alone is another number.
+    for key, profile in (('Phi_global', phi_profile), ('Cp_eff', cp_profile)):
+        by_mass, *others = (
+            np.average(profile, weights=w)
+            for w in (rho_profile * mesh.volume, rho_profile, mesh.volume, None)
+        )
+        assert out[key] == pytest.approx(by_mass, rel=1e-12)
+        assert min(abs(x / by_mass - 1.0) for x in others) > 0.01
+    assert M_liq == pytest.approx(out['Phi_global'] * structure, rel=1e-12)
 
 
 @pytest.mark.unit
