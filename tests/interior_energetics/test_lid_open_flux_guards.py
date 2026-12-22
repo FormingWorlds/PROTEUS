@@ -225,14 +225,14 @@ def test_a_state_out_of_the_tables_retries_with_half_the_step(monkeypatch):
     from tests.interior_energetics.test_aragog import _retry_runner
 
     solver, calls = _range_solver({1, 2}, 4)
-    solver._S0, solver._last_compression_J = np.array([1.0, 2.0]), 3.5
+    solver._S0 = np.array([1.0, 2.0])
     starts = []
     fail = solver.solve.side_effect
 
     def solve_from_a_state():
         # each attempt records its start, then moves the state as a failed solve does
-        starts.append((solver._S0.copy(), solver._last_compression_J))
-        solver._S0, solver._last_compression_J = np.array([9.0, 9.0]), -1.0
+        starts.append(solver._S0.copy())
+        solver._S0 = np.array([9.0, 9.0])
         fail()
 
     solver.solve.side_effect = solve_from_a_state
@@ -241,9 +241,8 @@ def test_a_state_out_of_the_tables_retries_with_half_the_step(monkeypatch):
     assert out.status == 0
     assert [round(c['dt'], 6) for c in calls] == [100.0, 50.0, 25.0]
     assert solver.reset.call_count == 2
-    for S0, compression in starts:
+    for S0 in starts:
         np.testing.assert_array_equal(S0, [1.0, 2.0])
-        assert compression == starts[0][1]
 
 
 @pytest.mark.parametrize(

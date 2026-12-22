@@ -2910,25 +2910,6 @@
       "consumers_possible": []
     },
     {
-      "name": "step_dE_compression_J",
-      "unit": "J",
-      "description": "per-call structure-re-solve compression work (diagnostic)",
-      "group": "Energy-conservation columns",
-      "origin": "literal",
-      "producers": [
-        {
-          "file": "src/proteus/interior_energetics/aragog.py",
-          "condition": "interior_energetics.module = \"aragog\""
-        },
-        {
-          "file": "src/proteus/interior_energetics/wrapper.py",
-          "condition": "interior_energetics.module = \"aragog\""
-        }
-      ],
-      "consumers": [],
-      "consumers_possible": []
-    },
-    {
       "name": "step_dE_state_heat_J",
       "unit": "J",
       "description": "per-call entropy-transported heat content change",

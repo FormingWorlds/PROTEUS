@@ -189,7 +189,7 @@ def test_a_mesh_file_that_misses_one_bound_of_its_row_is_refused(tmp_path, caplo
 def test_no_mesh_file_of_the_earlier_structure_gives_none_and_one_warning(tmp_path, caplog):
     """With the snapshot on an earlier structure and no mesh file of it left
     (the ``.prev`` copy is on the new structure), the result is None and exactly
-    one warning names the two consequences."""
+    one warning names the consequence."""
     out, hf_row, hf_all = _run_dir(tmp_path, saved_copy=False, prev_on=NEW)
 
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_energetics'):
@@ -198,7 +198,7 @@ def test_no_mesh_file_of_the_earlier_structure_gives_none_and_one_warning(tmp_pa
     assert result is None
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
-    assert 'compression work' in warnings[0] and 'mass parcel' in warnings[0]
+    assert 'by node and not by mass parcel' in warnings[0]
     assert '%.6e' % OLD['R_int'] in warnings[0]
 
 

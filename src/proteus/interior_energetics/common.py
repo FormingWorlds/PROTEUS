@@ -1241,10 +1241,6 @@ class Interior_t:
         # check is held. Consumed and cleared by that interior step.
         self.impact_reset = False
 
-        # Raised by an Aragog re-melt, which leaves its state with no solution; the next
-        # structure update measures the compression work of the impact from that state.
-        self.remelt_pending_reset = False
-
         # True when the most recent call to next_step() had its step size
         # clamped. For example, by `_estimate_bolscale()`.
         self.timestep_clamped = False

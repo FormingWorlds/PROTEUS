@@ -4,8 +4,8 @@ A loop integrates the interior on the structure it starts with and re-solves the
 structure after that step; the solver takes the new mesh at the start of the
 next loop. A run that stops between the two leaves an interior snapshot on the
 earlier mesh and a helpfile row on the new one. The solver needs the earlier
-mesh to record the compression work of the update and to carry the entropy to
-the new mesh by mass parcel, so a resume has to build it first.
+mesh to carry the entropy to the new mesh by mass parcel, so a resume has to
+build it first.
 """
 
 from __future__ import annotations
@@ -101,8 +101,8 @@ def pending_structure_update(
     log.warning(
         'Resume: the interior snapshot at t = %.6e yr is on an earlier structure '
         '(R_core = %.6e m, R_int = %.6e m) and no row with a mesh file of that structure '
-        'is left. The run continues on the structure of its row: the first step records no '
-        'compression work, and the entropy is carried by node and not by mass parcel.',
+        'is left. The run continues on the structure of its row: the entropy is carried by '
+        'node and not by mass parcel.',
         time,
         r_inner,
         r_outer,

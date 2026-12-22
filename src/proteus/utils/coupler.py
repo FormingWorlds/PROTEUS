@@ -1289,7 +1289,6 @@ def GetHelpfileKeys():
         'step_dE_Q_radio_cons_J',  # per-call ∫ +Q_radio dt [J] (frozen-mass, diagnostic)
         'step_dE_Q_tidal_cons_J',  # per-call ∫ +Q_tidal dt [J] (frozen-mass, diagnostic)
         'step_solver_residual_J',  # per-call entropy-ODE LHS-RHS [J]
-        'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
         'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]
@@ -1669,8 +1668,7 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
     zone, so an enthalpy snapshot difference carries a flow-work term the
     boundary-flux budget never sees and cannot close against it.
     ``E_state_J`` and ``E_state_cons_J`` are retained as enthalpy
-    diagnostics only; ``step_dE_compression_J`` is likewise informational
-    and is not added to the predicted side.
+    diagnostics only.
 
     ``solver_residual_J`` is the independent entropy-equation self-
     consistency check: the discrete flux divergence telescopes to the

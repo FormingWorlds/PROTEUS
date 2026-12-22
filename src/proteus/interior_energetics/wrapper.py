@@ -122,7 +122,6 @@ _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_Q_radio_cons_J',
     'step_dE_Q_tidal_cons_J',
     'step_solver_residual_J',
-    'step_dE_compression_J',
     'step_dE_state_heat_J',
     'step_dE_core_J',
     'step_dE_struct_core_J',
@@ -2338,7 +2337,6 @@ def _remelt_aragog(
         solver.set_initial_entropy(S_ic)
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
-    interior_o.remelt_pending_reset = True
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:

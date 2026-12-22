@@ -537,7 +537,6 @@ def _corrector(T_end, F_end, tangent=0.0, flux_at=True):
         ),
         _solution='start',
         _lid_init='lid0',
-        _last_compression_J=1.0,
     )
     seen = []
 

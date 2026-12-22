@@ -2769,39 +2769,6 @@ def test_populate_energy_residual_residual_detects_missing_source():
 
 
 @pytest.mark.unit
-def test_populate_energy_residual_excludes_compression_from_predicted():
-    """The compression term must NOT enter the predicted side.
-
-    ``step_dE_compression_J`` is an enthalpy-framed quantity retained only
-    as a diagnostic; the entropy-transported heat already carries the full
-    thermodynamic content. We set a large compression value alongside a
-    physical boundary-flux delta and assert the predicted increment equals
-    the flux delta alone. If compression leaked back into the sum (the
-    behaviour being reverted) the predicted value would shift by the
-    compression magnitude, which the discrimination guard rules out.
-    """
-    E0 = 1.0e31
-    row0 = _aragog_row(time_yr=0.0, E_state_cons_J=E0)
-    hf = CreateHelpfileFromDict(row0)
-
-    flux_delta = -2.0e29
-    compression = +7.0e29  # large, opposite sign; must be ignored
-    row1 = _aragog_row(
-        time_yr=10.0,
-        E_state_cons_J=E0 + flux_delta,
-        step_dE_F_int_J=flux_delta,
-        step_dE_state_heat_J=flux_delta,
-    )
-    row1['step_dE_compression_J'] = compression
-    _populate_energy_residual(hf, row1)
-
-    assert row1['dE_predicted_cons_J'] == pytest.approx(flux_delta, rel=1e-12)
-    # Compression excluded on both sides => residual stays at zero, not at
-    # the compression magnitude.
-    assert abs(row1['E_residual_cons_J']) < 1e-3 * abs(compression)
-
-
-@pytest.mark.unit
 def test_populate_energy_residual_predicted_uses_live_mass_heating():
     """The predicted side uses the live-density heating variants, matching the
     live-density state side.

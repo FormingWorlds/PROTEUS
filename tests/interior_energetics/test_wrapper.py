@@ -5357,7 +5357,7 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     for key, value in previous.items():
         assert hf_row[key] == pytest.approx(value, rel=1e-15)
     assert hf_row['E_residual_cons_J'] == pytest.approx(-1.0e29, rel=1e-12)
-    assert [hf_row[k] for k in _ARAGOG_CALL_ENERGY_KEYS] == [0.0] * 11
+    assert [hf_row[k] for k in _ARAGOG_CALL_ENERGY_KEYS] == [0.0] * 10
     assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_ENERGY_KEYS)
 
 
@@ -7601,8 +7601,6 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
     solver.set_initial_entropy(interior_o._last_entropy)
     np.testing.assert_allclose(solver._S0, molten)
     assert interior_o.impact_reset is True
-    # The next structure update measures the compression work from the re-melted state.
-    assert interior_o.remelt_pending_reset is True
 
     # The injected heat is booked, positive for a heating re-melt.
     assert hf_row['step_dE_impact_J'] > 0.0

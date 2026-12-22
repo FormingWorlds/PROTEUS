@@ -679,7 +679,6 @@ def _call_start(solver, interior_o=None) -> dict:
         'had_sol': hasattr(solver, '_solution'),
         'sol': getattr(solver, '_solution', None),
         'lid_init': getattr(solver, '_lid_init', None),
-        'compression': getattr(solver, '_last_compression_J', None),
         'end_time': getattr(params, 'end_time', None),
     }
 
@@ -694,8 +693,6 @@ def _restore_call_start(solver, snap: dict, interior_o=None) -> None:
     elif hasattr(solver, '_solution'):
         del solver._solution
     solver._lid_init = snap['lid_init']
-    if snap['compression'] is not None:
-        solver._last_compression_J = snap['compression']
     if snap['end_time'] is not None:
         solver.parameters.solver.end_time = snap['end_time']
 
@@ -1042,18 +1039,7 @@ class AragogRunner:
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
-        # A re-melt leaves no solution, from which reset() alone would book no compression work.
-        remelted = (
-            getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
-        )
-        if remelted:
-            solver._solution = state_solution(solver._S0, hf_row['Time'])
-        try:
-            solver.reset()
-        finally:
-            if remelted:
-                solver._solution = None
-        interior_o.remelt_pending_reset = False
+        solver.reset()
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -1098,8 +1084,7 @@ class AragogRunner:
         log.warning(
             'Resume: a structure update was pending at the stop. With %s the solver is '
             'built on the structure of the row and the update is not replayed from the '
-            'earlier mesh: the first step records no compression work, and the entropy is '
-            'carried by node and not by mass parcel.',
+            'earlier mesh: the entropy is carried by node and not by mass parcel.',
             reason,
         )
         return None
@@ -1117,10 +1102,9 @@ class AragogRunner:
         The solver is on the structure of its snapshot, with the snapshot state as
         its start vector. It moves to the structure of ``hf_row`` through the update
         a running loop makes, which carries the entropy by mass parcel from the
-        earlier mesh. That update measures the compression work [J] only from a
-        solution, so the start vector is handed to the solver as one for the length
-        of the update. The private solver names used are ``_solution`` and ``_S0``,
-        and ``_last_compression_J`` is read for the log line.
+        earlier mesh. That update reads the core heat before it from a solution, so
+        the start vector is handed to the solver as one for the length of the update.
+        The private solver names used are ``_solution`` and ``_S0``.
         """
         solver = interior_o.aragog_solver
         previous = getattr(solver, '_solution', None)
@@ -1129,11 +1113,7 @@ class AragogRunner:
             AragogRunner._apply_structure_update(config, hf_row, interior_o, dt, hf_all=hf_all)
         finally:
             solver._solution = previous
-        log.info(
-            'Resume: applied the structure update that was pending at the stop '
-            '(compression work %.6e J).',
-            solver._last_compression_J,
-        )
+        log.info('Resume: applied the structure update that was pending at the stop.')
 
     @staticmethod
     def setup_solver(
@@ -1668,8 +1648,7 @@ class AragogRunner:
         The solver keeps whatever table object it was built with, and the tables
         are rewritten whenever the structure solve reruns, with a pressure
         ceiling that grows with the planet. ``solver.entropy_eos`` is read live
-        throughout the solve (the RHS, the per-call energy integrals, and the
-        compression-work diagnostic inside ``reset()``), so a stale object
+        throughout the solve (the RHS and the per-call energy integrals), so a stale object
         misreports the energy budget on exactly the runs that outgrow their
         starting table. The loader is cached on file stamps, so an
         unchanged table avoids reloading.
@@ -2697,9 +2676,7 @@ class AragogRunner:
         halves the integration interval, over up to eight attempts. Every
         other failure keeps the dt-halving plus atol-scaling ladder over
         six attempts. Each retry starts again from the state the call
-        started from (``S0_entry``, the state vector of the solver) and
-        keeps the compression work of the structure re-solve before the
-        call, which a reset on an unchanged mesh sets to 0. On final failure
+        started from (``S0_entry``, the state vector of the solver). On final failure
         this raises RetryLadderExhaustedError so the caller can apply its
         skip-step fallback.
 
@@ -2788,11 +2765,9 @@ class AragogRunner:
         t_start = float(solver.parameters.solver.start_time)
         t_end = float(solver.parameters.solver.end_time)
         dt_requested = t_end - t_start
-        # The state vector this call starts from and the compression work of the re-solve
-        # before it; every retry starts from them again.
+        # The state vector this call starts from; every retry starts from it again.
         if S0_entry is None:
             S0_entry = solver._S0.copy()
-        compression = solver._last_compression_J
         # Pre-rename helpfiles store this column as T_core; fall back so
         # resumed runs keep the jump guard on their first step.
         T_core_pre = float(hf_row.get('T_cmb', hf_row.get('T_core', 0.0)))
@@ -2868,7 +2843,7 @@ class AragogRunner:
                     solver.parameters.solver.start_time = t_start
                     solver.parameters.solver.end_time = t_start + dt_new
                     solver.reset()
-                    solver._S0, solver._last_compression_J = S0_entry.copy(), compression
+                    solver._S0 = S0_entry.copy()
                     continue
                 _solve_wall = time.perf_counter() - _t0
                 out = solver.get_state()
@@ -3079,7 +3054,7 @@ class AragogRunner:
                 solver.parameters.solver.end_time = t_start + dt_new
                 solver._atol_sf = atol_sf_new
                 solver.reset()
-                solver._S0, solver._last_compression_J = S0_entry.copy(), compression
+                solver._S0 = S0_entry.copy()
         finally:
             # Always reset atol_sf so subsequent coupling steps start at 1.0x
             solver._atol_sf = 1.0
@@ -3295,11 +3270,6 @@ class AragogRunner:
             # Per-call entropy-equation residual [J]. Telescoping discrete flux
             # divergence makes this machine-zero by construction.
             'step_solver_residual_J': out.step_solver_residual_J,
-            # Per-call adiabatic compression work [J] from the structure
-            # re-solve that preceded this step. Informational only: the
-            # conservation residual is built from the entropy-transported
-            # heat below, not from an enthalpy-plus-compression prediction.
-            'step_dE_compression_J': out.step_dE_compression_J,
             # Per-call entropy-transported heat content change [J], the
             # Lagrangian heat the entropy ODE moves (rho*T weighting). Its
             # cumulative sum is the state side of the conservation residual
