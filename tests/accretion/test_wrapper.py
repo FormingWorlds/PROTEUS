@@ -4637,7 +4637,15 @@ def _impact_loop_runner(tmp_path, monkeypatch, provide_tables):
     written_snapshots = []
 
     def mock_run_interior(
-        dirs, config, hf_all, hf_row, interior_o, atmos_o=None, verbose=True, write_data=True
+        dirs,
+        config,
+        hf_all,
+        hf_row,
+        interior_o,
+        atmos_o=None,
+        verbose=True,
+        write_data=True,
+        save_history_on_error=True,
     ):
         t = float(hf_row.get('Time', 0.0))
         interior_o.dt = 1.0
