@@ -200,7 +200,8 @@ def test_seed_replaces_runtime_links_without_writing_to_the_sources(
             assert target.read_bytes() == b'prepared' + suffix.encode()
 
 
-def test_store_replaces_links_at_temporary_cache_paths(tmp_path):
+@pytest.mark.parametrize('blocked', [False, True])
+def test_store_replaces_links_at_temporary_cache_paths(tmp_path, blocked):
     """A stale temporary link must not redirect a write or enter the cache."""
     import os
 
@@ -213,12 +214,18 @@ def test_store_replaces_links_at_temporary_cache_paths(tmp_path):
         source.write_bytes(b'source' + suffix.encode())
         (cache / f'abc123.sf{suffix}.{os.getpid()}.tmp').symlink_to(source)
 
-    assert store_in_cache(cache, 'abc123', run)
+    if blocked:
+        (cache / 'abc123.sf_k').mkdir()
+    assert store_in_cache(cache, 'abc123', run) is not blocked
+    assert not list(cache.glob('*.tmp'))
     for suffix in ('', '_k'):
         assert (tmp_path / f'base.sf{suffix}').read_bytes() == b'source' + suffix.encode()
         entry = cache / f'abc123.sf{suffix}'
         assert not entry.is_symlink()
-        assert entry.read_bytes() == b'prepared' + suffix.encode()
+        if blocked and suffix == '_k':
+            assert entry.is_dir()
+        else:
+            assert entry.read_bytes() == b'prepared' + suffix.encode()
 
 
 @pytest.mark.unit
