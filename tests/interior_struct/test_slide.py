@@ -243,9 +243,14 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
     crossed[:30, 1] += 6e9  # falls again in the next interval, below the 2 GPa of 1 layer
     with pytest.raises(RuntimeError, match=r'largest pressure step [1-9].*e\+09 Pa'):
         slid_mesh(solve, StructureSolve(crossed, 0.3, 4e11), 1.0, 3e7)
-    puffed = before.mesh.copy()
-    puffed[:, 0] *= 1.0 + 0.5 * np.linspace(0.0, 1.0, 70) ** 2  # the top falls below the middle
-    with pytest.raises(RuntimeError, match=r'smallest radius step -'):
+    # A mantle that was 2.1 times as thick is inside out 1 interval later: volume and density
+    # are both negative, so the mass is right and only the order of the radii is wrong.
+    puffed, r = solve.mesh.copy(), solve.mesh[:, 0]
+    puffed[:, 0] = r[0] + 2.1 * (r - r[0])
+    puffed[:, 2] *= np.gradient(r**3, edge_order=2) / np.gradient(
+        puffed[:, 0] ** 3, edge_order=2
+    )
+    with pytest.raises(RuntimeError, match=r'smallest radius step -.* solve = (1\.000|0\.999)'):
         slid_mesh(solve, StructureSolve(puffed, 0.3, 4e11), 1.0, 3e7)
     cold = before.mesh.copy()
     cold[5, 4] = np.nan  # a solve without a temperature in 1 node
