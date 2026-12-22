@@ -56,6 +56,27 @@ def skipped_steps(case_dir: Path) -> int | None:
     return None if (outcomes == 0).any() else int((outcomes < 0).sum())
 
 
+def log_skipped_steps(skips: dict[int, int | None], *, list_cases: bool) -> None:
+    """Log how many completed cases have skipped interior steps, and list them if asked.
+
+    ``skips`` holds the result of `skipped_steps` for each completed case.
+    """
+    skipped = {idx: n for idx, n in skips.items() if n}
+    log.info(
+        'Completed: %d, of these %d with skipped interior steps, %d without a record',
+        len(skips),
+        len(skipped),
+        sum(n is None for n in skips.values()),
+    )
+    if not list_cases:
+        return
+    log.info('Completed cases with skipped interior steps:')
+    for idx, n in skipped.items():
+        log.info('  Case %-5d : %d skipped interior steps', idx, n)
+    if not skipped:
+        log.info('  (None)')
+
+
 def summarise(pgrid_dir: str, tgt_status: str = None):
     """
     Summarise current status of grid.
@@ -110,17 +131,9 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
         pct = float(count) / N * 100.0
         log.info('  %-5d (%2d%%) %s', count, pct, CommentFromStatus(i))
 
-    # A completed run can hold steps in which the interior kept its old state
     completed = [i for i in indices if status_category(case_status[i]) == 'Completed']
     skips = {i: skipped_steps(case_paths[i]) for i in completed}
-    n_skipped = sum(bool(n) for n in skips.values())
-    n_unknown = sum(n is None for n in skips.values())
-    log.info(
-        'Completed: %d, of these %d with skipped interior steps, %d without a record',
-        len(completed),
-        n_skipped,
-        n_unknown,
-    )
+    log_skipped_steps(skips, list_cases=str(tgt_status).strip().lower() == 'skipped')
 
     # Check options
     gen_cases = {
@@ -142,7 +155,7 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
     if tgt_status == 'complete':
         tgt_status = 'completed'
 
-    matched = False
+    matched = tgt_status == 'skipped'
 
     # general cases
     for g in gen_cases.keys():  # for each general case
@@ -157,15 +170,6 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
                     log.info('  Case %-5d : Code %-2d - %s', idx, s, CommentFromStatus(s))
             if not e_any:
                 log.info('  (None)')
-
-    if tgt_status == 'skipped':
-        matched = True
-        log.info('Completed cases with skipped interior steps:')
-        for idx, n in skips.items():
-            if n:
-                log.info('  Case %-5d : %d skipped interior steps', idx, n)
-        if not n_skipped:
-            log.info('  (None)')
 
     # code cases
     tgt_status = tgt_status.replace('status=', 'code=')

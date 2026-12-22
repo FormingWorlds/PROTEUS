@@ -31618,7 +31618,7 @@
       "file": "src/proteus/utils/solve_outcomes.py",
       "kind": "read",
       "reason": "dynamic key column",
-      "function": "summarise_outcomes"
+      "function": "failed_times"
     }
   ]
 }

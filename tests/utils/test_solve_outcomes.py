@@ -14,8 +14,6 @@ import logging
 
 import pandas as pd
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from proteus.interior_energetics.common import Interior_t
 from proteus.utils import coupler
@@ -27,6 +25,10 @@ from proteus.utils.solve_outcomes import (
     restore_fail_counts,
     summarise_outcomes,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
