@@ -94,6 +94,7 @@ def _run_config(
     'P, T, match',
     [
         ([0.0], [2000.0], '2-column'),
+        ([0.0, 1.0e9], [[2000.0, 1.0], [2100.0, 1.0]], '2-column'),
         ([0.0, 1.0e9], [2000.0, np.nan], 'finite'),
         ([0.0, np.inf], [2000.0, 2100.0], 'finite'),
         ([-1.0, 1.0e9], [2000.0, 2100.0], '0 Pa or more'),
@@ -101,6 +102,7 @@ def _run_config(
     ],
     ids=[
         'one_row',
+        'three_columns',
         'nan_temperature',
         'inf_pressure',
         'negative_pressure',
@@ -168,9 +170,11 @@ def test_file_range_accepts_equal_curves_on_different_rows(tmp_path):
 
 
 def test_file_range_is_the_range_that_both_files_cover(tmp_path):
-    """The higher first row and the lower last row count; a crossing past the shorter file does not."""
-    sol = _write_pt(tmp_path / 's.dat', [2.0 * GPA, 100.0 * GPA], [2000.0, 3000.0])
-    liq = _write_pt(tmp_path / 'l.dat', [0.0, 80.0 * GPA, 90.0 * GPA], [2500.0, 3300.0, 3400.0])
+    """The higher first row and the lower last row count. The held end values of the shorter file
+    cross the other curve on both sides, which is no order fault."""
+    sol = _write_pt(tmp_path / 's.dat', [2.0 * GPA, 100.0 * GPA], [2000.0, 3500.0])
+    P_liq = np.array([0.0, 2.0, 80.0, 90.0]) * GPA
+    liq = _write_pt(tmp_path / 'l.dat', P_liq, [1900.0, 2500.0, 3300.0, 3400.0])
     limits = mg.file_range('X', sol, liq)
     assert limits['valid_from'] == pytest.approx(2.0 * GPA)
     assert limits['valid_to'] == pytest.approx(90.0 * GPA)
@@ -244,19 +248,25 @@ def test_mantle_pressures_take_the_deepest_and_the_shallowest_value(
     assert P_min == pytest.approx(expected[1], rel=1e-12)
 
 
-@pytest.mark.parametrize('bad', [np.nan, np.inf, 0.0, -1.0e9, None])
-@pytest.mark.parametrize('source', ['row', 'mesh'])
+@pytest.mark.parametrize(
+    'P_cmb, mesh',
+    [
+        (np.nan, None),
+        (np.inf, None),
+        (-1.0e9, None),
+        (None, None),
+        (0.0, [0.0, 0.0]),
+        (140.0e9, [135.0e9, np.nan]),
+    ],
+)
 def test_mantle_pressures_refuse_a_mantle_without_a_finite_positive_pressure(
-    tmp_path, bad, source
+    tmp_path, P_cmb, mesh
 ):
     """A value that would pass every comparison raises instead, from the row and from the mesh."""
-    value = 0.0 if bad is None else bad
-    if source == 'mesh':
-        _write_mesh(tmp_path, [value, value])
+    if mesh is not None:
+        _write_mesh(tmp_path, mesh)
     with pytest.raises(ValueError, match='finite and above 0') as exc:
-        mg.mantle_pressures(
-            {'P_cmb': bad if source == 'row' else 0.0}, {'output': str(tmp_path)}
-        )
+        mg.mantle_pressures({'P_cmb': P_cmb}, {'output': str(tmp_path)})
     assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 

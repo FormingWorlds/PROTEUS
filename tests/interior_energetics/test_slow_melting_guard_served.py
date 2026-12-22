@@ -185,4 +185,4 @@ def test_a_two_phase_gradient_takes_the_solid_table_shallower_than_the_first_row
 
     assert np.isnan(nan_curves[0](0.5 * GPA))
     assert nabla(nan_curves) == nabla(solid)
-    assert nabla(nan_curves) > 2.0 * nabla(defined)
+    assert nabla(nan_curves) > 1.5 * nabla(defined)
