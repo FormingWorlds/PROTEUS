@@ -17,7 +17,7 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 |---|---|---|
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_equals_blackbody_emission` | Stefan-Boltzmann law, CODATA 2018 constant 5.670374419e-8 W m-2 K-4 | Transparent grey-gas solve returns `F_olr` = sigma T_surf^4 at 1000, 1500, 2000 and 3000 K (rel=1e-5) |
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
-| `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range is 8.1e-5 relative, and the test admits 5e-4 |
+| `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 | `test_integration_agni_retry::test_skin_retry_balances_emission_and_conduction` | Black-body emission and conduction through the skin | The retry temperatures satisfy the flux balance and agree with the logged estimates to 0.0005 K |
 
@@ -67,13 +67,13 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 
 **Why this check exists.** The banded scheme integrates the Planck function over the bands of a spectral file with the SOCRATES two-stream solver. A wrong band integration gives a wrong OLR without an error message.
 
-**What it tests.** The banded transparent solve at the 4 surface temperatures must recover $\sigma T_s^4$, with more than 1 band. The largest residual measured over that range is 8.1e-5 relative.
+**What it tests.** The banded transparent solve at the 4 surface temperatures must recover $\sigma T_s^4$, with more than 1 band. The largest residual measured over that range with the default spectral file, Proudspire 64, is 6.9e-5 relative.
 
 **How we know the right answer.** The same Stefan-Boltzmann limit. The banded scheme falls slightly below it, because it evaluates the Planck function at band centres and truncates it outside the spectral range.
 
 **Why it matters.** Runs with a SOCRATES spectral file take `F_olr` from this band integration.
 
-**Known limit.** The test needs the spectral file in `FWL_DATA` and skips without it.
+**Known limit.** The test needs the default spectral file, Proudspire 64, in `FWL_DATA` and skips without it.
 
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody.svg#only-light){ width="80%" }
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody_dark.svg#only-dark){ width="80%" }

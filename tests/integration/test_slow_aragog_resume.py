@@ -49,6 +49,7 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.config._interior import default_rtol
+from proteus.utils.constants import radnuc_data
 
 # resume_runs setup counts against the first test: 2613-2898 s on CI, over 3600 s on a slow runner.
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
@@ -81,6 +82,7 @@ def _make_runner(output_dir, iters_max):
     runner = Proteus(config_path=_config_with_output_path(output_dir))
     cfg = runner.config
     cfg.interior_energetics.module = 'aragog'
+    cfg.orbit.dummy.Phi_tide = '>0.0'  # Supply tidal rates in the molten mantle.
     cfg.interior_energetics.rtol = default_rtol('aragog')  # dummy.toml resolved it for 'dummy'
     cfg.interior_struct.melting_dir = 'Monteux-600'
     assert cfg.interior_energetics.aragog.core_bc == 'energy_balance'
@@ -183,14 +185,35 @@ def _resume(run_dir, iters_max):
     return runner.hf_all.reset_index(drop=True), passed[0]
 
 
+def _dummy_heating(config, time_yr):
+    """Return the specific heat production (W/kg) of the four isotopes in dummy.toml."""
+    ie = config.interior_energetics
+    t0 = (ie.radio_tref - config.star.age_ini) * 1e9
+    inventory = (
+        ('k40', ie.radio_K, ie.radio_K40_abund),
+        ('th232', ie.radio_Th, ie.radio_Th232_abund),
+        ('u235', ie.radio_U, ie.radio_U235_abund),
+        ('u238', ie.radio_U, ie.radio_U238_abund),
+    )
+    return sum(
+        ppm
+        * 1e-6
+        * fraction
+        * radnuc_data[iso]['heatprod']
+        * np.exp2((t0 - time_yr) / radnuc_data[iso]['halflife'])
+        for iso, ppm, fraction in inventory
+    )
+
+
 @pytest.fixture(scope='module')
-def resume_runs(tmp_path_factory):
+def resume_runs(tmp_path_factory, aragog_sources):
     """Control run plus the restored and the finite-difference resumes."""
     base = tmp_path_factory.mktemp('aragog_resume')
     control = _make_runner(base / 'control', N_ITERS)
     _ensure_aragog_data(control)
     control.start(resume=False, offline=True)
     ctrl = control.hf_all.reset_index(drop=True)
+    sources = {'ctrl': aragog_sources(ctrl)}
     # The end-of-run write replaces the last in-loop snapshot of the control.
     last_snap = max((base / 'control' / 'data').glob('*_int.nc'), key=_snapshot_time)
     with nc.Dataset(last_snap) as ds:
@@ -208,9 +231,15 @@ def resume_runs(tmp_path_factory):
     _drop_gradient(seam_fd)
 
     restored, start_restored = _resume(base / 'restored', N_ITERS)
+    sources['restored'] = aragog_sources(restored, sources['ctrl'])
     fd, start_fd = _resume(base / 'fd_restart', SEAM_ITERS + 2)
+    sources['fd'] = aragog_sources(fd, sources['ctrl'])
     return {
         'ctrl': ctrl,
+        'sources': sources,
+        'rates': {
+            name: _dummy_heating(control.config, data[:, 3]) for name, data in sources.items()
+        },
         'restored': restored,
         'fd': fd,
         't_seam': t_seam,
@@ -220,6 +249,79 @@ def resume_runs(tmp_path_factory):
         'final': final,
         'mesh_P': mesh_P,
     }
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
+    """Bower et al. (2018), Eq. 1, integrates the specific heat source over cell mass.
+
+    The orbit supplies tidal rates, but tidal heating is disabled.
+    With no surface lid, the total source is entirely radiogenic.
+    The initial structure solve can change the radius after the interior step.
+    At the first common age after restart the radiogenic rates in W/kg must agree.
+    """
+    first = np.flatnonzero(resume_runs['ctrl']['Time'] > resume_runs['t_seam'])[0]
+    specific_power = []
+    for name in ('ctrl', 'restored', 'fd'):
+        rows = resume_runs[name]
+        np.testing.assert_array_equal(
+            rows[['F_tidal', 'Q_tidal_W', 'step_dE_Q_tidal_J', 'step_dE_Q_tidal_cons_J']], 0.0
+        )
+        power = rows['Q_radio_W'].to_numpy()
+        assert np.all(np.isfinite(power) & (power > 0))
+        radius, mass, _, _, _ = resume_runs['sources'][name].T
+        rate = resume_runs['rates'][name]
+        cell = rate * mass
+        np.testing.assert_allclose(
+            rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
+        )
+        np.testing.assert_allclose(power, cell, rtol=1e-9, atol=0)
+        assert rows['Time'].iloc[first] == pytest.approx(
+            resume_runs['ctrl']['Time'].iloc[first]
+        )
+        specific_power.append(power[first] / mass[first])
+
+    # The gradient can change cell mass, but not decay at the same age.
+    np.testing.assert_allclose(specific_power[1:], specific_power[0], rtol=1e-12, atol=0)
+
+    times = resume_runs['ctrl']['Time']
+    _, mass, structure, _, _ = resume_runs['sources']['ctrl'].T
+    rate = resume_runs['rates']['ctrl']
+    cell, mesh = rate * mass, rate * structure
+    assert not np.allclose(mesh, cell, rtol=1e-3), (
+        'This case no longer separates the two masses. Choose another case.'
+    )
+
+    def figure():
+        """Show the two power estimates for the uninterrupted run."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        # Round only the plotted powers to suppress small differences between platforms.
+        ax.plot(times, np.round(cell / 1e12, 2), 'o-', label='Cell integral')
+        ax.plot(times, np.round(mesh / 1e12, 2), 's--', label='Structural mass')
+        ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
+        return fig
+
+    validation_plot(figure, 'interior_energetics_radiogenic_power')
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+def test_solver_samples_radiogenic_heating_at_the_step_end(resume_runs):
+    """With tides off, the real entropy solver returns H(Time + dt) in W/kg."""
+    # The last initialisation solve has zero duration even if the row clock advances.
+    for name, sources in resume_runs['sources'].items():
+        measured = sources[:, 4]
+        rates = resume_runs['rates'][name]
+        assert np.any(np.abs(rates[1:] / rates[:-1] - 1) > 1e-9)
+        np.testing.assert_allclose(measured, rates, rtol=1e-12, atol=0)
 
 
 @pytest.mark.slow

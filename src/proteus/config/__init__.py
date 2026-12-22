@@ -5,6 +5,7 @@ import logging
 import os
 import tomllib
 import traceback
+import warnings
 from pathlib import Path
 from types import CodeType
 from typing import Literal, Union
@@ -274,6 +275,19 @@ def structure_config(raw: dict, path: Path | str) -> Config:
 
     try:
         obj = converter.structure(raw, Config)
+        if (
+            obj.planet.fO2_source == 'from_O_budget'
+            and obj.planet.elements.O_mode != 'ic_chemistry'
+            and 'fO2_shift_IW' in raw.get('outgas', {})
+            and obj.outgas.fO2_shift_IW != 0.0
+        ):
+            warnings.warn(
+                f'outgas.fO2_shift_IW = {obj.outgas.fO2_shift_IW:.3f} is only the initial '
+                'guess for the solver. With planet.fO2_source = "from_O_budget", '
+                'the explicit oxygen budget determines the offset.',
+                UserWarning,
+                stacklevel=2,
+            )
         log.debug(
             'Config structured: star.module=%s, interior_energetics.module=%s, '
             'outgas.module=%s, atmos_clim.module=%s, escape.module=%s',

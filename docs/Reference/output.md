@@ -20,10 +20,13 @@ output/<run_name>/
         plot_interior.png
         ...
     data/                   # Module-specific output files
-        <iter>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
-        <iter>_int.nc       # Interior profiles (NetCDF, per snapshot)
+        <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
+        <time>_int.nc       # Aragog interior profile (NetCDF)
+        <year>.json         # SPIDER interior state (whole-year name)
+        tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
+        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
-        <iter>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
+        <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
         ...
     observe/                # Synthetic observations (if enabled)
@@ -34,6 +37,35 @@ output/<run_name>/
 `<source>` is `outgas`, `profile`, or `offchem`, depending on
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
+
+## Orbit snapshots
+
+The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
+The star-planet model `sp1d` writes no orbit snapshot.
+NetCDF checks the Fletcher32 checksum of each array chunk on read.
+If the check fails, PROTEUS treats the snapshot as damaged.
+The check can miss damage that affects both the data and the checksum.
+The time in years has three decimal places, with `p` for the decimal point.
+For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
+See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
+
+| Attribute | Meaning |
+|---|---|
+| `model`, `module` | Satellite orbit model and tidal response module |
+| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
+| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+
+| Array | Meaning |
+|---|---|
+| `nmk` | Degree, order and frequency index for each mode |
+| `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |
+| `planet_real`, `planet_imag`, `satellite_real`, `satellite_imag` | Real and imaginary parts of the dimensionless Love numbers per mode |
+| `phi`, `tides` | Melt fraction and tidal heating in W/kg per interior cell |
+| `ecc_history`, `band_history` | Pairs of time in years and eccentricity, and the last two relative distances from resonance |
 
 ## Status codes
 
@@ -210,8 +242,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
-| `F_tidal` | `W m-2` | tidal heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
-| `F_radio` | `W m-2` | radiogenic heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
+| `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
+| `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 
 ### Planet interior properties
@@ -248,8 +280,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `E_th_mantle` | `J` | thermal-energy proxy (do not use for conservation) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `E_state_J` | `J` | state-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `E_state_cons_J` | `J` | frozen-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
-| `Q_radio_W` | `W` | instantaneous mantle-integrated radiogenic power | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `Q_tidal_W` | `W` | instantaneous mantle-integrated tidal power | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
+| `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
@@ -271,7 +303,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `step_dE_core_J` | `J` | core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise | `interior_energetics/aragog_core.py`<br>`interior_energetics/aragog_core_balance.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog", interior_energetics.aragog.core_bc = "core_module"; interior_energetics.module = "aragog", interior_energetics.aragog.core_bc = "energy_balance"; interior_energetics.module = "aragog" | utils |
 | `E_core_residual_J` | `J` | cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise | `utils/coupler.py` | always | utils |
 | `E_core_residual_frac` | `1` | E_core_residual_J / max(sum(\|step_dE_F_cmb_J\| + \|the 3 booked terms\|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise | `utils/coupler.py` | always |   |
-| `Cp_eff` | `J kg-1 K-1` | effective mantle heat capacity | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "spider" |   |
+| `Cp_eff` | `J kg-1 K-1` | mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "spider" |   |
 
 ### Host star properties
 
@@ -358,7 +390,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `trap_w_matrix_over_vf` | `1` | matrix speed at the top of the front over the front speed, 0 in the layer scheme | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_exited` | `1` | mush nodes that reached the porosity floor this step, layer scheme | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_frac_bound` | `1` | mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed | `outgas/trap_bookkeeping.py` | always |   |
-| `trap_n_substeps` | `1` | drainage sub-steps of the layer scheme this step | `outgas/trap_bookkeeping.py` | always |   |
+| `trap_n_substeps` | `1` | drainage attempts this step, including rejected sub-steps | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_mush` | `1` | mush nodes of the whole mesh, layer scheme; 0 in the front scheme | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
 | `trap_kg_returned` | `kg` | volatile mass trapping returned to the melt this step, by remelting or by drainage | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_Phi_ocean` | `1` | melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
@@ -1307,6 +1339,59 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
 <!-- END GENERATED: helpfile-matrix -->
 
+### Accretion mode columns (when `temperature_mode = 'accretion'`)
+
+| Column | Units | Description |
+|--------|-------|-------------|
+| `T_surf_accr` | K | Surface temperature from accretion energy balance |
+| `DeltaT_accretion` | K | Accretion-energy temperature contribution |
+
+### Heat sources in Aragog and SPIDER
+
+Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
+Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
+The heated mass of a full shell is its density times its volume.
+With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
+The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
+
+The experimental direct JAX runner (`AragogJAXRunner`) holds the radiogenic heating rate constant at its value at the start of each step.
+It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
+The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
+
+#### Heat fluxes on resume
+
+The last saved row of an older Aragog run can use the structure model's mantle mass for `F_radio` and full cells for `F_tidal` even with a lid.
+An older SPIDER row can use the shell masses in its JSON field `mass_s` for both fluxes.
+The first new row uses the heated masses described above.
+With `interior_energetics.heat_tidal = false`, a saved Aragog row can still contain a nonzero `F_tidal`.
+The first new Aragog row reports zero `F_tidal` in that case.
+
+With adaptive steps and `params.stop.radeqm.enabled = true`, the last 2 rows give an estimate of the time to equilibrium.
+Only the first new row can pair with a saved row and mix the 2 mass definitions.
+From the second new row, each pair uses the same mass definition for the radiogenic and tidal fluxes.
+If this estimate shortens the next step, later steps can also be shorter because the controller scales the previous step.
+The [equilibrium test](../Explanations/coupling_loop.md#energy-conservation-diagnostics) uses only the current row.
+
+For a planet of 1 Earth mass, an Aragog run with Zalmoxis resumed at 32 yr.
+The run used no tides and a fixed atmospheric heat loss of 0.205 W m$^{-2}$.
+At 62 yr the first new row and the saved row gave an estimated 73.87 yr to equilibrium.
+Recalculating the saved flux from the power and mesh area gave 1.318 million yr.
+The proposed step of 48 yr (30 yr times the growth factor of 1.6) was shorter than either estimate.
+The two estimates gave the same next step.
+The minimum step was 100 yr (`params.dt.minimum`) plus $10^{-5}$ (`params.dt.minimum_rel`) times the model time, or 100.00062 yr.
+
+### Energy conservation diagnostics (Aragog only)
+
+| Column | Units | Description |
+|--------|-------|-------------|
+| `E_state_J` | J | Mantle enthalpy at the current cell densities |
+| `E_state_cons_J` | J | Mantle enthalpy at the structural densities |
+| `E_state_heat_cons_J` | J | Cumulative heat from entropy changes and impacts |
+| `dE_predicted_cons_J` | J | Cumulative predicted energy change from flux integrals |
+| `E_residual_cons_J` | J | Cumulative energy residual |
+| `E_residual_cons_frac` | 1 | Fractional energy residual |
+| `solver_residual_J` | J | Entropy-equation flux-divergence self-consistency check (machine-zero by construction; non-zero flags an assembly bug, not integrator quality) |
+
 ## Synthetic observation CSV columns
 
 Files in `observe/` are tab-separated. They always contain:
@@ -1318,26 +1403,6 @@ When `observe.remove_one_gas = true`, additional columns are
 included:
 
 - `<SPECIES>_removed/ppm` for each leave-one-out run
-
-### Accretion mode columns (when `temperature_mode = 'accretion'`)
-
-| Column | Units | Description |
-|--------|-------|-------------|
-| `T_surf_accr` | K | Surface temperature from accretion energy balance |
-| `DeltaT_accretion` | K | Accretion-energy temperature contribution |
-
-### Energy conservation diagnostics (Aragog only)
-
-| Column | Units | Description |
-|--------|-------|-------------|
-| `E_state_J` | J | Total thermal energy of mantle |
-| `E_state_cons_J` | J | Conservative thermal energy (frozen-mass frame) |
-| `dE_predicted_cons_J` | J | Cumulative predicted energy change from flux integrals |
-| `E_residual_cons_J` | J | Cumulative energy residual |
-| `E_residual_cons_frac` | 1 | Fractional energy residual |
-| `Q_radio_W` | W | Instantaneous radiogenic power |
-| `Q_tidal_W` | W | Instantaneous tidal power |
-| `solver_residual_J` | J | Entropy-equation flux-divergence self-consistency check (machine-zero by construction; non-zero flags an assembly bug, not integrator quality) |
 
 ## Synthetic observation output files
 

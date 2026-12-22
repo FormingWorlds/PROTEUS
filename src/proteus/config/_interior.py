@@ -266,6 +266,20 @@ def _check_aragog_rheology_module(interior) -> None:
         )
 
 
+def _check_aragog_mixing_length(interior) -> None:
+    """Aragog requires constant mixing length for the energy_balance and gradient core conditions."""
+    if (
+        interior.module == 'aragog'
+        and interior.mixing_length == 'nearest'
+        and interior.aragog.core_bc in ('energy_balance', 'gradient')
+    ):
+        raise ValueError(
+            f"interior_energetics.mixing_length = 'nearest' gives zero length at the "
+            f'core boundary with aragog.core_bc = {interior.aragog.core_bc!r}. '
+            "Set mixing_length = 'constant'."
+        )
+
+
 def _check_aragog_lid(interior) -> None:
     """Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act.
 
@@ -618,7 +632,7 @@ class Aragog:
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
     )
-    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs scikits-odes-sundials and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
+    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
     scalar_gravity_override: bool = field(default=False)
     """Scalar-gravity comparison setting. When True, the external mesh file that
     Zalmoxis writes has its gravity column overwritten with a uniform scalar
@@ -1125,6 +1139,8 @@ class Interior:
         Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at
         every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is
         refused unless interior_energetics.aragog.allow_resume_law_change is true.
+        With core_bc 'energy_balance' or 'gradient', Aragog requires 'constant'
+        because 'nearest' gives zero mixing length at the core boundary.
     kappah_floor: float
         Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport
         from freezing out.
@@ -1489,6 +1505,7 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
+        _check_aragog_mixing_length(self)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is

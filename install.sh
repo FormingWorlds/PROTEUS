@@ -1457,7 +1457,7 @@ run_logged --takes "a few minutes" "Installing PROTEUS and its remaining depende
     || die "Could not install PROTEUS and its remaining dependencies (pip install -e \".[develop]\"); see the error above"
 
 # The PROTEUS install can replace packages; Aragog on "cvode" needs CVODE to still import.
-python -c "from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum" >/dev/null 2>&1 \
+python -c "from aragog.solver.cvode import available; raise SystemExit(not available())" >/dev/null 2>&1 \
     || warn "CVODE does not import after the PROTEUS install. Aragog with solver_method = \"cvode\" stops at setup until it does; re-run bash tools/get_cvode.sh."
 
 info "Setting up pre-commit hooks..."
@@ -1520,11 +1520,10 @@ phase 8 "Reference data"
 case "$DATA_MODE" in
     essential)
         info "Downloading essential reference data (~3 GB)..."
-        # Default-config and tutorial k-tables only; the bare
-        # `proteus get spectral` downloads every group (~7.5 GB).
-        # Honeyside/48 serves the config default (src/proteus/config/_atmos_clim.py),
-        # Dayspring/48 serves input/tutorials/*.toml; update here when those change.
-        proteus get spectral -n Honeyside -b 48 2>&1 || warn "Spectral data download had issues"
+        # Default-config and tutorial k-tables only (a bare `proteus get spectral` takes ~7.5 GB):
+        # Proudspire/64 for the config default (src/proteus/config/_atmos_clim.py) and Dayspring/48
+        # for the configs that keep it. Update these lines when those change.
+        proteus get spectral -n Proudspire -b 64 2>&1 || warn "Spectral data download had issues"
         proteus get spectral -n Dayspring -b 48 2>&1 || warn "Spectral data download had issues"
         proteus get stellar 2>&1 || warn "Stellar data download had issues"
         # The default star (src/proteus/config/_star.py) reads this PHOENIX grid (~1 GB on disk).

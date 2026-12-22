@@ -1205,3 +1205,105 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
     caplog.clear()
     inside = _capture_undersampling_warnings(caplog, 'sigmoid', dt_yr=1.0e4, time_yr=1.05e5)
     assert len(inside) == 1
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_resume_advances_with_a_fresh_planet_response(
+    tmp_path, monkeypatch, _fast_hansen_table
+):
+    """Use the planet response before the first resumed star orbit step."""
+    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_star_planet_config('sp1d')
+    config.interior_energetics = SimpleNamespace(module='aragog')
+    config.orbit.perturber = 'star'
+    config.orbit.planet_satellite_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=False)
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(n=[2])
+    config.params = SimpleNamespace(
+        stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
+    )
+    row = dict(
+        _make_sp1d_hf_row(),
+        Time=5000.0,
+        orbital_period=86400.0,
+        M_planet=_SP1D_MPL,
+        M_sat=0.0,
+        semimajorax_sat=0.0,
+        plan_sat_am=0.0,
+        R_obs=_SP1D_RPL,
+        R_xuv=_SP1D_RPL,
+    )
+    interior = _uniform_sphere_interior_for_c_planet()
+    interior.dt = 100.0
+    interior.phi = np.ones(len(interior.density))
+    expected = row.copy()
+    reference = _make_planet_star_tides(-0.01 - 0.02j)
+    evolve_orbit_star(expected, config, {}, reference, interior)
+    calls = []
+
+    def respond(state, dirs, interior, tides, config):
+        """Supply a known spectrum at each call to the external tidal model."""
+        calls.append((state['eccentricity'], state['orbital_period']))
+        tides.interactions[:] = reference.interactions
+        return 0.02
+
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
+    tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    before = row.copy()
+    run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert expected[key] != before[key]
+        assert row[key] - before[key] == pytest.approx(
+            expected[key] - before[key], rel=1e-12, abs=0
+        )
+    period = (
+        2 * np.pi * np.sqrt(before['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
+    )
+    assert calls[0] == pytest.approx((before['eccentricity'], period), rel=1e-12)
+    assert calls[1:] == [(row['eccentricity'], row['orbital_period'])]
+    assert not tides.needs_response
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_synchronous_spin_derivative(_fast_hansen_table, monkeypatch):
+    """At synchronism the k = 2 torque slope is its amplitude times -2/scale."""
+    from scipy.integrate import Radau
+
+    n = np.sqrt(const_G * (_SP1D_MPL + _SP1D_MST) / AU**3)
+    row = _make_sp1d_hf_row(axial_period=2 * np.pi / n, sma=AU, ecc=0.9)
+    tides = Tides_t()
+    mode = tides.add('planet', 'star')
+    mode.nmk = np.array([[2, 2, 2]])
+    mode.LNk = np.array([0.3 - 0.02j])
+    _, coeff = hansen_mod.get_all_m_hansen(0.9, 2, 2, 2)
+    amplitude = 1.5 * const_G * _SP1D_MST**2 * _SP1D_RPL**5 / (AU**6 * _SP1D_CPL)
+    expected = -2 * amplitude * 0.02 * coeff[2][0] ** 2 / (1e-4 * n)
+    slopes = []
+    initialise = Radau.__init__
+
+    def record_slope(solver, *args, **kwargs):
+        """Read the spin derivative in s^-1 from the initial Radau Jacobian."""
+        initialise(solver, *args, **kwargs)
+        slopes.append(solver.J[0, 0])
+
+    monkeypatch.setattr(Radau, '__init__', record_slope)
+    sp1d(row, tides, dt=1e-5, config=_SOLVER_CONFIG)
+    assert expected < 0
+    np.testing.assert_allclose(slopes, [expected], rtol=1e-6, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_rate_budget_preserves_stationary_orbit(_fast_hansen_table, monkeypatch, caplog):
+    """A star tide with zero lag stays stationary when Radau exhausts its budget."""
+    from proteus.orbit import common
+
+    row = _make_sp1d_hf_row()
+    before = row.copy()
+    monkeypatch.setattr(common, '_MAX_RATE_CALLS', 8)
+    sp1d(row, _make_planet_star_tides(0j), dt=1e5, config=_SOLVER_CONFIG)
+    assert any('sp1d' in s and 'LSODA' in s for s in caplog.messages)
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert row[key] == pytest.approx(before[key], rel=1e-14)
