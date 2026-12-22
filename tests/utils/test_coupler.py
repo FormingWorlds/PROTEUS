@@ -7806,20 +7806,38 @@ def test_each_row_of_a_resume_decides_which_clock_it_uses(tmp_path, laws):
     data = tmp_path / 'data'
     data.mkdir()
     times = 1000.0 + 100 * np.arange(len(laws))
-    states = times - 50 * (np.array(laws) > 0)
+    laws = np.array(laws, dtype=float)
+    own_clock = laws > 0
+    states = times - 50 * own_clock
     for state in (0.0, *states):
         _write_spider_json(str(data / f'{state:.0f}.json'), state)
     _write_valid_nc(str(data / (format_subyear_time(times[0]) + '_atm.nc')))
     for time in times[1:]:
         _write_corrupt_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
-    table = _hf_times(times).assign(
-        ps0d_law=[float(law) for law in laws],
-        ps0d_time_yr=states * (np.array(laws) > 0),
-    )
+    table = _hf_times(times).assign(ps0d_law=laws, ps0d_time_yr=states * own_clock)
     out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
     assert out['Time'].tolist() == [1000.0] and dropped == times[1:].tolist()
     # SPIDER starts from the largest name
     assert max(int(p.stem) for p in data.glob('*.json')) == states[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('law', [None, 0.0, 2.0])
+def test_a_resume_sets_aside_a_spider_state_that_no_row_records(tmp_path, law):
+    """A run that ends before it writes its row leaves a later, readable state. SPIDER starts
+    from the largest name, so it would run ahead of the orbit of the last row."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for time in (900.0, 1000.0, 1050.0):
+        _write_spider_json(str(data / f'{time:.0f}.json'), time)
+    _write_valid_nc(str(data / (format_subyear_time(1000.0) + '_atm.nc')))
+    table = _hf_times([900.0, 1000.0])
+    if law is not None:
+        table = table.assign(ps0d_law=law, ps0d_time_yr=table['Time'] * (law > 0))
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == [900.0, 1000.0] and dropped == []
+    names = sorted(p.name for p in data.glob('*.json*'))
+    assert names == ['1000.json', '1050.json.incomplete', '900.json']
 
 
 @pytest.mark.unit

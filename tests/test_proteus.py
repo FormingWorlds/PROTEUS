@@ -3952,6 +3952,7 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
             aragog_solver=None,
             dt_hysteresis_remaining=0,
             escape_dt_limit=np.inf,
+            tidal_end_yr=50.0,
         )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
@@ -4038,10 +4039,12 @@ def test_plot_cadence_is_independent_of_write_snapshot_gate(tmp_path):
     )
 
 
-def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):
+@pytest.mark.parametrize('module,cutoff', [('dummy', 99.0), ('spider', 49.5)])
+def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path, module, cutoff):
     """Each rolling archive cycle moves only the snapshots older than 0.99 times
     the current model time into data.tar; the whole directory is archived once,
-    at the end of the run.
+    at the end of the run. A SPIDER that is behind the model time at 50 yr still
+    needs its last snapshot, so its own time sets the cutoff.
 
     Discrimination: the last rolling call runs at Time = 100 yr, so it
     carries a cutoff of 99 yr, not 100 yr or 0; a rolling call that archived
@@ -4049,13 +4052,14 @@ def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):
     """
     p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
     p.config.params.out.archive_mod = 1
+    p.config.interior_energetics.module = module
     with patch('proteus.proteus.archive') as mock_archive:
         _run_main_loop_capturing_plots(p, stop_at_loop=5)
 
     data_dir = p.directories['output/data']
     rolling = mock_archive.archive_old.call_args_list
     assert [c.args[0] for c in rolling] == [data_dir] * 4
-    assert [c.args[1] for c in rolling] == pytest.approx([0.0, 0.0, 0.0, 99.0])
+    assert [c.args[1] for c in rolling] == pytest.approx([0.0, 0.0, 0.0, cutoff])
     assert mock_archive.update.call_args_list == [call(data_dir)]
 
 

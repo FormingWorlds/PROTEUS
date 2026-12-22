@@ -3009,25 +3009,35 @@ def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeyp
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('law', [0.0, 2.0])
-def test_retry_of_a_planned_step_starts_from_the_same_spider_state(tmp_path, monkeypatch, law):
+@pytest.mark.parametrize('law,response', [(0.0, True), (2.0, True), (0.0, False)])
+def test_retry_of_a_planned_step_starts_from_the_same_spider_state(
+    tmp_path, monkeypatch, law, response
+):
     """A failed process can leave a later state, whose heat the orbit has not booked. The next
     attempt starts from the first state again, also in the first step that plans its heat, when
-    the row before has no law yet."""
+    the row before has no law yet, and after a restart without an orbit snapshot, when the
+    step has no response to plan from."""
     from proteus.interior_energetics import spider
+    from proteus.interior_energetics.common import Interior_t
 
     dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
-    row.update(Time=1000.0, ps0d_law=law, ps0d_time_yr=500.0 * law)
+    row.update(Time=1000.0, ps0d_law=law, ps0d_time_yr=1000.0 if law else 0.0)
+    cfg.orbit.star_planet_model, cfg.orbit.module = 'sp1d', 'obliqua'
+    cfg.interior_energetics.module, cfg.interior_energetics.heat_tidal = 'spider', True
     data = Path(dirs['output/data'])
     (data / '1000.json').write_text(json.dumps({'step': 5, 'time_years': 1000.0}))
     monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
     monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
     monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
-    interior = MagicMock(ic=2, tides=np.ones(3))
+    interior = Interior_t(4)
+    interior.ic, interior.tides_o = 2, object() if response else None
     starts = []
-    monkeypatch.setattr(spider, 'plan_heat', lambda *_: starts.append(interior.tidal_start_yr))
+    plan = MagicMock()
+    monkeypatch.setattr(spider, 'plan_heat', plan)
 
     def run(command, **kwargs):
+        starts.append(interior.tidal_start_yr)
+        assert command[command.index('-HTIDAL') + 1] == '2'
         if len(starts) == 1:
             state = json.dumps({'step': 6, 'time_years': 1050.0})
             (data / '1050.json').write_text(state)
@@ -3036,3 +3046,4 @@ def test_retry_of_a_planned_step_starts_from_the_same_spider_state(tmp_path, mon
     monkeypatch.setattr(spider.sp, 'run', run)
     assert spider.RunSPIDER(dirs, cfg, None, row, interior)
     assert starts == [1000.0, 1000.0]
+    assert plan.call_count == 2 * response

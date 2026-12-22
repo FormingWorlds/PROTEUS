@@ -344,7 +344,8 @@ def test_heat_that_is_negative_or_not_finite_stops_the_run(
     run.tides.call_heat *= [layer, 1, 1] if mass else 0
     run.tides.heated_mass *= mass
     run.row['tidal_heat_owed'] = owed
-    with pytest.raises((ValueError, ZeroDivisionError), match='Tidal heating|division by zero'):
+    kind, text = (ValueError, 'Tidal heating') if mass else (ZeroDivisionError, 'by zero')
+    with pytest.raises(kind, match=text):
         run.plan(4.0)
     assert not list(tmp_path.iterdir())
 
@@ -362,20 +363,44 @@ def test_attempt_without_a_length_keeps_the_heat_of_the_call(monkeypatch):
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize('kind', [RuntimeError, ValueError])
 def test_failed_trial_of_the_orbit_is_not_a_failed_interior_solve(
-    monkeypatch, tmp_path, module
+    monkeypatch, tmp_path, module, kind
 ):
     """The interior solvers count a RuntimeError as their own failure and go on. An error of the
-    orbit stops the run with the status of the orbit instead."""
+    orbit, such as an eccentricity outside the Hansen table (a ValueError), stops the run with
+    the status of the orbit instead."""
     run = Run(monkeypatch, ocean, 1.5, 0.1, module)
     run.dirs = {'output': str(tmp_path)}
-    run.response.side_effect = RuntimeError('no response')
+    run.response.side_effect = kind('no response')
     with pytest.raises(ArithmeticError, match='orbit') as error:
         run.plan(300.0)
     assert not isinstance(error.value, RuntimeError)
     assert 'no response' in str(error.value.__cause__)
     assert (tmp_path / 'status').read_text().splitlines()[0] == '26'
     run.interior.write_tides.assert_not_called()
+
+
+@pytest.mark.physics_invariant
+def test_orbit_step_after_an_impact_takes_the_response_of_the_molten_mantle(monkeypatch):
+    """A giant impact melts the mantle between the interior step and the orbit step. The orbit
+    then loses the energy of the new mantle, and the heat owed is the difference from the heat
+    that the old mantle took."""
+    run, molten, solid = (Run(monkeypatch, ocean, 1.5, 0.1) for _ in range(3))
+    after = sampled(lambda sigma: 0.3 * ocean(sigma))
+    run.interior.write_tides.side_effect = lambda *_: setattr(
+        run.interior, 'impact_reset', True
+    )
+    responses = [run.loss, after]
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: responses.pop(0))
+    power, lost = run.step(300.0)
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: after)
+    assert lost == molten.step(300.0)[1]
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: solid.loss)
+    assert power == solid.step(300.0)[0]
+    taken = power * 300 * secs_per_year
+    assert run.row['tidal_heat_owed'] == pytest.approx(lost - taken, rel=1e-9)
+    assert lost < 0.9 * taken
 
 
 @pytest.mark.physics_invariant
@@ -458,17 +483,17 @@ def test_kept_step_books_the_heat_of_the_orbit_at_any_lag(monkeypatch):
         run = Run(monkeypatch, cold, 1.7, 0.1, 'spider')
         call = tidal_power(run.interior.tides, LAYERS) * secs_per_year
         run.row['Time'], run.clock = age, age - lag
-        lag, clock = age - run.clock, call * 8 * np.spacing(age)
+        lag, clock_J = age - run.clock, call * 8 * np.spacing(age)
         owed = run.row['tidal_heat_owed'] = 0.0 if paid else call * lag
         heat = max(call * max(dt - lag, 0) + owed, 0) / max(dt, lag)
         if paid and dt <= lag:  # no heat to plan from
             heat = call
         power = run.step(dt, solved)[0] * secs_per_year
-        assert power == pytest.approx(heat, rel=1e-9, abs=clock / dt)
+        assert power == pytest.approx(heat, rel=1e-9, abs=clock_J / dt)
         run.response.assert_not_called()
         booked = run.given + run.row['tidal_heat_owed'] - owed
         # A failed solve has no end time, so its balance has no rounding of the clock
-        rounding = clock if solved else 1e-15 * owed
+        rounding = clock_J if solved else 1e-15 * owed
         assert booked == pytest.approx(call * run.interior.dt, rel=1e-9, abs=rounding)
 
     check()

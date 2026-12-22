@@ -1814,7 +1814,8 @@ def test_star_orbit_that_follows_the_interior_records_its_time(
 ):
     """The rows from the first tidal call on name the SPIDER state behind them, also in the
     first year, when the orbit does not move yet. Each row starts as a copy of the row before,
-    which can come from a run with the other choice."""
+    which can come from a run with the other choice. A SPIDER that is still behind then keeps
+    its own clock, or a restart would pair the orbit with a later interior."""
     satellite = types.SimpleNamespace(include_satellite=False)
     config = _make_init_branch_config(planet_satellite_model=None, satellite=satellite)
     config.orbit.star_planet_model = 'sp1d'
@@ -1834,12 +1835,18 @@ def test_star_orbit_that_follows_the_interior_records_its_time(
     with patch('proteus.orbit.orbit.evolve_orbit_star') as evolve:
         run_orbit(row, config, {}, tides, interior)
     assert evolve.called == (time_yr > 1)
-    if follows:
+    if follows or (module == 'spider' and before):
         assert row.get('ps0d_law') == 2
         # SPIDER is still at its start; Aragog restarts at the model time
         assert row['ps0d_time_yr'] == (0 if module == 'spider' or time_yr == 1 else time_yr)
         assert 'M_planet_ps0d' not in row
     else:
+        assert row['ps0d_law'] == 0
+    if module == 'spider' and before and not follows:
+        # The clock ends when SPIDER reaches the model time, to its rounding
+        interior.tidal_end_yr = np.nextafter(time_yr, 0)
+        with patch('proteus.orbit.orbit.evolve_orbit_star'):
+            run_orbit(row, config, {}, tides, interior)
         assert row['ps0d_law'] == 0
 
 
