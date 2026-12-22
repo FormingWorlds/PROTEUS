@@ -4950,6 +4950,7 @@ def test_failed_solver_preserves_last_growth_limit(module, abort):
         prevent_warming=False, module=module
     ).interior_energetics
     config.atmos_clim = MagicMock(module='agni')
+    config.interior_struct = MagicMock(module='zalmoxis')
     history = _make_hf_all()
     _, row = _make_run_interior_state()
     row.update(history.iloc[-1].to_dict())
