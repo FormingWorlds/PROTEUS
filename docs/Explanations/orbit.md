@@ -90,10 +90,13 @@ spectrum in `tides_o`).
     self-consistently across the much wider range of thermal and
     orbital states real exoplanets occupy.
 
-A static tide dissipates no energy. At zero forcing frequency PROTEUS
-sets the imaginary part of the planet's Love number to zero and keeps
-any finite real part. For a missing real part it stores zero at degree
-1 and the homogeneous fluid value $3/[2(n-1)]$ at degree $n \geq 2$.
+A static tide dissipates no energy. With `obliqua`, at zero forcing
+frequency PROTEUS sets the imaginary part of the planet's Love number to
+zero and keeps any finite real part. For a missing real part it stores
+zero at degree 1 and the homogeneous fluid value $3/[2(n-1)]$ at degree
+$n \geq 2$. The solver holds the Love numbers fixed during an orbit
+interval, so a mode that is static at the start gives no torque until
+the next interval, even if the spin leaves the resonance.
 
 The instantaneous degree-2 rates at zero frequency are independent of
 this stored real part because `ps1d` uses only the imaginary part and

@@ -2169,15 +2169,11 @@ def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatc
     assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('model', ['sp0d', 'sp1d'])
-def test_solid_star_static_modes(monkeypatch, tmp_path, model):
-    """The synchronous solid has no static dissipation, even at a spin resonance."""
+def _run_synchronous_star_tide(monkeypatch, tmp_path, model, modes, sigma, response):
+    """Return the mean and the stored Love numbers of ``run_obliqua`` for a faked response."""
     from proteus.orbit import obliqua
 
     _patch_identity_conversions(monkeypatch, obliqua)
-    cfg = _make_config(module='aragog', perturber='star', star_planet_model=model)
-    assert cfg.orbit.obliqua.module_solid == 'solid0d'
     row = dict(
         Time=0.0,
         axial_period=86400.0,
@@ -2186,7 +2182,24 @@ def test_solid_star_static_modes(monkeypatch, tmp_path, model):
         semimajorax=3e9,
         M_star=2e30,
     )
-    freq = 2 * np.pi / row['orbital_period']
+    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, modes, sigma, response)
+    monkeypatch.setattr(obliqua, 'jl', jl)
+    tides = Tides_t()
+    mean = obliqua.run_obliqua(
+        row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=_make_interior_t(3),
+        tides_o=tides,
+        config=_make_config(module='aragog', perturber='star', star_planet_model=model),
+    )
+    return mean, tides.get('planet', 'star').LNk
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('model', ['sp0d', 'sp1d'])
+def test_solid_star_static_modes(monkeypatch, tmp_path, model):
+    """The synchronous solid has no static dissipation, even at a spin resonance."""
+    freq = 2 * np.pi / 86400.0
     # Mode, forcing frequency (rad/s), supplied and stored Love numbers.
     cases = [
         ((2, 0, 1), -freq, 0.36 + 0.005j, 0.36 + 0.005j),
@@ -2207,48 +2220,18 @@ def test_solid_star_static_modes(monkeypatch, tmp_path, model):
     modes, sigma, response, expected = zip(*cases, strict=True)
     raw = np.array(response)
     raw.flags.writeable = False
-    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, modes, sigma, raw)
-    monkeypatch.setattr(obliqua, 'jl', jl)
-    tides = Tides_t()
-    mean = obliqua.run_obliqua(
-        row,
-        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
-        interior_o=_make_interior_t(3),
-        tides_o=tides,
-        config=cfg,
-    )
-    np.testing.assert_array_equal(tides.get('planet', 'star').LNk, expected)
+    mean, stored = _run_synchronous_star_tide(monkeypatch, tmp_path, model, modes, sigma, raw)
+    np.testing.assert_array_equal(stored, expected)
     assert mean == pytest.approx(-np.mean(np.abs(np.imag(expected))))
 
 
 @pytest.mark.physics_invariant
 def test_missing_response_at_nonzero_frequency_stays_missing(monkeypatch, tmp_path):
     """Only a static mode gets a placeholder; a failed tidal response stays visible."""
-    from proteus.orbit import obliqua
-
-    _patch_identity_conversions(monkeypatch, obliqua)
-    cfg = _make_config(module='aragog', perturber='star', star_planet_model='sp1d')
-    row = dict(
-        Time=0.0,
-        axial_period=86400.0,
-        orbital_period=86400.0,
-        eccentricity=0.1,
-        semimajorax=3e9,
-        M_star=2e30,
+    missing = np.full(2, complex(np.nan, np.nan))
+    mean, stored = _run_synchronous_star_tide(
+        monkeypatch, tmp_path, 'sp1d', [(2, 0, 0), (2, 2, 1)], [0.0, 1e-30], missing
     )
-    missing = complex(np.nan, np.nan)
-    response = np.array([missing, missing])
-    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, [(2, 0, 0), (2, 2, 1)], [0.0, 1e-30], response)
-    monkeypatch.setattr(obliqua, 'jl', jl)
-    tides = Tides_t()
-    mean = obliqua.run_obliqua(
-        row,
-        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
-        interior_o=_make_interior_t(3),
-        tides_o=tides,
-        config=cfg,
-    )
-    stored = tides.get('planet', 'star').LNk
     # numpy counts 1.5 + nan*j as nan, so compare the two parts on their own
     np.testing.assert_array_equal(stored.real, [1.5, np.nan])
     np.testing.assert_array_equal(stored.imag, [0.0, np.nan])
