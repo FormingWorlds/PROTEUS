@@ -975,20 +975,40 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     )
 
 
-@pytest.mark.parametrize('linked', [False, True])
+@pytest.mark.parametrize('layout', ['regular', 'linked_files', 'linked_folder', 'two_names'])
 def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
-    monkeypatch, tmp_path, linked
+    monkeypatch, tmp_path, layout
 ):
-    """AGNI receives the resolved path while the cache uses the configured name."""
+    """AGNI receives the resolved path while the cache uses the configured name.
+
+    In ``two_names`` each link spells the folder in a different letter case. On a
+    case-sensitive file system a hard link gives the opacity file its second path.
+    """
     cache = tmp_path / 'cache'
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
-    source = ctx.base_sf
-    if linked:
-        source = tmp_path / 'original.sf'
-        for suffix in ('.sf', '.sf_k'):
-            link = ctx.base_sf.with_suffix(suffix)
-            target = link.rename(source.with_suffix(suffix))
-            link.symlink_to(target)
+    # fwl-io refuses a folder link that leaves the data root
+    folder = Path(ctx.dirs['fwl']) / 'original'
+    source = folder / ctx.base_sf.name
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if layout == 'regular':
+        source = ctx.base_sf
+    elif layout == 'linked_folder':
+        ctx.base_sf.parent.rename(folder)
+        ctx.base_sf.parent.symlink_to(folder)
+    else:
+        folder.mkdir()
+        ctx.base_sf.rename(source)
+        configured_k.rename(source_k)
+        if layout == 'two_names':
+            other_k = folder.with_name('ORIGINAL') / source_k.name
+            if not other_k.exists():
+                other_k.parent.mkdir()
+                other_k.hardlink_to(source_k)
+            source_k = other_k
+        ctx.base_sf.symlink_to(source)
+        configured_k.symlink_to(source_k)
+        assert (configured_k.resolve().parent == folder) is (layout == 'linked_files')
 
     key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
     init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
@@ -998,14 +1018,17 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     assert (cache / f'{key}.sf').is_file()
 
 
-@pytest.mark.parametrize('defect', ['missing', 'dangling', 'split', 'linked_companion'])
+@pytest.mark.parametrize(
+    'defect',
+    ['missing', 'dangling', 'split', 'no_neighbour', 'linked_companion', 'only_opacity_linked'],
+)
 def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
-    """A second table beside the source must not hide a link to a different one."""
+    """Setup stops unless both resolved files are regular files side by side."""
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     source = tmp_path / 'original.sf'
     source_k = source.with_suffix('.sf_k')
     configured_k = ctx.base_sf.with_suffix('.sf_k')
-    if defect != 'missing':
+    if defect not in ('missing', 'only_opacity_linked'):
         ctx.base_sf.rename(source)
         ctx.base_sf.symlink_to(source)
 
@@ -1014,18 +1037,19 @@ def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp
     elif defect == 'dangling':
         configured_k.unlink()
         configured_k.symlink_to(source_k)
-    elif defect == 'split':
-        source_k.write_bytes(b'different opacity')
+    elif defect == 'linked_companion':
+        source_k.symlink_to(configured_k)
+    else:
+        if defect == 'split':
+            source_k.write_bytes(b'different opacity')
         other = tmp_path / 'other' / source_k.name
         other.parent.mkdir()
         configured_k.rename(other)
         configured_k.symlink_to(other)
-    else:
-        source_k.symlink_to(configured_k)
 
     missing = defect in ('missing', 'dangling')
     error = FileNotFoundError if missing else ValueError
-    message = 'Missing opacity file' if missing else 'original.sf_k'
+    message = 'Missing opacity file' if missing else 'real copies of both files in one folder.$'
     with pytest.raises(error, match=message) as exc:
         init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     assert str(configured_k) in str(exc.value)
