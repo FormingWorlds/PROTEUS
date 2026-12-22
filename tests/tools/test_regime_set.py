@@ -78,6 +78,8 @@ def track():
             P_surf=[3.0, 5.0, 2.0, 0.1, 0.0005],
             F_atm=[400.0, 150.0, 50.0, 20.0, 0.0],
             M_planet=6.0e24,
+            atm_converged=1,
+            **{e + '_kg_total': 10.0 for e in 'HCNSO'},
             n_impacts_applied=0,
         )
     )
@@ -2210,6 +2212,7 @@ def test_first_threshold_and_exclusive_sidecar(tmp_path):
         ('job', 'identity'),
         ('machine', 'identity'),
         ('digest', 'checksum'),
+        ('scheduler', 'scheduler'),
         ('empty', 'empty installation'),
         ('status', 'wrong termination'),
         ('short', 'accepted'),
@@ -2235,6 +2238,7 @@ def test_fetched_verdict(tmp_path, fault, reason):
     track().to_csv(tmp_path / 'rows.csv.gz', index=False)
     result = dict(
         machine=['cpu'],
+        scheduler_id='124' if fault == 'scheduler' else '123',
         code=13 if fault in ('short', 'status') else 15,
         rows=suite.digest(tmp_path / 'rows.csv.gz'),
         manifest=suite.digest(tmp_path / 'manifest.json'),
@@ -2560,3 +2564,341 @@ def test_previous_batch(tmp_path, monkeypatch, fault, cause):
         assert str(path.resolve()) in row['reason']
         assert row['changes'] == {'reference': {}}
         assert visits == ['01']
+
+
+@pytest.mark.parametrize(
+    'fault',
+    [
+        'control',
+        'temperature',
+        'mass',
+        'energy',
+        'commit',
+        'interrupt',
+        'atmosphere',
+        'cut',
+        'elements',
+        'restart',
+    ],
+)
+def test_weekly_verdict(tmp_path, monkeypatch, fault):
+    """Run the same comparison with one bad measurement or fetch at a time."""
+    from argparse import Namespace
+
+    refs = tmp_path / 'refs'
+    refs.mkdir()
+    records = _starts(1)
+    job, meta, frame = records[0]
+    for _, sample, _ in records.values():
+        sample['diagnostics']['restart_T_magma'] = 0.0
+    base = suite.snapshot(records, [1.0, 2.0, 3.0], True)
+    suite.save_csv(refs / '01.csv', base)
+    report = tmp_path / 'report.json'
+    suite.write(report, {'01': {'state': 'PASS'}, '02': {'state': 'PASS'}})
+    args = Namespace(
+        case=[1],
+        ledger=tmp_path,
+        sha=job['sha'],
+        scatter=None,
+        local=True,
+        reference=refs,
+        previous=refs,
+        measure=False,
+        short=False,
+        restart=0,
+        positive=False,
+        method=None,
+    )
+    if fault == 'temperature':
+        frame['T_magma'] *= 1.05
+    elif fault == 'mass':
+        frame.loc[4, 'M_planet'] *= 5
+    elif fault == 'elements':
+        frame.loc[4, 'O_kg_total'] *= 5
+    elif fault == 'energy':
+        rows = inventory().assign(
+            runtime=np.arange(5),
+            step_dE_F_int_J=-100.0,
+            dE_predicted_cons_J=-96 * np.arange(5),
+            E_residual_cons_J=101 * np.arange(5),
+            T_magma_clipped=0,
+            T_cmb=4000.0,
+            R_core=3e6,
+            atm_converged=1,
+        )
+        meta['flags'].update(suite.run_flags(rows, tmp_path))
+        assert rows.E_residual_cons_J.iloc[-1] == 404
+    elif fault == 'commit':
+        job['sha'] = 'b' * 40
+    elif fault == 'interrupt':
+        args.case.append(2)
+    elif fault == 'atmosphere':
+        rows = inventory().assign(
+            runtime=np.arange(5),
+            T_magma_clipped=0,
+            T_cmb=4000.0,
+            R_core=3e6,
+            atm_converged=[1, 1, -1, -1, 1],
+        )
+        meta['flags'].update(suite.run_flags(rows, tmp_path))
+    elif fault == 'cut':
+        path = refs / '01.csv'
+        path.write_bytes(path.read_bytes()[:-3])
+    elif fault == 'restart':
+        meta['diagnostics']['restart_T_magma'] = 300.0
+
+    def fetch(*_):
+        """Interrupt before the first result arrives."""
+        if fault == 'interrupt':
+            raise KeyboardInterrupt
+        return records[0]
+
+    monkeypatch.setattr(suite, 'collect_run', fetch)
+    if fault == 'interrupt':
+        with pytest.raises(KeyboardInterrupt):
+            suite.collect(args)
+        assert all(r['state'] != 'PASS' for r in json.loads(report.read_text()).values())
+        return
+    failed = suite.collect(args)
+    row = json.loads(report.read_text())['01']
+    expected = (
+        'PASS'
+        if fault == 'control'
+        else 'FAIL'
+        if fault in ('commit', 'cut', 'energy')
+        else 'REVIEW'
+    )
+    assert row['state'] == expected
+    assert failed == (fault != 'control')
+
+
+@pytest.mark.parametrize('count', [2, 4])
+@pytest.mark.parametrize('fault', ['temperature', 'restart', 'melt', 'atmosphere'])
+def test_unstable_reference(tmp_path, monkeypatch, count, fault):
+    """Refuse a bad pair or quartet even if the weekly start matches the plain start."""
+    from argparse import Namespace
+
+    runs = {i: _starts(1)[0] for i in range(count)}
+    for seed, (job, meta, frame) in runs.items():
+        job['seed'] = seed
+        meta['diagnostics']['restart_T_magma'] = 300.0 if fault == 'restart' else 0.0
+    if fault == 'temperature':
+        frame['T_magma'] += 1000
+    if fault == 'melt':
+        frame.loc[4, 'Phi_global'] = 0.006
+    if fault == 'atmosphere':
+        meta['flags']['marks'] = ['atm_unconverged', 'atm_repeated']
+    monkeypatch.setattr(suite, 'collect_run', lambda folder, _: runs[int(folder.name[-1])])
+    args = Namespace(
+        case=[1],
+        ledger=tmp_path,
+        sha=job['sha'],
+        scatter=count,
+        local=True,
+        reference=None,
+        previous=None,
+        measure=True,
+        short=False,
+        restart=0,
+        positive=False,
+        method=None,
+    )
+    failed = suite.collect(args)
+    row = next(iter(json.loads((tmp_path / 'report.json').read_text()).values()))
+    assert row['state'] == 'REVIEW' and failed
+    snap = suite.load_csv(suite.reference_path(tmp_path, '01'))
+    assert 'unstable reference' in _outcome(suite.evaluate, runs, snap)
+
+
+@pytest.mark.parametrize(
+    'field,base,floor',
+    [
+        ('T_magma@2', 2000.0, 0.1),
+        ('Phi_global', 0.4, 1e-4),
+        ('R_int', 6e6, 600.0),
+        ('P_surf_min', 0.01, 1e-6),
+        ('M_planet', 1e24, 1e20),
+        ('H_kg_total', 1e10, 1e6),
+    ],
+)
+def test_roundoff_floor(field, base, floor):
+    """Separate numerical noise from a physical change with identical reference starts."""
+
+    def changes(delta):
+        """Compare a single positive shift."""
+        return suite.compare({field: base + delta}, {field: base}, {field: 0.0})
+
+    assert not changes(0.99 * floor)
+    assert field in changes(1.01 * floor)
+    assert field in changes(0.005 if field == 'Phi_global' else 0.005 * base)
+
+
+def test_residual_limits():
+    """Judge accepted residuals only against the physical ledger limits."""
+    values = dict(
+        H_kg_error=1.0,
+        E_residual_cons_frac=0.004,
+        solver_residual_J=1e16,
+        E_core_residual_frac=0.002,
+    )
+    trial = {k: v / 2 for k, v in values.items()}
+    assert not suite.compare(trial, values, dict.fromkeys(values, 0.0))
+    assert not suite.above_half_percent(dict(values=values, spread=trial))
+
+
+def test_energy_fraction_from_heat():
+    """A zero fraction in the file cannot conceal a large energy deficit."""
+    rows = inventory().assign(
+        step_dE_F_int_J=-100.0,
+        dE_predicted_cons_J=-96 * np.arange(5),
+        E_residual_cons_J=101 * np.arange(5),
+    )
+    profile = {}
+    result = suite.closure(rows, read_config_object(CASES[1]), profile)
+    assert result['E_residual_cons_frac'] == pytest.approx(20.2)
+    assert profile['peak_E_residual_cons_frac'][-1] == pytest.approx(20.2)
+
+
+def test_impact_delivery():
+    """A dry impact delivers the input rock mass and no volatile elements."""
+    cfg = read_config_object(CASES[21])
+    impact = pd.read_csv(suite.INPUT / 'impact.csv').iloc[0]
+    rows = inventory().assign(n_impacts_applied=[0, 0, 1, 1, 1])
+    rows['M_accreted_rock'] = impact.M_impactor * rows.n_impacts_applied
+    rows['M_planet'] = impact.M_target_before + rows.M_accreted_rock
+    assert _outcome(suite.closure, rows, cfg) == 'accepted'
+    for field in ['M_accreted_rock', 'M_planet', 'H_kg_total', 'O_kg_total']:
+        bad = rows.copy()
+        bad.loc[2:, field] *= 5
+        if field.endswith('_total'):
+            bad.loc[2:, field[0] + '_kg_atm'] += 40
+        assert 'impact' in _outcome(suite.closure, bad, cfg)
+
+
+def test_impact_roundoff():
+    """A sample within one representable age of either endpoint belongs to that row."""
+    frame = track().assign(n_impacts_applied=[0, 0, 1, 1, 1])
+    for i, direction in [(1, np.inf), (2, -np.inf)]:
+        age = np.nextafter(frame.Time[i], direction)
+        assert suite.landmarks(frame, [age])[f'T_magma@{age}'] == frame.T_magma[i]
+        assert suite.interval(frame, age, 5.0).T_magma.iloc[0] == frame.T_magma[i]
+        with pytest.raises(ValueError, match='bracket'):
+            suite.landmarks(frame, [np.nextafter(age, direction)])
+
+
+def test_twelve_step_overlap(tmp_path):
+    """Compare two samplings of a linear path over the common model ages."""
+
+    def run(seed, dt):
+        """Generate 12 steps of length dt in years."""
+        job, meta, _ = _starts(1)[0]
+        job.update(case=5, key='05', seed=seed)
+        meta.update(code=12, phi_crit=None)
+        t = np.arange(13) * dt
+        rows = track().iloc[[0] * 13].reset_index(drop=True)
+        return job, meta, rows.assign(Time=t, T_magma=3500 - 10 * t, runtime=2 * np.arange(13))
+
+    refs = {0: run(0, 1.0), 1: run(1, 0.8)}
+    path = tmp_path / '05.csv'
+    suite.save_csv(path, suite.snapshot(refs, [3.0, 6.0, 9.0], True))
+    sample, changes = suite.evaluate({0: run(0, 0.7)}, suite.load_csv(path))
+    assert changes == {'reference': {}}
+    assert sample['values']['end_yr'] == pytest.approx(8.4)
+    assert sample['values']['steps'] == 12
+
+
+def test_atomic_pair_retry(tmp_path, monkeypatch):
+    """An interruption at CSV publication leaves a reusable, complete sidecar."""
+    sample = suite.snapshot({0: _cooling_record()}, [], False)
+    path = tmp_path / '12.csv'
+    replace = Path.replace
+
+    def interrupt(src, dst):
+        """Stop after the trajectory rename."""
+        if dst == path:
+            assert not path.exists()
+            assert path.with_suffix('.npz').exists()
+            raise KeyboardInterrupt
+        return replace(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, 'replace', interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            suite.save_csv(path, sample)
+    suite.save_csv(path, sample)
+    assert suite.load_csv(path) == sample
+
+
+def test_job_identity(tmp_path, monkeypatch):
+    """Identical ledger names in separate folders must give distinct job names."""
+    monkeypatch.setattr(
+        suite, 'run', lambda *cmd, **kw: '123' if cmd[0] == 'sbatch' else 'a' * 40
+    )
+    names = []
+    for parent in ['first', 'second']:
+        ledger = tmp_path / parent / 'week01'
+        suite.main(
+            [
+                'submit',
+                '--host',
+                'habrok',
+                '--case',
+                '5',
+                '--ledger',
+                str(ledger),
+                '--ref',
+                'main',
+            ]
+        )
+        names.append(json.loads((ledger / '05-s0/job.json').read_text())['name'])
+    assert len(set(names)) == 2
+
+
+@pytest.mark.parametrize('bad', [None, 'b' * 40, 'a' * 40])
+def test_workflow_case_commit(tmp_path, monkeypatch, bad):
+    """Match the commit of every pass against the requested commit before publication."""
+    import yaml
+
+    jobs = yaml.load(
+        (_ROOT / '.github/workflows/regime-set.yml').read_text(), Loader=yaml.BaseLoader
+    )['jobs']
+    monkeypatch.chdir(tmp_path)
+    for key, value in dict(
+        SHA='a' * 40, RUN_ID='42', EVENT_PATH='event.json', STEP_SUMMARY='summary'
+    ).items():
+        monkeypatch.setenv('GITHUB_' + key, value)
+    exec(jobs['request']['steps'][0]['run'], {})
+    request = json.loads(Path('request.json').read_text())
+    cases = {
+        key: dict(verdict='pass', sha=request['sha'])
+        for group in ('github', 'norma', 'known_failures', 'variants')
+        for key in request[group]
+    }
+    if bad is None:
+        del cases['05']['sha']
+    else:
+        cases['05']['sha'] = bad
+    reply = dict(sha=request['sha'], run_id='42', cases=cases)
+    Path('event.json').write_text(json.dumps(dict(client_payload=reply)))
+
+    def validate():
+        """Run all Python steps before publication."""
+        for step in jobs['report']['steps']:
+            if step.get('shell') == 'python':
+                exec(step['run'], {})
+
+    assert (_outcome(validate) == 'accepted') == (bad == request['sha'])
+    assert request['collect_args'] == ['--sha', request['sha']]
+
+
+def test_atmosphere_status(tmp_path):
+    """Mark each isolated failure and distinguish consecutive failures on advances."""
+    rows = inventory().assign(runtime=np.arange(5), T_magma_clipped=0, T_cmb=4000.0, R_core=3e6)
+    for values, marks in [
+        ([-1, 1, 1, 1, 1], []),
+        ([-1, -1, 1, -1, 1], ['atm_unconverged']),
+        ([1, 1, -1, -1, 1], ['atm_unconverged', 'atm_repeated']),
+    ]:
+        flags = suite.run_flags(rows.assign(atm_converged=values), tmp_path)
+        assert flags['marks'] == marks
+        assert flags['unconverged_rows'] == values[1:].count(-1)
