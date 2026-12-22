@@ -158,7 +158,7 @@ def test_core_pressure_shift_rejects_invalid_values():
         core = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=7e9)
         with pytest.raises(ValueError, match='adiabat_pressure_shift'):
             core.adiabat_pressure_shift = bad
-        assert core.adiabat_pressure_shift == 7e9
+        assert core.adiabat_pressure_shift == pytest.approx(7e9, rel=0, abs=0)
 
     check()
 
