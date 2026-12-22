@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tides raised on the planet by the star change the eccentricity $e$ of the orbit; the model `sp0d` evolves the orbit alone, and `sp1d` also follows the spin of the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the eccentricity and the spin of the planet evolve at the wrong rate. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
+This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tides raised on the planet by the star change the eccentricity $e$ of the orbit; the model `sp0d` evolves the orbit alone, and `sp1d` also follows the spin of the planet. The page on the [response at the present rotation](response.md) checks the final spin and the tidal torque of `sp1d`. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the eccentricity and the spin of the planet evolve at the wrong rate. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
 
 | Test id | Reference | Scope |
 |---|---|---|

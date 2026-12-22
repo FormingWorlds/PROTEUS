@@ -111,6 +111,7 @@ nav:
           - Satellite angular momentum (satellite.py): Validation/orbit/satellite.md
           - Orbit module wrapper (wrapper.py): Validation/orbit/wrapper.md
           - Tidal Love-number lookup (obliqua.py): Validation/orbit/obliqua.md
+          - Tidal response at the present rotation (response.py): Validation/orbit/response.md
           - Prescribed migration laws (parameterized.py): Validation/orbit/parameterized.md
       - Outgas:
           - Element budgets, IW buffer, FactSage and atmodeller 1.0.2 (atmodeller.py): Validation/outgas/atmodeller.md

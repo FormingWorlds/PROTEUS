@@ -1,0 +1,124 @@
+# Validation: `src/proteus/orbit/response.py`
+
+## What this page checks
+
+This page checks how a planet with tides from its star reaches its final spin. The Love number $k_2$ measures how much the planet deforms. Its loss, $-\mathrm{Im}(k_2)$, depends on the forcing frequency $\sigma = m\,\omega - k\,n$, where $\omega$ is the spin, $n$ is the orbital frequency, and the order $m$ and the harmonic $k$ name a part of the tide. When the spin changes within an orbit step, `sp1d` uses the loss at the [present rotation](../../Explanations/orbit.md#response-at-the-present-rotation). Here we give the code a planet with a known loss and compare the spin, the torque and the heat with published results. If this part is wrong, a planet stops at the wrong rotation, with the wrong day length and the wrong tidal heat.
+
+The bodies on this page have a loss from a formula, so the tests need no Obliqua. The tests sample each formula as PROTEUS samples Obliqua.
+
+## Spin of Titan against its Maxwell time
+
+**Why this check exists.** A sampled loss can have a wrong slope or a wrong value near zero frequency. The spin at which the torque is zero then moves.
+
+**What it tests.** A Maxwell body acts as a solid for fast loads and flows for slow loads. The Maxwell time $\tau_\mathrm{M}$, viscosity over rigidity, separates the 2 ranges. The test takes the mass, radius and orbit of Titan and finds the spin without a torque for 61 values of $\tau_\mathrm{M}\,n$. The code must agree with the published curve.
+
+**How we know the right answer.** Makarov (2015)[^cite-makarov2015], Fig. 2, shows this spin for the same body. We read the figure twice: once from the pixels (55 points) and once from its vector paths (61 points).
+
+**Why it matters.** The curve shows that a warm, soft body rotates slightly faster than its orbit, while a cold, stiff body does not.
+
+**Known limit.** The left end of the published curve is 0.8 % above $6e^2$, the value for a loss proportional to frequency. The paper does not explain this difference, and the tolerance includes it.
+
+![Spin of Titan without a torque against its Maxwell time](../../assets/validation/orbit_response_titan_spin.svg#only-light){ width="80%" }
+![Spin of Titan without a torque against its Maxwell time](../../assets/validation/orbit_response_titan_spin_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is the Maxwell time in units of $1/n$, as a logarithm. The vertical axis is the spin above the orbital frequency, in parts per thousand. The line is PROTEUS, the circles are the published curve, and the band is the tolerance. The dashed line is the spin for a loss proportional to frequency. A pass means that the circles lie in the band.
+
+??? info "Test details"
+    - Reference: Makarov (2015), Fig. 2, Table 1 and Eq. 11; data in `tests/validation/data/orbit_response/makarov2015_fig2.csv`.
+    - Tolerance: 2 % of $6e^2$ for both reads of the figure.
+    - Test id: `tests/orbit/test_response.py::test_spin_of_titan_matches_makarov_2015`
+    - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+## Spin of a planet with a constant time lag
+
+**Why this check exists.** At exact resonance the tidal call finds no loss in the main mode. A step that keeps this zero lets the planet drift away from its true equilibrium.
+
+**What it tests.** With a constant time lag, the loss is proportional to the forcing frequency. A liquid planet responds in almost this way. The planet starts at 1.3 orbital frequencies, and `sp1d` runs until the spin stops, at eccentricities $e$ of 0.01, 0.1 and 0.2. The test also starts the planet at 1.0 with the Love numbers of the call; this run must miss the answer by more than 0.05.
+
+**How we know the right answer.** Hut (1981)[^cite-hut1981], Eq. 42, gives the spin without a torque in closed form: 1.0006000, 1.0600588 and 1.2419063 orbital frequencies.
+
+**Why it matters.** A magma ocean planet on an eccentric orbit reaches this state, and its tidal heat depends on it.
+
+![Final spin against eccentricity for a constant time lag](../../assets/validation/orbit_response_time_lag_spin.svg#only-light){ width="80%" }
+![Final spin against eccentricity for a constant time lag](../../assets/validation/orbit_response_time_lag_spin_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is the eccentricity and the vertical axis is the final spin in orbital frequencies. The line is the closed form, and the dotted line is its limit $1 + 6e^2$ at small eccentricity. The filled circles are the asserted values of PROTEUS; they must lie on the line. The open squares show the same planet with the kept Love numbers.
+
+??? info "Test details"
+    - Reference: Hut (1981), Eqs. 11 and 42 (closed form).
+    - Tolerance: 1e-4 orbital frequencies.
+    - Test id: `tests/orbit/test_response.py::test_spin_settles_at_the_constant_time_lag_equilibrium`
+    - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+## Resonance that stops a planet that spins down
+
+**Why this check exists.** A narrow torque peak surrounds each resonance. A solver that steps over the peak, or a loss with the wrong width, lets the planet pass a resonance that must hold it.
+
+**What it tests.** An Andrade body follows the Maxwell law with extra loss at high frequency, as rock does. The planet starts at 5.6 orbital frequencies with $e$ = 0.2. For rigidities of $10^9$, $10^{11}$ and $10^{13}$ Pa, the test takes a viscosity 0.3 dex (a factor 2) below and above each published boundary. Below the boundary, the planet must pass the resonance; above it, the planet must stop there.
+
+**How we know the right answer.** Walterová & Běhounková (2020)[^cite-walterova2020], Fig. 3, left panel, gives the final resonance for each viscosity and rigidity. Two independent reads of the boundaries agree within 0.19 dex.
+
+**Why it matters.** The resonance sets the length of the solar day of a planet close to its star.
+
+**Known limit.** The planet of the paper has an elastic lid of 50 km, and the planet of the test has none. The test does not show an error in a boundary that is smaller than 0.3 dex.
+
+![Final resonance for each viscosity and rigidity](../../assets/validation/orbit_response_resonance_map.svg#only-light){ width="80%" }
+![Final resonance for each viscosity and rigidity](../../assets/validation/orbit_response_resonance_map_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The axes are the logarithms of the mantle viscosity and rigidity. Each grey line is a published boundary: to its right, the planet stops at the named resonance or at a higher one. Each mark is one run of PROTEUS, and its shape gives the final state. A pass means that the shape changes across each line.
+
+??? info "Test details"
+    - Reference: Walterová & Běhounková (2020), Fig. 3, left panel; data in `tests/validation/data/orbit_response/walterova2020_fig3.csv`.
+    - Tolerance: 0.3 dex in viscosity; the final spin is within 0.05 of a resonance.
+    - Test id: `tests/orbit/test_response.py::test_despinning_planet_stops_at_the_resonance_of_walterova_2020`
+    - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+## Capture of a cold planet at 3:2
+
+**Why this check exists.** The planet needs many orbit steps to spin down. The code must find each step in which the kept Love numbers fail.
+
+**What it tests.** A cold Andrade planet starts at 1.7 orbital frequencies and spins down in 8 steps of 700 yr. At $e$ = 0.1 it must stop at 1.5, and at $e$ = 0.01 it must reach 1.0. With the Love numbers of each call kept for the whole step, the planet runs through 1.5 at both eccentricities.
+
+**How we know the right answer.** A planet without a permanent bulge stops when the torque peak of the resonance is larger than the torque of all other modes (Makarov et al. 2018[^cite-makarov2018], Sect. 8). The test compares the 2 torques. The peak is larger at $e$ = 0.1 and smaller at $e$ = 0.01.
+
+**Why it matters.** A planet at 3:2 has a day side that moves. A planet at 1:1 has a permanent day side.
+
+![Spin of a cold planet that spins down](../../assets/validation/orbit_response_capture.svg#only-light){ width="80%" }
+![Spin of a cold planet that spins down](../../assets/validation/orbit_response_capture_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is time in kyr and the vertical axis is the spin in orbital frequencies. The filled marks are PROTEUS after each step. The open marks with dotted lines show the planet with the kept Love numbers. A pass means that the last filled marks lie at 1.5 for $e$ = 0.1 and at 1.0 for $e$ = 0.01.
+
+??? info "Test details"
+    - Reference: Makarov et al. (2018), Sect. 8, capture rule for a planet without a permanent bulge.
+    - Tolerance: 1e-4 orbital frequencies on the final spin.
+    - Test id: `tests/orbit/test_response.py::test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins`
+    - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+## Torque and heat for a constant time lag
+
+**Why this check exists.** The final spin depends only on the ratio of the torques. A common factor on all rates leaves it unchanged, but gives the wrong time scale and the wrong heat.
+
+**What it tests.** The test compares the rates of spin, semi-major axis and eccentricity, and the tidal power, with closed forms. It uses spins of 1.0 and 1.5 orbital frequencies and 5 eccentricities from 0.01 to 0.4. It also checks the power of the modes of order 0, which do not depend on the spin.
+
+**How we know the right answer.** Hut (1981), Eqs. 9 to 11, gives the 3 rates for a constant time lag. The power is the energy that the spin and the orbit lose. The power of order 0 follows from the change of the distance to the star along the orbit.
+
+**Why it matters.** The rates set how fast the planet spins down and how much heat its interior receives.
+
+![Tidal torque and power against eccentricity](../../assets/validation/orbit_response_torque_power.svg#only-light){ width="95%" }
+![Tidal torque and power against eccentricity](../../assets/validation/orbit_response_torque_power_dark.svg#only-dark){ width="95%" }
+
+**How to read the plot.** The horizontal axis is the eccentricity. The left panel shows the size of the torque on the spin in N m, and the right panel shows the tidal power in W. The lines are the closed forms, and the marks are the asserted values of PROTEUS at the 2 spins. The dip in the left panel is the eccentricity at which the torque at 1.5 orbital frequencies changes sign. The plot does not show the part of order 0, which the test also asserts. A pass means that all marks lie on their lines; the tolerance is too small to see.
+
+??? info "Test details"
+    - Reference: Hut (1981), Eqs. 9 to 11 (closed form).
+    - Tolerance: relative 2e-4.
+    - Test id: `tests/orbit/test_response.py::test_torque_and_power_match_hut_1981`
+    - Command: `pytest -m reference_pinned tests/orbit/test_response.py --validation-plots`
+
+[^cite-makarov2015]: V. V. Makarov, *[Equilibrium rotation of semiliquid exoplanets and satellites](https://doi.org/10.1088/0004-637X/810/1/12)*, The Astrophysical Journal, 810, 12, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...810...12M/abstract).
+
+[^cite-hut1981]: P. Hut, *Tidal evolution in close binary systems*, Astronomy and Astrophysics, 99, 126-140, 1981. [SciX](https://scixplorer.org/abs/1981A&A....99..126H/abstract).
+
+[^cite-walterova2020]: M. Walterová, M. Běhounková, *[Thermal and Orbital Evolution of Low-mass Exoplanets](https://doi.org/10.3847/1538-4357/aba8a5)*, The Astrophysical Journal, 900, 24, 2020. [SciX](https://scixplorer.org/abs/2020ApJ...900...24W/abstract).
+
+[^cite-makarov2018]: V. V. Makarov, C. T. Berghea, M. Efroimsky, *[Spin-orbital Tidal Dynamics and Tidal Heating in the TRAPPIST-1 Multiplanet System](https://doi.org/10.3847/1538-4357/aab845)*, The Astrophysical Journal, 857, 142, 2018. [SciX](https://scixplorer.org/abs/2018ApJ...857..142M/abstract).
