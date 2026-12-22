@@ -1086,7 +1086,7 @@ def test_static_mode_starts_without_a_torque_when_the_inertia_changes(monkeypatc
 
     monkeypatch.setattr(orbit_mod, '_sp1d_rates', rates)
     monkeypatch.setattr(orbit_mod, '_missed_resonance', search)
-    row, start = planet_row(1.001, 0.0), 2 * np.pi / MOTION
+    row, start = planet_row(1.001, 0.0), 2 * np.pi / MOTION * (1 + 1e-15)
     table = sampled(lambda sigma: andrade_loss(sigma, 1e30, 8e10), 2.5e-22)
     orbit_mod.sp1d(row, kept_modes(), 100.0, orbit_config(), table, MOTION**2 * SMA**3, start)
     assert first[0] == 0.0
