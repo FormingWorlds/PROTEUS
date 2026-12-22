@@ -272,6 +272,8 @@ def test_two_writers_with_one_process_number_never_publish_a_partial_file(
 
     def interleaved(src, dst):
         """Start the second writer after the first copy, and stop it half way."""
+        # A rename in one step needs the temporary file on the file system of the cache
+        assert cache in Path(dst).parents
         if src == second / 'runtime.sf':
             Path(dst).write_bytes(b'from_')
             half_written.set()
