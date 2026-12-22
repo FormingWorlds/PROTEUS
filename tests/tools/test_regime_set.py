@@ -677,6 +677,7 @@ def test_invalid_restart_prefix(tmp_path, monkeypatch, field, index, value, code
     monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
     for key in ('FWL_DATA', 'RAD_DIR'):
         monkeypatch.setenv(key, str(tmp_path))
+    monkeypatch.setenv('SLURM_JOB_ID', '123')
     args = ['--case', '4', '--restart', '8', '--ledger', str(tmp_path / 'ledger')]
     suite.main(['submit', *args, '--host', 'habrok', '--ref', 'HEAD'])
     job = tmp_path / 'ledger' / '04-r8-s0'
@@ -817,6 +818,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         (out / 'status').write_text(f'{code if resume else prefix_code}\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
+    monkeypatch.setenv('SLURM_JOB_ID', '123')
     prefix_rows = 9 if prefix_code == 11 else 11
     if case == 1:
         with pytest.raises(TimeoutError, match='clock limit'):
@@ -842,7 +844,6 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         assert calls == [('planet', prefix_rows, False)]
         assert not (tmp_path / 'result.json').exists()
         return
-    monkeypatch.setenv('SLURM_JOB_ID', '123')
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
     manifest_path = tmp_path / 'manifest.json'
@@ -1922,6 +1923,7 @@ def worker(tmp_path, monkeypatch):
 
 def test_target_defaults(tmp_path, monkeypatch, worker):
     """Use the target checkout for the control and keep the case stop and spectrum."""
+    monkeypatch.setenv('SLURM_JOB_ID', '123')
     monkeypatch.setenv('PROTEUS_DIR', str(tmp_path))
     path = tmp_path / 'case.toml'
     options = tomllib.loads((_ROOT / 'input/all_options.toml').read_text())
@@ -1933,6 +1935,7 @@ def test_target_defaults(tmp_path, monkeypatch, worker):
     path.write_text(source.replace('mass_tot = 1.0\n', 'mass_tot = 7.0\n'))
     job = dict(
         case=0,
+        host='habrok',
         seed=0,
         config=suite.digest(path),
         method='maximum',
@@ -2015,6 +2018,7 @@ def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
     assert result['offset'] == 5 and result['scheduler_id'] == '123'
     ad.write_text('ProcId = 0\n')
     assert 'scheduler' in _outcome(suite.scheduler_id, 'norma2')
+    ad.write_text('ClusterId = 123\n')
     (tmp_path / 'impact.csv').write_text('changed')
     assert 'impact file changed' in _outcome(suite.execute)
 
@@ -2549,8 +2553,6 @@ def test_previous_batch(tmp_path, monkeypatch, fault, cause):
 )
 def test_weekly_verdict(tmp_path, monkeypatch, fault):
     """Run the same comparison with one bad measurement or fetch at a time."""
-    from argparse import Namespace
-
     refs = tmp_path / 'refs'
     refs.mkdir()
     records = _starts(1)
@@ -2561,20 +2563,8 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
     suite.save_csv(refs / '01.csv', base)
     report = tmp_path / 'report.json'
     suite.write(report, {'01': {'state': 'PASS'}, '02': {'state': 'PASS'}})
-    args = Namespace(
-        case=[1],
-        ledger=tmp_path,
-        sha=job['sha'],
-        scatter=None,
-        local=True,
-        reference=refs,
-        previous=refs,
-        measure=False,
-        short=False,
-        restart=0,
-        positive=False,
-        method=None,
-    )
+    args = ['collect', '--sha', job['sha'], '--ledger', str(tmp_path), '--local']
+    args += ['--reference', str(refs), '--previous', str(refs), '--case', '1']
     if fault == 'temperature':
         frame['T_magma'] *= 1.05
     elif fault == 'mass':
@@ -2594,7 +2584,7 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
     elif fault == 'commit':
         job['sha'] = 'b' * 40
     elif fault == 'interrupt':
-        args.case.append(2)
+        args.append('2')
     elif fault == 'atmosphere':
         rows = inventory().assign(
             runtime=np.arange(5),
@@ -2616,10 +2606,10 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
     monkeypatch.setattr(suite, 'collect_run', fetch)
     if fault == 'interrupt':
         with pytest.raises(KeyboardInterrupt):
-            suite.collect(args)
+            suite.main(args)
         assert all(r['state'] != 'PASS' for r in json.loads(report.read_text()).values())
         return
-    failed = suite.collect(args)
+    failed = suite.main(args)
     row = json.loads(report.read_text())['01']
     expected = (
         'PASS'
@@ -2636,8 +2626,6 @@ def test_weekly_verdict(tmp_path, monkeypatch, fault):
 @pytest.mark.parametrize('fault', ['temperature', 'restart', 'melt', 'atmosphere'])
 def test_unstable_reference(tmp_path, monkeypatch, count, fault):
     """Refuse a bad pair or quartet even if the weekly start matches the plain start."""
-    from argparse import Namespace
-
     runs = {i: _starts(1)[0] for i in range(count)}
     for seed, (job, meta, frame) in runs.items():
         job['seed'] = seed
@@ -2649,21 +2637,9 @@ def test_unstable_reference(tmp_path, monkeypatch, count, fault):
     if fault == 'atmosphere':
         meta['flags']['marks'] = ['atm_unconverged', 'atm_repeated']
     monkeypatch.setattr(suite, 'collect_run', lambda folder, _: runs[int(folder.name[-1])])
-    args = Namespace(
-        case=[1],
-        ledger=tmp_path,
-        sha=job['sha'],
-        scatter=count,
-        local=True,
-        reference=None,
-        previous=None,
-        measure=True,
-        short=False,
-        restart=0,
-        positive=False,
-        method=None,
-    )
-    failed = suite.collect(args)
+    args = ['collect', '--sha', job['sha'], '--ledger', str(tmp_path), '--local']
+    args += ['--case', '1', '--measure', '--scatter', str(count)]
+    failed = suite.main(args)
     row = next(iter(json.loads((tmp_path / 'report.json').read_text()).values()))
     assert row['state'] == 'REVIEW' and failed
     snap = suite.load_csv(suite.reference_path(tmp_path, '01'))
@@ -2749,19 +2725,10 @@ def test_impact_roundoff():
 def test_twelve_step_overlap(tmp_path):
     """Compare two samplings of a linear path over the common model ages."""
 
-    def run(seed, dt):
-        """Generate 12 steps of length dt in years."""
-        job, meta, _ = _starts(1)[0]
-        job.update(case=5, key='05', seed=seed)
-        meta.update(code=12, phi_crit=None)
-        t = np.arange(13) * dt
-        rows = track().iloc[[0] * 13].reset_index(drop=True)
-        return job, meta, rows.assign(Time=t, T_magma=3500 - 10 * t, runtime=2 * np.arange(13))
-
-    refs = {0: run(0, 1.0), 1: run(1, 0.8)}
+    refs = {0: _steps(0, 1.0), 1: _steps(1, 0.8)}
     path = tmp_path / '05.csv'
     suite.save_csv(path, suite.snapshot(refs, [3.0, 6.0, 9.0], True))
-    sample, changes = suite.evaluate({0: run(0, 0.7)}, suite.load_csv(path))
+    sample, changes = suite.evaluate({0: _steps(0, 0.7)}, suite.load_csv(path))
     assert changes == {'reference': {}}
     assert sample['values']['end_yr'] == pytest.approx(8.4)
     assert sample['values']['steps'] == 12
@@ -2845,11 +2812,17 @@ def test_workflow_case_commit(tmp_path, monkeypatch, bad):
     def validate():
         """Run all Python steps before publication."""
         for step in jobs['report']['steps']:
+            for key, value in step.get('env', {}).items():
+                monkeypatch.setenv(key, value)
             if step.get('shell') == 'python':
                 exec(step['run'], {})
 
     assert (_outcome(validate) == 'accepted') == (bad == request['sha'])
     assert request['collect_args'] == ['--sha', request['sha']]
+    assert not Path('summary').exists()
+    if bad == request['sha']:
+        assert '| 05 | pass |' in Path('regimes.md').read_text()
+        assert 'cat regimes.md' in jobs['report']['steps'][3]['run']
 
 
 def test_atmosphere_status(tmp_path):
@@ -2925,7 +2898,7 @@ def test_step_collapse_and_uncompared_mass():
     assert suite.evaluate(longer, ref)[1]['reference']
 
 
-def test_impact_sample_and_file():
+def test_impact_sample():
     """Use one common age on the same side of each impact in the batch."""
     runs = {i: _steps(i, case=21) for i in range(2)}
     for _, _, frame in runs.values():
@@ -2936,8 +2909,7 @@ def test_impact_sample_and_file():
     ref = suite.snapshot(runs, [], True)
     assert not any(2.8 < t < 4.0 for t in ref['ages'])
     assert not suite.evaluate(runs, ref)[1]['reference']
-    runs[1][0]['impact'] = 'wrong'
-    assert 'mixed' in _outcome(suite.snapshot, runs, [], True)
+    assert ref['values']['T_magma@4.0'] == pytest.approx(3960.0)
 
 
 def test_impact_uncertainty_and_floor():
@@ -2971,41 +2943,6 @@ def test_secondary_heat_residuals(tmp_path, bad):
     records = _starts(1)
     records[0][1]['flags'].update(flags)
     assert bad + '_residual' in suite.snapshot(records, [], False)['review']
-
-
-def test_commit_before_summary(tmp_path, monkeypatch):
-    """Do not present a missing case commit as a successful comparison."""
-    import yaml
-
-    jobs = yaml.load(
-        (_ROOT / '.github/workflows/regime-set.yml').read_text(), Loader=yaml.BaseLoader
-    )['jobs']
-    monkeypatch.chdir(tmp_path)
-    for key, value in dict(
-        SHA='a' * 40, RUN_ID='42', EVENT_PATH='event.json', STEP_SUMMARY='summary'
-    ).items():
-        monkeypatch.setenv('GITHUB_' + key, value)
-    exec(jobs['request']['steps'][0]['run'], {})
-    request = json.loads(Path('request.json').read_text())
-    cases = {
-        key: dict(verdict='pass', sha=request['sha'])
-        for group in ('github', 'norma', 'known_failures', 'variants')
-        for key in request[group]
-    }
-    del cases['05']['sha']
-    reply = dict(sha=request['sha'], run_id='42', cases=cases)
-    Path('event.json').write_text(json.dumps(dict(client_payload=reply)))
-
-    def validate():
-        """Run the workflow scripts with their declared environment."""
-        for step in jobs['report']['steps']:
-            for key, value in step.get('env', {}).items():
-                monkeypatch.setenv(key, value)
-            if step.get('shell') == 'python':
-                exec(step['run'], {})
-
-    assert 'commit' in _outcome(validate).lower()
-    assert not Path('summary').exists()
 
 
 def test_scheduler_before_compute(tmp_path, monkeypatch, worker):

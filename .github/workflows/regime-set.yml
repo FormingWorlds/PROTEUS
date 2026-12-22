@@ -50,6 +50,8 @@ jobs:
           run-id: ${{ github.event.client_payload.run_id }}
           github-token: ${{ github.token }}
       - name: Compare the report with the request
+        env:
+          REGIME_SUMMARY: regimes.md
         shell: python
         run: |
           import json
@@ -73,7 +75,8 @@ jobs:
           if any('sha' in r and r['sha'] != request['sha'] for r in results.values()):
               raise ValueError('Case commit differs from the request')
           Path('results.json').write_text(json.dumps(reply, allow_nan=False))
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+          output = os.environ.get('REGIME_SUMMARY', os.environ['GITHUB_STEP_SUMMARY'])
+          with open(output, 'a') as summary:
               print('Regimes on', reply['sha'], file=summary)
               print('\n| Case | Result |\n|---|---|', file=summary)
               for case in sorted(results):
@@ -90,6 +93,8 @@ jobs:
           for case, result in report['cases'].items():
               if result['verdict'] == 'pass' and result.get('sha') != report['sha']:
                   raise ValueError(f'Unverified commit for case {case}')
+      - name: Publish the checked summary
+        run: cat regimes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
           name: regime-results

@@ -63,6 +63,7 @@ CPU_INFO = Path('/proc/cpuinfo')
 LIMIT = 86400  # elapsed time in s
 RESTART_CLOCK_EXIT = 76
 ENERGY_LIMIT = 0.01
+COSTS = ('steps', 'wall_s', 'steps_per_yr', 'wall_s_per_yr')
 THREADS = (
     'OPENBLAS_NUM_THREADS',
     'OMP_NUM_THREADS',
@@ -200,35 +201,33 @@ def check_delivery(frame, cfg):
     """Check the single dry impact against the input masses in kg."""
     from proteus.accretion.common import read_timeline
 
-    if cfg.impactor_volatiles != 'dry' or cfg.atmloss_module is not None:
+    if cfg.accretion.impactor_volatiles != 'dry' or cfg.accretion.atmloss_module is not None:
         raise ValueError('expected a dry impact without stripping')
-    (event,) = read_timeline(cfg.timeline.timeline_path)
+    (event,) = read_timeline(cfg.accretion.timeline.timeline_path)
     indices = np.flatnonzero(np.diff(frame.n_impacts_applied))
     if len(indices) != 1:
         raise ValueError('expected one impact')
     i = indices[0]
     before, after = frame.iloc[i], frame.iloc[i + 1]
-    expected = event.M_merged_after - event.M_target_before
+    expected = event.mass_delta
     if not np.isclose(expected, event.M_impactor, rtol=1e-12) or not np.allclose(
         frame.M_accreted_rock, frame.n_impacts_applied * expected, rtol=1e-12, atol=0
     ):
         raise ValueError('wrong impact rock mass')
-    deleted = sum(
-        after[e + '_kg_floor_deleted'] - before[e + '_kg_floor_deleted'] for e in 'HCNSO'
-    )
-    gain = after.M_planet - before.M_planet + after.esc_step_kg + deleted
-    if not np.isclose(gain, expected, rtol=1e-4):
-        raise ValueError('wrong planet mass after impact')
+    seconds = after.esc_step_kg / after.esc_rate_total if after.esc_rate_total else 0
+    deleted = 0.0
     for key in TOTALS:
-        loss = (
-            after['esc_rate_' + key[0]] * after.esc_step_kg / after.esc_rate_total
-            if after.esc_rate_total
-            else 0
-        )
-        floor = key.removesuffix('total') + 'floor_deleted'
-        actual = after[key] + loss + after[floor] - before[floor]
+        column = key[0] + '_kg_floor_deleted'
+        debit = after[column] - before[column]
+        deleted += debit
+        actual = after[key] + after['esc_rate_' + key[0]] * seconds + debit
         if not np.isclose(actual, before[key], rtol=1e-12, atol=0):
             raise ValueError(f'wrong impact delivery for {key}')
+    gain = after.M_planet - before.M_planet + after.esc_step_kg + deleted
+    # The structure solver controls the whole mass on each side of the impact.
+    margin = cfg.interior_struct.zalmoxis.newton_tol * (before.M_planet + after.M_planet)
+    if abs(gain - expected) > margin:
+        raise ValueError('wrong planet mass after impact')
 
 
 def energy_fraction(frame):
@@ -273,7 +272,7 @@ def closure(frame, cfg, profile=None):
     if counts[0] != 0 or not np.isin(np.diff(counts), (0, 1)).all():
         raise ValueError('inconsistent impact count')
     if cfg.accretion.module == 'timeline':
-        check_delivery(frame, cfg.accretion)
+        check_delivery(frame, cfg)
     elif counts[-1]:
         raise ValueError('unexpected impact')
     out.update(escape_budget(frame, elements, profile))
@@ -333,6 +332,11 @@ def run_flags(frame, folder, offset=0):
         raise ValueError('decreasing runtime within a leg')
     negative = rows.atm_converged.to_numpy() < 0
     marks = []
+    if (rows.E_core_residual_frac.abs() > ENERGY_LIMIT).any():
+        marks.append('core_residual')
+    solver = rows.solver_residual_J.abs() / rows.E_state_heat_cons_J.abs().clip(lower=1.0)
+    if (solver > ENERGY_LIMIT).any():
+        marks.append('solver_residual')
     if negative.any():
         marks.append('atm_unconverged')
     if (negative[:-1] & negative[1:]).any():
@@ -426,12 +430,16 @@ def landmarks(frame, ages):
     return out
 
 
-def residual_metric(key):
+def checked_elsewhere(key):
     """Keep ledger errors in the report without imposing a second tolerance."""
-    return key.endswith('_kg_error') or 'residual' in key
+    return (
+        key.endswith('_kg_error')
+        or key.startswith('restart_')
+        or key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac')
+    )
 
 
-def floor(key, value):
+def min_tolerance(key, value):
     """Return the minimum tolerance in the units of the metric."""
     if key.startswith('T_magma'):
         return 0.1
@@ -456,11 +464,12 @@ def compare(values, reference, spread):
         value, tolerance = values[key], spread[key]
         if not np.isfinite([value, base, tolerance]).all() or tolerance < 0:
             raise ValueError(f'invalid metric {key}')
-        if residual_metric(key) or key.startswith('restart_'):
+        if checked_elsewhere(key):
             continue
-        tolerance = max(tolerance, floor(key, base))
+        scale = reference['O_kg_total'] if key == 'O_change_kg' else base
+        tolerance = max(tolerance, min_tolerance(key, scale))
         delta = value - base
-        cost = key in ('steps', 'wall_s')
+        cost = key in COSTS
         if value > 1.5 * base if cost else abs(delta) > tolerance:
             percent = 100 * float(delta) / abs(float(base)) if base else None
             if not np.isfinite(delta) or (percent is not None and not np.isfinite(percent)):
@@ -685,7 +694,7 @@ def evection_rows(frame, folder):
 
 
 def leg(config, name, limit=None, resume=False, *, prefix=False):
-    """Return the accepted rows and status, or no rows and the exit code for a bad prefix."""
+    """Return accepted rows and status after checks on the restart prefix."""
     from proteus import Proteus
     from proteus.atmos_clim import agni
     from proteus.utils.coupler import read_helpfile_table
@@ -766,7 +775,10 @@ def prepare(config, case):
 def scheduler_id(host):
     """Read the Slurm job number or HTCondor cluster number on the worker."""
     if host == 'habrok':
-        return os.environ['SLURM_JOB_ID']
+        job_id = os.environ.get('SLURM_JOB_ID', '')
+        if not job_id.isdecimal():
+            raise ValueError('missing scheduler id')
+        return job_id
     ad = Path(os.environ['_CONDOR_JOB_AD']).read_text()
     match = re.search(r'(?im)^ClusterId[ \t]*=[ \t]*(\d+)\s*$', ad)
     if not match:
@@ -780,6 +792,7 @@ def execute():
         os.environ[key] = '1'
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     job = json.loads(Path('job.json').read_text())
+    number = scheduler_id(job['host'])
     if job['data']:
         os.environ['FWL_DATA'] = job['data']
     for key in ('RAD_DIR', 'FWL_DATA'):
@@ -871,13 +884,12 @@ def execute():
         cols.extend(k for k in window if k.startswith(('peak_', 'delta_')))
     window[cols].to_csv('rows.csv.gz', index=False)
     wall_s = time.monotonic() - prepared
-    manifest = Path('manifest.json')
     write(
         Path('result.json'),
         dict(
             machine=machine,
             code=code,
-            scheduler_id=scheduler_id(job['host']),
+            scheduler_id=number,
             phi_crit=threshold,
             run_steps=run_steps,
             offset=offset,
@@ -887,7 +899,7 @@ def execute():
             flags=flags,
             failure=failure,
             rows=digest(Path('rows.csv.gz')),
-            manifest=digest(manifest),
+            manifest=digest(Path('manifest.json')),
         ),
     )
 
@@ -1014,12 +1026,7 @@ def collect_run(folder, fetch):
         raise ValueError('no scheduler id')
     if fetch and job['host'] != 'habrok':
         cmd = ['norma', 'fetch', job['name'], '--dest', folder]
-        for file in (
-            'result.json',
-            'rows.csv.gz',
-            'exit_code',
-            'manifest.json',
-        ):
+        for file in ('result.json', 'rows.csv.gz', 'exit_code', 'manifest.json'):
             cmd.extend(['--include', '/' + file])
         run(*cmd)
     rc = int((folder / 'exit_code').read_text())
@@ -1109,6 +1116,25 @@ def interval(frame, start, end):
     return part
 
 
+def common_ages(tracks):
+    """Choose shared ages in yr outside all intervals that straddle the impact."""
+    frames = [frame for group in tracks for frame in group]
+    start = max(f.Time.iloc[0] for f in frames)
+    end = min(f.Time.iloc[-1] for f in frames)
+    ages = np.linspace(start, end, 5)[1:-1]
+    jumps = []
+    for frame in frames:
+        for i in np.flatnonzero(np.diff(frame.n_impacts_applied)):
+            jumps.append((frame.Time.iloc[i], frame.Time.iloc[i + 1]))
+    if jumps:
+        before = min(pair[0] for pair in jumps)
+        after = max(pair[1] for pair in jumps)
+        if len(jumps) != len(frames) or before < start or after > end:
+            raise ValueError('no common bracket around impact')
+        ages[(ages > before) & (ages < after)] = after
+    return start, end, sorted(set(ages.tolist()))
+
+
 def aligned(*samples):
     """Recompute all landmarks and scatter over the intersection of the stored tracks."""
     tracks = []
@@ -1126,21 +1152,18 @@ def aligned(*samples):
                 or not (np.diff(frame.Time) > 0).all()
                 or (frame.runtime < 0).any()
                 or (np.diff(frame.runtime) < 0).any()
-                or (sample['code'] == 12 and len(frame) != 13)
-                or (
-                    sample['code'] != 12
-                    and (
-                        (frame.runtime.iloc[:-1] >= LIMIT).any()
-                        or len(solid_prefix(frame, sample['phi_crit'])) != len(frame)
-                    )
-                )
             ):
+                raise ValueError('invalid trajectory')
+            if sample['code'] == 12:
+                if len(frame) != 13:
+                    raise ValueError('invalid trajectory length')
+            elif (frame.runtime.iloc[:-1] >= LIMIT).any() or len(
+                solid_prefix(frame, sample['phi_crit'])
+            ) != len(frame):
                 raise ValueError('invalid trajectory')
             group.append(frame)
         tracks.append(group)
-    start = max(f.Time.iloc[0] for group in tracks for f in group)
-    end = min(f.Time.iloc[-1] for group in tracks for f in group)
-    ages = np.linspace(start, end, 5)[1:-1].tolist()
+    start, end, ages = common_ages(tracks)
     results = []
     for sample, group in zip(samples, tracks, strict=True):
         metrics_by_seed = []
@@ -1155,6 +1178,11 @@ def aligned(*samples):
             threshold = sample['phi_crit']
             if sample['code'] == 12:
                 metrics.update(sample['fixed'][seed])
+                duration = frame.Time.iloc[-1] - frame.Time.iloc[0]
+                metrics['steps_per_yr'] = metrics['steps'] / duration
+                metrics['wall_s_per_yr'] = metrics['wall_s'] / duration
+                for field in ('M_planet', *TOTALS):
+                    metrics[field + '_final'] = frame[field].iloc[-1]
                 states.append('12 steps')
             else:
                 for key in (
@@ -1220,12 +1248,15 @@ def review_marks(records, starts):
     for seed in range(starts):
         _, result, frame = records[seed]
         for mark in result['flags'].get('marks', []):
-            if mark == 'atm_repeated' or mark.startswith('restart_'):
+            if mark in ('atm_repeated', 'core_residual', 'solver_residual') or mark.startswith(
+                'restart_'
+            ):
                 marks.add(mark)
         for key, delta in result['diagnostics'].items():
             if key.startswith('restart_'):
                 field = key.removeprefix('restart_')
-                if abs(delta) > scatter_limit(field, frame[field].abs().max()):
+                # The control magnitude cannot exceed the resumed magnitude plus the difference.
+                if abs(delta) > scatter_limit(field, frame[field].abs().max() + abs(delta)):
                     marks.add(key)
     return sorted(marks)
 
@@ -1240,6 +1271,8 @@ def snapshot(records, ages, scatter):
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
             raise ValueError('mixed Aragog versions')
+        if job.get('case') == 21 and job['impact'] != other['impact']:
+            raise ValueError('mixed impact files')
         if any(result[k] != meta[k] for k in (*INSTALLATION, 'machine')) or any(
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
@@ -1253,7 +1286,7 @@ def snapshot(records, ages, scatter):
         code=result['code'],
         config=job['config'],
         review=review_marks(records, starts),
-        impact=job.get('impact'),
+        impact=job['impact'] if job.get('case') == 21 else None,
     )
     fixed = result['code'] == 12
     if fixed or (job.get('case') in COOLING_CASES and not job.get('short', False)):
@@ -1286,7 +1319,15 @@ def snapshot(records, ages, scatter):
             if fields != diagnostics or names != sample['diagnostics'].keys() - restart.keys():
                 raise ValueError('missing or inconsistent trajectory diagnostics')
             tracks.append(prefix[columns].to_numpy(dtype=float).tolist())
-        return aligned(meta | dict(tracks=tracks, phi_crit=threshold, key=job['key']))[0]
+        snap = aligned(meta | dict(tracks=tracks, phi_crit=threshold, key=job['key']))[0]
+        if starts == 4:
+            # The shortest of four tracks can exclude a late discrepancy in a pair.
+            excess = set()
+            for seed in range(1, starts):
+                pair = snapshot({0: records[0], 1: records[seed]}, ages, True)
+                excess.update(above_half_percent(pair))
+            snap['pair_excess'] = sorted(excess)
+        return snap
     values = metrics(records[0], ages)
     spread = dict.fromkeys(values, 0.0)
     for seed in range(1, meta['starts']):
@@ -1387,7 +1428,6 @@ def evaluate(records, baseline, previous=None):
         current, *samples = aligned(current, *batches.values())
         batches = dict(zip(batches, samples, strict=True))
         baseline = batches['reference']
-        check_reference(baseline)
     changes = {}
     for label, other in batches.items():
         same_stop = current['code'] == other['code']
@@ -1398,7 +1438,7 @@ def evaluate(records, baseline, previous=None):
                 for sample in (current, other)
             )
         if not same_stop or any(
-            other.get(k) != current[k] for k in ('machine', 'ages', 'config', 'impact')
+            other[k] != current[k] for k in ('machine', 'ages', 'config', 'impact')
         ):
             raise ValueError(f'incompatible {label} machine, samples, stop or inputs')
         if 'tracks' not in current:
@@ -1407,6 +1447,8 @@ def evaluate(records, baseline, previous=None):
         metrics = (current['values'], other['values'], baseline['spread'])
         keys = sorted(set(metrics[0]).intersection(*metrics[1:]))
         changes[label] = compare(*({k: d[k] for k in keys} for d in metrics))
+        if excess := above_half_percent(baseline):
+            changes[label]['scatter'] = excess
         if set(current['states']) != set(other['states']):
             changes[label]['end_state'] = dict(current=current['states'], other=other['states'])
         mixed = baseline['mixed_crossings'] or other['mixed_crossings']
@@ -1427,15 +1469,16 @@ def reference_path(folder, key):
 
 def above_half_percent(snap):
     """List physical metrics above the maximum permitted reference scatter."""
-    return [
-        key
-        for key, value in snap['values'].items()
-        if key not in ('wall_s', 'steps')
-        and not residual_metric(key)
-        and not key.startswith('restart_')
-        and not (key.startswith('count_') and snap.get('mixed_crossings'))
-        and snap['spread'][key] > scatter_limit(key, value)
-    ]
+    excess = set(snap.get('pair_excess', []))
+    for key, value in snap['values'].items():
+        if key in COSTS or checked_elsewhere(key):
+            continue
+        if key.startswith('count_') and snap.get('mixed_crossings'):
+            continue
+        scale = snap['values']['O_kg_total'] if key == 'O_change_kg' else value
+        if snap['spread'][key] > scatter_limit(key, scale):
+            excess.add(key)
+    return sorted(excess)
 
 
 def check_reference(snap):

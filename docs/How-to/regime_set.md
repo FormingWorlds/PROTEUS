@@ -3,8 +3,18 @@
 Use this check to see whether a change to PROTEUS alters a planet's
 evolution or the time it takes to compute it. Choose from 27 cases in
 `input/regimes/` and submit them with `tools/regime_set.py`.
-Compare the results with a reference and the previous batch. Agreement
-measures reproducibility. It cannot establish physical accuracy.
+A batch contains the runs that you submit together. Its directory is the
+ledger. The reference is a fixed set of measurements. Compare with
+the reference to detect a gradual drift, and with the preceding batch
+to detect a change since the last check. Agreement measures
+reproducibility. It cannot establish physical accuracy.
+
+For a first check, [choose a case](#select-a-case),
+[prepare the installation](#submit-a-run) and
+[measure a reference](#measure-the-scatter-for-a-new-reference).
+For a weekly check, [submit](#submit-a-run) the unperturbed run,
+[collect the results](#collect-and-compare) and
+[read the verdict](#check-the-outcome).
 
 ## Select a case
 
@@ -13,7 +23,7 @@ measures reproducibility. It cannot establish physical accuracy.
 | 0 | Earth with the target checkout's `input/all_options.toml` | 12 steps |
 | 1 | CHILI Earth | Radiative balance for the weekly check |
 | 2 | CHILI Venus | 5% melt |
-| 3, 4 | Half an Earth mass and a 3 Earth mass planet with a live core | 1% melt or 24 h of run time |
+| 3, 4 | Half an Earth mass (03) and 3 Earth masses with a live core (04) | 1% melt or 24 h of run time |
 | 5, 6 | Deep mantle and a small core | 12 steps, with a restart after 8 steps in 6 |
 | 7, 8 | TRAPPIST-1 b and a planet without escape | Radiative balance |
 | 9 | Energy-limited escape at 0.1 au | Pressure at or below 0.001 bar |
@@ -78,6 +88,8 @@ writes `make/Mk_cmd`, which the check excludes. Checkouts of the same
 module must have the same commit, even if the directory names differ
 only in case.
 
+### Installation record
+
 A start is one run of a case with a given seed. Each job records its
 installation in `manifest.json`.
 
@@ -92,6 +104,8 @@ installation in `manifest.json`.
 The tool does not compare individual Julia packages or SOCRATES compiler
 settings. It checks the import path of PROTEUS only, so a module imported
 from another directory can differ from the checkout in the manifest.
+
+### Submit on Norma or Habrok
 
 Populate the data directory first. Each job runs offline on one CPU.
 Choose a new ledger directory for each batch. The ledger contains each
@@ -110,6 +124,8 @@ in the activated installation on a shared filesystem. Use `--host habrok`
 and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
 `RAD_DIR` and `FWL_DATA` in the job environment. To select a separate data
 directory, pass its absolute path on the compute node with `--data`.
+
+### Retry a job
 
 A second submission to the same case directory fails.
 A duplicate case, incompatible options or
@@ -164,7 +180,8 @@ comparison directory. Repeat the first comparison procedure if the new
 reference uses different sample ages. A ledger with measurements at
 other ages gives `FAIL`, so use a new ledger for that comparison.
 
-Pass the full commit saved at submission as `--sha`. A different commit
+Pass the full commit saved at submission as `--sha`. Recover it from
+the `sha` field of the case's `job.json` if you start a new shell. A different commit
 in any job in the ledger invalidates the batch. The collector marks all
 requested cases `REVIEW` before the first fetch. If collection stops,
 repeat the same command. The collector publishes the trajectory before
@@ -230,7 +247,7 @@ To investigate the spread, repeat the submission with `--seed 2` and
 `--seed 3` in the same ledger. Collect with `--measure --scatter 4`.
 The same limits apply to all 4 starts. The collector checks the first
 2 starts against the saved pair, then writes `17.csv` and `17.npz`.
-A larger set cannot cancel an excess in a start. The pair stays on disk.
+A shorter extra start cannot cancel excess scatter in the pair. The pair stays on disk.
 
 ### Request a weekly comparison
 
@@ -245,7 +262,9 @@ the additional variants separately. The workflow submits no simulations.
 | Norma | 01, 02, 03, 04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 21 |
 | Norma, known failures | 19, 20, 26 |
 
-The external controller must arrange separate GitHub Linux jobs for
+The controller is the external service or operator that reads the
+request and returns the case results. The repository does not supply
+this service. The controller must arrange separate GitHub Linux jobs for
 the 8 cases in that group. The submission tool accepts only Norma and
 Habrok. Without those separate jobs, report the GitHub cases as `missing`.
 
@@ -266,11 +285,13 @@ The report does not block a merge.
 Do not store reference values for a case with a saturated atmosphere
 until the treatment of condensation heat is settled. Water reaches
 saturation in sampled profiles of CHILI Earth and Venus (01 and 02),
-both live-core planets (03 and 04), the small core (06), the low-flux
+the half Earth mass and 3 Earth mass planets (03 and 04), the small core (06), the low-flux
 case (12) and both redox cases (13 and 14). This list is incomplete.
 For every case, check the water partial pressure against the AGNI
 saturation pressure at each level below the critical temperature.
 An unsaturated snapshot cannot exclude saturation at another age.
+
+### Select the input directories
 
 A reference needs 2 or 4 starts. For the weekly check, use a separate
 ledger and only seed 0. The collector rejects either input folder as
@@ -301,6 +322,14 @@ settings. A failure of the current run or its checks remains `FAIL`.
 
 ### Check the outcome
 
+| State | Meaning |
+|---|---|
+| `MEASURED` | Measurement complete without a weekly comparison |
+| `PASS` | The current run passes all checks and agrees with both batches |
+| `REVIEW` | A difference, a warning or an incomplete check needs inspection |
+| `FAIL` | A required check failed or a required input is unusable |
+| `TIMEOUT` | The run exhausted its time allowance without an accepted endpoint |
+
 A missing current result, a non-finite value or the wrong end state fails the
 check. The external time limit is 24 h. Full cases 3, 4, 12 and 17
 allow 25 h for the whole job, including preparation and output.
@@ -319,6 +348,8 @@ A comparison gives `PASS` when both comparisons agree within the
 tolerances and cost limits. For `REVIEW`, read `reason` for a file or
 compatibility problem and `changes` for differences in the measurements.
 
+#### Tolerances
+
 Use the larger of the reference scatter and these minimum tolerances.
 
 | Quantity | Minimum tolerance |
@@ -327,6 +358,11 @@ Use the larger of the reference scatter and these minimum tolerances.
 | Melt fraction | 0.0001 absolute |
 | Radius, pressure, flux, mass and age | 0.01% of the comparison value |
 | Counts of crossings and remelts | Exact |
+
+For oxygen exchanged with a buffer, both relative limits use the oxygen
+inventory. The change itself can be close to zero after subtraction of
+two large masses. Pressure and flux use their actual magnitudes, even
+near a stop. A small absolute change there can exceed 0.5%.
 
 Mass and energy errors have separate checks below. A smaller residual
 within those limits does not require review. The tool flags a step count
@@ -344,7 +380,12 @@ through the first solid row or the 24 h stop. A later remelt cannot
 extend it. Different end states give `REVIEW`.
 
 For 12-step cases, compare the physical state over the same interval
-even if the step sizes differ. Compare cost over the full 12 steps.
+even if the step sizes differ. A comparison at equal step number can
+compare different ages. The tool also checks the actual final planet
+mass and element totals. It compares elapsed time, steps per simulated
+year and seconds per simulated year over all 12 steps. A cost above
+1.5 times either comparison gives `REVIEW`. The shape of a trajectory
+beyond the common interval remains untested.
 An age one floating-point step from a stored row uses that row,
 including at an impact.
 
@@ -358,9 +399,15 @@ earliest endpoint among the trajectories in its row.
 | Compare with the previous batch | Current batch, reference and previous batch |
 
 The tool calculates the reference scatter separately over each interval.
+An excess that first appears on the shorter interval gives `REVIEW`
+and preserves the current measurement. A 4-start assessment also checks
+each perturbed start against the plain run over their own shared interval.
 
 - The tool samples physical fields at 25%, 50% and 75% of the interval.
-  It interpolates cumulative masses at both boundaries to calculate changes.
+  If a sample falls between the earliest pre-impact row and the latest
+  impact row, the tool uses the latter age for every start. Coincident
+  ages give one sample. The tool interpolates cumulative masses at both
+  boundaries to calculate changes.
 - Peak errors use only accepted rows in the interval, including exact
   endpoints. Only `E_residual_cons_frac` excludes age zero. Cumulative
   residuals retain contributions from before a restart.
@@ -376,16 +423,17 @@ causes the problem, the verdict is `REVIEW`.
 The tool never extrapolates or interpolates across impacts.
 Only case 21 permits an impact.
 
-### Read the report for the 4 cooling cases
+### Read the intervals in the report
 
 In `report.json`, check the interval of each quantity.
 
 - `comparison_end_yr` and `comparison_wall_s` give the end age and elapsed
-  seconds of the plain run over the measurement or reference interval.
+  seconds of the plain run over the measurement or reference interval
+  for cooling. For 12-step cases, elapsed time covers all 12 advances.
   `previous_end_yr` and `previous_wall_s` give the corresponding values
   for the comparison with the previous batch. This interval can be shorter.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
-  state (`solid` or `24 h`), plain run first. A failure before the
+  state (`solid`, `24 h` or `12 steps`), plain run first. A failure before the
   collector records the end state gives `end_states = ["failure"]`.
   Check `reason` to distinguish a run failure from a reference error.
   A ledger conflict after measurement gives `FAIL` but keeps the measured end state.
@@ -402,10 +450,13 @@ include the rows before a restart.
 
 ### Atmosphere convergence
 
-A negative `atm_converged` on an advance adds `atm_unconverged` to
+A negative `atm_converged` means that the atmosphere did not converge.
+On an advance this adds `atm_unconverged` to
 `marks`. Read `unconverged_rows` for the count. Two consecutive negative
 advances add `atm_repeated` and give `REVIEW` for any start.
 Isolated failures remain visible even when the case passes.
+
+### Aragog version
 
 `aragog_version` gives the version in the run log, or `null` if the
 log lacks a version. The case CSV records it with the PROTEUS commit.
@@ -420,6 +471,12 @@ even during measurement. `max_abs_residual` gives the peak magnitude.
 `first_excess_yr` gives the first age above the limit or `null` if the
 residual stays within it.
 
+The tool also checks the magnitude of `E_core_residual_frac` and the
+magnitude of `solver_residual_J` divided by the same heat scale as the
+global residual. Either fraction above 0.01 gives `REVIEW`, with the mark
+`core_residual` or `solver_residual`. This check can detect a large
+component error even when the global residual is small.
+
 ### Wall time
 
 `max_row_s` measures elapsed wall time between accepted rows. The first
@@ -427,6 +484,8 @@ row after a restart includes the time to initialise the new process.
 More than 300 s for one row adds `slow_row` without changing the verdict.
 
 ## How the tool checks masses and atmosphere files
+
+### Reservoir masses
 
 For hydrogen, carbon, nitrogen, sulphur and oxygen, the tool adds the masses in
 the atmosphere, liquid, solid, condensates and sealed reservoir. On
@@ -441,6 +500,8 @@ The tool prints the largest absolute error in kg for each element.
 It checks the phases of buffered oxygen too, but excludes it from the
 escape budget because its source can change the total.
 
+### Escape
+
 The tool checks the inventory even when escape is off. In that case the
 expected escape loss is zero. For escape, the tool multiplies the element rate at the end of each step by its
 duration in seconds to obtain the requested mass. The tool estimates the loss of each element from
@@ -450,13 +511,19 @@ and any mass deleted at the reservoir floor to the final mass. The sum
 must agree with the initial inventory to within 1%. For an initially
 absent element the tool uses the absolute limit of 10,000 kg. The comparison includes
 the initial and final planet mass and the final totals of all 5 elements.
+### Dry impact
+
 Case 21 uses one dry impact without atmospheric stripping. The mass
 added as rock must agree with the difference between the merged and
-target masses in `impact.csv`. The planet must gain that mass within
-0.01% after losses. Each element must retain its inventory across the
+target masses in `impact.csv` within a relative tolerance of 10⁻¹².
+The check of the planet's net gain allows for mass uncertainty on both
+sides of the impact. It uses `interior_struct.zalmoxis.newton_tol` times
+the sum of the two planet masses. Each element must retain its inventory across the
 impact after escape and deletion at the floor.
 If the budget fails, check for a cap on an individual element or mass
 removed at desiccation before attributing the difference to escape.
+
+### Atmosphere files
 
 Each AGNI snapshot must record scalar flags. The allowed pairs for
 `(flag_continuum, transparent)` are `(y, n)` and `(n, y)`.
