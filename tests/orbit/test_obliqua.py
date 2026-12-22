@@ -2219,3 +2219,37 @@ def test_solid_star_static_modes(monkeypatch, tmp_path, model):
     )
     np.testing.assert_array_equal(tides.get('planet', 'star').LNk, expected)
     assert mean == pytest.approx(-np.mean(np.abs(np.imag(expected))))
+
+
+@pytest.mark.physics_invariant
+def test_missing_response_at_nonzero_frequency_stays_missing(monkeypatch, tmp_path):
+    """Only a static mode gets a placeholder; a failed tidal response stays visible."""
+    from proteus.orbit import obliqua
+
+    _patch_identity_conversions(monkeypatch, obliqua)
+    cfg = _make_config(module='aragog', perturber='star', star_planet_model='sp1d')
+    row = dict(
+        Time=0.0,
+        axial_period=86400.0,
+        orbital_period=86400.0,
+        eccentricity=0.1,
+        semimajorax=3e9,
+        M_star=2e30,
+    )
+    missing = complex(np.nan, np.nan)
+    response = np.array([missing, missing])
+    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, [(2, 0, 0), (2, 2, 1)], [0.0, 1e-30], response)
+    monkeypatch.setattr(obliqua, 'jl', jl)
+    tides = Tides_t()
+    mean = obliqua.run_obliqua(
+        row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=_make_interior_t(3),
+        tides_o=tides,
+        config=cfg,
+    )
+    stored = tides.get('planet', 'star').LNk
+    # numpy counts 1.5 + nan*j as nan, so compare the two parts on their own
+    np.testing.assert_array_equal(stored.real, [1.5, np.nan])
+    np.testing.assert_array_equal(stored.imag, [0.0, np.nan])
+    assert np.isnan(mean)
