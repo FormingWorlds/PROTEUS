@@ -577,10 +577,12 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             )
             if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
                 log.warning(
-                    'The O seed, %.3e kg, is at or below outgas.mass_thresh, %.1e kg: lower the '
-                    'threshold, or the code can treat the O as absent and the run can stop.',
+                    'The initial oxygen budget (%.3e kg) is at or below outgas.mass_thresh '
+                    '(%.3e kg). It is too small to hold the configured offset of IW%+.3f. '
+                    'Set planet.fO2_source = "user_constant" to keep a fixed offset.',
                     hf_row['O_kg_seed'],
                     config.outgas.mass_thresh,
+                    config.outgas.fO2_shift_IW,
                 )
             if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
                 UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered

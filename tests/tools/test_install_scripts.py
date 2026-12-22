@@ -2650,96 +2650,66 @@ def test_ci_config_never_pins_user():
     )
 
 
-# CVODE install: tools/get_cvode.sh run against stub python, pip and conda, and
-# the two install.sh blocks that turn a CVODE failure into an abort.
-_CVODE_INSTALL = 'pip install scikits-odes-sundials>=3.0,<4'
-_CVODE_REBUILD = (
-    'pip install --force-reinstall --no-deps --no-cache-dir --no-binary '
-    'scikits-odes-sundials scikits-odes-sundials>=3.0,<4'
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'state, pip_code, probe_code',
+    [
+        ('ready', 0, 0),
+        ('missing', 0, 0),
+        ('missing', 1, 0),
+        ('missing', 0, 1),
+        ('broken', 0, 0),
+        ('broken', 0, 1),
+        ('broken', 1, 0),
+        ('binding_only', 0, 0),
+    ],
 )
-
-
-def _run_get_cvode(tmp_path, *, importable: str, present: bool, after: str):
-    """Run the shipped ``tools/get_cvode.sh`` with stubs; return (result, pip/conda log).
-
-    ``importable`` is whether the CVODE import works before the script runs,
-    ``present`` whether pip lists the package, ``after`` whether the import
-    works once a ``pip install`` has run. No network and no build happen.
-    """
-    stubs = tmp_path / 'bin'
-    state = tmp_path / 'state'
-    stubs.mkdir()
-    state.mkdir()
-    (state / 'importable').write_text(importable)
-    if present:
-        (state / 'pkg').write_text('')
-    scripts = {
-        'python': '[ "$(cat "$STATE/importable")" = yes ]\n',
-        'pip': (
-            'echo "pip $*" >> "$STATE/log"\n'
-            'case "$1" in\n'
-            '  show) [ -e "$STATE/pkg" ] ;;\n'
-            '  install) : > "$STATE/pkg"; echo "$AFTER" > "$STATE/importable" ;;\n'
-            'esac\n'
-        ),
-        'conda': 'echo "conda $*" >> "$STATE/log"\n',
-    }
-    for name, body in scripts.items():
-        path = stubs / name
-        path.write_text('#!/usr/bin/env bash\n' + body)
-        path.chmod(0o755)
-    script = Path(__file__).resolve().parents[2] / 'tools' / 'get_cvode.sh'
-    env = {
-        **os.environ,
-        'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}',
-        'CONDA_PREFIX': str(tmp_path / 'env'),
-        'CONDA_EXE': str(stubs / 'conda'),
-        'STATE': str(state),
-        'AFTER': after,
-    }
-    res = subprocess.run(['bash', str(script)], capture_output=True, text=True, env=env)
-    log = (state / 'log').read_text() if (state / 'log').exists() else ''
-    return res, log
-
-
-@pytest.mark.unit
-def test_get_cvode_does_nothing_when_the_three_names_import(tmp_path):
-    """A working CVODE is left alone: no conda call, no pip call."""
-    res, log = _run_get_cvode(tmp_path, importable='yes', present=True, after='yes')
-
-    assert res.returncode == 0, res.stderr
-    assert 'nothing to do' in res.stdout
-    assert log == ''
-
-
-@pytest.mark.unit
-def test_get_cvode_installs_a_missing_package_without_forcing(tmp_path):
-    """No wrapper installed: a plain pip install, not a forced rebuild."""
-    res, log = _run_get_cvode(tmp_path, importable='no', present=False, after='yes')
-
-    assert res.returncode == 0, res.stderr
-    assert _CVODE_INSTALL in log
-    assert '--force-reinstall' not in log
-
-
-@pytest.mark.unit
-def test_get_cvode_rebuilds_an_installed_wrapper_that_does_not_import(tmp_path):
-    """pip calls an installed wrapper satisfied, so a broken one needs a forced source rebuild."""
-    res, log = _run_get_cvode(tmp_path, importable='no', present=True, after='yes')
-
-    assert res.returncode == 0, res.stderr
-    assert _CVODE_REBUILD in log
-    assert 'rebuilding' in res.stdout
-
-
-@pytest.mark.unit
-def test_get_cvode_fails_when_the_wrapper_still_does_not_import(tmp_path):
-    """The hard gate after the install exits 1 instead of reporting success."""
-    res, _ = _run_get_cvode(tmp_path, importable='no', present=True, after='no')
-
-    assert res.returncode == 1
-    assert 'does not import' in res.stderr
-    assert 'importable' not in res.stdout
+def test_get_cvode_checks_the_binding_at_the_aragog_floor(
+    tmp_path, state, pip_code, probe_code
+):
+    """Keep a usable Aragog and repair an installed extension that fails to load."""
+    python = tmp_path / 'python'
+    log = tmp_path / 'commands'
+    python.write_text(
+        '#!/bin/bash\n'
+        f'if [[ $1 == */_module_pins.py ]]; then exec "{sys.executable}" "$@"; fi\n'
+        f'echo "$*" >> "{log}"\n'
+        f'if [[ $* == "-m pip show sundials4py" ]]; then exit {int(state == "missing")}; fi\n'
+        f'if [[ $* == "-m pip install "* ]]; then touch "{tmp_path}/ran"; exit {pip_code}; fi\n'
+        f'if [[ $* == *"from sundials4py"* ]]; then exit {int(state == "broken")}; fi\n'
+        f'if [[ -f "{tmp_path}/ran" ]]; then exit {probe_code}; fi\n'
+        f'exit {int(state != "ready")}\n'
+    )
+    python.chmod(0o755)
+    result = subprocess.run(
+        ['bash', 'tools/get_cvode.sh'],
+        cwd=TOOLS_DIR.parent,
+        env={
+            **os.environ,
+            'CONDA_PREFIX': '',
+            'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}',
+        },
+        capture_output=True,
+        text=True,
+    )
+    lines = log.read_text().splitlines()
+    assert result.returncode == (pip_code or probe_code)
+    assert 'aragog.solver.cvode import available' in lines[0]
+    if state == 'ready':
+        assert len(lines) == 1
+        return
+    installs = [line for line in lines if line.startswith('-m pip install ')]
+    assert len(installs) == (2 if state == 'broken' and probe_code else 1)
+    install = installs[0]
+    if state == 'broken':
+        assert 'sundials4py==7.9.0' in install
+        assert '--force-reinstall' in install and '--no-deps' in install
+        assert 'fwl-aragog' not in install
+    if state != 'broken' or probe_code:
+        project = tomllib.loads((TOOLS_DIR.parent / 'pyproject.toml').read_text())['project']
+        (requirement,) = (r for r in project['dependencies'] if r.startswith('fwl-aragog>='))
+        assert installs[-1] == f'-m pip install {requirement}'
+    assert lines[-1] == (install if pip_code else lines[0])
 
 
 def _install_sh_block(marker: str) -> str:
@@ -2773,7 +2743,7 @@ def _run_install_block(tmp_path, marker: str, *, exit_code: int):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'marker',
-    ['Setting up the SUNDIALS CVODE solver', 'python -c "from scikits_odes_sundials.cvode'],
+    ['Setting up the SUNDIALS CVODE solver', 'python -c "from aragog.solver.cvode'],
     ids=['install-step', 'after-proteus-install'],
 )
 def test_install_sh_warns_and_goes_on_when_cvode_fails(tmp_path, marker):
@@ -2794,7 +2764,7 @@ def test_install_sh_warns_and_goes_on_when_cvode_fails(tmp_path, marker):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'marker',
-    ['Setting up the SUNDIALS CVODE solver', 'python -c "from scikits_odes_sundials.cvode'],
+    ['Setting up the SUNDIALS CVODE solver', 'python -c "from aragog.solver.cvode'],
     ids=['install-step', 'after-proteus-install'],
 )
 def test_install_sh_goes_on_when_cvode_works(tmp_path, marker):
@@ -3487,6 +3457,35 @@ def _paired_site(tmp_path: Path, repo: str, dist: str) -> dict:
     )
     site['git_log'] = log
     return site
+
+
+def test_cvode_requires_an_aragog_floor_before_pip(tmp_path):
+    """Stop before pip or a checkout if the Aragog requirement is missing."""
+    site = _floor_tag_site(tmp_path, '[project]\ndependencies = []\n', {})
+    _write_stub(
+        tmp_path / 'stubs',
+        'python',
+        '#!/bin/sh\n'
+        f'if [ "$1" != -m ]; then exec "{sys.executable}" "$@"; fi\n'
+        'echo "$@" >> "$STUB_PIP_LOG"\n',
+    )
+    result = _run_tool(site, 'get_aragog.sh', '--cvode')
+    assert result.returncode == 1
+    assert 'fwl-aragog' in result.stderr
+    assert not (site['root'] / 'aragog').exists()
+    assert site['log'].read_text() == ''
+
+
+@pytest.mark.parametrize('args', [('--cvode', '--force'), ('--force', '--cvode')])
+def test_cvode_install_refuses_checkout_options(tmp_path, args):
+    """The binding install must never replace a source checkout."""
+    site = _paired_site(tmp_path, 'aragog', 'fwl-aragog')
+    result = _run_tool(site, 'get_aragog.sh', *args)
+    assert result.returncode == 2, result
+    assert '--cvode' in result.stderr
+    assert not _git_calls(site, 'clone')
+    assert not (site['root'] / 'aragog').exists()
+    assert site['log'].read_text() == ''
 
 
 def _git_calls(site: dict, subcommand: str) -> list[str]:

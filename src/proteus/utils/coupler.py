@@ -1137,7 +1137,7 @@ def GetHelpfileKeys():
     keys = [
         # Model tracking
         'Time',  # [yr]
-        'dt_hysteresis_remaining',  # adaptive speed-up decisions still subject to the growth limit after this step [1]
+        'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
         'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
 
         # Orbital and spin parameters of planet
@@ -2364,7 +2364,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
             env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
         )
     except subprocess.TimeoutExpired as exc:
-        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
+        raise SnapshotCheckError(
+            f'{what} did not finish in {_PROBE_TIMEOUT} s. Check disk access and try again.'
+        ) from exc
     except OSError as exc:
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:

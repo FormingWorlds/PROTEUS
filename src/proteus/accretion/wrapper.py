@@ -528,6 +528,8 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     output = handler.directories['output']
     time = float(handler.hf_row['Time'])
 
+    handler.interior_o.trap_snapshot = None
+    handler.interior_o.trap_seed_snapshot = None
     if not earlier_snapshot_exists(output, time):
         log.warning(
             '    the interior snapshot at %.4e yr predates the re-melt and is the '

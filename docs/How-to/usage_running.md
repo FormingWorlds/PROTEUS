@@ -51,7 +51,8 @@ A dummy atmosphere needs no atmosphere snapshot.
 ### Time step limits on resume
 
 After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
-The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-up decisions use this limit.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` gives the number of requests for a longer step that still use this [growth limit](../Explanations/coupling_loop.md#time-stepping).
+Each accepted step that requests an increase uses one count.
 A restart keeps the count from the last complete snapshot.
 If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.

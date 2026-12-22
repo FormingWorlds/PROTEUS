@@ -77,3 +77,45 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
     )
     with pytest.raises(ValueError, match='requires interior_energetics.module'):
         attrs.evolve(cfg, interior_energetics=attrs.evolve(ie_ok, module='dummy'))
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize('length', ['nearest', 'constant'])
+@pytest.mark.parametrize(
+    'bc', ['energy_balance', 'core_module', 'gradient', 'bower2018', 'quasi_steady']
+)
+def test_mixing_length_and_core_boundary(module, length, bc):
+    """Both Aragog conditions that use the CMB face need a nonzero length."""
+    from proteus.config._interior import Aragog, Interior
+
+    args = dict(module=module, mixing_length=length, aragog=Aragog(core_bc=bc))
+    if module == 'aragog' and length == 'nearest' and bc in ('gradient', 'energy_balance'):
+        with pytest.raises(ValueError, match=f'mixing_length.*nearest.*{bc}'):
+            Interior(**args)
+    else:
+        config = Interior(**args)
+        assert config.mixing_length == length
+        assert config.aragog.core_bc == bc
+
+
+def test_mixing_length_and_core_boundary_reject_unknown_values():
+    """Invalid options must fail before the solver uses a boundary condition."""
+    from proteus.config._interior import Aragog, Interior
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    scalars = st.none() | st.booleans() | st.integers() | st.floats() | st.text()
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(value=scalars | st.lists(scalars))
+    def check(value):
+        """Check each option independently of the other field."""
+        if value not in ('nearest', 'constant'):
+            with pytest.raises(ValueError, match='mixing_length'):
+                Interior(module='aragog', mixing_length=value)
+        choices = ('energy_balance', 'core_module', 'gradient', 'bower2018', 'quasi_steady')
+        if value not in choices:
+            with pytest.raises(ValueError, match='core_bc'):
+                Aragog(core_bc=value)
+
+    check()

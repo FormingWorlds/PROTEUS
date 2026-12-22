@@ -2831,6 +2831,7 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = ic
+    interior_o.trap_snapshot = object()
     atmos_o = MagicMock()
 
     with (
@@ -2840,7 +2841,10 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
         ),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
+        run_interior(
+            {}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False, write_data=False
+        )
+    assert interior_o.trap_snapshot is None
     return hf_row
 
 
@@ -4925,6 +4929,54 @@ def test_equilibrate_initial_state_warns_on_max_iter_reached(tmp_path, caplog):
 # ============================================================================
 # run_interior SPIDER fallback: consecutive failures + retry-ladder cap
 # ============================================================================
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['spider', 'aragog'])
+@pytest.mark.parametrize('abort', [False, True])
+def test_failed_solver_preserves_last_growth_limit(module, abort):
+    """The fallback must still use the last limited step. An abort must leave it available."""
+    from proteus.interior_energetics import wrapper
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=3)
+    config.interior_energetics = _make_run_interior_config(
+        prevent_warming=False, module=module
+    ).interior_energetics
+    config.atmos_clim = MagicMock(module='agni')
+    history = _make_hf_all()
+    _, row = _make_run_interior_state()
+    row.update(history.iloc[-1].to_dict())
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = 1
+    interior._spider_cumulative_time = row['Time']
+    limit = getattr(wrapper, f'_{module.upper()}_MAX_CONSECUTIVE_FAILS')
+    setattr(interior, f'{module}_fail_count', limit - 1 if abort else 0)
+
+    def fail(*args, **kwargs):
+        """Fail after the controller proposes a longer step."""
+        assert next_step(config, {}, row, history, 1.0, interior) == pytest.approx(1100)
+        raise RuntimeError('solver failed')
+
+    target = 'spider.RunSPIDER' if module == 'spider' else 'aragog.AragogRunner'
+    with patch(f'proteus.interior_energetics.{target}') as solver:
+        call = solver if module == 'spider' else solver.return_value.run_solver
+        call.side_effect = fail
+        if abort:
+            with pytest.raises(RuntimeError, match='solver failed'):
+                wrapper.run_interior({}, config, history, row, interior)
+        else:
+            wrapper.run_interior({}, config, history, row, interior)
+            assert interior.dt == pytest.approx(1100)
+            assert interior.dt_hysteresis_next == 0
+    assert interior.dt_hysteresis_remaining == 1
+    assert getattr(interior, f'{module}_fail_count') == (limit if abort else 1)
 
 
 @pytest.mark.unit
@@ -9461,3 +9513,46 @@ def test_run_interior_hands_the_config_to_the_rheology():
     cap = 4.0 / 3.0 * interior_o.visc[0] / 1e-15
     assert interior_o.bulk_visc[0] == pytest.approx(cap, rel=1e-12)
     assert interior_o.bulk_visc[0] > 1e10 * interior_o.visc[0] / interior_o.phi[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+@pytest.mark.parametrize('stop', [None, 15])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, monkeypatch):
+    """A fatal step bound must preserve the unsaved row and the reason for the stop."""
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils import julia_env
+    from proteus.utils.coupler import WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.helper import CommentFromStatus
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', stop)
+    solver = pytest.importorskip('aragog.solver.entropy_solver')
+    error = solver.AragogStepBoundError(90, 100, 95, 500001, 500000)
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    _, trial = _make_run_interior_state()
+    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
+    if history == 'accepted':
+        WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    else:
+        accepted = None if history == 'absent' else accepted.iloc[:0]
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 2
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step') as retry,
+        pytest.raises(solver.AragogStepBoundError) as caught,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
+    assert caught.value is error
+    retry.assert_not_called()
+    assert interior.aragog_fail_count == 2
+    expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
+    assert (tmp_path / 'status').read_text().splitlines() == expected
+    if history != 'accepted':
+        assert not (tmp_path / 'runtime_helpfile.csv').exists()
+        return
+    saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
+    assert saved.Time.tolist() == [80.0, 90.0]

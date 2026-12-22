@@ -65,7 +65,7 @@ def _parameters():
             outer_radius=6.371e6,
             inner_radius=3.480e6,
             number_of_nodes=15,
-            mixing_length_profile='nearest_boundary',
+            mixing_length_profile='constant',
             core_density=10500.0,
             eos_method=1,
         ),

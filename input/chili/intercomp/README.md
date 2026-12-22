@@ -6,8 +6,9 @@ tutorial configs: `earth.toml` and `venus.toml` equal
 from the output path, the oxygen fugacity, the stop rule, the separation
 buoyancy, the spectral file (Dayspring 48), the atmosphere grid (45
 levels up to 1e-4 bar, without atmospheric conduction) and the energy-limited escape
-scheme. Every case here sets the oxygen fugacity to the protocol value
-IW+4; the tutorials set IW+2. Every case stops at 5% melt by mass or
+scheme. Every case here holds the offset at IW+4 with
+`planet.fO2_source = "user_constant"`. The Earth and Venus tutorials
+use IW+2 to set the initial oxygen inventory. Every case stops at 5% melt by mass or
 after 1 Gyr of model time: the energy-balance, escape and wall-clock
 stops are off. Two limits stay on: the stall stop, which ends a run as
 an error after 150 consecutive iterations without a converged atmosphere

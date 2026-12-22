@@ -488,11 +488,11 @@ class Planet:
     fO2_source: str
         How the chemistry solver treats atmospheric fO2.
 
-        'user_constant' (default): fO2 is buffered to the iron-wustite
+        'user_constant': fO2 is buffered to the iron-wustite
             offset set by ``outgas.fO2_shift_IW``; atmospheric and
             dissolved O are derived from the equilibrium chemistry at
             that fO2.
-        'from_O_budget': the user O budget (from
+        'from_O_budget' (default): the free O budget (from
             ``planet.elements.O_mode``/``O_budget``) is authoritative;
             fO2 is *derived* by the chemistry solver as the IW-buffer
             offset that produces the supplied O inventory. Use this when
@@ -580,7 +580,7 @@ class Planet:
     # fO2 source (class docstring); compatibility with
     # interior_energetics.module is checked at the Config level, below.
     fO2_source: str = field(
-        default='user_constant',
+        default='from_O_budget',
         # A one-element list on purpose: test_generate_config_reference.py
         # pins the schema generator's validator extraction on this field.
         validator=[in_(('user_constant', 'from_O_budget', 'from_mantle_redox'))],
