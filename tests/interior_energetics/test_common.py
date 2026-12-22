@@ -414,6 +414,23 @@ def test_write_tides_then_resume_roundtrip_preserves_arrays(tmp_path):
     assert np.all(interior2.tides >= 0.0)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('layer', [-1e-12, -np.inf, np.nan, np.inf])
+def test_write_tides_refuses_heat_that_cools_a_layer(tmp_path, layer):
+    """A tide only dissipates. SPIDER and a restart read the file, so the last valid one stays
+    when a layer has a negative or unlimited heat, also when the total is positive."""
+    interior = Interior_t(4)
+    interior.tides = np.array([0.0, 2e-8, 2e-8])
+    (tmp_path / 'data').mkdir()
+    interior.write_tides(str(tmp_path))
+    interior.tides = np.array([layer, 2e-8, 2e-8])
+    with pytest.raises(ValueError, match='Tidal heating'):
+        interior.write_tides(str(tmp_path))
+    restarted = Interior_t(4)
+    restarted.resume_tides(str(tmp_path))
+    np.testing.assert_allclose(restarted.tides, [0.0, 2e-8, 2e-8], rtol=1e-6)
+
+
 def test_write_tides_then_resume_dummy_interior_one_layer(tmp_path):
     """The nlev_s = 1 branch in resume_tides handles a single-layer dummy
     interior; the resolved branch would index a 1-D array as 2-D and fail.

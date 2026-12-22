@@ -225,10 +225,11 @@ def test_retry_starts_from_the_profile_of_the_call(monkeypatch, tmp_path):
         file = np.loadtxt(tmp_path / 'data' / 'tides_recent.dat')
         np.testing.assert_allclose(file[:, 1], heat, rtol=1e-7)
     assert tidal_power(long, LAYERS) < 0.9 * tidal_power(first.interior.tides, LAYERS)
-    # An attempt that keeps the Love numbers leaves the table for a longer one
-    assert first.plan(1e-3).tobytes() == call.tobytes()
-    np.testing.assert_array_equal(first.plan(1e3), long)
     assert second.response.call_count == 2  # shared by both runs, 1 call each
+    # An attempt that keeps the Love numbers leaves no table for the orbit step after it
+    assert first.plan(1e-3).tobytes() == call.tobytes()
+    assert first.tides.response is None
+    np.testing.assert_array_equal(first.plan(1e3), long)
 
 
 @pytest.mark.physics_invariant
@@ -249,8 +250,10 @@ def test_each_attempt_of_aragog_takes_the_heat_of_its_own_interval(monkeypatch, 
         for output in outputs:
             output.cvode_flag, output.cvode_flag_name = -1, 'TOO_MUCH_WORK'
 
+    source = run.interior.tides  # Aragog holds this array and does not read it again
+
     def solve():
-        attempts.append((controls.end_time - start, run.interior.tides.copy()))
+        attempts.append((controls.end_time - start, source.copy()))
         if failure == 'tables' and len(attempts) < 5:
             raise entropy_solver.AcceptedStateRangeError('outside the tables')
 
@@ -270,7 +273,6 @@ def test_each_attempt_of_aragog_takes_the_heat_of_its_own_interval(monkeypatch, 
     run.config.planet = SimpleNamespace(mass_tot=1.0)
     run.config.interior_energetics.aragog = SimpleNamespace(core_bc='quasi_steady')
     run.interior.tidal_start_yr = start
-    run.plan(1e3)
     runner._solve_with_retry(run.row, run.interior)
     intervals = [dt for dt, _ in attempts]
     assert (
@@ -278,7 +280,7 @@ def test_each_attempt_of_aragog_takes_the_heat_of_its_own_interval(monkeypatch, 
         and intervals[-1] <= 500
         and len(intervals) == 5
     )
-    outputs[0], controls.end_time, attempts[:0] = outputs[-1], start + 1e3, []
+    controls.end_time = start + 1e3
     done, solver.get_state = len(attempts), lambda: outputs[-1]
     runner._solve_with_retry(run.row, run.interior)
     assert attempts[done][0] == pytest.approx(1e3, abs=1e-9)
@@ -331,15 +333,48 @@ def test_heat_owed_to_a_planet_without_tides_spreads_evenly(monkeypatch):
         (0, 1e24, 0),
     ],
 )
-def test_heat_that_is_negative_or_not_finite_stops_the_run(monkeypatch, layer, owed, mass):
+def test_heat_that_is_negative_or_not_finite_stops_the_run(
+    monkeypatch, tmp_path, layer, owed, mass
+):
     """A layer that would lose heat to the tide, or take an unlimited amount, stops the run
     before the interior can read it, also when the total power is positive."""
     run = Run(monkeypatch, cold, 1.7, 0.1)
+    del run.interior.write_tides
+    run.dirs = {'output': str(tmp_path)}
     run.tides.call_heat *= [layer, 1, 1] if mass else 0
     run.tides.heated_mass *= mass
     run.row['tidal_heat_owed'] = owed
-    with pytest.raises(ValueError, match='Tidal heating of the next step'):
+    with pytest.raises(ValueError, match='Tidal heating'):
         run.plan(4.0)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.physics_invariant
+def test_attempt_without_a_length_keeps_the_heat_of_the_call(monkeypatch):
+    """At the age of the Sun, half of the shortest step of the clock has no length. Heat that
+    is still owed then waits: it cannot enter the mantle in no time."""
+    run = Run(monkeypatch, cold, 1.7, 0.1)
+    run.row['Time'] = run.clock = 4.5e9
+    run.row['tidal_heat_owed'] = 1e19
+    call = run.interior.tides.copy()
+    assert run.plan(0.0).tobytes() == call.tobytes()
+    assert tidal_power(run.plan(1.0), LAYERS) > tidal_power(call, LAYERS)
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_failed_trial_of_the_orbit_is_not_a_failed_interior_solve(
+    monkeypatch, tmp_path, module
+):
+    """The interior solvers count a RuntimeError as their own failure and go on. An error of the
+    orbit stops the run with the status of the orbit instead."""
+    run = Run(monkeypatch, ocean, 1.5, 0.1, module)
+    run.dirs = {'output': str(tmp_path)}
+    run.response.side_effect = RuntimeError('no response')
+    with pytest.raises(ArithmeticError, match='orbit') as error:
+        run.plan(300.0)
+    assert not isinstance(error.value, RuntimeError)
+    assert 'no response' in str(error.value.__cause__)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '26'
     run.interior.write_tides.assert_not_called()
 
 
@@ -348,12 +383,11 @@ def test_repeat_without_an_accepted_substep_gives_no_heat(monkeypatch):
     """An orbit that does not move loses no energy, so the mantle takes none."""
     run = Run(monkeypatch, ocean, 1.5, 0.1)
     advance = orbit_mod._advance_sp1d
-    repeated = inspect.signature(advance).parameters['response']
+    signature = inspect.signature(advance)
 
     def stall(*args, **kwargs):
         """Keep the state in the run that has a response table."""
-        bound = inspect.signature(advance).bind(*args, **kwargs).arguments
-        if bound.get('response', repeated.default) is None:
+        if signature.bind(*args, **kwargs).arguments.get('response') is None:
             advance(*args, **kwargs)
 
     monkeypatch.setattr(orbit_mod, '_advance_sp1d', stall)
@@ -403,8 +437,9 @@ def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
 @pytest.mark.physics_invariant
 def test_kept_step_books_the_heat_of_the_orbit_at_any_lag(monkeypatch):
     """SPIDER starts up to 8 yr behind the model time, with or without the heat of that lag
-    still owed. The heat given and the heat owed change by the power of the call over the
-    interval of the orbit, to the rounding of the clocks."""
+    still owed. The planned power spreads the heat of the orbit and the heat owed over the
+    longer of the step and the lag. The heat given and the heat owed change by the power of the
+    call over the interval of the orbit, to the rounding of the clocks."""
 
     @settings(max_examples=60, deadline=None)
     @given(
@@ -416,18 +451,25 @@ def test_kept_step_books_the_heat_of_the_orbit_at_any_lag(monkeypatch):
     )
     @example(age=1e3, lag=3e-5, dt=4.0, solved=1.0, paid=True)
     @example(age=1e3, lag=3e-5, dt=4.0, solved=1.0, paid=False)
+    @example(age=1e3, lag=3.0, dt=4.0, solved=1.0, paid=True)
     @example(age=9.0, lag=0.0, dt=1e-8, solved=0.0, paid=True)
+    @example(age=4.5e9, lag=0.0, dt=2e-6, solved=0.0, paid=True)
     def check(age, lag, dt, solved, paid):
         run = Run(monkeypatch, cold, 1.7, 0.1, 'spider')
         call = tidal_power(run.interior.tides, LAYERS) * secs_per_year
         run.row['Time'], run.clock = age, age - lag
-        owed = run.row['tidal_heat_owed'] = 0.0 if paid else call * (age - run.clock)
-        assert run.step(dt, solved)[0] >= 0
+        lag, clock = age - run.clock, call * 8 * np.spacing(age)
+        owed = run.row['tidal_heat_owed'] = 0.0 if paid else call * lag
+        heat = max(call * max(dt - lag, 0) + owed, 0) / max(dt, lag)
+        if paid and dt <= lag:  # no heat to plan from
+            heat = call
+        power = run.step(dt, solved)[0] * secs_per_year
+        assert power == pytest.approx(heat, rel=1e-9, abs=clock / dt)
         run.response.assert_not_called()
         booked = run.given + run.row['tidal_heat_owed'] - owed
-        assert booked == pytest.approx(
-            call * run.interior.dt, rel=1e-9, abs=call * 8 * np.spacing(age)
-        )
+        # A failed solve has no end time, so its balance has no rounding of the clock
+        rounding = clock if solved else 1e-15 * owed
+        assert booked == pytest.approx(call * run.interior.dt, rel=1e-9, abs=rounding)
 
     check()
 
@@ -480,6 +522,7 @@ def test_spider_far_behind_takes_the_heat_at_the_rate_of_the_orbit(monkeypatch):
         ({'heat_tidal': False}, False),
     ],
 )
+@pytest.mark.physics_invariant
 def test_only_an_interior_that_takes_the_heat_plans_it(change, planned):
     """The other models keep the heat of the call and owe nothing."""
     config = orbit_config()

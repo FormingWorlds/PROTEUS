@@ -2970,15 +2970,19 @@ def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeyp
     """SPIDER reads the tidal heat from a file when its process starts, so the heat of each
     shorter attempt is written before that attempt. An orbit without a plan writes none."""
     from proteus.interior_energetics import spider
-    from proteus.orbit import heat
 
     dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    cfg.interior_energetics.heat_tidal = True
+    cfg.interior_energetics.tmagma_tides_step = 10.0
+    file = Path(spider.get_file_tides(dirs['output']))
+    file.write_text('0')
     row.update(Time=1000.25, ps0d_law=2.0 * planned, ps0d_time_yr=1000.25 * planned)
     path = Path(dirs['output/data']) / '1000.json'
     path.write_text(json.dumps({'step': 5, 'time_years': 1000.25}))
     monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
     monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
-    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
+    # More digits than the command line of SPIDER takes
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.00000432 * args[4])
     events = []
     interior = MagicMock(ic=2, tides=np.ones(3), tides_o=object() if planned else None)
 
@@ -2986,17 +2990,49 @@ def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeyp
         assert args == (row, cfg, dirs, interior)
         assert interior.tidal_start_yr == pytest.approx(1000.25, abs=1e-9)
         events.append(('plan', dt))
+        file.write_text(repr(dt))
 
     def run(command, **kwargs):
-        events.append(('solve', float(command[command.index('-dtmacro') + 1])))
+        dt = float(command[command.index('-dtmacro') + 1])
+        heat = Path(command[command.index('-htidal_filename') + 1])
+        assert float(heat.read_text()) == dt * planned
+        events.append(('solve', dt))
         return MagicMock(returncode=int(len([e for e in events if e[0] == 'solve']) < 3))
 
-    monkeypatch.setattr(heat, 'plan_heat', plan)
-    monkeypatch.setattr(spider, 'plan_heat', plan, raising=False)
+    monkeypatch.setattr(spider, 'plan_heat', plan)
     monkeypatch.setattr(spider.sp, 'run', run)
     assert spider.RunSPIDER(dirs, cfg, None, row, interior)
     solved = [dt for name, dt in events if name == 'solve']
     assert len(solved) == 3 and solved[0] > solved[1] > solved[2]
     names = ['plan', 'solve'] if planned else ['solve']
     assert [name for name, _ in events] == names * 3
-    assert [dt for _, dt in events][:: len(names)] == pytest.approx(solved, rel=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', [0.0, 2.0])
+def test_retry_of_a_planned_step_starts_from_the_same_spider_state(tmp_path, monkeypatch, law):
+    """A failed process can leave a later state, whose heat the orbit has not booked. The next
+    attempt starts from the first state again, also in the first step that plans its heat, when
+    the row before has no law yet."""
+    from proteus.interior_energetics import spider
+
+    dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    row.update(Time=1000.0, ps0d_law=law, ps0d_time_yr=500.0 * law)
+    data = Path(dirs['output/data'])
+    (data / '1000.json').write_text(json.dumps({'step': 5, 'time_years': 1000.0}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
+    interior = MagicMock(ic=2, tides=np.ones(3))
+    starts = []
+    monkeypatch.setattr(spider, 'plan_heat', lambda *_: starts.append(interior.tidal_start_yr))
+
+    def run(command, **kwargs):
+        if len(starts) == 1:
+            state = json.dumps({'step': 6, 'time_years': 1050.0})
+            (data / '1050.json').write_text(state)
+        return MagicMock(returncode=int(len(starts) == 1))
+
+    monkeypatch.setattr(spider.sp, 'run', run)
+    assert spider.RunSPIDER(dirs, cfg, None, row, interior)
+    assert starts == [1000.0, 1000.0]

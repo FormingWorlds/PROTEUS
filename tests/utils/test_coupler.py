@@ -7796,24 +7796,30 @@ def test_only_spider_with_an_orbit_that_follows_it_has_its_own_clock(module, law
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('laws', [(0, 2), (2, 0), (2, 2), (0, 0)])
+@pytest.mark.parametrize(
+    'laws', [(0, 2), (2, 0), (2, 2), (0, 0), (0, 2, 0), (2, 0, 0), (2, 0, 2), (0, 2, 2)]
+)
 def test_each_row_of_a_resume_decides_which_clock_it_uses(tmp_path, laws):
-    """A run can start without the tidal heat of the orbit step and go on with it. A row without
-    the law has a time of 0 yr, which is not the time of its interior state."""
+    """A run can switch the tidal heat of the orbit step on and off at each restart. A row with
+    the law belongs to the SPIDER state of its own, earlier time. A row without it has a time of
+    0 yr and belongs to the state of the model time."""
     data = tmp_path / 'data'
     data.mkdir()
-    for time in (0, 1000, 1100):
-        _write_spider_json(str(data / f'{time}.json'), float(time))
-    _write_valid_nc(str(data / (format_subyear_time(1000) + '_atm.nc')))
-    _write_corrupt_nc(str(data / (format_subyear_time(1100) + '_atm.nc')))
-    table = _hf_times([1000.0, 1100.0]).assign(
+    times = 1000.0 + 100 * np.arange(len(laws))
+    states = times - 50 * (np.array(laws) > 0)
+    for state in (0.0, *states):
+        _write_spider_json(str(data / f'{state:.0f}.json'), state)
+    _write_valid_nc(str(data / (format_subyear_time(times[0]) + '_atm.nc')))
+    for time in times[1:]:
+        _write_corrupt_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times(times).assign(
         ps0d_law=[float(law) for law in laws],
-        ps0d_time_yr=[1000.0 * (laws[0] > 0), 1100.0 * (laws[1] > 0)],
+        ps0d_time_yr=states * (np.array(laws) > 0),
     )
     out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
-    assert out['Time'].tolist() == [1000.0] and dropped == [1100]
+    assert out['Time'].tolist() == [1000.0] and dropped == times[1:].tolist()
     # SPIDER starts from the largest name
-    assert sorted(p.name for p in data.glob('*.json')) == ['0.json', '1000.json']
+    assert max(int(p.stem) for p in data.glob('*.json')) == states[0]
 
 
 @pytest.mark.unit
