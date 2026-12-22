@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the core temperature that PROTEUS gives the Zalmoxis structure solve. PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
+This page checks the temperature that PROTEUS gives the iron core. For the Zalmoxis structure solve, PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. The page also checks the new temperature of a liquid Aragog core when the pressure at the core-mantle boundary (CMB) changes. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
 
 - The first case takes the right answer from 2 other ways to solve the same structure. It is a cross-check, not a published value.
 - The second case checks that a resumed run builds the same table as the run before the stop.
@@ -11,11 +11,11 @@ This page checks the core temperature that PROTEUS gives the Zalmoxis structure 
 
 A table at the end lists the other tests of the core table.
 
-If the table or its use were wrong, the core radius, the central pressure and the pressure at the core-mantle boundary (CMB) of every Zalmoxis run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+If the table or its use were wrong, the core radius, the central pressure and the CMB pressure of every Zalmoxis run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 ## Source under test
 
-`src/proteus/interior_struct/core_temperature.py` (the table and its checks) and the call in `src/proteus/interior_struct/zalmoxis.py` that passes the table to Zalmoxis as `core_temperature_arrays`. The fourth case tests `_carried_temperature` in `src/proteus/interior_energetics/aragog_core.py`.
+`src/proteus/interior_struct/core_temperature.py` (the table and its checks) and the call in `src/proteus/interior_struct/zalmoxis.py` that passes the table to Zalmoxis as `core_temperature_arrays`. The third case also tests `config_core_params` and `fitted_core_budget` in `src/proteus/interior_energetics/aragog_core.py`, and the fourth case tests `_carried_temperature` in `src/proteus/interior_energetics/aragog_core.py`.
 
 ## The core table gives the structure of 2 independent paths
 
@@ -90,7 +90,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 **What it tests.** The test builds the Zalmoxis core table with `power_law` at a CMB temperature of 4300 K. The core is a Gaussian core: a density profile fitted to the last structure. Pressure rises from 133.3 GPa at the CMB to 367.6 GPa at the centre. The test compares all 161 temperatures with the pressure law. A second test fits the core energy budget with an exponent of 0.33 and shifts of 0 and 7 GPa, and compares the centre temperature of that budget with the table.
 
-**How we know the right answer.** The [law](../../Explanations/model.md#how-pressure-sets-the-core-temperature) gives $T/T_\mathrm{cmb} = [(P+21)/(P_\mathrm{cmb}+21)]^{0.37}$, with the pressures in GPa.
+**How we know the right answer.** The [law](../../Explanations/model.md#how-pressure-sets-the-core-temperature) gives $T/T_\mathrm{cmb} = [(P+21)/(P_\mathrm{cmb}+21)]^{0.37}$, with the pressures in GPa. Here $T$ is the temperature at the pressure $P$, and $T_\mathrm{cmb}$ and $P_\mathrm{cmb}$ are the values at the CMB.
 
 **Why it matters.** The structure solve uses these temperatures to determine the core density.
 
@@ -99,7 +99,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 ![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift.svg#only-light){ width="80%" }
 ![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the pressure in GPa and the vertical axis the temperature in K. The solid line is the pressure law, and the circles are every tenth value of the table. A pass means that the circles lie on the solid line. The dashed line is the profile with a constant expansion coefficient, for comparison only.
+**How to read the plot.** The horizontal axis is the pressure in GPa and the vertical axis the temperature in K. The solid line is the pressure law, and the circles are every tenth value of the table. A pass means that the circles lie on the solid line. The dashed line (constant expansivity) is the profile with a constant expansion coefficient; the test asserts that the table is hotter than this profile at the centre.
 
 ??? info "Test details"
     - Reference: shifted pressure ratio at each table pressure.
@@ -132,7 +132,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## What the table does not include
 
-In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity; with `power_law` it follows the pressure law. No case on this page compares either with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
+In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity; with `power_law` it follows the pressure law. No case on this page compares either with the isentrope (temperature against pressure at constant entropy) of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from that isentrope. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
 
 ## Other checks of the core table
 
@@ -143,7 +143,7 @@ In the default mode the core table is the adiabat of a core with a constant expa
 | `tests/interior_energetics/test_structure_core_table.py::test_a_live_aragog_core_sets_the_table_through_its_own_temperature` | With `core_bc = "core_module"` the table is the adiabat of the live core through its temperature | A live core at 5100 K, bit for bit | 2026-11-22 |
 | `tests/interior_energetics/test_structure_core_table.py::test_a_re_solve_anchors_the_table_at_the_row_t_cmb_or_the_deepest_mantle_t` | A structure update takes the row `T_cmb`, else the deepest mantle temperature | Rows with `T_cmb` 4300 K, 0 and missing, `rel=1e-12` | 2026-11-22 |
 | `tests/interior_energetics/test_wrapper_adiabat_ic.py::test_an_impact_solve_anchors_the_core_table_at_the_row_t_cmb` | A solve after a giant impact takes the row `T_cmb`, else the deepest mantle temperature; a start-up solve the deepest mantle temperature | Row `T_cmb` 5700 K, 0, NaN, negative; start-up | 2026-11-22 |
-| `tests/interior_energetics/test_aragog_core.py::test_liquid_core_follows_the_pressure_law_at_a_structure_update` | $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ and the entropy of the mass parcels stay constant | A liquid core with (0.37, 21 GPa) and (0.25, 0), and the reverse update, `rel=1e-12`; entropy to 1e-8 J/kg/K | 2026-12-22 |
+| `tests/interior_energetics/test_aragog_core.py::test_liquid_core_follows_the_pressure_law_at_a_structure_update` | $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ and the entropy of the mass parcels stay constant | A liquid core with $(n_\infty, P_h)$ of (0.37, 21 GPa) and (0.25, 0 GPa), and the reverse update, `rel=1e-12`; entropy to 1e-8 J/kg/K | 2026-12-22 |
 | `tests/interior_energetics/test_aragog_core.py::test_pressure_law_keeps_the_entropy_of_fusion` | The entropy balance with the change of the solid mass | A core that starts 150 K below its onset of freezing, shift 21 GPa, `abs=1e-8` K | 2026-12-22 |
 
 ## Last verified

@@ -278,9 +278,11 @@ def _iter_validators(validator):
 
 def _convert(field, cls, value):
     """Run the converter of a field; one that reads its section sees the section defaults."""
+    import attrs
+
     conv = field.converter
-    if getattr(conv, 'takes_self', False):
-        return conv.converter(value, cls())
+    if isinstance(conv, attrs.Converter):
+        return conv(value, cls() if conv.takes_self else None, field)
     return conv(value)
 
 

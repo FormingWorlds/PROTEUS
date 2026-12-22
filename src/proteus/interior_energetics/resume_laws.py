@@ -153,7 +153,7 @@ def _check_mesh(aragog, stored, stored_path, config_path, refusals, notes) -> No
 
 def check_resume_separation_laws(
     config, config_path, output_dir
-) -> list[tuple[str, object, str]]:
+) -> list[tuple[str, object, object]]:
     """Compare the separation laws of a resume with those the run recorded.
 
     Parameters
@@ -293,7 +293,7 @@ def _core_changes(recorded, core) -> list[tuple[str, object, object]]:
     return [change for change in changes if change[1] != change[2]]
 
 
-def _finish(switches, refusals, notes) -> list[tuple[str, object, str]]:
+def _finish(switches, refusals, notes) -> list[tuple[str, object, object]]:
     """Raise the collected refusals, or log the notes and return the switches."""
     if refusals:
         raise ResumeSeparationLawError('Resume refused:\n  ' + '\n  '.join(refusals))

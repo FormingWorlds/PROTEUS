@@ -1012,8 +1012,9 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
         del core[key]
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
-    config, path = _law_config(tmp_path, 'same.toml', '')
-    assert check_resume_separation_laws(config, path, out) == []
+    for law in ('', '    adiabat_exponent = 0.33\n'):  # the exponent has no effect with 'exact'
+        config, path = _law_config(tmp_path, 'same.toml', law)
+        assert check_resume_separation_laws(config, path, out) == []
     config, path = _law_config(tmp_path, 'other.toml', POWER)
     with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
         check_resume_separation_laws(config, path, out)

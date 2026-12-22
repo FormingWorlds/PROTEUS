@@ -77,7 +77,11 @@ start.
 A resumed run reads the core temperature, the entropy gradient at the CMB, the
 fitted core profile and, with `stratification = true`, the shell temperatures
 from the interior snapshot. A snapshot without a core temperature restarts the
-core from `T_cmb` of the resumed row.
+core from `T_cmb` of the resumed row. A resume that changes the core temperature
+law (`adiabat_mode`, and with `"power_law"` its exponent or pressure shift) stops,
+unless `interior_energetics.aragog.allow_resume_law_change = true`. PROTEUS does not
+compare `alpha` and `c_p`: a change of them changes the heat content of the core at the
+resume with no message.
 
 A structure update moves the CMB radius and pressure. Each structure update gives
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
@@ -86,12 +90,10 @@ adiabat, which goes through the core temperature at the CMB
 With the default `adiabat_mode = "exact"` that adiabat assumes a constant
 expansion coefficient and heat capacity; with `"power_law"` it follows
 [a pressure law](../Explanations/model.md#how-pressure-sets-the-core-temperature)
-fitted to pure liquid iron. A resume that changes the law, its exponent or its
-pressure shift stops, unless
-`interior_energetics.aragog.allow_resume_law_change = true`.
+fitted to pure liquid iron.
 See [the limits of the core temperature table](../Explanations/model.md#limits-of-the-core-temperature-table).
-The structure is updated
-during the run when `interior_struct.zalmoxis.update_interval > 0` (the
+
+The structure is updated during the run when `interior_struct.zalmoxis.update_interval > 0` (the
 default), and once after the start for every initial condition except
 `planet.temperature_mode = "liquidus_super"`. The core keeps its mass and its
 entropy through an update: the density profile is fitted again to the same
@@ -112,7 +114,8 @@ The log gives, for each update, the temperature ratio of the rule and of the
 single mass parcels; a warning marks an update where the parcels differ by
 more than 1 percent, which means that the fitted profile is far from the old
 one compressed. With `adiabat_mode = "power_law"` each parcel has the ratio of the
-rule, so this warning does not occur. The profile is fitted to the central pressure of the
+rule, so this warning does not occur and the log gives no check of the fitted
+profile. The profile is fitted to the central pressure of the
 structure, whose own core mass can differ from the mass the core keeps; the
 log prints both ratios.
 
@@ -149,7 +152,10 @@ With the default iron melting curve, the default core fraction and
 `adiabat_mode = "exact"`, the core of
 a planet of 1 Earth mass freezes from the centre, while the cores of planets
 of 2, 3 and 5 Earth masses meet the melting curve first away from the centre,
-so such a run ends when its core starts to freeze. The quadratic curve with
+so such a run ends when its core starts to freeze. With `"power_law"` pure iron
+cores freeze from the centre
+([checked in Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html#where-pure-iron-first-freezes)
+for planets of 0.5 to 10 Earth masses). With `"exact"`, the quadratic curve with
 its default coefficients gives growth from the centre for 1, 2 and 3 Earth
 masses, and not for 5.
 

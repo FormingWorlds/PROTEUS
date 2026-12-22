@@ -155,6 +155,10 @@ def test_core_pressure_shift_rejects_invalid_values():
         """Check each generated input against the core law."""
         with pytest.raises(ValueError, match='adiabat_pressure_shift'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
+        core = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=7e9)
+        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+            core.adiabat_pressure_shift = bad
+        assert core.adiabat_pressure_shift == 7e9
 
     check()
 

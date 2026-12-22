@@ -409,7 +409,7 @@ class AragogCoreModule:
         a core_module run that changes the law stops unless allow_resume_law_change is true.
     adiabat_exponent: float
         High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
-        fit of Aragog to liquid iron (Li et al. (2022)[^cite-li2022]) over 15 to 2000 GPa. Read
+        fit of Aragog over 15 to 2000 GPa to the liquid iron of Li et al. (2022)[^cite-li2022]. Read
         only with 'power_law'.
     adiabat_pressure_shift: float or None
         Shift P_h [Pa], finite and nonnegative, for 'power_law' only. 'none' stands for the
@@ -674,13 +674,14 @@ class Aragog:
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base, interior_energetics.mixing_length (also of a SPIDER run) or the
-    core temperature law of core_module (adiabat_mode, adiabat_exponent,
-    adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per
+    lid_mush_base, interior_energetics.mixing_length (also of a SPIDER run) or, with
+    core_bc = 'core_module' before and after, the core temperature law (adiabat_mode, and
+    with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per
     switched law in the log. False stops such a resume, because the changed law would act
     from the resume row on. A law the record does not hold must be set in the config file
     either way; a record that names the Aragog module and lacks separation_viscosity counts
-    as 'melt', one that lacks the rheology or lid_mush_base counts as off. A SPIDER record
+    as 'melt', one that lacks the rheology or lid_mush_base counts as off, and one that
+    lacks the core temperature law counts as 'exact'. A SPIDER record
     holds only the mixing length, a record that names no module holds the mixing length and
     the laws of its Aragog table, and a record of another interior module holds none of these
     laws. A missing record, or one that names no module and holds no Aragog table, leaves the

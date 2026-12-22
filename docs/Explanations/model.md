@@ -601,15 +601,15 @@ $$
 T=T_\mathrm{cmb}\left(\frac{P+P_h}{P_\mathrm{cmb}+P_h}\right)^{n_\infty}.
 $$
 
-Pressures are in Pa and temperatures in K. The key `adiabat_exponent` sets $n_\infty$ and the key `adiabat_pressure_shift` sets $P_h$. The local exponent $d\ln T/d\ln P = n_\infty P/(P+P_h)$ approaches $n_\infty$ at high pressure and is half of it at $P=P_h$.
+Pressures are in Pa and temperatures in K. The exponent at high pressure is $n_\infty$, set by the key `adiabat_exponent`. The pressure shift is $P_h$, set by the key `adiabat_pressure_shift`. The local exponent $d\ln T/d\ln P = n_\infty P/(P+P_h)$ approaches $n_\infty$ at high pressure and is half of it at $P=P_h$.
 
-The defaults $n_\infty = 0.37$ and $P_h = 21$ GPa are a [fit of Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html) to the pure liquid iron of Li et al. (2022)[^cite-li2022] over 15 to 2000 GPa. For a CMB at 133.3 GPa and a centre at 367.6 GPa, the centre is 1.4074 times as hot as the CMB.
+The defaults $n_\infty = 0.37$ and $P_h = 21$ GPa are a [fit of Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html) to the pure liquid iron of Li et al. (2022)[^cite-li2022] over 15 to 2000 GPa, with an error of at most 0.0093 in the local exponent. They take no account of light elements. For a CMB at 133.3 GPa and a centre at 367.6 GPa, the centre is 1.4074 times as hot as the CMB.
 
 The core table of the structure solve follows the selected law with every `core_bc` and with SPIDER. The Aragog core energy budget follows it only with `core_bc = "core_module"`.
 
 - An exponent that is not finite or not above 0 stops config load.
 - A negative or nonfinite shift, or an explicit shift with `"exact"`, stops config load. A zero shift gives a constant exponent.
-- Outside 15 to 2000 GPa the law extrapolates.
+- Outside 15 to 2000 GPa the law extrapolates, without a warning.
 
 With `core_bc = "core_module"`, a structure update between impacts conserves the total entropy of the core. If the core stays liquid with `"power_law"`, $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ stays constant. If iron freezes or melts, the entropy balance includes the entropy of fusion with both laws.
 
@@ -630,7 +630,8 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** With the default `adiabat_mode = "exact"`, the core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant.
-- **No tabulated isentrope.** Neither law is the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], from which the structure solve takes the core density. From 133.3 to 367.6 GPa with 5700 K at the CMB, that isentrope raises the temperature by a factor of 1.553, `"power_law"` by 1.407 and `"exact"` by 1.381. The centre is then 9.4 % and 11.1 % colder than on the PALEOS isentrope. The Aragog core energy budget uses none of the PALEOS core temperatures either.- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
+- **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the isentrope of that table. In the 1 Earth-mass core of the [tutorial](../Tutorials/core_table.md), from 88 to 442 GPa with 5839 K at the CMB, that isentrope raises the temperature by a factor of 1.98. The factor is 1.71 with `"power_law"`, so the centre is 14 % colder than on the isentrope, and 1.61 with `"exact"`, so the centre is 19 % colder. In a core of 0.4 Earth masses in a 4 Earth-mass planet, from 536 to 935 GPa with 9725 K at the CMB, the centre is 7 % colder with `"power_law"` and 14 % hotter with `"exact"`.
+- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
 

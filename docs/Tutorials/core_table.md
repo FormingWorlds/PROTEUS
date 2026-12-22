@@ -140,7 +140,7 @@ proteus start --offline -c input/tutorials/tutorial_core_table_power.toml
 ```
 
 The exponent and the shift in the block are the defaults, a fit to pure liquid iron.
-The local exponent $d\ln T/d\ln P$ is 0.320 at 133.3 GPa and 0.350 at 367.6 GPa.
+The local exponent $d\ln T/d\ln P$, the slope of temperature against pressure on log scales, rises from 0.30 at the CMB of this planet (88 GPa) to 0.35 at its centre (442 GPa).
 Because `core_bc = "core_module"`, the law sets both the structure table and the core energy budget ([temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature)).
 
 To read the run, replace the names in the first line of the loop of Step 4 by `('tutorial_core_table_power',)`:
@@ -157,8 +157,11 @@ tutorial_core_table_power
 
 Compare this with `tutorial_core_table_cm` in Step 4.
 The pressure law gives a hotter centre for the same CMB temperature, so the core is less dense: at the start its radius is 12.7 km larger and its central pressure 5.4 GPa lower.
-After 450 yr this core has cooled by 14 K, the core with the constant expansion coefficient by 30 K.
-Most of this difference comes from the structure updates: the CMB pressure rises, and the compression heats the core with the pressure law by 29 K in total over the first 3 updates, and the other core by 14 K.
+After 450 yr this core has cooled by 14 K, and the core with the constant expansion coefficient by 30 K.
+Most of this difference comes from the structure updates.
+At each update the CMB pressure rises and compresses the core, which heats it.
+Over the first 3 updates this heating adds up to 29 K with the pressure law and to 14 K with the constant expansion coefficient; the log gives it in the lines `core across the structure update`.
+PROTEUS applies the heating at the next interior step, so the update at 450 yr does not show in `T_cmb`.
 ## Where to go next
 
 - [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve): the rule and its limits.
