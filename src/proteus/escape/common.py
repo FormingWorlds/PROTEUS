@@ -9,21 +9,21 @@ from proteus.utils.constants import element_list
 log = logging.getLogger('fwl.' + __name__)
 
 # Largest mass of one element that counts as absent, as a share of a thin atmosphere [1].
-ELEMENT_FLOOR_FRAC = 1.0e-3
+THIN_THRESHOLD_FRAC = 1.0e-3
 
 # ``outgas.mass_thresh`` applies as it is where the atmosphere at the stop pressure weighs
 # at least this many times more; it is then at most 1 % of that atmosphere.
 THIN_STOP_FACTOR = 100.0
 
 
-def element_floor(config, hf_row: dict) -> float:
+def mass_threshold(config, hf_row: dict) -> float:
     """Mass below which an element counts as absent [kg].
 
     Escape deletes H, C, N, S and O below it, the desiccation check and the chemistry solve
     leave them out, and escape stops when its whole reservoir is below it. It is
     ``outgas.mass_thresh``, unless the run stops at a pressure ``p_stop`` whose atmosphere is
     lighter than ``THIN_STOP_FACTOR`` times ``mass_thresh``. Then it is
-    ``min(mass_thresh, ELEMENT_FLOOR_FRAC * max(M_atm, m_stop))``, so that it cannot halt
+    ``min(mass_thresh, THIN_THRESHOLD_FRAC * max(M_atm, m_stop))``, so that it cannot halt
     escape above ``p_stop`` and 5 elements deleted together are at most 0.5 % of the
     atmosphere.
 
@@ -41,7 +41,7 @@ def element_floor(config, hf_row: dict) -> float:
     Returns
     -------
     float
-        The limit [kg], in (0, ``outgas.mass_thresh``].
+        The threshold [kg], in (0, ``outgas.mass_thresh``].
     """
     thresh = config.outgas.mass_thresh
     gravity = float(hf_row.get('gravity', 0.0))
@@ -54,7 +54,7 @@ def element_floor(config, hf_row: dict) -> float:
     m_atm = float(hf_row['M_atm'])
     if not 0.0 <= m_atm < math.inf:
         return thresh
-    return min(thresh, ELEMENT_FLOOR_FRAC * max(m_atm, m_stop))
+    return min(thresh, THIN_THRESHOLD_FRAC * max(m_atm, m_stop))
 
 
 def calc_unfract_fluxes(hf_row: dict, reservoir: str, min_thresh: float):
@@ -75,7 +75,7 @@ def calc_unfract_fluxes(hf_row: dict, reservoir: str, min_thresh: float):
         reservoir: str
             Element reservoir representing the escaping composition (bulk, outgas)
         min_thresh: float
-            The :func:`element_floor` [kg]. Below this reservoir total no
+            The :func:`mass_threshold` [kg]. Below this reservoir total no
             per-element escape rates are computed.
     """
 

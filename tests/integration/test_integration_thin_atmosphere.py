@@ -1,7 +1,7 @@
 """Integration test: escape removes a thin atmosphere down to ``params.stop.escape.p_stop``.
 
-Source: ``proteus.escape.wrapper.run_escape`` and the element limit
-``proteus.outgas.common.element_floor`` in the main loop. Three runs of ``input/dummy.toml``
+Source: ``proteus.escape.wrapper.run_escape`` and the mass threshold
+``proteus.outgas.common.mass_threshold`` in the main loop. Three runs of ``input/dummy.toml``
 with trace volatile budgets, dummy escape at a constant rate and a stop at 0.001 bar:
 a frozen mantle, where the atmosphere holds every volatile, a molten mantle, which
 dissolves 9/10 of them, and a frozen mantle with little sulfur.

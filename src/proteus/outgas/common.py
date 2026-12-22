@@ -38,31 +38,30 @@ O_TRACE_MIN_KG = 1.0e6
 
 
 def o_is_trace_constraint(config) -> bool:
-    """Whether O stays a mass constraint below the :func:`proteus.escape.common.element_floor`.
+    """Whether O stays a mass constraint below the mass threshold of the other elements.
 
-    True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
+    The threshold is :func:`proteus.escape.common.mass_threshold`. True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
     volatile O sets fO2, so escape takes O at its escape share without the escape
     floor of ``escape.wrapper.calc_new_elements``, and after the init stage atmodeller
-    keeps O as a mass constraint down to :data:`O_TRACE_MIN_KG`, if :func:`proteus.escape.common.element_floor`
-    is not lower.
-    Any other value gives False.
+    keeps O as a mass constraint down to the lower of that threshold and
+    :data:`O_TRACE_MIN_KG`. Any other value gives False.
     """
     module = getattr(getattr(config, 'outgas', None), 'module', None)
     source = getattr(getattr(config, 'planet', None), 'fO2_source', None)
     return bool(module == 'atmodeller' and source == 'from_O_budget')
 
 
-def o_trace_others(totals: dict, limit: float) -> bool:
-    """Whether H, C, N or S is above ``limit`` [kg], the :func:`proteus.escape.common.element_floor`, in ``totals``.
+def o_trace_others(totals: dict, threshold: float) -> bool:
+    """Whether H, C, N or S is above ``threshold`` [kg] in ``totals`` [kg].
 
-    ``totals`` are the element totals that the atmodeller solve sees: the whole-planet
-    totals less the trapped mass and, after the init stage, less the condensed mass held
-    under ``outgas.prevent_desaturation``. Under :func:`o_is_trace_constraint` this
-    decides both whether the solve keeps O as a trace mass constraint and whether the
-    escape floor leaves O alone. A non-finite total counts as above; the solve raises on it.
+    ``threshold`` is :func:`proteus.escape.common.mass_threshold`. ``totals`` are the element
+    totals that the atmodeller solve sees: the whole-planet totals less the trapped mass and,
+    after the init stage, less the condensed mass held under ``outgas.prevent_desaturation``.
+    Under :func:`o_is_trace_constraint` this decides both whether the solve keeps O as a trace
+    mass constraint and whether the escape floor leaves O alone. A non-finite total counts as above; the solve raises on it.
     """
     return any(
-        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > limit
+        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > threshold
         for e in ('H', 'C', 'N', 'S')
     )
 

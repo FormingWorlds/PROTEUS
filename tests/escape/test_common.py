@@ -201,7 +201,7 @@ def test_unfract_fluxes_invalid_reservoir_raises():
 
 
 # -----------------------------------------------------------------------
-# element_floor: element mass below which an element counts as absent
+# mass_threshold: element mass below which an element counts as absent
 # -----------------------------------------------------------------------
 
 # Radius [m] and gravity [m s-2] of a 1 Earth-mass planet: 0.001 bar holds 4.92e15 kg.
@@ -228,12 +228,12 @@ def _stop_config(p_stop=1.0e-3, enabled=True, thresh=1.0e16):
     ],
 )
 @pytest.mark.physics_invariant
-def test_the_element_limit_follows_a_thin_atmosphere(m_atm, expected):
-    """With a stop at 0.001 bar the limit is 1e-3 of the atmosphere mass, at most
+def test_the_mass_threshold_follows_a_thin_atmosphere(m_atm, expected):
+    """With a stop at 0.001 bar the threshold is 1e-3 of the atmosphere mass, at most
     mass_thresh and at least 1e-3 of the mass 4 pi R^2 p / g at the stop pressure."""
-    from proteus.escape.common import element_floor
+    from proteus.escape.common import mass_threshold
 
-    got = element_floor(_stop_config(), _PLANET | {'M_atm': m_atm})
+    got = mass_threshold(_stop_config(), _PLANET | {'M_atm': m_atm})
     assert got == pytest.approx(expected, rel=1e-9)
     # Discrimination: a stop pressure left in bar puts the lower end 1e5 times lower.
     assert got > 1.0e-3 * _M_STOP_1E3 * 0.999
@@ -253,26 +253,26 @@ def test_the_element_limit_follows_a_thin_atmosphere(m_atm, expected):
         ({}, {'M_atm': float('inf')}),
     ],
 )
-def test_the_element_limit_stays_at_mass_thresh(stop, planet):
+def test_the_mass_threshold_stays_at_mass_thresh(stop, planet):
     """The default stop pressure, a disabled stop and an unreadable planet keep mass_thresh
     exactly, so those runs do not change."""
-    from proteus.escape.common import element_floor
+    from proteus.escape.common import mass_threshold
 
     row = _PLANET | {'M_atm': 1.0e16} | planet
-    assert element_floor(_stop_config(**stop), row) == 1.0e16
-    # Control: the same atmosphere on the reference planet lowers the limit.
-    assert element_floor(_stop_config(), _PLANET | {'M_atm': 1.0e16}) < 1.0e14
+    assert mass_threshold(_stop_config(**stop), row) == 1.0e16
+    # Control: the same atmosphere on the reference planet lowers the threshold.
+    assert mass_threshold(_stop_config(), _PLANET | {'M_atm': 1.0e16}) < 1.0e14
 
 
 @pytest.mark.physics_invariant
 def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere():
-    """Over the config domain and any row, the limit is in (0, mass_thresh]; below
+    """Over the config domain and any row, the threshold is in (0, mass_thresh]; below
     mass_thresh, 5 elements at it hold at most 0.5 % of the atmosphere above p_stop."""
     pytest.importorskip('hypothesis')
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
-    from proteus.escape.common import element_floor
+    from proteus.escape.common import mass_threshold
 
     anything = st.floats(allow_nan=True, allow_infinity=True)
     mass = st.one_of(anything, st.floats(1.0e10, 1.0e23))
@@ -289,7 +289,7 @@ def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere
     @example(m_atm=1e17, r=6.3e6, g=10.0, p_stop=1e-3, thresh=1e16, enabled=True)
     def check(m_atm, r, g, p_stop, thresh, enabled):
         row = {'M_atm': m_atm, 'R_int': r, 'gravity': g}
-        limit = element_floor(_stop_config(p_stop, enabled, thresh), row)
+        limit = mass_threshold(_stop_config(p_stop, enabled, thresh), row)
         assert 0.0 < limit <= thresh
         if limit < thresh:
             m_stop = 4.0e5 * np.pi * r**2 * p_stop / g

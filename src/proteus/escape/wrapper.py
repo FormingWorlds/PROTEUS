@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.escape.common import calc_unfract_fluxes, element_floor
+from proteus.escape.common import calc_unfract_fluxes, mass_threshold
 from proteus.utils.constants import (
     M_sun,
     element_list,
@@ -221,7 +221,7 @@ def limit_escape_step(
         )
         return 0.0
     if escapable <= 0.0 or escapable < min_thresh:
-        # calc_new_elements declines the debit below the same limit. A clamp
+        # calc_new_elements declines the debit below the same threshold. A clamp
         # fraction here would shorten the next step for a loss of nothing.
         refuse_escape_step(hf_row)
         log.warning(
@@ -444,7 +444,7 @@ def run_escape(
     elements = [e for e in element_list if e not in vap_element_list] if frozen_pxuv else None
 
     max_frac = float(config.escape.step_max_frac)
-    limit = element_floor(config, hf_row)
+    threshold = mass_threshold(config, hf_row)
 
     # Cap what one step may remove before anything acts on it.
     esc_step_kg = limit_escape_step(
@@ -452,7 +452,7 @@ def run_escape(
         dt,
         reservoir,
         max_frac=max_frac,
-        min_thresh=limit,
+        min_thresh=threshold,
         config=config,
         elements=elements,
     )
@@ -478,7 +478,7 @@ def run_escape(
         hf_row,
         dt,
         reservoir,
-        min_thresh=limit,
+        min_thresh=threshold,
         esc_mass=esc_step_kg,
         floor=floor,
         config=config,
@@ -500,18 +500,18 @@ def run_escape(
     from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
-    if o_is_trace_constraint(config) and before['O'] > limit >= o_after:
+    if o_is_trace_constraint(config) and before['O'] > threshold >= o_after:
         from proteus.outgas.atmodeller import element_mass_threshold
 
         o_seen = seen_by_solve(hf_row, config)['O']
-        o_stop = element_mass_threshold(config, 'O', limit, initial=False, others=True)
+        o_stop = element_mass_threshold(config, 'O', threshold, initial=False, others=True)
         log.warning(
-            'Escape takes O_kg_total from %.3e to %.3e kg, below the element limit %.3e kg; '
+            'Escape takes O_kg_total from %.3e to %.3e kg, below the mass threshold %.3e kg; '
             'escape floor %s for this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
             '%s the stop value %.3e kg.',
             before['O'],
             o_after,
-            limit,
+            threshold,
             'on' if floor else 'off',
             parts.get('O', (0.0, 0.0))[1],
             o_seen,
@@ -747,7 +747,7 @@ def run_dummy(config: Config, hf_row: dict, atmosphere_only: bool = False):
             calc_unfract_fluxes(
                 hf_row,
                 reservoir=reservoir,
-                min_thresh=element_floor(config, hf_row),
+                min_thresh=mass_threshold(config, hf_row),
             )
     except (KeyError, ValueError, TypeError) as exc:
         # calc_unfract_fluxes needs a fully-populated hf_row; a partial row
@@ -812,7 +812,7 @@ def run_zephyrus(
             calc_unfract_fluxes(
                 hf_row,
                 reservoir=reservoir,
-                min_thresh=element_floor(config, hf_row),
+                min_thresh=mass_threshold(config, hf_row),
             )
     except (KeyError, ValueError, TypeError) as exc:
         # calc_unfract_fluxes needs a fully-populated hf_row; a partial row

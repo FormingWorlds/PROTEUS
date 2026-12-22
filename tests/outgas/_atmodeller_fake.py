@@ -179,7 +179,7 @@ def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: 
     config.outgas.fO2_shift_IW = shift
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
-    config.params.stop.escape.p_stop = 3.0  # bar; the element limit is then mass_thresh
+    config.params.stop.escape.p_stop = 3.0  # bar; the mass threshold is then mass_thresh
     config.outgas.solver_atol = 1e-6
     config.outgas.solver_rtol = 1e-4
     atm = config.outgas.atmodeller

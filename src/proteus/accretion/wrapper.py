@@ -7,7 +7,7 @@ import os
 from typing import TYPE_CHECKING
 
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
-from proteus.escape.common import element_floor
+from proteus.escape.common import mass_threshold
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
@@ -1077,7 +1077,7 @@ def _target_strip_amounts(config, hf_row: dict, f_loss: float) -> dict:
         return {}
 
     m_atm = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list)
-    if m_atm < element_floor(config, hf_row):
+    if m_atm < mass_threshold(config, hf_row):
         log.info(
             '    impact atmosphere loss: atmosphere below the mass threshold, not stripped'
         )

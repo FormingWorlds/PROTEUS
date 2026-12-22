@@ -329,8 +329,8 @@ def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
     module, source, initial, thresh, o_min
 ):
     """Under from_O_budget after the init stage, O stays a constraint down to
-    min(limit, 1e6 kg); otherwise, for another module and for every other element,
-    the threshold is the limit."""
+    min(threshold, 1e6 kg); otherwise, for another module and for every other element,
+    the given threshold holds."""
     from proteus.outgas.atmodeller import element_mass_threshold
 
     cfg = SimpleNamespace(

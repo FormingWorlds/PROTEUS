@@ -2556,7 +2556,7 @@ def test_escaping_fractions_follow_the_rates_and_vanish_without_any():
     )
 
 
-# ---- thin atmosphere: element limit, refused steps and the reported rate ----
+# ---- thin atmosphere: mass threshold, refused steps and the reported rate ----
 
 
 def _thin_case(p_stop, atm_kg, reservoir='outgas'):
@@ -2603,8 +2603,8 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])
 @pytest.mark.physics_invariant
 def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
-    """With the default stop at 3 bar the same atmosphere is below the limit: nothing leaves,
-    every reported rate is 0 and a warning names the reservoir and the limit."""
+    """With the default stop at 3 bar the same atmosphere is below the mass threshold: nothing
+    leaves, every reported rate is 0 and a warning names the reservoir and the threshold."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
