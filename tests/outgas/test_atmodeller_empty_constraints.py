@@ -6,7 +6,8 @@ Under ``user_constant`` the wrapper solves the O2-only network against the IW
 buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
 Under ``from_O_budget`` with the O budget also at or below the threshold it returns
 without a solve and writes an empty atmosphere; after the init stage this holds for any O
-while no H, C, N or S budget is above the threshold.
+while no H, C, N or S budget is above the threshold. Noble gases that are then left are the
+atmosphere.
 A non-finite total of a constrained element or a noble gas raises with it named.
 
 See ``docs/How-to/testing.md``.
@@ -282,6 +283,36 @@ def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
     assert {g: hf_row[f'{g}_kg_atm'] for g in kg} == kg
     assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
     assert {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'} == left
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    kg=st.lists(st.one_of(st.just(0.0), st.floats(1e-3, 1e21)), min_size=5, max_size=5),
+    r=st.floats(1e6, 5e7),
+    g=st.floats(1.0, 60.0),
+)
+@pytest.mark.physics_invariant
+def test_noble_gases_left_alone_close_the_pressure_for_any_budget(kg, r, g):
+    """For any noble budgets, radius and gravity, no solve runs. With a gas above its mole
+    floor, the partial pressures add up to the weight of all gases and the vmrs are mole fractions;
+    otherwise the atmosphere has no pressure. No noble mass is lost."""
+    budget = dict(zip(noble_gases, kg, strict=True))
+    hf_row = make_row(2200.0, **budget) | {'R_int': r, 'gravity': g}
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0
+    assert {e: hf_row[f'{e}_kg_atm'] for e in budget} == budget
+    mol = {e: m / eval_gas_mmw(e) for e, m in budget.items()}
+    if max(mol.values()) <= NOBLE_MOL_FLOOR:
+        assert hf_row['P_surf'] == 0.0
+        return
+    weight = sum(kg) * g / (4.0 * np.pi * r**2) / 1.0e5  # [bar]
+    assert hf_row['P_surf'] == pytest.approx(weight, rel=1e-12, abs=0.0)
+    assert sum(hf_row[f'{e}_bar'] for e in budget) == pytest.approx(weight, rel=1e-12, abs=0.0)
+    vmr = {e: hf_row[f'{e}_vmr'] for e in budget}
+    assert vmr == pytest.approx({e: n / sum(mol.values()) for e, n in mol.items()}, rel=1e-12)
+    # Bound: the mean molar mass lies between that of He and that of Xe.
+    assert 4.0e-3 < hf_row['atm_kg_per_mol'] < 0.1314
 
 
 def test_noble_gases_alone_in_the_init_stage_are_an_error():
