@@ -1270,10 +1270,10 @@ def test_sp1d_resume_advances_with_the_planet_response(
     monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
     trials = []
 
-    def advance(state, responses, step, cfg):
+    def advance(state, responses, step, cfg, *present):
         """Record the first trial before the controller adjusts its step."""
         trials.append(step)
-        return sp1d(state, responses, step, cfg)
+        return sp1d(state, responses, step, cfg, *present)
 
     monkeypatch.setattr('proteus.orbit.orbit.sp1d', advance)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
