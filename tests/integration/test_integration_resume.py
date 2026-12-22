@@ -723,6 +723,46 @@ def test_resume_reproduces_uninterrupted_run(tmp_path):
     )
 
 
+def _run_with_satellite(output_dir, iters_max, *, resume=False):
+    """Run a planet with a circular satellite and constant escape to ``iters_max``; return
+    the helpfile."""
+    runner = _make_runner(output_dir, LEG2_STOP_TIME, iters_max=iters_max, min_time=0.0)
+    runner.config.orbit.planet_satellite_model = 'ps0d'
+    runner.config.orbit.satellite.include_satellite = True
+    runner.config.orbit.dummy.Phi_tide = '>0.0'  # tides heat the melt and move the satellite
+    runner.config.interior_energetics.heat_tidal = True
+    runner.config.escape.dummy.rate = CRYST_ESCAPE_RATE
+    runner.start(resume=resume, offline=True)
+    return runner.hf_all
+
+
+@pytest.mark.integration
+@pytest.mark.physics_invariant
+@pytest.mark.xfail(
+    raises=AssertionError,
+    strict=True,
+    reason='restore_orbit does not restore the orbit substep tides_o.dt_yr of ps0d',
+)
+def test_resume_reproduces_uninterrupted_run_with_a_satellite(tmp_path):
+    """A stop and a resume leave the orbit of a satellite, the spin of the planet and every
+    other helpfile column equal, bit by bit, to those of the uninterrupted run.
+
+    Tides must move the satellite in each step after the resume: a constant distance would
+    agree even if the resume lost the state of the orbit solver.
+    """
+    reference = _run_with_satellite(tmp_path / 'uninterrupted', 16)
+    first = _run_with_satellite(tmp_path / 'restarted', 9)
+    resumed = _run_with_satellite(tmp_path / 'restarted', 16, resume=True)
+
+    if len(first) >= len(reference):
+        pytest.fail('the first leg did not stop early')
+    if not reference['semimajorax_sat'].iloc[len(first) - 1 :].is_unique:
+        pytest.fail('the satellite does not move')
+    pd.testing.assert_frame_equal(
+        resumed.drop(columns='runtime'), reference.drop(columns='runtime'), check_exact=True
+    )
+
+
 @pytest.mark.integration
 def test_resume_drops_retired_helpfile_column(tmp_path):
     """A resume tolerates a stored helpfile column the current schema retired.
