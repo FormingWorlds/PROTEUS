@@ -388,6 +388,7 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('atmos_clim = 1', 'atmos_clim '),
         ('[atmos_clim]\nagni = 1', 'atmos_clim.agni '),
         ('planet = "earth"', 'planet '),
+        ('escape = 1', 'escape '),
         ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
         ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),
         ('[atmos_clim]\nmodule = "janus"\np_top = false', 'atmos_clim.p_top '),
