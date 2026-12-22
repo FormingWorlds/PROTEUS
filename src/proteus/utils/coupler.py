@@ -2605,13 +2605,13 @@ def _atm_snapshot_names(time: float) -> list[str]:
 def _unreadable_orphans(
     data_dir: str, kept_time: float, state_time: float, require_atm: bool, interior_module: str
 ) -> list[tuple[str, str]]:
-    """Paths of the unreadable snapshot files recorded after the kept snapshots.
+    """Unreadable snapshot files after, or under a name of, the kept snapshots.
 
     A run that stops while it writes the snapshot of a step leaves that file with no
     helpfile row, and the resumed run repeats the step and reads it again. A file counts
-    when its name parses to a time after the kept snapshot of its kind, or is one of the
-    names of that snapshot (one that rounds down is the name the AGNI setup opens), and it does not open
-    (`_snapshot_readable`). Readable files and names that hold no time are left out.
+    when it does not open (`_snapshot_readable`) and its name parses to a time after the
+    kept snapshot of its kind, or is a name of that snapshot (one that rounds down is the
+    name the AGNI setup opens). Names that hold no time are left out.
 
     Parameters
     ----------

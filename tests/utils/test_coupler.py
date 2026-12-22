@@ -7752,7 +7752,7 @@ def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
 def test_a_ps0d_resume_moves_a_torn_state_after_the_kept_state(
     tmp_path, monkeypatch, caplog, blocked
 ):
-    """Torn 1100.json and 1200.json are newer than the state at 1000 yr of the kept row at 1200 yr.
+    """Torn 1100.json and 1200.json are newer than the 1000 yr state of the kept row at 1200 yr.
 
     They move aside with the files of the dropped row. If the move fails, no file changes.
     The torn atmosphere file of the row at 1100 yr is older than the kept row, so it stays,
