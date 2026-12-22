@@ -80,3 +80,17 @@ def test_report_rejects_bad_reply(request_and_report, fault):
         exec(report, {})
     assert not Path('results.json').exists()
     assert not Path('summary').exists()
+
+
+@pytest.mark.parametrize('field', ['known_failures', 'variants'])
+def test_report_requires_complete_request(request_and_report, field):
+    """Reject matching omissions from the request and its reply."""
+    reply, report = request_and_report
+    path = Path('request.json')
+    request = json.loads(path.read_text())
+    del reply['cases'][request[field].pop()]
+    path.write_text(json.dumps(request))
+    Path('event.json').write_text(json.dumps({'client_payload': reply}))
+    with pytest.raises(ValueError, match='Invalid case list'):
+        exec(report, {})
+    assert not Path('results.json').exists()

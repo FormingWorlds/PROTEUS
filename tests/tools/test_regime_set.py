@@ -283,22 +283,16 @@ def test_invalid_batch(tmp_path, monkeypatch, cases, error):
         return '456' if cmd[0] == 'sbatch' else 'b' * 40
 
     monkeypatch.setattr(suite, 'run', record)
+    jobs = tmp_path / 'jobs'
+    cmd = ['submit', '--ledger', str(jobs), '--ref', 'HEAD', '--host', 'habrok', '--case']
     with pytest.raises(ValueError, match=error):
-        suite.main(
-            [
-                'submit',
-                '--ledger',
-                str(tmp_path / 'jobs'),
-                '--ref',
-                'HEAD',
-                '--host',
-                'habrok',
-                '--case',
-                *cases,
-            ]
-        )
+        suite.main([*cmd, *cases])
+    assert not jobs.exists()
+    (jobs / '02-s0').mkdir(parents=True)
+    with pytest.raises(FileExistsError):
+        suite.main([*cmd, '1', '2'])
     assert 'sbatch' not in calls
-    assert not (tmp_path / 'jobs').exists()
+    assert not (jobs / '01-s0').exists()
 
 
 def test_moon_input_in_job_folder(tmp_path, monkeypatch):
@@ -413,6 +407,11 @@ def test_earth_mass_canary(monkeypatch):
     assert delta['M_planet']['percent'] == pytest.approx(2)
 
 
+INSTALLATION = dict(
+    modules={'aragog': 'abc'}, tables={'eos': '123'}, packages={'fwl-mors': '1'}, python='3.12'
+)
+
+
 def test_two_comparators_and_scatter(tmp_path):
     """Retain the worst seed, both comparisons and the reference across reads."""
     records = {}
@@ -420,6 +419,7 @@ def test_two_comparators_and_scatter(tmp_path):
         job = dict(key='03', seed=seed, sha='abc', config='c', tool='t', install='i', data='d')
         result = dict(
             code=13,
+            **INSTALLATION,
             machine=['norma', 'cpu', 1],
             wall_s=10.0,
             diagnostics={},
@@ -507,7 +507,9 @@ def test_submit_collect(tmp_path, monkeypatch):
     job = json.loads((folder / 'job.json').read_text())
     job.pop('short', None)
     suite.write(folder / 'job.json', job)
-    suite.write(folder / 'manifest.json', dict(job=job, machine=['norma', 'cpu', 1]))
+    suite.write(
+        folder / 'manifest.json', dict(job=job, machine=['norma', 'cpu', 1], **INSTALLATION)
+    )
     track().assign(runtime=[0.0, 1.0, 3.0, 5.0, 8.0]).to_csv(
         folder / 'rows.csv.gz', index=False
     )
@@ -584,6 +586,18 @@ def test_submit_collect(tmp_path, monkeypatch):
     failed = json.loads((ledger / 'report.json').read_text())['03']
     assert failed['state'] == 'FAIL'
     assert failed['changes']['reference'] == {}
+    assert failed['end_states'] == ['solid'] and failed['code'] == 10
+    assert failed['sha'] == job['sha'] and failed['starts'] == 1
+    sample = suite.collect_run(folder, False)[1]
+    assert {k: sample[k] for k in INSTALLATION} == INSTALLATION
+    broken = tmp_path / 'broken'
+    broken.mkdir()
+    for content in ((refs / '03.csv').read_bytes(), b''):
+        (broken / '03.csv').write_bytes(content)
+        assert suite.main([*compare[:-1], str(broken)])
+        failed = json.loads((ledger / 'report.json').read_text())['03']
+        assert failed['state'] == 'FAIL' and failed['reason']
+        assert failed['end_states'] == ['solid'] and failed['changes']['reference'] == {}
     assert (ledger / '03.csv').is_file()
     assert not suite.main(compare)
     row = json.loads((ledger / 'report.json').read_text())['03']
@@ -892,6 +906,10 @@ def test_evection_zone(tmp_path):
     assert suite.event_index(20, result) == 6
     assert result.evection_zone.tolist() == [False] * 6 + [True, True]
     assert np.isfinite(result.to_numpy(dtype=float)).all()
+    with Dataset(tmp_path / (format_subyear_time(1.0) + '_orbit.nc'), 'a') as ds:
+        ds.zone = 2
+    with pytest.raises(ValueError, match='inconsistent'):
+        suite.evection_rows(frame, tmp_path)
     for bad in (np.nan, -np.inf):
         with pytest.raises(ValueError, match='cap'):
             suite.evection_rows(frame.assign(evection_dt_cap_yr=bad), tmp_path)
@@ -934,14 +952,12 @@ def test_retention_without_escape():
         suite.closure(frame, cfg)
 
 
-@pytest.mark.parametrize('field', ['modules', 'tables'])
+@pytest.mark.parametrize('field', list(INSTALLATION))
 def test_scatter_installation(field):
     """Two starts with different module revisions or data files cannot set a tolerance."""
     records = {i: _cooling_record(seed=i) for i in range(2)}
-    for _, result, _ in records.values():
-        result.update(modules={'aragog': 'abc'}, tables={'eos': '123'})
     assert suite.snapshot(records, [], True)['starts'] == 2
-    records[1][1][field] = {'other': '456'}
+    records[1][1][field] = 'other' if field == 'python' else {'other': '456'}
     with pytest.raises(ValueError, match='mixed scatter'):
         suite.snapshot(records, [], True)
 
@@ -1001,26 +1017,40 @@ def test_compute_manifest(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='empty dataset'):
         suite.provenance(job, cfg)
     (folder / 'solid').write_bytes(b'abc')
+    (folder / 'solid.cache.pkl').write_bytes(b'cache')
+    (folder / 'solid.cache.pkl.tmp.123').write_bytes(b'partial')
     with pytest.raises(ValueError, match='unexpected host'):
         suite.provenance(job | dict(host='norma1'), cfg)
     assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
     result = json.loads((tmp_path / 'manifest.json').read_text())
     assert result['modules'] == dict(PROTEUS='abc', aragog='abc')
-    for dirty in (root / 'aragog', root / 'input/all_options.toml'):
+    for name in ('socrates', 'prt', 'AGNI.kept-20261222-1'):
+        (root / name / '.git').mkdir(parents=True)
 
-        def status(*args):
-            """Report a tracked edit only when the query includes its location."""
+    def status(*args):
+        """Simulate a configured SOCRATES tree and edited unrelated checkouts."""
+        if 'rev-parse' in args:
+            return 'abc'
+        folder = Path(args[2])
+        if folder.name == 'socrates':
+            return '' if ':(exclude)make/Mk_cmd' in args else ' M make/Mk_cmd'
+        return ' M file' if folder.name in ('prt', 'AGNI.kept-20261222-1') else ''
+
+    monkeypatch.setattr(suite, 'run', status)
+    assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
+    for dirty in (
+        'aragog',
+        'input/all_options.toml',
+        'input/tutorials/tutorial_earth_moon.json',
+    ):
+
+        def changed(*args):
+            """Return the tracked edit only when the query includes its location."""
             if 'rev-parse' in args:
                 return 'abc'
-            if (
-                Path(args[2]) == dirty
-                or 'input/all_options.toml' in args
-                and dirty.name == 'all_options.toml'
-            ):
-                return ' M file'
-            return ''
+            return ' M file' if Path(args[2]) == root / dirty or dirty in args else ''
 
-        monkeypatch.setattr(suite, 'run', status)
+        monkeypatch.setattr(suite, 'run', changed)
         with pytest.raises(ValueError, match='modified|requested commit'):
             suite.provenance(job, cfg)
     assert len(result['tables']) == 4
@@ -1506,6 +1536,7 @@ def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
     )
     meta = dict(
         code=10 if frozen else 11,
+        **INSTALLATION,
         flags=dict(aragog_version='test'),
         machine=['norma', 'cpu', 1],
         wall_s=9000.0,
@@ -1870,17 +1901,25 @@ def test_interrupted_measurement(tmp_path, monkeypatch):
     assert suite.load_csv(path) == sample
 
 
-def test_target_defaults(tmp_path, monkeypatch):
-    """Use the target checkout for the control and keep the case stop and spectrum."""
+@pytest.fixture
+def worker(tmp_path, monkeypatch):
+    """Use a temporary worker directory without Linux CPU controls."""
     monkeypatch.chdir(tmp_path)
     for name in ('RAD_DIR', 'FWL_DATA'):
         monkeypatch.setenv(name, str(tmp_path))
-    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
     monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {1}, raising=False)
     monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
     monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
+
+
+def test_target_defaults(tmp_path, monkeypatch, worker):
+    """Use the target checkout for the control and keep the case stop and spectrum."""
+    monkeypatch.setenv('PROTEUS_DIR', str(tmp_path))
     path = tmp_path / 'case.toml'
     options = tomllib.loads((_ROOT / 'input/all_options.toml').read_text())
+    options['atmos_clim'].update(spectral_group='Dayspring', spectral_bands='48')
+    (tmp_path / 'input').mkdir()
+    (tmp_path / 'input/all_options.toml').write_text(suite.toml.dumps(options))
     source = CASES[0].read_text()
     assert source.count('mass_tot = 1.0\n') == 1
     path.write_text(source.replace('mass_tot = 1.0\n', 'mass_tot = 7.0\n'))
@@ -1900,6 +1939,7 @@ def test_target_defaults(tmp_path, monkeypatch):
         assert config['planet'] == options['planet']
         assert config['params']['stop'] == tomllib.loads(source)['params']['stop']
         assert config['atmos_clim']['spectral_bands'] == '64'
+        assert config['atmos_clim']['spectral_group'] == 'Proudspire'
         assert config['params']['dt']['method'] == 'maximum'
         assert config['params']['dt']['hysteresis_iters'] == 3
         assert name == 'planet' and limit == 12 and not resume
@@ -1910,14 +1950,8 @@ def test_target_defaults(tmp_path, monkeypatch):
         suite.execute()
 
 
-def test_impact_replay(tmp_path, monkeypatch):
+def test_impact_replay(tmp_path, monkeypatch, worker):
     """The row before landing can still be above the melt threshold."""
-    monkeypatch.chdir(tmp_path)
-    for name in ('RAD_DIR', 'FWL_DATA'):
-        monkeypatch.setenv(name, str(tmp_path))
-    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {1}, raising=False)
-    monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
-    monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
     path = tmp_path / 'case.toml'
     path.write_bytes(CASES[21].read_bytes())
     (tmp_path / 'impact.csv').write_bytes((suite.INPUT / 'impact.csv').read_bytes())
@@ -1951,3 +1985,49 @@ def test_impact_replay(tmp_path, monkeypatch):
     suite.execute()
     assert observed == [9]
     assert json.loads(Path('result.json').read_text())['offset'] == 5
+
+
+@pytest.mark.parametrize('case', [20, 21])
+def test_event_leg(tmp_path, monkeypatch, case):
+    """Apply the event checks at the boundary of the model call."""
+    from types import SimpleNamespace
+
+    import proteus
+    import proteus.atmos_clim as climate
+    from proteus.accretion import wrapper
+    from proteus.utils import coupler
+
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / 'planet'
+    model = SimpleNamespace(
+        config=read_config_object(CASES[case]),
+        directories={'output': str(target)},
+        init_directories=target.mkdir,
+        hf_row={'Phi_global': 0.5},
+    )
+    monkeypatch.setattr(climate, 'agni', SimpleNamespace(), raising=False)
+    monkeypatch.setattr(proteus, 'Proteus', lambda **kw: model)
+    monkeypatch.setattr(wrapper, 'apply_impact', lambda *_: None)
+
+    def advance(model, *args):
+        """Stand in for an accepted model step with the requested event."""
+        if case == 21:
+            wrapper.apply_impact(model, 1)
+        (target / 'status').write_text('13')
+
+    monkeypatch.setattr(suite, 'run_leg', advance)
+    monkeypatch.setattr(
+        coupler, 'read_helpfile_table', lambda _: pd.DataFrame({'Time': [0.0, 1.0]})
+    )
+    monkeypatch.setattr(
+        suite, 'evection_rows', lambda rows, folder: rows.assign(evection_zone=[0, 1])
+    )
+    cfg = tomllib.loads(CASES[case].read_text())
+    if case == 21:
+        with pytest.raises(ValueError, match='partial solidification'):
+            suite.leg(cfg, 'planet')
+        assert (tmp_path / 'planet.toml').is_file()
+    else:
+        rows, code = suite.leg(cfg, 'planet')
+        assert code == 13
+        assert rows.evection_zone.tolist() == [0, 1]
