@@ -5941,28 +5941,34 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
 
 
 @pytest.mark.physics_invariant
-def test_volatile_profile_dilutes_the_dissolved_water_when_an_impact_remelts_the_mantle():
-    """A remelt from 0.1 % to full melt dilutes the dissolved water: the melt holds the mass it
-    had, where the old water fraction in the new melt would hold 1050 times as much. The water
-    of the rock that melted counts again after the trapping and the outgassing, not here."""
-    row = _LATE_MUSH | {'Phi_global': 1.0, 'H2O_kg_solid': 3.0e20}
+def test_volatile_profile_gives_the_melt_the_water_of_the_rock_that_melts():
+    """A remelt keeps the water in the mantle: rock that melts gives its trapped water to the
+    melt, and the solid that is left keeps its water fraction. From 10 % to 50 % melt, 4/9 of
+    the solid melts."""
+    m_mantle, m_melt, m_rock = 4.0e24, 6.0e22, 9.0e22  # kg
+    row = {'M_mantle': m_mantle, 'Phi_outgas': 0.1, 'Phi_global': 0.5}
+    row |= {'H2O_kg_liquid': m_melt, 'H2O_kg_solid': m_rock}
     profile = _paleos_profile(row)
 
+    w_melt, w_rock = profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+    assert w_melt * 0.5 * m_mantle == pytest.approx(m_melt + 4.0 / 9.0 * m_rock, rel=1e-14)
+    assert w_rock == pytest.approx(m_rock / (0.9 * m_mantle), rel=1e-14)
+    # Discrimination: without the share of the remelted rock the melt holds 40 % less.
+    assert m_melt < 0.61 * w_melt * 0.5 * m_mantle
+
+    # Edge case: a giant impact melts everything, and the melt holds the whole inventory.
+    row = _LATE_MUSH | {'Phi_global': 1.0, 'H2O_kg_solid': 3.0e20}
+    profile = _paleos_profile(row)
     held = profile.w_liquid['PALEOS:H2O'] * row['M_mantle']
-    assert held == pytest.approx(row['H2O_kg_liquid'], rel=1e-14)
-    assert row['H2O_kg_liquid'] / row['Phi_outgas'] > 1000 * held
-    # Edge case: the solid is gone, and a rest of 0.1 % solid keeps the fraction it had.
+    assert held == pytest.approx(row['H2O_kg_liquid'] + 3.0e20, rel=1e-14)
     assert profile.w_solid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
-    profile = _paleos_profile(row | {'Phi_global': 0.999})
-    w_solid = 3.0e20 / ((1 - row['Phi_outgas']) * row['M_mantle'])
-    assert profile.w_solid['PALEOS:H2O'] == pytest.approx(w_solid, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
 def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
-    """For all melt fractions of the chemistry and of the row, each phase holds at most the
-    fraction the chemistry gave it and at most its inventory, and reaches one of the two; an
-    absent phase holds nothing."""
+    """For all melt fractions of the chemistry and of the row, melt + solid + the water that
+    left the melt as it froze = the inventory. The solid never holds more than its water
+    fraction, and the melt only when rock melted into it; an absent phase holds nothing."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
     m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
@@ -5972,32 +5978,30 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(0.0, 1.0, 0.1, 0.1)
     @hypothesis.example(1.0, 0.0, 0.1, 0.1)
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.1, 0.4)
     @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
     @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
     def _check(phi_out, phi_now, w_melt, w_rock):
-        row = {
-            'M_mantle': m_mantle,
-            'Phi_outgas': phi_out,
-            'Phi_global': phi_now,
-            'H2O_kg_liquid': phi_out * m_mantle * w_melt,
-            'H2O_kg_solid': (1.0 - phi_out) * m_mantle * w_rock,
-        }
-        profile = _paleos_profile(row)
-        for phase, w_chem, share_out, share_now in (
-            ('liquid', w_melt, phi_out, phi_now),
-            ('solid', w_rock, 1.0 - phi_out, 1.0 - phi_now),
-        ):
-            mass = row[f'H2O_kg_{phase}']
-            w = getattr(profile, f'w_{phase}')['PALEOS:H2O']
-            held = share_now * m_mantle * w
-            assert 0.0 <= w <= w_chem * (1 + 1e-9)
-            assert held <= mass * (1 + 1e-9) + 1e-9  # kg
-            if share_now == 0.0:
-                assert w == pytest.approx(0.0, abs=1e-30)
-            elif mass > 0.0 and share_now >= share_out:
-                assert held == pytest.approx(mass, rel=1e-9, abs=1e-9)
-            elif mass > 0.0:
-                assert w == pytest.approx(w_chem, rel=1e-9)
+        m_melt, m_rock = phi_out * m_mantle * w_melt, (1.0 - phi_out) * m_mantle * w_rock
+        row = {'M_mantle': m_mantle, 'Phi_outgas': phi_out, 'Phi_global': phi_now}
+        profile = _paleos_profile(row | {'H2O_kg_liquid': m_melt, 'H2O_kg_solid': m_rock})
+        w_liquid, w_solid = profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+        in_melt, in_rock = w_liquid * phi_now * m_mantle, w_solid * (1.0 - phi_now) * m_mantle
+
+        froze = m_melt * (1.0 - phi_now / phi_out) if phi_now < phi_out else 0.0  # kg
+        assert in_melt + in_rock + froze == pytest.approx(m_melt + m_rock, rel=1e-9, abs=1e-9)
+        assert 0.0 <= w_solid <= w_rock * (1 + 1e-9)
+        assert (
+            0.0
+            <= w_liquid
+            <= (w_melt if phi_now <= phi_out else max(w_melt, w_rock)) * (1 + 1e-9)
+        )
+        if phi_now < 1.0 and phi_now >= phi_out and m_rock > 0.0:
+            assert w_solid == pytest.approx(w_rock, rel=1e-9)
+        if phi_now == 0.0:
+            assert w_liquid == pytest.approx(0.0, abs=1e-30)
+        if phi_now == 1.0:
+            assert w_solid == pytest.approx(0.0, abs=1e-30)
 
     _check()
 
