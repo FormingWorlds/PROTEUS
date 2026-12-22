@@ -475,7 +475,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing solve
     and not to ``Phi_global``. Each phase mass is the larger of the two: a phase that shrank
     keeps the mass fraction the chemistry gave it, which is at most the solubility, and a
-    phase that grew (remelt, giant impact) holds its inventory and no more.
+    phase that grew (remelt, giant impact) holds its inventory and no more. An absent phase
+    holds nothing.
 
     Parameters
     ----------
@@ -510,8 +511,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         if not np.isfinite(Phi_outgas):
             raise ValueError(f'Phi_outgas is not a melt fraction ({Phi_outgas!r})')
         Phi_outgas = min(max(Phi_outgas, 0.0), 1.0)
-        M_liq = max(Phi_outgas, Phi_global) * M_mantle
-        M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle
+        M_liq = max(Phi_outgas, Phi_global) * M_mantle if Phi_global > 0 else 0.0
+        M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle if Phi_global < 1 else 0.0
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))
