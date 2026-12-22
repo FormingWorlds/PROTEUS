@@ -160,11 +160,19 @@ def test_file_range_ends_before_the_solidus_passes_the_liquidus(tmp_path, cross_
 
 
 @pytest.mark.physics_invariant
-def test_file_range_finds_a_crossing_between_the_rows_of_one_file(tmp_path):
-    """The liquidus dips below the solidus only at a row that the solidus file does not hold."""
-    sol = _write_pt(tmp_path / 's.dat', [0.0, 100.0 * GPA], [2000.0, 3000.0])
-    P_liq = np.array([0.0, 40.0, 50.0, 100.0]) * GPA
-    liq = _write_pt(tmp_path / 'l.dat', P_liq, [2500.0, 2900.0, 2400.0, 3500.0])
+@pytest.mark.parametrize(
+    'T_sol, T_liq',
+    [
+        ([2000.0, 3000.0], [2500.0, 2900.0, 2400.0, 3500.0]),
+        ([2000.0, 2400.0, 3600.0, 3000.0], [2500.0, 3500.0]),
+    ],
+    ids=['liquidus_dips', 'solidus_peaks'],
+)
+def test_file_range_finds_a_crossing_between_the_rows_of_one_file(tmp_path, T_sol, T_liq):
+    """The curves cross only at 50 GPa, a row that 1 of the 2 files does not hold."""
+    rows = {2: np.array([0.0, 100.0]) * GPA, 4: np.array([0.0, 40.0, 50.0, 100.0]) * GPA}
+    sol = _write_pt(tmp_path / 's.dat', rows[len(T_sol)], T_sol)
+    liq = _write_pt(tmp_path / 'l.dat', rows[len(T_liq)], T_liq)
     limits = mg.file_range('X', sol, liq)
     assert limits['valid_to'] == pytest.approx(40.0 * GPA)
     assert limits['reason'] == 'the solidus lies above the liquidus'

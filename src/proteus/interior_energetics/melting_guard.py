@@ -74,10 +74,9 @@ def ordered_to(P_s, solidus, P_l, liquidus) -> float:
     """Highest pressure to which ``solidus`` stays at or below ``liquidus``, T or entropy.
 
     Both curves are interpolated to the rows of either one, so a crossing between the rows of one
-    file is found. Below its first row a curve holds its first value, as it does in the solvers.
+    file is found. Outside its rows a curve holds its end value, as it does in the solvers.
     """
     P = np.union1d(P_s, P_l)
-    P = P[P <= min(P_s[-1], P_l[-1])]
     crossed = np.interp(P, P_s, solidus) > np.interp(P, P_l, liquidus) * (1.0 + MARGIN)
     return last_valid(P, crossed)
 
