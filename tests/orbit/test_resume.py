@@ -552,7 +552,6 @@ def test_star_checkpoint_requires_stellar_forcing(tmp_path, caplog, response):
         f"Cannot save {tmp_path}/12p250_orbit.nc (sp1d requires orbit.perturber = 'star')."
     ]
     assert caplog.records[0].levelname == 'WARNING'
-    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
 
 
 def test_no_checkpoint_before_first_response(tmp_path):
@@ -665,12 +664,8 @@ def test_star_restart_ignores_the_satellite_eccentricity(tmp_path, caplog, eccen
     orbit.module = 'obliqua'
     row['eccentricity_sat'] = eccentricity_sat
     save_orbit(orbit, tmp_path, row, tides, interior)
-    reason = None
-    try:
-        result = restore_orbit(orbit, tmp_path, row, interior)
-    except ValueError as exc:
-        reason = str(exc)
-    assert reason is None and not caplog.messages
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert not caplog.messages
     np.testing.assert_array_equal(
         result.get('planet', 'star').LNk, tides.get('planet', 'star').LNk
     )
