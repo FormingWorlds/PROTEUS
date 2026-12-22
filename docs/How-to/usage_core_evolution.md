@@ -83,7 +83,12 @@ A structure update moves the CMB radius and pressure. Each structure update give
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
 adiabat, which goes through the core temperature at the CMB
 ([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).
-That adiabat assumes a constant expansion coefficient and heat capacity.
+With the default `adiabat_mode = "exact"` that adiabat assumes a constant
+expansion coefficient and heat capacity; with `"power_law"` it follows
+[a pressure law](../Explanations/model.md#how-pressure-sets-the-core-temperature)
+fitted to pure liquid iron. A resume that changes the law, its exponent or its
+pressure shift stops, unless
+`interior_energetics.aragog.allow_resume_law_change = true`.
 See [the limits of the core temperature table](../Explanations/model.md#limits-of-the-core-temperature-table).
 The structure is updated
 during the run when `interior_struct.zalmoxis.update_interval > 0` (the
@@ -106,7 +111,8 @@ the change of the reference from which each budget counts that energy.
 The log gives, for each update, the temperature ratio of the rule and of the
 single mass parcels; a warning marks an update where the parcels differ by
 more than 1 percent, which means that the fitted profile is far from the old
-one compressed. The profile is fitted to the central pressure of the
+one compressed. With `adiabat_mode = "power_law"` each parcel has the ratio of the
+rule, so this warning does not occur. The profile is fitted to the central pressure of the
 structure, whose own core mass can differ from the mass the core keeps; the
 log prints both ratios.
 
@@ -139,7 +145,8 @@ temperature, and the run ends with the status `Error (Interior model)`:
 - with `stratification = true`, the inner core reaches the base of the
   resolved shell.
 
-With the default iron melting curve and the default core fraction, the core of
+With the default iron melting curve, the default core fraction and
+`adiabat_mode = "exact"`, the core of
 a planet of 1 Earth mass freezes from the centre, while the cores of planets
 of 2, 3 and 5 Earth masses meet the melting curve first away from the centre,
 so such a run ends when its core starts to freeze. The quadratic curve with
