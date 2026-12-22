@@ -584,8 +584,9 @@ def test_submit_collect(tmp_path, monkeypatch):
     compare = ['collect', *args, '--reference', str(refs), '--previous', str(refs)]
     assert suite.main([*compare[:-1], str(tmp_path / 'absent')])
     failed = json.loads((ledger / 'report.json').read_text())['03']
-    assert failed['state'] == 'FAIL'
-    assert failed['changes']['reference'] == {}
+    assert failed['state'] == 'REVIEW'
+    assert failed['changes'] == {'reference': {}}
+    assert '03.csv' in failed['reason']
     assert failed['end_states'] == ['solid'] and failed['code'] == 10
     assert failed['sha'] == job['sha'] and failed['starts'] == 1
     sample = suite.collect_run(folder, False)[1]
@@ -596,7 +597,7 @@ def test_submit_collect(tmp_path, monkeypatch):
         (broken / '03.csv').write_bytes(content)
         assert suite.main([*compare[:-1], str(broken)])
         failed = json.loads((ledger / 'report.json').read_text())['03']
-        assert failed['state'] == 'FAIL' and failed['reason']
+        assert failed['state'] == 'REVIEW' and '03.csv' in failed['reason']
         assert failed['end_states'] == ['solid'] and failed['changes']['reference'] == {}
     assert (ledger / '03.csv').is_file()
     assert not suite.main(compare)
@@ -907,6 +908,10 @@ def test_evection_zone(tmp_path):
     assert result.evection_zone.tolist() == [False] * 6 + [True, True]
     assert np.isfinite(result.to_numpy(dtype=float)).all()
     with Dataset(tmp_path / (format_subyear_time(1.0) + '_orbit.nc'), 'a') as ds:
+        ds.Time = 1.5
+    assert 'inconsistent' in _outcome(suite.evection_rows, frame, tmp_path)
+    with Dataset(tmp_path / (format_subyear_time(1.0) + '_orbit.nc'), 'a') as ds:
+        ds.Time = 1.0
         ds.zone = 2
     with pytest.raises(ValueError, match='inconsistent'):
         suite.evection_rows(frame, tmp_path)
@@ -1016,6 +1021,22 @@ def test_compute_manifest(tmp_path, monkeypatch):
         suite.provenance(job | dict(sha='def'), cfg)
     with pytest.raises(ValueError, match='empty dataset'):
         suite.provenance(job, cfg)
+    import sys
+    from importlib.metadata import version
+    from types import SimpleNamespace
+
+    for i in (2, 1):
+        info = tmp_path / str(i) / f'probe_pkg-{i}.dist-info'
+        info.mkdir(parents=True)
+        (info / 'METADATA').write_text(f'Name: Probe_Pkg\nVersion: {i}\n')
+        monkeypatch.syspath_prepend(str(info.parent))
+    monkeypatch.setenv('RAD_DIR', str(root / 'socrates'))
+    manifest = tmp_path / 'Manifest.toml'
+    manifest.write_text('manifest_format = "2.0"')
+    base = SimpleNamespace(active_project=lambda: str(tmp_path / 'Project.toml'))
+    monkeypatch.setitem(
+        sys.modules, 'juliacall', SimpleNamespace(Main=SimpleNamespace(Base=base))
+    )
     (folder / 'solid').write_bytes(b'abc')
     (folder / 'solid.cache.pkl').write_bytes(b'cache')
     (folder / 'solid.cache.pkl.tmp.123').write_bytes(b'partial')
@@ -1023,7 +1044,10 @@ def test_compute_manifest(tmp_path, monkeypatch):
         suite.provenance(job | dict(host='norma1'), cfg)
     assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
     result = json.loads((tmp_path / 'manifest.json').read_text())
-    assert result['modules'] == dict(PROTEUS='abc', aragog='abc')
+    assert result['modules'] == dict(proteus='abc', aragog='abc')
+    assert result['packages']['probe-pkg'] == version('probe-pkg') == '1'
+    assert result['rad_dir'] == str(root / 'socrates')
+    assert result['julia_manifest_sha256'] == suite.digest(manifest)
     for name in ('socrates', 'prt', 'AGNI.kept-20261222-1'):
         (root / name / '.git').mkdir(parents=True)
 
@@ -1039,6 +1063,7 @@ def test_compute_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(suite, 'run', status)
     assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
     for dirty in (
+        'src',
         'aragog',
         'input/all_options.toml',
         'input/tutorials/tutorial_earth_moon.json',
@@ -1053,6 +1078,14 @@ def test_compute_manifest(tmp_path, monkeypatch):
         monkeypatch.setattr(suite, 'run', changed)
         with pytest.raises(ValueError, match='modified|requested commit'):
             suite.provenance(job, cfg)
+    duplicate = tmp_path / 'modules/Aragog'
+    (duplicate / '.git').mkdir(parents=True)
+    monkeypatch.setattr(
+        suite,
+        'run',
+        lambda *args: 'def' if args[2] == duplicate and 'rev-parse' in args else status(*args),
+    )
+    assert 'conflicting' in _outcome(suite.provenance, job, cfg)
     assert len(result['tables']) == 4
     for files in result['tables'].values():
         assert files == {'r12/solid': '900150983cd24fb0d6963f7d28e17f72'}
@@ -1806,6 +1839,7 @@ def test_pair_scatter_reference_and_four_seed_extension(tmp_path, monkeypatch, c
     assert suite.main(compare)
     first = json.loads((weekly / 'report.json').read_text())['12']
     assert first['state'] == 'REVIEW'
+    assert suite.load_csv(weekly / '12.csv')['values']['end_yr'] == pytest.approx(4.0)
     assert first['reference_file'] == str(pair) and first['reference_starts'] == 2
     assert first['previous_file'] == str(pair) and first['previous_starts'] == 2
     assert 'T_magma' in first['changes']['reference']
@@ -1950,7 +1984,8 @@ def test_target_defaults(tmp_path, monkeypatch, worker):
         suite.execute()
 
 
-def test_impact_replay(tmp_path, monkeypatch, worker):
+@pytest.mark.parametrize('impacts', [[9], [5], [9, 10]])
+def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
     """The row before landing can still be above the melt threshold."""
     path = tmp_path / 'case.toml'
     path.write_bytes(CASES[21].read_bytes())
@@ -1972,18 +2007,24 @@ def test_impact_replay(tmp_path, monkeypatch, worker):
                 frame[column] = 0.0
         if name == 'control':
             return frame, 10
+        if impacts == [5]:
+            frame.loc[5, 'f_remelt'] = 0.3
         if resume:
             age = pd.read_csv(config['accretion']['timeline']['timeline_path']).time.iloc[0]
             assert age == pytest.approx(9)
             assert frame.Phi_global[8] > 0.4 > frame.Phi_global[9]
-            frame.loc[9, 'f_remelt'] = 0.3
+            frame.loc[impacts, 'f_remelt'] = 0.3
             frame.loc[9, 'Phi_global'] = 0.6
             observed.append(age)
         return frame, 12
 
     monkeypatch.setattr(suite, 'leg', replay)
-    suite.execute()
+    outcome = _outcome(suite.execute)
     assert observed == [9]
+    if impacts != [9]:
+        assert 'expected one impact' in outcome
+        return
+    assert outcome == 'accepted'
     assert json.loads(Path('result.json').read_text())['offset'] == 5
 
 
@@ -2031,3 +2072,390 @@ def test_event_leg(tmp_path, monkeypatch, case):
         rows, code = suite.leg(cfg, 'planet')
         assert code == 13
         assert rows.evection_zone.tolist() == [0, 1]
+
+
+def _outcome(function, *args, **kwargs):
+    """Distinguish acceptance from a specific rejection at the tool boundary."""
+    try:
+        function(*args, **kwargs)
+    except (ValueError, OSError, SystemExit) as exc:
+        return str(exc)
+    return 'accepted'
+
+
+@pytest.mark.parametrize(
+    ('field', 'value', 'reason'),
+    [
+        ('solver_residual_J', 1e-10, 'inconsistent solver_residual_J'),
+        ('E_state_cons_J', 0, 'missing Aragog heat ledger'),
+        ('E_residual_cons_J', 2, 'inconsistent energy residual'),
+    ],
+)
+def test_one_bad_energy_row(field, value, reason):
+    """A single bad row must fail even when the last row closes."""
+    cfg = read_config_object(CASES[3])
+    frame = inventory()
+    assert suite.closure(frame, cfg)['solver_residual_J'] == 0
+    frame.loc[2, field] = value
+    assert _outcome(suite.closure, frame, cfg) == reason
+
+
+def test_energy_cancellation_and_initial_row():
+    """Large signed increments can cancel to a small residual in J."""
+    cfg = read_config_object(CASES[3])
+    frame = inventory().assign(
+        step_solver_residual_J=[0, 1e12, -1e12, 0, 0],
+        solver_residual_J=[0, 1e12, 0.001, 0.001, 0.001],
+        E_residual_cons_frac=[1, 0, 0, 0, 0],
+    )
+    assert _outcome(suite.closure, frame, cfg) == 'accepted'
+    assert suite.closure(frame, cfg)['E_residual_cons_frac'] == 0
+    object.__setattr__(cfg.outgas, 'solver_rtol', 0)
+    assert _outcome(suite.closure, frame, cfg) == 'invalid element mass tolerance'
+
+
+@pytest.mark.parametrize(
+    ('peak', 'clips', 'marks', 'expected'),
+    [
+        (0.015, 0, [], 'energy residual'),
+        (0, 1, [], 'inconsistent surface clip'),
+        (0, 1, ['T_magma_clipped'], 'accepted'),
+    ],
+)
+def test_sample_verdict(peak, clips, marks, expected):
+    """Exercise a single clip and a residual between one and two percent."""
+    flags = dict(max_abs_residual=peak, clipped_rows=clips, marks=marks)
+    assert expected in _outcome(suite.check_sample, dict(flags=flags), 0)
+    rising = (
+        track()
+        .reindex(range(32))
+        .assign(Time=np.arange(32), T_magma=np.arange(32) + 2500, T_magma_clipped=0)
+    )
+    assert suite.surface_history(rising)['max_fall_K'] == 0
+
+
+@pytest.mark.parametrize(
+    ('case', 'code', 'change', 'expected'),
+    [
+        (1, 14, dict(F_tidal=95), 'predicate'),
+        (1, 14, dict(Time=[0, 1]), 'predicate'),
+        (9, 15, dict(P_surf=[1, 0.1]), 'predicate'),
+        (9, 15, dict(esc_kg_cumulative=0), 'predicate'),
+        (9, 15, {}, 'accepted'),
+        (2, 10, {}, 'accepted'),
+        (3, 13, {}, 'accepted'),
+    ],
+)
+def test_stop_boundaries(case, code, change, expected):
+    """Check equality at the stop and reject an unearned balance or loss."""
+    stop = read_config_object(CASES[case]).params.stop
+    rows = (
+        track()
+        .tail(2)
+        .assign(
+            Time=[1, stop.time.maximum],
+            F_atm=100.0,
+            F_tidal=100.0,
+            F_radio=0.0,
+            atm_fluxes_carried=0,
+            atm_converged=1,
+            esc_kg_cumulative=1.0,
+            Phi_global=stop.solid.phi_crit,
+        )
+    )
+    assert expected in _outcome(
+        suite.check_end, rows.assign(**change), case, code, stop, short=code == 13
+    )
+    assert 18 in suite.EVENTS
+
+
+def test_first_threshold_and_exclusive_sidecar(tmp_path):
+    """Reject late solidification and preserve the original trajectory file."""
+    rows = track().assign(runtime=1.0, Phi_global=[1, 0.8, 0.5, 0.01, 0.009])
+    assert 'predicate' in _outcome(suite.check_cooling_end, rows, 10, 0.01)
+    sample = suite.snapshot({0: _cooling_record()}, [], False)
+    sidecar = tmp_path / '12.npz'
+    sidecar.write_bytes(b'original')
+    assert _outcome(suite.save_csv, tmp_path / '12.csv', sample) != 'accepted'
+    assert sidecar.read_bytes() == b'original'
+
+
+@pytest.mark.parametrize(
+    ('fault', 'reason'),
+    [
+        ('job', 'identity'),
+        ('machine', 'identity'),
+        ('digest', 'checksum'),
+        ('empty', 'empty installation'),
+        ('status', 'wrong termination'),
+        ('short', 'accepted'),
+        ('clock', 'job exited'),
+    ],
+)
+def test_fetched_verdict(tmp_path, fault, reason):
+    """Change one part of a retrieved job while keeping the other checks valid."""
+    job = dict(case=9, restart=1, short=fault == 'short')
+    suite.write(tmp_path / 'job.json', job)
+    suite.write(tmp_path / 'scheduler.json', dict(id='123'))
+    (tmp_path / 'exit_code').write_text(
+        str(suite.RESTART_CLOCK_EXIT if fault == 'clock' else 0)
+    )
+    manifest = dict(job=job, machine=['cpu'], **INSTALLATION)
+    if fault == 'job':
+        manifest['job'] = job | dict(case=1)
+    if fault == 'machine':
+        manifest['machine'] = ['other']
+    if fault == 'empty':
+        manifest['tables'] = {}
+    suite.write(tmp_path / 'manifest.json', manifest)
+    track().to_csv(tmp_path / 'rows.csv.gz', index=False)
+    result = dict(
+        machine=['cpu'],
+        code=13 if fault in ('short', 'status') else 15,
+        rows=suite.digest(tmp_path / 'rows.csv.gz'),
+        manifest=suite.digest(tmp_path / 'manifest.json'),
+    )
+    if fault == 'digest':
+        result['manifest'] = 'wrong'
+    suite.write(tmp_path / 'result.json', result)
+    assert reason in _outcome(suite.collect_run, tmp_path, False)
+    assert not (tmp_path / 'report.json').exists()
+
+
+@pytest.mark.parametrize(('limit', 'code'), [(3, 12), (4, 13)])
+def test_leg_stop_contract(tmp_path, monkeypatch, limit, code):
+    """Reject extra steps or an unexpected status after the requested steps."""
+    from types import SimpleNamespace
+
+    import proteus
+    import proteus.atmos_clim as climate
+    from proteus.utils import coupler
+
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / 'planet'
+    model = SimpleNamespace(
+        config=read_config_object(CASES[5]),
+        directories={'output': str(target)},
+        init_directories=target.mkdir,
+    )
+    monkeypatch.setattr(climate, 'agni', SimpleNamespace(), raising=False)
+    monkeypatch.setattr(proteus, 'Proteus', lambda **kw: model)
+    monkeypatch.setattr(suite, 'run_leg', lambda *_: (target / 'status').write_text(str(code)))
+    monkeypatch.setattr(coupler, 'read_helpfile_table', lambda _: track())
+    cfg = tomllib.loads(CASES[5].read_text())
+    assert 'expected' in _outcome(suite.leg, cfg, 'planet', limit)
+    assert (target / 'status').read_text() == str(code)
+
+
+@pytest.mark.parametrize('bad_sha', [True, False])
+def test_report_rejects_malformed_values(tmp_path, monkeypatch, bad_sha):
+    """Reject matching malformed commits and non-finite result fields."""
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    jobs = yaml.load(
+        (_ROOT / '.github/workflows/regime-set.yml').read_text(), Loader=yaml.BaseLoader
+    )['jobs']
+    monkeypatch.setenv('GITHUB_SHA', 'bad' if bad_sha else 'a' * 40)
+    monkeypatch.setenv('GITHUB_RUN_ID', '42')
+    monkeypatch.setenv('GITHUB_EVENT_PATH', 'event.json')
+    monkeypatch.setenv('GITHUB_STEP_SUMMARY', 'summary')
+    exec(jobs['request']['steps'][0]['run'], {})
+    request = json.loads(Path('request.json').read_text())
+    cases = {
+        key: dict(verdict='pass')
+        for group in ('github', 'norma', 'known_failures', 'variants')
+        for key in request[group]
+    }
+    if not bad_sha:
+        cases['01']['wall_s'] = float('nan')
+    reply = dict(sha=request['sha'], run_id='42', cases=cases)
+    Path('event.json').write_text(json.dumps(dict(client_payload=reply)))
+    assert _outcome(exec, jobs['report']['steps'][1]['run'], {}) != 'accepted'
+    assert not Path('results.json').exists()
+
+
+def test_metric_decisions():
+    """Distinguish cost changes from primary crossings and missing fields."""
+    ref = dict(wall_s=10, first_yr=100)
+    spread = dict.fromkeys(ref, 0)
+    assert suite.compare(dict(wall_s=15, first_yr=102), ref, spread) == {
+        'first_yr': dict(delta=2, percent=2, review='owner')
+    }
+    assert 'missing metric' in _outcome(suite.compare, ref | dict(extra=1), ref, spread)
+    assert 'invalid metric' in _outcome(suite.compare, ref, ref, spread | dict(wall_s=-1))
+
+
+def _starts(case):
+    """Return two measured starts with matching installation records."""
+    records = {i: _cooling_record(case=case, seed=i) for i in range(2)}
+    for seed, (job, result, frame) in records.items():
+        result.update(prepare_s=1.0)
+        result['flags'].update(max_abs_residual=0.0, marks=[], clipped_rows=0)
+        if case == 1:
+            result['code'] = 14
+            records[seed] = job, result, track()
+    return records
+
+
+@pytest.mark.parametrize(
+    ('fault', 'reason'),
+    [
+        ('ages', 'incompatible'),
+        ('config', 'incompatible'),
+        ('machine', 'incompatible'),
+        ('code', 'incompatible'),
+    ],
+)
+def test_scalar_comparators(fault, reason):
+    """Keep the reference scatter when the previous batch has no spread."""
+    records = _starts(1)
+    records[1][2]['T_magma'] += 10
+    ref = suite.snapshot(records, [1.0, 2.0, 3.0], True)
+    prior = suite.snapshot(records, ref['ages'], False)
+    records[0][2]['T_magma'] += 5
+    assert suite.evaluate(records, ref, prior)[1] == dict(reference={}, previous={})
+    assert reason in _outcome(suite.evaluate, records, ref, prior | {fault: None})
+
+
+@pytest.mark.parametrize(
+    ('fault', 'expected'),
+    [
+        ('crossing', 'REVIEW'),
+        ('balance', 'FAIL'),
+        ('state', 'REVIEW'),
+        ('seed', 'FAIL'),
+        ('ledger', 'FAIL'),
+    ],
+)
+def test_measurement_verdict(tmp_path, monkeypatch, fault, expected):
+    """Separate an incompatible scalar pair from different cooling endpoints."""
+    case = 1 if fault == 'balance' else 12
+    records = _starts(case)
+    if fault == 'crossing':
+        records[1][2]['Phi_global'] = [0.8, 0.8, 0.5, 0.01, 0.9]
+    elif fault == 'balance':
+        records[0][2].loc[4, 'Phi_global'] = 0.09
+    elif fault == 'state':
+        job, result, rows = _cooling_record(seed=1, frozen=False)
+        result.update(flags=records[1][1]['flags'], prepare_s=1.0)
+        records[1] = job, result, rows
+    elif fault == 'seed':
+        records[1][0]['seed'] = 0
+    monkeypatch.setattr(
+        suite, 'collect_run', lambda folder, fetch: records[int(folder.name[-1])]
+    )
+    args = [
+        'collect',
+        '--case',
+        str(case),
+        '--ledger',
+        str(tmp_path),
+        '--measure',
+        '--scatter',
+        '2',
+    ]
+    if fault == 'ledger':
+        assert not suite.main(args)
+        records[0][2]['T_magma'] += 10
+    assert suite.main(args)
+    row = json.loads((tmp_path / 'report.json').read_text())[f'{case:02}-pair']
+    assert row['state'] == expected
+    if fault == 'state':
+        assert 'end_state' in row['changes']['starts']
+    if fault == 'crossing':
+        assert 'crossings' in row['changes']['starts']
+    if fault == 'ledger':
+        assert row['end_states'] == ['solid', 'solid']
+
+
+def test_cooling_verdicts():
+    """Separate a missing solidification age from different melt crossings."""
+    records = _starts(12)
+    ref = suite.snapshot(records, [], True)
+    hot = _cooling_record(frozen=False)
+    hot[2].loc[3, 'Phi_global'] = 0.03
+    prior = suite.snapshot({0: hot}, [], False)
+    changes = suite.evaluate(records, ref, prior)[1]['previous']
+    assert 'end_state' in changes and 'crossings' not in changes
+    prior['tracks'][0][0][suite.TRACK.index('Phi_global')] = 0.8
+    assert 'crossings' in suite.evaluate(records, ref, prior)[1]['previous']
+    prior['tracks'][0][-1][suite.TRACK.index('runtime')] = 400.0
+    assert 'incompatible' in _outcome(suite.evaluate, records, ref, prior)
+
+
+@pytest.mark.parametrize(
+    'fault',
+    [
+        'absent',
+        'empty',
+        'cut',
+        'huge',
+        'bad',
+        'machine',
+        'ages',
+        'code',
+        'config',
+        'directory',
+        'reference',
+        'intact',
+    ],
+)
+def test_previous_batch(tmp_path, monkeypatch, fault):
+    """Publish the current result before consulting a separate previous ledger."""
+    ledger, refs, prev = [tmp_path / p for p in ('week', 'refs', 'previous')]
+    for path in (ledger, refs, prev):
+        path.mkdir()
+    records = _starts(1)
+    sample = suite.snapshot(records, [1.0, 2.0, 3.0], True)
+    suite.save_csv(refs / '01.csv', sample)
+    path = prev / '01.csv'
+    if fault in ('empty', 'cut', 'huge', 'bad', 'reference'):
+        content = {
+            'empty': b'',
+            'cut': b''.join((refs / '01.csv').read_bytes().splitlines(keepends=True)[:-1]),
+            'huge': b'"' + b'a' * 200000,
+            'bad': b'\xff',
+            'reference': b'"' + b'a' * 200000,
+        }
+        (refs / '01.csv' if fault == 'reference' else path).write_bytes(content[fault])
+    elif fault == 'directory':
+        path.mkdir()
+    elif fault != 'absent':
+        suite.save_csv(path, sample if fault == 'intact' else sample | {fault: None})
+    monkeypatch.setattr(suite, 'collect_run', lambda *_: records[0])
+    args = [
+        'collect',
+        '--case',
+        '1',
+        '--ledger',
+        str(ledger),
+        '--reference',
+        str(refs),
+        '--previous',
+        str(prev),
+    ]
+    assert _outcome(suite.main, [*args[:-1], str(ledger)]) == '2'
+    original = suite.reference_path
+    visits = []
+
+    def lookup(folder, key):
+        """Read the on-disk verdict at the first access to the previous batch."""
+        if folder == prev:
+            visits.append(key)
+            saved = json.loads((ledger / 'report.json').read_text())['01']
+            assert saved['changes']['reference'] == {}
+            assert (ledger / '01.csv').is_file()
+        return original(folder, key)
+
+    monkeypatch.setattr(suite, 'reference_path', lookup)
+    assert suite.main(args) == (fault != 'intact')
+    row = json.loads((ledger / 'report.json').read_text())['01']
+    if fault == 'reference':
+        assert row['state'] == 'FAIL' and not visits
+    elif fault == 'intact':
+        assert row['state'] == 'PASS' and visits == ['01']
+    else:
+        assert row['state'] == 'REVIEW' and '01.csv' in row['reason']
+        assert row['changes'] == {'reference': {}}
+        assert visits == ['01']
