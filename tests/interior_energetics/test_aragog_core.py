@@ -337,7 +337,11 @@ def test_liquid_core_follows_the_pressure_law_at_a_structure_update(exponent, sh
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_liquid_core_pressure_ratio(validation_plot):
-    """Check compression and expansion against constant T/(P + P_h)^n at fixed mass."""
+    """Check compression and expansion against constant T/(P + P_h)^n at fixed mass.
+
+    n = 0.37 and P_h = 21 GPa are the fit of Aragog to the liquid iron of Li et al. (2022),
+    https://doi.org/10.1029/2021JE007015.
+    """
     from aragog.core import build_core_module_budget
 
     from proteus.interior_energetics.aragog_core import _carried_temperature

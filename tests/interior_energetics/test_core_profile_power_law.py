@@ -61,7 +61,11 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_structure_core_table_follows_the_power_law(validation_plot):
-    """Check the shifted power law at every Zalmoxis pressure in Pa, including the CMB."""
+    """Check the shifted power law at every Zalmoxis pressure in Pa, including the CMB.
+
+    n = 0.37 and P_h = 21 GPa are the fit of Aragog to the liquid iron of Li et al. (2022),
+    https://doi.org/10.1029/2021JE007015.
+    """
     config = read_config_object(
         Path(__file__).parents[2] / 'input/tutorials/tutorial_core_table.toml'
     )
