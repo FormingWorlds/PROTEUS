@@ -52,6 +52,7 @@ MODES = np.array([(2, 0, k) for k in range(9)] + [(2, 2, k) for k in range(-6, 1
 HARMONICS = np.arange(-16, 41)
 SP1D_RATES = orbit_mod._sp1d_rates
 ECCENTRICITIES = [0.0, 0.0099, 0.01, 0.0288, 0.05, 0.0995, 0.1, 0.199, 0.2, 0.21, 0.4]
+ECCENTRICITIES += [0.79, 0.8, 0.81]
 
 
 @pytest.fixture
@@ -257,9 +258,17 @@ def test_response_is_a_straight_line_through_zero_below_the_samples():
     assert table(0.0) == 0.0
     # Above the highest sample the last slope continues, so the loss keeps falling
     assert 0 < table(1e-4) < 0.05
-    # A steep last slope is limited to 1, the slope of a viscous body
-    steep = ResponseTable([1e-8, 1e-7], [1e-12, 1e2])
-    np.testing.assert_allclose(steep([1e-5, -1e-5]), [1e4, -1e4], rtol=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_response_does_not_rise_above_the_samples():
+    """A loss that rises at the highest sample keeps the value of this sample. With its slope
+    it would pass 1.5, the largest loss of a relaxing fluid body."""
+    rising = ResponseTable([1e-10, 1e-8], [1e-4, 1e-1])
+    np.testing.assert_allclose(rising([1e-8, 1e-4, -1e-4]), [0.1, 0.1, -0.1], rtol=1e-9)
+    # A falling loss follows its slope, but never faster than 1 / frequency
+    falling = ResponseTable([1e-10, 1e-8], [1e-1, 1e-5])
+    assert falling(1e-6) == pytest.approx(1e-7, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
@@ -339,25 +348,20 @@ def test_samples_of_a_layered_planet_follow_the_stiffest_and_the_softest_layer()
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'noise,first,first_above',
-    [
-        ([], 0, 0),
-        ([0.0, -0.0, 0.0], 4, 4),
-        ([np.nan, 0.3, 0.2], 4, 2),
-        ([0.0, 0.3, 0.002], 3, 2),
-    ],
-    ids=['clean', 'zero', 'not_a_number', 'jump'],
+    'noise,first',
+    [([], 0), ([0.0, -0.0, 0.0], 3), ([np.nan, 0.3, 0.2], 3), ([0.0, 1e-9, 2e-3], 3)],
+    ids=['clean', 'zero', 'falls', 'jumps_up'],
 )
-def test_noise_of_the_layer_solver_is_dropped(noise, first, first_above):
-    """The samples below the lowest frequency that a layer solver resolves are dropped with
-    their neighbour: zeros, numbers that are not finite, and a power that rises as the
-    frequency falls."""
+def test_noise_of_the_layer_solver_is_dropped(noise, first):
+    """Noise at the lowest frequencies is dropped: zeros, numbers that are not finite, and a
+    loss that changes faster than the frequency, down or up. The good samples stay."""
     sigma = np.geomspace(1e-14, 1e-6, 33)
     loss = maxwell_loss(sigma, 1e21, 8e10)
     loss[: len(noise)] = noise
-    assert first_trusted_sample(sigma, loss, unsafe=1e-12) == first
-    # The same jump above the unsafe range is a property of the body, not noise
-    assert first_trusted_sample(sigma, loss, unsafe=0.0) == first_above
+    assert first_trusted_sample(sigma, loss, unsafe=100.0) == first
+    # From the unsafe frequency on, a sample only needs a positive loss
+    positive = 3 if noise == [0.0, -0.0, 0.0] else min(len(noise), 1)
+    assert first_trusted_sample(sigma, loss, unsafe=0.0) == positive
 
 
 @pytest.mark.physics_invariant
@@ -369,33 +373,78 @@ def test_round_off_in_a_flat_power_is_not_noise():
     assert np.any(np.diff(sigma * loss) < 0)
     assert first_trusted_sample(sigma, loss, unsafe=1e-4) == 0
     loss[3] *= 1.02
-    assert first_trusted_sample(sigma, loss, unsafe=1e-4) == 5
+    assert first_trusted_sample(sigma, loss, unsafe=1e-4) == 4
+
+
+@pytest.mark.physics_invariant
+def test_noise_of_real_layer_spectra_is_dropped():
+    """The rule keeps no noise of 6 spectra of the Obliqua layer solver, wherever the samples
+    start, and it loses less than half a decade of good samples."""
+    with (DATA / 'layer_solver_noise.csv').open() as file:
+        rows = list(csv.DictReader(line for line in file if not line.startswith('#')))
+    spectra = {}
+    for row in rows:
+        spectra.setdefault((row['case'], float(row['noise_ends'])), []).append(
+            (float(row['sigma']), float(row['loss']))
+        )
+    assert len(spectra) == 6
+    for (case, noise_ends), samples in spectra.items():
+        for offset in (0, 1):  # PROTEUS takes 4 samples per decade, the file has 8
+            sigma, loss = np.transpose(samples)[:, offset::2]
+            noisy = np.sum(sigma < noise_ends)
+            assert noisy >= 5, case
+            for start in range(noisy):
+                first = start + first_trusted_sample(sigma[start:], loss[start:], unsafe=100.0)
+                assert noise_ends <= sigma[first] < 3.2 * noise_ends, (case, offset, start)
+
+
+def layered(sigma):
+    """A Maxwell mantle of 1e21 Pa s and a resonance of 10 % width at 5e-6 rad/s."""
+    peak = 0.2 / (1 + ((sigma - 5e-6) / 5e-7) ** 2)
+    return maxwell_loss(sigma, 1e21, 8e10) + peak
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('visc', [1e21, 1e13, 1e6], ids=['cold', 'warm_layer', 'soft_layer'])
+def test_resonance_does_not_remove_the_mantle(patch_spectrum, visc):
+    """The power falls above a resonance, which no relaxing body does. The clean samples below
+    show that it is real, also when a soft solid layer makes the whole band unsafe."""
+    patch_spectrum(layered)
+    interior = SimpleNamespace(visc=np.array([1e21, visc]), shear=np.full(2, 8e10))
+    table = planet_response(planet_row(1.7, 0.1), {}, interior, orbit_config(), MODES)
+    peak = 8e10 / 1e21 / (1 + rigidity_ratio(8e10))
+    assert table.sigma[0] < 0.02 * peak
+    assert table(peak) == pytest.approx(maxwell_loss(peak, 1e21, 8e10), rel=0.05)
+    assert table.loss.max() > 5 * maxwell_loss(5e-6, 1e21, 8e10)
 
 
 @pytest.mark.physics_invariant
 def test_only_a_layer_solver_has_noise_to_drop(patch_spectrum):
-    """The power falls above an inertial resonance. A homogeneous body and a planet without
-    solid tides keep these samples, and a layer solver keeps them where its rigidity is above
-    the noise, from 1e8 Pa."""
+    """A loss that falls with frequency below 1e-9 rad/s is noise of a layer solver, unless its
+    rigidity is above 1e8 Pa there. The analytic modules of Obliqua have no noise."""
 
-    def resonance(sigma):
-        return 4e-9 * sigma / ((1 - (sigma / 3e-6) ** 2) ** 2 + (sigma / 3e-5) ** 2)
+    def noisy(sigma):
+        loss = maxwell_loss(sigma, 1e21, 8e10)
+        return np.where(sigma < 1e-9, 0.5 * (1e-9 / sigma) ** 2, loss)
 
-    patch_spectrum(resonance)
+    patch_spectrum(noisy)
     config, lowest = orbit_config(), {}
-    for case in (('none', 1e13), ('solid0d', 1e13), ('solid1d', 1e14), ('solid1d', 1e13)):
+    for case in (('none', 1e13), ('solid0d', 1e13), ('solid1d', 1e21), ('solid1d', 1e13)):
         config.orbit.obliqua.module_solid, visc = case
-        interior = SimpleNamespace(visc=np.full(3, visc), shear=np.full(3, 8e10))
+        interior = SimpleNamespace(visc=np.array([1e21, visc]), shear=np.full(2, 8e10))
         table = planet_response(planet_row(1.7, 0.1), {}, interior, config, MODES)
         lowest[case] = table.sigma[0]
-    assert lowest['none', 1e13] < 1e-8
-    assert lowest['solid0d', 1e13] < 1e-8
-    assert lowest['solid1d', 1e14] < 1e-8
-    assert lowest['solid1d', 1e13] > 3e-6
+    assert lowest['none', 1e13] < 1e-12
+    assert lowest['solid0d', 1e13] < 1e-12
+    assert lowest['solid1d', 1e21] < 1e-12
+    assert 1e-9 <= lowest['solid1d', 1e13] < 2e-9
 
 
-def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(patch_spectrum):
-    """The table spans twice the highest mode frequency; without 2 usable samples it is None."""
+def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(
+    patch_spectrum, caplog
+):
+    """The table spans twice the highest mode frequency. Without 2 usable samples it is None,
+    and a warning gives the reason."""
     calls = patch_spectrum(lambda sigma: maxwell_loss(sigma, 1e21, 8e10))
     interior = SimpleNamespace(visc=np.full(4, 1e21), shear=np.full(4, 8e10))
     row = planet_row(1.7, 0.1)
@@ -405,8 +454,12 @@ def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(patch
     assert highest == pytest.approx(2 * 12.6 * MOTION, rel=1e-12)
     assert samples - 1 == pytest.approx(4 * np.log10(highest / lowest), abs=1)
     assert table(1e-9) == pytest.approx(maxwell_loss(1e-9, 1e21, 8e10), rel=0.03)
+    assert 'Love numbers' not in caplog.text
     patch_spectrum(lambda sigma: -maxwell_loss(sigma, 1e21, 8e10))
-    assert planet_response(row, {}, interior, orbit_config(), MODES) is None
+    with caplog.at_level('WARNING'):
+        assert planet_response(row, {}, interior, orbit_config(), MODES) is None
+    assert f'0 of {samples} samples' in caplog.text
+    assert 'keeps the Love numbers' in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -976,7 +1029,9 @@ def test_step_with_the_response_conserves_angular_momentum(loss, spin):
         )[1]
 
     before, power = momenta()
-    path, changes = orbit_mod.sp1d(row, tides, 3e3, orbit_config(), table, MOTION**2 * SMA**3)
+    path, (changes, *_) = orbit_mod.sp1d(
+        row, tides, 3e3, orbit_config(), table, MOTION**2 * SMA**3
+    )
     after, _ = momenta()
     exchanged = after[0] - before[0]
     assert abs(exchanged) > 1e-4 * before[0] or abs(spin - 1) < 1e-9
@@ -1017,15 +1072,96 @@ def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'changes', [(2e-4, 0.0), (-2e-4, 0.0), (0.0, 2e-4), (np.nan, 0.0), (0.0, np.nan)]
+    'changes', [(2.1, 0.0), (-2.1, 0.0), (0.0, 3.1), (np.nan, 0.0), (0.0, np.nan)]
 )
 def test_conservation_check_stops_at_its_limits(changes):
-    """An error above 1e-4 of the spin values, or one that is not a number, stops the run; a
-    smaller error and any loss of energy pass."""
+    """An error above its limit, or one that is not a number, stops the run; a smaller error
+    and any loss of energy pass."""
+    limits = (2.0, 3.0)
     with pytest.raises(RuntimeError, match='must not rise'):
-        orbit_mod._check_conserved({}, (None, changes))
-    assert orbit_mod._check_conserved({}, (None, (-9e-5, 9e-5))) is None
-    assert orbit_mod._check_conserved({}, (None, (0.0, -50.0))) is None
+        orbit_mod._check_conserved({}, (None, (changes, limits, 0.0)))
+    assert orbit_mod._check_conserved({}, (None, ((-1.9, 2.9), limits, 0.0))) is None
+    assert orbit_mod._check_conserved({}, (None, ((0.0, -50.0), limits, 0.0))) is None
+
+
+@pytest.fixture
+def eccentric_planet(monkeypatch):
+    """Run a step of a planet of 0.3 Earth radii at 0.2 au with an eccentricity of 0.8, where
+    the orbit has 4e7 times the angular momentum of the spin. The spin starts in equilibrium."""
+    size, sma, ecc = 0.3, 0.2 * 1.496e11, 0.8
+    mass, radius = size**3 * MASS, size * RADIUS
+    motion = np.sqrt(const_G * (MSTAR + mass) / sma**3)
+    tides = Tides_t()
+    entry = tides.add(primary='planet', perturber='star')
+    entry.nmk = np.array([(2, 0, k) for k in range(17)] + [(2, 2, k) for k in range(-6, 41)])
+    table = sampled(lambda sigma: maxwell_loss(sigma, 1e15, 6e10, mass=mass, radius=radius))
+    spin = 10.5145 * motion
+    entry.LNk = 1 - 1j * table(entry.nmk[:, 1] * spin - entry.nmk[:, 2] * motion)
+    present, steps = orbit_mod._sp1d_present, []
+
+    def record(*args):
+        steps.append(present(*args)[2])
+        return present(*args)
+
+    monkeypatch.setattr(orbit_mod, '_sp1d_present', record)
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: table)
+    monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
+
+    def advance(method):
+        row = planet_row(1.0, ecc, semimajorax=sma, M_int=mass, M_planet=mass, R_int=radius)
+        row |= {'C_int': 0.33 * mass * radius**2, 'orbital_period': 2 * np.pi / motion}
+        row['axial_period'] = 2 * np.pi / spin
+        tides.dt_yr = 1.1e7
+        interior = SimpleNamespace(dt=1.1e7)
+        orbit_mod.evolve_orbit_star(row, orbit_config(method=method), {}, tides, interior)
+        return row, steps
+
+    return advance
+
+
+@pytest.mark.physics_invariant
+def test_solver_error_of_an_eccentric_orbit_does_not_stop_the_run(eccentric_planet):
+    """LSODA is less exact than Radau here: its error is more than 10 times the limit for the
+    spin alone. The step is right all the same, and the limit holds this error."""
+    exact, _ = eccentric_planet('Radau')
+    row, steps = eccentric_planet('LSODA')
+    (momentum, energy), limits, _ = steps[-1]
+    assert abs(momentum) > 1e-3
+    assert energy < 0
+    assert 1e-4 < limits[0] < 1
+    assert row['semimajorax'] < 0.995 * 0.2 * 1.496e11
+    for key in ('semimajorax', 'eccentricity', 'axial_period'):
+        assert row[key] == pytest.approx(exact[key], rel=1e-8)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rate', [1, 2], ids=['semi_major_axis', 'eccentricity'])
+def test_wrong_orbit_rate_still_stops_an_eccentric_planet(monkeypatch, eccentric_planet, rate):
+    """A rate of the orbit that is wrong by 1e-5 breaks the conservation of angular momentum by
+    more than the solver error, also where the limit is widest."""
+
+    def wrong(*args):
+        rates, power = SP1D_RATES(*args)
+        rates[rate] *= 1 + 1e-5
+        return rates, power
+
+    monkeypatch.setattr(orbit_mod, '_sp1d_rates', wrong)
+    with pytest.raises(RuntimeError, match='angular momentum'):
+        eccentric_planet('Radau')
+
+
+@pytest.mark.physics_invariant
+def test_planet_that_turns_backwards_is_followed():
+    """A negative spin gives the solver a positive tolerance; the tide slows the spin and the
+    check uses the size of the spin."""
+    row, table = planet_row(-1.5, 0.1), sampled(ocean)
+    config, grav_param = orbit_config(), MOTION**2 * SMA**3
+    _, (changes, limits, _) = orbit_mod.sp1d(row, kept_modes(), 3e3, config, table, grav_param)
+    assert -1.5 < spin_ratio(row) < 0
+    assert abs(changes[0]) < 1e-8
+    assert changes[1] < 0
+    # The limit for the spin, over the momentum C * 1.5 n, and the error of the orbit
+    assert limits[0] == pytest.approx(1e-4, rel=0.2)
 
 
 @pytest.mark.physics_invariant
@@ -1038,7 +1174,7 @@ def test_too_long_trial_substep_does_not_stop_the_run(monkeypatch):
         states, power, changes = present(*args)
         if states[2, -1] < 0.7 * states[2, 0]:
             refused.append(states[2, -1])
-            changes = (1.0, 1.0)
+            changes = ((1.0, 1.0), *changes[1:])
         return states, power, changes
 
     star, sma, ecc = 0.1 * MSTAR, 1e9, 0.4
@@ -1066,7 +1202,7 @@ def test_small_planet_on_a_wide_orbit_passes_the_conservation_check(size):
     row = planet_row(1.0, 0.1, semimajorax=sma, M_int=mass, M_planet=mass, R_int=radius)
     row |= {'C_int': 0.33 * mass * radius**2, 'axial_period': 2 * np.pi / (1.0002 * motion)}
     table = sampled(lambda sigma: maxwell_loss(sigma, 1e17, 6e10, mass=mass, radius=radius))
-    _, (momentum, energy, _) = orbit_mod.sp1d(
+    _, ((momentum, energy), *_) = orbit_mod.sp1d(
         row, kept_modes(), 2e3, orbit_config(), table, motion**2 * sma**3
     )
     assert abs(momentum) < 1e-10
