@@ -1448,6 +1448,7 @@ class Proteus:
 
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
+            self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
             run_interior(
                 self.directories,
                 self.config,
@@ -1458,6 +1459,7 @@ class Proteus:
                 write_data=is_snapshot,
                 save_history_on_error=pending_record is None,
             )
+            self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
                 pending_record()
