@@ -9556,3 +9556,101 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         return
     saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
     assert saved.Time.tolist() == [80.0, 90.0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'before,after',
+    [
+        ('s1 s1000 s100 s100', 's100 s100'),
+        ('s1 s1000 x100 s100 s100', 's100 s100'),
+        ('s1 s1000 x100 x100 s100 s100 s100', 's100'),
+        ('s1 s1000 s100 x100', 's250 s100'),
+        ('s1 s1 s1 s1', 's1 s1'),
+    ],
+)
+def test_a_restarted_spider_run_equals_the_uninterrupted_run(
+    tmp_path, monkeypatch, before, after
+):
+    """A restart takes the SPIDER state behind the last row, also if SPIDER lags the model.
+
+    A script lists the steps in years: ``s`` is a completed step and ``x`` a failed solve,
+    which keeps the state. The first step only initialises, so it puts the model clock
+    ahead of SPIDER. Each solve removes heat [J] at a rate that depends on the state.
+    """
+    import json
+
+    import pandas as pd
+
+    from proteus.interior_energetics import spider, timestep
+    from proteus.utils.coupler import select_resumable_snapshot
+    from tests.interior_energetics.test_spider import _setup_spider_env
+
+    dirs, cfg, initial, eos, curves, _ = _setup_spider_env(tmp_path)
+    cfg.interior_energetics.module = 'spider'
+    cfg.planet.prevent_warming = False
+    cfg.orbit.planet_satellite_model = None
+    data = Path(dirs['output/data'])
+
+    def advance(args, **kwargs):
+        """Cool the state in the restart file over 1 macro step."""
+        state = {'step': 0, 'time_years': 0.0, 'heat': 1e31}
+        if '-ic_interior_filename' in args:
+            state = json.loads(Path(args[args.index('-ic_interior_filename') + 1]).read_text())
+            years = float(args[args.index('-dtmacro') + 1])
+            state = {
+                'step': state['step'] + 1,
+                'time_years': state['time_years'] + years,
+                'heat': state['heat'] * math.exp(-years / 1e4),
+            }
+        if event == 's':
+            (data / f'{state["time_years"]:.0f}.json').write_text(json.dumps(state))
+        return SimpleNamespace(returncode=int(event == 'x'))
+
+    def latest():
+        """Read the state that SPIDER starts from: the file with the largest name."""
+        return json.loads(max(data.glob('*.json'), key=lambda p: int(p.stem)).read_text())
+
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'ReadSPIDER', lambda *a, **k: (latest()['time_years'], {}))
+    monkeypatch.setattr(spider.sp, 'run', advance)
+    monkeypatch.setattr(wrapper, 'update_planet_mass', lambda row: None)
+    monkeypatch.setattr(timestep, 'next_step', lambda *args, **kwargs: years)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: years)
+
+    results = []
+    for restart in (False, True):
+        for path in data.glob('*'):
+            path.unlink()
+        history, row = _make_run_interior_state()
+        row.update(initial, Time=0.0, boundary_layer_thickness=0.0)
+        rows, ic = [], 1
+        for token in [*before.split(), *(['restart'] if restart else []), *after.split()]:
+            if ic == 1 or token == 'restart':
+                interior = Interior_t(10)
+                interior.update_rheology = MagicMock()
+                interior.ic, interior.spider_fail_count = ic, 0
+                interior._spider_cumulative_time = 0.0
+                interior.radius = np.linspace(row['R_int'], 0, 10)
+                interior.density = np.full(9, 5500.0)
+            if token == 'restart':
+                kept, _ = select_resumable_snapshot(
+                    dirs['output'],
+                    pd.DataFrame(rows),
+                    require_atm=False,
+                    interior_module='spider',
+                )
+                rows = kept.to_dict('records')
+                row = rows[-1].copy()
+                continue
+            event, years = token[0], float(token[1:])
+            run_interior(dirs, cfg, history, row, interior, verbose=False)
+            row['Time'] += interior.dt
+            interior.ic = ic = 2
+            rows.append(row.copy())
+        results.append(([r['Time'] for r in rows], latest()))
+    (times, state), (restarted_times, restarted) = results
+    assert state['heat'] < 1e31
+    assert (restarted_times[-1], restarted['time_years']) == (times[-1], state['time_years'])
+    assert restarted['heat'] == pytest.approx(state['heat'], rel=1e-12)

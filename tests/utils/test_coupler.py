@@ -7889,3 +7889,19 @@ def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
         loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert loaded[key].tolist() == [0, 0]
     assert len([r for r in caplog.records if key in r.getMessage()]) == 1
+
+
+@pytest.mark.unit
+def test_a_resume_of_an_old_spider_run_says_that_the_state_can_be_later(tmp_path, caplog):
+    """A helpfile without the time of the SPIDER state resumes on the model time, with a
+    warning: after a skipped solve that file can hold the state of the next step."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for time in (1000, 1100):
+        _write_spider_json(str(data / f'{time}.json'), time)
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    out, dropped = select_resumable_snapshot(
+        str(tmp_path), _hf_times([1000, 1100]), interior_module='spider'
+    )
+    assert out.iloc[-1]['Time'] == 1100 and dropped == []
+    assert [m for m in caplog.messages if 'time of the SPIDER state' in m]
