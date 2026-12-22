@@ -60,9 +60,11 @@ jobs:
           reply = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload']
           if any(reply[k] != request[k] for k in ('sha', 'run_id')) or not re.fullmatch('[0-9a-f]{40}', reply['sha']):
               raise ValueError('Report does not match the requested main commit')
-          expected = set(request['github'] + request['norma'] + request['known_failures'] + request['variants'])
-          if not expected or any(not re.fullmatch('[0-9]{2}(-plus|-short)?', k) for k in expected):
+          numbered = request['github'] + request['norma'] + request['known_failures']
+          variants = request['variants']
+          if sorted(numbered) != [f'{i:02}' for i in range(27)] or sorted(variants) != ['03-short', '09-short', '13-short', '22-plus']:
               raise ValueError('Invalid case list')
+          expected = set(numbered + variants)
           results = reply['cases']
           allowed = {'pass', 'review', 'fail', 'missing'}
           if set(results) != expected or any(r['verdict'] not in allowed for r in results.values()):

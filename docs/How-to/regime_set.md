@@ -73,7 +73,12 @@ The radius sets the distance in both cases.
 
 ## Submit a run
 
-Use an installation at the exact commit to test. Populate its data directory
+Use an installation at the exact commit to test. Keep the source, target
+inputs and module checkouts free of tracked edits. The SOCRATES build
+writes `make/Mk_cmd`, which the check excludes. Use the same module
+commits, Python interpreter version, package versions and data tables for
+all starts of a case. The table check excludes generated Zalmoxis caches.
+Populate the data directory
 first. Each job runs offline on one CPU. Choose a new ledger directory for
 each batch. Keep the same host class and CPU model for each case.
 
@@ -89,7 +94,8 @@ and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
 directory, pass its absolute path on the compute node with `--data`.
 
 The ledger is the directory that holds each input, job ID and command. A second submission to the
-same case directory fails. Inspect the scheduler before retrying a submission
+same case directory fails. A duplicate case, incompatible options or
+an existing job folder stops the entire request before submission. Inspect the scheduler before retrying a submission
 that lost its connection. Use a new directory for the retry.
 
 ### Stop at 1 Myr
@@ -185,7 +191,8 @@ Each seed gives one start. This example uses case 12.
 
 Start **Planetary regime report** manually on `main`. It has no schedule.
 The `regime-request` artifact records the commit, run ID and proposed
-placement. The workflow submits no simulations.
+placement. The table covers the numbered cases. The controller assigns
+the additional variants separately. The workflow submits no simulations.
 
 | Host | Cases |
 |---|---|
@@ -213,10 +220,11 @@ the weekly ledger. If the weekly ledger holds a pair CSV for a case,
 the collector records `FAIL` for that case and retains the pair entry.
 Each case entry gives the latest result. In each of `--reference`
 and `--previous`, it reads `12.csv` if present and otherwise reads
-`12-pair.csv`. The case fails if neither exists. If only the previous batch
-is absent, the tool still saves the current measurements and the
-comparison with the reference. The report records both
-paths (`reference_file`, `previous_file`) and the number of starts for each
+`12-pair.csv`. The case fails if neither exists. If the previous batch
+is missing or its file cannot be read, the tool reports `FAIL` but keeps
+the current measurement and the comparison with the reference.
+For each file it reads, the report records the path
+(`reference_file`, `previous_file`) and the number of starts
 (`reference_starts`, `previous_starts`). The reference scatter sets the
 tolerance for both comparisons.
 
@@ -226,11 +234,14 @@ A missing result, a non-finite value or the wrong end state fails the
 check. The external time limit is 24 h. Full cases 3, 4, 12 and 17
 allow 25 h for the whole job, including preparation and output.
 For a restart in case 4 or 17, the tool subtracts the elapsed run time
-before the restart from the 24 h budget. Exit code 124 gives `TIMEOUT`. Code 137 gives
+before the restart from the 24 h budget. Exhaustion of that budget before
+the restart or exit code 124 gives `TIMEOUT`. Exit code 137 gives
 `FAIL` because it does not identify the cause of the kill. Neither gives
 a measurement.
 
-Read `state` in `report.json`. A measurement gives `MEASURED`.
+Read `state` in `report.json`. A successful measurement gives
+`MEASURED`. Different end states or melt crossings between starts give
+`REVIEW`.
 A comparison gives `PASS` when both comparisons agree within scatter and
 cost limits. Otherwise check `changes` for the cause of `REVIEW`. The
 tool reports shifts outside scatter and costs above 1.5 times either
@@ -265,7 +276,7 @@ Keep the compressed `.npz` beside its CSV. The CSV records the checksum
 and summarises the batch over its own interval. Missing or damaged
 trajectories, empty intervals and peaks without accepted samples fail
 the check. The tool never extrapolates or interpolates across impacts.
-With escape enabled, an impact in the trajectory fails the
+An impact in the trajectory fails the
 [mass check](#how-the-tool-checks-masses-and-atmosphere-files).
 
 ### Read the report for the 4 cooling cases
@@ -276,7 +287,8 @@ In `report.json`, check the interval of each quantity.
   and elapsed seconds for the plain run over that interval.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
   state (`solid` or `24 h`), plain run first. For these 4 full cases,
-  `FAIL` and `TIMEOUT` give `end_states = ["failure"]` and a `reason` field.
+  a failed run gives `end_states = ["failure"]` and a `reason` field.
+  A failed comparison with a missing previous batch keeps the measured end state.
 - `diagnostics` covers the plain run from age zero through its trajectory
   endpoint, including rows before a restart.
 - Checks and flags cover the full run. Steps and `wall_s` cover the timed
@@ -355,7 +367,8 @@ The tool prints the largest absolute error in kg for each element.
 It checks the phases of buffered oxygen too, but excludes it from the
 escape budget because its source can change the total.
 
-For escape, the tool multiplies the element rate at the end of each step by its
+The tool checks the inventory even when escape is off. In that case the
+expected escape loss is zero. For escape, the tool multiplies the element rate at the end of each step by its
 duration in seconds to obtain the requested mass. The tool estimates the loss of each element from
 `esc_step_kg` times its share of the total rate. A separate cap on one
 element can change that share. The tool adds this loss

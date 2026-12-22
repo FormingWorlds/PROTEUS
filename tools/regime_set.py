@@ -38,6 +38,19 @@ END = {
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
+INSTALLATION = ('modules', 'tables', 'packages', 'python')
+MODULES = {
+    'agni',
+    'aragog',
+    'atmodeller',
+    'calliope',
+    'lovepy',
+    'mors',
+    'obliqua',
+    'socrates',
+    'zalmoxis',
+    'zephyrus',
+}
 TRACK = ('Time', 'M_planet', 'n_impacts_applied', *FIELDS, 'runtime')
 MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
@@ -113,7 +126,7 @@ def check_end(frame, case, code, stop, short=False):
     if code == 10:
         ok = row.Phi_global <= stop.solid.phi_crit
     elif code == 13:
-        ok = len(frame) >= 2 and frame.Time.iloc[-2] < 1e6 <= row.Time
+        ok = len(frame) >= 2 and frame.Time.iloc[-2] < stop.time.maximum <= row.Time
     elif code == 14:
         pair = frame.tail(2)
         residual = pair.F_atm - pair.F_tidal - pair.F_radio
@@ -374,7 +387,7 @@ def run_flags(frame, folder, offset=0):
 
 
 def inspect_run(frame, cfg, folder, offset=0, profile=None):
-    """Measure a complete run or a stored prefix without assuming a stop condition."""
+    """Measure a run or prefix and fill the optional profile with per-row diagnostics."""
     flags = run_flags(frame, folder, offset)
     failure = None
     try:
@@ -524,27 +537,25 @@ def provenance(job, cfg):
     root = Path(os.environ['PROTEUS_DIR']).resolve()
     if not Path(proteus.__file__).resolve().is_relative_to(root / 'src'):
         raise ValueError(f'wrong PROTEUS import: {proteus.__file__}')
-    if run('git', '-C', root, 'rev-parse', 'HEAD') != job['sha'] or run(
-        'git',
-        '-C',
-        root,
-        'status',
-        '--porcelain',
-        '--untracked-files=no',
-        '--',
-        'src',
-        'input/all_options.toml',
-        'input/tutorials/tutorial_earth_moon.json',
-    ):
-        raise ValueError('install differs from requested commit')
+    paths = ('src', 'input/all_options.toml', 'input/tutorials/tutorial_earth_moon.json')
     modules = {}
     for folder in (root, *root.iterdir(), *root.parent.glob('modules/*')):
-        if (folder / '.git').exists():
-            if folder != root and run(
-                'git', '-C', folder, 'status', '--porcelain', '--untracked-files=no'
-            ):
-                raise ValueError(f'modified module checkout: {folder.name}')
-            modules[folder.name] = run('git', '-C', folder, 'rev-parse', 'HEAD')
+        name = folder.name.lower()
+        if folder != root and (name not in MODULES or not (folder / '.git').exists()):
+            continue
+        git = ('git', '-C', folder)
+        sha = run(*git, 'rev-parse', 'HEAD')
+        check = paths if folder == root else ('.',)
+        if folder != root and name == 'socrates':
+            check = ('.', ':(exclude)make/Mk_cmd')
+        dirty = run(*git, 'status', '--porcelain', '--untracked-files=no', '--', *check)
+        if folder == root and (dirty or sha != job['sha']):
+            raise ValueError('install differs from requested commit')
+        if dirty:
+            raise ValueError(f'modified module checkout: {folder.name}')
+        if folder.name in modules and modules[folder.name] != sha:
+            raise ValueError(f'conflicting module checkouts: {folder.name}')
+        modules[folder.name] = sha
     tables = {}
     atm = cfg.atmos_clim
     for key in (
@@ -559,7 +570,7 @@ def provenance(job, cfg):
         files = {
             str(f.relative_to(folder.parent)): digest(f, 'md5')
             for f in folder.rglob('*')
-            if f.is_file()
+            if f.is_file() and not re.search(r'\.cache\.pkl(?:\.tmp\..*)?$', f.name)
         }
         if not files:
             raise ValueError(f'empty dataset {key}')
@@ -651,7 +662,7 @@ def check_impact_melt():
 
 
 def evection_rows(frame, folder):
-    """Read the satellite controller zone from each accepted orbit snapshot."""
+    """Replace the unbounded time step cap with the zone stored in each orbit snapshot."""
     from netCDF4 import Dataset
 
     from proteus.utils.helper import format_subyear_time
@@ -995,12 +1006,9 @@ def collect_run(folder, fetch):
             cmd.extend(['--include', '/' + file])
         run(*cmd)
     rc = int((folder / 'exit_code').read_text())
-    if (
-        rc == RESTART_CLOCK_EXIT
-        and job['case'] in COOLING_CASES
-        and not job.get('short', False)
-        and job['restart']
-    ):
+    short = job.get('short', False)
+    cooling = job['case'] in COOLING_CASES and not short
+    if rc == RESTART_CLOCK_EXIT and cooling and job['restart']:
         raise TimeoutError('clock limit before restart')
     if job['restart'] or job['case'] in EVENTS:
         if rc == INVALID_RUNTIME_EXIT:
@@ -1020,10 +1028,10 @@ def collect_run(folder, fetch):
         or digest(folder / 'manifest.json') != result['manifest']
     ):
         raise ValueError('run identity or checksum mismatch')
-    for field in ('modules', 'tables'):
-        result[field] = manifest.get(field)
-    short = job.get('short', False)
-    cooling = job['case'] in COOLING_CASES and not short
+    for field in INSTALLATION:
+        if not manifest[field]:
+            raise ValueError(f'empty installation record: {field}')
+        result[field] = manifest[field]
     if cooling:
         path = folder / 'case.toml'
         if digest(path) != job['config']:
@@ -1185,9 +1193,7 @@ def snapshot(records, ages, scatter):
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
             raise ValueError('mixed Aragog versions')
-        if any(result.get(k) != meta.get(k) for k in ('modules', 'tables')):
-            raise ValueError('mixed scatter runs')
-        if result['machine'] != meta['machine'] or any(
+        if any(result[k] != meta[k] for k in (*INSTALLATION, 'machine')) or any(
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
             raise ValueError('mixed scatter runs')
@@ -1251,6 +1257,7 @@ def save_csv(path, snap):
             writer.writerow(['meta', json.dumps(meta, separators=(',', ':'))])
             for k, v in snap['values'].items():
                 writer.writerow([k, v, snap['spread'][k]])
+        # Release the rollback callbacks only after both files close.
         cleanup.pop_all()
 
 
@@ -1369,14 +1376,16 @@ def collect(args):
                 details.update(reference_file=str(path), reference_starts=baseline['starts'])
                 try:
                     path = reference_path(args.previous.resolve(), key)
-                except FileNotFoundError as exc:
-                    missing_previous = exc
-                    snap, changes = evaluate(records, baseline, baseline)
-                    del changes['previous']
-                else:
                     previous = load_csv(path)
-                    details.update(previous_file=str(path), previous_starts=previous['starts'])
-                    snap, changes = evaluate(records, baseline, previous)
+                    previous_starts = previous['starts']
+                except (OSError, ValueError, TypeError, KeyError, StopIteration) as exc:
+                    missing_previous = str(exc) or 'empty previous batch'
+                    previous = baseline
+                else:
+                    details.update(previous_file=str(path), previous_starts=previous_starts)
+                snap, changes = evaluate(records, baseline, previous)
+                if missing_previous:
+                    del changes['previous']
             else:
                 ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
                 if args.scatter == 4 and pair.exists():
@@ -1407,8 +1416,8 @@ def collect(args):
             elif load_csv(dest) != snap:
                 raise ValueError('ledger already holds different measurements')
             if missing_previous:
-                details['changes'] = changes
-                raise missing_previous
+                state = 'FAIL'
+                details['reason'] = missing_previous
             if args.scatter == 2:
                 details['above_half_percent'] = above_half_percent(snap)
             report[entry] = dict(
@@ -1438,7 +1447,7 @@ def collect(args):
             and not args.short
             and report[entry]['state'] in ('FAIL', 'TIMEOUT')
         ):
-            details['end_states'] = ['failure']
+            details.setdefault('end_states', ['failure'])
         report[entry].update(details)
         print(entry, json.dumps(report[entry]))
         failures += report[entry]['state'] not in ('PASS', 'MEASURED')
