@@ -5521,12 +5521,13 @@ def test_replay_carries_the_entropy_of_the_pending_update_by_parcel():
 
 
 @pytest.mark.unit
-def test_a_failed_replay_leaves_no_solution_on_the_solver():
-    """The error of a failed update passes through, and the solver ends without the
-    stand-in solution."""
+def test_a_failed_replay_gives_the_solver_its_solution_back():
+    """The error of a failed update passes through, and the solver ends with the
+    solution it had, not with the stand-in."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     solver = _MeshCarrier(_S_SNAP, dSdr_cmb=0.0)
+    solver._solution = earlier = _two_column_solution([*_S_SNAP, 0.0])
     with (
         patch.object(AragogRunner, '_apply_structure_update', side_effect=RuntimeError('mesh')),
         pytest.raises(RuntimeError, match='mesh'),
@@ -5534,7 +5535,7 @@ def test_a_failed_replay_leaves_no_solution_on_the_solver():
         AragogRunner._replay_structure_update(
             MagicMock(), {'Time': 1.0}, SimpleNamespace(aragog_solver=solver), 1.0
         )
-    assert solver._solution is None
+    assert solver._solution is earlier
 
 
 def _solver_output(dt_actual):
@@ -5604,8 +5605,10 @@ def test_state_power_without_a_solver_handle(radio, tidal):
     out.Q_radio_total, out.Q_tidal_total = radio, tidal
     out.jconv_b = out.jcond_b = np.zeros(4)
     out.T_stag = np.full(3, out.T_magma)
+    out.step_solver_residual_J = -2.5e17
     res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
     area = 4 * np.pi * out.r_basic[-1] ** 2
+    assert res['step_solver_residual_J'] == -2.5e17
     assert res['Q_radio_W'] == radio
     assert res['Q_tidal_W'] == tidal
     assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
@@ -5630,7 +5633,8 @@ def _two_column_solution(last_column):
 )
 def test_the_replay_equals_the_update_of_a_running_loop(P_new):
     """A resumed solver that replays the update ends in the state of a running
-    solver that makes it: the same start vector after the parcel carry, bit for bit, through the real ``update_solver``."""
+    solver that makes it: the same start vector after the parcel carry, bit for bit,
+    through the real ``update_solver``."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     hf_row = {'Time': 322.0, 'F_atm': 1.0e5, 'T_eqm': 255.0}
