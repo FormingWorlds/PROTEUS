@@ -988,12 +988,14 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     # fwl-io refuses a folder link that leaves the data root
     folder = Path(ctx.dirs['fwl']) / 'original'
-    source = folder / ctx.base_sf.name
+    # Another file name than the configured one, so the key shows which name it uses
+    source = folder / 'other.sf'
     source_k = source.with_suffix('.sf_k')
     configured_k = ctx.base_sf.with_suffix('.sf_k')
     if layout == 'regular':
         source = ctx.base_sf
     elif layout == 'linked_folder':
+        source = folder / ctx.base_sf.name
         ctx.base_sf.parent.rename(folder)
         ctx.base_sf.parent.symlink_to(folder)
     else:
