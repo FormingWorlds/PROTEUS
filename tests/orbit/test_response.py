@@ -1066,7 +1066,7 @@ def test_small_planet_on_a_wide_orbit_passes_the_conservation_check(size):
     row = planet_row(1.0, 0.1, semimajorax=sma, M_int=mass, M_planet=mass, R_int=radius)
     row |= {'C_int': 0.33 * mass * radius**2, 'axial_period': 2 * np.pi / (1.0002 * motion)}
     table = sampled(lambda sigma: maxwell_loss(sigma, 1e17, 6e10, mass=mass, radius=radius))
-    _, (momentum, energy) = orbit_mod.sp1d(
+    _, (momentum, energy, _) = orbit_mod.sp1d(
         row, kept_modes(), 2e3, orbit_config(), table, motion**2 * sma**3
     )
     assert abs(momentum) < 1e-10

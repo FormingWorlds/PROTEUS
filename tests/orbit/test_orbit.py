@@ -99,7 +99,7 @@ import pytest
 
 import proteus.orbit.hansen as hansen_mod
 from proteus.config._orbit import OrbitSolver
-from proteus.orbit.common import Tides_t
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t
 from proteus.orbit.orbit import (
     _state_is_valid_star,
     evolve_orbit_star,
@@ -1224,7 +1224,8 @@ def test_sp1d_resume_advances_with_the_planet_response(
     from proteus.orbit.wrapper import run_orbit
 
     config = _make_star_planet_config('sp1d')
-    config.interior_energetics = SimpleNamespace(module='aragog')
+    # The heat of the interior is the subject of test_heat.py
+    config.interior_energetics = SimpleNamespace(module='aragog', heat_tidal=False)
     config.orbit.perturber = 'star'
     config.orbit.planet_satellite_model = None
     config.orbit.satellite = SimpleNamespace(include_satellite=False)
@@ -1248,7 +1249,9 @@ def test_sp1d_resume_advances_with_the_planet_response(
     )
     interior = _uniform_sphere_interior_for_c_planet()
     interior.dt = 100.0
-    interior.phi = np.ones(len(interior.density))
+    for key in ('phi', 'porosity', *OBLIQUA_PROFILES):
+        if key not in ('density', 'radius'):
+            setattr(interior, key, np.ones(len(interior.density)))
     interior.nlev_s = len(interior.phi)
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)
