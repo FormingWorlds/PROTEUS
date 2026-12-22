@@ -257,20 +257,41 @@ def test_escape_keeps_trace_oxygen_while_the_solve_sees_graphite_carbon():
 
 
 @pytest.mark.parametrize('o_kg', [5e7, 5e5, 0.0])
-def test_trace_oxygen_beside_a_noble_gas_alone_is_an_error(o_kg):
-    """After the init stage with no H, C, N or S above mass_thresh but He above its mole
-    floor, O at or below mass_thresh is left out and the solve of He alone under
-    from_O_budget raises ValueError, as without trace oxygen."""
-    config = make_config('from_O_budget')
-    hf_row = make_row(2200.0)
-    totals = {'H': 0.0, 'C': 2e7, 'N': 0.0, 'S': 0.0, 'O': o_kg,
-              'He': 1e12, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
-    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+@pytest.mark.physics_invariant
+def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
+    """After the init stage with H, C, N, S and O at or below mass_thresh and He and Ar above
+    their mole floor, no solve runs: the gases are the atmosphere, with their weight as the
+    surface pressure, mole fractions as mixing ratios and no derived IW offset."""
+    kg = {'He': 1e12, 'Ar': 1e13}
+    hf_row = make_row(2200.0, C=2e7, O=o_kg, **kg)
+    hf_row.update({f'{s}_{f}': 1.0 for s in vol_list for f in _FIELDS})
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0 and model.parameters == []
+    weight = 1.1e13 * 9.81 / (4.0 * np.pi * 6.371e6**2) / 1.0e5  # [bar]
+    assert hf_row['P_surf'] == pytest.approx(weight, rel=1e-12)
+    mol = {g: m / eval_gas_mmw(g) for g, m in kg.items()}
+    x_he = mol['He'] / sum(mol.values())
+    assert 0.4 < x_he < 0.6  # discrimination: the mass share of He is 0.09
+    assert hf_row['He_vmr'] == pytest.approx(x_he, rel=1e-12)
+    assert hf_row['He_bar'] == pytest.approx(x_he * weight, rel=1e-12)
+    assert hf_row['atm_kg_per_mol'] == pytest.approx(1.1e13 / sum(mol.values()), rel=1e-12)
+    assert sum(hf_row[f'{s}_vmr'] for s in vol_list + noble_gases) == pytest.approx(1.0)
+    assert {hf_row[f'{s}_kg_atm'] for s in vol_list} == {0.0}
+    assert {g: hf_row[f'{g}_kg_atm'] for g in kg} == kg
+    assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
+    assert hf_row['O_kg_total'] == o_kg and hf_row['C_kg_total'] == 2e7
+
+
+def test_noble_gases_alone_in_the_init_stage_are_an_error():
+    """A planet that starts with an O budget at or below mass_thresh beside He is a config
+    error: the oxygen law has no oxygen to start from."""
+    hf_row = make_row(2200.0, O=5e7, He=1e12)
+    before = dict(hf_row)
     model = FakeModel()
     with pytest.raises(ValueError, match='requires hf_row\\["O_kg_total"\\] above'):
-        run(config, hf_row, model, initial=False)
-    assert model.solves == 0
-    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+        run(make_config('from_O_budget'), hf_row, model, initial=True)
+    assert model.solves == 0 and hf_row == before
 
 
 @pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
