@@ -297,6 +297,23 @@ def test_next_step_pays_for_a_failed_solve(monkeypatch, module):
     assert run.row['ps0d_time_yr'] == run.clock
 
 
+@pytest.mark.physics_invariant
+def test_spider_far_behind_takes_the_heat_at_the_rate_of_the_orbit(monkeypatch):
+    """SPIDER lags 4 yr after a failed solve. A step of 1 yr covers a quarter of that interval
+    and takes a quarter of the heat owed, not all of it at 5 times the power. The step that
+    reaches the model time pays the rest at the same power. The tolerance of 1 % covers the
+    power that the planet loses as it spins down."""
+    run = Run(monkeypatch, cold, 1.7, 0.1, 'spider')
+    call = tidal_power(run.interior.tides, LAYERS)
+    run.step(4.0, solved=0.0)
+    for dt in (1.0, 3.9):
+        assert run.step(dt)[0] == pytest.approx(call, rel=1e-2)
+        owed = call * (run.row['Time'] - run.clock) * secs_per_year
+        assert run.row['tidal_heat_owed'] == pytest.approx(owed, rel=1e-2)
+    assert run.step(4.1)[0] == pytest.approx(call, rel=1e-2)
+    assert abs(run.row['tidal_heat_owed']) < 1e-9 * call * 4 * secs_per_year
+
+
 # ---------------------------------------------------------------------------
 # Connections
 # ---------------------------------------------------------------------------
