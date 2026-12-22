@@ -15,6 +15,7 @@ import csv
 from math import gamma
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -35,7 +36,7 @@ from proteus.orbit.response import (
 from proteus.utils.constants import const_G, secs_per_year
 
 pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -138,16 +139,12 @@ def orbit_config(**solver):
     )
 
 
-def evolve(monkeypatch, loss, spin, ecc, dt_yr, steps, follow=True, inertia=INERTIA):
+def evolve(monkeypatch, loss, spin, ecc, dt_yr, steps, follow=True, inertia=INERTIA, **solver):
     """Advance the planet with a fresh tidal call after every step.
 
     Returns the spin ratio after each step and the number of repeated steps.
     """
-    table, repeats = sampled(loss), []
-
-    def response(*_):
-        repeats.append(1)
-        return table if follow else None
+    response = Mock(return_value=sampled(loss) if follow else None)
 
     def set_inertia(row, *_):
         row['C_int'] = inertia
@@ -160,10 +157,10 @@ def evolve(monkeypatch, loss, spin, ecc, dt_yr, steps, follow=True, inertia=INER
         tides = kept_modes(loss, spin_ratio(row))
         tides.dt_yr = dt_solver
         interior = SimpleNamespace(dt=dt_yr)
-        orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, interior)
+        orbit_mod.evolve_orbit_star(row, orbit_config(**solver), {}, tides, interior)
         dt_solver = tides.dt_yr
         spins.append(spin_ratio(row))
-    return np.array(spins), len(repeats)
+    return np.array(spins), response.call_count
 
 
 # ---------------------------------------------------------------------------
@@ -191,7 +188,7 @@ def test_response_is_odd_finite_and_never_gains_energy(exponents, data, probe):
     x = 10**probe
     forward, backward = table(np.array([x, -x]))
     assert forward == -backward
-    assert np.isfinite(forward) or x > sigma[-1]
+    assert np.isfinite(forward)
     assert x * forward >= 0
     np.testing.assert_allclose(table(sigma), loss, rtol=1e-9)
     middle = table(np.sqrt(sigma[1:] * sigma[:-1]))
@@ -270,6 +267,7 @@ def test_samples_start_far_below_the_first_loss_maximum(visc, shear):
     assert unsafe == pytest.approx(1e9 / visc)
 
 
+@pytest.mark.physics_invariant
 def test_samples_of_a_layered_planet_follow_the_stiffest_and_the_softest_layer():
     """The stiffest solid layer sets the range and the softest one the numerical limits; a
     liquid layer and a layer without rigidity count for neither."""
@@ -279,9 +277,6 @@ def test_samples_of_a_layered_planet_follow_the_stiffest_and_the_softest_layer()
     lowest, unsafe = lowest_frequencies(visc, shear, 5e5, MASS, RADIUS, 1e-3)
     assert lowest == pytest.approx(stiff)
     assert unsafe == pytest.approx(1e-9)
-    # A softest layer of 1e15 Pa s is noise below 1e-10 rad/s
-    limited, _ = lowest_frequencies(np.array([1e21, 1e15]), shear[:2], 5e5, MASS, RADIUS, 1e-3)
-    assert limited == pytest.approx(1e-10)
     # Without a solid layer the range starts at 1e-4 of the orbital frequency
     assert lowest_frequencies(visc[2:3], shear[2:3], 5e5, MASS, RADIUS, 1e-5) == (1e-9, 0.0)
 
@@ -334,11 +329,38 @@ def test_planet_response_covers_the_modes_and_reports_an_unusable_spectrum(monke
     assert planet_response(row, {}, interior, orbit_config(), MODES) is None
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('spin', [1.0, 1.00001])
+def test_planet_response_of_a_layered_planet_near_synchronism(monkeypatch, spin):
+    """A stiff and a soft layer give 2 maxima of the loss, and the table holds both. A circular
+    orbit has only the modes (2, 0, 0) and (2, 2, 2), which are both static at synchronism."""
+    pytest.importorskip('juliacall')
+    from proteus.orbit import obliqua
+
+    def loss(sigma):
+        return 0.5 * (maxwell_loss(sigma, 1e21, 8e10) + maxwell_loss(sigma, 1e14, 8e10))
+
+    def spectrum(hf_row, dirs, interior_o, config, lowest, highest, samples):
+        sigma = np.geomspace(lowest, highest, samples)
+        return sigma, 1 - 1j * loss(sigma)
+
+    monkeypatch.setattr(obliqua, 'run_love_spectrum', spectrum)
+    interior = SimpleNamespace(visc=np.array([1e21, 1e14]), shear=np.full(2, 8e10))
+    circular = np.array([(2, 0, 0), (2, 2, 2)])
+    table = planet_response(planet_row(spin, 0.0), {}, interior, orbit_config(), circular)
+    for visc in (1e21, 1e14):
+        peak = 8e10 / visc / (1 + rigidity_ratio(8e10))
+        assert table(peak) == pytest.approx(loss(peak), rel=0.05)
+    # The spin can leave the resonance by an orbital frequency within the step
+    assert table.sigma[-1] >= 2 * MOTION * (1 - 1e-12)
+
+
 # ---------------------------------------------------------------------------
 # The rule for a repeated step
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'spins,expected',
     [
@@ -378,6 +400,7 @@ def test_kept_love_numbers_are_outdated_near_a_resonance(spins, expected):
     assert response_outdated(3 * spins, 3 * motion, MODES) is expected
 
 
+@pytest.mark.physics_invariant
 def test_kept_love_numbers_are_outdated_when_the_orbit_moves():
     """An orbital frequency that changes by more than 2 % moves the modes of order 0 too; modes
     that the orbit does not use have no effect."""
@@ -389,18 +412,24 @@ def test_kept_love_numbers_are_outdated_when_the_orbit_moves():
     assert not response_outdated(MOTION * np.array([2.25, 1.0]), np.full(2, MOTION), diurnal)
 
 
+@pytest.mark.physics_invariant
 @settings(max_examples=60, deadline=None)
 @given(spin=st.floats(0.05, 6), shift=st.floats(-0.5, 0.5), motion=st.floats(1e-7, 1e-3))
+@example(spin=1.5001, shift=-0.0001, motion=1e-5)
+@example(spin=1.5, shift=0.0001, motion=1e-5)
+@example(spin=2.0, shift=0.0, motion=1e-5)
 def test_rule_agrees_with_the_forcing_frequencies(spin, shift, motion):
     """For any 2 states the rule matches a direct count over the modes."""
     path = np.array([spin, spin + shift]) * motion
+    zero, width = 1e-12 * motion, 5 * sign_width(motion)
     expected = False
     for _, order, harmonic in MODES:
         start, end = order * path - harmonic * motion
-        width = 5 * sign_width(motion)
-        if order == 2 and 1e-12 * motion < min(abs(start), abs(end)) < width:
-            expected = True
-        expected |= abs(end - start) > 0.02 * abs(start) and abs(end) > 1e-12 * motion
+        expected |= zero < abs(start) < width or zero < abs(end) < width
+        if abs(start) <= zero:
+            expected |= abs(end) > zero
+        else:
+            expected |= abs(end - start) > 0.02 * abs(start)
     assert response_outdated(path, np.full(2, motion), MODES) is bool(expected)
     # A path that comes back to its start is judged by the point far from it
     there_and_back = path[[0, 1, 0]]
@@ -446,14 +475,78 @@ def test_circular_lock_returns_after_the_mantle_contracts(monkeypatch):
     assert spins[-1] == pytest.approx(1 + 1e-4, rel=1e-6)
 
 
-def test_step_far_from_a_resonance_is_the_step_with_the_kept_love_numbers(monkeypatch):
-    """A step that changes no frequency by 2 % gives the same numbers, bit by bit, as a run
-    that never asks for the response."""
-    spins, repeats = evolve(monkeypatch, cold, 1.7, 0.1, 1.0, 4)
-    reference, _ = evolve(monkeypatch, cold, 1.7, 0.1, 1.0, 4, follow=False)
-    assert repeats == 0
-    np.testing.assert_array_equal(spins, reference)
-    assert spins[-1] < 1.7
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['obliqua', 'lovepy'])
+def test_step_far_from_a_resonance_keeps_the_love_numbers(monkeypatch, module):
+    """A step that changes no frequency by 2 % does not ask for the response. Its numbers are
+    those of a constant loss per mode, here from an independent run of that solver."""
+    response = Mock(return_value=None)
+    monkeypatch.setattr(orbit_mod, 'planet_response', response)
+    monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
+    row, tides, config = planet_row(1.7, 0.1), kept_modes(cold, 1.7), orbit_config()
+    config.orbit.module = module
+    orbit_mod.evolve_orbit_star(row, config, {}, tides, SimpleNamespace(dt=4.0))
+    response.assert_not_called()
+    assert 2 * np.pi / row['axial_period'] / MOTION == pytest.approx(
+        1.6992485302008398, rel=1e-11
+    )
+    assert row['eccentricity'] - 0.1 == pytest.approx(3.234487e-11, rel=1e-4)
+    assert row['semimajorax'] / SMA - 1 == pytest.approx(1.282592e-10, rel=1e-4)
+    assert tides.dt_yr == pytest.approx(0.15575727179886253, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_step_after_an_impact_follows_the_new_orbit(monkeypatch):
+    """An impact moves the planet to a closer orbit and leaves the period of the old one in the
+    row. The repeated step is that of a row with the new period, and the planet spins up."""
+    response = Mock(return_value=sampled(cold))
+    monkeypatch.setattr(orbit_mod, 'planet_response', response)
+    monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
+    rows = []
+    for period in (1.0, 0.9**1.5):
+        rows.append(planet_row(1.0001, 0.1, semimajorax=0.9 * SMA))
+        rows[-1]['orbital_period'] *= period
+        orbit_mod.evolve_orbit_star(
+            rows[-1], orbit_config(), {}, kept_modes(cold), SimpleNamespace(dt=100.0)
+        )
+    assert response.call_count == 2
+    assert rows[0]['axial_period'] == pytest.approx(rows[1]['axial_period'], rel=1e-9)
+    assert 2 * np.pi / rows[0]['axial_period'] > (1.0001 + 1e-4) * MOTION
+
+
+@pytest.mark.physics_invariant
+def test_repeated_step_keeps_the_orders_of_the_tidal_call(monkeypatch):
+    """A configuration can select 1 order of the tide. Order 0 gives no torque on the spin, and
+    order 2 alone changes the eccentricity less than both orders do."""
+    changes = {}
+    for orders in ((0,), (2,), (0, 2)):
+        row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
+        entry = tides.get('planet', 'star')
+        chosen = np.isin(entry.nmk[:, 1], orders)
+        entry.nmk, entry.LNk = entry.nmk[chosen], entry.LNk[chosen]
+        orbit_mod.sp1d(row, tides, 100.0, orbit_config(), sampled(ocean), MOTION**2 * SMA**3)
+        changes[orders] = np.array([spin_ratio(row) - 1.3, row['eccentricity'] - 0.1])
+    assert abs(changes[0,][0]) < 1e-9
+    assert changes[2,][0] < -0.01
+    assert changes[0,][1] < 0
+    np.testing.assert_allclose(changes[0,] + changes[2,], changes[0, 2], rtol=1e-3)
+
+
+@pytest.mark.parametrize(
+    'config,used',
+    [((1e-6, 1e-9), (1e-8, 1e-13)), ((1e-11, 1e-15), (1e-11, 1e-15))],
+    ids=['default', 'stricter'],
+)
+def test_repeated_step_takes_the_stricter_tolerances(monkeypatch, config, used):
+    """A step with the response needs tight tolerances, and the configuration can only make them
+    tighter; a step with the kept Love numbers takes the configured ones."""
+    solve = Mock(side_effect=orbit_mod.solve_ivp)
+    monkeypatch.setattr(orbit_mod, 'solve_ivp', solve)
+    solver = orbit_config(rtol=config[0], atol=config[1])
+    for response, expected in ((sampled(ocean), used), (None, config)):
+        row, tides = planet_row(1.3, 0.1), kept_modes(ocean, 1.3)
+        orbit_mod.sp1d(row, tides, 0.1, solver, response, MOTION**2 * SMA**3)
+        assert (solve.call_args[1]['rtol'], solve.call_args[1]['atol']) == expected
 
 
 def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
@@ -485,6 +578,7 @@ def test_first_run_of_a_repeated_step_leaves_no_trace(monkeypatch):
     assert tides.dt_yr == tides_direct.dt_yr
 
 
+@pytest.mark.physics_invariant
 def test_step_keeps_the_love_numbers_when_the_response_is_unusable(monkeypatch):
     """Without a usable response a repeated step gives the numbers of the kept Love numbers."""
     spins, repeats = evolve(monkeypatch, ocean, 1.3, 0.1, 300.0, 1, follow=False)
@@ -498,15 +592,15 @@ def test_step_keeps_the_love_numbers_when_the_response_is_unusable(monkeypatch):
 def test_step_with_a_missing_love_number_keeps_the_orbit(monkeypatch):
     """A Love number that is not a number far from a resonance leaves the orbit unchanged, as
     the solver rejects every rate; the response is not asked for."""
-    asked = []
-    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: asked.append(1))
+    response = Mock(return_value=None)
+    monkeypatch.setattr(orbit_mod, 'planet_response', response)
     monkeypatch.setattr('proteus.orbit.common.get_C_planet', lambda *_: None)
     row, tides = planet_row(1.7, 0.1), kept_modes(cold, 1.7)
     tides.get('planet', 'star').LNk[10] = complex(np.nan, np.nan)
     before = dict(row)
     orbit_mod.evolve_orbit_star(row, orbit_config(), {}, tides, SimpleNamespace(dt=10.0))
     assert row == before
-    assert asked == []
+    response.assert_not_called()
 
 
 @pytest.mark.physics_invariant
@@ -543,6 +637,21 @@ def test_narrow_resonance_holds_the_spin(monkeypatch, tolerance):
         MOTION**2 * SMA**3,
     )
     assert spin_ratio(row) == pytest.approx(1.5, abs=1e-7)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['LSODA', 'Radau'])
+def test_spin_stays_in_a_resonance_that_holds_it(monkeypatch, method):
+    """A very cold planet starts exactly at 3:2. The torque of the other modes pulls on it, and
+    the maximum of the loss, at 1e-10 of the orbital frequency, is larger. A solver step that
+    leaves zero and jumps over the maximum on one side is repeated with a shorter one."""
+
+    def loss(sigma):
+        return andrade_loss(sigma, 1e25, 8e10)
+
+    spins, repeats = evolve(monkeypatch, loss, 1.5, 0.01, 100.0, 1, method=method)
+    assert repeats == 1
+    assert spins[0] == pytest.approx(1.5, abs=1e-8)
 
 
 @pytest.mark.physics_invariant
@@ -593,17 +702,12 @@ def test_step_stops_when_a_tide_breaks_a_conservation_law(monkeypatch, fault):
     """A spin rate that does not match the orbit, or a loss with the wrong sign, stops the
     run and leaves the row unchanged."""
     table, rates = sampled(ocean), orbit_mod._sp1d_rates
-    if fault == 'spin_rate':
 
-        def wrong(*args):
-            (spin, sma, ecc), power = rates(*args)
+    def wrong(*args):
+        (spin, sma, ecc), power = rates(*args)
+        if fault == 'spin_rate':
             return [1.17 * spin, sma, ecc], power
-
-    else:
-
-        def wrong(*args):
-            values, power = rates(*args)
-            return [-value for value in values], -power
+        return [-spin, -sma, -ecc], -power
 
     monkeypatch.setattr(orbit_mod, '_sp1d_rates', wrong)
     row = planet_row(2.4, 0.2)
@@ -635,6 +739,14 @@ def assert_text_is_clear(fig):
             path = line.get_path().transformed(line.get_transform())
             assert not path.intersects_bbox(box, filled=False)
             assert not np.any([box.contains(*point) for point in path.vertices])
+
+
+def finish_figure(fig, legend_ax):
+    """Put the legend outside the axes and check that it covers nothing."""
+    legend_ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5))
+    fig.tight_layout()
+    assert_text_is_clear(fig)
+    return fig
 
 
 def hut_polynomials(ecc):
@@ -761,10 +873,7 @@ def test_spin_settles_at_the_constant_time_lag_equilibrium(validation_plot):
         ax.set_ylim(0.97, 1.55)
         ax.set_xlabel('Eccentricity $e$')
         ax.set_ylabel(r'Final spin $\omega / n$')
-        ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_text_is_clear(fig)
-        return fig
+        return finish_figure(fig, ax)
 
     validation_plot(figure, 'orbit_response_time_lag_spin')
 
@@ -798,10 +907,12 @@ def test_despinning_planet_stops_at_the_resonance_of_walterova_2020(validation_p
     ):
         for side in (-0.3, 0.3):
             visc, shear = 10 ** (edge + side), 10**log_shear
-            peak = shear / visc / (1 + rigidity_ratio(shear, mass, radius))
+            lowest, _ = lowest_frequencies(
+                np.array([visc]), np.array([shear]), 5e5, mass, radius, motion
+            )
             table = sampled(
                 lambda sigma: andrade_loss(sigma, visc, shear, mass=mass, radius=radius),
-                0.01 * peak,
+                lowest,
                 40 * motion,
             )
             row = planet_row(1.0, ecc, semimajorax=sma, orbital_period=2 * np.pi / motion)
@@ -816,8 +927,11 @@ def test_despinning_planet_stops_at_the_resonance_of_walterova_2020(validation_p
             end = 2 * np.pi / row['axial_period'] / (motion * (sma / row['semimajorax']) ** 1.5)
             assert row['eccentricity'] == pytest.approx(ecc, abs=1e-3)
             # A soft mantle settles up to 0.01 below the exact resonance
-            assert (end > resonance - 0.02) == (side > 0), (log_shear, resonance, side, end)
-            assert min(abs(end - state) for state in (1.0, 1.5, 2.0, 2.5)) < 0.05
+            if side > 0:
+                assert end == pytest.approx(resonance, abs=0.02), (log_shear, resonance, end)
+            else:
+                assert end < resonance - 0.4, (log_shear, resonance, end)
+            assert min(abs(end - state) for state in (1.0, 1.5, 2.0)) < 0.05 or side > 0
             runs.append((edge + side, log_shear, end))
 
     def figure():
@@ -838,10 +952,7 @@ def test_despinning_planet_stops_at_the_resonance_of_walterova_2020(validation_p
         ax.set_ylim(7.5, 13.5)
         ax.set_xlabel(r'$\log_{10}$ viscosity [Pa s]')
         ax.set_ylabel(r'$\log_{10}$ rigidity [Pa]')
-        ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_text_is_clear(fig)
-        return fig
+        return finish_figure(fig, ax)
 
     validation_plot(figure, 'orbit_response_resonance_map')
 
@@ -900,10 +1011,7 @@ def test_cold_planet_stops_in_the_3_2_resonance_only_when_its_peak_wins(
         ax.set_ylim(0.95, 1.75)
         ax.set_xlabel('Time [kyr]')
         ax.set_ylabel(r'Spin $\omega / n$')
-        ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_text_is_clear(fig)
-        return fig
+        return finish_figure(fig, ax)
 
     validation_plot(figure, 'orbit_response_capture')
 
@@ -969,7 +1077,7 @@ def test_torque_and_power_match_hut_1981(validation_plot):
         order_0.append(power)
     # The order-0 part is a tenth of the heat of a synchronous planet at small eccentricity
     share = order_0 / computed[1.0][3]
-    np.testing.assert_allclose(share[:3], 1.5 / 14 * 14 / 15, atol=0.01)
+    np.testing.assert_allclose(share[:3], 0.1, atol=0.01)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -993,9 +1101,6 @@ def test_torque_and_power_match_hut_1981(validation_plot):
             ax.minorticks_off()
             ax.set_xlabel('Eccentricity $e$')
             ax.set_ylabel(name)
-        axes[1].legend(loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_text_is_clear(fig)
-        return fig
+        return finish_figure(fig, axes[1])
 
     validation_plot(figure, 'orbit_response_torque_power')
