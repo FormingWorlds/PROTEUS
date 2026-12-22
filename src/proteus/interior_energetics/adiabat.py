@@ -620,32 +620,6 @@ def _scaled_curve(curve: Callable, scale: float) -> Callable:
     return scaled
 
 
-def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
-    """Stop the run when the mesh reaches a pressure at which the melting curves are not valid.
-
-    Runs the order check, the file limit and the file start and end of
-    ``melting_guard.check_temperature_path`` on the curves of ``melting_dir``; the PALEOS curves are
-    not checked. A two-phase mantle EOS (a ``2phase`` name) stops at a pressure lower than the
-    first row, where its adiabatic gradient reads no value; any other EOS warns there.
-
-    Parameters
-    ----------
-    config : Config
-        Model configuration.
-    pres, tmp_sol, tmp_liq : np.ndarray
-        Mesh pressure [Pa] and the solidus and liquidus [K] there.
-    """
-    if uses_paleos_melting_curves(config):
-        return
-    from proteus.interior_energetics.melting_guard import STOP_GRADIENT, check_temperature_path
-    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
-
-    name = resolve_melting_dir(config)
-    paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    stop = STOP_GRADIENT if '2phase' in config.interior_struct.zalmoxis.mantle_eos else None
-    check_temperature_path(name, paths, pres, tmp_sol, tmp_liq, stop)
-
-
 def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
     """
     Load the solidus and liquidus of the mantle as functions of pressure.
@@ -707,6 +681,31 @@ def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
 
     log.debug('Mantle melting curves for the adiabat read from %s and %s', *paths)
     return curves[0], curves[1]
+
+
+def check_mesh_range(config: Config, pressure: np.ndarray) -> None:
+    """
+    Stop a mesh that leaves the valid range of the `melting_dir` curves.
+
+    Above the first row of a file the melt fraction holds the first value, but the
+    adiabatic gradient of a 2-phase mantle EOS takes the solid table, so that EOS stops
+    there too.
+
+    Parameters
+    ----------
+        config : Config
+            Model configuration.
+        pressure : np.ndarray
+            Pressure at each level [Pa].
+    """
+    from proteus.interior_energetics.melting_guard import check_files
+    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
+
+    name = resolve_melting_dir(config)
+    paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    two_phase = '2phase' in config.interior_struct.zalmoxis.mantle_eos
+    top = float(np.min(pressure)) if two_phase else None
+    check_files(name, paths, float(np.max(pressure)), top)
 
 
 def evaluate_melting_curve(curve: Callable, pressure: np.ndarray, name: str) -> np.ndarray:
@@ -887,10 +886,11 @@ class AdiabatMeltModel:
         self.profile = read_mantle_mesh(config, outdir, hf_row)
 
         solidus, liquidus = load_melting_curves(config)
+        if not uses_paleos_melting_curves(config):
+            check_mesh_range(config, self.profile.pressure)
         pres = self.profile.pressure
         self.tmp_sol = evaluate_melting_curve(solidus, pres, 'solidus')
         self.tmp_liq = evaluate_melting_curve(liquidus, pres, 'liquidus')
-        guard_melting_curves(config, pres, self.tmp_sol, self.tmp_liq)
 
         self.nabla_ad = zalmoxis_nabla_ad(config, self.eos_cache, solidus, liquidus)
 

@@ -767,9 +767,6 @@ class Proteus:
         zalmoxis_module = sys.modules.get('proteus.interior_struct.zalmoxis')
         if zalmoxis_module is not None:
             zalmoxis_module._clear_superliquidus_cache()
-        from proteus.interior_energetics.melting_guard import _warned_records
-
-        _warned_records.clear()  # each run warns again on its melting-curve set
 
         # Import things needed to run PROTEUS
         #    giant-impact accretion
@@ -1319,6 +1316,8 @@ class Proteus:
                 if pointed and os.path.isdir(pointed):
                     eos_dir_restored = pointed
             if os.path.isdir(eos_dir_restored):
+                from proteus.interior_energetics.melting_guard import warn_resumed_limits
+
                 self.directories['spider_eos_dir'] = eos_dir_restored
                 solidus_ps = os.path.join(eos_dir_restored, 'solidus_P-S.dat')
                 liquidus_ps = os.path.join(eos_dir_restored, 'liquidus_P-S.dat')
@@ -1327,6 +1326,7 @@ class Proteus:
                 if os.path.isfile(liquidus_ps):
                     self.directories['spider_liquidus_ps'] = liquidus_ps
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
+                warn_resumed_limits(self.config, eos_dir_restored)
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'

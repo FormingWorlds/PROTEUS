@@ -1168,7 +1168,11 @@ class _StopAfterPT(Exception):
 
 
 def test_exported_pt_files_hold_pressure_in_pa_and_pass_the_guard(tmp_path, monkeypatch):
-    """Round trip: the PROTEUS readers take the exported first column as pressure in Pa."""
+    """Round trip: the PROTEUS readers take the exported first column as pressure in Pa.
+
+    The export starts at 1 GPa, so a reader without a value above that row stops under a 1 bar
+    surface.
+    """
     from proteus.interior_energetics import melting_guard as mg
     from proteus.utils.data import load_melting_curve
 
@@ -1185,4 +1189,6 @@ def test_exported_pt_files_hold_pressure_in_pa_and_pass_the_guard(tmp_path, monk
         assert P_read[0] == pytest.approx(P[0] * 1e9, rel=1e-12)
         assert P_read[-1] == pytest.approx(P[-1] * 1e9, rel=1e-12)
         assert float(load_melting_curve(path)(500.0e9)) == pytest.approx(np.interp(500.0, P, T))
-    mg.check_limits(mg.range_limits('fei_2021', sol, liq), 999.0e9, 1.0e9)
+    mg.check_files('fei_2021', (sol, liq), 999.0e9)
+    with pytest.raises(mg.MeltingCurveRangeError, match='start at 1 GPa'):
+        mg.check_files('fei_2021', (sol, liq), 999.0e9, 1.0e5)

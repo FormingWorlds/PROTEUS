@@ -4,8 +4,8 @@ The module fetches the records r15728072 (``Wolf_Bower+2018``), r15728091 (``Mon
 r15728138 (``Monteux-600``), the WB 1 TPa P-S tables r19473625 and the Zalmoxis WolfBower2018
 and PALEOS-2phase tables into FWL_DATA, so it runs in the slow tier (misc shard of ``ci-nightly.yml``).
 
-Invariants checked: the limits that the P-S derivation of a run gives for each served set lie
-where the rows of the record show them; the stored file limit of ``Wolf_Bower+2018`` equals its
+Invariants checked: the range that the P-S derivation of a run gives for each served set ends
+where the rows of the record show it; the stored file limit of ``Wolf_Bower+2018`` equals its
 derived liquidus table edge; at a pressure lower than the first row of a set the Zalmoxis structure
 takes the solid density and a two-phase mantle EOS the solid adiabatic gradient, which is why both stop there.
 """
@@ -21,8 +21,6 @@ from proteus.interior_energetics import melting_guard as mg
 from tests.interior_energetics.test_melting_guard import GPA, _write_pt
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
-
-ENDS = {mg.FILE_START, mg.FILE_END}
 
 
 @pytest.fixture(scope='module')
@@ -56,29 +54,19 @@ def _pair(name):
 
 
 def _limits(tables, name):
-    """The limits of a served set from the P-S derivation of a run, keyed by check."""
+    """The range of a served set from the P-S derivation of a run; the files start at 0 GPa."""
     from proteus.interior_energetics.wrapper import _override_melting_curves_from_pt
 
     sol, liq = _pair(name)
-    limits = _override_melting_curves_from_pt(str(tables), str(sol), str(liq), name=name)
-    return {lim['check']: lim for lim in limits}
-
-
-def _ends_hold(name, lims, caplog):
-    """The served files run from 0 to 999 GPa, beyond every other limit, with no row below the floor."""
-    assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
-    starts = lims[mg.FILE_START]['starts']
-    assert [(st[1], st[3]) for st in starts] == [(0.0, 'first row')] * 2, name
-    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
-        mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
-    assert not [r for r in caplog.records if 'less than the first row' in r.getMessage()]
-    others = [lim['valid_to'] or lim['fault_at'] for c, lim in lims.items() if c not in ENDS]
-    assert max(others) < lims[mg.FILE_END]['valid_to'], name
+    _override_melting_curves_from_pt(str(tables), str(sol), str(liq), name=name)
+    limits = mg.read_limits(str(tables))
+    assert (limits['set'], limits['valid_from']) == (name, 0.0)
+    return limits
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot, caplog):
+def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot):
     """Wolf_Bower+2018 (r15728072) mapped into the 1 TPa tables r19473625.
 
     Its rows above 397 GPa (liquidus) and 870 GPa (solidus) equal T at the entropy maximum of the
@@ -87,18 +75,14 @@ def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot, caplog
     """
     from proteus.interior_energetics.wrapper import _load_spider_ps_phase_table
 
-    wb = _limits(tables, 'Wolf_Bower+2018')
-    assert set(wb) == {mg.ORDER_CHECK, mg.TABLE_EDGE_SOLIDUS, mg.TABLE_EDGE_LIQUIDUS, *ENDS}
-    assert wb[mg.TABLE_EDGE_LIQUIDUS]['valid_to'] == pytest.approx(397.0 * GPA, rel=1e-9)
-    assert wb[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(398.0 * GPA, rel=1e-9)
-    assert wb[mg.TABLE_EDGE_SOLIDUS]['fault_at'] == pytest.approx(871.0 * GPA, rel=1e-9)
-    assert wb[mg.ORDER_CHECK]['fault_at'] == pytest.approx(475.0 * GPA, rel=1e-9)
+    limits = _limits(tables, 'Wolf_Bower+2018')
+    assert limits['valid_to'] == pytest.approx(397.0 * GPA, rel=1e-9)
+    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
     sol, liq = _pair('Wolf_Bower+2018')
-    assert (
-        mg.file_limit('Wolf_Bower+2018', sol)['valid_to']
-        == (wb[mg.TABLE_EDGE_LIQUIDUS]['valid_to'])
-    )
-    _ends_hold('Wolf_Bower+2018', wb, caplog)
+    assert mg.FILE_LIMITS[sol.parent.name] == limits['valid_to']
+    order = mg.file_range('Wolf_Bower+2018', sol, liq)
+    assert order['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-9)
+    assert order['reason'] == 'the solidus lies above the liquidus'
 
     def figure():
         import matplotlib.pyplot as plt
@@ -111,11 +95,8 @@ def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot, caplog
         ax.plot(P_l[::20] / GPA, T_l[::20] / 1e3, label='liquidus')
         ax.plot(P_g[::16] / GPA, T_g.max(axis=1)[::16] / 1e3, ls=':', label='ceiling')
         ink = plt.rcParams['text.color']
-        for lim, ls, text in (
-            (wb[mg.TABLE_EDGE_LIQUIDUS], '--', 'table edge'),
-            (wb[mg.ORDER_CHECK], '-.', 'order check'),
-        ):
-            ax.axvline(lim['fault_at'] / GPA, ls=ls, color=ink, alpha=0.5, label=text)
+        for lim, ls, text in ((limits, '--', 'table edge'), (order, '-.', 'order check')):
+            ax.axvline(lim['valid_to'] / GPA, ls=ls, color=ink, alpha=0.5, label=text)
         ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [kK]', xlim=(0.0, 1000.0))
         ax.set_yticks([5.0, 10.0, 15.0])
         ax.grid(False)
@@ -135,26 +116,23 @@ def test_wolf_bower_fails_where_the_record_shows(tables, validation_plot, caplog
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_monteux_minus_600_fails_at_its_liquidus_table_edge(tables, caplog):
+def test_monteux_minus_600_ends_at_its_liquidus_table_edge(tables):
     """Monteux-600 (r15728138): the liquidus leaves the 1 TPa table at 714 GPa; no order fault."""
-    m600 = _limits(tables, 'Monteux-600')
-    assert set(m600) == {mg.TABLE_EDGE_LIQUIDUS, *ENDS}
-    assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
-    _ends_hold('Monteux-600', m600, caplog)
+    limits = _limits(tables, 'Monteux-600')
+    assert limits['valid_to'] == pytest.approx(713.0 * GPA, rel=1e-9)
+    assert limits['reason'] == 'the liquidus reaches the edge of its EOS table'
+    files = mg.file_range('Monteux-600', *_pair('Monteux-600'))
+    assert files['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_monteux_plus_600_fails_its_order_check_from_the_first_row(tables, caplog):
+def test_monteux_plus_600_has_no_valid_pressure(tables):
     """Monteux+600 (r15728091) holds the solidus 600 K above the liquidus (Monteux et al. 2016, Eq. 10)."""
-    m_plus = _limits(tables, 'Monteux+600')
-    assert set(m_plus) == {mg.ORDER_CHECK, mg.TABLE_EDGE_LIQUIDUS, *ENDS}
-    assert m_plus[mg.ORDER_CHECK]['valid_to'] is None
-    assert m_plus[mg.ORDER_CHECK]['fault_at'] == 0.0
-    assert m_plus[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(617.0 * GPA, rel=1e-9)
-    _ends_hold('Monteux+600', m_plus, caplog)
-    with pytest.raises(mg.MeltingCurveRangeError, match='solidus above liquidus from 0 GPa'):
-        mg.check_limits(list(m_plus.values()), 10.0 * GPA)
+    limits = _limits(tables, 'Monteux+600')
+    assert limits['valid_to'] == 0.0
+    with pytest.raises(mg.MeltingCurveRangeError, match='the solidus lies above the liquidus'):
+        mg.check_range(limits, 10.0 * GPA)
 
 
 @pytest.mark.physics_invariant

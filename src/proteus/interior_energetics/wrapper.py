@@ -25,15 +25,12 @@ from proteus.interior_energetics.common import (
     finish_snapshot,
 )
 from proteus.interior_energetics.melting_guard import (
-    FLOOR_START,
     MARGIN,
-    TABLE_EDGE_LIQUIDUS,
-    TABLE_EDGE_SOLIDUS,
     check_structure,
-    make_limit,
-    order_limit,
-    range_limits,
-    valid_to,
+    file_range,
+    last_valid,
+    lower_end,
+    read_pt_curve,
     write_limits,
 )
 from proteus.interior_struct.common import solvus_radius
@@ -470,13 +467,8 @@ def _derive_ps_melting_curve(
           - ``max_inversion_residual_K``: maximum |T_recovered -
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
-          - ``P_valid_from``, ``T_valid_from``: pressure [Pa] and temperature
-            [K] of the first row above the T floor (rows at the top below it
-            start the curve lower down; all rows below it: the first row)
-          - ``P_valid_to``, ``P_fault``: pressure [Pa] of the last row from
-            ``P_valid_from`` inside the T range of the table and of the first row
-            outside it (relative margin ``MARGIN``; see
-            ``melting_guard.valid_to``); None when no row is.
+          - ``P_valid_to``: pressure [Pa] of the last row before the first one
+            at or above the T ceiling of the table, or past its P grid.
 
     Notes
     -----
@@ -488,12 +480,7 @@ def _derive_ps_melting_curve(
     grid (~125 points for the standard 1TPa-dK09 lookup), giving
     ~10 K precision in T at 100 GPa.
     """
-    pt = np.loadtxt(pt_path, comments='#')
-    if pt.ndim != 2 or pt.shape[1] != 2:
-        raise ValueError(f'{pt_path}: expected 2-column (P, T) format, got shape {pt.shape}')
-    pt = pt[np.argsort(pt[:, 0], kind='stable')]  # SPIDER and Aragog read ascending P
-    P_target = pt[:, 0]
-    T_target = pt[:, 1]
+    P_target, T_target = read_pt_curve(pt_path)
 
     P_grid, S_grid, T_grid = _load_spider_ps_phase_table(phase_table_path)
     # Sort P_target into the grid range; clip outside.
@@ -514,8 +501,7 @@ def _derive_ps_melting_curve(
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
-    above = np.zeros(len(P_clipped), dtype=bool)
-    floor = np.zeros(len(P_clipped), dtype=bool)
+    at_edge = P_target > P_grid[-1]
     residuals = []
     S_out = np.empty_like(P_clipped)
     # Pre-find P bracket indices for efficiency
@@ -539,14 +525,11 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
-        # A row on the floor or ceiling within round-off, or beyond the P grid, is at the table edge.
-        lo, hi = T_col_sorted[0], T_col_sorted[-1]
-        above[i] = T_target[i] >= hi * (1.0 - MARGIN) or P_target[i] > P_grid[-1]
-        floor[i] = T_target[i] <= lo * (1.0 + MARGIN)
-        if T_target[i] < lo:
+        at_edge[i] |= T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
+        if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
-        elif T_target[i] > hi:
+        elif T_target[i] > T_col_sorted[-1]:
             S_out[i] = S_sorted[-1]
             n_clip_above += 1
         else:
@@ -588,13 +571,8 @@ def _derive_ps_melting_curve(
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
+        'P_valid_to': last_valid(P_target, at_edge),
     }
-    # Floor rows at the top start the curve lower down; a floor row below a valid row ends it.
-    top = 0 if floor.all() else int(np.argmin(floor))
-    summary['P_valid_from'] = float(P_target[top])
-    summary['T_valid_from'] = float(T_target[top])
-    bad = above | floor
-    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target[top:], bad[top:])
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -612,9 +590,9 @@ def _override_melting_curves_from_pt(
     *,
     label_prefix: str = '',
     name: str = '',
-) -> list[dict]:
+) -> None:
     """Replace existing P-S melting curves in ``eos_dir`` with derivations
-    from the configured P-T file, and return the pressure limits of the pair.
+    from the configured P-T file.
 
     This is the single-source-of-truth glue: regardless of whether
     the P-S melting curves were byte-copied from the WB+2018 distribution
@@ -626,11 +604,8 @@ def _override_melting_curves_from_pt(
     points, and the change in T_sol(135 GPa) before/after the override
     (when applicable). All warnings flow through the standard logger.
 
-    Returns the failed checks of the set ``name`` (order check, table edge of
-    each curve), its file start (raised past rows held at the T floor of the
-    table) and its file end as ``melting_guard.make_limit`` records, and
-    writes them to ``melting_guard.LIMITS_FILE`` in ``eos_dir`` for a resumed
-    run; empty when the phase tables are missing.
+    Writes the valid pressure range of the set ``name`` to
+    ``melting_guard.LIMITS_FILE`` in ``eos_dir``.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -643,9 +618,8 @@ def _override_melting_curves_from_pt(
             label_prefix,
             eos_dir,
         )
-        return []
+        return
 
-    order = order_limit(name, solidus_pt_path, liquidus_pt_path)
     log.info(
         'override_melting %s: deriving P-S melting tables from %s / %s via %s + %s',
         label_prefix,
@@ -689,20 +663,18 @@ def _override_melting_curves_from_pt(
             summary_liq['n_clipped_below'],
             summary_liq['n_clipped_above'],
         )
-    limits = [] if order is None else [order]
-    for check, summary in (
-        (TABLE_EDGE_SOLIDUS, summary_sol),
-        (TABLE_EDGE_LIQUIDUS, summary_liq),
-    ):
-        if summary['P_fault'] is not None:
-            limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
-    start, end = range_limits(name, solidus_pt_path, liquidus_pt_path)
-    for row, summary in zip(start['starts'], (summary_sol, summary_liq)):
-        if summary['P_valid_from'] > row[1]:
-            row[1:] = [summary['P_valid_from'], summary['T_valid_from'], FLOOR_START]
-    limits += [start, end]
+
+    limits = file_range(name, solidus_pt_path, liquidus_pt_path)
+    for curve, summary in (('solidus', summary_sol), ('liquidus', summary_liq)):
+        reason = f'the {curve} reaches the edge of its EOS table'
+        lower_end(limits, summary['P_valid_to'], reason)
     write_limits(eos_dir, limits)
-    return limits
+    if limits['valid_from'] > 1e5:
+        log.warning(
+            'melting curves %r start at %.6g GPa; the solver holds the first value at lower pressure',
+            name,
+            limits['valid_from'] / 1e9,
+        )
 
 
 def _is_spider_ps_format(path: str) -> bool:
@@ -817,7 +789,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
         if not missing:
             log.debug('spider_eos_dir already populated at %s, reusing', existing)
             if derive_melting:
-                dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
+                _override_melting_curves_from_pt(
                     existing,
                     str(sol_pt_path),
                     str(liq_pt_path),
@@ -889,7 +861,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
             if not os.path.isfile(dst):
                 shutil.copy2(src, dst)
         if derive_melting:
-            dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
+            _override_melting_curves_from_pt(
                 target_dir,
                 str(sol_pt_path),
                 str(liq_pt_path),
@@ -943,7 +915,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                 if not os.path.isfile(dst):
                     shutil.copy2(src, dst)
             if derive_melting:
-                dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
+                _override_melting_curves_from_pt(
                     target_dir,
                     str(sol_pt_path),
                     str(liq_pt_path),
@@ -978,20 +950,14 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
     )
 
 
-def _store_mantle_pressure_range(dirs: dict, int_o: Interior_t) -> None:
-    """Store the highest and lowest mantle pressure [Pa] of an interior solve in ``dirs``.
+def _store_mantle_pressure(dirs: dict, int_o: Interior_t) -> None:
+    """Store the highest mantle pressure [Pa] of a SPIDER structure in ``dirs``.
 
-    The Aragog basic nodes when present, else ``int_o.pres`` (SPIDER also writes its basic-node
-    P_cmb to the row).
+    Aragog writes no ``P_cmb`` to the row, so its basic nodes give the value.
     """
-    solver = getattr(int_o, 'aragog_solver', None)
-    P_basic = getattr(solver, '_P_basic_flat', None)
-    if solver is not None and P_basic is None:
-        log.warning(
-            'the Aragog solver holds no _P_basic_flat; the guard takes the staggered rows'
-        )
-    P = np.asarray(int_o.pres if P_basic is None else P_basic, dtype=float)
-    dirs['mantle_pressure_max'], dirs['mantle_pressure_min'] = float(P.max()), float(P.min())
+    solver = int_o.aragog_solver
+    P = int_o.pres if solver is None else solver._P_basic_flat
+    dirs['mantle_pressure_max'] = float(np.max(P))
 
 
 def determine_interior_radius(
@@ -1046,7 +1012,7 @@ def determine_interior_radius(
         # and Zalmoxis structure paths, which all populate M_ele and M_planet.
         calc_target_elemental_inventories(dirs, config, hf_row)
         update_planet_mass(hf_row)
-        _store_mantle_pressure_range(dirs, int_o)
+        _store_mantle_pressure(dirs, int_o)
         log.info('R_int: %.1e m  = %.3f R_earth', hf_row['R_int'], hf_row['R_int'] / R_earth)
         return
 
@@ -1125,7 +1091,7 @@ def determine_interior_radius(
     calculate_core_mass(hf_row, config)
     run_interior(dirs, config, hf_all, hf_row, int_o)
     update_gravity(hf_row)
-    _store_mantle_pressure_range(dirs, int_o)
+    _store_mantle_pressure(dirs, int_o)
 
     # Result
     log.info('Found solution for interior structure')
@@ -1779,7 +1745,6 @@ def determine_interior_radius_with_zalmoxis(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
-    mass: float | None = None,
 ):
     """Determine the interior radius (R_int) of the planet using Zalmoxis.
 
@@ -2632,26 +2597,6 @@ def solve_structure(
     thermal_solve: bool = True,
     mass: float | None = None,
 ):
-    """Solve the planet structure, then check the mantle against its melting-curve limits.
-
-    Parameters are those of ``_solve_structure``; raises
-    ``melting_guard.MeltingCurveRangeError`` when the mantle reaches a pressure at
-    which the configured melting curves are not valid.
-    """
-    result = _solve_structure(dirs, config, hf_all, hf_row, outdir, thermal_solve, mass)
-    check_structure(dirs, hf_row, config)
-    return result
-
-
-def _solve_structure(
-    dirs: dict,
-    config: Config,
-    hf_all: pd.DataFrame,
-    hf_row: dict,
-    outdir: str,
-    thermal_solve: bool = True,
-    mass: float | None = None,
-):
     """Solve for the planet structure based on the method set in the configuration file.
 
     If the structure is set by the radius, then this is trivial because the radius is used
@@ -2675,6 +2620,11 @@ def _solve_structure(
         structure only (default is True).
     mass : float or None, optional
         Interior mass [kg] of a dummy structure; another structure module refuses it.
+
+    Raises
+    ------
+    melting_guard.MeltingCurveRangeError
+        The mantle leaves the valid pressure range of the melting curves the run reads.
     """
     if mass is not None and config.interior_struct.module != 'dummy':
         raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
@@ -2683,7 +2633,7 @@ def _solve_structure(
         # Choose the method to determine the interior radius
         match config.interior_struct.module:
             case 'dummy':
-                return determine_interior_radius_with_dummy(
+                determine_interior_radius_with_dummy(
                     dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve, mass=mass
                 )
             case 'spider':
@@ -2691,7 +2641,7 @@ def _solve_structure(
                     raise ValueError(
                         "interior_struct.module = 'spider' does not support thermal_solve=False"
                     )
-                return determine_interior_radius(dirs, config, hf_all, hf_row, outdir)
+                determine_interior_radius(dirs, config, hf_all, hf_row, outdir)
             case 'zalmoxis':
                 # Zalmoxis computes its own radius; temporarily disable orbital
                 # feedback during structure solve (restored after return).
@@ -2705,14 +2655,16 @@ def _solve_structure(
                             'the simulation from terminating. Consider phi_crit >= 0.01.',
                             config.params.stop.solid.phi_crit,
                         )
-                    return determine_interior_radius_with_zalmoxis(
+                    determine_interior_radius_with_zalmoxis(
                         dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
                     )
                 finally:
                     config.orbit.module = _orig_orbit_module
-        raise ValueError(
-            f"Invalid structure interior module selected '{config.interior_struct.module}'"
-        )
+            case _:
+                raise ValueError(
+                    f"Invalid structure interior module selected '{config.interior_struct.module}'"
+                )
+        check_structure(dirs, hf_row, config)
 
     else:
         raise ValueError('planet.mass_tot must be set to solve for the interior structure')

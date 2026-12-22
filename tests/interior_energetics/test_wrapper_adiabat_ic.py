@@ -108,10 +108,11 @@ def _config(
     and the Zalmoxis mantle EOS string used to resolve the PALEOS tables.
     """
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(module=module),
+        interior_energetics=SimpleNamespace(module=module, const_properties=False),
         planet=SimpleNamespace(temperature_mode=temperature_mode),
         interior_struct=SimpleNamespace(
             module=struct_module,
+            melting_dir=None,
             zalmoxis=SimpleNamespace(mantle_eos='PALEOS:MgSiO3'),
         ),
     )
@@ -875,10 +876,13 @@ def _equilibrate_config(
     convergence comparisons read real floats.
     """
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(module=module, num_levels=num_levels),
+        interior_energetics=SimpleNamespace(
+            module=module, num_levels=num_levels, const_properties=False
+        ),
         planet=SimpleNamespace(temperature_mode=temperature_mode),
         interior_struct=SimpleNamespace(
             module=struct_module,
+            melting_dir=None,
             zalmoxis=SimpleNamespace(
                 mantle_eos='PALEOS:MgSiO3',
                 equilibrate_max_iter=max_iter,
@@ -1269,10 +1273,13 @@ def _monotonic_config(
     and every change-based threshold is left high so the ceiling is the trigger.
     """
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(module=module, num_levels=50),
+        interior_energetics=SimpleNamespace(
+            module=module, num_levels=50, const_properties=False
+        ),
         planet=SimpleNamespace(temperature_mode=temperature_mode),
         interior_struct=SimpleNamespace(
             module=struct_module,
+            melting_dir=None,
             zalmoxis=SimpleNamespace(
                 mantle_eos='PALEOS:MgSiO3',
                 update_interval=1000.0,
