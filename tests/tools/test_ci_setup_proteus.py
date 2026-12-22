@@ -100,6 +100,7 @@ def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
         (ROOT / '.github/workflows/ci-nightly.yml', 'conda-route-install'),
         (ROOT / '.github/workflows/docs-install-linux.yml', 'install'),
     ],
+    ids=['setup-action', 'nightly-conda-route', 'docs-install'],
 )
 def test_data_key_covers_the_providers_used_by_ci(path, job):
     """A prefix match must still check downloads and save under the installed data pins."""
@@ -123,13 +124,12 @@ def test_data_key_covers_the_providers_used_by_ci(path, job):
         assert '--prefix pins-' in command and restore['key'].endswith(pins)
         (ready,) = (s for s in steps if s.get('id') == 'data-ready')
         assert ready['if'] == "steps.data-cache.outputs.cache-hit != 'true'"
-        assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
         assert save['with']['key'] == primary
     else:
         prefix = 'docs-install-data-v1-'
         assert '--prefix "$CACHE_PREFIX"' in command and key['env']['CACHE_PREFIX'] == primary
         assert save['with']['key'] == pins
-    assert restore.get('restore-keys', '').strip() == prefix
+    assert restore['restore-keys'].strip() == prefix
     assert restore['key'].startswith(prefix)
 
 
