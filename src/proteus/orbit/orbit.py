@@ -18,6 +18,12 @@ from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
     update_orbital_energy_rate,
 )
+from proteus.orbit.response import (
+    ResponseTable,
+    planet_response,
+    response_outdated,
+    sign_width,
+)
 from proteus.utils.constants import const_G, secs_per_year
 from proteus.utils.helper import UpdateStatusfile
 
@@ -131,19 +137,15 @@ def evolve_orbit_star(
             time in years for this call
     """
     model = config.orbit.star_planet_model
-    solver = config.orbit.solver
 
     if model == 'sp0d':
         sp0d(hf_row, interior_o.dt, config)
-        return
+
+    elif model == 'sp1d' and config.orbit.module == 'obliqua':
+        _follow_response(hf_row, config, dirs, tides_o, interior_o)
 
     elif model == 'sp1d':
-
-        def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            sp1d(hf_row, tides_o, dt_yr, config)
-            return None
-
-        needs_c_planet = True
+        _advance_sp1d(hf_row, config, dirs, tides_o, interior_o)
 
     elif model == 'parameterized':
         _warn_if_migration_window_unresolved(hf_row, config, interior_o.dt)
@@ -159,11 +161,95 @@ def evolve_orbit_star(
                 f'a = {hf_row["semimajorax"]:.6e} m, e = {hf_row["eccentricity"]:.6f}, '
                 f'periapsis = {periapsis:.6e} m, R_star = {hf_row.get("R_star", 0.0):.6e} m'
             )
-        return
 
     else:
         UpdateStatusfile(dirs, 26)
         raise ValueError(f'unrecognised star_planet_model: {model!r}')
+
+
+def _follow_response(
+    hf_row: dict, config: Config, dirs: dict, tides_o: Tides_t, interior_o: Interior_t
+):
+    """Advance sp1d with a tidal loss that holds at the present rotation.
+
+    The step first runs with the Love numbers of the last tidal call. When a forcing
+    frequency moves too far for them (``response_outdated``), the whole step runs again
+    with the loss of the planet as a function of frequency. The first run leaves no trace.
+    See "Response at the present rotation" in docs/Explanations/orbit.md.
+
+    Parameters
+    ----------
+        hf_row : dict
+            Dictionary of current runtime variables
+        config : Config
+            Configuration options
+        dirs : dict
+            Dictionary of directories
+        tides_o : Tides_t
+            Tides object with the modes and Love numbers of the last tidal call
+        interior_o : Interior_t
+            Interior object; interior_o.dt is the length of the step in years
+    """
+    modes = tides_o.get(primary='planet', perturber='star').nmk
+    # The orbital frequency of the tidal call fixes the mass sum for the whole step
+    mean_motion = 2 * np.pi / hf_row['orbital_period']
+    grav_param = mean_motion**2 * hf_row['semimajorax'] ** 3
+
+    def outdated(path):
+        spin, sma = np.hstack(path)
+        return response_outdated(spin, np.sqrt(grav_param / sma**3), modes)
+
+    path = [np.array([[2 * np.pi / hf_row['axial_period']], [hf_row['semimajorax']]])]
+    if not outdated(path):
+        kept, dt_yr = dict(hf_row), tides_o.dt_yr
+        path += _advance_sp1d(kept, config, dirs, tides_o, interior_o)
+        if not outdated(path):
+            hf_row.update(kept)
+            return
+        tides_o.dt_yr = dt_yr
+
+    response = planet_response(hf_row, dirs, interior_o, config, modes)
+    _advance_sp1d(hf_row, config, dirs, tides_o, interior_o, response, grav_param)
+
+
+def _advance_sp1d(
+    hf_row: dict,
+    config: Config,
+    dirs: dict,
+    tides_o: Tides_t,
+    interior_o: Interior_t,
+    response: ResponseTable | None = None,
+    grav_param: float | None = None,
+) -> list:
+    """Advance sp1d over the step with the adaptive-substep controller.
+
+    Parameters
+    ----------
+        hf_row : dict
+            Dictionary of current runtime variables
+        config : Config
+            Configuration options
+        dirs : dict
+            Dictionary of directories
+        tides_o : Tides_t
+            Tides object with the modes and Love numbers of the last tidal call
+        interior_o : Interior_t
+            Interior object; interior_o.dt is the length of the step in years
+        response : ResponseTable, optional
+            Loss of the planet as a function of frequency; see ``sp1d``
+        grav_param : float, optional
+            Gravitational parameter of the orbit [m^3/s^2]; see ``sp1d``
+
+    Returns
+    -------
+        path : list
+            Spin [rad/s] and semi-major axis [m] at the accepted points of each substep
+    """
+    solver = config.orbit.solver
+    path = []
+
+    def step_fn(hf_row, dt_yr, t_elapsed_yr):
+        return sp1d(hf_row, tides_o, dt_yr, config, response, grav_param)
 
     def rel_change_fn(attempt, hf_row):
         # A relative-change ratio needs a finite, nonzero prior value.
@@ -200,14 +286,16 @@ def evolve_orbit_star(
         dirs,
         tides_o,
         interior_o,
-        model,
+        'sp1d',
         step_fn,
         _state_is_valid_star,
         rel_change_fn,
         rel_change_limits,
-        needs_c_planet=needs_c_planet,
+        needs_c_planet=True,
+        on_accept_fn=lambda _, points: path.append(points),
         log_label='evolve_orbit_star',
     )
+    return path
 
 
 def sp0d(hf_row: dict, dt: float, config: Config):
@@ -288,7 +376,149 @@ def sp0d(hf_row: dict, dt: float, config: Config):
     hf_row['eccentricity'] = sol.y[1][-1]
 
 
-def sp1d(hf_row, tides_o, dt, config: Config):
+def _dense_love(nmk, LNk, m_target, kmin, kmax):
+    """Love numbers of order m_target for every harmonic from kmin to kmax; 0 without a mode."""
+    # Sparse-mode-safe (real tidal data need not have a row for every
+    # integer s in [kmin, kmax]) AND folds in the m=0/s<0 modes that
+    # Obliqua's own emission only supplies for s>=0.
+    n_k = kmax - kmin + 1
+    mask = (nmk[:, 1] == m_target) & (nmk[:, 2] >= kmin) & (nmk[:, 2] <= kmax)
+    dense = np.zeros(n_k, dtype=complex)
+    dense[(nmk[mask, 2] - kmin).astype(int)] = LNk[mask]
+    if m_target == 0:
+        pos_mask = mask & (nmk[:, 2] > 0)
+        s_pos = nmk[pos_mask, 2].astype(int)
+        neg_idx = -s_pos - kmin
+        valid = (neg_idx >= 0) & (neg_idx < n_k)
+        dense[neg_idx[valid]] = np.conj(LNk[pos_mask][valid])
+    return dense
+
+
+def _kept_loss(LNk_m0, LNk_m2):
+    """Loss of the last tidal call, with the sign of the present forcing frequency."""
+    loss_m0, loss_m2 = np.abs(LNk_m0.imag), np.abs(LNk_m2.imag)
+
+    def loss(sigma_0, sigma_2, mean_motion):
+        width = sign_width(mean_motion)
+        return loss_m0 * np.tanh(sigma_0 / width), loss_m2 * np.tanh(sigma_2 / width)
+
+    return loss
+
+
+def _sp1d_rates(z, p, loss):
+    """Rates of spin, semi-major axis and eccentricity, and the tidal power.
+
+    Correia & Valente (2022), Eqs. 131-135, for a spin axis normal to the orbit.
+
+    Parameters
+    ----------
+        z : sequence
+            Spin [rad/s], semi-major axis [m] and eccentricity
+        p : dict
+            Masses M_p, M_s [kg], radius R_p [m], moment of inertia C_p [kg m^2] and
+            gravitational constant G of the orbit, with the harmonic range kmin, kmax
+        loss : callable
+            Loss -Im k2 of the modes with m = 0 and m = 2, from their forcing frequencies
+            and the mean motion [rad/s]
+
+    Returns
+    -------
+        rates : list
+            Rates of the 3 unknowns, per second
+        power : float
+            Tidal power [W]
+    """
+    Omega_p, a, e = z
+    e_safe = min(
+        max(e, 1e-12), 1.0 - 1e-9
+    )  # symmetric: also guards e briefly exceeding 1 during a solver trial
+
+    # Basic Orbital and Physical Parameters
+    n_mm = np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / a**3)
+
+    # Tidal scaling factors
+    E_p = n_mm * (p['M_s'] / p['M_p']) * (p['R_p'] / a) ** 5
+    I_p = (p['G'] * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
+
+    k, X_all = get_all_m_hansen(e_safe, 2, p['kmin'], p['kmax'])
+    s_arr = k.astype(float)
+    sigma_0 = -s_arr * n_mm
+    sigma_p2 = 2 * Omega_p - s_arr * n_mm
+
+    K_p0, K_p2 = loss(sigma_0, sigma_p2, n_mm)
+
+    X_0 = X_all[0]
+    X_2 = X_all[2]
+    X0_sq = X_0**2
+    X2_sq = X_2**2
+    sqrt_e = np.sqrt(1.0 - e_safe**2)
+
+    dOmega_p = np.sum(K_p2 * X2_sq)
+    da_p = np.sum(s_arr * (K_p0 * X0_sq + 3.0 * K_p2 * X2_sq))
+    de_p = np.sum(K_p0 * X0_sq * s_arr * sqrt_e - 3.0 * K_p2 * X2_sq * (2.0 - s_arr * sqrt_e))
+
+    sqrt_term = np.sqrt(1.0 - e_safe**2)
+    da_dt_p = a * (E_p / 2.0) * da_p
+    de_dt_p = (E_p * sqrt_term / (4.0 * e_safe)) * de_p
+    # Planar secular tidal spin
+    domega_dt = -(3.0 * I_p / (2.0 * p['C_p'])) * dOmega_p
+
+    power = I_p * np.sum(sigma_0 * K_p0 * X0_sq + 3.0 * sigma_p2 * K_p2 * X2_sq) / 4
+    return [domega_dt, da_dt_p, de_dt_p], power
+
+
+def _angular_momentum(z, p):
+    """Angular momentum of the orbit and the spin of the planet [kg m^2/s]."""
+    Omega_p, a, e = z
+    return p['C_p'] * Omega_p + (p['M_p'] * p['M_s']) / (p['M_p'] + p['M_s']) * np.sqrt(
+        p['G'] * (p['M_p'] + p['M_s']) * a * (1 - e**2)
+    )
+
+
+def _missed_resonance(states, p, response) -> bool:
+    """Whether the solver jumped over a resonance that holds the spin.
+
+    The torque of a mode changes sign with its forcing frequency. When its peak is larger
+    than the torque of the other modes, the spin cannot pass. A solver step across the
+    whole peak does not see it, so the rate is checked at the samples of the response
+    between the 2 accepted states.
+
+    Parameters
+    ----------
+        states : ndarray
+            Spin [rad/s], semi-major axis [m] and eccentricity, one column per accepted point
+        p : dict
+            Parameters of ``_sp1d_rates``
+        response : ResponseTable
+            Loss of the planet as a function of frequency
+    """
+    k = np.arange(p['kmin'], p['kmax'] + 1)
+    mean_motion = np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / states[1] ** 3)
+    sigma = 2 * states[0] - np.outer(k, mean_motion)
+    samples = np.concatenate([-response.sigma[::-1], response.sigma])
+    for mode, i in np.argwhere(sigma[:, :-1] * sigma[:, 1:] < 0):
+        low, high = sorted(sigma[mode, i : i + 2])
+        for between in samples[(samples > low) & (samples < high)]:
+            spin = (between + k[mode] * mean_motion[i]) / 2
+            (spin_rate, sma_rate, _), _ = _sp1d_rates(
+                (spin, *states[1:, i]), p, _present_loss(response)
+            )
+            drift = 2 * spin_rate + 1.5 * k[mode] * mean_motion[i] * sma_rate / states[1, i]
+            if drift * (sigma[mode, i + 1] - sigma[mode, i]) <= 0:
+                return True
+    return False
+
+
+def _present_loss(response):
+    """Loss of the planet at the present forcing frequency of each mode."""
+
+    def loss(sigma_0, sigma_2, mean_motion):
+        return response(sigma_0), response(sigma_2)
+
+    return loss
+
+
+def sp1d(hf_row, tides_o, dt, config: Config, response=None, grav_param=None):
     """Evolve the planet's semi-major axis, eccentricity, and spin under
     planetary tides raised by the star, via Correia & Valente (2022);
     angular-momentum-conserving by construction. Structurally identical to
@@ -307,6 +537,25 @@ def sp1d(hf_row, tides_o, dt, config: Config):
             Configuration options; reads config.orbit.solver for the
             solve_ivp method/rtol/atol, shared with every other
             orbital-evolution model.
+        response : ResponseTable, optional
+            Loss of the planet as a function of frequency. Without it, each mode keeps
+            the loss of the last tidal call, with the sign of its present frequency.
+        grav_param : float, optional
+            Gravitational parameter of the orbit [m^3/s^2] of a step with ``response``,
+            from the orbital frequency of the last tidal call. A mode that is static in
+            that call is then static in the solver too.
+
+    Returns
+    -------
+        path : ndarray
+            Spin [rad/s] (row 0) and semi-major axis [m] (row 1) at the accepted points
+
+    Raises
+    ------
+        FloatingPointError
+            If a step with ``response`` jumped over a resonance that holds the spin
+        RuntimeError
+            If a step with ``response`` changes the angular momentum or gains energy
     """
 
     # Convert time to seconds
@@ -318,148 +567,61 @@ def sp1d(hf_row, tides_o, dt, config: Config):
     ecc = float(hf_row['eccentricity'])
 
     # Setup Initial State and Parameters
-    y0 = [
-        axial_p,
-        sma,
-        ecc,
-    ]
-
-    params = {
-        'M_p': hf_row['M_int'],
-        'M_s': hf_row['M_star'],
-        'R_p': hf_row['R_int'],
-        'R_s': hf_row['R_star'],
-        'C_p': hf_row['C_int'],
-    }
+    y0 = np.array([axial_p, sma, ecc])
 
     # Retrieve tidal mode information from tides_o object
     nmk_p = np.asarray(tides_o.get(primary='planet', perturber='star').nmk)
     LNk_p = np.asarray(tides_o.get(primary='planet', perturber='star').LNk)
 
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk_p)
-    n_k = kmax - kmin + 1
 
-    def _dense_love(nmk, LNk, m_target):
-        # Sparse-mode-safe (real tidal data need not have a row for every
-        # integer s in [kmin, kmax]) AND folds in the m=0/s<0 modes that
-        # Obliqua's own emission only supplies for s>=0.
-        mask = (nmk[:, 1] == m_target) & (nmk[:, 2] >= kmin) & (nmk[:, 2] <= kmax)
-        dense = np.zeros(n_k, dtype=complex)
-        dense[(nmk[mask, 2] - kmin).astype(int)] = LNk[mask]
-        if m_target == 0:
-            pos_mask = mask & (nmk[:, 2] > 0)
-            s_pos = nmk[pos_mask, 2].astype(int)
-            neg_idx = -s_pos - kmin
-            valid = (neg_idx >= 0) & (neg_idx < n_k)
-            dense[neg_idx[valid]] = np.conj(LNk[pos_mask][valid])
-        return dense
+    params = {
+        'M_p': hf_row['M_int'],
+        'M_s': hf_row['M_star'],
+        'R_p': hf_row['R_int'],
+        'C_p': hf_row['C_int'],
+        'G': const_G,
+        'kmin': kmin,
+        'kmax': kmax,
+    }
 
-    LNk_p_m0 = _dense_love(nmk_p, LNk_p, 0)
-    LNk_p_m2 = _dense_love(nmk_p, LNk_p, 2)
-
-    def domega_dt(I_j, C_j, sum_dOmega):
-        """Planar secular tidal spin"""
-        return -(3.0 * I_j / (2.0 * C_j)) * sum_dOmega
-
-    def smooth_sign(sigma, scale=1e-12):
-        """Smooth approximation to sign(sigma) using tanh to avoid solver kinks."""
-        return np.tanh(sigma / scale)
-
-    def dE_dt(z, p):
-        """Tidal energy dissipation rate"""
-
-        Omega_p, a, e = z
-        e_safe = min(
-            max(e, 1e-12), 1.0 - 1e-9
-        )  # symmetric: also guards e briefly exceeding 1 during a solver trial
-
-        # Basic Orbital and Physical Parameters
-        n_mm = np.sqrt(const_G * (p['M_p'] + p['M_s']) / a**3)
-        I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
-
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
-        s_arr = k.astype(float)
-
-        X_0 = X_all[0]
-        X_2 = X_all[2]
-        X0_sq = X_0**2
-        X2_sq = X_2**2
-
-        K_p0 = -LNk_p_m0.imag
-        K_p2 = -LNk_p_m2.imag
-
-        dE_orb_p = I_p * n_mm * np.sum(s_arr * (K_p0 * X0_sq + 3.0 * K_p2 * X2_sq)) / 4
-
-        dE_rot_p = -I_p * 3 * Omega_p * np.sum(K_p2 * X2_sq) / 2
-
-        return -(dE_orb_p + dE_rot_p)
-
-    def orbitals(t, z, p):
-        Omega_p, a, e = z
-        e_safe = min(
-            max(e, 1e-12), 1.0 - 1e-9
-        )  # symmetric: also guards e briefly exceeding 1 during a solver trial
-
-        # Basic Orbital and Physical Parameters
-        n_mm = np.sqrt(const_G * (p['M_p'] + p['M_s']) / a**3)
-
-        # Tidal scaling factors
-        E_p = n_mm * (p['M_s'] / p['M_p']) * (p['R_p'] / a) ** 5
-        I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
-
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
-        s_arr = k.astype(float)
-        sig_scale = max(1e-12, 1e-4 * n_mm)
-        sigma_0 = -s_arr * n_mm
-        sigma_p2 = 2 * Omega_p - s_arr * n_mm
-
-        K_p0 = np.abs(LNk_p_m0.imag) * smooth_sign(sigma_0, sig_scale)
-        K_p2 = np.abs(LNk_p_m2.imag) * smooth_sign(sigma_p2, sig_scale)
-
-        X_0 = X_all[0]
-        X_2 = X_all[2]
-        X0_sq = X_0**2
-        X2_sq = X_2**2
-        sqrt_e = np.sqrt(1.0 - e_safe**2)
-
-        dOmega_p = np.sum(K_p2 * X2_sq)
-        da_p = np.sum(s_arr * (K_p0 * X0_sq + 3.0 * K_p2 * X2_sq))
-        de_p = np.sum(
-            K_p0 * X0_sq * s_arr * sqrt_e - 3.0 * K_p2 * X2_sq * (2.0 - s_arr * sqrt_e)
-        )
-
-        sqrt_term = np.sqrt(1.0 - e_safe**2)
-        da_dt_p = a * (E_p / 2.0) * da_p
-        de_dt_p = (E_p * sqrt_term / (4.0 * e_safe)) * de_p
-
-        return [
-            domega_dt(I_p, p['C_p'], dOmega_p),
-            da_dt_p,
-            de_dt_p,
-        ]
+    solver = config.orbit.solver
+    tolerance = {'rtol': solver.rtol, 'atol': solver.atol}
+    if response is None:
+        unit = np.ones(3)
+        loss = _kept_loss(*(_dense_love(nmk_p, LNk_p, m, kmin, kmax) for m in (0, 2)))
+    else:
+        # A resonance can be 1e-7 of the spin wide: the solver needs unknowns of order 1
+        unit = np.array([axial_p, sma, 1.0])
+        tolerance = {'rtol': 1e-8, 'atol': 1e-13}
+        params['G'] = grav_param / (params['M_p'] + params['M_s'])
+        loss = _present_loss(response)
 
     # Integration
-    solver = config.orbit.solver
     log.debug('Integrating the sp1d orbital model with solve_ivp')
     sol = solve_ivp(
-        fun=lambda t, y: orbitals(t, y, params),
+        fun=lambda t, y: np.array(_sp1d_rates(y * unit, params, loss)[0]) / unit,
         t_span=(0, dt),
-        y0=y0,
+        y0=y0 / unit,
         model='sp1d',
         method=solver.method,
-        rtol=solver.rtol,
-        atol=solver.atol,
+        **tolerance,
     )
+    states = sol.y * unit[:, None]
 
-    # Compute total angular momentum at the end of the integration
-    L_final = params['C_p'] * sol.y[0][-1] + (params['M_p'] * params['M_s']) / (
-        params['M_p'] + params['M_s']
-    ) * np.sqrt(
-        const_G * (params['M_p'] + params['M_s']) * sol.y[1][-1] * (1 - sol.y[2][-1] ** 2)
-    )
+    # Total angular momentum at the end and tidal power at the start of the integration
+    L_final = _angular_momentum(states[:, -1], params)
+    dE_tide_p = _sp1d_rates(y0, params, loss)[1]
 
-    # Compute total energy dissipated by tides over the time step
-    dE_tide_p = dE_dt(y0, params)
+    if response is not None:
+        if _missed_resonance(states, params, response):
+            raise FloatingPointError('The spin jumped over a resonance that holds it')
+        L_start = _angular_momentum(y0, params)
+        if not (abs(L_final / L_start - 1) < 1e-9 and dE_tide_p >= 0):
+            raise RuntimeError(
+                f'Tides changed the angular momentum by {L_final - L_start:.3e} of '
+                f'{L_start:.3e} kg m^2/s, with a tidal power of {dE_tide_p:.3e} W'
+            )
 
     # log energy per surface area for debugging
     energy_per_area = dE_tide_p / (4 * np.pi * params['R_p'] ** 2)
@@ -468,18 +630,16 @@ def sp1d(hf_row, tides_o, dt, config: Config):
     )
 
     # Exact, solver-consistent split of the changes accumulated over this step
-    da_planet_tide = sol.y[1][-1] - sol.y[1][0]
-    de_planet_tide = sol.y[2][-1] - sol.y[2][0]
+    spin, sma, ecc = states
+    hf_row['sma_dot_planet'] = (sma[-1] - sma[0]) / dt  # m/s, planet-raised tide
+    hf_row['ecc_dot_planet'] = (ecc[-1] - ecc[0]) / dt  # 1/s
 
     # Update semimajor axis and axial period
-    hf_row['sma_dot_planet'] = da_planet_tide / dt  # m/s, planet-raised tide
-    hf_row['ecc_dot_planet'] = de_planet_tide / dt  # 1/s
-
-    # Update semimajor axis and axial period
-    hf_row['axial_period'] = 2 * np.pi / sol.y[0][-1]
-    hf_row['semimajorax'] = sol.y[1][-1]
+    hf_row['axial_period'] = 2 * np.pi / spin[-1]
+    hf_row['semimajorax'] = sma[-1]
     # Circularization (e -> 0) is a valid terminal state, but the ODE can
     # cross exactly zero and land on a floating-point-noise-scale negative
     # value.
-    hf_row['eccentricity'] = max(sol.y[2][-1], 0.0)
+    hf_row['eccentricity'] = max(ecc[-1], 0.0)
     hf_row['plan_star_am'] = L_final
+    return states[:2]
