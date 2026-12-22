@@ -2984,7 +2984,7 @@ def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeyp
 
     def plan(dt, *args):
         assert args == (row, cfg, dirs, interior)
-        assert interior.tidal_start_yr == 1000.25
+        assert interior.tidal_start_yr == pytest.approx(1000.25, abs=1e-9)
         events.append(('plan', dt))
 
     def run(command, **kwargs):

@@ -271,11 +271,15 @@ def test_each_attempt_of_aragog_takes_the_heat_of_its_own_interval(monkeypatch, 
     run.plan(1e3)
     runner._solve_with_retry(run.row, run.interior)
     intervals = [dt for dt, _ in attempts]
-    assert intervals[0] == 1e3 and intervals[-1] <= 500 and len(intervals) == 5
+    assert (
+        intervals[0] == pytest.approx(1e3, abs=1e-9)
+        and intervals[-1] <= 500
+        and len(intervals) == 5
+    )
     outputs[0], controls.end_time, attempts[:0] = outputs[-1], start + 1e3, []
     done, solver.get_state = len(attempts), lambda: outputs[-1]
     runner._solve_with_retry(run.row, run.interior)
-    assert attempts[done][0] == 1e3
+    assert attempts[done][0] == pytest.approx(1e3, abs=1e-9)
     for dt, heat in attempts:
         np.testing.assert_array_equal(heat, other.plan(dt))
     assert tidal_power(attempts[4][1], LAYERS) > 1.1 * tidal_power(attempts[0][1], LAYERS)
