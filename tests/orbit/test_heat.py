@@ -197,10 +197,12 @@ def test_step_within_the_first_year_keeps_the_heat_of_the_call(monkeypatch):
 
 
 @pytest.mark.physics_invariant
-def test_spider_that_starts_a_year_behind_keeps_the_heat_of_the_call(monkeypatch):
+@pytest.mark.parametrize('loss,spin', [(cold, 1.7), (ocean, 1.5), (ocean, 1.5 - 2.4e-9)])
+def test_spider_that_starts_a_year_behind_keeps_the_heat_of_the_call(monkeypatch, loss, spin):
     """The first 2 steps are 1 yr long, and SPIDER starts 1 yr behind the model time. The orbit
-    has booked no heat for that year, but the second step of SPIDER must not go without heat."""
-    run = Run(monkeypatch, cold, 1.7, 0.1, 'spider')
+    has booked no heat for that year, but the second step of SPIDER must not go without heat.
+    A day length rounded to 9 digits starts beside a resonance and needs the response at once."""
+    run = Run(monkeypatch, loss, spin, 0.1, 'spider')
     run.row['Time'], run.clock = 1.0, 0.0
     call = run.interior.tides.copy()
     np.testing.assert_array_equal(run.plan(1.0), call)
