@@ -589,6 +589,8 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         else:
             _solve_chemistry(dirs, config, hf_row, initial=initial)
     solved = hf_row['outgas_called'] == 1.0
+    if solved:  # the melt that holds the dissolved masses, for the next structure solve
+        hf_row['Phi_outgas'] = float(hf_row.get('Phi_global', 0.0))
     if solved and o_kg is not None and fo2_start.seeds_o_budget(config):
         # A reference seed moves the offset off the start offset by design; a fallback does not.
         els = config.planet.elements

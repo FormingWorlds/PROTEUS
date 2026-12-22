@@ -471,13 +471,20 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     idealization for standalone Zalmoxis runs with no chemistry coupled;
     it is deliberately not used here.
 
+    The structure solve runs after the interior step and before the outgassing, so the
+    dissolved masses belong to the melt fraction ``Phi_outgas`` of the last outgassing solve
+    and not to ``Phi_global``. Each phase mass is the larger of the two: a phase that shrank
+    keeps the mass fraction the chemistry gave it, which is at most the solubility, and a
+    phase that grew (remelt, giant impact) holds its inventory and no more.
+
     Parameters
     ----------
     hf_row : dict
-        Current helpfile row with volatile mass keys (e.g. ``H2O_kg_liquid``,
-        ``H2O_kg_solid``) and mantle mass keys: ``M_mantle`` with
-        ``Phi_global`` (preferred, structural), or ``M_mantle_liquid`` and
-        ``M_mantle_solid`` as a fallback.
+        Current helpfile row with volatile masses [kg] (e.g. ``H2O_kg_liquid``,
+        ``H2O_kg_solid``) and the mantle split: ``M_mantle`` [kg] with ``Phi_global``
+        and ``Phi_outgas`` [1] (preferred, structural), or ``M_mantle_liquid`` and
+        ``M_mantle_solid`` [kg] as a fallback. A row without ``Phi_outgas`` takes
+        ``Phi_global`` for it.
     mantle_eos : str
         Primary mantle EOS identifier (e.g. ``'PALEOS:MgSiO3'``).
 
@@ -485,24 +492,26 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     -------
     VolatileProfile or None
         Profile with per-phase fractions, or None if not applicable.
+
+    Raises
+    ------
+    ValueError
+        If ``Phi_outgas`` is not finite.
     """
     from zalmoxis.mixing import VolatileProfile
 
-    # Denominators: the melt concentration must be taken against the same
-    # reservoir the chemistry used and the structure carries. CALLIOPE
-    # dissolves into M_mantle * Phi_global, and the structure integrates
-    # the (structural) mantle mass, so split the structural M_mantle by
-    # Phi_global. Aragog's M_mantle_liquid/M_mantle_solid use its PALEOS
-    # EOS cell masses instead, ~7% denser than the wet structural mantle,
-    # which diluted w_liquid and lost the same fraction of dissolved
-    # water from the structure. Fall back to the per-phase masses when
-    # the structural fields are absent (e.g. minimal test rows).
+    # CALLIOPE dissolves into M_mantle * Phi_global. The per-phase masses of Aragog use its own
+    # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
     M_mantle = float(hf_row.get('M_mantle', 0.0))
     Phi_global = float(hf_row.get('Phi_global', float('nan')))
     if M_mantle > 0 and np.isfinite(Phi_global):
         Phi_global = min(max(Phi_global, 0.0), 1.0)
-        M_liq = Phi_global * M_mantle
-        M_sol = (1.0 - Phi_global) * M_mantle
+        Phi_outgas = float(hf_row.get('Phi_outgas', Phi_global))
+        if not np.isfinite(Phi_outgas):
+            raise ValueError(f'Phi_outgas is not a melt fraction ({Phi_outgas!r})')
+        Phi_outgas = min(max(Phi_outgas, 0.0), 1.0)
+        M_liq = max(Phi_outgas, Phi_global) * M_mantle
+        M_sol = (1.0 - min(Phi_outgas, Phi_global)) * M_mantle
     else:
         M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
         M_sol = float(hf_row.get('M_mantle_solid', 0.0))

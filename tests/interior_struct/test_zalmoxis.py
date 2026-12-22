@@ -5997,13 +5997,16 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
 @pytest.mark.physics_invariant
 def test_volatile_profile_of_a_row_without_the_outgassing_melt_fraction():
     """A row without ``Phi_outgas``, or with the 0 a resume of an older helpfile fills in,
-    takes the melt of the row itself; a value that is not a number stops the solve."""
+    takes the melt of the row itself; round-off above 1 is a molten mantle, and a value that
+    is not finite stops the solve."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
     row = {'M_mantle': 4.0e24, 'Phi_global': 0.3, 'H2O_kg_liquid': 6.0e22}
     for extra in ({}, {'Phi_outgas': 0.0}, {'Phi_outgas': 0.3}):
         w = build_volatile_profile(row | extra, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
         assert w == pytest.approx(0.05, rel=1e-14)
-    for bad in (float('nan'), float('inf'), -0.1, 1.1):
+    molten = build_volatile_profile(row | {'Phi_outgas': 1.0 + 1e-9}, 'PALEOS:MgSiO3')
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.0e22 / 4.0e24, rel=1e-14)
+    for bad in (float('nan'), float('inf'), float('-inf')):
         with pytest.raises(ValueError, match='Phi_outgas'):
             build_volatile_profile(row | {'Phi_outgas': bad}, 'PALEOS:MgSiO3')

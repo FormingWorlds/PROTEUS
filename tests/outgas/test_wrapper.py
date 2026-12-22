@@ -1818,7 +1818,7 @@ def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
     outgas(row, solved=False)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
     frozen = MagicMock()
-    frozen.escape.reservoir = 'outgas'
+    frozen.escape.effective_reservoir = 'outgas'
     run_crystallized(frozen, row, 1.0e3)
     assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
 

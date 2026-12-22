@@ -23553,6 +23553,23 @@
       "consumers_possible": []
     },
     {
+      "name": "Phi_outgas",
+      "unit": "1",
+      "description": "Phi_global of the last outgassing solve, the melt that holds the dissolved masses",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_struct"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "seal_active",
       "unit": "1",
       "description": "whether the lid seal holds the melt inventory",

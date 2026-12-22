@@ -1082,6 +1082,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
+        # zero reads as no solve recorded: the structure takes the melt fraction of the row
+        'Phi_outgas',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
@@ -1453,6 +1455,7 @@ def GetHelpfileKeys():
 
     # Outgassing call of the step
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
+    keys.append('Phi_outgas')  # Phi_global of the last outgassing solve, the melt that holds the dissolved masses [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
