@@ -36,6 +36,11 @@ with the prescribed spectrum and short stop rules. Cases 5 and 22 use
 atmodeller. The other cases use CALLIOPE. Add `--positive` to both commands
 for the IW+6 variant of case 22. Its usual value is IW-6.
 
+CHILI cases 1, 2 and 7 keep oxygen fugacity fixed. The other numbered
+cases use the initial chemistry at the specified oxygen fugacity to set
+the oxygen budget. The fugacity can then change. Case 0 takes its oxygen
+settings from the target checkout.
+
 Only cases 1, 7, 8, 13 and 14 use the radiative balance stop. Use
 balance for the weekly Earth check. The CHILI Earth endpoint of 5% melt
 requires a separate run without the balance stop.
@@ -159,7 +164,29 @@ Each seed gives one start. This example uses case 12.
    A mismatch fails the case. The pair files and report entry stay intact.
    For case 12 the 4 starts give `12.csv` and `12.npz`.
 
+### Request a weekly comparison
+
+Start **Planetary regime report** manually on `main`. It has no schedule.
+The `regime-request` artifact records the commit, run ID and proposed
+placement. The workflow submits no simulations.
+
+| Host | Cases |
+|---|---|
+| GitHub Linux | 00, 05, 06, 16, 22 (IW-6), 23, 24, 25 |
+| Norma | 01, 02, 03, 04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 21 |
+| Norma, known failures | 19, 20, 26 |
+
+An external controller must return a `regime-report` event with the
+original `run_id` and `sha` strings. Its `cases` object needs a result for
+each two-digit case and for `22-plus`, `03-short`, `09-short` and `13-short`.
+Each result needs a `verdict` of `pass`, `review`, `fail` or `missing`.
+Only `pass` clears a case, including a known failure. The report does
+not block a merge.
+
 ### Select the weekly reference
+
+Do not store reference values for a case with a saturated atmosphere
+until the treatment of condensation heat is settled.
 
 A reference needs 2 or 4 starts. For the weekly check, use a separate
 ledger and only seed 0. The collector rejects either input folder as

@@ -1,4 +1,5 @@
 """Test the manual regime request and the report that refers to it."""
+
 from __future__ import annotations
 
 import json
