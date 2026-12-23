@@ -800,7 +800,8 @@ def init_agni_atmos(
                 config.atmos_clim.spectral_bands,
                 rayleigh=config.atmos_clim.rayleigh,
                 aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
-                rad_dir=dirs['rad'],
+                # AGNI keeps the folder it was compiled with when RAD_DIR changes later
+                rad_dir=jl.AGNI.paths.RAD_DIR,
                 agni_dir=dirs['agni'],
             )
         except OSError as err:
