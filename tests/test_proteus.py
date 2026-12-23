@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import warnings
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
@@ -4026,7 +4027,7 @@ def test_each_step_restarts_the_hang_guard_and_the_final_stage_has_none(tmp_path
     with (
         patch(
             'faulthandler.dump_traceback_later',
-            side_effect=lambda limit, **k: events.append((limit, k['exit'])),
+            side_effect=lambda limit, **k: events.append((limit, k['exit'], k['file'])),
         ),
         patch(
             'faulthandler.cancel_dump_traceback_later', side_effect=lambda: events.append('off')
@@ -4037,7 +4038,7 @@ def test_each_step_restarts_the_hang_guard_and_the_final_stage_has_none(tmp_path
     ):
         _run_main_loop_capturing_plots(p, stop_at_loop=5)
 
-    assert events[:6] == [(86400.0, True)] * 6
+    assert events[:6] == [(86400.0, True, sys.__stderr__)] * 6  # the stream has a descriptor
     assert events[6:] == ['off', 'chem', 'off']
 
 
