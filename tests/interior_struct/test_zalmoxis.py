@@ -4844,14 +4844,15 @@ def _generate_tables_stubbed(
     on_build=None,
     mass_tot=1.0,
     write_masks=True,
+    phases=(None, None),
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
     current code builds (the result is None when ``run`` is False).
 
-    ``entry`` replaces the registry entry at run time (None removes it),
-    ``melt_calls`` records melting-curve setup calls, and ``on_build`` is
-    called when the phase-boundary build starts."""
+    ``entry`` replaces the registry entry at run time (None removes it), ``phases`` gives the
+    paths of the solid and liquid tables, ``melt_calls`` records melting-curve setup calls,
+    and ``on_build`` is called when the phase-boundary build starts."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -4868,7 +4869,7 @@ def _generate_tables_stubbed(
         'load_zalmoxis_material_dictionaries',
         lambda: {} if current is None else {'PALEOS:MgSiO3': current},
     )
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: (None, None))
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: phases)
     calls = [] if melt_calls is None else melt_calls
 
     def _curves(**kw):
@@ -4909,8 +4910,8 @@ def _generate_tables_stubbed(
         layout='unified',
         mantle_eos='PALEOS:MgSiO3',
         eos_file=str(eos),
-        solid_eos=None,
-        liquid_eos=None,
+        solid_eos=phases[0],
+        liquid_eos=phases[1],
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -5293,16 +5294,27 @@ def test_dissolved_h2_excludes_the_share_trapped_in_the_solid_mantle():
 
 
 def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, monkeypatch):
-    """Contract with the installed zalmoxis.eos_export.generate_spider_eos_tables: every keyword
-    PROTEUS passes is one of its parameters, and its required parameters are all passed."""
-    real = pytest.importorskip('zalmoxis.eos_export').generate_spider_eos_tables
-    params = inspect.signature(real).parameters
-    _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    passed = set(tables.call_args.kwargs)
-    assert not tables.call_args.args
-    assert passed <= set(params), passed - set(params)
-    required = {k for k, v in params.items() if v.default is inspect.Parameter.empty}
-    assert required <= passed and {'solid_eos_file', 'liquid_eos_file', 'n_S'} <= passed
+    """Contract with the 2 table generators of the installed zalmoxis.eos_export: PROTEUS passes
+    only parameters that they have and all that they require, and both get the solid and the
+    liquid PALEOS table."""
+    export = pytest.importorskip('zalmoxis.eos_export')
+    names = ('generate_spider_phase_boundaries', 'generate_spider_eos_tables')
+    signatures = [inspect.signature(getattr(export, name)).parameters for name in names]
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    phases = tuple(str(tmp_path / f'{phase}.dat') for phase in ('solid', 'liquid'))
+    for path in phases:
+        open(path, 'w').close()
+    _, bounds, tables, _ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, phases=phases
+    )
+    for mock, params in zip((bounds, tables), signatures):
+        passed = mock.call_args.kwargs
+        assert not mock.call_args.args
+        assert passed.keys() <= params.keys(), passed.keys() - params.keys()
+        required = {k for k, v in params.items() if v.default is inspect.Parameter.empty}
+        assert required <= passed.keys()
+        assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
+    assert tables.call_args.kwargs['n_S'] == 8
 
 
 def test_ps_cache_key_golden_digest():
