@@ -467,6 +467,34 @@ def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_physical_column(tmp_path)
     assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('prevent_warming', [False, True])
+def test_a_rejected_solve_near_balance_does_not_end_the_run(tmp_path, prevent_warming):
+    """The row run_atmosphere writes for a failed AGNI solve with a top flux inside the
+    balance tolerance is not a planet in balance; the same fluxes from a converged solve are.
+    With prevent_warming, AGNI returns 1e-8 W m-2 for any negative flux of the column."""
+    from proteus.utils.terminate import _check_radeqm
+
+    flux = 1e-8 if prevent_warming else 0.9
+    radeqm = SimpleNamespace(rtol=1e-3, atol=1.0)
+    handler = SimpleNamespace(
+        config=SimpleNamespace(
+            params=SimpleNamespace(stop=SimpleNamespace(radeqm=radeqm)),
+            planet=SimpleNamespace(prevent_warming=prevent_warming),
+        ),
+        directories={'output': str(tmp_path)},
+    )
+    atmos_o, hf_row = _atmos(), {**_row(), 'F_tidal': 0.0, 'F_radio': 0.0}
+    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
+    for converged in (False, True):
+        _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path)
+        assert hf_row['F_atm'] == pytest.approx(flux, rel=1e-12)
+        assert hf_row['atm_fluxes_carried'] == 0
+        handler.hf_row = hf_row
+        assert _check_radeqm(handler) is converged
+        assert (tmp_path / 'status').exists() is converged
+
+
 def test_run_atmosphere_stops_at_once_without_a_converged_solve(tmp_path):
     """A flagged first column has nothing to carry: status 22 at once."""
     atmos_o, hf_row = _atmos(), _row()
