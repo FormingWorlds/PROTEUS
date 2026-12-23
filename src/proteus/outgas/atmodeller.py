@@ -335,11 +335,12 @@ def calc_surface_pressures_atmodeller(
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
                 'M_dissolved_target: the row is not a planet.'
             )
-    # The weight of noble gases alone needs the gravity too.
-    needed = ('R_int',) if solve else ('R_int', 'gravity') if mass_constraints else ()
-    for name in needed:
-        if not 0.0 < float(hf_row[name]) < np.inf:
-            raise ValueError(f'{name} = {hf_row[name]!r} is not positive and finite')
+    planet = {'R_int': hf_row['R_int']} if solve or mass_constraints else {}
+    if mass_constraints and not solve:  # the weight of noble gases alone
+        planet['gravity'] = hf_row['gravity']
+    for name, value in planet.items():
+        if not 0.0 < float(value) < np.inf:
+            raise ValueError(f'{name} = {value!r} is not positive and finite')
     log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.
