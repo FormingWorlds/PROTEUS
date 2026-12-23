@@ -2629,7 +2629,37 @@ def test_a_rate_that_removes_nothing_is_reported_as_zero(caplog, rate):
     assert {e: hf[f'{e}_kg_total'] for e in element_list} == before
     assert hf['esc_step_kg'] == hf['esc_kg_cumulative'] == hf['esc_clamp_frac'] == 0.0
     assert {hf[f'esc_rate_{e}'] for e in ('total', *element_list)} == {0.0}
-    assert ('not positive and finite' in caplog.text) is (rate != 0.0)
+    assert ('Escape removes nothing' in caplog.text) is (rate != 0.0)
+
+
+@pytest.mark.parametrize('frozen', [True, False])
+@pytest.mark.parametrize(
+    ('bulk', 'n', 'h'),
+    [(float('nan'), 1.0e5, 0.0), (-5.0, 1.0e5, 0.0), (1.0e5, 1.0e5, float('nan'))],
+)
+@pytest.mark.physics_invariant
+def test_one_unreadable_rate_of_a_fractionating_module_refuses_the_step(
+    monkeypatch, frozen, bulk, n, h
+):
+    """A bulk or element rate that is not finite, or a negative bulk rate, takes no mass, also
+    where the loss is the sum of the element rates; every reported rate is then 0."""
+    from proteus.escape import wrapper
+    from proteus.utils.constants import element_list
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    config.escape.module = 'zephyrus'
+    config.escape.zephyrus.scheme = 'dispatcher'
+    config.escape.reservoir = 'pxuv'
+    monkeypatch.setattr(
+        wrapper,
+        'run_escape_module',
+        lambda c, row, *a: row.update(esc_rate_total=bulk, esc_rate_N=n, esc_rate_H=h),
+    )
+    before = {e: hf[f'{e}_kg_total'] for e in element_list}
+    wrapper.run_escape(config, hf, dt=100.0, atmosphere_only=frozen)
+    assert {e: hf[f'{e}_kg_total'] for e in element_list} == before
+    assert hf['esc_step_kg'] == hf['esc_clamp_frac'] == 0.0
+    assert {hf[f'esc_rate_{e}'] for e in ('total', *element_list)} == {0.0}
 
 
 @pytest.mark.physics_invariant
@@ -2687,6 +2717,9 @@ def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
         (1.0e12, float('nan'), 0.1, False),
         (1.0e12, float('inf'), 0.1, False),
         (float('nan'), 1.0e6, 0.1, False),
+        (float('-inf'), 1.0e6, 0.1, False),
+        (1.0, 1.0e6, float('nan'), False),
+        (0.0, 1.0e6, float('inf'), False),
     ],
 )
 @pytest.mark.physics_invariant

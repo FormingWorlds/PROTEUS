@@ -635,6 +635,13 @@ def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
     with caplog.at_level('WARNING'):
         summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), thin)
     assert 'mass threshold on 2 solved rows from t = 4.000000e+00 yr' in caplog.text
+    # The solve of a row reads the gas of the row before: with 3e18 kg there, only row 2 counts.
+    caplog.clear()
+    gas = hf_all.assign(M_atm=[3.0e18, 5.0e17] + 3 * [5.0e17], R_int=6.284777e6, gravity=10.09)
+    gas['O_kg_total'] = 2.0e15
+    with caplog.at_level('WARNING'):
+        summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), gas)
+    assert 'mass threshold on 1 solved rows from t = 2.000000e+00 yr' in caplog.text
 
 
 @pytest.mark.parametrize(

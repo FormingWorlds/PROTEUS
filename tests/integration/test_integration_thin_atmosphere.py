@@ -98,8 +98,10 @@ def test_a_thin_atmosphere_ends_at_the_stop_pressure(run, name):
 def test_the_pressure_of_a_frozen_planet_follows_the_loss_law(run, validation_plot):
     """dP/dt = -F g / (4 pi R^2), the weight of the gas that leaves, on each uncapped step.
 
-    A capped step takes 1/4 of the atmosphere. The step limiter then makes each step 3/4 as
-    long as the one before, so it asks for 1/3 and takes 1/4: a flux of exactly 0.75 F.
+    A capped step takes 1/4 of the atmosphere. The step limiter gives the next step the length
+    in which F takes 1/4 of the mass before the capped step. That is 1/3 of the mass now, and
+    the step takes 1/4 of it: a flux of exactly 0.75 F. The first capped step asks for the
+    share ``esc_clamp_frac`` of the mass, so its length is that share of the time to lose all.
     """
     hf, _ = run('frozen')
     first = int(np.argmax(hf['esc_step_kg'].to_numpy() > 0.0)) - 1  # last row before escape
@@ -117,9 +119,9 @@ def test_the_pressure_of_a_frozen_planet_follows_the_loss_law(run, validation_pl
     assert np.all(capped[i - 1 :]) and len(p) - i >= 5
     np.testing.assert_allclose(p[i:] / p[i - 1 : -1], 0.75, rtol=1e-10)
     np.testing.assert_allclose(slope[i:], 0.75 * law, rtol=1e-9)
-    # So the time of each row follows from the pressure alone, up to the stop.
+    # So the pressure and the share of the first capped step give the time of each row.
     t_law = t[0] + (p[0] - p) / law
-    t_slow = t[i] + (p[i] - p) / (0.75 * law)
+    t_slow = t_law[i - 1] + clamp[i] * p[i - 1] / law + (p[i] - p) / (0.75 * law)
     np.testing.assert_allclose(t[:i], t_law[:i], rtol=1e-10)
     np.testing.assert_allclose(t[i:], t_slow[i:], rtol=1e-10)
     assert p[-1] <= P_STOP < p[-2]
