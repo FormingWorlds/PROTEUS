@@ -153,6 +153,17 @@ def _black_body(wl, teff):
     return 3.741771852e19 / wl**5 / np.expm1(x)
 
 
+def _legend(fig, ax, **options):
+    """Put the legend of `ax` above it, and check that it covers no axis, line or label."""
+    fig.tight_layout()
+    legend = ax.legend(loc='lower center', bbox_to_anchor=(0.45, 1.01), **options)
+    fig.tight_layout()
+    fig.canvas.draw()
+    legend.set_in_layout(False)
+    assert not legend.get_window_extent().overlaps(ax.get_tightbbox())
+    legend.set_in_layout(True)
+
+
 # ---------------------------------------------------------------------------
 # Cases
 # ---------------------------------------------------------------------------
@@ -160,19 +171,37 @@ def _black_body(wl, teff):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run):
+def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validation_plot):
     """The integral of the spectrum file is L / (4 pi a^2) within 1e-6 for 4 stars at 6 ages.
 
     The luminosity L comes from the track itself, and F_ins of the same row agrees with it.
     """
+    ages, curves = (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9), {}
     for mass in (0.1, 0.6, 1.0, 1.2):
-        run = make_run(mass)
-        for age in (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9):
+        run, total = make_run(mass), []
+        for age in ages:
             wl, fl = _spectrum(run, age)
+            total.append(np.trapezoid(fl, wl))
             flux = _track(run, age)[2] / (4 * np.pi * AU_CM**2)
-            assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6), (mass, age)
+            assert total[-1] == pytest.approx(flux, rel=1e-6), (mass, age)
             assert run.hf_row['F_ins'] == pytest.approx(flux * 1e-3, rel=1e-6), (mass, age)
             assert wl[-1] == pytest.approx(1e6, rel=1e-6) and fl.min() >= 0
+        fine = np.geomspace(ages[0], ages[-1], 60)
+        lum = [_track(run, age)[2] for age in fine]
+        curves[mass] = fine, np.array(lum) / (4e3 * np.pi * AU_CM**2), np.array(total) * 1e-3
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        for mass, (fine, track, total) in curves.items():
+            (line,) = ax.loglog(fine / 1e6, track)
+            ax.loglog(np.array(ages) / 1e6, total, 'o', color=line.get_color(), label=f'{mass}')
+        ax.set(xlabel='Age [Myr]', ylabel='Light at 1 au [W m$^{-2}$]')
+        _legend(fig, ax, ncols=4, title=r'Mass [M$_\odot$]')
+        return fig
+
+    validation_plot(figure, 'star_photosphere_total_light')
 
 
 def _young_colours(make_run, masses, age=1e7):
@@ -184,7 +213,7 @@ def _young_colours(make_run, masses, age=1e7):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run):
+def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run, validation_plot):
     """V-Ks at 10 Myr agrees within 0.10 mag with Pecaut & Mamajek (2013), Table 6, at the Teff
     of the track, for 6 stars of 0.1 to 1.2 solar masses. The colour of the same stars today
     misses it by more than 0.2 mag, so the test can tell the two apart."""
@@ -196,34 +225,71 @@ def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run):
     _, today = _young_colours(make_run, masses, age=4.567e9)
     assert np.abs(today - published).min() > 0.2
 
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        use = (table['teff_K'] > 2800) & (table['teff_K'] < 6200)
+        (line,) = ax.plot(
+            table['teff_K'][use], table['V_Ks'][use], label='Pecaut & Mamajek (2013)'
+        )
+        ax.errorbar(teff, published, 0.10, fmt='none', color=line.get_color(), capsize=3)
+        ax.plot(teff, colour, 'o', ms=4, label='10 Myr')
+        ax.plot(teff, today, 'x', ms=6, label='4.6 Gyr, same star')
+        ax.set(xlabel=r'$T_\mathrm{eff}$ at 10 Myr [K]', ylabel='V $-$ K$_s$ [mag]')
+        _legend(fig, ax, ncols=3, columnspacing=1.2)
+        return fig
+
+    validation_plot(figure, 'star_photosphere_colour_10_myr')
+
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_a_star_of_100_myr_has_the_colours_of_the_pleiades_and_the_sun_its_own(make_run):
+def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_plot):
     """B-V and V-K at 100 Myr agree within 0.10 mag with the single-star sequence of the Pleiades
     (Kamai et al. 2014, Table 2) at the V magnitude of the model, for 0.6 to 1.2 solar masses;
     1 solar mass today has the observed B-V and V-Ks of the Sun.
 
     Distance 136.2 pc (Melis et al. 2014), E(B-V) = 0.04, A_V = 3.1 E(B-V), E(V-K) = 2.75 E(B-V).
     """
-    table, e_bv = _table('kamai_2014_table2.csv'), 0.04
+    table, e_bv, stars = _table('kamai_2014_table2.csv'), 0.04, []
     for mass in (0.6, 0.8, 1.0, 1.2):
         run = make_run(mass)
         wl, fl = _spectrum(run, 1e8)
         v = _mag(wl, fl * (AU_CM / (136.2 * PC_CM)) ** 2, 'V') + 3.1 * e_bv
         b_v = np.interp(v, table['V'], table['B_V']) - e_bv
         v_k = np.interp(v, table['V'], table['V_K']) - 2.75 * e_bv
-        assert _colour(wl, fl, 'V') == pytest.approx(b_v, abs=0.10), mass
-        assert _colour(wl, fl, 'K') == pytest.approx(v_k, abs=0.10), mass
+        stars.append((v, _colour(wl, fl, 'V'), _colour(wl, fl, 'K'), b_v, v_k))
+        assert stars[-1][1:3] == pytest.approx((b_v, v_k), abs=0.10), mass
         if mass == 1.0:
             sun = _spectrum(run, 4.567e9)
             assert _colour(*sun, 'V') == pytest.approx(0.653, abs=0.10)
             assert _colour(*sun, 'K') == pytest.approx(1.560, abs=0.10)
+    stars = np.array(stars).T
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(9.0, 4.4))
+        red = {'B_V': e_bv, 'V_K': 2.75 * e_bv}
+        use = (table['V'] > stars[0].min() - 0.5) & (table['V'] < stars[0].max() + 0.5)
+        for ax, key, i in zip(axes, red, (1, 2)):
+            (line,) = ax.plot(table['V'][use], table[key][use] - red[key], label='Pleiades')
+            ax.errorbar(
+                stars[0], stars[i + 2], 0.10, fmt='none', color=line.get_color(), capsize=3
+            )
+            ax.plot(stars[0], stars[i], 'o', ms=4, label='model, 100 Myr')
+            ax.set(xlabel='V [mag]', ylabel=key.replace('_', ' $-$ ') + ' [mag]')
+        fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncols=2)
+        fig.tight_layout(rect=(0, 0, 1, 0.92))
+        return fig
+
+    validation_plot(figure, 'star_photosphere_pleiades')
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_young_sun_agrees_with_claire_et_al(make_run):
+def test_the_young_sun_agrees_with_claire_et_al(make_run, validation_plot):
     """The flux of the young Sun over that of the Sun today agrees within 2 % with the spectra of
     Claire et al. (2012), https://doi.org/10.1088/0004-637X/757/1/95, in 11 bands from 300 to
     2390 nm, 3.8, 1.8 and 0.6 Gyr ago."""
@@ -240,10 +306,30 @@ def test_the_young_sun_agrees_with_claire_et_al(make_run):
     run = make_run(1.0, source='solar', name='sunmodern', age_now=4.56)
     now = light(*_spectrum(run, 4.56e9))
     claire_now = light(*np.loadtxt(folder / 'SunModern.txt', usecols=(0, 1)).T)
+    ratios = {}
     for name, ago in (('Sun3.8Ga', 3.8e9), ('Sun1.8Ga', 1.8e9), ('Sun0.6Ga', 0.6e9)):
         claire = light(*np.loadtxt(folder / f'{name}.txt', usecols=(0, 1)).T) / claire_now
         ratio = light(*_spectrum(run, 4.56e9 - ago)) / now
         np.testing.assert_allclose(ratio, claire, rtol=0.02, err_msg=name)
+        ratios[f'{ago / 1e9} Gyr ago'] = ratio, claire
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        middle = np.sqrt(edges[1:] * edges[:-1])
+        for name, (ratio, claire) in ratios.items():
+            (line,) = ax.plot(middle, claire)
+            ax.errorbar(
+                middle, ratio, 0.02 * ratio, fmt='o', ms=4, color=line.get_color(), label=name
+            )
+        ax.set(xscale='log', xlabel='Wavelength [nm]', ylabel='Flux over the flux today')
+        ax.set_xticks([300, 500, 1000, 2000], ['300', '500', '1000', '2000'])
+        ax.minorticks_off()
+        _legend(fig, ax, ncols=3, columnspacing=1.2)
+        return fig
+
+    validation_plot(figure, 'star_photosphere_young_sun')
 
 
 def _share_above(wl, fl, edge=2500.0):
@@ -254,24 +340,40 @@ def _share_above(wl, fl, edge=2500.0):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run):
+def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, validation_plot):
     """The share of the light above 2.5 um is the same at 0.1 and 1 Earth flux within 1e-6. For 1
     solar mass it is 3.5 % today (3.2 % in the observed solar spectrum) and 7.5 % at 10 Myr,
     within 0.5 % of all light; a black body of the Teff of the track gives nearly the same."""
     near, far = make_run(1.0), make_run(1.0, orbit=10**0.5)
-    for age, share in ((1e7, 0.075), (4.567e9, 0.035)):
-        a, b = _share_above(*_spectrum(near, age)), _share_above(*_spectrum(far, age))
-        assert b == pytest.approx(a, rel=1e-6)
-        assert a == pytest.approx(share, abs=0.005)
-        wl = np.geomspace(100.0, 1e6, 20000)
-        assert a == pytest.approx(
-            _share_above(wl, _black_body(wl, _track(near, age)[0])), abs=0.01
-        )
+    ages, wl = np.array([3e6, 1e7, 3e7, 1e8, 1e9, 4.567e9]), np.geomspace(100.0, 1e6, 20000)
+    shares = [[_share_above(*_spectrum(run, age)) for age in ages] for run in (near, far)]
+    np.testing.assert_allclose(shares[1], shares[0], rtol=1e-6)
+    assert shares[0][1] == pytest.approx(0.075, abs=0.005)
+    assert shares[0][-1] == pytest.approx(0.035, abs=0.005)
+    black = [_share_above(wl, _black_body(wl, _track(near, age)[0])) for age in ages]
+    np.testing.assert_allclose(shares[0], black, atol=0.01, rtol=0)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        fine = np.geomspace(ages[0], ages[-1], 60)
+        teff = [_track(near, age)[0] for age in fine]
+        ax.plot(fine / 1e6, [100 * _share_above(wl, _black_body(wl, t)) for t in teff])
+        ax.lines[0].set_label('black body')
+        ax.plot(ages / 1e6, 100 * np.array(shares[0]), 'o', ms=9, mfc='none', label='1 au')
+        ax.plot(ages / 1e6, 100 * np.array(shares[1]), 'x', ms=5, label='3.16 au')
+        ax.set(xscale='log', xlabel='Age [Myr]', ylabel=r'Light above 2.5 $\mu$m [%]')
+        ax.set_ylim(0, None)
+        _legend(fig, ax, ncols=3, columnspacing=1.2)
+        return fig
+
+    validation_plot(figure, 'star_photosphere_light_above_2500_nm')
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run):
+def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run, validation_plot):
     """At `age_now` the light of the Sun is the observed solar spectrum times one number, within
     1e-12, so no wavelength of an observed star changes its share."""
     from proteus.data import STELLAR_SPECTRA_SOLAR, dataset_dir
@@ -288,6 +390,22 @@ def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run):
     # The Spada track has 1.08 solar luminosities at this age
     assert np.median(ratio) == pytest.approx(1.075, abs=0.005)
 
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        shown = np.unique(
+            np.searchsorted(wl, np.geomspace(wl[0], wl[-1], 50)).clip(0, wl.size - 1)
+        )
+        ax.plot(wl[shown], ratio[shown], 'o', ms=3, label='spectrum in the run')
+        ax.axhline(1.0, ls='--', lw=1, label='observed spectrum')
+        ax.set(xscale='log', xlabel='Wavelength [nm]', ylabel='Flux over the observed flux')
+        ax.set_ylim(0.95, 1.15)
+        _legend(fig, ax, ncols=2, columnspacing=1.2)
+        return fig
+
+    validation_plot(figure, 'star_photosphere_sun_today')
+
 
 def _shares(wl, fl, table):
     """Share of the light in each spectral band; light outside all bands goes to the outer ones."""
@@ -297,28 +415,60 @@ def _shares(wl, fl, table):
     return (np.interp(hi, wl, total) - np.interp(lo, wl, total)) / total[-1]
 
 
+def _absorbed_light_error(make_run, table, mass, start):
+    """Largest error of the absorbed light over the light at the top of the atmosphere, from the
+    age `start` [yr] to 1 Gyr: with the update rule, and with an update each 0.1 Gyr alone."""
+    held, fresh = make_run(mass, starspec=1e8), make_run(mass)
+    ages = np.append(np.geomspace(start, 2e8, 90), np.geomspace(2.2e8, 1e9, 12)).round()
+    rule, alone, updates, age_alone = 0.0, 0.0, 0, -np.inf
+    for age in ages:
+        new = table['refl'] @ _shares(*_spectrum(fresh, age), table)
+        if _step(held, age):
+            updates, last = updates + 1, table['refl'] @ _shares(*_file(held, age), table)
+        if age - age_alone >= 1e8:
+            age_alone, last_alone = age, new
+        rule = max(rule, np.abs(new - last).max())
+        alone = max(alone, np.abs(new - last_alone).max())
+    assert 10 <= updates <= 60, (mass, start)
+    return rule, alone
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('mass', [0.1, 0.4, 0.8, 1.2])
-@pytest.mark.parametrize('start', [3e6, 1e7])
-def test_the_update_rule_keeps_the_absorbed_light(make_run, mass, start):
+def test_the_update_rule_keeps_the_absorbed_light(make_run, validation_plot):
     """From 3 or 10 Myr to 1 Gyr, the light that 24 planet states absorb with the spectrum of the
     last update differs by at most 1.5 % of the light at the top of the atmosphere from that with
-    a new spectrum at each age, when the time interval alone is 0.1 Gyr.
+    a new spectrum at each age. An update each 0.1 Gyr alone misses that limit for each star.
 
     The states are clear AGNI columns with Rayleigh scattering, solved for each spectral band
     (``reflected_share.npz``), of 4 gas mixtures, 10 to 1000 bar, 300 and 1700 K.
     """
-    table = np.load(DATA / 'reflected_share.npz')
-    held, fresh = make_run(mass, starspec=1e8), make_run(mass)
-    worst, updates, last = 0.0, 0, None
-    for age in np.append(np.geomspace(start, 2e8, 90), np.geomspace(2.2e8, 1e9, 12)).round():
-        if _step(held, age):
-            updates, last = updates + 1, table['refl'] @ _shares(*_file(held, age), table)
-        new = table['refl'] @ _shares(*_spectrum(fresh, age), table)
-        worst = max(worst, np.abs(new - last).max())
-    assert worst <= 0.015
-    assert 10 <= updates <= 60
+    table, masses, starts = (
+        np.load(DATA / 'reflected_share.npz'),
+        (0.1, 0.4, 0.8, 1.2),
+        (3e6, 1e7),
+    )
+    error = np.array(
+        [[_absorbed_light_error(make_run, table, m, start) for m in masses] for start in starts]
+    )
+    rule, alone = error[..., 0], error[..., 1]
+    assert rule.max() <= 0.015 < alone.min()
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 4.8))
+        for i, start in enumerate(starts):
+            name = f'from {start / 1e6:.0f} Myr'
+            (line,) = ax.plot(masses, 100 * alone[i], 'x--', label=f'each 0.1 Gyr, {name}')
+            ax.plot(masses, 100 * rule[i], 'o-', color=line.get_color(), label=f'rule, {name}')
+        ax.axhline(1.5, ls=':', lw=1.2, label='limit of the test')
+        ax.set(xlabel=r'Stellar mass [M$_\odot$]', ylabel='Largest error [% of the light]')
+        ax.set(yscale='log')
+        _legend(fig, ax, ncols=2, columnspacing=1.2)
+        return fig
+
+    validation_plot(figure, 'star_photosphere_update_rule')
 
 
 @pytest.mark.physics_invariant

@@ -18,9 +18,11 @@ datasets:
     bands: ["64", "2048"]
   stellar_spectra:
     folders: ["solar", "muscles"]
-  # PHOENIX grid for input/all_options.toml; the setup step keeps only this Teff [K] / log g window.
+  # PHOENIX grid of solar composition; the setup step keeps only this Teff [K] / log g window. It holds
+  # the stars of input/all_options.toml, tests/star/test_slow_photosphere_validation.py and
+  # tests/atmos_clim/test_slow_star_colour_reflection.py at each age.
   stellar_spectra_phoenix:
-    window: Teff5000-6600_logg4.0-5.0
+    window: Teff3000-6600_logg3.5-5.5
 
   # ARAGOG lookup tables (~50 MB compressed).
   interior_lookuptables:
