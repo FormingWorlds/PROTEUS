@@ -1009,7 +1009,7 @@ def _run_key(ctx, rayleigh=False, aerosols=None):
 def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     monkeypatch, tmp_path, layout
 ):
-    """AGNI receives the resolved path while the cache uses the configured name.
+    """AGNI reads the resolved pair, and its content names the entry, not its file name.
 
     In ``two_names`` each link spells the folder in a different letter case. On a
     case-sensitive file system a hard link gives the opacity file its second path.
@@ -1018,7 +1018,6 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     # fwl-io refuses a folder link that leaves the data root
     folder = Path(ctx.dirs['fwl']) / 'original'
-    # Another file name than the configured one, so the key shows which name it uses
     source = folder / 'other.sf'
     source_k = source.with_suffix('.sf_k')
     configured_k = ctx.base_sf.with_suffix('.sf_k')
@@ -1058,6 +1057,39 @@ def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
     assert ctx.fake_agni.last_setup_args[2] == str(source.resolve())
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (cache / f'{key}.sf').is_file()
+
+
+def test_the_key_names_the_pair_that_agni_reads_when_a_link_changes(monkeypatch, tmp_path):
+    """A link to the base files moves to a new pair during the set-up. AGNI reads the old pair,
+    so the entry has the key of the old one, and the next run builds an entry for the new one.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    folder, name = ctx.base_sf.parent, ctx.base_sf.name
+    old, new = folder.with_name('old'), folder.with_name('new')
+    folder.rename(old)
+    new.mkdir()
+    (new / name).write_text('new pair')
+    (new / f'{name}_k').write_text('new opacity')
+    folder.symlink_to(old)
+    keys = {}
+    for pair in (old, new):
+        ctx.base_sf = pair / name
+        keys[pair.name] = _run_key(ctx)
+    assert keys['old'] != keys['new']
+
+    def move_link(*_args, **_kwargs):
+        """Act between the check of the pair and the cache, as a data update can."""
+        folder.unlink()
+        folder.symlink_to(new)
+        return {'H2O': 1.0}
+
+    monkeypatch.setattr(agni_mod, '_construct_voldict', move_link)
+    for count, pair in enumerate((old, new), start=1):
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+        assert ctx.fake_agni.last_setup_args[2] == str((pair / name).resolve())
+        assert (cache / f'{keys[pair.name]}.sf').is_file()
+        assert len(list(cache.iterdir())) == 2 * count
 
 
 @pytest.mark.parametrize(

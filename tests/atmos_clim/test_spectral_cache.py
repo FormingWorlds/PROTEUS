@@ -156,18 +156,19 @@ def test_key_names_the_content_of_both_base_files(tmp_path, name):
     assert _key(base, star) != key
 
 
-def test_scattering_program_counts_only_with_aerosols(tmp_path):
-    """AGNI runs `scatter_average_90` for aerosols alone, so another build of it changes no
-    entry of a run without aerosols, and such a run does not need the program.
+@pytest.mark.parametrize('none', [None, []], ids=['off', 'no species'])
+def test_scattering_program_counts_only_with_an_aerosol_species(tmp_path, none):
+    """AGNI runs `scatter_average_90` for each aerosol species, so another build of it changes
+    no entry of a run without one, and such a run does not need the program.
     """
     base, star = _make_inputs(tmp_path)
     program = tmp_path / 'socrates' / 'bin' / 'scatter_average_90'
-    clear, hazy = _key(base, star), _key(base, star, aerosols=['SiO2'])
+    clear, hazy = _key(base, star, aerosols=none), _key(base, star, aerosols=['SiO2'])
     program.write_bytes(b'other build')
     assert _key(base, star, aerosols=['SiO2']) != hazy
-    assert _key(base, star) == clear
+    assert _key(base, star, aerosols=none) == clear
     program.unlink()
-    assert _key(base, star) == clear
+    assert _key(base, star, aerosols=none) == clear
 
 
 _NAMES = st.text(st.characters(categories=['L', 'N']), min_size=1, max_size=8)
