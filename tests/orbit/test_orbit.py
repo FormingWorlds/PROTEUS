@@ -112,7 +112,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # Minimal config stand-in exposing only config.orbit.solver, for tests that
 # call sp0d/sp1d directly (not through evolve_orbit_star's dispatch).
-_SOLVER_CONFIG = cast(Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver())))
+_SOLVER_CONFIG = cast(
+    Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(), module=None))
+)
 
 # Finite-difference step for probing sp0d's instantaneous ODE right-hand
 # side. Must be small enough that even a ~32x-faster-evolving case (e.g.
@@ -1332,3 +1334,39 @@ def test_sp1d_rate_budget_preserves_stationary_orbit(_fast_hansen_table, monkeyp
     assert any('sp1d' in s and 'LSODA' in s for s in caplog.messages)
     for key in ('eccentricity', 'semimajorax', 'axial_period'):
         assert row[key] == pytest.approx(before[key], rel=1e-14)
+
+
+def test_sp1d_requires_both_obliqua_orders_above_090(monkeypatch):
+    """Above e = 0.9 sp1d rejects an Obliqua response without the order-two modes.
+
+    The planet orbit gets the same coverage check as a satellite orbit, so a
+    missing harmonic raises instead of truncating the Hansen sum.
+    """
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(np.array([0.91, 0.95]))
+    n = np.sqrt(const_G * (_SP1D_MPL + _SP1D_MST) / AU**3)
+    row = _make_sp1d_hf_row(axial_period=2 * np.pi / n, sma=AU, ecc=0.92)
+    before = dict(row)
+    tides = Tides_t()
+    mode = tides.add('planet', 'star')
+    mode.nmk = np.array([(2, 0, k) for k in range(1433)])
+    mode.LNk = np.full(len(mode.nmk), -1.0e-3j)
+    config = cast(
+        Any,
+        SimpleNamespace(
+            orbit=SimpleNamespace(
+                solver=OrbitSolver(), module='obliqua', obliqua=SimpleNamespace(m=[0, 2])
+            )
+        ),
+    )
+    with pytest.raises(
+        hansen_mod.HansenResponseError, match='Incomplete tidal response at eccentricity 0.92'
+    ):
+        sp1d(row, tides, dt=1e-5, config=config)
+    assert row == before
+    checked = set()
+    # Without order two in the configuration the same spectrum is complete.
+    config.orbit.obliqua.m = [0]
+    hansen_mod.check_tidal_response(0.92, [(mode.nmk, checked)], config.orbit)
+    assert len(checked) == 1  # the covered grid interval is cached

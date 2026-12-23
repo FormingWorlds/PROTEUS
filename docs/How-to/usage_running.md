@@ -67,11 +67,12 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 
 ### Resuming a run with star-planet tides
 
-For `orbit.star_planet_model = 'sp1d'`, set `orbit.perturber = 'star'`.
-PROTEUS needs the response of the planet to the star to save and restore this orbit.
+`orbit.star_planet_model = 'sp1d'` reads the response of the planet to the star, so PROTEUS requires `orbit.perturber = 'star'` when it loads the configuration.
 Keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
 PROTEUS checks the orbit model and tidal module against the configuration.
 The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
+If the eccentricity of the selected row lies outside the Hansen table, PROTEUS stops before it reads the snapshot.
+With Obliqua above an eccentricity of 0.9, the saved response must contain every harmonic of the configured orders, or PROTEUS treats the snapshot as inconsistent.
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
@@ -90,6 +91,9 @@ The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
 
 If `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` is `ps1d` or `ps1d_evec`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the other snapshots.
 It stores how each body responds to the other's tidal forcing, and the heat that the next interior step needs.
+These models read the response of the planet to the satellite, so PROTEUS requires `orbit.perturber = 'satellite'` when it loads the configuration.
+The orbit values that the model integrates must be finite and match the selected helpfile row: `ps1d` does not integrate the evection angle, which can be undefined.
+The eccentricity checks of [star-planet tides](#resuming-a-run-with-star-planet-tides) apply to the satellite eccentricity.
 
 If PROTEUS cannot determine whether the file opens, it stops with [`SnapshotCheckError`](troubleshooting.md#orbit-snapshot-check).
 Removing the orbit file leaves the selected row unchanged.

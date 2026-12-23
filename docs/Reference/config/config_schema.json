@@ -14578,6 +14578,17 @@
       "doc": "ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks."
     },
     {
+      "validator": "spectrum_matches_perturber",
+      "module": "_config.py",
+      "attached_to": [
+        "orbit"
+      ],
+      "touches": [
+        "orbit"
+      ],
+      "doc": "The planet's tidal spectrum must be forced by the body whose orbit it evolves."
+    },
+    {
       "validator": "spider_struct_needs_mass_from_interior",
       "module": "_config.py",
       "attached_to": [

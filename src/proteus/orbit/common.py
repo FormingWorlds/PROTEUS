@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections import ChainMap
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
@@ -13,7 +14,12 @@ from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
-from proteus.orbit.hansen import HansenEccentricityError, HansenResponseError
+from proteus.orbit.hansen import (
+    HansenEccentricityError,
+    HansenResponseError,
+    kmin_kmax_for_e,
+    response_bounds,
+)
 from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
@@ -269,6 +275,35 @@ def solve_ivp(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
     if not sol.success:
         raise FloatingPointError(sol.message)
     return sol
+
+
+def advance_with_response(
+    solve, perturber, start, row, tides, dt, config, dirs, interior, *args, **kwargs
+):
+    """Retry once from the accepted orbit if a trial exceeds the tidal response.
+
+    Obliqua recomputes the response at the last accepted orbit with the
+    widest supported harmonic range. ``perturber`` ('star' or 'satellite')
+    names the orbit whose period sets the forcing. The time step is in years.
+    """
+    try:
+        return solve(row, tides, dt, config, *args, **kwargs)
+    except HansenResponseError:
+        from proteus.orbit.wrapper import _update_tides, update_period, update_period_sat
+
+        wide = copy(config)
+        wide.orbit = copy(config.orbit)
+        options = wide.orbit.obliqua = copy(config.orbit.obliqua)
+        low, high = kmin_kmax_for_e(response_bounds()[1])
+        options.k_min = min(low, options.k_min) if isinstance(options.k_min, int) else low
+        options.k_max = max(high, options.k_max) if isinstance(options.k_max, int) else high
+        accepted = start.copy()
+        if perturber == 'satellite':
+            update_period_sat(accepted)
+        else:
+            update_period(accepted)
+        _update_tides(accepted, wide, dirs, tides, copy(interior))
+    return solve(row, tides, dt, config, *args, **kwargs)
 
 
 def run_adaptive_orbit_substeps(
