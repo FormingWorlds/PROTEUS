@@ -103,8 +103,8 @@ def migrate(doc) -> list[str]:
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
     if varied := [path for path in RETIRED if path in doc]:
         raise ValueError(
-            f'the grid varies {", ".join(varied)}, which PROTEUS no longer reads. '
-            'Remove this dimension by hand: the grid then has other cases.'
+            f'the file has the quoted key {", ".join(varied)}, which PROTEUS no longer reads. '
+            'Remove it by hand: a grid without this dimension has other cases.'
         )
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:

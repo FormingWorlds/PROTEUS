@@ -38,10 +38,13 @@ def main(argv=None) -> int:
     ap.add_argument('--aragog', required=True, help='aragog commit of the runs')
     ap.add_argument('--calliope', required=True, help='CALLIOPE version of the runs')
     a = ap.parse_args(argv)
-    a.out.mkdir(parents=True, exist_ok=True)
-    seal, off, hold = read_run(a.seal), read_run(a.open), read_run(a.hold)
+    dirs = [a.seal, a.open, a.hold]
+    seal, off, hold = (read_run(run) for run in dirs)
+    for name, run in (('open', off), ('hold', hold)):
+        same = np.array_equal(run['Time'], seal['Time'])
+        assert same, f'{name}: the run times differ from the seal run'
     k = closing_row(seal)
-    head = header(a.seal, a.commit, a.aragog, a.calliope)
+    head = header(dirs, a.commit, a.aragog, a.calliope)
     c = seal.iloc[k]
     keep = ['Time', 'Phi_global', 'M_mantle', 'R_int', 'gravity', 'T_magma']
     keep += ['fO2_shift_IW_derived', 'M_atm', 'seal_delta', 'seal_phi_top']
@@ -55,7 +58,6 @@ def main(argv=None) -> int:
         f'the species columns that are not 0 on row {k}.',
         'seal_delta is the crust thickness [m], seal_phi_top the top-cell melt fraction.',
     )
-    _write(a.out / 'tutorial_closing_rows.csv', head, closing_notes, rows)
     idx = sorted(set(range(0, k, 5)) | set(range(k, len(seal))))
     cols = ('Phi_global', 'M_mantle', 'esc_step_kg', 'esc_rate_total')
     water = pd.DataFrame(
@@ -68,17 +70,14 @@ def main(argv=None) -> int:
         }
         | {x: seal[x].values[idx] for x in cols}
     )
-    for name, run in (('open_atm', off), ('hold_atm', hold)):
-        same = np.array_equal(run['Time'].values[: len(seal)], seal['Time'].values[: len(run)])
-        assert same, f'{name}: the run times differ from the seal run'
-        water[name] = run['H2O_kg_atm'].values[idx]
+    water['open_atm'] = off['H2O_kg_atm'].values[idx]
+    water['hold_atm'] = hold['H2O_kg_atm'].values[idx]
     water_notes = (
         'H2O [kg]: atmosphere of the seal, open and hold (tau_leak inf) runs, '
         'held mass and its floor;',
         'melt fraction, mantle mass [kg] and escape of the step [kg, kg s-1] of the seal run.',
         f'Every 5th row before the closing row {k}, every row from it.',
     )
-    _write(a.out / 'tutorial_water.csv', head, water_notes, water)
     end = ['Time', 'Phi_global', 'P_surf', 'H2O_kg_atm', 'CO_kg_atm', 'CO2_kg_atm']
     end += ['H2O_kg_liquid', 'H2O_kg_sealed', 'H2O_kg_eq']
     last = pd.DataFrame([run.iloc[-1][end] for run in (seal, off, hold)])
@@ -87,6 +86,9 @@ def main(argv=None) -> int:
         'Last row of the seal, open and hold (tau_leak inf) runs: Time [yr], melt',
         'fraction, P_surf [bar] and masses [kg]; the floor H2O_kg_eq of the seal run.',
     )
+    a.out.mkdir(parents=True, exist_ok=True)
+    _write(a.out / 'tutorial_closing_rows.csv', head, closing_notes, rows)
+    _write(a.out / 'tutorial_water.csv', head, water_notes, water)
     _write(a.out / 'tutorial_end_rows.csv', head, end_notes, last)
     print('closing row', k, 'columns', len(keep), 'water rows', len(water))
     return 0

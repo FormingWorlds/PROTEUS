@@ -16,12 +16,16 @@ def read_run(run: str | Path) -> pd.DataFrame:
     return read_helpfile_table(Path(run) / 'runtime_helpfile.csv')
 
 
-def header(run: str | Path, commit: str, aragog: str, calliope: str) -> str:
-    """First comment line of the stored tables: the tutorial, the oxygen setting of ``run`` and
-    the versions that made it."""
-    source = tomllib.loads((Path(run) / 'init_coupler.toml').read_text())['planet'][
-        'fO2_source'
-    ]
+def planet_config(run: str | Path) -> dict:
+    """The ``[planet]`` table of the config that a PROTEUS output folder stores."""
+    return tomllib.loads((Path(run) / 'init_coupler.toml').read_text())['planet']
+
+
+def header(runs: list[Path], commit: str, aragog: str, calliope: str) -> str:
+    """First comment line of the stored tables: the tutorial, the oxygen setting that all
+    ``runs`` share and the versions that made them."""
+    source, *others = {planet_config(run)['fO2_source'] for run in runs}
+    assert not others, f'the runs have different oxygen settings: {source}, {", ".join(others)}'
     return (
         '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md) with '
         f'planet.fO2_source = "{source}", PROTEUS commit {commit}, aragog commit {aragog}, '
