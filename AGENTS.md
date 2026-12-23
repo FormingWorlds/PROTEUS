@@ -6,17 +6,17 @@ PROTEUS couples interior, atmosphere, star, orbit, escape and giant-impact accre
 - Whole-planet element mass is conserved with oxygen included: after the outgassing step of every iteration, `assert_mass_conservation` checks `M_atm <= M_planet` and that `M_vol_atm` equals the summed mass of the volatile and noble-gas species (rock vapour excluded). The only relaxation is `outgas.vapourise = true` (see Oxygen and mass accounting). A giant impact changes the planet on purpose: it adds the impactor rock (`M_accreted_rock`) and the delivered volatiles to the element totals, and books the stripped atmosphere in `esc_kg_cumulative` (`src/proteus/accretion/wrapper.py`).
 - Every site that sums element masses includes oxygen; a new `if e == 'O': continue` in one of them breaks the mass budget. The sites differ on purpose in the rock-vapour elements (see `.github/agent-rules/code-review.md`).
 - Energy fluxes at the interior-atmosphere boundary agree between the two modules that compute them.
-- These commands decide whether a change is ready (CI runs the same; its test-quality step only reports):
+- These commands decide whether a change is ready (CI runs the same):
 
 ```bash
 pytest -m "unit and not skip and not slow and not integration" --ignore=tests/examples
 ruff check src/ tests/ tools/ && ruff format --check src/ tests/ tools/
 bash tools/validate_test_structure.sh
-python tools/check_test_quality.py --check  # see below
+python tools/check_test_quality.py --check
 python tools/agents/check_agents_md.py && python tools/agents/sync_core.py --check .
 ```
 
-The committed baseline `tools/test_quality_baseline.json` lags, so `check_test_quality.py --check` exits 1 on `origin/main` too: no per-rule Current count may exceed its `origin/main` value.
+`check_test_quality.py --check` fails, and PR CI with it, when any rule count exceeds the committed `tools/test_quality_baseline.json`. `origin/main` sits at that baseline: correct a new finding, never raise the baseline.
 
 The shared blocks (`<!-- fwl-<name>:begin ... -->`) come from `tools/agents/`. To change one, edit it there, run `python tools/agents/sync_core.py <repo>` on every repository with the block, and land them together, or the daily `agents-md-sync.yml` stays red.
 

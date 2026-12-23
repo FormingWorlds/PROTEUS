@@ -206,6 +206,14 @@ This AST-based linter flags:
 - Missing function-level docstrings
 - Float `==` comparisons
 - Missing module-level tier markers
+- Optional packages imported without `pytest.importorskip`
+
+`tools/test_quality_baseline.json` holds the number of findings that each rule
+is allowed. The check exits with code 1 when a rule has more findings than
+that, and the pull request then fails. The code on `main` has as many findings
+as the file allows, so one new weak test is enough to fail: add a second
+assertion that can fail, or correct what the rule names. A change that removes
+findings lowers the numbers with `python tools/check_test_quality.py --baseline`.
 
 ## Checking that a refactor changed nothing
 
@@ -279,8 +287,8 @@ When you open a PR, CI runs:
 4. **Diff-cover**: 80% coverage on changed lines
 5. **Lint**: `ruff check` and `ruff format`
 6. **Editable install**: verifies the package installs correctly
-7. **Test quality**: `python tools/check_test_quality.py --check` (reported,
-   does not block)
+7. **Test quality**: `python tools/check_test_quality.py --check` finds no more
+   weak tests than `tools/test_quality_baseline.json` allows
 
 The pull-request cycle runs the unit tier only. The smoke, integration, and
 slow tiers run in the nightly workflow.

@@ -142,7 +142,6 @@ jobs:
         run: bash tools/validate_test_structure.sh
 
       - name: Check test quality
-        continue-on-error: true
         run: python tools/check_test_quality.py --check
 
       - name: Decide whether to collect coverage

@@ -9,12 +9,12 @@ pip install -e ".[develop,vulcan,atmodeller,inference]" && bash tools/get_vulcan
 pytest -m "unit and not skip and not slow and not integration" --ignore=tests/examples
 ruff check src/ tests/ tools/ && ruff format --check src/ tests/ tools/
 bash tools/validate_test_structure.sh
-python tools/check_test_quality.py --check  # exits 1 on origin/main too; see below
+python tools/check_test_quality.py --check
 python tools/agents/check_agents_md.py && python tools/agents/sync_core.py --check .
 proteus start -c <config.toml> --offline
 ```
 
-The committed `tools/test_quality_baseline.json` lags the tree, so `python tools/check_test_quality.py --check` exits 1 on `origin/main` as well: run it on `origin/main` and on the branch and compare the per-rule Current counts; no count may rise.
+`python tools/check_test_quality.py --check` exits 1, and PR CI fails, when the count of any rule exceeds the committed `tools/test_quality_baseline.json`. `origin/main` sits at the baseline, so one new finding fails: correct the test and never raise the baseline.
 
 ## Review checklist
 
