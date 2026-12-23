@@ -307,7 +307,7 @@ When no H, C, N or S inventory is above the [mass threshold](outgas.md#terms-use
 - `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
 - `"from_O_budget"` (the [default](fo2_start.md)): the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
     - above the mass threshold: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
-    - at or below the mass threshold: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
+    - at or below the mass threshold: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. The rest of each element is [booked in the melt](outgas.md#where-an-element-below-the-mass-threshold-is-booked). This holds in every stage of the run.
 
 Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
 
@@ -319,7 +319,7 @@ What is the atmosphere when escape has taken H, C, N, S and O but noble gases re
 
 $$P_\mathrm{surf} = \frac{g \sum_i m_i}{4\pi R_\mathrm{int}^2},$$
 
-with the total mass $m_i$ \[kg\] of each noble gas, the surface gravity $g$ \[m s$^{-2}$\] and the interior radius $R_\mathrm{int}$ \[m\]. A rest of H, C, N, S or O, for example from trapping, stays in the melt. The mixing ratios are the mole fractions. The IW offset and the O residual have no value in this state: the helpfile holds 0 in `fO2_shift_IW_derived`, `O_res` and `outgas_called`.
+with the total mass $m_i$ \[kg\] of each noble gas, the surface gravity $g$ \[m s$^{-2}$\] and the interior radius $R_\mathrm{int}$ \[m\]. A rest of H, C, N, S or O, for example from trapping, is [booked in the melt](outgas.md#where-an-element-below-the-mass-threshold-is-booked). The mixing ratios are the mole fractions. The IW offset and the O residual have no value in this state: the helpfile holds 0 in `fO2_shift_IW_derived`, `O_res` and `outgas_called`.
 
 This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986)[^cite-jambon1986], a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
 

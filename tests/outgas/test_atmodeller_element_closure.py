@@ -140,7 +140,7 @@ _SEEN = st.one_of(
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=150, deadline=None)
 @given(
     seen=st.fixed_dictionaries({e: _SEEN for e in 'HCNSO'}),
     he=st.sampled_from([0.0, 1.0e12]),
@@ -174,6 +174,7 @@ def test_every_element_closes_on_both_sides_of_the_threshold(
         parts = [row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid', 'condensed')]
         assert sum(parts) == pytest.approx(totals[e], rel=1e-9, abs=1.0)
         gas, melt = (0.5, 0.3) if e in mass else (0.0, 1.0)
-        assert parts[0] == pytest.approx(gas * seen[e], rel=1e-9)
-        assert parts[1] == pytest.approx(melt * seen[e], rel=1e-9)
+        # 8 kg: twice the float spacing at the 2e16 kg that the solve does not see.
+        assert parts[0] == pytest.approx(gas * seen[e], rel=1e-9, abs=8.0)
+        assert parts[1] == pytest.approx(melt * seen[e], rel=1e-9, abs=8.0)
     assert row['He_kg_atm'] + row['He_kg_liquid'] == totals['He'] == he

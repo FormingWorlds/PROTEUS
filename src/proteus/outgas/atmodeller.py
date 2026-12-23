@@ -141,12 +141,12 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
 
     With ``noble_alone`` the noble gases are the atmosphere: ``P_surf`` [bar] is their weight
     over the surface, their partial pressures and vmrs follow their mole fractions, and
-    ``atm_kg_per_mol`` is mass over moles. H, C, N, S and O, all below their thresholds, stay
-    in the melt, where trapping returns them. Without it ``P_surf`` is 0, and the vmrs and
+    ``atm_kg_per_mol`` is mass over moles. Without it ``P_surf`` is 0, and the vmrs and
     ``atm_kg_per_mol`` keep their values, as in ``run_desiccated``. In both cases the derived
-    IW offset and the O residual are undefined (NaN) and ``outgas_called`` is 0.
+    IW offset and the O residual are undefined (NaN) and ``outgas_called`` is 0. The caller
+    has booked H, C, N, S and O, all below their thresholds, in the melt.
     """
-    from proteus.utils.constants import gas_list, noble_gases, vol_element_list
+    from proteus.utils.constants import gas_list, noble_gases
 
     _book_noble_rest(hf_row, [], 0.0)
     hf_row['P_surf'] = 0.0
@@ -156,8 +156,6 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         return
     log.warning('Only noble gases are above their limits; they form the atmosphere unsolved')
-    for e in vol_element_list:
-        hf_row[f'{e}_kg_liquid'] = max(0.0, hf_row[f'{e}_kg_total'])
     kg = sum(hf_row[f'{g}_kg_atm'] for g in noble_gases)
     mol = sum(hf_row[f'{g}_mol_atm'] for g in noble_gases)
     area = 4.0 * np.pi * float(hf_row['R_int']) ** 2  # m2
@@ -239,7 +237,10 @@ def calc_surface_pressures_atmodeller(
     species whose elements have budgets (H, C, N, S above the mass threshold, O under
     ``from_O_budget`` above :func:`element_mass_threshold`, a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
-    when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
+    when ``Phi_global > 0``, and the condensates of the active elements. H, C, N, S or O
+    left out below its threshold is booked in ``{e}_kg_liquid``, with or without a solve and
+    also at ``Phi_global = 0``, so the element reservoirs sum to its total; no species holds
+    it, so it adds no gas and is in neither the dissolved mass nor the gravity. A noble gas
     below the floor keeps its kg total and is booked in the atmosphere: its partial pressure
     is the weight of its mass, added to ``P_surf``, so its vmr is a pressure share, not a
     mole share. ``atm_kg_per_mol``, total mass over total moles, holds its mass and moles, so
@@ -351,8 +352,10 @@ def calc_surface_pressures_atmodeller(
         kg_total = float(hf_row.get(f'{sp}_kg_total', 0.0)) if sp in noble_gases else 0.0
         hf_row[f'{sp}_kg_total'] = kg_total  # a noble total is the escape-owned element total
         hf_row[f'{sp}_mol_total'] = kg_total / eval_gas_mmw(sp)
+    left_out = {e: totals[e] for e in constrained_elements if e not in mass_constraints}
     for el in vol_element_list:
-        hf_row[f'{el}_kg_atm'] = hf_row[f'{el}_kg_liquid'] = 0.0
+        hf_row[f'{el}_kg_atm'] = 0.0
+        hf_row[f'{el}_kg_liquid'] = max(0.0, left_out.get(el, 0.0))  # stays in the melt
         hf_row[f'{el}_kg_solid'] = hf_row[f'{el}_kg_condensed'] = 0.0
     for formula in condensate_density:
         hf_row[f'{formula}_cd_activity'] = hf_row[f'{formula}_cd_kg'] = 0.0
@@ -482,7 +485,8 @@ def calc_surface_pressures_atmodeller(
     condensed = [p for p in out if p.endswith('_cd')]
     for el in vol_element_list:
         hf_row[f'{el}_kg_atm'] = _element_kg(['gas'], el)
-        hf_row[f'{el}_kg_liquid'] = _element_kg(['silicate_melt'], el)
+        if el not in left_out:
+            hf_row[f'{el}_kg_liquid'] = _element_kg(['silicate_melt'], el)
         hf_row[f'{el}_kg_condensed'] = _element_kg(condensed, el)
     for formula in condensate_density:
         if (phase := out.get(f'{formula}_cd')) is not None:
