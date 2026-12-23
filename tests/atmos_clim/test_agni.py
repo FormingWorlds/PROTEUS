@@ -938,6 +938,8 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     fake_agni.paths = SimpleNamespace(
         ROOT_DIR=str(agni_dir), RAD_DIR=str(tmp_path / 'socrates')
     )
+    fake_agni.consts = SimpleNamespace(AGNI_VERSION='1.15.2')
+    fake_agni.spectrum = SimpleNamespace(THERMAL_MIN=25.0, THERMAL_MAX=6000.0, THERMAL_STP=5.0)
 
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
@@ -1546,6 +1548,54 @@ def test_a_cached_spectral_file_is_not_reused_by_another_build(
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == ''
     assert (ctx.scratch / 'runtime.sf').read_text() == 'older build'
+
+
+_AGNI_CONSTANTS = {
+    'AGNI_VERSION': ('consts', '1.15.3'),
+    'THERMAL_MIN': ('spectrum', 30.0),
+    'THERMAL_MAX': ('spectrum', 5000.0),
+    'THERMAL_STP': ('spectrum', 2.5),
+}
+
+
+@pytest.mark.parametrize('name', _AGNI_CONSTANTS)
+def test_each_agni_constant_alone_gives_a_new_entry(monkeypatch, tmp_path, name):
+    """AGNI writes its thermal source table on the grid of these constants [K] and has changed
+    the step within one version. Each of the 4 values alone names another entry.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    module, other = _AGNI_CONSTANTS[name]
+    module = getattr(ctx.fake_agni, module)
+    first = getattr(module, name)
+    # Value of the constant, spectrum given to AGNI ('' for a reused pair), files in the cache
+    for value, star, files in ((first, ctx.sflux, 2), (other, ctx.sflux, 4), (first, '', 4)):
+        setattr(module, name, value)
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+        assert ctx.fake_agni.last_allocate_input_star == str(star)
+        assert len(list(cache.iterdir())) == files
+
+
+@pytest.mark.parametrize('name', _AGNI_CONSTANTS)
+def test_a_missing_agni_constant_turns_the_cache_off_with_a_warning(
+    monkeypatch, tmp_path, caplog, name
+):
+    """An AGNI that renames a constant gives no complete key: the run warns, prepares its own
+    pair, and neither reads nor writes the cache."""
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    stored = {p.name: p.stat().st_mtime_ns for p in cache.iterdir()}
+    assert len(stored) == 2
+    delattr(getattr(ctx.fake_agni, _AGNI_CONSTANTS[name][0]), name)
+    caplog.clear()
+
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert {p.name: p.stat().st_mtime_ns for p in cache.iterdir()} == stored
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert len(warnings) == 1
+    assert name in warnings[0] and 'spectral_cache' in warnings[0]
 
 
 @pytest.mark.parametrize('name', ['socrates/bin/prep_spec', 'AGNI/Project.toml'])
