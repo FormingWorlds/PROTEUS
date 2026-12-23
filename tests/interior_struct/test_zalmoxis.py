@@ -4899,13 +4899,13 @@ def _generate_tables_stubbed(
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.lookup_nP = 8
-    config.interior_struct.zalmoxis.lookup_nS = 8
+    config.interior_struct.zalmoxis.lookup_nS = 6
     config.planet.mass_tot = mass_tot
     config.params.resume = resume
     key = zmod._ps_cache_key(
         P_max=150e9 * mass_tot + 200e9,
         nP=8,
-        nS=8,
+        nS=6,
         mzf=0.8,
         layout='unified',
         mantle_eos='PALEOS:MgSiO3',
@@ -5004,7 +5004,7 @@ def test_resume_keeps_run_tables_after_a_settings_change(tmp_path, monkeypatch, 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
-    stored = key.replace('_nS=8_', '_nS=16_')
+    stored = key.replace('_nS=6_', '_nS=16_')
     assert stored != key
     _seed_tables(run_eos, stored)
 
@@ -5294,12 +5294,11 @@ def test_dissolved_h2_excludes_the_share_trapped_in_the_solid_mantle():
 
 
 def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, monkeypatch):
-    """Contract with the 2 table generators of the installed zalmoxis.eos_export: PROTEUS passes
-    only parameters that they have and all that they require, and both get the solid and the
-    liquid PALEOS table."""
+    """Both table generators of the installed zalmoxis.eos_export can take the call that PROTEUS
+    makes, and get the solid and the liquid PALEOS table and the resolution of the config."""
     export = pytest.importorskip('zalmoxis.eos_export')
-    names = ('generate_spider_phase_boundaries', 'generate_spider_eos_tables')
-    signatures = [inspect.signature(getattr(export, name)).parameters for name in names]
+    bounds_signature = inspect.signature(export.generate_spider_phase_boundaries)
+    tables_signature = inspect.signature(export.generate_spider_eos_tables)
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     phases = tuple(str(tmp_path / f'{phase}.dat') for phase in ('solid', 'liquid'))
     for path in phases:
@@ -5307,14 +5306,12 @@ def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, mon
     _, bounds, tables, _ = _generate_tables_stubbed(
         tmp_path, monkeypatch, resume=False, phases=phases
     )
-    for mock, params in zip((bounds, tables), signatures):
-        passed = mock.call_args.kwargs
-        assert not mock.call_args.args
-        assert passed.keys() <= params.keys(), passed.keys() - params.keys()
-        required = {k for k, v in params.items() if v.default is inspect.Parameter.empty}
-        assert required <= passed.keys()
+    for mock, signature in ((bounds, bounds_signature), (tables, tables_signature)):
+        call = mock.call_args
+        passed = signature.bind(*call.args, **call.kwargs).arguments
         assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
-    assert tables.call_args.kwargs['n_S'] == 8
+        assert passed['n_P'] == 8
+    assert passed['n_S'] == 6
 
 
 def test_ps_cache_key_golden_digest():

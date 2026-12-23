@@ -71,9 +71,9 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     The heat that leaves equals the integral of rho Cp dT over the PALEOS solid rows within
     0.2 % every 0.02 Myr, and at these times the temperature of each level is that of the
     PALEOS rows at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and 7.5 K above.
-    With the temperatures that Aragog returns the heat agrees within 0.5 %. On tables without
-    the states below 297 K the run stops when its top level, at 1.8 GPa, cools to 309 K, the
-    lowest temperature that these tables have at that pressure.
+    With the temperatures that Aragog returns the heat agrees within 0.5 %. Tables without the
+    states below 297 K begin at 309 K at the pressure of the top level, 1.8 GPa. The run on them
+    stops when the top level of the first run cools to that temperature.
 
     Reference: the PALEOS MgSiO3 solid table (Attia et al. 2026,
     https://doi.org/10.1051/0004-6361/202660790).
@@ -90,7 +90,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     raw = eos_export.load_paleos_all_properties(paths['solid'])
 
     def rows(key):
-        """PALEOS solid property at the pressures ``P`` and, along each row, at ``T_axis``."""
+        """PALEOS solid property on rows of pressure ``P`` [Pa] and columns ``T_axis`` [K]."""
         table = eos_export._build_interpolator(
             raw['unique_log_p'], raw['unique_log_t'], raw[key]
         )
@@ -105,8 +105,8 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     solver.solve()
     assert solver._solution.success and solver._solution.t[-1] == END
     t = TIMES
-    steps, new = np.unique(solver._solution.t, return_index=True)
-    S = CubicSpline(steps, solver._solution.y[: P.size, new], axis=1)(t)
+    steps, first = np.unique(solver._solution.t, return_index=True)
+    S = CubicSpline(steps, solver._solution.y[: P.size, first], axis=1)(t)
     T = np.array([np.ravel(solver.entropy_eos.temperature(P, s)) for s in S.T]).T
     T_rows = np.array([np.interp(s, s_rows, T_axis) for s, s_rows in zip(S, S_rows)])
     tol = np.select([P < 11.8e9, P < 113e9], [0.1, 1.7], 7.5)
@@ -122,11 +122,12 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     out = FLUX * area * t * Julian_year
 
     def lost(temperature):
-        """Heat [J] that the column has lost at each time, from its temperatures."""
+        """Heat [J] that the column has lost at each time, from its temperatures [K]."""
         kept = np.array([np.interp(T_i, T_axis, c) for T_i, c in zip(temperature, content)])
         return volume @ (content[:, [at_start]] - kept)
 
-    np.testing.assert_allclose(lost(T_rows)[1:], out[1:], rtol=2e-3)
+    lost_rows = lost(T_rows)
+    np.testing.assert_allclose(lost_rows[1:], out[1:], rtol=2e-3)
     np.testing.assert_allclose(lost(T)[1:], out[1:], rtol=5e-3)
 
     # Without the states below 297 K the top level leaves the tables, and the run stops
@@ -136,10 +137,13 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     solver.set_initial_entropy(S_rows[:, at_start])
     with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
         solver.solve()
-    assert err.value.pressure_pa == pytest.approx(P.min(), rel=1e-9)
+    assert err.value.limit_kind == 'cold'
+    P_top, eos = err.value.pressure_pa, solver.entropy_eos
+    assert P_top == pytest.approx(P.min(), rel=1e-9)
+    T_low = eos.temperature(P_top, eos.domain.solid.ends(P_top)[0]).item()
+    assert T_low == pytest.approx(309.0, abs=2.0)
     t_stop = float(re.search(r't=(\S+) yr', str(err.value))[1])
-    T_stop = np.interp(t_stop, t, T[P.argmin()])
-    assert T_stop == pytest.approx(309.0, abs=2.0)
+    assert np.interp(t_stop, t, T[P.argmin()]) == pytest.approx(T_low, abs=2.0)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -151,11 +155,11 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
             ax.plot(t / 1e6, T[i], color=color, label=f'{P[i] / 1e9:.0f} GPa')
             ax.plot(t[::7] / 1e6, T_rows[i, ::7], 'o', color=color, ms=5)
         ax.plot([], [], 'o', color=ink, ms=5, label='PALEOS rows')
-        stop = (round(t_stop / 1e6, 3), round(T_stop))  # round-off moves the exact time
+        stop = (round(t_stop / 1e6, 3), round(T_low))  # round-off moves the exact time
         ax.plot(*stop, 'x', color=ink, ms=9, mew=2, label='stop, tables from 297 K')
         ax.set_ylabel('Temperature [K]')
         ax2.plot(t / 1e6, out / 1e29, color=ink)
-        ax2.plot(t[::7] / 1e6, lost(T_rows)[::7] / 1e29, 'o', color=ink, ms=5)
+        ax2.plot(t[::7] / 1e6, lost_rows[::7] / 1e29, 'o', color=ink, ms=5)
         ax2.set_ylabel(r'Heat lost [$10^{29}$ J]')
         ax2.set_xlabel('Time [Myr]')
         legend = fig.legend(loc='lower center', ncol=3, fontsize='small')
