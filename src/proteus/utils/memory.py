@@ -25,9 +25,11 @@ def release_mantle_text_tables() -> int:
     from zalmoxis.eos_export import clear_table_cache
 
     released = clear_table_cache()
-    if released:
-        log.debug('Released %d mantle EOS text tables', released)
-        if sys.platform.startswith('linux'):
-            with suppress(AttributeError):  # a C library other than glibc
-                ctypes.CDLL(None).malloc_trim(0)
+    if not released:
+        return 0
+    log.debug('Released %d mantle EOS text tables', released)
+    if sys.platform.startswith('linux'):
+        # musl has no malloc_trim (AttributeError); a static Python opens no library (OSError).
+        with suppress(AttributeError, OSError):
+            ctypes.CDLL(None).malloc_trim(0)
     return released
