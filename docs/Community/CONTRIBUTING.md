@@ -144,6 +144,8 @@ The test files are located in the `tests/` folder. The pytest library will autom
 
 ### Building the documentation
 
+[Writing docs](writing_docs.md) helps you to choose a page, write it and cite papers.
+
 The documentation is written in [Markdown](https://www.markdownguide.org/basic-syntax/) and generated using [Zensical](https://zensical.org/docs/get-started/). Zensical is fully compatible with a `mkdocs.yml` configuration file, which we use for the build process.
 
 To build the documentation for yourself:
