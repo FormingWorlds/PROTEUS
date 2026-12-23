@@ -571,7 +571,7 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]
     w = 0.0 if e1 == e0 else (e - e0) / (e1 - e0)
 
-    if e0 == 0:
+    if e0 == 0 and w < 1:
         return k_range, {
             m: _near_circular(k_range - m, w, values[1, lo:hi])
             for m, values in table.values.items()
