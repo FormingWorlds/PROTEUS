@@ -6801,7 +6801,7 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
     for done in (5, 6):  # the next row is at 500 or 600 yr
         resumed = _stellar_proteus(tmp_path / f'{done}', starspec=1.0e9, starinst=1.0e9)
         resumed.star_light, resumed.loops['total'] = light, done
-        steps = _stellar_steps(resumed, [dict(r) for r in rows[:done]], 10 - done)
+        steps = _stellar_steps(resumed, rows[:done], len(rows) - done)
         assert [entry[0] for entry in steps] == [entry[0] for entry in log[done - 1 :]]
         assert [entry[2] for entry in steps] == [entry[2] for entry in log[done - 1 :]]
 

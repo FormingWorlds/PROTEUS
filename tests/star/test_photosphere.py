@@ -38,9 +38,9 @@ def _today(grid, age=NOW):
     return np.append(short, wl), np.append(np.full(short.size, 1e-3 * fl[0]), fl)
 
 
-def _light(grid, tracks='spada'):
-    """Light of the toy star."""
-    return StarLight(ToyTrack(), tracks, 1.0, NOW, grid, *_today(grid))
+def _light(grid, tracks='spada', *, age=NOW):
+    """Light of the toy star, whose known spectrum is that of `age` [yr]."""
+    return StarLight(ToyTrack(), tracks, 1.0, age, grid, *_today(grid, age))
 
 
 # ---------------------------------------------------------------------------
@@ -121,25 +121,16 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     median = np.median(levels)
     assert level[0] == pytest.approx(median, rel=5e-3)  # the bins are 0.5 % wide
     assert abs(np.mean(levels) / median - 1) > 0.01  # the mean of the band is another level
-    assert (
-        abs(
-            ratio[~far][-1]
-            / planck_lambda(2500.0, teff)
-            * planck_lambda(2500.0, teff0)
-            / median
-            - 1
-        )
-        > 0.02
-    )
+    end_level = ratio[~far][-1] / planck_lambda(2500.0, teff) * planck_lambda(2500.0, teff0)
+    assert abs(end_level / median - 1) > 0.02  # and the last point another one
 
 
 @pytest.mark.physics_invariant
-def test_the_light_above_2500_nm_does_not_depend_on_the_age_of_the_given_spectrum(grid):
-    """A PHOENIX star at 30 Myr has the same light above 2.5 um whether its known spectrum is that
-    of 1 Gyr or that of 10 Myr, although the band at the end of the files changes with Teff."""
-    old, young = (
-        StarLight(ToyTrack(), 'spada', 1.0, age, grid, *_today(grid, age)) for age in (NOW, 1e7)
-    )
+def test_the_light_above_2500_nm_barely_depends_on_the_age_of_the_given_spectrum(grid):
+    """A PHOENIX star at 30 Myr has within 0.5 % the same light above 2.5 um whether its known
+    spectrum is that of 1 Gyr or that of 10 Myr, although the band at the end of the files changes
+    with Teff. With real spectra the limit is 2 %."""
+    old, young = _light(grid), _light(grid, age=1e7)
     wl, fl = old.spectrum(3e7)
     np.testing.assert_allclose(young.wl, wl, rtol=1e-12)
     far = wl > 2500

@@ -549,7 +549,7 @@ def test_the_composition_of_a_phoenix_star_fits_its_own_teff(
     from proteus.star.wrapper import init_star
 
     phoenix_files(composition=('-0.0', '+0.4'))
-    phoenix_files(teffs=(5800, 8400, 8600))
+    phoenix_files(teffs=(8400, 8600))
     handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
     mors_cfg = handler.config.star.mors
     mors_cfg.phoenix_alpha = 0.4

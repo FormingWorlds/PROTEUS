@@ -404,7 +404,8 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
     for mass, share in ((0.1, 0.148), (0.8, 0.099)):
         run = make_run(mass)
         star = run.star_light.state(1e7)
-        below = np.trapezoid(*run.star_light.grid.spectrum(star.teff, star.logg)[::-1])
+        grid_wl, surface = run.star_light.grid.spectrum(star.teff, star.logg)
+        below = np.trapezoid(surface, grid_wl)
         rest = 1 - below / (5.670374419e-5 * star.teff**4)
         assert rest == pytest.approx(share, abs=5e-4)
         assert _share_above(*_spectrum(run, 1e7)) == pytest.approx(rest, abs=0.005), mass
@@ -556,10 +557,10 @@ def test_a_resumed_run_writes_the_same_spectra(make_run):
         rows.append(dict(whole.hf_row))
         light.append(whole.star_fl)
     spec = [row['star_spec_time'] for row in rows]
-    stop = next(i for i in range(4, 39) if spec[i - 1] == spec[i] == spec[i + 1])
+    stop = next(i for i in range(4, len(spec) - 1) if spec[i - 1] == spec[i] == spec[i + 1])
     resumed = make_run(1.0, starspec=1e8)
     resumed.hf_row, resumed.loops['total'] = dict(rows[stop]), stop + 1
-    for i in range(stop + 1, 40):
+    for i in range(stop + 1, len(ages)):
         _step(resumed, ages[i])
         assert resumed.hf_row['star_spec_time'] == spec[i]
         np.testing.assert_array_equal(resumed.star_fl, light[i])
