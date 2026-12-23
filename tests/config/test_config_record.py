@@ -7,6 +7,7 @@ use, and a file that says "none" for one of them gets one warning that names thi
 from __future__ import annotations
 
 import logging
+import math
 import tempfile
 import tomllib
 from functools import reduce
@@ -15,9 +16,17 @@ from pathlib import Path
 
 import attrs
 import pytest
+import tomlkit
 from helpers import PROTEUS_ROOT
 
-from proteus.config import Config, read_config, read_config_object, structure_config
+from proteus import Proteus
+from proteus.config import (
+    Config,
+    UnknownConfigKeyError,
+    read_config,
+    read_config_object,
+    structure_config,
+)
 from tests.config.test_config import _run_start_and_read_written_config
 
 hypothesis = pytest.importorskip('hypothesis')
@@ -74,6 +83,16 @@ def _config(changes, base='minimal'):
     for key, value in changes.items():
         _put(raw, key, value)
     return structure_config(raw, 'case.toml')
+
+
+def _load(changes, folder):
+    """The config of a file with the settings of ``changes``, read by the checked loader."""
+    raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    for key, value in changes.items():
+        _put(raw, key, value)
+    path = folder / 'case.toml'
+    path.write_text(tomlkit.dumps(raw))
+    return read_config_object(path)
 
 
 def _none_warnings(caplog):
@@ -278,18 +297,19 @@ def test_a_setting_given_in_the_file_stays_in_the_record(tmp_path):
     assert {k: attrgetter(k)(record) for k in given_values} == given_values
 
 
-def test_a_file_that_says_none_gets_one_warning_with_the_values_in_use(caplog):
+def test_a_file_that_says_none_gets_one_warning_with_the_values_in_use(tmp_path, caplog):
     """One warning names each setting given as "none" and the value the run takes."""
     changes = {'escape.module': 'zephyrus', 'escape.zephyrus.scheme': 'dispatcher'}
     with caplog.at_level(logging.WARNING):
-        _config(
+        _load(
             {
                 **changes,
                 **dict.fromkeys(IN_USE),
                 'escape.zephyrus.tidal': 'none',
                 'escape.reservoir': 'none',
                 'outgas.lid_seal.phi_open': 'none',
-            }
+            },
+            tmp_path,
         )
     messages = _none_warnings(caplog)
     assert len(messages) == 1
@@ -302,16 +322,17 @@ def test_a_file_that_says_none_gets_one_warning_with_the_values_in_use(caplog):
 
 
 @pytest.mark.parametrize('value', [None, True, False])
-def test_an_absent_or_given_setting_gets_no_warning(value, caplog):
+def test_an_absent_or_given_setting_gets_no_warning(value, tmp_path, caplog):
     """Only the text "none" is announced: an absent key and a boolean are clear."""
     with caplog.at_level(logging.WARNING):
-        cfg = _config(
+        cfg = _load(
             {
                 'escape.module': 'zephyrus',
                 **dict.fromkeys(IN_USE),
                 'escape.zephyrus.tidal': value,
                 'orbit.axial_period': 'none',
-            }
+            },
+            tmp_path,
         )
     assert cfg.escape.zephyrus.tidal is value
     assert _none_warnings(caplog) == []
@@ -342,10 +363,60 @@ def test_a_saturation_skin_has_no_onset_thickness_to_record(tmp_path, caplog):
         'interior_energetics.aragog.lid_delta_on': 'none',
     }
     with caplog.at_level(logging.WARNING):
-        run = _config(skin)
+        run = _load(skin, tmp_path)
         record = _run_start_and_read_written_config(run, tmp_path)
     assert record.interior_energetics.aragog.lid_delta_on is None
     assert record.atmos_clim.surface_d == 'saturation'
     raw = tomllib.loads((tmp_path / 'output' / 'init_coupler.toml').read_text())
     assert 'lid_delta_on' not in raw['interior_energetics']['aragog']
     assert _none_warnings(caplog) == []
+
+
+@pytest.mark.parametrize(
+    ('key', 'value', 'linked'),
+    [
+        ('atmos_clim.surface_k', math.inf, 'interior_energetics.aragog.lid_delta_on'),
+        ('atmos_clim.surface_d', 1e308, 'interior_energetics.aragog.lid_delta_on'),
+        ('outgas.lid_seal.delta_close', 5e-324, 'outgas.lid_seal.delta_open'),
+    ],
+)
+def test_a_default_that_its_setting_refuses_is_left_out_of_the_record(
+    key, value, linked, tmp_path
+):
+    """A thickness of 0 or infinity is refused as a given value, so the record that a run
+    with such an input writes leaves it out and loads."""
+    run = _config({key: value, linked: None})
+    record = _run_start_and_read_written_config(run, tmp_path)
+    assert attrgetter(linked)(record) is None
+    assert attrgetter(key)(record) == value
+
+
+@pytest.mark.parametrize('section', ['escape', 'accretion', 'outgas.lid_seal'])
+def test_a_misdeclared_section_is_reported_by_its_name(section, tmp_path):
+    """A section written as a list of tables ends in the error that names it, for the runner
+    too, which structures the file before it checks the keys."""
+    raw = read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    _put(raw, section, [{}])
+    raw['params']['out']['path'] = str(tmp_path / 'out')
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(raw))
+    with pytest.raises(UnknownConfigKeyError, match=f'"{section}"'):
+        Proteus(config_path=path)
+    assert (tmp_path / 'out' / 'status').read_text().startswith('20')
+
+
+def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch, caplog):
+    """The runner gives the warning at the start of the run, once its log file is open, and
+    not while it reads the file, when the log of an earlier run can still be active."""
+    raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    _put(raw, 'escape.zephyrus.tidal', 'none')
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(raw))
+    opened = []
+    monkeypatch.setattr('proteus.proteus.setup_logger', lambda **kw: opened.append(kw))
+    with caplog.at_level(logging.WARNING):
+        run = Proteus(config_path=path)
+        assert _none_warnings(caplog) == []
+        _run_start_and_read_written_config(run.config, tmp_path, config_path=path)
+    assert len(opened) == 1
+    assert len(_none_warnings(caplog)) == 1
