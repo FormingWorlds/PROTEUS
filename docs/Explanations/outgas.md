@@ -224,39 +224,15 @@ CALLIOPE and atmodeller give their own element masses. The atmodeller module tak
 
 ## Hydrogen dissolved in the melt
 
-**Question.** How much molecular hydrogen (H$_2$) does the magma ocean hold, and what does that change for the planet?
+**Question.** Does the magma ocean dissolve hydrogen gas (H$_2$)?
 
-**Short answer.** By default none: with CALLIOPE all H$_2$ stays in the atmosphere. The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in the melt. On a hydrogen-rich planet with hot melt this can lower the surface pressure by more than half and leave a more oxidised gas.
-
-| `solubility_H2` | H$_2$ in the melt | Rests on |
-|---|---|---|
-| `"none"` (default) | none | an assumption |
-| `"basalt_chaudhari25"` | 0.0515 ppmw (parts per million by weight) per bar of H$_2$, at every temperature | measurements in basalt melt at 1673 K and 0.5 to 2 GPa (Chaudhari et al. 2025)[^cite-chaudhari2025] |
-| `"basalt_gilmore26"` | rises with temperature; about 40 times as much at 4000 K as in basalt at 1673 K | the basalt measurements, and simulations of H$_2$ in MgSiO$_3$ melt at 2 to 10 GPa (Gilmore & Stixrude 2026)[^cite-gilmore2026] |
-
-The CALLIOPE page [Hydrogen in the melt](https://proteus-framework.org/CALLIOPE/Explanations/h2_melt.html) derives the laws and gives their limits. The law needs CALLIOPE 26.12.23 or newer; an older version would ignore the setting, so the run stops with an error.
-
-**What happens to the pressure.** Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H and an oxygen budget set at IW$-$2 and 2173 K. The surface pressure is 5205 bar without H$_2$ in the melt and 1947 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 59 % of all H. On a planet with 1 Earth ocean of H, carbon gases carry the pressure, and it changes by about 1 %.
-
-**What happens to the oxygen.** H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. In both examples the offset at 4000 K is 1 dex (a factor of 10 in fO$_2$) higher with `"basalt_gilmore26"`. The effect fades as the planet cools, because cooler melt holds less H$_2$. The oxygen budget itself comes from a solve with the same law, so it also changes a little when you change the law.
-
-**Where the dissolved H$_2$ counts.** Its mass is in `H2_kg_liquid`, and its H is in `H_kg_liquid`.
-
-- **Element budgets.** H, C, N, S and O close at each solve with the dissolved H$_2$ included.
-- **Escape.** Escape removes gas only. H$_2$ that dissolves is out of its reach until it returns to the gas.
-- **Structure.** The mass of the dissolved H$_2$ is part of the interior mass, as for the other dissolved gases. It has no volume of its own: the structure counts it at the density of the silicate. The planet is then too small, by about 1 % of the radius for 0.3 wt% of H$_2$ in the melt of an Earth-mass planet. With `interior_struct.zalmoxis.dry_mantle = false` the config logs a warning about this.
-- **Trapping.** `outgas.D_const_H2` sets how much H$_2$ enters the crystals, 0 by default. The pore melt that freezes in keeps its H$_2$.
-- **Lid seal.** `outgas.lid_seal.enabled = true` with a law is refused, because the leak has no equilibrium for dissolved H$_2$ and would release all of it.
-
-**When gas and melt are 1 fluid.** At 2 GPa and more, H$_2$ and silicate melt mix in any proportion above a critical temperature: 3487 K at 2 GPa and 2642 K at 10 GPa. There is then no surface between gas and melt, so the split of H$_2$ between them is a convention and not a prediction. With `"basalt_gilmore26"` the output column `H2_miscible` is 1 in such a row and CALLIOPE logs 1 warning; the run goes on. The rule reads the total surface pressure. So the column can also be 1 on a planet with a CO$_2$ atmosphere and a trace of H$_2$, where the convention hardly matters. Before you use such a row, compare `H2_bar` with `P_surf`.
-
-**Where this is checked.** [Hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md). The tutorial [Dissolve hydrogen in the magma ocean](../Tutorials/h2_melt.md) runs 1 planet with and without the law.
+**Short answer.** With CALLIOPE not by default. The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in the melt. On a hydrogen-rich planet this can lower the surface pressure by more than half and leave a more oxidised gas. [Hydrogen dissolved in the melt](h2_melt.md) explains the laws, their effect and their limits.
 
 ## Hydrogen and silicate melt: the binodal
 
 **Question.** Hot hydrogen and silicate melt can mix completely. Does PROTEUS include that?
 
-**Short answer.** The solubility law `"basalt_gilmore26"` of the [section above](#hydrogen-dissolved-in-the-melt) includes the pressure and temperature where they mix. PROTEUS also has a separate model of this mixing, and it is not used in a run. The config loader rejects both switches for it: `outgas.h2_binodal = true` and `interior_struct.zalmoxis.global_miscibility = true` ([config](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis)). The rest of this section describes the code that these switches would use.
+**Short answer.** The solubility law `"basalt_gilmore26"` of the [melt laws](h2_melt.md) includes the pressure and temperature where they mix. PROTEUS also has a separate model of this mixing, and it is not used in a run. The config loader rejects both switches for it: `outgas.h2_binodal = true` and `interior_struct.zalmoxis.global_miscibility = true` ([config](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis)). The rest of this section describes the code that these switches would use.
 
 H$_2$ and silicate melt are **miscible** when they form 1 phase. Where they separate into a hydrogen-rich gas and a silicate melt, they are immiscible. The line in pressure and temperature where they separate is the **binodal**.
 
@@ -582,8 +558,6 @@ During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A f
 
 [^cite-dasgupta2022]: R. Dasgupta, E. Falksen, A. Pal, C. Sun, *[The fate of nitrogen during parent body partial melting and accretion of the inner solar system bodies at reducing conditions](https://doi.org/10.1016/j.gca.2022.09.012)*, Geochimica et Cosmochimica Acta, 336, 291-307, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.336..291D/abstract).
 [^cite-boulliung2023]: J. Boulliung, B. J. Wood, *[Sulfur oxidation state and solubility in silicate melts](https://doi.org/10.1007/s00410-023-02033-9)*, Contributions to Mineralogy and Petrology, 178, 56, 2023. [SciX](https://scixplorer.org/abs/2023CoMP..178...56B/abstract).
-[^cite-chaudhari2025]: A. Chaudhari, M. Masotta, S. Shcheka, H. Keppler, *[The solubility of molecular hydrogen in silicate melts and the origin of hydrogen in the interiors of terrestrial planets](https://doi.org/10.1007/s00410-025-02272-y)*, Contributions to Mineralogy and Petrology, 180, 84, 2025.
-[^cite-gilmore2026]: T. Gilmore, L. Stixrude, *[Core-envelope miscibility in sub-Neptunes and super-Earths](https://doi.org/10.1038/s41586-025-09970-4)*, Nature, 650, 60-64, 2026.
 [^cite-rogers2025]: J. G. Rogers, E. D. Young, H. E. Schlichting, *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496-3511, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.544.3496R/abstract).
 [^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

@@ -67,6 +67,7 @@ nav:
           - Volatiles held under a closed crust: Explanations/lid_seal.md
           - Mantle redox evolution: Explanations/redox.md
           - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
+          - Hydrogen dissolved in the melt: Explanations/h2_melt.md
       - Software design:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md

@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks what PROTEUS does with the hydrogen gas (H$_2$) that the magma ocean dissolves. The setting `outgas.calliope.solubility_H2` names the law, and the outgassing module CALLIOPE solves it together with the gas chemistry. [Hydrogen dissolved in the melt](../../Explanations/outgas.md#hydrogen-dissolved-in-the-melt) explains the model.
+This page checks what PROTEUS does with the hydrogen gas (H$_2$) that the magma ocean dissolves. The setting `outgas.calliope.solubility_H2` names the law, and the outgassing module CALLIOPE solves it together with the gas chemistry. [Hydrogen dissolved in the melt](../../Explanations/h2_melt.md) explains the model.
 
 Validation here means that a test runs the code on a case with a known right answer and checks that the result is inside a stated tolerance. If this part of the code were wrong, a run would lose or gain hydrogen, or it would use another law than its config names. The surface pressure and the oxygen fugacity (fO$_2$) of a hydrogen-rich planet would then be wrong.
 

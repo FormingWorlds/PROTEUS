@@ -112,7 +112,7 @@ As the planet cools, the fixed-offset mode removes or adds O to hold the set off
 | CALLIOPE | 1.05 $\times 10^{19}$ kg | 0.86 | 0.065 | IW$+$2.24 |
 | atmodeller | 4.0 $\times 10^{18}$ kg | 0.85 | 0.81 | IW$+$0.05 |
 
-CALLIOPE keeps all H$_2$ in the gas here, its default ([`solubility_H2`](outgas.md#hydrogen-dissolved-in-the-melt) can change that). Its start-mode atmosphere holds 4 % of the H$_2$ and 36 % of the CO of the fixed-offset run. Of the kept O, 30 % turns H$_2$ into H$_2$O, 19 % turns CO into CO$_2$, and 51 % (5.4 $\times 10^{18}$ kg) stays in the atmosphere as O$_2$ gas. atmodeller dissolves H$_2$ in the melt, here 130 times the atmospheric H$_2$. The H of about 2 % of this dissolved H$_2$ ends in dissolved H$_2$O, which holds 99 % of the kept O. The H$_2$/H$_2$O ratio of the gas falls by only 5 %.
+CALLIOPE keeps all H$_2$ in the gas here, its default ([`solubility_H2`](h2_melt.md) can change that). Its start-mode atmosphere holds 4 % of the H$_2$ and 36 % of the CO of the fixed-offset run. Of the kept O, 30 % turns H$_2$ into H$_2$O, 19 % turns CO into CO$_2$, and 51 % (5.4 $\times 10^{18}$ kg) stays in the atmosphere as O$_2$ gas. atmodeller dissolves H$_2$ in the melt, here 130 times the atmospheric H$_2$. The H of about 2 % of this dissolved H$_2$ ends in dissolved H$_2$O, which holds 99 % of the kept O. The H$_2$/H$_2$O ratio of the gas falls by only 5 %.
 
 ### A 5 M$_\oplus$ planet
 

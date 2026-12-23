@@ -1,0 +1,52 @@
+# Hydrogen dissolved in the melt
+
+This page answers one question: **how much molecular hydrogen (H$_2$) does the magma ocean hold, and what does that change for the planet?**
+
+By default it holds none: the outgassing module CALLIOPE keeps all H$_2$ in the atmosphere. The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in the melt. On a hydrogen-rich planet with hot melt, this can lower the surface pressure by more than half and leave a more oxidised gas.
+
+## The 3 settings
+
+| `solubility_H2` | H$_2$ in the melt | Rests on |
+|---|---|---|
+| `"none"` (default) | none | an assumption |
+| `"basalt_chaudhari25"` | 0.0515 ppmw (parts per million by weight) per bar of H$_2$, at every temperature | measurements in basalt melt at 1673 K and 0.5 to 2 GPa (Chaudhari et al. 2025)[^cite-chaudhari2025] |
+| `"basalt_gilmore26"` | rises with temperature: at 4000 K about 40 times as much as in basalt at 1673 K | the basalt measurements, and simulations of H$_2$ in MgSiO$_3$ melt at 2 to 10 GPa (Gilmore & Stixrude 2026)[^cite-gilmore2026] |
+
+The CALLIOPE page [Hydrogen in the melt](https://proteus-framework.org/CALLIOPE/Explanations/h2_melt.html) derives the laws and gives their limits. A magma ocean is often outside the range of the data, and CALLIOPE logs 1 warning when it is.
+
+A law needs CALLIOPE 26.12.23 or newer. An older version would ignore the setting, so the run stops with an error.
+
+## What happens to the pressure
+
+Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H. Its oxygen budget is set 2 log units below the iron-wüstite buffer (IW$-$2) at 2173 K. The surface pressure is 5205 bar without H$_2$ in the melt and 1947 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 59 % of all H.
+
+On a planet with 1 Earth ocean of H, carbon gases carry the pressure. There the law changes it by about 1 %.
+
+## What happens to the oxygen
+
+H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. For both planets above, the oxygen fugacity (fO$_2$) at 4000 K is 10 times higher with `"basalt_gilmore26"`. The effect fades as the planet cools, because cooler melt holds less H$_2$.
+
+The oxygen budget itself comes from a first solve with the same law. So another law also gives a slightly different budget.
+
+## Where the dissolved hydrogen counts
+
+The mass of the dissolved H$_2$ is in the output column `H2_kg_liquid`, and its H is part of `H_kg_liquid`.
+
+- **Element budgets.** H, C, N, S and O close at each solve with the dissolved H$_2$ included.
+- **Escape.** Escape removes gas only. Dissolved H$_2$ is out of its reach until it returns to the gas.
+- **Structure.** The dissolved H$_2$ is part of the interior mass, but the structure counts it at the density of the silicate. The planet is then too small, by about 1 % of the radius for 0.3 wt% of H$_2$ in the melt of an Earth-mass planet. With `interior_struct.zalmoxis.dry_mantle = false` the config logs a warning about this.
+- **Trapping.** `outgas.D_const_H2` sets how much H$_2$ enters the crystals, 0 by default. The pore melt that freezes in keeps its H$_2$.
+- **Lid seal.** A law with `outgas.lid_seal.enabled = true` is refused. The leak has no equilibrium for dissolved H$_2$ and would release all of it.
+
+## When gas and melt are 1 fluid
+
+At 2 GPa and more, H$_2$ and silicate melt mix in any proportion above a critical temperature. This temperature is 3487 K at 2 GPa and 2642 K at 10 GPa. There is then no surface between gas and melt, and the split of the H$_2$ between them is a convention and not a prediction.
+
+With `"basalt_gilmore26"` the output column `H2_miscible` is 1 in such a row. CALLIOPE logs 1 warning, and the run goes on.
+
+The rule reads the total surface pressure. So the column can also be 1 on a planet with a thick CO$_2$ atmosphere and a trace of H$_2$, where the convention hardly matters. Compare `H2_bar` with `P_surf` before you use such a row.
+
+**Where this is checked.** [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md). The tutorial [Dissolve hydrogen in the magma ocean](../Tutorials/h2_melt.md) runs 1 planet with and without the law.
+
+[^cite-chaudhari2025]: A. Chaudhari, M. Masotta, S. Shcheka, H. Keppler, *[The solubility of molecular hydrogen in silicate melts and the origin of hydrogen in the interiors of terrestrial planets](https://doi.org/10.1007/s00410-025-02272-y)*, Contributions to Mineralogy and Petrology, 180, 84, 2025.
+[^cite-gilmore2026]: T. Gilmore, L. Stixrude, *[Core-envelope miscibility in sub-Neptunes and super-Earths](https://doi.org/10.1038/s41586-025-09970-4)*, Nature, 650, 60-64, 2026.
