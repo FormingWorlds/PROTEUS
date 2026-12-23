@@ -205,6 +205,17 @@ def limit_escape_step(
         Mass to remove over this step [kg], capped at ``max_frac`` of the
         reservoir.
     """
+    escapable = escapable_mass(hf_row, reservoir, config, elements)
+    if not np.isfinite(escapable):
+        # An upstream failure has left the reservoir unreadable. Sizing a loss
+        # against it would spread the non-finite value through every inventory.
+        clear_escape_rates(hf_row)
+        log.warning(
+            'Escapable reservoir is not finite, so this step removes nothing; '
+            'the inventories it is drawn from need checking.'
+        )
+        return 0.0
+
     requested = requested_loss(hf_row, dt, elements)
     bulk = float(hf_row.get('esc_rate_total', 0.0))
     rates = [bulk, *(float(hf_row.get(f'esc_rate_{e}', 0.0)) for e in element_list)]
@@ -219,16 +230,6 @@ def limit_escape_step(
         clear_escape_rates(hf_row)
         return 0.0
 
-    escapable = escapable_mass(hf_row, reservoir, config, elements)
-    if not np.isfinite(escapable):
-        # An upstream failure has left the reservoir unreadable. Sizing a loss
-        # against it would spread the non-finite value through every inventory.
-        clear_escape_rates(hf_row)
-        log.warning(
-            'Escapable reservoir is not finite, so this step removes nothing; '
-            'the inventories it is drawn from need checking.'
-        )
-        return 0.0
     if escapable <= 0.0 or escapable < min_thresh:
         # calc_new_elements declines the debit below the same threshold. A clamp
         # fraction here would shorten the next step for a loss of nothing.
