@@ -45,12 +45,10 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
     core = AragogCoreModule()
     assert core.adiabat_mode == 'exact'
     assert core.adiabat_exponent == pytest.approx(0.37, rel=0, abs=0)
-    assert core.adiabat_pressure_shift is None
-    power = AragogCoreModule(adiabat_mode='power_law')
-    assert power.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
+    assert core.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
     # The defaults repeat the fit of Aragog and must follow it.
     assert core.adiabat_exponent == DEFAULT_ADIABAT_EXPONENT
-    assert power.adiabat_pressure_shift == DEFAULT_ADIABAT_PRESSURE_SHIFT
+    assert core.adiabat_pressure_shift == DEFAULT_ADIABAT_PRESSURE_SHIFT
     for bad in (0.0, -0.35, True, '0.37', np.inf, np.nan):
         with pytest.raises(ValueError, match='adiabat_exponent'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=bad)
@@ -145,7 +143,7 @@ def test_core_pressure_shift_rejects_invalid_values():
     @hypothesis.given(
         bad=st.one_of(
             st.booleans(),
-            st.text().filter(lambda value: value != 'none'),
+            st.text(),
             st.none(),
             st.floats(max_value=-np.nextafter(0.0, 1.0)),
             st.sampled_from([np.nan, np.inf, -np.inf]),
@@ -153,6 +151,7 @@ def test_core_pressure_shift_rejects_invalid_values():
     )
     @hypothesis.example(True)
     @hypothesis.example(np.inf)
+    @hypothesis.example('none')
     def check(bad):
         """Check each generated input against the core law."""
         with pytest.raises(ValueError, match='adiabat_pressure_shift'):
@@ -240,7 +239,7 @@ def test_config_core_params_passes_the_exponent_with_the_power_law_only():
 @pytest.mark.parametrize(
     'mode, setting, shift',
     [
-        ('exact', '', None),
+        ('exact', '', 21e9),
         ('power_law', '', 21e9),
         ('power_law', '0', 0),
         ('power_law', '7e9', 7e9),
@@ -263,46 +262,36 @@ def test_core_pressure_shift_round_trip(tmp_path, mode, setting, shift):
     assert read_config_object(path).interior_energetics.aragog.core_module == core
 
 
-@pytest.mark.parametrize('shift', [0.0, 7e9, 21e9])
-def test_mode_assignment_keeps_the_core_config_valid(tmp_path, shift):
-    """Changing the law resets the shift in Pa only when the mode changes."""
-    config = read_config_object(Path(__file__).parents[2] / 'input/dummy.toml')
-    core = config.interior_energetics.aragog.core_module
+@pytest.mark.parametrize('field', ['adiabat_exponent', 'adiabat_pressure_shift'])
+def test_constant_expansivity_refuses_a_parameter_of_the_pressure_law(tmp_path, field):
+    """An exponent or a shift [Pa] with 'exact' would do nothing, so the config does not load;
+    the same value loads with 'power_law', and the default value loads with both."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    default = {'adiabat_exponent': 0.37, 'adiabat_pressure_shift': 21e9}[field]
+    floor = {'min_value': 0.0, 'exclude_min': field == 'adiabat_exponent'}
+
+    @hypothesis.settings(max_examples=30, deadline=None)
+    @hypothesis.given(value=st.floats(allow_infinity=False, allow_nan=False, **floor))
+    @hypothesis.example(np.nextafter(default, 0.0))
+    @hypothesis.example(np.nextafter(default, np.inf))
+    def check(value):
+        """Only the default is silent with 'exact'."""
+        hypothesis.assume(value != default)
+        with pytest.raises(ValueError, match=f"{field} .* needs adiabat_mode = 'power_law'"):
+            AragogCoreModule(**{field: value})
+        core = AragogCoreModule(adiabat_mode='power_law', **{field: value})
+        assert getattr(core, field) == value
+
+    check()
+    assert AragogCoreModule(**{field: default}) == AragogCoreModule()
     path = tmp_path / 'core.toml'
-    core.adiabat_mode = 'power_law'
-    assert core.adiabat_pressure_shift == pytest.approx(21e9)
-    core.adiabat_pressure_shift = shift
-    core.adiabat_mode = 'power_law'
-    assert config_core_params(core)['adiabat_pressure_shift'] == shift
-    with pytest.raises(ValueError, match='adiabat_mode'):
-        core.adiabat_mode = 'unknown'
-    assert core.adiabat_mode == 'power_law' and core.adiabat_pressure_shift == shift
-    core.adiabat_mode = 'exact'
-    assert core.adiabat_pressure_shift is None
-    assert 'adiabat_pressure_shift' not in config_core_params(core)
-    config.write(str(path))
-    assert read_config_object(path).interior_energetics.aragog.core_module == core
-
-
-@pytest.mark.parametrize('value', [-1, 0, 7e9, 21e9])
-@pytest.mark.parametrize('mode', ['exact', 'power_law'])
-def test_shift_assignment_accepts_the_same_values_as_construction(mode, value):
-    """Only the power law takes a nonnegative shift [Pa]; 'none' restores the default."""
-    default = 21e9 if mode == 'power_law' else None
-    core = AragogCoreModule(adiabat_mode=mode)
-    if mode == 'power_law' and value >= 0:
-        built = AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
-        core.adiabat_pressure_shift = value
-        assert built.adiabat_pressure_shift == core.adiabat_pressure_shift == value
-    else:
-        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
-            AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
-        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
-            core.adiabat_pressure_shift = value
-        assert core.adiabat_pressure_shift == default
-    core.adiabat_pressure_shift = 'none'
-    assert core.adiabat_pressure_shift == default
-    assert config_core_params(core).get('adiabat_pressure_shift') == default
+    path.write_text(
+        (Path(__file__).parents[2] / 'input/dummy.toml').read_text()
+        + f'\n[interior_energetics.aragog.core_module]\n{field} = 0.2\n'
+    )
+    with pytest.raises(ValueError, match=field):
+        read_config_object(path)
 
 
 @pytest.mark.parametrize('kind', [np.float32, np.int64, Fraction])
