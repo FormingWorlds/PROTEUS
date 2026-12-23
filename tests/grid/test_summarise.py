@@ -396,10 +396,8 @@ def _write_outcomes(case_dir, outcomes):
 
 
 def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, caplog):
-    """A completed run with a known skipped step is counted and listed, also when older rows have
-    no record. A run without a known one, whose record is absent or has a gap or a damaged value,
-    is counted apart, so it is not taken for a clean one. A run that is still going or stopped
-    with an error is in neither number."""
+    """Only completed cases count. A known skipped step goes before a gap in the record, and a
+    case that cannot be shown to be clean is listed apart."""
     outcomes = {
         0: [1, 1, 1],  # clean
         1: [1, -1, -1, 1],  # 2 skipped steps
@@ -420,26 +418,60 @@ def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, cap
 
     with caplog.at_level(logging.INFO, logger='fwl'):
         assert summarise_mod.summarise(str(grid), 'skipped') is True
-    # Cases 2, 4, 7 (cut file), 8 and 9 have no full record and no known skipped step.
+    # Case 7 has a cut file.
     assert (
         'Completed: 8, of these 2 with skipped interior steps, 5 without a full record'
         in caplog.messages
     )
-    assert caplog.messages[-3:] == [
-        'Completed cases with skipped interior steps:',
+    assert caplog.messages[-8:] == [
+        'Completed cases with skipped interior steps, or without a full record:',
         '  Case 1     : 2 skipped interior steps',
+        '  Case 2     : no full record',
         '  Case 3     : 1 skipped interior steps',
+        *(f'  Case {index}     : no full record' for index in (4, 7, 8, 9)),
     ]
 
 
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t-1\t9\n', 1),
+        ('Time interior_converged T\n1 1 9\n2 -1 9\n', 1),
+        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1', None),
+        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1\n', None),
+        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1\t-1\t9\n', None),
+        ('Time\tinterior_converged\tT\n1\tTrue\t9\n', None),
+        ('Time\tinterior_converged\tT\n1\t-1\t9\n2\tbad\t9\n', None),
+        ('Time\tinterior_converged\tT\n', None),
+        ('', None),
+    ],
+    ids=[
+        'tabs',
+        'spaces',
+        'cut_row',
+        'short_row',
+        'long_row',
+        'bool',
+        'text',
+        'no_row',
+        'empty',
+    ],
+)
+def test_a_damaged_helpfile_is_no_full_record(tmp_path, text, expected):
+    """In a file with a cut, shifted or non-numeric row no value can be trusted, so such a case
+    is not clean and gives no count. Both separators that PROTEUS reads give the same count."""
+    (tmp_path / 'runtime_helpfile.csv').write_text(text)
+    assert summarise_mod.skipped_steps(tmp_path) == expected
+
+
 def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):
-    """A grid without a skipped step says so, in the form of the other lists."""
+    """A grid of clean cases says so, in the form of the other lists."""
     grid = _make_grid(tmp_path, statuses=[10])
     _write_outcomes(grid / 'case_000000', [1, 1])
     with caplog.at_level(logging.INFO, logger='fwl'):
         assert summarise_mod.summarise(str(grid), 'Skipped') is True
     assert caplog.messages[-2:] == [
-        'Completed cases with skipped interior steps:',
+        'Completed cases with skipped interior steps, or without a full record:',
         '  (None)',
     ]
     assert (

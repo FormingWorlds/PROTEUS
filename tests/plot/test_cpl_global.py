@@ -389,15 +389,19 @@ def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_
 
 def test_failures_before_the_time_axis_are_named_in_the_text():
     """The global plot starts at 1000 yr by default, so a line before it is not in the panels.
-    The text then says how many lines are outside, so the reader does not look for them."""
+    The text then says how many of the rows are outside, each once: 2 rows at 0 yr count as 2,
+    and a row in which 2 modules fail counts as 1."""
     fig, ax = plt.subplots()
     ax.set_xlim(1e3, 1e6)
     rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3], 'interior_converged': -1.0})
+    rows['struct_converged'] = [1.0, -1.0, 1.0, 1.0, -1.0]
     global_mod.mark_failed_rows(fig, rows)
     assert fig.texts[0].get_text() == (
-        'Red lines: rows with a failed solve (interior 5), 2 before the time axis'
+        'Red lines: rows with a failed solve (interior 5, structure 2), 3 before the time axis'
     )
     ax.set_xlim(0.0, 1e6)
     global_mod.mark_failed_rows(fig, rows)
-    assert fig.texts[1].get_text() == 'Red lines: rows with a failed solve (interior 5)'
+    assert fig.texts[1].get_text() == (
+        'Red lines: rows with a failed solve (interior 5, structure 2)'
+    )
     plt.close(fig)

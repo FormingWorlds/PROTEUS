@@ -20,6 +20,7 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.interior_energetics.dummy import run_dummy_int
+from proteus.utils.coupler import WriteHelpfileToCSV
 from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
@@ -60,11 +61,15 @@ def _run(output_dir, failures, iterations, *, resume=False, writes=None, stops=N
     ):
         run.start(resume=resume, offline=True)
     if not stops:  # As Aragog does, save the state of the last row when the run ends.
-        time = run.hf_all['Time'].iloc[-1]
-        path = output_dir / 'data' / f'{format_subyear_time(time)}_int.nc'
-        with netCDF4.Dataset(path, 'w') as snapshot:
-            snapshot.createVariable('time', 'f8')[...] = time
+        _save_state(output_dir, run.hf_all['Time'].iloc[-1])
     return run
+
+
+def _save_state(output_dir, time):
+    """Write the interior snapshot of the row at ``time`` [yr], from which a run can restart."""
+    path = output_dir / 'data' / f'{format_subyear_time(time)}_int.nc'
+    with netCDF4.Dataset(path, 'w') as snapshot:
+        snapshot.createVariable('time', 'f8')[...] = time
 
 
 def test_one_failed_step_is_the_only_marked_row_of_the_run(tmp_path, caplog):
@@ -110,6 +115,31 @@ def test_a_streak_across_a_restart_stops_the_run_like_one_run(tmp_path):
 
     whole = _run(tmp_path / 'whole', {9, 10, 11}, 20, stops='no solution')
     assert len(whole.hf_all) == 9
+
+    # This run stops with 2 failed rows and no state of them on disk. The next one repeats these
+    # steps from the last saved row, so their failures do not count.
+    fourth = _run(out, {2, 3, 4}, 20, resume=True, stops='no solution')
+    assert fourth.hf_all['interior_converged'].tolist()[-4:] == [1, 1, -1, -1]
+    fifth = _run(out, {1, 2}, 16, resume=True)
+    assert fifth.hf_all['interior_converged'].tolist()[9:] == [1] * 4 + [-1] * 2 + [1] * 2
+
+
+def test_a_damaged_history_stops_the_restart_before_it_deletes_a_file(tmp_path):
+    """A restart deletes the files of the rows after the last saved state. With a value that is
+    no outcome in the helpfile it stops before that, so the run folder stays as it was."""
+    out = tmp_path / 'damaged'
+    run = _run(out, set(), 9)
+    before_last, last = run.hf_all['Time'].iloc[-2:]
+    _save_state(out, before_last)
+    (out / 'data' / f'{format_subyear_time(last)}_int.nc').unlink()
+    structure = out / 'data' / f'{format_subyear_time(last)}_zalmoxis.dat'
+    structure.write_text('structure of the last row')
+    run.hf_all.loc[3, 'outgas_converged'] = 2.0
+    WriteHelpfileToCSV(str(out), run.hf_all)
+    before = sorted(path.name for path in (out / 'data').iterdir())
+    _run(out, set(), 12, resume=True, stops='outgas_converged = 2.0 is not in -1 to 1')
+    assert sorted(path.name for path in (out / 'data').iterdir()) == before
+    assert structure.read_text() == 'structure of the last row'
 
 
 def test_each_row_starts_without_an_outcome_and_ends_with_a_documented_one(tmp_path):

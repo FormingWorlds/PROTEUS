@@ -9594,27 +9594,36 @@ def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(('stage', 'expected'), [(1, 1), (2, -1)], ids=['init', 'evolution'])
-def test_a_call_that_returns_its_start_time_is_a_skipped_step(stage, expected):
-    """SPIDER can return an old state without an error. The run then advances the time by the
-    planned step while the mantle stays as it was, so the row is marked as after an error. At
-    the first call the start state is the result, so it counts as solved."""
+@pytest.mark.physics_invariant
+def test_a_solve_after_a_failed_step_counts_as_solved():
+    """SPIDER restarts from its last saved state, so after a failed step its clock stays behind
+    the time of the run, also when it solves again and cools the mantle. Only the step that kept
+    the old mantle is marked, and the marks in a row equal the failure count of the stop rule."""
     config = _make_run_interior_config(prevent_warming=False, module='spider')
-    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
-    hf_row.update(interior_converged=0.0, RF_depth=0.4, boundary_layer_thickness=0.0)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row.update(RF_depth=0.4, boundary_layer_thickness=0.0)
     interior_o = _mock_interior_o()
-    interior_o.ic, interior_o.dt = stage, 0.0
-    result = (hf_row['Time'], {'T_magma': hf_row['T_magma']})
+    interior_o.ic, interior_o._spider_cumulative_time = 2, 0.0
+    start, T_start, step = hf_row['Time'], hf_row['T_magma'], 42.0
+    # The solver fails once, then advances its own clock by 1 step per call.
+    reads = [(start + step * n, {'T_magma': T_start - 7.0 * n}) for n in (1, 2)]
+    seen = []
     with (
-        patch('proteus.interior_energetics.spider.RunSPIDER'),
-        patch('proteus.interior_energetics.spider.ReadSPIDER', return_value=result),
+        patch(
+            'proteus.interior_energetics.spider.RunSPIDER',
+            side_effect=[RuntimeError('no solution'), None, None],
+        ),
+        patch('proteus.interior_energetics.spider.ReadSPIDER', side_effect=reads),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
-        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=step),
     ):
-        run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
-    assert hf_row['interior_converged'] == expected
-    assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
-    assert interior_o.spider_fail_count == 0
+        for _ in range(3):
+            run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
+            hf_row['Time'] += interior_o.dt
+            cooled = T_start - hf_row['T_magma']
+            seen.append((hf_row['interior_converged'], interior_o.spider_fail_count, cooled))
+    assert seen == [(-1, 1, 0.0), (1, 0, 7.0), (1, 0, 14.0)]
+    assert hf_row['Time'] == pytest.approx(start + 3 * step, rel=1e-12)
 
 
 @pytest.mark.unit

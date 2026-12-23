@@ -19,6 +19,7 @@ from proteus.interior_energetics.common import Interior_t
 from proteus.utils import coupler
 from proteus.utils.solve_outcomes import (
     OUTCOME_COLUMNS,
+    check_history,
     check_outcomes,
     failure_streak,
     reset_outcomes,
@@ -119,26 +120,21 @@ def test_a_resumed_run_takes_its_counts_from_the_rows(struct, flag, count, stale
 
 
 @given(
-    st.sampled_from(['interior_converged', 'struct_converged']),
+    st.sampled_from(['interior_converged', 'struct_converged', 'outgas_converged']),
+    st.integers(0, 3),
     st.floats() | st.integers(-9, 9),
 )
-def test_a_restart_refuses_a_stored_value_that_is_no_outcome(column, value):
-    """A damaged value does not become a failure count: the restart stops and names the value.
-    The other values of -2 to 1 give a count of 0, 1 or 2."""
-    interior_o = Interior_t(5)
-    rows = _rows(**{column: [1.0, float(value)]})
+def test_a_history_with_a_value_that_is_no_outcome_is_refused(column, index, value):
+    """One damaged value in any row of any of the 3 columns stops the restart and is named, also
+    when a later solve would end its streak."""
+    outcomes = [1.0, 0.0, -1.0, 1.0]
+    outcomes[index] = float(value)
+    rows = _rows(**{column: outcomes})
     if value in (0, 1, -1) or (value == -2 and column == 'struct_converged'):
-        restore_fail_counts(interior_o, rows)
-        counts = {
-            'interior': interior_o.aragog_fail_count,
-            'struct': interior_o.zalmoxis_fail_count,
-        }
-        assert counts.pop(column.split('_')[0]) == max(-value, 0)
-        assert list(counts.values()) == [0]
+        assert check_history(rows) is None
     else:
         with pytest.raises(ValueError, match=f'{column} = '):
-            restore_fail_counts(interior_o, rows)
-        assert interior_o.zalmoxis_fail_count == interior_o.aragog_fail_count == 0
+            check_history(rows)
 
 
 @pytest.mark.parametrize('failed', [False, True])
