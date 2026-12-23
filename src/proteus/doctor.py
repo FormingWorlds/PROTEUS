@@ -240,9 +240,7 @@ def _imported_package_dir(dist_name: str) -> str | None:
 _GIT_NOTE_TIMEOUT_S = 10
 
 
-def _git_stdout(
-    path: str, *args: str, options: tuple[str, ...] = (), timeout: float = _GIT_NOTE_TIMEOUT_S
-) -> str | None:
+def _git_stdout(path: str, *args: str, options: tuple[str, ...] = ()) -> str | None:
     """Return the standard output of one git command in a checkout.
 
     The environment is ``git_env()``, so that ``git -C`` reads the repository
@@ -257,21 +255,19 @@ def _git_stdout(
     options : tuple of str
         Options of git itself that go before ``-C``, for example
         ``('--no-optional-locks',)``.
-    timeout : float
-        Seconds the command may take.
 
     Returns
     -------
     str or None
         The output, or None when git is missing, fails or does not finish
-        within ``timeout`` s.
+        within ``_GIT_NOTE_TIMEOUT_S``.
     """
     try:
         return subprocess.check_output(
             ['git', *options, '-C', path, *args],
             text=True,
             stderr=subprocess.DEVNULL,
-            timeout=timeout,
+            timeout=_GIT_NOTE_TIMEOUT_S,
             env=git_env(),
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -770,6 +766,36 @@ def check_env_var(
     )
 
 
+def _rad_dir() -> str:
+    """Return ``RAD_DIR`` as an absolute path without ``..``, or an empty string when it is unset.
+
+    Julia and ``make`` read it from other folders and resolve ``..`` by name, so a relative path or
+    one with ``..`` becomes the real path; a symbolic link without ``..`` stays.
+    """
+    rad = os.environ.get('RAD_DIR', '')
+    if not rad or (os.path.isabs(rad) and '..' not in Path(rad).parts):
+        return rad
+    return os.path.realpath(rad)
+
+
+def check_socrates_wrapper(dirs: dict) -> CheckResult | None:
+    """Check the SOCRATES wrapper library that AGNI builds into ``$RAD_DIR/julia/lib``.
+
+    Returns None when RAD_DIR holds no SOCRATES build or AGNI is not installed; a FAIL when the
+    library is missing, as after a new SOCRATES build, since AGNI then cannot load.
+    """
+    rad, agni = _rad_dir(), dirs.get('agni', '')
+    if not (rad and os.path.isfile(os.path.join(rad, 'bin', 'radlib.a'))) or not (
+        agni and os.path.isfile(os.path.join(agni, 'Project.toml'))
+    ):
+        return None
+    lib = os.path.join(rad, 'julia', 'lib', 'libSOCRATES_C.so')
+    if os.path.isfile(lib):
+        return CheckResult('SOCRATES wrapper', 'environment', PASS, lib)
+    fix = f'RAD_DIR={shlex.quote(rad)} bash tools/get_agni.sh 0'
+    return CheckResult('SOCRATES wrapper', 'environment', FAIL, f'{lib} is missing', fix)
+
+
 def check_fwl_data() -> list[CheckResult]:
     """Check FWL_DATA contents for required data sets.
 
@@ -1138,14 +1164,14 @@ def check_git_module(name: str, dirs: dict, required: bool = True) -> CheckResul
     # Determine the checkout path
     dir_key = name.lower()
     if dir_key == 'socrates':
-        path = os.environ.get('RAD_DIR', '')
+        path = _rad_dir()
     else:
         path = dirs.get(dir_key, '')
 
     if not _is_git_module_present(path):
         # Unlike the off-pin case below, this fix is not chained to an AGNI rebuild:
         # RAD_DIR can be unset, and get_socrates.sh prints the AGNI follow-up once built.
-        arg = ' "$RAD_DIR"' if dir_key == 'socrates' and path else ''
+        arg = f' {shlex.quote(path)}' if dir_key == 'socrates' and path else ''
         if path and os.path.lexists(path) and not os.path.isdir(path):
             return CheckResult(
                 name=name,
@@ -1186,11 +1212,14 @@ def check_git_module(name: str, dirs: dict, required: bool = True) -> CheckResul
         head = None
     else:
         head = _git_head(path)
-    setup_cmd = (
-        'bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
-        if name == 'SOCRATES'
-        else f'bash tools/get_{dir_key}.sh'
-    )
+    setup_cmd = f'bash tools/get_{dir_key}.sh'
+    if name == 'SOCRATES':
+        # A new build has no AGNI wrapper, so AGNI must be able to rebuild it before SOCRATES goes.
+        rad = shlex.quote(path)
+        setup_cmd = (
+            f'bash tools/get_agni.sh --check && bash tools/get_socrates.sh {rad} && '
+            f'RAD_DIR={rad} bash tools/get_agni.sh 0'
+        )
     move_away_fix = (
         f'move {shlex.quote(path)} away or delete it, then run: '
         f'cd {shlex.quote(str(_repo_root()))} && {setup_cmd}'
@@ -1472,6 +1501,8 @@ def run_all_checks() -> list[CheckResult]:
             results.append(
                 check_env_var(var, validate_path=validate_path, required_file=req_file)
             )
+            if var == 'RAD_DIR' and (wrapper := check_socrates_wrapper(dirs)):
+                results.append(wrapper)
         except Exception as exc:
             results.append(
                 CheckResult(
@@ -1959,7 +1990,7 @@ def update_entry(dry_run: bool = False) -> bool:
             r.echo()
         # A remaining failure means the install is still unhealthy; a warning
         # alone does not, so only failures trigger the log and support prompt.
-        return all(r.status != FAIL for r in problems)
+        return dry_run or all(r.status != FAIL for r in problems)
 
     click.secho(f'{len(fixable)} issue(s) to fix:\n', bold=True)
     for r in fixable:

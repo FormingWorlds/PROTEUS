@@ -32,6 +32,7 @@ The doctor prints one line per check, in three groups. This example is shortened
 Environment
   [ok] FWL_DATA: /home/user/FWL_DATA
   [ok] RAD_DIR: /home/user/PROTEUS/socrates
+  [ok] SOCRATES wrapper: /home/user/PROTEUS/socrates/julia/lib/libSOCRATES_C.so
   [FAIL] FC_DIR: not set
        fix: conda env config vars set FC_DIR=<path>, then conda deactivate && conda activate proteus (without conda: source .proteus-env.sh in the PROTEUS folder)
   [ok] PYTHON_JULIAPKG_EXE: /home/user/julia-1.13.0/bin/julia
@@ -77,20 +78,24 @@ The tables below list each situation. The column "Run by update" says whether `p
 #### Environment variables
 
 The doctor checks `FWL_DATA`, `RAD_DIR`, `FC_DIR` and `PYTHON_JULIAPKG_EXE`.
+It prints the `SOCRATES wrapper` line only when it finds both `$RAD_DIR/bin/radlib.a` and `AGNI/Project.toml`.
+If the wrapper is missing, use the absolute path in the `fix:` line. This fix needs network access and downloads the AGNI data. The tables on this page use the path from the example above.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
 | The variable is not set | FAIL | Set it (commands below) | No |
 | The variable is set, but the path does not exist | warn | Correct the value. The doctor prints no fix line. | No |
 | `RAD_DIR` exists, but `bin/radlib.a` is missing | warn | SOCRATES is not compiled. The doctor prints no fix line. See the command below. | No |
+| `$RAD_DIR/julia/lib/libSOCRATES_C.so` exists | ok | Nothing | |
+| `$RAD_DIR/julia/lib/libSOCRATES_C.so` is missing | FAIL | `RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
 
 !!! warning "Save untracked files before you reinstall SOCRATES"
-    In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The second part rebuilds AGNI and needs Julia.
+    In `RAD_DIR`, `get_socrates.sh` deletes a clean clone of the pinned repository only if it has its own `.git` directory and no linked worktrees. This deletes untracked files too. The script [moves other non-empty folders aside](troubleshooting.md#an-install-refuses-to-replace-a-module-checkout). The last part rebuilds AGNI and needs Julia.
 
 To compile SOCRATES, run this command:
 
 ```console
-bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
+bash tools/get_agni.sh --check && bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
 ```
 
 To set a variable in the conda environment, run these commands. Conda loads the variables only at activation, so you must deactivate first.
@@ -224,19 +229,19 @@ For AGNI, SOCRATES and Obliqua, the doctor compares the commit of the checkout w
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
 | The AGNI folder is missing or empty | FAIL | `bash tools/get_agni.sh` | Yes |
-| The SOCRATES folder is missing or empty | FAIL | `bash tools/get_socrates.sh "$RAD_DIR"`. With `RAD_DIR` not set: `bash tools/get_socrates.sh` | Yes |
+| The SOCRATES folder is missing or empty | FAIL | `bash tools/get_socrates.sh /home/user/PROTEUS/socrates`. With `RAD_DIR` not set: `bash tools/get_socrates.sh` | Yes |
 | The Obliqua folder is missing or empty | warn | `bash tools/get_obliqua.sh` | Yes |
-| AGNI is not at its pin | warn | `bash tools/get_agni.sh` | Yes |
-| SOCRATES is not at its pin | warn | `bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0` | Yes |
+| AGNI is not at its pin | warn | `bash tools/get_agni.sh` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
+| SOCRATES is not at its pin | warn | `bash tools/get_agni.sh --check && bash tools/get_socrates.sh /home/user/PROTEUS/socrates && RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes, but see [AGNI with work of your own](#agni-with-work-of-your-own) |
 | Obliqua is not at its pin | warn | `bash tools/get_obliqua.sh --force <folder>` | No |
 | Obliqua is at its pin, with no `Manifest.toml` | warn | `bash tools/get_obliqua.sh`, which instantiates its Julia environment | Yes |
 
-The SOCRATES fix also rebuilds AGNI. The new clone lacks the wrappers that AGNI compiles into `socrates/julia`.
+The SOCRATES fix also rebuilds AGNI. The new clone lacks the wrappers that AGNI compiles into `socrates/julia`. The first part of the fix stops when AGNI cannot be rebuilt, so that the SOCRATES tree and its wrappers stay.
 
 To discard local changes, pass `--force` to the SOCRATES step only. The clone must still match the pinned repository, have its own `.git` directory and have no linked worktrees.
 
 ```console
-bash tools/get_socrates.sh --force "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
+bash tools/get_agni.sh --check && bash tools/get_socrates.sh --force "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0
 ```
 
 The Obliqua fix replaces the folder with a new clone at the pin, so you run it by hand. A file at the module path, a folder that is not a git clone of its own, and a commit that git cannot read each get advice in place of these fixes. See [Rare cases](#rare-cases).
@@ -249,6 +254,16 @@ The Obliqua fix replaces the folder with a new clone at the pin, so you run it b
 
     To change which versions PROTEUS pins, see
     [Updating module pins](update_module_pins.md).
+
+##### AGNI with work of your own
+
+`tools/get_agni.sh` checks out the pinned commit in the AGNI folder. The script stops and leaves the folder as it is in 3 cases:
+
+- AGNI is not at the pin and has modified tracked files.
+- AGNI is not at the pin, and its current commit is on no remote branch and under no tag.
+- The folder is not a git clone of its own.
+
+`bash install.sh`, `proteus update`, `proteus install-all` and `proteus update-all` use this script, so they do not move such a clone either. The script prints the commands that save your work and move the clone. After you run them, start the script or command again. With `--check`, the script only makes these tests.
 
 ### JSON output
 
@@ -330,8 +345,8 @@ It does these steps in order:
 2. It updates the PROTEUS Python package.
 3. It runs `bash tools/get_cvode.sh` to check and repair [CVODE](#cvode). A failure gives a warning.
 4. It stops when the `FWL_DATA` folder does not exist.
-5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
-6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers in the new SOCRATES tree. An AGNI clone with modified files or commits of your own stays as it is. A folder that is not a git clone of its own stays too. The command prints what to do by hand. When AGNI stays, its wrappers are not rebuilt.
+5. It replaces the SOCRATES tree with a new clone at the pin and compiles it. With no `socrates` folder, it prints a message and skips this step. When `RAD_DIR` names a build in another folder, that build is in use, so the command changes neither tree. If Git reports changes to tracked files or commits on no remote, the script moves the clone aside. It ignores changes to `make/Mk_cmd`. If the install fails, the command reports the failure and continues.
+6. With a Julia and an `AGNI` folder, it brings AGNI to the commit pinned in `pyproject.toml`, which also rebuilds its wrappers, in the build that `RAD_DIR` names or else in the new SOCRATES tree. If the script stops at [AGNI with work of your own](#agni-with-work-of-your-own), its wrappers are not rebuilt.
 7. It prints the setup command for Morrigan, VULCAN, atmodeller or Obliqua when that module is not installed.
 8. It refreshes the reference data for the config file that `--config-path` names. The default is `input/all_options.toml`. With no such file, it skips this step.
 
