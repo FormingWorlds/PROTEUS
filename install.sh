@@ -1290,7 +1290,9 @@ if [ -f "$soc/bin/radlib.a" ]; then
     if [ -n "${RAD_DIR:-}" ] && [ "$RAD_DIR" != "$soc" ]; then
         warn "No bin/radlib.a in RAD_DIR=$RAD_DIR. Using $soc instead."
     fi
-    case "$soc" in /*) ;; *) soc=$(cd -P "./$soc" && pwd -P) ;; esac
+    # Julia resolves '..' by name, not through a link
+    case "$soc" in /*) ;; *) soc="$PWD/$soc" ;; esac
+    case "$soc/" in */../*) soc=$(cd -P "$soc" && pwd -P) ;; esac
     info "SOCRATES already installed at $soc"
     set_install_var RAD_DIR "$soc"
 else
@@ -1334,13 +1336,13 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
     # AGNI builds its wrappers into SOCRATES; a new build, or a failed AGNI build, leaves none
     if [ "$socrates_rebuilt" = true ] || [ ! -f "$RAD_DIR/julia/lib/libSOCRATES_C.so" ]; then
         if ! run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \
-            env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no \
+            env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no --project="$SCRIPT_DIR/AGNI" \
             "$SCRIPT_DIR/AGNI/deps/build.jl" nodata; then
             if [ "$socrates_rebuilt" = true ]; then
                 die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
             fi
-            printf -v agni_retry 'RAD_DIR=%q LD_LIBRARY_PATH="" %q --startup-file=no %q nodata' \
-                "$RAD_DIR" "$PYTHON_JULIAPKG_EXE" "$SCRIPT_DIR/AGNI/deps/build.jl"
+            printf -v agni_retry 'RAD_DIR=%q LD_LIBRARY_PATH="" %q --startup-file=no --project=%q %q nodata' \
+                "$RAD_DIR" "$PYTHON_JULIAPKG_EXE" "$SCRIPT_DIR/AGNI" "$SCRIPT_DIR/AGNI/deps/build.jl"
             warn "Could not build the AGNI wrapper in $RAD_DIR. AGNI needs this wrapper to run. To repeat the step:"
             warn "  $agni_retry"
             FAILED_MODULES="${FAILED_MODULES:-}${FAILED_MODULES:+; }AGNI wrapper ($agni_retry)"

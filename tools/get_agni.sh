@@ -24,23 +24,24 @@ fi
 ag_url="${AGNI_GIT_URL:-$(python "$proteus_tools_dir/_module_pins.py" agni url)}"
 ag_ref="${AGNI_GIT_REF:-$(python "$proteus_tools_dir/_module_pins.py" agni ref)}"
 
-# First positional arg can be either "0" (skip AGNI test step) or a path.
-# Preserve AGNI's upstream get_agni.sh interface: passing "0" tells it
-# to skip Pkg.test. Anything else is treated as a destination path.
+# "0" goes on to AGNI's own get_agni.sh, where it skips Pkg.test. --check only tests whether the
+# AGNI folder can move to the pin: it stops with an error at local work.
 skip_tests=""
 dest="$proteus_root/AGNI"
-if [ "${1:-}" = "0" ]; then
-    skip_tests="0"
-elif [ -n "${1:-}" ]; then
-    dest="$1"
-fi
+case "${1:-}" in
+    "" | --check) ;;
+    0) skip_tests="0" ;;
+    *) dest="$1" ;;
+esac
 
-if [ ! -d "$dest/.git" ]; then
+if [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+    fetch_movable_clone "$dest" "$ag_ref"
+fi
+[ "${1:-}" != --check ] || exit 0
+if [ ! -e "$dest/.git" ]; then
     echo "Cloning AGNI ($ag_url @ $ag_ref) into $dest..."
     git clone "$ag_url" "$dest"
 fi
-
-git -C "$dest" fetch --quiet origin
 git -C "$dest" checkout --quiet "$ag_ref"
 
 echo "AGNI at $(git -C "$dest" rev-parse --short HEAD)"

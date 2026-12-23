@@ -964,15 +964,13 @@ def _built_socrates(root: Path) -> Path | None:
     Returns
     -------
     Path or None
-        The first build in ``RAD_DIR`` (a relative path is resolved) or the resolved
+        The first build in ``RAD_DIR`` (``doctor._rad_dir``) or the resolved
         ``<root>/socrates`` folder, or None if neither holds a build.
     """
-    rad_dir = os.environ.get('RAD_DIR')
-    if rad_dir and (Path(rad_dir) / 'bin' / 'radlib.a').is_file():
-        return Path(rad_dir) if os.path.isabs(rad_dir) else Path(rad_dir).resolve()
-    if (root / 'socrates' / 'bin' / 'radlib.a').is_file():
-        return (root / 'socrates').resolve()
-    return None
+    from .doctor import _rad_dir
+
+    folders = [Path(path) for path in (_rad_dir(), (root / 'socrates').resolve()) if path]
+    return next((f for f in folders if (f / 'bin' / 'radlib.a').is_file()), None)
 
 
 def _install_vars(root: Path, fwl_data: Path, rad_dir: Path | None) -> dict[str, str]:
@@ -1313,123 +1311,17 @@ def _download_default_phoenix() -> None:
     click.secho(f'[+] PHOENIX grid for {label} available', fg='green')
 
 
-_GIT_READ_TIMEOUT_S = 30
-_NOT_OWN_CLONE = 'not a git clone of its own'
-
-
-def _git_read(directory: Path, *args: str) -> str | None:
-    """Return the output of a read-only git command in ``directory``, without surrounding white space.
-
-    ``--no-optional-locks`` keeps ``git status`` from rewriting the index.
-
-    Returns
-    -------
-    str or None
-        The output, or None when git is missing, fails or runs longer than
-        ``_GIT_READ_TIMEOUT_S`` s (``doctor._git_stdout``).
-    """
-    from .doctor import _git_stdout
-
-    out = _git_stdout(
-        str(directory), *args, options=('--no-optional-locks',), timeout=_GIT_READ_TIMEOUT_S
-    )
-    return None if out is None else out.strip()
-
-
-def _agni_update_blocker(agni_dir: Path) -> str | None:
-    """Return what keeps ``tools/get_agni.sh`` from moving the AGNI clone, or None.
-
-    The script checks out the pinned commit in place, which git refuses over
-    a conflicting change but does without a word over commits of a detached
-    HEAD. The checks run in this order, each with read-only git commands:
-
-    1. ``git rev-parse --show-toplevel`` fails or names another folder: the
-       folder is no clone of its own, and git would act on the repository
-       around it (an empty ``.git`` folder inside the PROTEUS checkout).
-    2. ``git status --porcelain --untracked-files=no`` lists modified
-       tracked files.
-    3. ``git rev-list --count HEAD --not --remotes --tags`` counts commits
-       of HEAD on no remote-tracking branch and under no tag: local work on
-       a detached HEAD or on a branch that was not pushed.
-
-    A git command that fails or times out blocks too, because the state of
-    the clone is then unknown. Untracked files and stash entries do not
-    block: the checkout keeps them.
-
-    Parameters
-    ----------
-    agni_dir : Path
-        The AGNI folder under the PROTEUS root.
-
-    Returns
-    -------
-    str or None
-        What was found, for the stay line, or None when the clone may move.
-    """
-    top = _git_read(agni_dir, 'rev-parse', '--show-toplevel')
-    if top is None:
-        return f'{_NOT_OWN_CLONE} (git does not report one there)'
-    if Path(top).resolve() != agni_dir.resolve():
-        return f'{_NOT_OWN_CLONE} (git answers for {top})'
-    status = _git_read(agni_dir, 'status', '--porcelain', '--untracked-files=no')
-    if status is None:
-        return 'git could not report its modified files'
-    if status:
-        count = len(status.splitlines())
-        return f'{count} modified tracked file{"s" if count != 1 else ""}'
-    local = _git_read(agni_dir, 'rev-list', '--count', 'HEAD', '--not', '--remotes', '--tags')
-    if local is None or not local.isdigit():
-        return 'git could not list its local commits'
-    if int(local) > 0:
-        count = int(local)
-        return (
-            f'{count} local commit{"s" if count != 1 else ""} '
-            '(on no remote-tracking branch and under no tag)'
-        )
-    return None
-
-
 def _update_agni(root: Path) -> None:
-    """Bring the AGNI clone under ``root`` to its pinned commit, or say why it stays.
+    """Bring the AGNI clone under ``root`` to its pinned commit with ``tools/get_agni.sh``.
 
-    The pinned commit is ``AGNI_GIT_REF`` when set, as ``tools/get_agni.sh``
-    reads it, else the ``ref`` of ``[tool.proteus.modules.agni]`` in
-    ``pyproject.toml``. A clone that ``_agni_update_blocker`` holds back is
-    not touched; the commands that move it by hand are printed instead, led
-    by a ``git branch`` that keeps local commits. A failure of
-    ``tools/get_agni.sh`` is reported with its exit status, and the update
-    goes on with its next step either way.
+    The script leaves a clone with local work as it is and prints what to do. A failure is
+    reported with its exit status, and the update goes on with its next step.
 
     Parameters
     ----------
     root : Path
         PROTEUS source tree that holds ``AGNI/`` and ``tools/get_agni.sh``.
     """
-    from .doctor import _module_pins
-
-    agni_dir = root / 'AGNI'
-    ref = os.environ.get('AGNI_GIT_REF') or _module_pins().get('agni', {}).get('ref')
-    found = _agni_update_blocker(agni_dir)
-    if found is not None:
-        if ref is None:
-            expected = 'the commit PROTEUS expects could not be read from pyproject.toml'
-        else:
-            expected = f'PROTEUS expects the commit {ref[:7] if len(ref) == 40 else ref}'
-        click.secho(f'[!] agni: {agni_dir} stays as it is: {found}; {expected}', fg='yellow')
-        if found.startswith(_NOT_OWN_CLONE):
-            click.echo(f'    Move it away; then, in {root}, run  bash tools/get_agni.sh 0')
-            click.echo('    which clones AGNI there at the pinned commit.')
-            return
-        click.echo('    To move it to that commit by hand, run:')
-        if 'local commit' in found:
-            click.echo(
-                f'      git -C {agni_dir} branch my-agni-work'
-                '    (keeps the local commits on a branch; choose any name)'
-            )
-        click.echo(f'      git -C {agni_dir} fetch origin')
-        click.echo(f'      git -C {agni_dir} checkout {ref or "<agni ref in pyproject.toml>"}')
-        click.echo(f'    and then, in {root}:  bash tools/get_agni.sh 0')
-        return
     click.secho('[+] Updating AGNI...', fg='blue')
     try:
         subprocess.run(
@@ -1539,7 +1431,7 @@ def install_all(export_env: bool, config_path: Path | None):
     _install_cvode(root)
 
     # --- Step 2: Install SOCRATES ---
-    if not (root / 'socrates').exists() and _built_socrates(root) is None:
+    if _built_socrates(root) is None:
         click.secho('[+] Installing SOCRATES...', fg='blue')
         try:
             subprocess.run(['bash', str(root / 'tools' / 'get_socrates.sh')], check=True)
@@ -1575,8 +1467,9 @@ def install_all(export_env: bool, config_path: Path | None):
     julia_env = _env_with_proteus_julia(root)
 
     # --- Step 4: Install AGNI at its pinned commit, as install.sh does ---
-    agni_dir = root / 'AGNI'
-    if not agni_dir.exists():
+    # SOCRATES holds the wrapper library that the AGNI setup builds; a new build has none.
+    wrapper = rad_dir and rad_dir / 'julia' / 'lib' / 'libSOCRATES_C.so'
+    if not (root / 'AGNI').exists() or (wrapper and not wrapper.is_file()):
         click.secho('[+] Installing AGNI...', fg='blue')
         try:
             subprocess.run(
@@ -1669,8 +1562,10 @@ def update_all(export_env: bool, config_path: Path | None):
     click.secho(f'[+] Using FWL_DATA: {fwl_data}', fg='green')
 
     # --- Step 3: Update SOCRATES ---
-    socrates_dir = root / 'socrates'
-    if socrates_dir.exists():
+    socrates_dir = (root / 'socrates').resolve()
+    if (built := _built_socrates(root)) and built.resolve() != socrates_dir:
+        click.secho(f'[+] SOCRATES of RAD_DIR stays as it is: {built}', fg='green')
+    elif socrates_dir.exists():
         click.secho('[+] Updating SOCRATES...', fg='blue')
         try:
             subprocess.run(['bash', str(root / 'tools' / 'get_socrates.sh')], check=True)
