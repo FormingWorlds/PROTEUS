@@ -115,7 +115,9 @@ def test_a_resume_at_a_waiting_structure_update_equals_the_uninterrupted_run(
     """The structure is solved again at the end of a step, and Aragog takes the new mesh in the
     next step. A resume from the files on disk between the two gives every later row of the
     uninterrupted run with equal numbers in each column except the wall-clock ``runtime``. The
-    first new row holds the compression work [J], 0 when a resume skips the update."""
+    first new row holds the compression work [J], 0 when a resume skips the update. With
+    ``dt_limit`` the drain time [yr] of the top cell sets the length of that step."""
+    import proteus.interior_energetics.timestep as timestep
     import proteus.interior_energetics.wrapper as wrapper
 
     cut, starts = {}, []
@@ -137,6 +139,10 @@ def test_a_resume_at_a_waiting_structure_update_equals_the_uninterrupted_run(
     assert cut and len(whole.hf_all) >= cut['rows'] + 2
 
     starts.clear()
+    drain, estimate = [], timestep._estimate_tau_drain
+    monkeypatch.setattr(
+        timestep, '_estimate_tau_drain', lambda *a: drain.append(estimate(*a)) or drain[-1]
+    )
     resumed = _runner(tmp_path / 'resumed', 200.0, dt_limit)
     resumed.start(resume=True, offline=True)
     assert starts[0] == cut['rows']  # the resume took the row of the copy, not an earlier one
@@ -144,5 +150,7 @@ def test_a_resume_at_a_waiting_structure_update_equals_the_uninterrupted_run(
     assert len(resumed.hf_all) == len(whole.hf_all)
     for c in whole.hf_all.columns.drop('runtime'):
         np.testing.assert_array_equal(resumed.hf_all[c], whole.hf_all[c], err_msg=c)
-    first_new = resumed.hf_all.iloc[cut['rows']]
+    last, first_new = (resumed.hf_all.iloc[cut['rows'] + k] for k in (-1, 0))
+    if dt_limit:
+        assert first_new['Time'] - last['Time'] == pytest.approx(drain[0], rel=1e-9)
     assert abs(first_new['step_dE_compression_J']) > 1.0e26  # J, not the 0 of a skipped update

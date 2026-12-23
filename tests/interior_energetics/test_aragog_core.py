@@ -621,15 +621,20 @@ def test_an_update_that_starts_the_inner_core_counts_its_entropy_of_fusion():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('t_core', [6053.74, 4527.0], ids=['liquid', 'inner_core'])
-def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t_core):
+@pytest.mark.parametrize(
+    't_core, has_inner_core', [(6053.74, False), (4527.0, True)], ids=['liquid', 'inner_core']
+)
+def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(
+    t_core, has_inner_core
+):
     """The core after an update that a resume replays equals, bit for bit, the core after the
     same update in the running loop: the start vector of the next solve, the profile, the
     inner core, the heat booked for the ledger and the reference of the next call. The loop
-    reads the core temperature [K] from its solution, the resume from the snapshot value."""
+    has the state [J/kg/K, K] in its solution, the resume in its start vector. The reset gets
+    it as a solution in both, because it takes the compression work from there."""
     from aragog.solver.entropy_solver import EntropySolver
 
-    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog import AragogRunner, state_solution
     from proteus.interior_energetics.aragog_core import _inner_core_mass, profile_key
 
     r_new, p_new, p_cen = GEOMETRY[1]
@@ -639,13 +644,15 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t
     for case in ('loop', 'resume'):
         solver, interior_o = _core_solver()
         interior_o.ic, interior_o._last_entropy = 2, np.array([3100.0, 3050.0, 3000.0])
-        solver._S0, solver._solution, solver._last_compression_J = np.ones(5), None, 0.0
+        state = np.array([3100.0, 3050.0, 3000.0, -6.2e-9, t_core])
+        solver._S0, solver._solution, solver._last_compression_J = state, None, 0.0
         solver._n_stag, solver._core_bc, solver._dSdr_cmb_init = 3, 'core_module', -6.2e-9
         solver.entropy_eos, solver._core_shell = None, lambda: None
         solver._remap_entropy_to_current_mesh = np.copy
         solver._resolve_dSdr_cmb_init = partial(EntropySolver._resolve_dSdr_cmb_init, solver)
         solver.set_initial_entropy = partial(EntropySolver.set_initial_entropy, solver)
         if case == 'loop':
+            solver._S0, solver._solution = np.ones(5), state_solution(state, 322.0)
             solver.get_current_core_temperature = lambda: t_core
             interior_o._core_t_end = t_core
             interior_o._core_budget_end = solver._core_module_budget
@@ -656,6 +663,8 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t
 
         def move(solver=solver):
             """Put the solver on the new structure, as its reset does."""
+            handed = solver._solution
+            solver.handed = None if handed is None else handed.y[:, -1].tobytes()
             solver._r_basic_flat = np.array([r_new, 3.5e6])
             solver._P_basic_flat = np.array([p_new, 1.0e11])
             solver._cache_bc_constants()
@@ -670,6 +679,8 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t
             update(config, row, interior_o, 100.0)
         t_new = float(solver._S0[-1])
         budget = solver._core_module_budget
+        assert solver.handed == state.tobytes()
+        assert (solver._solution is None) == (case == 'resume')  # the replay leaves none
         after[case] = (
             solver._S0.tobytes(),
             profile_key(budget),
@@ -685,7 +696,7 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t
     assert 10.0 < t_new - t_core < 500.0
     assert profile != old_profile
     assert booked > 1.0e27  # J
-    assert (inner_core > 0.0) == (t_core < 5000.0)
+    assert (inner_core > 0.0) == has_inner_core
 
 
 @pytest.mark.unit
