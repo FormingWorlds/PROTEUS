@@ -933,7 +933,11 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
     prep_spec.parent.mkdir(parents=True)
     prep_spec.write_bytes(b'first build')
-    fake_agni.paths = SimpleNamespace(RAD_DIR=str(tmp_path / 'socrates'))
+    prep_spec.with_name('scatter_average_90').write_bytes(b'first build')
+    # AGNI keeps the folders it was compiled with, whatever the run names later
+    fake_agni.paths = SimpleNamespace(
+        ROOT_DIR=str(agni_dir), RAD_DIR=str(tmp_path / 'socrates')
+    )
 
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
@@ -958,8 +962,7 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         dirs={
             'output': str(output_dir),
             'temp': str(scratch),
-            'agni': str(agni_dir),
-            # AGNI keeps the folder it was compiled with when RAD_DIR changes later
+            'agni': str(tmp_path / 'later_agni'),
             'rad': str(tmp_path / 'later_socrates'),
             'fwl': str(fwl_dir),
         },
@@ -995,7 +998,7 @@ def _run_key(ctx, rayleigh=False, aerosols=None):
         rayleigh=rayleigh,
         aerosols=aerosols,
         rad_dir=ctx.fake_agni.paths.RAD_DIR,
-        agni_dir=ctx.dirs['agni'],
+        agni_dir=ctx.fake_agni.paths.ROOT_DIR,
     )
 
 
@@ -1501,9 +1504,10 @@ def test_a_cached_spectral_file_is_not_reused_by_another_build(
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 100.sflux'
-    names = {f'{key}.sf{suffix}' for key in (old, _run_key(ctx)) for suffix in ('', '_k')}
+    new = _run_key(ctx)
+    assert new != old
+    names = {f'{old}.sf', f'{old}.sf_k', f'{new}.sf', f'{new}.sf_k'}
     assert {p.name for p in cache.iterdir()} == names
-    assert len(names) == 4
     assert (cache / f'{old}.sf').read_text() == 'older build'
 
     (tmp_path / name).write_bytes(first)
@@ -1513,25 +1517,30 @@ def test_a_cached_spectral_file_is_not_reused_by_another_build(
 
 
 @pytest.mark.parametrize('name', ['socrates/bin/prep_spec', 'AGNI/Project.toml'])
-def test_a_run_without_a_build_file_neither_reads_nor_fills_the_cache(
-    monkeypatch, tmp_path, caplog, name
+def test_a_run_without_a_build_file_ends_with_an_installation_error(
+    monkeypatch, tmp_path, name
 ):
-    """A build that cannot be named costs a preparation and one warning, not the run."""
+    """AGNI cannot prepare a pair without these files: the run stops before AGNI starts, the
+    error names the file and the scripts that restore it, and the cache stays as it is.
+    """
     cache = tmp_path / 'cache'
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     stored = {p.name: p.read_bytes() for p in cache.iterdir()}
     assert len(stored) == 2
     (tmp_path / name).unlink()
+    ctx.fake_agni.last_allocate_input_star = None
+    codes = []
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda _dirs, code: codes.append(code))
 
-    caplog.clear()
-    with caplog.at_level(logging.WARNING):
-        assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
-    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    with pytest.raises(FileNotFoundError) as err:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    message = str(err.value)
+    assert str(tmp_path / name) in message
+    assert 'tools/get_socrates.sh' in message and 'tools/get_agni.sh' in message
+    assert codes == [20]
+    assert ctx.fake_agni.last_allocate_input_star is None
     assert {p.name: p.read_bytes() for p in cache.iterdir()} == stored
-    warnings = [m for m in caplog.messages if 'spectral-file cache' in m]
-    assert len(warnings) == 1
-    assert str(tmp_path / name) in warnings[0]
 
 
 @pytest.mark.unit

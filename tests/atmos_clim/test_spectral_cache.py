@@ -41,10 +41,12 @@ def _make_inputs(tmp_path):
     """Write a base spectral file, a stellar spectrum and the files that name the build."""
     base = tmp_path / 'Honeyside.sf'
     base.write_bytes(b'x' * 4096)
+    (tmp_path / 'Honeyside.sf_k').write_bytes(b'opacity table')
     star = tmp_path / '0.sflux'
     star.write_bytes(b'1.0 2.0\n3.0 4.0\n')
     (tmp_path / 'socrates' / 'bin').mkdir(parents=True)
     (tmp_path / 'socrates' / 'bin' / 'prep_spec').write_bytes(b'first build')
+    (tmp_path / 'socrates' / 'bin' / 'scatter_average_90').write_bytes(b'first build')
     (tmp_path / 'AGNI').mkdir()
     (tmp_path / 'AGNI' / 'Project.toml').write_bytes(b'version = "1.15.2"')
     return base, star
@@ -79,21 +81,21 @@ def test_key_tracks_the_stellar_spectrum_and_the_spectral_resolution(tmp_path):
     which config fields those are.
     """
     base, star = _make_inputs(tmp_path)
-    key = _key(base, star, 'Honeyside', '48')
+    key = _key(base, star)
 
     # Same inputs, same entry: this is what lets a study reuse one build.
-    assert _key(base, star, 'Honeyside', '48') == key
+    assert _key(base, star) == key
 
     # A different stellar spectrum is a different file, even byte-for-byte the
     # same length, so a content hash rather than a size check is required.
     other_star = tmp_path / 'other.sflux'
     other_star.write_bytes(b'9.0 2.0\n3.0 4.0\n')
     assert other_star.stat().st_size == star.stat().st_size
-    assert _key(base, other_star, 'Honeyside', '48') != key
+    assert _key(base, other_star) != key
 
     # Resolution and group select a different base file, so neither may collide.
-    assert _key(base, star, 'Honeyside', '256') != key
-    assert _key(base, star, 'Frostflow', '48') != key
+    assert _key(base, star, bands='256') != key
+    assert _key(base, star, group='Frostflow') != key
 
 
 @pytest.mark.unit
@@ -104,68 +106,76 @@ def test_key_tracks_the_scattering_blocks_agni_writes_into_the_file(tmp_path):
     compared as a set, so the order the data folder lists them in is irrelevant.
     """
     base, star = _make_inputs(tmp_path)
-    key = _key(base, star, 'Honeyside', '48', rayleigh=True, aerosols=None)
+    key = _key(base, star)
 
-    assert _key(base, star, 'Honeyside', '48', rayleigh=False, aerosols=None) != key
-    with_aerosols = _key(
-        base, star, 'Honeyside', '48', rayleigh=True, aerosols=['H2SO4', 'SiO2']
-    )
+    assert _key(base, star, rayleigh=False) != key
+    with_aerosols = _key(base, star, aerosols=['H2SO4', 'SiO2'])
     assert with_aerosols != key
     # Edge case: enabled with no species still sets the aerosol flag in AGNI.
-    no_species = _key(base, star, 'Honeyside', '48', rayleigh=True, aerosols=[])
-    assert no_species not in (key, with_aerosols)
+    assert _key(base, star, aerosols=[]) not in (key, with_aerosols)
     # A different species set is a different file; the same set in another
     # order is the same file.
-    assert (
-        _key(base, star, 'Honeyside', '48', rayleigh=True, aerosols=['H2SO4']) != with_aerosols
-    )
-    assert (
-        _key(base, star, 'Honeyside', '48', rayleigh=True, aerosols=['SiO2', 'H2SO4'])
-        == with_aerosols
-    )
-
-    # Error contract: the settings have no default, so a caller cannot build a
-    # key that silently ignores them.
-    with pytest.raises(TypeError):
-        cache_key(base, star, 'Honeyside', '48')
-    with pytest.raises(TypeError):
-        cache_key(base, star, 'Honeyside', '48', True, None)
-    build = {'rad_dir': tmp_path / 'socrates', 'agni_dir': tmp_path / 'AGNI'}
-    for left_out in build:
-        rest = {name: folder for name, folder in build.items() if name != left_out}
-        with pytest.raises(TypeError, match=left_out):
-            cache_key(base, star, 'Honeyside', '48', rayleigh=True, aerosols=None, **rest)
+    assert _key(base, star, aerosols=['H2SO4']) != with_aerosols
+    assert _key(base, star, aerosols=['SiO2', 'H2SO4']) == with_aerosols
 
 
-@pytest.mark.unit
-def test_key_changes_when_the_base_spectral_file_is_updated(tmp_path):
-    """A FWL_DATA update must not be served a stale entry. The base file is
-    fingerprinted by size and modification time rather than hashed, because it
-    is large and read-only, so both are exercised here.
+def test_every_setting_of_the_key_must_be_named(tmp_path):
+    """A caller that leaves out a setting, or gives it by position, gets an error, not a key."""
+    base, star = _make_inputs(tmp_path)
+    named = {
+        'rayleigh': True,
+        'aerosols': None,
+        'rad_dir': tmp_path / 'socrates',
+        'agni_dir': tmp_path / 'AGNI',
+    }
+    assert cache_key(base, star, 'Honeyside', '48', **named) == _key(base, star)
+    for left_out in named:
+        rest = {name: value for name, value in named.items() if name != left_out}
+        with pytest.raises(TypeError, match=f"argument: '{left_out}'"):
+            cache_key(base, star, 'Honeyside', '48', **rest)
+    with pytest.raises(TypeError, match='positional'):
+        cache_key(base, star, 'Honeyside', '48', *named.values())
+
+
+@pytest.mark.parametrize('name', ['Honeyside.sf', 'Honeyside.sf_k'])
+def test_key_names_the_content_of_both_base_files(tmp_path, name):
+    """An update of the spectral file or of its opacity table is another entry, also when size
+    and time stay the same. A second download of the same files is the same entry.
     """
     base, star = _make_inputs(tmp_path)
-    key = _key(base, star, 'Honeyside', '48')
+    key = _key(base, star)
+    updated = tmp_path / name
+    stat = updated.stat()
 
-    # Same size, newer file: the mtime component has to carry this one.
-    stat = base.stat()
-    base.write_bytes(b'y' * 4096)
-    os.utime(base, (stat.st_atime, stat.st_mtime + 120))
-    assert base.stat().st_size == 4096
-    key_touched = _key(base, star, 'Honeyside', '48')
-    assert key_touched != key
+    os.utime(updated, (stat.st_atime, stat.st_mtime + 120))
+    assert _key(base, star) == key
 
-    # Same mtime, different size: the size component has to carry this one.
-    base.write_bytes(b'y' * 8192)
-    os.utime(base, (stat.st_atime, stat.st_mtime + 120))
-    assert _key(base, star, 'Honeyside', '48') != key_touched
+    updated.write_bytes(b'y' * stat.st_size)
+    os.utime(updated, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert updated.stat().st_mtime_ns == stat.st_mtime_ns
+    assert _key(base, star) != key
+
+
+def test_scattering_program_counts_only_with_aerosols(tmp_path):
+    """AGNI runs `scatter_average_90` for aerosols alone, so another build of it changes no
+    entry of a run without aerosols, and such a run does not need the program.
+    """
+    base, star = _make_inputs(tmp_path)
+    program = tmp_path / 'socrates' / 'bin' / 'scatter_average_90'
+    clear, hazy = _key(base, star), _key(base, star, aerosols=['SiO2'])
+    program.write_bytes(b'other build')
+    assert _key(base, star, aerosols=['SiO2']) != hazy
+    assert _key(base, star) == clear
+    program.unlink()
+    assert _key(base, star) == clear
 
 
 _NAMES = st.text(st.characters(categories=['L', 'N']), min_size=1, max_size=8)
 _KEY_INPUTS = {
     'group': _NAMES,
     'bands': _NAMES,
-    'base_size': st.integers(0, 64),
-    'base_time': st.integers(0, 2**31),
+    'base': st.binary(max_size=32),
+    'opacity': st.binary(max_size=32),
     'star': st.binary(max_size=32),
     'rayleigh': st.booleans(),
     'aerosols': st.none() | st.sets(_NAMES, max_size=3).map(sorted),
@@ -178,8 +188,8 @@ def _key_of(inputs):
     """Write one set of key inputs into a new folder and name its entry."""
     with tempfile.TemporaryDirectory() as folder:
         base, star = _make_inputs(Path(folder))
-        base.write_bytes(b'x' * inputs['base_size'])
-        os.utime(base, (inputs['base_time'], inputs['base_time']))
+        base.write_bytes(inputs['base'])
+        Path(f'{base}_k').write_bytes(inputs['opacity'])
         star.write_bytes(inputs['star'])
         (base.parent / 'socrates' / 'bin' / 'prep_spec').write_bytes(inputs['prep_spec'])
         (base.parent / 'AGNI' / 'Project.toml').write_bytes(inputs['project'])
@@ -210,32 +220,35 @@ def test_key_is_the_same_in_two_processes(tmp_path):
     )
     argv = [spectral_cache.__file__, base, star, tmp_path / 'socrates', tmp_path / 'AGNI']
     keys = [
-        subprocess.run(
+        subprocess.check_output(
             [sys.executable, '-c', code, *map(str, argv)],
             env={**os.environ, 'PYTHONHASHSEED': seed},
-            capture_output=True,
+            stderr=subprocess.PIPE,
             text=True,
-            check=True,
-        ).stdout.strip()
+        ).strip()
         for seed in ('1', '2')
     ]
     assert keys == [_key(base, star, aerosols=['Fe', 'H2SO4', 'SiO2'])] * 2
     assert len(keys[0]) == 32
 
 
-@pytest.mark.parametrize('name', ['socrates/bin/prep_spec', 'AGNI/Project.toml'])
-def test_a_build_that_cannot_be_named_has_no_key(tmp_path, name):
-    """A missing build file raises with its path, so no entry gets a key without the build."""
+@pytest.mark.parametrize(
+    'name',
+    ['Honeyside.sf_k', 'socrates/bin/prep_spec', 'socrates/bin/scatter_average_90']
+    + ['AGNI/Project.toml'],
+)
+def test_a_pair_without_one_of_its_files_has_no_key(tmp_path, name):
+    """A missing file raises with its path, so no entry gets a key without it."""
     base, star = _make_inputs(tmp_path)
-    key = _key(base, star)
+    key = _key(base, star, aerosols=['SiO2'])
     content = (tmp_path / name).read_bytes()
     (tmp_path / name).unlink()
     with pytest.raises(FileNotFoundError) as err:
-        _key(base, star)
+        _key(base, star, aerosols=['SiO2'])
     assert err.value.filename == str(tmp_path / name)
 
     (tmp_path / name).write_bytes(content)
-    assert _key(base, star) == key
+    assert _key(base, star, aerosols=['SiO2']) == key
 
 
 @pytest.mark.unit
