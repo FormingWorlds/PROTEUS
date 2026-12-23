@@ -1080,9 +1080,11 @@ def _make_hf_df():
 
 
 @pytest.mark.unit
-def test_proteus_resume_restores_zalmoxis_mesh(tmp_path):
-    """start(resume=True) restores spider_mesh path from output directory."""
-    p = _make_proteus_instance(tmp_path)
+@pytest.mark.parametrize('struct', ['zalmoxis', 'dummy'])
+def test_a_resumed_spider_run_takes_the_mesh_file_of_the_run(tmp_path, struct):
+    """Both structures that write a mesh file for SPIDER hand it over again at a resume. Without
+    it SPIDER takes the Adams-Williamson pressure profile, and the mantle mass jumps."""
+    p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module='spider')
 
     data_dir = tmp_path / 'data'
     data_dir.mkdir(exist_ok=True)
