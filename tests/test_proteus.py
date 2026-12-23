@@ -1954,8 +1954,9 @@ def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
         ),
     ):
         _run_main_loop_recording_mass(p, stop_at_loop=6, rows=[], row_writer=outgas)
-    assert steps[:10] == [
-        (name, solves, solves < 5) for solves in range(1, 6) for name in ('release', 'outgas')
+    assert len(steps) == 2 * 6
+    assert steps == [
+        (name, solves, solves < 5) for solves in range(1, 7) for name in ('release', 'outgas')
     ]
 
 
