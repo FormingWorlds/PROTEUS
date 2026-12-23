@@ -85,7 +85,7 @@ ATMOS_STALL_MAX = 150
 # neither side of the coupling can leave that state on its own.
 AGNI_DEADLOCK_MAX = 3
 
-# Wall time [s] after which the start-up or one step counts as hanging. The solvers have no
+# Wall time [s] after which the set-up or one step counts as hanging. The solvers have no
 # time limit that changes a result, so this one only ends the process.
 STEP_WALL_LIMIT = 86400.0
 
@@ -94,8 +94,7 @@ def _restart_hang_guard() -> None:
     """End the process with exit code 1 unless this is called again within ``STEP_WALL_LIMIT``.
 
     The timer of `faulthandler` runs outside the interpreter, so it also ends a call into
-    Julia or C that never returns. It prints the Python stack to stderr and writes no
-    status: the run keeps status 1, and a resume starts from its last snapshot.
+    Julia or C that never returns. It prints the Python stack to stderr and writes no status.
     """
     faulthandler.dump_traceback_later(STEP_WALL_LIMIT, exit=True, file=sys.__stderr__)
 
@@ -125,8 +124,8 @@ def _status_on_exit(start):
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
         register_status_hook(self.directories['output'])
-        _restart_hang_guard()
         try:
+            _restart_hang_guard()
             return start(self, *args, **kwargs)
         except BaseException as exc:
             with sigterm_held():

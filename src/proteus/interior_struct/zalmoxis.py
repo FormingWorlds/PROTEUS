@@ -3645,15 +3645,9 @@ def zalmoxis_solver(
     converged_density = model_results['converged_density']
     converged_mass = model_results['converged_mass']
 
-    # Adaptive retry: if the primary call did not converge, retry once with
-    # relaxed tolerances. Retry fires on any non-converged result, including
-    # the case where pressure, density, and mass flags are all False, giving a
-    # clean second attempt from fresh initial conditions.
-    #
-    # If the primary's best_mass_error already exceeds 5 % the retry is
-    # skipped entirely: at the structural-Picard plateau (7-10 %) looser
-    # tolerance does not rescue a structurally-unsupported configuration.
-    # Retry remains useful for transient flickers near the tolerance edge.
+    # A solve that did not converge gets 1 retry with looser tolerances and fresh initial
+    # conditions. Above 5 % best mass error it gets none: looser tolerances do not help at
+    # the plateau of the Picard iteration (7-10 %).
     _core_table_excess(model_results, core_temperature_arrays)  # no retry
     primary_best_mass_error = model_results.get('best_mass_error')
     skip_retry_high_error = (
