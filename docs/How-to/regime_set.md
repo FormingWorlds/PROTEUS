@@ -98,7 +98,7 @@ installation in `manifest.json`.
 | `modules` | Commit of each module under its lower-case name | Yes |
 | `python` | Python interpreter version | Yes |
 | `packages` | First distribution of each name on the Python package search path | Yes |
-| `tables` | Checksums of the interior tables, with the water and hydrogen tables for a wet mantle, the spectral files and the stellar tracks, excluding generated Zalmoxis caches | Yes |
+| `tables` | Checksums of the interior tables that PROTEUS requires for the case, the spectral files and the stellar tracks | Yes |
 | `rad_dir` | Value of `RAD_DIR` | No |
 
 In the same file, `job` holds the commit of the tool as `tool_commit`,
@@ -118,6 +118,8 @@ Populate the data directory first. Before it submits a job, the tool
 checks the data of all requested cases in one call and prints the
 missing files. Fetch them and submit again. The check looks for the
 interior tables, spectral files, stellar tracks and the star spectrum.
+PROTEUS itself selects the interior tables, with the same function that
+stops a run without them.
 For the stellar tracks and a PHOENIX spectrum it needs at least one file
 of the grid, but does not check every file. Each job repeats the check
 when it starts.
@@ -155,10 +157,12 @@ with exit code 1. Repeat the same command with the same ledger later.
 It skips each case that already has a job for the same commit, input,
 options and tool.
 
-After any other error, such as a lost connection, the scheduler can
-hold the job although the tool has no job number. The folder then stays
-and stops the next submission. Look for the job name in the queue. If no
-such job exists, delete the folder and repeat the command.
+The tool knows the complete text of each refusal. After any other
+answer, such as a lost connection, the scheduler can hold the job
+although the tool has no job number. The tool then prints `unknown answer`,
+and the folder stays and stops the next submission. Look for the job name
+in the queue. If no such job exists, delete the folder and repeat the
+command.
 
 After an eviction, check that the job has stopped. A partial `planet/`
 directory can prevent a repeat on the worker. Submit the case again in a

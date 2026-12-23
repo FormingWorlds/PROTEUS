@@ -618,8 +618,10 @@ def missing_data(cfg):
     for key, path in (data_paths(cfg) | {'spectrum': spectrum}).items():
         if key.startswith('atmos_clim.'):
             missing |= {str(path / n) for n in missing_files(key)}
-        elif not path.is_file() and not any(f.is_file() for f in path.rglob('[!.]*')):
-            missing.add(str(path))
+        else:
+            files = [path] if path.suffix == '.txt' else path.rglob('[!.]*')
+            if not any(f.is_file() for f in files):
+                missing.add(str(path))
     return sorted(missing)
 
 
