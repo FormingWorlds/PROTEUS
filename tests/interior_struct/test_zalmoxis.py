@@ -6010,6 +6010,8 @@ def test_volatile_profile_of_a_row_without_a_row_before():
 def test_volatile_profile_refuses_a_melt_fraction_that_is_not_finite(key, bad):
     """A mantle with a mass and no finite melt fraction stops the solve, also when the row holds
     the phase masses of the interior."""
-    row = _LATE_MUSH | {'M_mantle_liquid': 1.0e22, 'M_mantle_solid': 1.3e25, key: bad}
+    row = _LATE_MUSH | {'M_mantle_liquid': 1.0e22, 'M_mantle_solid': 1.3e25}
+    # The phase masses alone would give 1.197e21 / 1.0e22 = 0.12.
+    assert _paleos_profile(row).w_liquid['PALEOS:H2O'] == pytest.approx(0.0918, rel=1e-3)
     with pytest.raises(ValueError, match='melt fraction'):
-        _paleos_profile(row)
+        _paleos_profile(row | {key: bad})

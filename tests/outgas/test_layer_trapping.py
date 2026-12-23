@@ -323,7 +323,7 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
         in_rock = profile.w_solid['PALEOS:H2O'] * (1.0 - row['Phi_global']) * _M_MANTLE
         held = in_melt + in_rock + melt * max(0.0, 1.0 - share)
         assert held == pytest.approx(melt + rock, rel=1e-12), f'step {i}'
-        if share == 1.0:
+        if row['Phi_global'] == last['Phi_global']:
             assert in_melt == pytest.approx(melt, rel=1e-12)
             assert in_rock == pytest.approx(rock, abs=1e-12 * melt)
 

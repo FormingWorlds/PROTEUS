@@ -5245,6 +5245,8 @@ def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypat
 
     _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
     assert seen == [(0.7, 0.4), (0.4, 0.3), (0.3, 0.6)]
+    # The value lives for one step only: the helpfile does not store it.
+    assert '_Phi_global_prev' not in p.hf_all.columns
 
 
 def _run_resumed_loop_until_stop(
