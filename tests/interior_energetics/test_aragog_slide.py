@@ -110,7 +110,8 @@ def test_each_step_hands_the_solver_one_consistent_moved_structure(tmp_path, sli
         assert np.array_equal(interior_o.structure_slide.grid, grid)
         assert row['struct_slide_q'] == pytest.approx(0.5, rel=1e-9)
         assert row['R_int'] == pytest.approx((0.998 - 0.5 * 0.002) * R_INT, rel=1e-9)
-        assert grid[-1, 1] == pytest.approx(250.0e5, rel=1e-9)  # 260 bar less 10 bar
+        # 260 bar less 10 bar at the radius of the row; the weight per area goes with R^-4.
+        assert grid[-1, 1] == pytest.approx(250.0e5 * (0.998 / 0.997) ** 4, rel=1e-9)
         assert row['P_cmb'] - mesh[0, 1] > 1e8  # the contraction outweighs the load of 1 MPa
     else:
         assert interior_o.structure_slide is state
@@ -251,7 +252,9 @@ def test_the_update_of_a_resume_resets_the_solver_once_on_the_moved_grid(
     assert np.array_equal(solution.y[:3, -1], [7.4e3, 7.3e3, 7.2e3])
     assert np.array_equal(grid, slide.grid) and row['R_int'] == grid[-1, 0]
     assert np.array_equal(slide.solve.mesh, _row()[1])
-    assert grid[-1, 1] == pytest.approx(256.0e5, rel=1e-9)  # 260 bar less 4e4/1e5 of 10 bar
+    # 260 bar less 4e4/1e5 of 10 bar, at the radius of the row; the weight goes with R^-4.
+    shrink = 0.998 * R_INT / row['R_int']
+    assert grid[-1, 1] == pytest.approx(256.0e5 * shrink**4, rel=1e-9)
     # Phi falls from 0.25 to 0.24, a fifth of the interval from 0.30 to 0.25.
     assert row['struct_slide_q'] == pytest.approx(0.2 if stored else 0.0, abs=1e-9)
     assert (slide.before is None) is not stored

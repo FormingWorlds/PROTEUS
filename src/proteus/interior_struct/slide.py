@@ -13,7 +13,9 @@ and k-1 the solve before it::
 P_s is the surface pressure. A load on the surface moves the pressure of all layers of fixed
 mass and radius by the same amount, because dP/dm = -G m / (4 pi r^4) holds no pressure
 (Zhang & Rogers (2022), Eqs. 1 and 2, https://doi.org/10.3847/1538-4357/ac8e65).
-Phi and P_s are the values expected at the end of the step.
+Phi and P_s are the values expected at the end of the step. P_s is the weight of the atmosphere
+per area, M_atm g / (4 pi R^2). A solve corrects the radius and the mass of the interior in one
+row, so the trend is that of the mass M_atm; the slid grid gives R and g.
 
 The slid grid replaces ``zalmoxis_output.dat``, so that file always holds the grid of the row.
 A file that is not the grid written last is a new solve.
@@ -162,6 +164,8 @@ def state_at_step_end(
 ) -> tuple[float, float]:
     """Melt fraction [1] and surface pressure [bar] expected at the end of the next step.
 
+    The surface pressure is that of the expected atmosphere mass at the radius and the gravity
+    of ``hf_row``; the pressures of the earlier rows are first put on these 2 values.
     Linear continuation of the last rows over the real step, the first-order predictor of
     Piperno & Farhat (2000), Eq. 2 (https://doi.org/10.1080/12506559.2000.10511480). The change
     is read over at least half of ``dt``, so a short last row is not extrapolated far. Rows
@@ -172,7 +176,7 @@ def state_at_step_end(
     Parameters
     ----------
     hf_row : dict
-        Row the step starts from.
+        Row the step starts from, with ``R_int`` [m] and ``gravity`` [m s-2].
     hf_all : pandas.DataFrame or None
         Helpfile table up to that row.
     dt : float
@@ -181,8 +185,9 @@ def state_at_step_end(
     now = np.array([hf_row['Time'], hf_row['Phi_global'], hf_row['P_surf']], dtype=float)
     end = now[1:]
     if hf_all is not None and dt > 0.0:
-        columns = hf_all['Time'], hf_all['Phi_global'], hf_all['P_surf']
-        rows = np.column_stack(columns).astype(float)
+        P_row = hf_all['P_surf'] * (hf_all['R_int'] / hf_row['R_int']) ** 2
+        P_row *= hf_row['gravity'] / hf_all['gravity']  # P R^2 / g goes with the gas mass
+        rows = np.column_stack((hf_all['Time'], hf_all['Phi_global'], P_row)).astype(float)
         same = hf_all['n_impacts_applied'].to_numpy(dtype=float) == hf_row['n_impacts_applied']
         earlier = rows[same & (rows[:, 0] <= now[0] - 0.5 * dt)]
         if len(earlier):
@@ -238,6 +243,8 @@ def slide_structure(
 
     Phi, P_surf = state_at_step_end(hf_row, hf_all, dt)
     q = interval_fraction(Phi, solve, before)
+    R_end = solve.mesh[-1, 0] + (q * (solve.mesh[-1, 0] - before.mesh[-1, 0]) if q else 0.0)
+    P_surf *= (hf_row['R_int'] / R_end) ** 4  # g / R^2 at a fixed interior mass
     P_top = 1e5 * P_surf if P_surf > 0.0 else atm  # [Pa]
     grid = slid_mesh(solve, before, q, P_top)
 

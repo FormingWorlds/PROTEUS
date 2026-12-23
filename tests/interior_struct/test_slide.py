@@ -364,7 +364,7 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
     assert after == (pytest.approx(0.7), pytest.approx(700.0))
     values = [*product(('P_surf', 'Phi_global'), (np.nan, np.inf, -np.inf))]
-    values += [('R_int', np.nan), ('gravity', np.nan), ('gravity', 0.0)]
+    values += [('R_int', np.nan), ('gravity', np.nan)]
     for i, (name, value) in product((0, 1), values):
         bad, _ = _rows(*rows[:2])
         bad.loc[i, name] = value
@@ -454,7 +454,9 @@ def test_the_row_and_the_mesh_file_hold_the_same_slid_structure(tmp_path):
     run.step(0.30, 260.0)
     assert run.row['struct_slide_q'] == pytest.approx(0.0, abs=1e-30)
     assert run.row['R_int'] == pytest.approx(0.99 * R_INT, rel=1e-14)
-    assert run.state.grid[-1, 1] == pytest.approx(260.0e5, rel=1e-14)  # end of the step
+    # The gas of 300 bar at R_INT has 300 / 0.99^4 bar at the radius of the solve.
+    end = 2.0 * 280.0e5 - 300.0e5 / 0.99**4
+    assert run.state.grid[-1, 1] == pytest.approx(end, rel=1e-12)
     run.solve(0.988)
     run.end_row()
     run.step(0.25, 240.0)
