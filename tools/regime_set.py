@@ -49,7 +49,10 @@ REFUSED = {
     'norma': (
         r'norma: limit: \S+ holds \d+ CPUs; \d+ more passes the bot limit of \d+',
         r'norma: limit: the fleet holds \d+ CPUs; \d+ more passes the fleet limit of \d+',
-        r'norma: limit: the bots without a set share \d+ CPUs and hold \d+; \d+ more is too much',
+        r'norma: limit: the bots without a set share \d+ CPUs and hold \d+; '
+        r'(\d+ more go to earlier jobs in the line; )?\d+ more is too much'
+        r'(\nnorma: position \d+ in the line( after [^;\n]+)?; repeat this command every '
+        r'\d+ minutes, \d+ minutes without a request end the place)?',
         r'norma: limit: \d+ CPUs would stay free for other groups; '
         r'a set leaves at least \d+\. Submit later or use Habrok',
         r'norma: install \S+ of \S+ is not ready \(\S+ missing\)',
@@ -1046,6 +1049,11 @@ def submitted(folder, job):
     raise FileExistsError(folder)
 
 
+def name_file(folder):
+    """Return the file that keeps the name of a refused job, which owns its place in the line."""
+    return folder.with_name(folder.name + '.name')
+
+
 def submission_plan(args):
     """Check every case and folder, and return the cases that have no job yet."""
     sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
@@ -1064,7 +1072,10 @@ def submission_plan(args):
         if args.restart and (case not in (1, 4, 9, 17) or args.restart < 1):
             raise ValueError('restart variants require a positive step in 1, 4, 9 or 17')
         key = case_key(args, case)
-        name = f'{args.ledger.name}-{key}-s{args.seed}-{uuid.uuid4().hex[:12]}'
+        folder = args.ledger / f'{key}-s{args.seed}'
+        name = f'{args.ledger.name}-{folder.name}-{uuid.uuid4().hex[:12]}'
+        if (saved := name_file(folder)).exists():
+            name = saved.read_text()
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
             raise ValueError('choose a simple ledger name')
         text = case_text(args, case, path)
@@ -1086,7 +1097,6 @@ def submission_plan(args):
             tool_commit=commit,
             impact=digest(INPUT / 'impact.csv') if case == 21 else None,
         )
-        folder = args.ledger / f'{key}-s{args.seed}'
         if submitted(folder, job):
             print(folder.name, 'already submitted')
         else:
@@ -1179,6 +1189,7 @@ def send(args, folder, job, text):
         shutil.copyfile(src, folder / src.name)
     write(folder / 'job.json', job)
     cmd, pattern = scheduler_command(args, job, sorted(f.name for f in folder.iterdir()))
+    name_file(folder).unlink(missing_ok=True)
     try:
         output = run(*cmd, cwd=folder, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as exc:
@@ -1186,6 +1197,8 @@ def send(args, folder, job, text):
         answer = exc.output.strip()
         if exc.returncode == 1 and any(re.fullmatch(form, answer) for form in forms):
             shutil.rmtree(folder)
+            if 'can exist already' not in answer:
+                name_file(folder).write_text(job['name'])
         else:
             (folder / 'submission.txt').write_text(exc.output)
         raise

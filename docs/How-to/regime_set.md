@@ -157,6 +157,12 @@ with exit code 1. Repeat the same command with the same ledger later.
 It skips each case that already has a job for the same commit, input,
 options and tool.
 
+If the shared CPUs on norma are full, the refused job gets a place in a line.
+Repeat the command every 5 minutes, because 20 minutes without a
+request end the place. The place belongs to the job name, so the tool keeps
+that name in a file such as `17-s0.name` in the ledger and uses it again.
+It deletes the file when norma accepts the job.
+
 The tool knows the complete text of each refusal. After any other
 answer, such as a lost connection, the scheduler can hold the job
 although the tool has no job number. The tool then prints `unknown answer`,
@@ -166,7 +172,7 @@ command.
 
 After an eviction, check that the job has stopped. A partial `planet/`
 directory can prevent a repeat on the worker. Submit the case again in a
-new ledger. Each job name has a unique suffix. The collector matches the
+new ledger. Each accepted job name has a unique suffix. The collector matches the
 worker's Slurm job ID or HTCondor cluster ID against the number from
 submission.
 
