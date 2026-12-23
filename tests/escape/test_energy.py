@@ -338,11 +338,18 @@ def test_the_ratio_is_bounded_and_linear_in_the_rate():
 
 
 @pytest.mark.parametrize(
-    ('ratio', 'logged'), [(0.0, False), (1.0, False), (1.0001, True), (2.47, True)]
+    ('ratio', 'logged'),
+    [(0.0, False), (1.0, False), (1.0 + 1e-9, True), (1.0001, True), (2.47, True)],
 )
 def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
-    """The warning names the ratio and the time, and comes only above 1."""
+    """The warning names the ratio and the time, and comes only above 1.
+
+    A ratio that rounds to 1 is still a need above the power at hand, so the text says so.
+    """
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
-    text = f'At 22 yr the gas loss needs {ratio} times the power that star and interior give'
+    text = (
+        'At 22 yr the gas loss needs more power than star and interior give '
+        f'(esc_energy_ratio = {ratio:.6g})'
+    )
     assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
