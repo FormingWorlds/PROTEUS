@@ -187,8 +187,14 @@ function setup_atmos_from_nc!(output_dir::String, ncfile::String, spfile::String
     return atmos, original_model
 end
 
-# Index of the newest of the sorted `star_years` at or before `time` [yr], or the first one
-star_index(star_years, time) = max(1, searchsortedlast(star_years, time))
+# Path of the stellar spectrum of each snapshot in `years` [yr]: the newest of the sorted
+# `star_years` at or before it, or the first one. A spectral file `spfile` of the user holds
+# its own star, so all paths are empty.
+function star_paths(data_dir, star_years, years, spfile)
+    isempty(spfile) || return fill("", length(years))
+    idx = [max(1, searchsortedlast(star_years, t)) for t in years]
+    return [joinpath(data_dir, "$(star_years[i]).sflux") for i in idx]
+end
 
 function postproc(output_dir::String, nsamples::Int, spfile::String)
 
@@ -276,17 +282,16 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
         spectral_file = sf_matches[argmax(record_ids)]
         count(>=(0), record_ids) > 1 && @warn "Several Proudspire 2048 versions found; using $spectral_file"
         isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
-        star_file = joinpath(output_dir, "data", "$(star_years[star_index(star_years, years[1])]).sflux")
         @info "Spectral file not provided. Will use $spectral_file"
     else
     # use existing spectral file
         spectral_file = spfile
-        star_file = ""
         @info "Spectral file provided by user: $spectral_file"
     end
 
     # Setup initial atmos struct...
-    atmos, original_model = setup_atmos_from_nc!(output_dir, files[1], spectral_file, star_file)
+    snapshot_stars = star_paths(joinpath(output_dir, "data"), star_years, years, spfile)
+    atmos, original_model = setup_atmos_from_nc!(output_dir, files[1], spectral_file, snapshot_stars[1])
 
     # Setup matricies for output fluxes
     @debug "Allocate output matricies"
@@ -302,7 +307,6 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     lvl::Int = 1
 
     # Years
-    star_idx::Int = star_index(star_years, years[1])
     current_time::Float64 = years[1]
 
     # Loop over netcdfs and post-process them
@@ -319,17 +323,13 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
 
         # update stellar spectrum?
-        next_idx = star_index(star_years, current_time)
-        if next_idx > star_idx
+        if i > 1 && snapshot_stars[i] != snapshot_stars[i-1]
             @info "    stellar spectrum needs updating"
-
-            star_idx = next_idx
-            star_file = joinpath(output_dir, "data", "$(star_years[star_idx]).sflux")
-            @debug "    using $star_file"
+            @debug "    using $(snapshot_stars[i])"
 
             atmosphere.deallocate!(atmos)
 
-            atmos, original_model = setup_atmos_from_nc!(output_dir, files[i], spectral_file, star_file)
+            atmos, original_model = setup_atmos_from_nc!(output_dir, files[i], spectral_file, snapshot_stars[i])
         end
 
         # set new composition and structure
