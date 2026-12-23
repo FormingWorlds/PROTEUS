@@ -226,23 +226,24 @@ def test_check_radeqm_on_any_flux(patch_statusfile):
         flux,
         st.floats(0, 1e3),
         st.floats(0, 1),
+        st.floats(0, 1e3, exclude_min=True),
         st.booleans(),
         st.sampled_from([-1.0, 0.0, 1.0, None]),
     )
-    def check(F_atm, F_tidal, F_radio, rtol, prevent_warming, flag):
+    def check(F_atm, F_tidal, F_radio, rtol, atol, prevent_warming, flag):
         cfg = _cfg()
-        cfg.params.stop.radeqm.rtol, cfg.params.stop.radeqm.atol = rtol, 1.0
+        cfg.params.stop.radeqm.rtol, cfg.params.stop.radeqm.atol = rtol, atol
         cfg.planet.prevent_warming = prevent_warming
         h = _handler(cfg)
         h.hf_row.update(F_atm=F_atm, F_tidal=F_tidal, F_radio=F_radio)
         if flag is not None:
             h.hf_row['atm_converged'] = flag
         loss = F_atm - F_tidal - F_radio
-        balanced = abs(loss) <= rtol * abs(F_atm) + 1.0 or (prevent_warming and loss < 0)
+        balanced = abs(loss) <= rtol * abs(F_atm) + atol or (prevent_warming and loss < 0)
         patch_statusfile.clear()
         stopped = terminate._check_radeqm(h)
         assert stopped is (balanced and flag != -1.0)
-        assert len(patch_statusfile) == int(stopped)
+        assert [code for _, code in patch_statusfile] == ([14] if stopped else [])
         seen.add((balanced, flag == -1.0))
 
     check()

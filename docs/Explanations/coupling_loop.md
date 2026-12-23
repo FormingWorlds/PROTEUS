@@ -283,16 +283,17 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ## Convergence and termination
 
-The simulation terminates when one or more criteria are satisfied for two
-consecutive iterations (if `params.stop.strict = true`) or one iteration
-(if `false`). Available criteria:
+After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
+With `params.stop.strict = true`, a criterion must be met on each of 2 consecutive
+iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
+stop the run immediately, even during initialisation or before the minimum time.
 
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also a negative net loss. Rows with `atm_converged = -1` are excluded. |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
@@ -377,6 +378,8 @@ By default, PROTEUS stops with status 22 after 150 such iterations, even if the
 interior changes. Set `params.stop.stall.maximum` to change this limit.
 Setting `params.stop.stall.enabled = false` disables only this limit.
 The deadlock check and the check for unusable columns remain active.
+If the interior still changes and each rejected column has usable fluxes, the
+run can continue until another stop criterion is met.
 
 ## Fluxes from a column that cannot set the energy balance
 
@@ -433,13 +436,15 @@ output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
 `atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
 A resume reads back the 2 counts, so each job of a chain keeps them.
 
-### Time step and energy-balance stop on a carried row
+### Time step on a carried row
 
 On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
 shrink.
+
+### Energy-balance stop on a rejected row
 
 A rejected solve can return a flux close to zero by chance. PROTEUS skips both
 energy tests on every row with `atm_converged = -1`, whether the flux comes from
@@ -490,7 +495,7 @@ The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes,
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
-The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#time-step-and-energy-balance-stop-on-a-carried-row)).
+The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).
 With the test enabled and `params.dt.method = "adaptive"`, the last 2 losses give an estimate of the time to equilibrium.
 This estimate can limit the next step, including [on resume](../Reference/output.md#heat-fluxes-on-resume).
 
