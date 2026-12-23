@@ -5,8 +5,8 @@ benchmarks, analytical limits, and cross-implementation checks. Each
 page covers one source file and records the reference cited, the test
 ids that carry the `reference_pinned` marker, and the scope of the
 comparison. `reference_pinned` is a pytest marker for a test that compares
-the code with a published value, an analytical limit or a second
-implementation. A physics module's behavior is considered validated when
+the code with a published value, an analytical limit, a second
+implementation or a stored coupled run. A physics module's behavior is considered validated when
 every source file with a public physical API has at least one pinned
 test inventoried here.
 

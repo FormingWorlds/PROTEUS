@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks how PROTEUS moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`. [The interior grid between two structure updates](../../Explanations/structure_slide.md) explains the rule. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. We can calculate the right answer of the first 2 cases by hand, and the third one compares with a stored run:
+This page checks how PROTEUS moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`. [The interior grid between two structure updates](../../Explanations/structure_slide.md) explains the rule. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. We can calculate the right answer of the first 2 cases by hand, and the third one compares the prediction with the end of the step in a stored PROTEUS run:
 
 - The first case changes the surface pressure and keeps the radii. The answer comes from the hydrostatic equation.
 - The second case lets a planet contract evenly while each layer keeps its mass. The answer comes from the scaling laws of such a contraction.
@@ -12,7 +12,7 @@ If the moved grid were wrong, the pressure in the mantle and in the core would b
 
 ## Source under test
 
-`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction. The first 2 cases give the surface pressure to these functions. The third case checks how `state_at_step_end` and `slide_structure` predict it for the end of a step.
+`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction. The first 2 cases give the surface pressure to `slid_mesh`. The third case checks how `state_at_step_end` and `slide_structure` predict it for the end of a step.
 
 ## A surface load moves the pressure at each depth by the load
 
@@ -82,14 +82,11 @@ The melt fraction falls by the same amount twice, so the position $q$ must be 1 
 - 100 bar in all rows;
 - 12 bar in each row without a solve, from the third row after the start of the window or after a solve.
 
-**How we know the right answer.** The surface pressure at the end of the step is in the output of the run. PROTEUS computes it after the step, from the atmosphere that the outgassing and escape modules left and from the radius and gravity of the planet. The predicted pressure is not used there. The replay also gives the stored grid of the run again, to $10^{-6}$ bar.
+**How we know the right answer.** The surface pressure at the end of the step is in the output of the run. PROTEUS computes it after the step, from the atmosphere that the outgassing and escape modules left and from the radius and gravity of the planet. The predicted pressure is not used there. In the 10 steps without a solve, the pressure on top of the replayed grid also equals the stored one to $10^{-6}$ bar. A step with a solve stores the grid of the solve, so this second comparison leaves it out.
 
-**Why it matters.** The melt below the surface follows an adiabat that starts at the top of the grid. In this run the surface temperature follows the pressure on the grid with 0.008 to 0.010 K/bar. The limit of 100 bar is therefore an error of 1 K at most, and 12 bar about 0.1 K. The factor comes from other runs of the same planet and time, which are not stored in the repository:
+**Why it matters.** The melt below the surface follows an adiabat that starts at the top of the grid. In other runs of this planet the surface temperature follows the pressure on the grid with 0.008 to 0.010 K/bar. The limit of 100 bar is therefore an error of about 1 K, and 12 bar about 0.1 K. The test does not check a temperature. The "Test details" box says how the factor was measured.
 
-- 8 rows, from 8.849 to 9.549 Myr, of a run with a straight line through the pressures, against a run with a solve in each step of 25,000 yr. A fit of the surface temperature against the pressure on the grid gives 0.0079 K/bar with a free offset and 0.0101 K/bar through zero.
-- The step to 9.749 Myr, done twice with only the predicted pressure changed. A grid pressure 85 bar higher gives a surface 0.76 K warmer, or 0.0089 K/bar.
-
-| Rule for the pressure | Largest miss, rows without a solve | Largest miss, rows with a solve | From the third row on | Keeps the limits |
+| Rule for the pressure | Largest miss, rows without a solve | Largest miss, rows with a solve | Largest miss, 4 rows with the limit of 12 bar | Keeps the limits |
 |---|---:|---:|---:|---|
 | Code: trend of the mass of the atmosphere | 28.5 bar | 74.2 bar | 2.6 bar | yes |
 | Straight line through the pressures | 238.8 bar | 73.5 bar | 7.1 bar | no |
@@ -98,21 +95,23 @@ The melt fraction falls by the same amount twice, so the position $q$ must be 1 
 ![Miss of the surface pressure in each step for 3 rules](../../assets/validation/interior_struct_slide_surface_pressure.svg#only-light){ width="80%" }
 ![Miss of the surface pressure in each step for 3 rules](../../assets/validation/interior_struct_slide_surface_pressure_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time at the end of the step. The y-axis is the miss in bar: above zero the pressure on the grid is too high. The upper panel compares the 3 rules, and the lower panel shows the code alone on a finer scale. Dashed lines are the limit of 100 bar. The bars with caps are the limit of 12 bar, drawn in the 4 rows where it holds. A ring marks a row with a solve. A pass means that all dots of the code lie between the dashed lines, and in the 4 rows inside the bars.
+**How to read the plot.** The x-axis is the time at the end of the step in Myr. The y-axis is the miss in bar: above zero the pressure on the grid is too high. Dots are the code, crosses the straight line and squares the held pressure. The upper panel compares the 3 rules, and the lower panel shows the code alone on a finer scale. Dashed lines are the limit of 100 bar. The bars with caps are the limit of 12 bar, drawn in the 4 rows where it holds. A ring marks a row with a solve. A pass means that all dots of the code lie between the dashed lines, and in the 4 rows inside the bars.
 
 **The limits were set after the measurement.** The first limit, set before the rows were read, was 12 bar in all rows without a solve. The code does not meet it: 3 of these 10 rows miss by 14.0, 23.6 and 28.5 bar. The 2 limits above replaced it when these numbers were known. The case therefore shows how large the error is and keeps it from growing. It is no blind test of the rule.
 
 **Known limits.** The misses have 2 causes:
 
-- **Rows after a start or a solve, up to 28.5 bar.** The outgassing answers the new structure within 2 rows, and a straight line cannot foresee this. The mass of the interior also changes once more in the row after a solve, because the interior module then writes the mass of its own grid. In the row with 28.5 bar, the gas gives 19 bar and the interior mass 10 bar.
+- **Rows after a start or a solve, up to 28.5 bar.** The outgassing answers the new structure within 2 rows, and a straight line cannot foresee this. The mass of the interior also changes once more in the row after a solve, because the interior module then writes the mass of its own grid. In the row with 28.5 bar, the gas gives 19.0 bar and the interior mass 9.5 bar.
 - **Row of a solve, up to 74 bar.** The solve finds another radius and another interior mass than the moved grid had. The grid of the step was made before the solve and cannot hold this change.
 
 The straight line breaks the limit of 100 bar only in the first 2 steps, where the grid of this run moved for the first time and the surface pressure jumped with the radius. After a solve it misses by up to 84 bar, which the limits allow. A unit test covers this difference: at a fixed gas mass, a jump of the pressure must give no trend.
 
 ??? info "Test details"
     - Reference: `P_surf` at the end of each step of the coupled run.
-    - Tolerance: 100 bar in all 13 rows; 12 bar in the 4 rows without a solve from the third row on; $10^{-6}$ bar between the replay and the stored grid of the run.
+    - Tolerance: 100 bar in all 13 rows; 12 bar in the 4 rows without a solve from the third row on; $10^{-6}$ bar between the top pressures of the replayed and the stored grid in the 10 rows without a solve.
     - Discrimination: the held pressure misses by more than 100 bar in all 13 rows, the straight line in 2 rows. The line reads the pressures over the same rows as the code reads the masses.
+    - Temperature per bar, first source: 8 rows, from 8.849 to 9.549 Myr, of a run with a straight line through the pressures, against a run with a solve in each step of 25,000 yr. A fit of the surface temperature against the pressure on the grid gives 0.0079 K/bar with a free offset and 0.0101 K/bar through zero.
+    - Temperature per bar, second source: the step to 9.749 Myr, done twice with only the predicted pressure changed. A grid pressure 85 bar higher gives a surface 0.76 K warmer, or 0.0089 K/bar. These runs are not stored in the repository.
     - Data: `tests/data/structure_slide/gj9827d_rows.npz`, 15 helpfile rows and 6 grids of the run; the file names the commit of the run.
     - Last compared: 2026-12-23.
     - Test id: `tests/interior_struct/test_slide_validation.py::test_the_grid_of_a_coupled_run_ends_at_the_surface_pressure_of_the_step`

@@ -58,9 +58,10 @@ def _replay(folder):
         solve = end.struct_ref_time != now.struct_ref_time
         past = table[table.Time <= now.Time - 0.5 * dt].iloc[-1]
         slope = (now.P_surf - past.P_surf) / (now.Time - past.Time)
-        guess = np.array([state.grid[-1, 1] / 1e5, now.P_surf, now.P_surf + dt * slope])
-        # In a row without a solve the run kept the grid that the replay must give again.
-        replay = 0.0 if solve else (state.grid[-1, 1] - data['grid_top'][i + 1]) / 1e5
+        top = np.loadtxt(file)[-1, 1] / 1e5  # of the grid that the interior solver reads
+        guess = np.array([top, now.P_surf, now.P_surf + dt * slope])
+        # A row with a solve stores the grid of the solve in place of the one of the step.
+        replay = np.nan if solve else top - data['grid_top'][i + 1] / 1e5
         steps.append((end.Time / 1e6, solve, since, replay, *(guess - end.P_surf)))
         if solve:
             write_mesh_file(file, next(solves))
@@ -87,7 +88,8 @@ def test_the_grid_of_a_coupled_run_ends_at_the_surface_pressure_of_the_step(
     steps = _replay(tmp_path)
     settled = (steps.since >= 3) & ~steps.solve
     assert (len(steps), steps.solve.sum(), settled.sum()) == (13, 3, 4)
-    assert steps.replay.abs().max() < 1e-6  # the replay is the run
+    replay = steps.replay[~steps.solve].to_numpy()
+    assert np.abs(replay).max() < 1e-6  # the replay is the run; a missing value fails
     assert _within_limits(steps, 'code')
     assert steps.code[settled].abs().max() == pytest.approx(2.55, abs=0.01)
     assert steps.code[~steps.solve].abs().max() == pytest.approx(28.53, abs=0.01)
