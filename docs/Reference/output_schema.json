@@ -49,7 +49,7 @@
     {
       "name": "escape_dt_limit",
       "unit": "yr",
-      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "description": "upper limit on the next step from escape before the timestep floor, zero without escape",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [

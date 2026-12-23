@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -266,43 +267,38 @@ def escape_dt_limit(
     dt: float,
     max_frac: float = ESCAPE_STEP_MAX_FRAC,
 ) -> float:
-    """Return the largest next step [yr] that would not repeat this overshoot.
+    """Longest next step [yr] on which the present escape rate stays within the cap.
 
-    The cap bounds the loss on the step that overshot, but leaves the step
-    length that produced it unchanged, so the same rate asks for the same
-    excess again. Shortening the next step by the overshoot ratio brings the
-    request back to the cap, measured against the reservoir the step started
-    from.
+    A step of length ``dt`` asked for the share ``clamp_frac`` = R dt / M of the reservoir M,
+    at the rate R, and removed at most ``max_frac`` of it. The rate then takes ``max_frac`` of
+    the mass left, M (1 - min(clamp_frac, max_frac)), in::
 
-    That step then removes ``max_frac`` of that reservoir, so measured against
-    what remains an unchanged rate settles at ``max_frac / (1 - max_frac)``,
-    still above the cap. The cap therefore keeps binding and the step keeps
-    shortening while the rate holds, which runs a reservoir down over many
-    steps rather than emptying it in one. The step stops shortening at the
-    floor set by ``escape.step_dt_floor_frac``.
+        dt_limit = dt * max_frac * (1 - min(clamp_frac, max_frac)) / clamp_frac
+
+    So a constant rate removes its full mass on every later step. The limit also holds below
+    the cap: without it, the step after a small request can be as long as
+    ``params.dt.minimum`` and ask for many times the reservoir. A weak loss gives a limit far
+    above any step. The step does not go below the floor of ``escape.step_dt_floor_frac``.
 
     Parameters
     ----------
-        clamp_frac : float
-            Requested loss as a fraction of the escapable reservoir, as
-            recorded by :func:`limit_escape_step`.
-        dt : float
-            Length of the step that produced the request [yr].
-        max_frac : float
-            Largest share of the reservoir one step may remove.
+    clamp_frac : float
+        Requested loss as a fraction of the reservoir [1], see :func:`limit_escape_step`.
+    dt : float
+        Length of the step that made the request [yr].
+    max_frac : float
+        Largest share of the reservoir one step may remove [1].
 
     Returns
     -------
-        dt_limit : float
-            Step length that places the same rate at ``max_frac`` of the
-            reservoir this step drew on [yr]. Infinite when the request was
-            within the cap, so no limit applies.
+    dt_limit : float
+        Longest next step [yr], infinite without a loss. Never 0, which the helpfile stores
+        for no limit: with ``max_frac`` = 1 a capped step leaves nothing to size a step on.
     """
-    if not np.isfinite(clamp_frac) or clamp_frac <= max_frac:
+    if not (np.isfinite(clamp_frac) and np.isfinite(dt)) or clamp_frac <= 0.0 or dt <= 0.0:
         return float('inf')
-    if not np.isfinite(dt) or dt <= 0.0:
-        return float('inf')
-    return dt * max_frac / clamp_frac
+    left = 1.0 - min(clamp_frac, max_frac)
+    return max(dt * max_frac * left / clamp_frac, sys.float_info.min)
 
 
 def run_escape_module(
@@ -378,8 +374,8 @@ def run_escape(
             off on a step on which trapping returned mass to the melt, and on a
             step whose capped loss is 0.
         interior_o : Interior_t | None
-            Interior state. When given, its ``escape_dt_limit`` is set so a
-            capped step shortens the next one; see :func:`escape_dt_limit`.
+            Interior state. When given, its ``escape_dt_limit`` is set, the longest
+            next step at this rate; see :func:`escape_dt_limit`.
         atmos_o : Atmos_t | None
             Atmosphere state holding the last converged column, which the
             ZEPHYRUS dispatcher reads.
@@ -465,9 +461,8 @@ def run_escape(
         elements=elements,
     )
 
-    # Ask the interior for a shorter next step when the cap bound this one, so
-    # the same rate stops re-requesting the same excess. Set on every call, so
-    # a step that stays within the cap clears any limit left by an earlier one.
+    # Keep the next step within the cap at this rate. Set on every call, so a step
+    # that removes nothing clears the limit of an earlier one.
     if interior_o is not None:
         interior_o.escape_dt_limit = escape_dt_limit(
             float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
