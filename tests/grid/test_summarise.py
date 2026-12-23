@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 
 import proteus.grid.summarise as summarise_mod
+from proteus.utils.coupler import HelpfileFormatError, read_helpfile_table
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -459,9 +460,18 @@ def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, cap
 )
 def test_a_damaged_helpfile_is_no_full_record(tmp_path, text, expected):
     """In a file with a cut, shifted or non-numeric row no value can be trusted, so such a case
-    is not clean and gives no count. Both separators that PROTEUS reads give the same count."""
-    (tmp_path / 'runtime_helpfile.csv').write_text(text)
+    is not clean and gives no count. Both separators that PROTEUS reads give the same count.
+    A read of 1 column refuses the file or gives the values of the whole table."""
+    path = tmp_path / 'runtime_helpfile.csv'
+    path.write_text(text)
     assert summarise_mod.skipped_steps(tmp_path) == expected
+    if expected is None:
+        with pytest.raises(HelpfileFormatError):
+            read_helpfile_table(path, min_rows=1, columns=['interior_converged'])
+    else:
+        column = read_helpfile_table(path, min_rows=1, columns=['interior_converged'])
+        assert column.equals(read_helpfile_table(path)[['interior_converged']])
+        assert column['interior_converged'].tolist() == [1, -1]
 
 
 def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):
