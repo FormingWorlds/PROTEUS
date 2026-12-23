@@ -84,6 +84,8 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     assert ends['run'].tolist() == ['seal', 'open', 'hold']
     assert ends['Time'].tolist() == [2900.0] * 3
     assert ends['H2O_kg_atm'].tolist() == pytest.approx([3 * 1.29, 2 * 1.29, 1.29])
+    columns = ['seal_atm', 'open_atm', 'hold_atm']
+    assert water[columns].iloc[-1].tolist() == ends['H2O_kg_atm'].tolist()
     assert ends.iloc[-1][['P_surf', 'CO_kg_atm', 'H2O_kg_eq']].tolist() == [1.29, 2e17, 4e18]
     for name in ('closing_rows', 'water', 'end_rows'):
         head = (tmp_path / 'out' / f'tutorial_{name}.csv').read_text().splitlines()[0]
