@@ -65,17 +65,17 @@ Each interior snapshot (`data/<time>_int.nc`) of a run with the lid stores:
 
 | Snapshot field | Unit | Content |
 |---|---|---|
-| `lid_delta_state` | m | lid thickness $\delta$, 0 after a hand-over to the mesh |
+| `lid_delta_state` | m | lid thickness $\delta$, 0 for a state without a lid |
 | `lid_E_state` | J m$^{-2}$ | lid energy $E_\mathrm{lid}$ |
-| `lid_handover_time_state` | yr | time of the hand-over, only when one happened |
+| `lid_handover_time_state` | yr | time at which the lid was handed over to the mesh, only in a state that lost its lid that way |
 
 A run with the lid off writes none of them. A non-finite value is not written, with a warning.
 
-On `proteus start -r`, PROTEUS restores the lid of the snapshot first and then its entropy profile (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell below the full floor gap or in the heat-jump band. If the snapshot entropy does not fit the cells of the resumed mesh, the resume stops with an error when a structure update was pending at the stop. Otherwise PROTEUS logs an error, restarts from the initial entropy profile, and the lid starts as the phantom lid. When the entropy fits:
+On `proteus start -r`, PROTEUS restores the lid of the snapshot first and then its entropy profile (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell less than 1 J/kg/K above its solidus. If the snapshot entropy does not fit the cells of the resumed mesh, the resume stops with an error when a structure update was pending at the stop. Otherwise PROTEUS logs an error, restarts from the initial entropy profile, and the lid starts as the phantom lid. When the entropy fits:
 
 - A solver without the lid takes nothing.
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
-- Otherwise PROTEUS calls the Aragog `set_initial_lid` with the stored thickness, energy and hand-over time. If Aragog refuses the stored lid, the resume stops with an error that names the snapshot time.
+- Otherwise PROTEUS calls the Aragog `set_initial_lid` with the stored thickness, energy and hand-over time. A stored thickness and energy of 0 is a state whose lid was handed over to the mesh: the run goes on without a lid, with one warning, and its surface heat flow can be several times too low until the crust is thicker than the top cell. If Aragog refuses the stored lid, the resume stops with an error that names the snapshot time.
 
 A helpfile written without the lid columns resumes with them read as zero, which means no lid.
 
@@ -99,7 +99,7 @@ The lid enters at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}
 - A finite number above 0: used as given. PROTEUS logs a warning when it differs from the skin value by more than 10 %, for the defaults outside 0.018 to 0.022 m.
 - A bool, a string, NaN, 0 or a negative value is refused at config load.
 
-At setup PROTEUS logs the value it passes, `Aragog sub-grid lid onset thickness lid_delta_on = ... m`. The helpfile column `lid_delta_on` holds the value of the solver, 0 without the lid. Aragog refuses an onset thickness at or above 0.7 of the top-cell width, where the lid with the mush base hands over.
+At setup PROTEUS logs the value it passes, `Aragog sub-grid lid onset thickness lid_delta_on = ... m`. The helpfile column `lid_delta_on` holds the value of the solver, 0 without the lid. Aragog refuses an onset thickness at or above 0.8 of the top-cell width, where the lid stops growing.
 
 ## Run numbers
 
@@ -121,9 +121,9 @@ On the state of the Aragog test `test_rows_follow_the_branch_of_the_previous_row
 
 After a kick of $-5$ K on the held surface, the row slope (87.4 W m$^{-2}$ K$^{-1}$) lies within 2.2 % of the exact slope of the dummy flux (85.5), and the re-solve moves the end surface by 0.001 K.
 
-### The lid against the hand-over
+### The lid against its growth stop
 
-With the mush base the lid hands over at 0.7 of the top-cell width. The lid stays near 0.18 m in the dummy runs and below 0.06 m in the two AGNI onset runs.
+The lid stops growing at 0.8 of the top-cell width. The lid stays near 0.18 m in the dummy runs and below 0.06 m in the two AGNI onset runs.
 
 ### The slope with AGNI
 
