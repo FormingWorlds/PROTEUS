@@ -8,6 +8,7 @@ never replaces the column of an accepted one.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -254,8 +255,9 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
             ('tmpl', 'nlev_l', np.interp(np.arange(n + 1) - 0.5, np.arange(n), T)),
         ):
             ds.createVariable(name, 'f8', (dim,))[:] = val
-        if cp is True:
-            ds.createVariable('cp', 'f8', ('nlev_c',))[:] = 1000.0 + np.asarray(T)
+        if cp in (True, 'damaged'):
+            checked = ds.createVariable('cp', 'f8', ('nlev_c',), fletcher32=cp == 'damaged')
+            checked[:] = 1000.0 + np.asarray(T)
         elif cp == 'never written':
             ds.createVariable('cp', 'f8', ('nlev_c',))
         elif cp == 'text':
@@ -336,7 +338,7 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
         np.testing.assert_allclose(resumed.escape_profile['vmr'][gas], x, rtol=1e-15)
 
 
-@pytest.mark.parametrize('cp', [False, 'never written', 'text'])
+@pytest.mark.parametrize('cp', [False, 'never written', 'text', 'damaged'])
 def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, caplog, cp):
     """The heat capacity only feeds a diagnostic, so without it the column is complete."""
     from proteus.atmos_clim.escape_profile import restore_escape_profile
@@ -344,7 +346,12 @@ def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, ca
     p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
     T = np.array([200.0, 250.0, 300.0])
     hf_all = _resume_case(tmp_path, stale=0)
-    _write_snapshot(tmp_path / 'data', 30.0, p, r, T, {'N2': np.ones(3)}, cp=cp)
+    path = Path(_write_snapshot(tmp_path / 'data', 30.0, p, r, T, {'N2': np.ones(3)}, cp=cp))
+    if cp == 'damaged':
+        # Change the values on disk but not their checksum, so that the read fails.
+        raw, values = path.read_bytes(), (1000.0 + T).tobytes()
+        assert raw.count(values) == 1
+        path.write_bytes(raw.replace(values, values[::-1]))
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
