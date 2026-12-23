@@ -266,7 +266,7 @@ def test_event_windows():
             age_star=i * 1e9,
             CO2_bar=i,
             H2_bar=5.0,
-            H2O_bar=i,
+            H2O_bar=i + 1.0,
             N2_bar=8.0,
             evection_zone=i > 6,
             evection_dt_cap_yr=np.inf,
@@ -311,7 +311,7 @@ def test_radius_event():
     frame = pd.DataFrame(dict(R_int=radius, Phi_global=melt))
     assert suite.event_index(18, frame) == 12
     # Neither a constant radius nor a larger planet is the event.
-    for other in (np.full(17, 7.4e6), radius[::-1]):
+    for other in (7.4e6, radius[::-1]):
         with pytest.raises(ValueError, match='usable event for case 18'):
             suite.event_index(18, frame.assign(R_int=other))
 
@@ -1496,6 +1496,19 @@ def test_reject_incomplete_jobs(tmp_path):
         )
 
 
+def test_job_name_length(tmp_path, monkeypatch):
+    """A job name has at most 64 characters, the limit of norma, so a longer one stops the plan."""
+    monkeypatch.setattr(suite, 'run', lambda *cmd, **kwargs: 'run x: cluster 7, folder y')
+    args = ['submit', '--ref', 'main', '--install', 'main', '--host', 'norma3', '--case', '3']
+    # The suffix '-03-s0-' and 12 hexadecimal digits take 19 characters.
+    assert not suite.main([*args, '--ledger', str(tmp_path / ('a' * 45))])
+    job = json.loads((tmp_path / ('a' * 45) / '03-s0/job.json').read_text())
+    assert len(job['name']) == 64
+    with pytest.raises(ValueError, match='ledger name'):
+        suite.main([*args, '--ledger', str(tmp_path / ('a' * 46))])
+    assert not (tmp_path / ('a' * 46)).exists()
+
+
 def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
     """A missing installation or an unknown job ID cannot count as a submission."""
     monkeypatch.setattr(suite, 'run', lambda *cmd, **kwargs: 'unknown')
@@ -1567,6 +1580,7 @@ QOS = (
         ('norma3', 1, f'norma: no connection to x: timed out\n{WAITING}', False),
         ('norma3', 1, f'{WAITING}\nnorma: no connection to x: timed out', False),
         ('norma3', 1, BUILD.replace('install:', '').replace('{state}', 'running'), False),
+        ('norma3', 1, BUILD.replace('{state}', 'running\nnorma: a new error'), False),
         ('norma3', 1, 'norma: limit: a new kind of limit', False),
         ('norma3', 1, 'norma: no connection to x: the service is not ready', False),
         ('norma3', 1, QOS, False),
@@ -1589,6 +1603,8 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
             return 'a' * 40
         assert cmd[0] == program and kwargs['stderr'] == subprocess.STDOUT
         key = kwargs['cwd'].name
+        name = json.loads((kwargs['cwd'] / 'job.json').read_text())['name']
+        assert cmd[cmd.index('--name' if program == 'norma' else '--job-name') + 1] == name
         if full and sent:
             raise subprocess.CalledProcessError(code, cmd, output=text + '\n')
         sent.append(key)
