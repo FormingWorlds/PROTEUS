@@ -321,10 +321,10 @@ ref = "main"
 [tool.proteus.modules.obliqua]
 # Multi-phase tides module (Julia, with juliacall bridge).
 # Cloned in-place and instantiated by tools/get_obliqua.sh, mirroring
-# the AGNI pattern. Pinned to the merge of the whole-column fluid1d-relax
-# solver (FormingWorlds/Obliqua#35) on main.
+# the AGNI pattern. Pinned to a main that returns the tidal heat of 0D
+# layers as a radial profile (FormingWorlds/Obliqua#39).
 url = "https://github.com/FormingWorlds/Obliqua.git"
-ref = "1cdf0d04d5abf763db076904b0658e6cbff71214"
+ref = "7cc73b28407fe658646616485c7b105e7603661e"
 
 [tool.proteus.modules.thermoenginelite]
 # Multi-phase thermodynamics engine (c++ and Python)
