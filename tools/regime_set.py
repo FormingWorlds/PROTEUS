@@ -844,7 +844,7 @@ def prepare(config, case):
         stop['time']['maximum'] = 1.1e10 if case == 10 else 1.2e9
         config['params']['stop']['time']['maximum'] = stop['time']['maximum']
     if case == 21:
-        control['accretion']['module'] = 'none'
+        control['accretion'] = {'module': 'none'}
         stop['solid'].update(enabled=True, phi_crit=0.4)
     track, code = leg(control, 'control')
     if code not in (10, 13, 15):
