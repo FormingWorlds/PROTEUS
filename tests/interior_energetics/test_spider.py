@@ -1989,6 +1989,37 @@ def test_interp_rho_melt():
 # ============================================================================
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('remaining,window,expected', [(3, 3, 29.7), (0, 0, 43.2)])
+def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
+    """After three failures the growth limit still applies before the factor of 0.3 cubed."""
+    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=window)
+    history = _make_hf_all()
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = remaining
+    steps = []
+
+    def attempt(dirs, cfg, ic, frame, row, scale, atol, *, mesh_file, interior_o):
+        """Use the adaptive controller on each attempt and accept the fourth."""
+        steps.append(next_step(cfg, dirs, row, frame, scale, interior_o=interior_o))
+        return len(steps) == 4
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        RunSPIDER({}, config, history, history.iloc[-1].to_dict(), interior)
+    assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
+    assert interior.dt_hysteresis_remaining == remaining
+    assert interior.dt_hysteresis_next == max(0, remaining - 1)
+
+
 @pytest.mark.unit
 def test_run_spider_success_first_attempt():
     """RunSPIDER returns True when _try_spider succeeds on first attempt."""
@@ -2650,6 +2681,50 @@ def test_try_spider_resume_ic2(tmp_path):
     # IC=2 sets nstepsmacro from step + nsteps (step=5, nsteps=1)
     idx = call_args.index('-nstepsmacro')
     assert call_args[idx + 1] == '6'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('remaining', 'expected_dt', 'expected_next'),
+    [(3, 1100.0, 2), (0, 1600.0, 0)],
+    ids=['after-slow-down', 'no-recent-slow-down'],
+)
+def test_try_spider_limits_the_growth_after_a_slow_down(
+    tmp_path, remaining, expected_dt, expected_next
+):
+    """SPIDER receives a step that grows by 1.1 while the count of the last slow-down
+    is active, and by 1.6 without it. The previous step is 1000 yr."""
+    from proteus.interior_energetics.spider import _try_spider
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    controller = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
+    for section in ('params', 'star', 'escape', 'planet'):
+        setattr(config, section, getattr(controller, section))
+    history = _make_hf_all(dt_prev=1000.0)
+    hf_row.update(history.iloc[-1].to_dict())
+    _make_spider_json(str(tmp_path / 'output' / 'data' / '9000.json'), step=5)
+    interior = _make_interior_o()
+    interior.dt_hysteresis_remaining = remaining
+    interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(dirs, config, 2, history, hf_row, 1.0, 1.0, interior_o=interior)
+
+    command = mock_run.call_args[0][0]
+    # SPIDER reads the step with 7 significant digits.
+    step = float(command[command.index('-dtmacro') + 1])
+    assert step == pytest.approx(expected_dt, rel=1e-6)
+    assert interior.dt_hysteresis_next == expected_next
 
 
 # ============================================================================
