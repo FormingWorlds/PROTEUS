@@ -875,6 +875,9 @@ def _core_config(
     text = MINIMAL.read_text() + f"\n[interior_struct]\n    module = '{structure}'\n"
     if structure == 'dummy':
         text += "    melting_dir = 'Monteux-600'\n"
+    if module == 'boundary':
+        text += "\n[atmos_clim]\n    module = 'dummy'\n    rayleigh = false\n"
+        text += "    surf_state = 'fixed'\n"
     text += f"\n[interior_energetics]\n    module = '{module}'\n"
     text += f"\n[interior_energetics.aragog]\n    core_bc = '{core_bc}'\n"
     if allow:
@@ -994,13 +997,15 @@ POWER = "    adiabat_mode = 'power_law'\n"
         {'core_bc': 'core_module'},
         {'core_bc': 'energy_balance'},
         {'core_bc': 'energy_balance', 'module': 'spider'},
+        {'core_bc': 'energy_balance', 'module': 'dummy'},
+        {'core_bc': 'energy_balance', 'module': 'boundary'},
     ],
-    ids=['core_module', 'energy_balance', 'SPIDER'],
+    ids=['core_module', 'energy_balance', 'SPIDER', 'dummy', 'boundary'],
 )
 def test_a_resume_keeps_the_core_temperature_law(tmp_path, core, run, resume, field, old, new):
     """Another core temperature law changes the heat content of a live core [J] and the core
     temperatures of the Zalmoxis structure [K], so a resume refuses it unless the allow switch
-    is set, for every core_bc and for SPIDER."""
+    is set, for every core_bc and interior module."""
     out = _core_run(tmp_path, law=run, **core)
     config, path = _core_config(tmp_path, name='same.toml', law=run, **core)
     assert check_resume_separation_laws(config, path, out) == []

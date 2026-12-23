@@ -26,9 +26,7 @@ ROW = {
 
 
 def _config(core_bc='energy_balance', alpha=1.35e-5, c_p=840.0):
-    core = SimpleNamespace(
-        alpha=alpha, c_p=c_p, adiabat_mode='exact', adiabat_pressure_shift=None
-    )
+    core = SimpleNamespace(alpha=alpha, c_p=c_p, adiabat_mode='exact')
     return SimpleNamespace(
         interior_energetics=SimpleNamespace(
             aragog=SimpleNamespace(core_bc=core_bc, core_module=core)
