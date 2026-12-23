@@ -276,22 +276,13 @@ def _iter_validators(validator):
         yield validator
 
 
-def _convert(field, cls, value):
-    """Run the converter of a field; one that reads its section sees the section defaults."""
-    import attrs
-
-    conv = field.converter
-    if isinstance(conv, attrs.Converter):
-        return conv(value, cls() if conv.takes_self else None, field)
-    return conv(value)
-
-
-def _accepts_none(field, cls) -> bool:
+def _accepts_none(field) -> bool:
     """True when the field's converter maps the TOML string 'none' to None."""
-    if field.converter is None:
+    conv = field.converter
+    if conv is None:
         return False
     try:
-        return _convert(field, cls, 'none') is None
+        return conv('none') is None
     except Exception:
         return False
 
@@ -391,7 +382,7 @@ def _display_type(field, hint, path: str, accepts_none: bool) -> str:
     return base
 
 
-def _default_repr(field, cls) -> str:
+def _default_repr(field) -> str:
     """TOML-flavoured default: strings quoted, bools lowercase, None as none."""
     import attrs
 
@@ -406,7 +397,7 @@ def _default_repr(field, cls) -> str:
         # default (an accepts-none probe, a path that must exist). The raw
         # default is the right thing to display when that happens.
         try:
-            default = _convert(field, cls, default)
+            default = field.converter(default)
         except Exception:
             pass
     if default is None:
@@ -511,7 +502,7 @@ def build_schema() -> dict:
                     attached.setdefault(name, []).append(path)
                 visit(nested, path, seen | {nested})
                 continue
-            accepts_none = _accepts_none(field, cls)
+            accepts_none = _accepts_none(field)
             choices, bounds, named = _classify_validators(field, path)
             for name in named:
                 attached.setdefault(name, []).append(path)
@@ -523,7 +514,7 @@ def build_schema() -> dict:
                     'class': cls.__name__,
                     'type': _display_type(field, hints.get(field.name), path, accepts_none),
                     'accepts_none': accepts_none,
-                    'default': _default_repr(field, cls),
+                    'default': _default_repr(field),
                     'choices': choices or None,
                     'bounds': bounds or None,
                     'description': description,

@@ -130,6 +130,7 @@ def structure_core_table(config, hf_row, t_anchor, profiles=None):
         from aragog.core.profiles import GaussianCoreProfiles
 
         c = config.interior_energetics.aragog.core_module
+        power_law = c.adiabat_mode == 'power_law'
         profiles = GaussianCoreProfiles.from_structure(
             m_core=float(hf_row['M_core']),
             p_cen=float(hf_row['P_center']),
@@ -138,7 +139,7 @@ def structure_core_table(config, hf_row, t_anchor, profiles=None):
             alpha=float(c.alpha),
             c_p=float(c.c_p),
             adiabat_mode=c.adiabat_mode,
-            adiabat_exponent=c.adiabat_exponent if c.adiabat_mode == 'power_law' else None,
-            adiabat_pressure_shift=c.adiabat_pressure_shift,
+            adiabat_exponent=c.adiabat_exponent if power_law else None,
+            adiabat_pressure_shift=c.adiabat_pressure_shift if power_law else None,
         )
     return core_temperature_table(profiles, t_anchor)

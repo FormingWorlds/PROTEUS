@@ -42,7 +42,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Astronomy",
 ]
 dependencies = [
-    "attrs>=24.2.0",
+    "attrs",
     "cattrs>=23.1.2",
     "fwl-janus>=26.12.19",
     "fwl-mors>=26.10.6",
