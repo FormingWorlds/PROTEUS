@@ -630,8 +630,9 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(
     """The core after an update that a resume replays equals, bit for bit, the core after the
     same update in the running loop: the start vector of the next solve, the profile, the
     inner core, the heat booked for the ledger and the reference of the next call. The loop
-    has the state [J/kg/K, K] in its solution, the resume in its start vector. The reset gets
-    it as a solution in both, because it takes the compression work from there."""
+    has the state (entropy [J/kg/K], its CMB gradient [J/kg/K/m], core temperature [K]) in its
+    solution, the resume in its start vector. The reset gets it as a solution in both,
+    because it takes the compression work from there."""
     from aragog.solver.entropy_solver import EntropySolver
 
     from proteus.interior_energetics.aragog import AragogRunner, state_solution
@@ -644,7 +645,8 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(
     for case in ('loop', 'resume'):
         solver, interior_o = _core_solver()
         interior_o.ic, interior_o._last_entropy = 2, np.array([3100.0, 3050.0, 3000.0])
-        state = np.array([3100.0, 3050.0, 3000.0, -6.2e-9, t_core])
+        state = np.array([*interior_o._last_entropy, -6.2e-9, t_core])
+        given = state.tobytes()  # the solver holds and can change the array itself
         solver._S0, solver._solution, solver._last_compression_J = state, None, 0.0
         solver._n_stag, solver._core_bc, solver._dSdr_cmb_init = 3, 'core_module', -6.2e-9
         solver.entropy_eos, solver._core_shell = None, lambda: None
@@ -652,7 +654,7 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(
         solver._resolve_dSdr_cmb_init = partial(EntropySolver._resolve_dSdr_cmb_init, solver)
         solver.set_initial_entropy = partial(EntropySolver.set_initial_entropy, solver)
         if case == 'loop':
-            solver._S0, solver._solution = np.ones(5), state_solution(state, 322.0)
+            solver._S0, solver._solution = np.ones_like(state), state_solution(state, 322.0)
             solver.get_current_core_temperature = lambda: t_core
             interior_o._core_t_end = t_core
             interior_o._core_budget_end = solver._core_module_budget
@@ -679,7 +681,7 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(
             update(config, row, interior_o, 100.0)
         t_new = float(solver._S0[-1])
         budget = solver._core_module_budget
-        assert solver.handed == state.tobytes()
+        assert solver.handed == given
         assert (solver._solution is None) == (case == 'resume')  # the replay leaves none
         after[case] = (
             solver._S0.tobytes(),

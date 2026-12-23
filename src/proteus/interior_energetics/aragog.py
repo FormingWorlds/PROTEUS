@@ -871,8 +871,8 @@ class AragogRunner:
     ):
         """Build the solver, or move it to the next step of length ``dt`` [yr]. ``dt = None``
         takes the step from the restored state, when a resume builds the solver."""
-        if dt is None and interior_o.aragog_solver is not None:
-            raise ValueError('dt = None needs a call that builds the solver')
+        if dt is None and not (config.params.resume and interior_o.aragog_solver is None):
+            raise ValueError('dt = None needs a resume that builds the solver')
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())

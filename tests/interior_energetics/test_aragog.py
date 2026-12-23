@@ -5918,8 +5918,8 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
 
 
 def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
-    """The stage calls, in order, and the row of a resume. ``S_snap`` is the snapshot entropy
-    on a solver of 3 staggered nodes, None for no entropy."""
+    """The stage calls, in order, and the row that the resume gets. ``S_snap`` is the
+    snapshot entropy on a solver of 3 staggered nodes, None for no entropy."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     S_snap = None if S_snap is None else np.array(S_snap)
@@ -5934,6 +5934,7 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
     config.interior_energetics.aragog.top_cell_dt_limit = dt_limit
     hf_row = {'Time': 322.0, 'R_int': 6.819e6, 'R_core': 3.387e6, 'gravity': 8.56}
     hf_row.update(M_core=1.95e24, core_density=12003.0, P_center=3.61e11, F_atm=1.0e5)
+    given = dict(hf_row)
     calls = MagicMock()
 
     def _step(config, dirs, row, hf_all, interior_o):
@@ -5946,7 +5947,7 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
 
     solver.initialize.side_effect = lambda: calls.initialize()
     solver.reset.side_effect = lambda: calls.reset()
-    solver.set_initial_entropy.side_effect = lambda S: calls.set_initial_entropy()
+    solver.set_initial_entropy.side_effect = lambda S: calls.set_initial_entropy(list(S))
     with (
         patch('proteus.interior_energetics.aragog.require_cvode'),
         patch('proteus.interior_energetics.aragog._maybe_log_solver_environment'),
@@ -5957,11 +5958,7 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
             'update_structure',
             side_effect=lambda c, row, i: calls.update_structure(dict(row)),
         ),
-        patch.object(
-            AragogRunner,
-            'update_solver',
-            side_effect=lambda dt, *a, **k: calls.update_solver(dt),
-        ),
+        patch.object(AragogRunner, 'update_solver', calls.update_solver),
         patch.object(
             AragogRunner, '_set_entropy_ic', side_effect=lambda *a, **k: calls.fresh_ic()
         ),
@@ -5970,13 +5967,13 @@ def _first_call(pending, S_snap=_S_SNAP, dt_limit=False):
         patch.object(
             AragogRunner,
             '_replay_structure_update',
-            side_effect=lambda c, row, i, dt, hf_all=None: calls.replay(row, dt),
+            side_effect=lambda c, row, i, dt, hf_all=None: calls.replay(row, dt, hf_all),
         ),
         patch.object(AragogRunner, 'setup_logger'),
         patch.object(AragogRunner, 'compute_time_step', side_effect=_step),
     ):
         AragogRunner(config, {'output': 'run'}, hf_row, 'history', interior_o)
-    return calls, hf_row
+    return calls, given
 
 
 def _pending_update():
@@ -6012,7 +6009,7 @@ def test_a_resume_with_a_pending_update_builds_on_the_earlier_structure_first():
     assert build_row['Time'] == pytest.approx(322.0)
     assert build_row['F_atm'] == pytest.approx(1.0e5)
     # The replay moves to the row of the resume, which the build did not change.
-    assert calls.replay.call_args.args == (hf_row, 100.0)
+    assert calls.replay.call_args.args == (hf_row, 100.0, 'history')
     assert hf_row['R_int'] == pytest.approx(6.819e6)
 
 
@@ -6060,9 +6057,12 @@ def test_a_drain_limited_first_step_comes_from_the_state_before_a_waiting_update
     row, history, solver = calls.time_step.call_args.args
     assert (row, history) == (hf_row, 'history')
     assert solver.parameters.solver.end_time == pytest.approx(422.0, rel=1e-14)
-    calls.update_solver.assert_called_once_with(0.0)  # restores the state, solves nothing
+    # A step of 0 yr: the call restores the snapshot of the run folder and solves nothing
+    assert calls.update_solver.call_args.args[0] == 0.0
+    assert calls.update_solver.call_args.kwargs == {'output_dir': 'run', 'hf_all': 'history'}
+    calls.set_initial_entropy.assert_called_once_with(_S_SNAP)
     if waits:
-        assert calls.replay.call_args.args == (hf_row, 100.0)
+        assert calls.replay.call_args.args == (hf_row, 100.0, 'history')
 
 
 @pytest.mark.unit
@@ -6271,18 +6271,25 @@ def test_the_runner_hands_the_helpfile_table_to_the_solver_setup():
 
 
 @pytest.mark.unit
-def test_a_step_from_the_restored_state_needs_a_new_solver():
-    """A call without a step [yr] on a solver that exists is refused before it changes the
-    solver: only a call that builds the solver takes the step from the restored state."""
+def test_a_step_from_the_restored_state_needs_a_resume_that_builds_the_solver():
+    """A call without a step [yr] is refused before it builds or moves a solver, when the
+    solver exists or when the run is not resumed: neither has a restored state to take the
+    step from. A step of 0 yr is a step, as each initial condition takes it."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    interior_o = SimpleNamespace(aragog_solver=object(), ic=2)
+    config, solver = MagicMock(), object()
+    interior_o = SimpleNamespace(aragog_solver=solver, ic=2, structure_stale=False)
     with (
         patch.object(AragogRunner, '_apply_structure_update') as update,
-        pytest.raises(ValueError, match='dt = None'),
+        patch.object(AragogRunner, 'setup_solver') as build,
     ):
-        AragogRunner.setup_or_update_solver(MagicMock(), {}, interior_o, None, {})
-    assert not update.called
+        for resume, present in ((True, solver), (False, None), (False, solver)):
+            config.params.resume, interior_o.aragog_solver = resume, present
+            with pytest.raises(ValueError, match='dt = None needs a resume'):
+                AragogRunner.setup_or_update_solver(config, {}, interior_o, None, {})
+        assert not update.called and not build.called
+        AragogRunner.setup_or_update_solver(config, {}, interior_o, 0.0, {})
+    assert update.call_args.args[3] == 0.0
 
 
 @pytest.mark.unit
