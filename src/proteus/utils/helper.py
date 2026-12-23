@@ -10,6 +10,7 @@ import math
 import os
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -609,6 +610,40 @@ def atomic_target(path: str):
             _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
     finally:
         safe_rm(partial)
+
+
+@contextlib.contextmanager
+def shared_target(path: str | Path):
+    """Yield an open temporary file that becomes ``path``, a file that several runs share.
+
+    Each call has its own temporary file in the folder of ``path``, so several runs, also on
+    different nodes, can write the same ``path`` at once: a reader sees the earlier file, one
+    complete new file or none. A killed process leaves only its temporary file. The new file
+    has the mode of a plain ``open``, so other users can read it. For a file that one run
+    writes, :func:`atomic_target` also removes the leftover of an earlier crash.
+
+    Parameters
+    ----------
+    path : str or Path
+        Final file path; its folder must exist.
+
+    Yields
+    ------
+    BinaryIO
+        Temporary file, open for writing in binary mode.
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(folder, f'.{uuid.uuid4().hex}.tmp')
+    with open(tmp, 'xb') as file:
+        # From here on the temporary file belongs to this call.
+        try:
+            yield file
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            safe_rm(tmp)
+            raise
 
 
 STATUS_COMMENTS = {
