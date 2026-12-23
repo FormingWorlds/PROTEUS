@@ -201,7 +201,7 @@ python tools/check_test_quality.py --check
 
 The check reads the test files without running them. It counts, per rule:
 
-- Tests with no assertion or only one
+- Tests with no assertion or only one (a `pytest.raises` block counts as one)
 - Weak assertions that stand alone (`assert result is not None`)
 - Tests without a docstring
 - `==` next to a float literal other than zero
