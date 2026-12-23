@@ -2383,21 +2383,39 @@ def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validati
         else:
             assert 1e-6 < min(values) and max(values) < 1e-4
 
-    def figure():
-        """Show the share of the tidal power outside each range."""
-        import matplotlib.pyplot as plt
+    def chart(ylabel, scale, lines):
+        """Return a figure factory for lines over the eccentricity."""
 
-        fig, ax = plt.subplots(figsize=(8, 5.5), layout='constrained')
-        for (name, spin), values in share.items():
-            color = 'C0' if name == 'PROTEUS' else 'C1'
-            ls = '-' if spin == 'synchronous' else ':'
-            ax.semilogy(e[::5], values[::5], ls, color=color, label=f'{name}, {spin}')
-        ax.axhline(1e-6, ls='--', color='0.5', label='Limit of the test')
-        ax.set(xlabel='Eccentricity', ylabel='Share of tidal power left out')
-        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
-        fig.canvas.draw()
-        box, legend = ax.get_window_extent(), ax.get_legend().get_window_extent()
-        assert legend.y0 > box.y1 and box.x0 < legend.x0 < legend.x1 < box.x1
-        return fig
+        def figure():
+            import matplotlib.pyplot as plt
 
-    validation_plot(figure, 'orbit_obliqua_star_harmonics')
+            fig, ax = plt.subplots(figsize=(8, 5.5), layout='constrained')
+            for label, values, style in lines:
+                ax.plot(e[::5], values[::5], style, label=label)
+            ax.set(xlabel='Eccentricity', ylabel=ylabel, yscale=scale)
+            ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+            fig.canvas.draw()
+            box, legend = ax.get_window_extent(), ax.get_legend().get_window_extent()
+            assert legend.y0 > box.y1 and box.x0 < legend.x0 < legend.x1 < box.x1
+            return fig
+
+        return figure
+
+    limits = [
+        (['PROTEUS, both orders', None], requested, 'C0-'),
+        (['Obliqua, order 2', None], sectoral[:, 2:], 'C1-'),
+        (['Obliqua, order 0', None], zonal[:, 2:], 'C1:'),
+    ]
+    validation_plot(
+        chart('Lowest and highest harmonic index k', 'linear', limits),
+        'orbit_obliqua_star_limits',
+    )
+    styles = {'PROTEUS': 'C0', 'Obliqua': 'C1', 'synchronous': '-', 'equilibrium': ':'}
+    shares = [
+        (f'{name}, {spin}', values, styles[name] + styles[spin])
+        for (name, spin), values in share.items()
+    ]
+    shares.append(('Limit of the test', np.full(len(e), 1e-6), 'C2--'))
+    validation_plot(
+        chart('Share of tidal power left out', 'log', shares), 'orbit_obliqua_star_harmonics'
+    )
