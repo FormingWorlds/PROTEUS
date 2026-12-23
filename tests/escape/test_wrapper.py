@@ -2139,12 +2139,14 @@ def test_disabled_escape_clears_the_records_of_an_earlier_step():
     hf = {f'{e}_kg_total': 1.0e20 for e in element_list}
     hf['esc_clamp_frac'] = 2.1e9  # a heavily overshooting earlier step
     hf['esc_step_kg'] = 3.3e19
+    hf['esc_energy_ratio'] = 2.5
     hf['esc_rate_total'] = 5.0e7
 
     run_escape(config, hf, dt=1.0e3, interior_o=interior_o)
 
     assert hf['esc_clamp_frac'] == pytest.approx(0.0, abs=1e-12)
     assert hf['esc_step_kg'] == pytest.approx(0.0, abs=1e-12)
+    assert hf['esc_energy_ratio'] == pytest.approx(0.0, abs=1e-12)
     assert hf['esc_rate_total'] == pytest.approx(0.0, abs=1e-12)
     # The controller must stop holding the step short on account of a step that
     # is no longer being taken; a finite limit here shortens every later step.

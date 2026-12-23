@@ -62,6 +62,8 @@ def _row(F_xuv=10.0, T_eqm=800.0):
             'F_xuv': F_xuv,
             'F_ins': 1.0e5,
             'F_int': 1.0,
+            'T_surf': T_eqm,
+            'hill_radius': 0.1 * AU * (5.0 * M_EARTH / (3.0 * M_sun)) ** (1.0 / 3.0),
             'age_star': 1.0e8,
             'P_surf': 100.0,
             'H2_vmr': 0.83,
@@ -818,6 +820,7 @@ def test_an_envelope_unbound_at_the_surface_boils_off():
     np.testing.assert_allclose(profile.T, 1500.0, rtol=1e-15)
     mdot = run_dispatcher(_config(), row, atmos_o=None, dt=1.0)
     assert row['esc_regime'] == REGIME_CODES['boiloff']
+    assert row['esc_energy_ratio'] > 0.0
     assert row['esc_lambda'] == pytest.approx(lam - np.log(2.5), rel=1e-3)
     assert mdot > 1.0e10
 

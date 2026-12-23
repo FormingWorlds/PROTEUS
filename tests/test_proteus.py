@@ -931,6 +931,7 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
 
     p = _make_proteus_instance(tmp_path, struct_module=struct)
     p.hf_row = {'H_kg_total': 5.0e21, 'O_kg_total': 2.0e22, 'Phi_global': phi}
+    p.hf_row['esc_energy_ratio'] = 0.0
     p.interior_o = SimpleNamespace(dt=100.0)
     p.loops = {'total': 5, 'init_loops': 2}  # the first loop that runs escape
     p.desiccated, p.crystallized, p.lid_sealed = False, crystallized, sealed
@@ -958,6 +959,28 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
 
 
 @pytest.mark.unit
+def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
+    """Escape steps at 0.5, 2.0 and 3.0 times the power at hand give 1 warning, at 2.0."""
+    from types import SimpleNamespace
+
+    p = _make_proteus_instance(tmp_path)
+    p.interior_o = SimpleNamespace(dt=100.0)
+    p.loops = {'total': 5, 'init_loops': 2}
+    p.desiccated, p.crystallized, p.lid_sealed = False, False, False
+    p.escape_energy_warned = False
+    warned = []
+    with patch('proteus.escape.wrapper.run_escape'), caplog.at_level(logging.WARNING):
+        for ratio in (0.5, 2.0, 3.0):
+            p.hf_row = {'H_kg_total': 5.0e21, 'esc_energy_ratio': ratio, 'Time': 22.0}
+            p._run_escape_step()
+            warned.append(p.escape_energy_warned)
+
+    assert warned == [False, True, True]
+    records = [r.getMessage() for r in caplog.records if 'times the power' in r.getMessage()]
+    assert len(records) == 1 and '2 times the power' in records[0]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize('total, desiccated', [(4, False), (10, True)])
 def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, total, desiccated):
     """Before the escape start and once desiccated, escape is skipped and the
@@ -965,7 +988,12 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     from types import SimpleNamespace
 
     p = _make_proteus_instance(tmp_path)
-    p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
+    p.hf_row = {
+        'esc_clamp_frac': 0.3,
+        'esc_step_kg': 1.0e18,
+        'esc_energy_ratio': 2.5,
+        'H_kg_total': 5.0e21,
+    }
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
     p.desiccated, p.crystallized = desiccated, False
@@ -977,6 +1005,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     assert p.interior_o.escape_dt_limit == np.inf
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
+    assert p.hf_row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 
 

@@ -26,6 +26,7 @@ def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=Fals
         tmp=t_top_down,
         gas_names=list(vmr_top_down),
         gas_vmr=vmr_top_down,
+        layer_cp=1000.0 + np.asarray(t_top_down),
         transparent=transparent,
     )
 
@@ -74,6 +75,31 @@ def test_levels_that_do_not_rise_are_dropped():
     col = column_from_arrays(p, r, T, {'N2': np.ones(4)})
     np.testing.assert_allclose(col['p'], [1e5, 1e3, 1e2], rtol=1e-15)
     np.testing.assert_allclose(col['T'], [500.0, 300.0, 250.0], rtol=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_capacity_follows_its_levels_or_is_left_out():
+    """cp keeps the order and the kept levels of the column, and an unusable cp is dropped.
+
+    Physical scenario: five levels given top first whose second level from the
+    base repeats the radius of the base. The stored cp belongs to the levels
+    kept. A cp of 0 or NaN at a kept level leaves the column without cp, and
+    the pressures, radii and temperatures as they are.
+    """
+    p = np.array([1e1, 1e2, 1e3, 1e4, 1e5])
+    r = np.array([6.7e6, 6.6e6, 6.5e6, 6.4e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0, 400.0, 500.0])
+    cp = np.array([1100.0, 1200.0, 1300.0, 0.0, 1500.0])
+    vmr = {'N2': np.ones(5)}
+    col = column_from_arrays(p, r, T, vmr, cp=cp)
+    np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
+    for bad in (0.0, np.nan):
+        broken = np.where(cp == 1300.0, bad, cp)
+        other = column_from_arrays(p, r, T, vmr, cp=broken)
+        assert 'cp' not in other
+        np.testing.assert_array_equal(other['T'], col['T'])
+    with pytest.raises(ValueError, match='differ in length'):
+        column_from_arrays(p, r, T, vmr, cp=cp[1:])
 
 
 def test_a_malformed_column_is_refused():
@@ -226,6 +252,7 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
             ('tmpl', 'nlev_l', np.interp(np.arange(n + 1) - 0.5, np.arange(n), T)),
         ):
             ds.createVariable(name, 'f8', (dim,))[:] = val
+        ds.createVariable('cp', 'f8', ('nlev_c',))[:] = 1000.0 + np.asarray(T)
         height = 'z' if janus else 'r'
         ds.createVariable(height, 'f8', ('nlev_c',))[:] = r_or_z
         ds.createVariable(height + 'l', 'f8', ('nlev_l',))[:] = np.interp(
@@ -292,7 +319,7 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
-    for key in ('p', 'r', 'T'):
+    for key in ('p', 'r', 'T', 'cp'):
         np.testing.assert_allclose(
             resumed.escape_profile[key], live.escape_profile[key], rtol=1e-15
         )
