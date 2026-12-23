@@ -1226,6 +1226,16 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
             path.touch()
         else:
             path.mkdir(parents=True)
+    # A folder under the name of a spectrum file does not replace the file.
+    for key, name in (('01', sun), ('07', trappist)):
+        assert name not in lacking()[key]
+        (root / name).unlink()
+        (root / name).mkdir()
+        (root / name / 'file').touch()
+        assert name in lacking()[key]
+        (root / name / 'file').unlink()
+        (root / name).rmdir()
+        (root / name).touch()
     # A folder of spectra or tracks without a visible file still counts as missing.
     for name in set().union(*stars.values()):
         if (root / name).is_dir():
