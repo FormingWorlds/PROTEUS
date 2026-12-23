@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -271,8 +272,9 @@ phoenix.GetFWLData = lambda: root
 phoenix.phoenix_params = lambda *args, **kwargs: params
 
 
-def killed(path, *args, **kwargs):
-    Path(path).write_text('100.0 1.0e3')
+def killed(file, *args, **kwargs):
+    file.write(b'100.0 1.0e3')
+    file.flush()
     os.kill(os.getpid(), signal.SIGKILL)
 
 
@@ -316,14 +318,19 @@ def test_phoenix_1au_file_is_complete_for_every_reader(
     write = np.savetxt
     seen = []
 
-    def slow(path, data, **kwargs):
+    def slow(file, data, **kwargs):
         """Stop halfway, look at the shared folder and let a second run write the file."""
-        write(path, data[:1], **kwargs)
+        text = BytesIO()
+        write(text, data, **kwargs)
+        half = len(text.getvalue()) // 2
+        file.write(text.getvalue()[:half])
+        file.flush()
         seen.append(target.read_bytes() if target.exists() else None)
         monkeypatch.setattr(phoenix_mod.np, 'savetxt', write)
         phoenix_mod.get_phoenix_modern_spectrum(handler)
         seen.append(target.read_bytes())
-        write(path, data, **kwargs)
+        file.write(text.getvalue()[half:])
+        file.flush()
         seen.append(target.read_bytes())
 
     monkeypatch.setattr(phoenix_mod.np, 'savetxt', slow)
