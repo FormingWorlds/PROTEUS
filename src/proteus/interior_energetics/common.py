@@ -251,6 +251,7 @@ _SPIDER_EOS_PHASE_FILES = (
 # `{solidus,liquidus}_A11_H13.dat` names; we rename on copy so a
 # single canonical layout satisfies both solvers.
 _SPIDER_EOS_MELTING_CURVES = ('solidus_P-S.dat', 'liquidus_P-S.dat')
+EOS_MASK_FILES = ('valid_mask_solid.dat', 'valid_mask_melt.dat')
 _ANCHOR_CAP_WARNED: set = set()
 _TABLE_SUPERLIQ_N_POINTS = 200
 _TABLE_SUPERLIQ_N_BISECT = 60
@@ -381,13 +382,13 @@ def _eos_dir_stamp(eos_dir: str) -> tuple | None:
     -------
     tuple or None
         The resolved directory path and the name, size and modification time
-        of each phase-property and melting-curve file (None and None for an
+        of each phase property, melting curve and validity mask (None and None for an
         absent file), or None when a file exists but cannot be stat'ed, so the
         caller loads without caching. Other files in the directory are not
         part of the key.
     """
     stamp = []
-    for name in _SPIDER_EOS_PHASE_FILES + _SPIDER_EOS_MELTING_CURVES:
+    for name in _SPIDER_EOS_PHASE_FILES + _SPIDER_EOS_MELTING_CURVES + EOS_MASK_FILES:
         try:
             st = os.stat(os.path.join(eos_dir, name))
         except FileNotFoundError:

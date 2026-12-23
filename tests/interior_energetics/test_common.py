@@ -1700,3 +1700,23 @@ def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
     finish_snapshot(config, dirs, row['Time'], interior, row)
     assert interior.trap_snapshot is None
     assert str(path) in caplog.text
+
+
+@pytest.mark.parametrize('phase', ['solid', 'melt'])
+def test_eos_cache_reloads_after_a_mask_change(tmp_path, phase):
+    """A mask can change without any change to the phase properties."""
+    from proteus.interior_energetics.common import _cached_by_dir_stamp
+
+    cache = {}
+
+    def load():
+        """Return a distinct object on each table load."""
+        return _cached_by_dir_stamp(cache, str(tmp_path), lambda path: object())
+
+    legacy = load()
+    mask = tmp_path / f'valid_mask_{phase}.dat'
+    mask.write_text('1 1')
+    masked = load()
+    assert masked is not legacy and load() is masked
+    mask.write_text('0 1\n')
+    assert load() is not masked

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import fcntl
 import functools
 import hashlib
 import importlib.util
@@ -12,6 +13,7 @@ import re
 import shutil
 import tempfile
 from collections import OrderedDict
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -2550,6 +2552,15 @@ def _ps_p_max(config: Config) -> float:
     return min(1.0e13, 150e9 * float(config.planet.mass_tot or 1.0) + 200e9)
 
 
+def _missing_phase_masks(directory: str) -> list[str]:
+    """List the missing PALEOS validity masks for the solid and melt phases."""
+    from proteus.interior_energetics.common import EOS_MASK_FILES
+
+    return [
+        name for name in EOS_MASK_FILES if not os.path.isfile(os.path.join(directory, name))
+    ]
+
+
 def _resumed_ps_tables(
     outdir: str, current_key, p_max: float | None = None, dropped: list | None = None
 ) -> dict | None:
@@ -2557,7 +2568,7 @@ def _resumed_ps_tables(
 
     Looks in the per-run ``data/spider_eos`` directory, then in the shared
     cache directory recorded by :func:`_write_ps_cache_pointer`, for a marker
-    with both phase-boundary files. A resumed run continues on these tables
+    with both phase-boundary files and both validity masks. A resumed run continues on these tables
     even when its settings or the table generator changed, so it does not
     switch tables part way through its evolution. Tables built for another
     ``P_max``, that is another planet mass (an impact, or a resume before
@@ -2578,13 +2589,13 @@ def _resumed_ps_tables(
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
     dropped : list, optional
-        Receives each directory not kept because of its ``P_max``.
+        Receives directories rejected for a different ``P_max`` or a missing phase mask.
 
     Returns
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
-        location holds a marker with both phase-boundary files.
+        location holds a marker with both phase boundaries and both masks.
     """
 
     candidates = [os.path.join(outdir, 'data', 'spider_eos')]
@@ -2596,6 +2607,18 @@ def _resumed_ps_tables(
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
         if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+            continue
+        if missing := _missing_phase_masks(eos_dir):
+            if current_key is None:
+                continue
+            if dropped is not None:
+                dropped.append(eos_dir)
+            log.warning(
+                'Cannot reuse the P-S tables in %s due to a missing validity mask (%s). '
+                'Other tables can change the entropy to temperature relation on resume.',
+                eos_dir,
+                ', '.join(missing),
+            )
             continue
         try:
             with open(marker) as f:
@@ -3029,6 +3052,7 @@ def generate_spider_tables(config: Config, outdir: str):
         PALEOS-API or ``-highres`` (raised before any table is resolved or built).
     RuntimeError
         When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``.
+        Also when Zalmoxis omits either phase mask from the generated tables.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3043,8 +3067,8 @@ def generate_spider_tables(config: Config, outdir: str):
     key, eos_entry = energetics_entry(mantle_eos, mat_dicts)
 
     # A resumed run stays on the tables it started with; the key only feeds the warning.
+    dropped = []
     if config.params.resume:
-        dropped = []
         resumed = _resumed_ps_tables(
             outdir,
             lambda: _ps_resume_key(config, key, eos_entry, mat_dicts),
@@ -3090,7 +3114,7 @@ def generate_spider_tables(config: Config, outdir: str):
         log.info('Using PALEOS-2phase tables for entropy-IC table generation')
     nP = config.interior_struct.zalmoxis.lookup_nP
     nS = config.interior_struct.zalmoxis.lookup_nS
-    # Tables dropped for a mass change were reported by _resumed_ps_tables.
+    # _resumed_ps_tables reports the reason for each rejected grid.
     if config.params.resume and not dropped:
         log.warning(
             'Resumed run has no kept P-S entropy tables in %s or at its shared-cache '
@@ -3140,50 +3164,58 @@ def generate_spider_tables(config: Config, outdir: str):
     else:
         spider_eos_dir = os.path.join(outdir, 'data', 'spider_eos')
 
-    # Cache check: skip regeneration if tables exist and pressure range unchanged.
-    # The pressure range depends on planet mass, which doesn't change during evolution.
-    cache_marker = os.path.join(spider_eos_dir, '.cache_info.txt')
-    if os.path.isfile(cache_marker):
-        with open(cache_marker) as f:
-            existing_key = f.read().strip()
-        if existing_key == cache_key:
-            # Tables are up to date. File names must match the writer in
-            # zalmoxis.eos_export.generate_spider_phase_boundaries, which
-            # emits solidus_P-S.dat / liquidus_P-S.dat.
-            solidus_path = os.path.join(spider_eos_dir, 'solidus_P-S.dat')
-            liquidus_path = os.path.join(spider_eos_dir, 'liquidus_P-S.dat')
-            if os.path.isfile(solidus_path) and os.path.isfile(liquidus_path):
-                log.info(
-                    'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
-                    P_max,
-                    nP,
-                    nS,
-                )
-                return {
-                    'eos_dir': spider_eos_dir,
-                    'solidus_path': solidus_path,
-                    'liquidus_path': liquidus_path,
-                }
-        else:
+    cache_marker = Path(spider_eos_dir) / '.cache_info.txt'
+    grid = {
+        'eos_dir': spider_eos_dir,
+        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
+        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
+    }
+
+    def stored_key():
+        """A concurrent writer can remove the marker before the read."""
+        try:
+            return cache_marker.read_text().strip()
+        except FileNotFoundError:
+            return None
+
+    def complete_grid():
+        """Both boundaries and both phase masks must belong to this directory."""
+        return (
+            os.path.isfile(grid['solidus_path'])
+            and os.path.isfile(grid['liquidus_path'])
+            and not _missing_phase_masks(spider_eos_dir)
+        )
+
+    existing_key = stored_key()
+    if existing_key == cache_key:
+        if complete_grid():
             log.info(
-                'Regenerating P-S entropy tables in %s: cache key %s does not match %s',
-                spider_eos_dir,
-                existing_key,
-                cache_key,
+                'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
+                P_max,
+                nP,
+                nS,
             )
+            return grid
+        missing = _missing_phase_masks(spider_eos_dir)
+        if missing and spider_eos_dir not in dropped:
+            log.warning(
+                'Regenerating P-S tables in %s due to a missing validity mask (%s).',
+                spider_eos_dir,
+                ', '.join(missing),
+            )
+    elif existing_key is not None:
+        log.info(
+            'Regenerating P-S entropy tables in %s: cache key %s does not match %s',
+            spider_eos_dir,
+            existing_key,
+            cache_key,
+        )
 
-    # Choose where to generate. For a shared PROTEUS_PS_CACHE_DIR the tables are
-    # written into a private staging directory on the same filesystem and then
-    # published into spider_eos_dir with per-file atomic renames, so two cluster
-    # runs that miss the cache marker at the same moment cannot interleave
-    # partial writes into the shared table directory. For a per-run directory
-    # there is no sharing, so tables are generated in place as before.
-    if _ps_cache_root:
-        gen_dir = tempfile.mkdtemp(prefix='.gen-', dir=os.path.dirname(spider_eos_dir))
-    else:
-        gen_dir = spider_eos_dir
-
-    try:
+    # Stage each build separately so that masks from an older grid cannot pass the check.
+    os.makedirs(spider_eos_dir, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix='.gen-', dir=os.path.dirname(spider_eos_dir)
+    ) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
@@ -3220,27 +3252,35 @@ def generate_spider_tables(config: Config, outdir: str):
             **lowt_kw,
         )
 
-        # Publish staged tables into the shared cache with atomic renames.
-        if gen_dir != spider_eos_dir:
+        if _missing_phase_masks(gen_dir):
+            raise RuntimeError('Zalmoxis must write both solid and melt validity masks.')
+
+        # Only publication needs to exclude other writers of the same shared grid.
+        lock_path = cache_marker.with_name('.publish.lock')
+        with lock_path.open('a') if _ps_cache_root else nullcontext() as lock:
+            if lock is not None:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                except OSError as exc:
+                    log.warning(
+                        'Cannot lock %s (%s). Publishing P-S tables without a lock.',
+                        spider_eos_dir,
+                        exc,
+                    )
+            existing_key = stored_key()
+            if _ps_cache_root and existing_key == cache_key and complete_grid():
+                return grid
+            if existing_key is not None:
+                cache_marker.unlink(missing_ok=True)
             _publish_ps_tables(gen_dir, spider_eos_dir)
-    finally:
-        if gen_dir != spider_eos_dir:
-            shutil.rmtree(gen_dir, ignore_errors=True)
+            try:
+                _atomic_write_text(str(cache_marker), cache_key)
+            except OSError as exc:
+                log.warning(
+                    'Cannot write %s. Later runs must rebuild the tables. %s', cache_marker, exc
+                )
 
-    # Write the cache marker last, atomically, so a concurrent reader only
-    # trusts the directory once every table file is already in place.
-    try:
-        _atomic_write_text(cache_marker, cache_key)
-    except OSError:
-        pass
-
-    # File names match the writer in zalmoxis.eos_export, which emits
-    # solidus_P-S.dat / liquidus_P-S.dat; use the published locations.
-    return {
-        'eos_dir': spider_eos_dir,
-        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
-        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
-    }
+    return grid
 
 
 def dissolved_h2_mass(hf_row: dict) -> float:
