@@ -4,8 +4,8 @@ With ``outgas.lid_seal.enabled``, each step after the initialisation stage tests
 whether a crust seals the mantle melt from the atmosphere: the crust is at least
 ``delta_close`` thick and the top mesh cell holds less melt than ``phi_close``.
 The thickness is the Aragog sub-grid lid ``lid_delta`` while that lid is active
-(``lid_weight > 0``), and otherwise the depth of the top run of solid cells of
-the mesh. When the seal closes, after the chemistry solve of that step, the
+(``lid_weight > 0``) over a top cell that holds melt, and otherwise the depth of
+the top run of solid cells of the mesh. When the seal closes, after the chemistry solve of that step, the
 dissolved inventory moves from ``{x}_kg_liquid`` to ``{x}_kg_sealed`` and the
 magma temperature of that solve is kept as ``seal_Tmagma_close``. While sealed,
 the chemistry is frozen, escape draws on the atmosphere alone, and each sealed
@@ -152,7 +152,9 @@ def closure_state(
     below ``phi_solid`` otherwise. A closed seal keeps the path that closed it: a
     lid-closed seal reads its lid while it is active, and every other closed seal
     reads the mesh crust below ``phi_open``. The mesh crust is 0 or whole cells, so
-    that threshold is the band on the mesh.
+    that threshold is the band on the mesh. The lid is at most 0.8 of the top cell:
+    with no melt left in that cell, the lid path reads the mesh crust, which is
+    then the lid and the solid cells below it.
 
     Raises
     ------
@@ -166,14 +168,14 @@ def closure_state(
     weight = float(hf_row.get('lid_weight', 0.0))
     if not np.isfinite(weight):
         raise ValueError(f'Lid seal: lid_weight = {weight} is not finite')
-    lid = weight > 0.0
-    if lid and path in (PATH_OPEN, PATH_LID):
+    phi_crust = seal.phi_solid if path == PATH_OPEN else seal.phi_open_value
+    delta, used = crust_thickness(interior_o.phi, interior_o.radius, phi_crust), PATH_MESH
+    if weight > 0.0 and path in (PATH_OPEN, PATH_LID):
         if 'lid_delta' not in hf_row:
             raise KeyError('The lid seal needs lid_delta [m] while the sub-grid lid is active')
-        delta, used = float(hf_row['lid_delta']), PATH_LID
-    else:
-        phi_crust = seal.phi_solid if path == PATH_OPEN else seal.phi_open_value
-        delta, used = crust_thickness(interior_o.phi, interior_o.radius, phi_crust), PATH_MESH
+        lid, used = float(hf_row['lid_delta']), PATH_LID
+        if phi_top > 0.0 or not np.isfinite(lid):
+            delta = lid
     if not (np.isfinite(delta) and np.isfinite(phi_top)):
         raise ValueError(
             f'Lid seal: crust thickness {delta} m or top-cell melt fraction {phi_top} '

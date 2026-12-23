@@ -31,7 +31,7 @@ Where $\delta$ comes from depends on the state of the crust. The Aragog sub-grid
 
 | State of the crust | Thickness $\delta$ | What decides the closure |
 |---|---|---|
-| Aragog sub-grid lid acts (`lid_weight > 0`), and the seal is open or was closed by the lid | `lid_delta`, the lid above the top mesh cell | both $\delta$ and $\phi_\mathrm{top}$ |
+| Aragog sub-grid lid acts (`lid_weight > 0`), and the seal is open or was closed by the lid | `lid_delta`, the lid at the top of the top mesh cell; once that cell holds no melt, the depth of the run of solid cells, which includes the lid | both $\delta$ and $\phi_\mathrm{top}$ |
 | crust on the mesh (no sub-grid lid) | depth of the top run of mesh cells with a melt fraction below `phi_solid` (below `phi_open` while the seal holds) | $\delta$ |
 | no crust | 0 | the seal stays open |
 
@@ -60,6 +60,7 @@ The gap between the close and the open values stops a seal that would otherwise 
 **Which crust a closed seal reads.**
 
 - On the mesh, a closed seal counts every top cell with a melt fraction below `phi_open` as crust, and an open seal only those below `phi_solid`. So a top cell that crosses `phi_solid` does not open the seal.
+- The sub-grid lid fills at most 0.8 of the top cell. A crust that grows past that cell is the lid and the solid cells below it, and the seal reads all of it. This matters for thin top cells: below a thickness of 12.5 km a lid alone never reaches the default `delta_close` of 10 km. The part of the next cell that is already frozen does not count, so the thickness read is low by less than one cell.
 - A seal closed on the mesh keeps reading the mesh and ignores a sub-grid lid that appears later.
 - A seal closed by the sub-grid lid reads the lid while `lid_weight > 0`. From the first step where `lid_weight` is 0 it reads the mesh crust below `phi_open`, and it stays on the mesh after that. That crust need not hold a solid cell, so the seal can stay closed while every mesh cell holds some melt.
 - **On a coarse mesh, `phi_close` and `delta_open` never decide anything.** A crust on the mesh means a solid top cell, and a solid cell is below `phi_close`, so the `phi_close` condition of the closure is always met. A held mesh crust is at least one cell thick, which is above the default `delta_open`, so `delta_open` does not act. The seal then opens only when the top cell holds `phi_open` of melt, or on an impact.
