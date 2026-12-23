@@ -1003,6 +1003,23 @@ def test_control_event_time(tmp_path, monkeypatch):
     assert suite.prepare(tomllib.loads(CASES[10].read_text()), 10) == 6
 
 
+@pytest.mark.parametrize('case', sorted(suite.EVENTS))
+def test_control_configuration(case, tmp_path, monkeypatch):
+    """Read the control configuration of each late case with the reader of PROTEUS."""
+
+    def control(config, name):
+        """Read the configuration that the control run gets and report a failed run."""
+        path = tmp_path / f'{name}.toml'
+        path.write_text(suite.toml.dumps(config))
+        assert not read_config_object(path).params.stop.iters.enabled
+        return None, 99
+
+    monkeypatch.setenv('PROTEUS_DIR', str(suite.INPUT.parents[1]))
+    monkeypatch.setattr(suite, 'leg', control)
+    with pytest.raises(ValueError, match='^control failed: 99$'):
+        suite.prepare(tomllib.loads(CASES[case].read_text()), case)
+
+
 def test_compute_manifest(tmp_path, monkeypatch):
     """Check checkout identity, host class and table digests with local files."""
     import proteus
