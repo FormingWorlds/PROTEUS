@@ -17,6 +17,7 @@
         "accretion",
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -1138,6 +1139,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -30612,6 +30614,31 @@
       "consumers_possible": []
     },
     {
+      "name": "esc_energy_ratio",
+      "unit": "1",
+      "description": "power that a boil-off or Roche-lobe loss needs over the power of star and interior, 0 for other branches and without loss",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "esc_graphite_kg",
       "unit": "kg",
       "description": "carbon escape left as graphite over a frozen mantle",
@@ -31407,6 +31434,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "orbit"
       ],
       "consumers_possible": []

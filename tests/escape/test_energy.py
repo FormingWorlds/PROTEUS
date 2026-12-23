@@ -15,8 +15,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from scipy.constants import G, R
 
 from proteus.config._escape import Escape, Zephyrus
@@ -107,8 +105,11 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
         ax.set_xlabel(r'Surface temperature $T_\mathrm{surf}$ [K]')
         ax.set_ylabel('Power ratio [1]')
         ax.set_ylim(0.0, 1.35 * max(lift))
-        ax.legend(fontsize=8, loc='upper right')
+        legend = ax.legend(fontsize=8, loc='upper right')
         fig.tight_layout()
+        fig.canvas.draw()
+        top_line = ax.transData.transform((T_surf[0], max(lift)))[1]
+        assert legend.get_window_extent().y0 > top_line, 'the legend covers a line'
         return fig
 
     validation_plot(figure, 'escape_energy_ratio')
@@ -146,7 +147,7 @@ def test_a_branch_with_its_own_energy_limit_records_zero():
         REGIME_CODES['boiloff'],
         REGIME_CODES['roche_overflow'],
     )
-    assert row['esc_energy_ratio'] == 0.0
+    assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.physics_invariant
@@ -181,41 +182,47 @@ def _state(mass, radius, rate, F_bol, F_int, T_out):
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=100, deadline=None)
-@given(
-    mass=st.floats(1e23, 1e26),
-    radius=st.floats(1e6, 2e7),
-    hill=st.floats(0.5, 1e4),
-    rate=st.floats(1e-3, 1e18),
-    F_bol=st.floats(1e-10, 1e8),
-    F_int=st.floats(1e-10, 1e7),
-    T_out=st.floats(30.0, 3000.0),
-    T_surf=st.floats(300.0, 6000.0),
-    cp=st.floats(0.0, 2e4),
-)
-def test_the_ratio_is_bounded_and_linear_in_the_rate(
-    mass, radius, hill, rate, F_bol, F_int, T_out, T_surf, cp
-):
+def test_the_ratio_is_bounded_and_linear_in_the_rate():
     """The ratio is finite, not negative, linear in the rate, and at most the lift alone.
 
     The Hill radius goes from half the planet radius, where nothing is left to
     lift, to 1e4 radii. Gas that gives off heat never needs more than gas with
     cp = 0, and a surface colder than the outflow never needs less.
     """
-    inputs, result = _state(mass, radius, rate, F_bol, F_int, T_out)
-    r_hill = hill * radius
-    ratio = energy_ratio(inputs, result, r_hill, T_surf, cp=np.full(5, cp))
-    lift = energy_ratio(inputs, result, r_hill, T_surf, cp=np.zeros(5))
-    assert np.isfinite(ratio) and ratio >= 0.0 and lift > 0.0
-    if T_surf >= T_out:
-        assert ratio <= lift * (1.0 + 1e-12)
-    else:
-        assert ratio >= lift * (1.0 - 1e-12)
-    result.mdot = 2.0 * rate
-    double = energy_ratio(inputs, result, r_hill, T_surf, cp=np.full(5, cp))
-    assert double == pytest.approx(2.0 * ratio, rel=1e-9, abs=1e-12 * lift)
-    result.mdot = 0.0
-    assert energy_ratio(inputs, result, r_hill, T_surf, cp=np.full(5, cp)) == 0.0
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=100, deadline=None)
+    @given(
+        mass=st.floats(1e23, 1e26),
+        radius=st.floats(1e6, 2e7),
+        hill=st.floats(0.5, 1e4),
+        rate=st.floats(1e-3, 1e18),
+        F_bol=st.floats(1e-10, 1e8),
+        F_int=st.floats(1e-10, 1e7),
+        T_out=st.floats(30.0, 3000.0),
+        T_surf=st.floats(300.0, 6000.0),
+        cp=st.floats(0.0, 2e4),
+    )
+    def check(mass, radius, hill, rate, F_bol, F_int, T_out, T_surf, cp):
+        inputs, result = _state(mass, radius, rate, F_bol, F_int, T_out)
+
+        def ratio_at(cp):
+            return energy_ratio(inputs, result, hill * radius, T_surf, cp=np.full(5, cp))
+
+        ratio, lift = ratio_at(cp), ratio_at(0.0)
+        assert np.isfinite(ratio) and ratio >= 0.0 and lift > 0.0
+        if T_surf >= T_out:
+            assert ratio <= lift * (1.0 + 1e-12)
+        else:
+            assert ratio >= lift * (1.0 - 1e-12)
+        result.mdot = 2.0 * rate
+        assert ratio_at(cp) == pytest.approx(2.0 * ratio, rel=1e-9, abs=1e-12 * lift)
+        result.mdot = 0.0
+        assert ratio_at(cp) == pytest.approx(0.0, abs=0.0)
+
+    check()
 
 
 @pytest.mark.parametrize(('ratio', 'logged'), [(0.0, False), (1.0, False), (1.01, True)])

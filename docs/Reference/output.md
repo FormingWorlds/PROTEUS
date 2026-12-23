@@ -123,7 +123,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
+| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
 | `dt_hysteresis_remaining` | `1` | accepted speed-up requests still limited by hysteresis_sfinc after this step | `proteus.py` | always | main loop |
 | `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero if inactive | `proteus.py` | always | main loop |
 
@@ -195,7 +195,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, plot, utils |
+| `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, plot, utils |
 | `T_magma` | `K` | global outgassing temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "zalmoxis" | atmos_clim, interior_chem, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `lid_weight` | `1` | weight of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics, outgas |
 | `lid_conductance` | `W m-2 K-1` | conductance of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
@@ -1251,6 +1251,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_base_clamp_dex` | `1` | decades between the wind base and the level used | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_profile_source` | `1` | column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_flags` | `1` | dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
+| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior, 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape |
 | `esc_graphite_kg` | `kg` | carbon escape left as graphite over a frozen mantle | `outgas/fractionated_debit.py` | always | outgas |
 
 ### Climate quantities
@@ -1311,7 +1312,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `wtg_surf` | `1` | Weak temperature gradient parameter at the surface | `atmos_clim/wrapper.py` | always |   |
 | `roche_limit` | `m` | Roche limit, orbital distance | `orbit/wrapper.py` | always | orbit, utils |
 | `breakup_period` | `s` | Critical day length | `orbit/wrapper.py` | always | orbit, utils |
-| `hill_radius` | `m` | Hill radius, radial distance | `orbit/wrapper.py` | always | atmos_clim, orbit |
+| `hill_radius` | `m` | Hill radius, radial distance | `orbit/wrapper.py` | always | atmos_clim, escape, orbit |
 | `roche_limit_sat` | `m` | Roche limit, orbital distance for the satellite | `orbit/wrapper.py` | always | orbit, utils |
 | `breakup_period_sat` | `s` | Critical day length for satellite | `orbit/wrapper.py` | always | orbit, utils |
 

@@ -94,7 +94,7 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
     col = column_from_arrays(p, r, T, vmr, cp=cp)
     np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
     for bad in (0.0, np.nan):
-        broken = np.where(cp == 1300.0, bad, cp)
+        broken = np.array([1100.0, 1200.0, bad, 0.0, 1500.0])
         other = column_from_arrays(p, r, T, vmr, cp=broken)
         assert 'cp' not in other
         np.testing.assert_array_equal(other['T'], col['T'])

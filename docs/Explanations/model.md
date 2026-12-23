@@ -162,6 +162,24 @@ Both schemes can apply the tidal reduction of the escape barrier for close-in pl
 
 The dispatcher places its XUV wind base near a nanobar for hydrogen, so the default top of the climate column is $10^{-10}$ bar (`atmos_clim.p_top`). With 50 levels, the radius of the photosphere that the escape rates use agrees within 0.3% with 30 and 80 levels on an H$_2$O and CO$_2$ atmosphere. Conductive heat transport in AGNI (`atmos_clim.agni.conduction`, on by default) improves the stability of the temperature of the optically thin upper atmosphere, above about $10^{-4}$ bar. That temperature still depends on the number of levels, so the hydrostatic branch starts its thermosphere from the mean temperature of the top three pressure decades (`escape.zephyrus.T_anchor_decades`). A hot hydrogen envelope can be too weakly bound for a hydrostatic column to exist at all. Its photospheric radius then grows with the number of levels, and so does the boil-off rate, while the boil-off verdict holds.
 
+### Does a fast loss have enough energy?
+
+ZEPHYRUS sets no energy limit on 2 regimes: boil-off and Roche-lobe overflow. These rates follow from the gas alone and can ask for more power than the planet has. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand:
+
+$$
+\frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \frac{R_\mathrm{int}}{r_\mathrm{H}}
+$$
+
+$\dot M$ is the escape rate, and the bracket is the energy that 1 kg of gas needs. The first term lifts it from the surface, at the radius $R_\mathrm{int}$ of a planet of mass $M$, to the Hill radius $r_\mathrm{H}$, with the help of the tide of the star (Erkaev et al. 2007[^cite-erkaev2007]). The second brings it to its sound speed $c_s$. The third is the heat that it gives off as it cools from the surface temperature $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$. The power at hand is all starlight $F_\mathrm{ins}$ on a disc of the Hill radius, plus the interior heat flux $F_\mathrm{int}$.
+
+**Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.76 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.5 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
+
+- The ratio is 0 without escape, in every other regime, under the `el` scheme, and where the heat of the gas pays for the whole lift.
+- The heat capacity $c_p$ of each level comes from AGNI. JANUS and the isothermal column that replaces a missing one use the constant value of a diatomic gas, $\tfrac{7}{2} k / m$ with the mean particle mass $m$ of the lowest level.
+- Heat of condensation is not counted, and $\dot M$ is the rate before the limit on the loss of 1 step.
+
+**Where this is checked.** [The power that a fast loss needs follows from the first law](../Validation/escape/dispatcher.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law).
+
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
 ## Volatile outgassing: CALLIOPE, atmodeller
@@ -654,3 +672,4 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
+[^cite-erkaev2007]: N. V. Erkaev, Yu. N. Kulikov, H. Lammer, F. Selsis, D. Langmayr, G. F. Jaritz, H. K. Biernat, *[Roche lobe effects on the atmospheric loss from “Hot Jupiters”](https://doi.org/10.1051/0004-6361:20066929)*, Astronomy & Astrophysics, 472, 329-334, 2007. [SciX](https://scixplorer.org/abs/2007A%26A...472..329E/abstract).
