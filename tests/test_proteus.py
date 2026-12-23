@@ -649,7 +649,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
     frame.loc[frame.index[-1], key] = remaining or 0
-    limit = {3: 123.125, 5: 0.0125}.get(remaining, 0.0)
+    limit = {3: 370.0 / 3.0, 5: 0.0125}.get(remaining, 0.0)
     frame.loc[frame.index[-1], 'escape_dt_limit'] = limit
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
