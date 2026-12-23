@@ -256,9 +256,11 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded.
+        # Reject unrecognised keys now that the failure can be recorded. The status of a run that
+        # has ended (10 and up) stays: a plot of that run loads its stored config too.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
+            if ReadStatus(self.directories['output']) < 10:
+                UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
 
         # Helpfile variables for the current iteration
