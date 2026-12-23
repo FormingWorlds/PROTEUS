@@ -32,9 +32,7 @@ WL_XUV = (12.5, 32.0, 92.0)  # upper ends of the MORS bands X-ray, EUV1 and EUV2
 WL_PHOT = 300.0  # the ratio of two PHOENIX spectra starts at this wavelength [nm]
 WL_PHOENIX_END = 2500.0  # and ends here [nm]
 WL_END = 1.0e6  # every spectrum reaches 1 mm [nm]
-JOIN_WINDOW = (
-    1.06  # a black body has the level of the spectrum over this last factor in wavelength
-)
+JOIN_WINDOW = 1.06  # a black body has the median level of this last factor in wavelength
 DLN_FAR = 0.015  # step in ln(wavelength) of the black body
 LEVEL_MAX = 0.1  # difference in total light between spectrum and track that is an error
 FLUX_MIN = 1.0e-20  # floor of the flux today, as MORS sets it [erg s-1 cm-2 nm-1]
