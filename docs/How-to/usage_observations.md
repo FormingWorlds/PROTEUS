@@ -130,9 +130,8 @@ every wavelength. PROTEUS takes the latest `data/<time>.sflux` file of the run
 and does two things with it:
 
 - **It brings the spectrum to the current star.** The star module writes a
-  new spectrum every `params.dt.starspec` years, or earlier when the
-  temperature of the star changes by 50 K, while the star changes a little
-  at every step. PROTEUS scales the file by the ratio of the instellation
+  new spectrum [only when it is needed](../Explanations/star_light.md#when-a-run-makes-a-new-spectrum),
+  while the star changes a little at every step. PROTEUS scales the file by the ratio of the instellation
   `F_ins` now to that at the time of the file, and logs the factor. An M dwarf
   that dims by a factor of 2 over the run would otherwise halve every eclipse
   depth. The file does not carry `star.bol_scale`, so the `bol_scale` at its
@@ -140,17 +139,17 @@ and does two things with it:
   that heats the planet now, as in the `eclipse_depth` column. Where `F_ins` or
   `bol_scale` is 0 the file is used unscaled, with a warning.
 - **It continues the spectrum past the end of the star's own spectrum**, with the spectrum in
-  `observe.stellar_spectrum` or, without one, a Planck curve, and logs a
-  warning in that case. The Planck curve is scaled to the last 1 % of the
-  spectrum, so it starts where the spectrum ends. The `.sflux` file itself also
-  holds a black body from there to 1 mm; the header of the file names the
-  wavelength, and the observations drop that part. The evolution itself keeps
+  `observe.stellar_spectrum`. Without one it keeps the black body that the
+  `.sflux` file of a star with an evolution track holds from there to 1 mm, and logs a
+  warning. If the wavelengths of the observation go beyond both, a Planck curve
+  at the temperature of the star follows, scaled to the last 1 % of the
+  spectrum, also with a warning. The evolution itself keeps
   using the star module's spectrum, and the `observe.stellar_spectrum` file is
   checked only when the observations run, so a configuration that names it
   still loads on a machine without it.
 
 !!! warning "Eclipse depths need a stellar spectrum that reaches the observed wavelengths"
-    The star's own spectrum ends at 5.5 μm (MUSCLES) or 2.5 μm (PHOENIX). Past that, eclipse depths divide by a Planck curve, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:
+    The star's own spectrum ends at 5.5 μm (MUSCLES) or 2.5 μm (PHOENIX). Past that, eclipse depths divide by a black body, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:
 
     1. Convert it to wavelength in nm and flux in erg s-1 cm-2 nm-1 (the flux scale does not matter, only its shape). For SPHINX, in μm and W m-2 m-1:
 

@@ -43,16 +43,17 @@ Use this when your host star is the Sun (modern or at a past/future age).
 ```
 
 For a run that starts with a young Sun, keep the modern spectrum and set
-`star.age_ini`: PROTEUS makes the young spectrum. Set a spectrum of another age
-only together with `age_now` of the same age. To use a published
-**young or future Sun**, choose one of the
+`star.age_ini`: PROTEUS makes the young spectrum. To use a published
+**young or future Sun**, set `age_now` to the age of the Sun in that file and
+choose one of the
 [VPL spectra](https://live-vpl-test.pantheonsite.io/models/evolution-of-solar-flux/)
 by Claire et al. (2012)[^cite-claire2012]:
 
 ```toml
 [star.mors]
     spectrum_source = "solar"
-    star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago (age ~ 800 Myr)
+    star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago
+    age_now         = 0.76        # its age then [Gyr]: 4.56 - 3.8
 ```
 
 Available `star_name` values for the solar source (case-insensitive):
@@ -182,8 +183,9 @@ directly, regardless of what `spectrum_source` is set to.
 ```
 
 !!! warning "`star_path` overrides everything"
-    Setting `star_path` bypasses `spectrum_source`, `star_name`, and all
-    `phoenix_*` parameters entirely.
+    Setting `star_path` bypasses `spectrum_source`, `star_name`, `phoenix_Teff`,
+    `phoenix_log_g` and `phoenix_radius`. `phoenix_FeH`, `phoenix_alpha` and
+    `age_now` still count: they set how the spectrum changes with age.
 
 Your spectrum file must be:
 

@@ -97,7 +97,7 @@ def test_an_atmosphere_reflects_the_light_of_a_young_star(
 ):
     """The reflected share of 4 columns under a star of 0.6 solar masses and 10 Myr agrees within
     0.015 with the same columns under the PHOENIX file of that star. The star of today is hotter,
-    so every column reflects more of its light, the column of H2 at least 0.05 more."""
+    so every column reflects more of its light, the column of H2 more than 0.05 more."""
     from proteus.atmos_clim import agni
 
     # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path

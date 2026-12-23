@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/atmos_clim/test_slow_star_colour_reflection.py::test_an_atmosphere_reflects_the_light_of_a_young_star; command: pytest tests/atmos_clim/test_slow_star_colour_reflection.py::test_an_atmosphere_reflects_the_light_of_a_young_star --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.0206, 0.2748, 0.155125, -0.026325000000000008], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.005600000000000001, 0.2598, 0.14012499999999997, -0.026325000000000008], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.0356, 0.2898, 0.170125, -0.026324999999999998], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.02139275735341829, 0.2832447017963091, 0.16038773489032346, -0.02680139086400137], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.029982519271503583, 0.3354541170338118, 0.19877138391571417, -0.02587897861032261]], "collections": [[8, 0.0, 3.0, 1.4999999999999998, 0.7142857142857142, 0.005600000000000001, 0.2898, 0.15512499999999999, -0.020421428571428576]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/atmos_clim/test_slow_star_colour_reflection.py::test_an_atmosphere_reflects_the_light_of_a_young_star; command: pytest tests/atmos_clim/test_slow_star_colour_reflection.py::test_an_atmosphere_reflects_the_light_of_a_young_star --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.0206, 0.2748, 0.155125, -0.026325000000000008], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.005600000000000001, 0.2598, 0.14012499999999997, -0.026325000000000008], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.0356, 0.2898, 0.170125, -0.026324999999999998], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.02118861166896365, 0.28054317489837105, 0.1588576167578005, -0.026545952594906472], [4, 0.0, 3.0, 1.5, 0.8333333333333333, 0.029982519271503583, 0.3354541170338118, 0.19877138391571417, -0.02587897861032261]], "collections": [[8, 0.0, 3.0, 1.4999999999999998, 0.7142857142857142, 0.005600000000000001, 0.2898, 0.15512499999999999, -0.020421428571428576]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1057,10 +1057,10 @@ z
 " style="stroke: #e23d28"/>
     </defs>
     <g clip-path="url(#pe7a2196116)">
-     <use xlink:href="#m67f918bc4c" x="119.469872" y="88.155563" style="fill: #e23d28; stroke: #e23d28"/>
-     <use xlink:href="#m67f918bc4c" x="222.658054" y="264.175015" style="fill: #e23d28; stroke: #e23d28"/>
-     <use xlink:href="#m67f918bc4c" x="325.846236" y="123.533676" style="fill: #e23d28; stroke: #e23d28"/>
-     <use xlink:href="#m67f918bc4c" x="429.034418" y="207.100644" style="fill: #e23d28; stroke: #e23d28"/>
+     <use xlink:href="#m67f918bc4c" x="119.469872" y="89.971556" style="fill: #e23d28; stroke: #e23d28"/>
+     <use xlink:href="#m67f918bc4c" x="222.658054" y="264.312244" style="fill: #e23d28; stroke: #e23d28"/>
+     <use xlink:href="#m67f918bc4c" x="325.846236" y="125.012851" style="fill: #e23d28; stroke: #e23d28"/>
+     <use xlink:href="#m67f918bc4c" x="429.034418" y="207.782489" style="fill: #e23d28; stroke: #e23d28"/>
     </g>
    </g>
    <g id="line2d_28">

@@ -178,11 +178,13 @@ Parameters defining the PHOENIX grid:
 | Surface gravity | `phoenix_log_g` | log$_{10}$ (cgs) | Derived from MORS tracks |
 | Stellar radius | `phoenix_radius` | R$_\odot$ | Derived from MORS tracks |
 | Metallicity | `phoenix_FeH` | \[Fe/H\] dex | 0.0 (solar) |
-| Alpha enhancement | `phoenix_alpha` | \[α/Fe\] dex | 0.0 (solar) |
+| Alpha enhancement | `phoenix_alpha` | \[α/M\] dex | 0.0 (solar) |
 
 Any parameter set to `"none"` in the config is derived from the MORS
 stellar evolution tracks using `star.mass`. The metallicity and the alpha
-enhancement are rounded to the nearest grid point. In effective temperature and
+enhancement are rounded to the nearest grid point. An alpha enhancement other
+than 0 exists from 3,500 K (4,000 K for \[Fe/H\] = -3) to 8,000 K only: a star that
+leaves this range on its track uses the archive with 0. In effective temperature and
 surface gravity PROTEUS interpolates between the files.
 
 ### Custom stellar spectrum

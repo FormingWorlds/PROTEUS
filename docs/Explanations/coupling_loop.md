@@ -90,7 +90,7 @@ upstream modules.
    stellar mass, radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
    the instellation flux and XUV flux. The stellar spectrum is updated less
-   often: after `params.dt.starspec` years, or when the star changes its
+   often: when more than `params.dt.starspec` years have passed, or when the star changes its
    temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
    ([The light of the star](star_light.md)). The helpfile
    stores the times of the last updates and the star age and distance of the

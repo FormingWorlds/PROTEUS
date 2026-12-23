@@ -37,7 +37,7 @@ Its star section is:
 ```
 
 The age of the star is `age_ini` plus the time of the run.
-`params.dt.starspec` is the longest time between 2 spectra, here 0.1 Gyr.
+The run makes a new spectrum at the first step more than `params.dt.starspec` years after the last one, here 0.1 Gyr.
 A new spectrum also comes when the star changes its temperature by more than 50 K or its $\log_{10} g$ by more than 0.1.
 
 ## Step 2: run the planet
@@ -80,7 +80,8 @@ star  237.4 Myr, 5729 K, 0.891 R_sun
 
 The star first shrinks at nearly the same temperature, and then warms by 1,200 K between 11 and 27 Myr.
 Most of the 21 spectra belong to this time.
-After it the star changes so slowly that only `starspec` asks for new spectra.
+The temperature asks for one more at 29.5 Myr and the gravity for one at 36.7 Myr.
+Then the star changes so slowly that only `starspec` asks for the last 2, at 137 and 237 Myr.
 
 ## Step 4: add up the light
 
@@ -103,8 +104,8 @@ for f in (files[0], files[4], files[-1]):
 ```
 
 ```text
-    3 Myr: 1161.2 W m-2, F_ins 1161.2; below 0.7 um 24.6 %, above 2.5 um 7.5 %
-   11 Myr:  644.9 W m-2, F_ins  644.9; below 0.7 um 25.7 %, above 2.5 um 7.3 %
+    3 Myr: 1161.2 W m-2, F_ins 1161.2; below 0.7 um 24.6 %, above 2.5 um 7.7 %
+   11 Myr:  644.9 W m-2, F_ins  644.9; below 0.7 um 25.7 %, above 2.5 um 7.4 %
   237 Myr: 1046.5 W m-2, F_ins 1046.5; below 0.7 um 45.8 %, above 2.5 um 3.8 %
 ```
 
@@ -127,7 +128,8 @@ plt.legend()
 plt.savefig(run / 'spectra.png')
 ```
 
-The figure below shows the same spectra as means over narrow bands, and the 2 shares of step 4 for each file of the run:
+The labels are the times of the run, so add the 3 Myr of `age_ini` to get the age of the star.
+The figure below is made from the same run by `tools/make_docs_figures.py`. It shows 4 spectra as means over narrow bands, and the 2 shares of step 4 for each file:
 
 ![Spectra of a star of 1 solar mass at 4 ages, and 2 parts of its light against age](../assets/star/young_star_light.avif#only-light){ width="100%" }
 ![Spectra of a star of 1 solar mass at 4 ages, and 2 parts of its light against age](../assets/star/young_star_light_dark.avif#only-dark){ width="100%" }

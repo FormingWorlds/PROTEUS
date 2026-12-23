@@ -91,7 +91,7 @@ class TimeStepParams:
     initial: float
         Initial time-step size [yr].
     starspec: float
-        Maximum interval at which to recalculate the stellar spectrum [yr]. A star with an evolution track also gets a new spectrum when its effective temperature changes by more than 50 K or its log10(g) by more than 0.1.
+        Interval after which the next step recalculates the stellar spectrum [yr]. A star with an evolution track also gets a new spectrum when its effective temperature changes by more than 50 K or its log10(g) by more than 0.1.
     starinst: float
         Maximum interval at which to recalculate instellation flux [yr].
     method: str

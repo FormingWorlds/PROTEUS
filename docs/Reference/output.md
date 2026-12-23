@@ -44,7 +44,7 @@ pair of files per available source.
 
 `data/<time>.sflux` is a text file with 1 header line and 2 columns: the wavelength in nm, increasing, and the flux in erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$ at the planet.
 The distance is the flux-weighted distance of the orbit, `star_spec_dist`.
-A run writes a new file when `params.dt.starspec` years have passed, or when the star changes its effective temperature by more than 50 K or its $\log_{10} g$ by more than 0.1 (`star.module = "mors"`).
+A run writes a new file at the first step more than `params.dt.starspec` years after the last one, or when the star changes its effective temperature by more than 50 K or its $\log_{10} g$ by more than 0.1 (`star.module = "mors"`).
 
 For a star with an evolution track:
 
@@ -52,7 +52,7 @@ For a star with an evolution track:
 - the file reaches 1 mm. Where the spectrum of today ends earlier, a black body continues it, and the header names the wavelength: `black body above 2.49977583e+03 nm`;
 - the file starts at 300 nm for `spectrum_source = "phoenix"`, and at the first wavelength of the observed spectrum otherwise.
 
-`data/-1.sflux` is the spectrum of today at 1 au, before any change with age. [The light of the star](../Explanations/star_light.md) explains how the files are made.
+`data/-1.sflux` is the spectrum of today at 1 au, before any change with age: a copy of the file of an observed star with its own header, or the PHOENIX spectrum of the star. [The light of the star](../Explanations/star_light.md) explains how the files are made.
 
 ## Orbit snapshots
 

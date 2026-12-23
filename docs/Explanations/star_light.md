@@ -2,7 +2,7 @@
 
 This page answers one question: **which light does the planet get from its star at each wavelength, and how does that light change with the age of the star?**
 
-The short answer: PROTEUS starts from the spectrum of the star today. It then multiplies each wavelength by the change of the star since the wanted age, which comes from the evolution track and from the PHOENIX library of model spectra. So a young star has the brightness and also the colour of its own temperature. This holds for every star with an evolution track (`star.module = "mors"`).
+The short answer: PROTEUS starts from the spectrum of the star today. It multiplies the flux at each wavelength by one factor, the flux of the star at the wanted age over its flux today. This factor comes from the evolution track and from the PHOENIX library of model spectra. So a young star has the brightness and also the colour of its own temperature. This holds for every star with an evolution track (`star.module = "mors"`).
 
 **Why it matters.** The Sun at 10 Myr had a surface temperature of about 4,430 K, against 5,840 K today on the same track. Its light was redder. Gas molecules scatter blue light much more than red light, and H$_2$O, CO$_2$ and CH$_4$ absorb mostly in the infrared. A hydrogen atmosphere of 100 bar therefore reflects 28 % of the light of a star of 0.6 solar masses at an age of 10 Myr, and 34 % with the colour of the same star today ([validation case](../Validation/atmos_clim/star_colour.md)). The absorbed light sets how fast a magma ocean cools.
 
@@ -20,16 +20,17 @@ The flux at each age is the flux today times a factor per wavelength, $q$, and t
 
 $$F(\lambda, t) = k(t)\, q(\lambda, t)\, F_0(\lambda)$$
 
-The factor $q$ has 4 parts. Each part uses the best source for its wavelengths:
+The factor $q$ has 4 parts in wavelength. Each part uses the best source for its wavelengths:
 
 | Wavelength | Factor $q$ | Reason |
 |---|---|---|
-| below 92 nm | ratio of the MORS light in the X-ray, EUV1 or EUV2 band | this light comes from the hot outer layers, which weaken as the rotation of the star slows |
+| below 92 nm, Spada track | ratio of the MORS light in the X-ray, EUV1 or EUV2 band | this light comes from the hot outer layers, which weaken as the rotation of the star slows |
+| below 92 nm, Baraffe track | $L / L_0$ | these tracks have no X-ray or extreme-ultraviolet light |
 | 92 to 300 nm | $L / L_0$ | the library starts at 300 nm |
 | 300 nm to 2.5 μm | $(R / R_0)^2\, S(\lambda; T, g) / S(\lambda; T_0, g_0)$ | the light of the visible surface; the library covers it |
-| above 2.5 μm | the factor at 2.5 μm, continued with the ratio of 2 black bodies | the library ends at 2.5 μm |
+| above 2.5 μm | the ratio of 2 black bodies of $T$ and $T_0$, at the median level of the factor from 2.36 to 2.5 μm | the library ends at 2.5 μm |
 
-The last number, $k$, makes the sum over all wavelengths equal to the light of the track, $L / (4 \pi a^2)$ with $a$ = 1 au. For a PHOENIX star of solar composition it lies between 0.98 and 1.07. For an observed star it also holds the difference in brightness between the observation and the track.
+The last number, $k$, makes the sum over all wavelengths equal to the light of the track, $L / (4 \pi a^2)$ with $a$ = 1 au. For a PHOENIX star of solar composition and at least 0.1 solar masses it lies between 0.98 and 1.07. For an observed star it also holds the difference in brightness between the observation and the track.
 
 At $t$ = today, $q$ is 1 at every wavelength. An observed star then has exactly its observed colours.
 
@@ -37,9 +38,11 @@ Claire et al. (2012)[^cite-claire2012] use the same idea for the visible surface
 
 ## Between and beyond the library files
 
-The files have steps of 100 K in $T$ (200 K above 7,000 K) and 0.5 in $\log_{10} g$. PROTEUS averages each file in 422 bins from 300 nm to 2.5 μm and interpolates the logarithm of the flux in both directions. Outside the library (2,300 to 12,000 K, $\log_{10} g$ of 3.5 to 6.0) it takes the edge of the library times the ratio of 2 black bodies.
+The files have steps of 100 K in $T$ (200 K above 7,000 K) and 0.5 in $\log_{10} g$. PROTEUS averages each file in 422 bins from 300 nm to 2.5 μm and interpolates the logarithm of the flux in both directions. Outside 2,300 to 12,000 K it takes the edge of the library times the ratio of 2 black bodies. Outside $\log_{10} g$ of 3.0 to 6.0 it takes the edge.
 
-When the spectrum of today ends before 1 mm, a black body of the temperature $T_0$ continues it to 1 mm. It has the level of the last 6 % of the file in wavelength. The header of each `.sflux` file names the wavelength where the black body starts.
+A star has one composition at all ages, the grid point nearest to `star.mors.phoenix_FeH` and `phoenix_alpha`. The library has files with more alpha elements only from 3,500 to 8,000 K. When the star leaves this range on its track, PROTEUS logs a warning and uses the files without this enhancement at all ages.
+
+A second black body belongs to the spectrum of today itself. When that spectrum ends before 1 mm, a black body of the temperature $T_0$ continues it to 1 mm, at the median level of the last 6 % of the file in wavelength. The header of each `.sflux` file names the wavelength where the black body starts.
 
 ## Example: the Sun at 10 Myr
 
@@ -49,7 +52,7 @@ On the track of a star of 1 solar mass:
 - $T / T_0$ = 0.759, so each surface element gives $0.759^4$ = 0.331 times the light;
 - the total light is 1.33 × 0.331 = 0.44 times that of today.
 
-The factor is far from 0.44 at most wavelengths. It is 0.19 at 500 nm, 0.54 at 1 μm and 0.91 at 2 μm. The light below 700 nm falls from 47 % to 25 % of all light, and the light above 2.5 μm rises from 3.6 % to 7.4 %.
+The factor is far from 0.44 at most wavelengths. It is 0.19 at 500 nm, 0.53 at 1 μm and 0.91 at 2 μm. The light below 700 nm falls from 47 % to 25 % of all light, and the light above 2.5 μm rises from 3.6 % to 7.6 %.
 
 ![Light of a star of 1 solar mass at 10 Myr against the colour of today](../assets/star/star_light_factor.avif#only-light){ width="100%" }
 ![Light of a star of 1 solar mass at 10 Myr against the colour of today](../assets/star/star_light_factor_dark.avif#only-dark){ width="100%" }
@@ -77,32 +80,31 @@ A star with an observed spectrum also has the light below 300 nm:
 
 ## When a run makes a new spectrum
 
-The atmosphere module reads the spectrum from a file, and a new file costs time. A run therefore keeps a spectrum until 1 of these is true:
+The atmosphere module reads the spectrum from a file, and a new file costs time. A run therefore keeps a spectrum and makes a new one at the first step where 1 of these is true:
 
 - the effective temperature changed by more than 50 K since the last spectrum;
 - $\log_{10} g$ changed by more than 0.1 since the last spectrum;
-- `params.dt.starspec` years have passed (default 0.1 Gyr).
+- more than `params.dt.starspec` years have passed (default 0.1 Gyr).
 
-The total light does not wait for a new spectrum: `F_ins` follows the track at each update of `params.dt.starinst`, and AGNI and JANUS scale the spectrum to it. With these limits the light that 24 test atmospheres absorb differs by at most 1 % of the incoming light from that with a new spectrum at each step. With `starspec` = 0.1 Gyr alone the error is 2 to 24 % ([validation case](../Validation/star/photosphere.md#the-update-rule-keeps-the-absorbed-light)).
+The total light does not wait for a new spectrum: `F_ins` follows the track at each new spectrum and after each `params.dt.starinst` years, and AGNI and JANUS scale the spectrum to it. VULCAN does not: it reads the flux of the file as it is. While the star shrinks, the last file can have up to about 30 % more light than the star. With these limits the light that 24 test atmospheres absorb differs by at most 1.0 % of the incoming light from that with a new spectrum at each step. With `starspec` = 0.1 Gyr alone the error is 1.9 to 24 % ([validation case](../Validation/star/photosphere.md#the-update-rule-keeps-the-absorbed-light)).
 
 A star of 1 solar mass gets about 20 new spectra between 3 and 100 Myr. Each one is a file `data/<time>.sflux`: about 1 MB for a PHOENIX star, up to 90 MB for a MUSCLES star.
 
 ## Accuracy and limits
 
-How well does the method work inside the library, and which errors stay?
-
 - **The method itself.** For a PHOENIX star at 10 Myr the result can be compared with the PHOENIX spectrum of the young star. In 6 wide bands from 300 nm to 2.5 μm the shares of the light agree within 0.0001. In 60 narrow bands the light agrees within 2 %, and within 3 % in the band next to 300 nm.
+- **The light above 2.5 μm.** The library gives the total light of a star, $\sigma T^4$ per area, and its light below 2.5 μm; the rest is the light above. At 10 Myr the spectrum files of stars of 0.1 to 1.0 solar masses agree with this rest within 0.8 % of all light.
 - **The track.** The colour is right for the temperature of the track, but the track can be wrong. Below 5,000 K, members of young star groups are 0.2 to 0.7 mag redder in V-K$_s$ than the track gives at their luminosity. 0.2 mag is about 140 K at 4,400 K. Real cool stars are also larger and cooler than their tracks: Spada et al. (2013)[^cite-spada2013] discuss this radius discrepancy.
 - **No light below 300 nm for a PHOENIX star.** The file starts at 300 nm. The X-ray and ultraviolet light for the escape modules (`F_xuv`) comes from the track and not from this file.
 - **Hot gas.** The line lists of the default spectral files hold no alkali metals (Na, K) and no H$^-$. These absorb visible and near-infrared light in hot gas, so a hot clear atmosphere can reflect too much light in the model. This holds for an old star and for a young one.
-- **The library is needed for each star.** An observed star also needs the PHOENIX files of its composition, because the factor comes from them. A run without them and with `--offline` stops and names the download command.
+- **The library is needed for each star.** An observed star also needs the PHOENIX files of its composition. An `--offline` run without them stops and names the download command.
 
 ## Steps at 300 nm and at 2.5 μm
 
 The parts of the factor come from different sources, so the flux can have a step where 2 parts meet.
 
 - **The step at 300 nm.** The factor changes from $L / L_0$ to the ratio of the library there. For Proxima Centauri at 10 Myr the step is 12 %. For the Sun at 10 Myr the factor falls from 0.42 to about 0.01, because the photosphere at 4,430 K gives very little light below 400 nm. Real young stars have extra ultraviolet light from their active outer layers, so the true value lies between the two. The light from 92 to 300 nm is 1.1 % of all light for the Sun and 1.5 % for HIP 67522. The step has little effect on the climate, but it can matter for the photochemistry of VULCAN.
-- **The join at 2.5 μm.** The black body starts at the mean level of the last part of the file, and an absorption band can sit at that end. The largest step in the figure below is 14 %, for 0.1 solar masses. The level of the black body is uncertain by about 12 %, which is at most 1.6 % of all light.
+- **The join at 2.5 μm.** The black body has the median level of the last 6 % in wavelength, and a water band lowers the flux at the end of the files of cool stars. The largest step in the figure below is therefore 19 %, for 0.1 solar masses. A black body from the last point on would have no step, but it would miss about 10 % of the light above 2.5 μm for a star of 0.8 solar masses at 10 Myr.
 
 ![Steps at 300 nm and at 2.5 μm at an age of 10 Myr](../assets/star/star_light_joins.avif#only-light){ width="100%" }
 ![Steps at 300 nm and at 2.5 μm at an age of 10 Myr](../assets/star/star_light_joins_dark.avif#only-dark){ width="100%" }

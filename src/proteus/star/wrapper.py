@@ -322,14 +322,15 @@ def scale_spectrum_to_toa(fl_arr, sep: float):
 
     Parameters
     ----------
-        fl_arr : iterable
-            Stellar fluxes at 1 AU
-        sep : float
-            Planet-star distance [m]
+    fl_arr : iterable
+        Stellar fluxes at 1 AU
+    sep : float
+        Planet-star distance [m]
+
     Returns
-    ----------
-        fl_arr : np.ndarray
-            Incoming stellar radiation scaled to the correct distance.
+    -------
+    fl_arr : np.ndarray
+        Incoming stellar radiation scaled to the correct distance.
     """
     return np.array(fl_arr) * ((AU / sep) ** 2)
 
@@ -370,18 +371,18 @@ def write_spectrum(
 
     Parameters
     ----------
-        wl_arr : np.ndarray
-            Wavelength array [nm]
-        fl_arr : np.ndarray
-            Stellar fluxes at the top of the planet's atmosphere
-            [erg s-1 cm-2 nm-1]
-        hf_row : dict
-            Current helpfile row
-        output_dir : str
-            Proteus output directory
-        wl_black_body : float | None
-            Wavelength above which the light is a black body that continues the spectrum of the
-            star [nm], named in the header for `proteus.observe.common.stellar_spectrum`
+    wl_arr : np.ndarray
+        Wavelength array [nm]
+    fl_arr : np.ndarray
+        Stellar fluxes at the top of the planet's atmosphere
+        [erg s-1 cm-2 nm-1]
+    hf_row : dict
+        Current helpfile row
+    output_dir : str
+        Proteus output directory
+    wl_black_body : float | None
+        Wavelength above which the light is a black body that continues the spectrum of the
+        star [nm], named in the header for `proteus.observe.common.stellar_spectrum`
     """
 
     log.debug('Writing stellar spectrum to file')
