@@ -614,6 +614,7 @@ def test_the_radii_of_the_mesh_file_and_the_row_agree_to_1_m(tmp_path, key, gap)
     with refused if abs(gap) > 1.0 else nullcontext():
         state = slide_structure(run.row, None, None, 1e5, run.file)
         assert run.row[key] == state.row[key]  # the radius of the file
+    assert ('struct_slide_q' in run.row) == (abs(gap) < 1.0)  # a refused grid sets nothing
 
 
 def test_a_mesh_file_that_is_cut_off_is_refused(tmp_path):
