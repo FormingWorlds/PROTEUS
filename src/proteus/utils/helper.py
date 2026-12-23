@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
 import itertools
 import logging
@@ -721,6 +722,24 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
         raise
     if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
         UpdateStatusfile(dirs, 25)
+
+
+def status_on_error(status: int):
+    """Decorate a step of the run, whose first argument is the `Proteus` object. An error in the
+    step records `status` and is raised again; a stop of the run records nothing here."""
+
+    def decorate(step):
+        @functools.wraps(step)
+        def wrapper(handler, *args, **kwargs):
+            try:
+                return step(handler, *args, **kwargs)
+            except Exception:
+                UpdateStatusfile(handler.directories, status)
+                raise
+
+        return wrapper
+
+    return decorate
 
 
 # Status of a run with no readable status file.

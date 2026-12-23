@@ -185,7 +185,7 @@ def test_points_without_light_do_not_set_the_level_of_the_black_body(grid, dark,
     wl, fl = _today(grid)
     window = wl > wl[-1] / 1.15
     levels = fl[window] / planck_lambda(wl[window], ToyTrack.at(NOW)[0])
-    dark = sorted(dark)
+    dark = np.array(sorted(dark), dtype=int) + wl.size
     lit = np.delete(np.arange(wl.size), dark)
     fl[dark] = flux
     light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)

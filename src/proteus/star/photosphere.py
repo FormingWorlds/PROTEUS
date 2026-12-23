@@ -89,20 +89,21 @@ class StarLight:
 
         wl, first = np.unique(wl, return_index=True)  # increasing, each wavelength once
         fl = np.fmax(fl[first], FLUX_MIN)
-        lit = np.flatnonzero(fl > FLUX_MIN)
-        if not (lit.size and wl[0] > 0 and np.isfinite(wl).all() and np.isfinite(fl).all()):
+        lit = fl > FLUX_MIN
+        if not (lit.any() and wl[0] > 0 and np.isfinite(wl).all() and np.isfinite(fl).all()):
             raise ValueError(
                 'The stellar spectrum of today has a wavelength or flux out of range'
             )
-        wl, fl = wl[: lit[-1] + 1], fl[: lit[-1] + 1]  # it ends at the last point with light
-        self.wl_black_body = wl[-1]  # above this wavelength the light is a black body [nm]
-        if wl[-1] < WL_END:
-            level = join_scale(wl, fl, lambda w: planck_lambda(w, self.now.teff), JOIN_WINDOW)
-            n_far = int(np.ceil(np.log(WL_END / wl[-1]) / DLN_FAR))
-            far = np.geomspace(wl[-1], WL_END, n_far + 1)[1:]
-            wl = np.append(wl, far)
-            fl = np.append(fl, level * planck_lambda(far, self.now.teff))
-        self.wl, self.fl_now = wl, fl
+        end = self.wl_black_body = wl[lit][-1]  # above the last light it is a black body [nm]
+        self.wl, self.fl_now = wl[wl <= end], fl[wl <= end]
+        if end < WL_END:
+            level = join_scale(
+                wl[lit], fl[lit], lambda w: planck_lambda(w, self.now.teff), JOIN_WINDOW
+            )
+            n_far = int(np.ceil(np.log(WL_END / end) / DLN_FAR))
+            far = np.geomspace(end, WL_END, n_far + 1)[1:]
+            self.wl = np.append(self.wl, far)
+            self.fl_now = np.append(self.fl_now, level * planck_lambda(far, self.now.teff))
 
     def state(self, age: float) -> StarState:
         """The star at `age` [yr]."""
@@ -160,7 +161,7 @@ class StarLight:
         """Compare the total light before the scaling, 1 / `k`, with that of the track.
 
         For a PHOENIX star with the Teff, radius and log g of its track and solar composition
-        (`calibrated`) both agree within 7 % above 2300 K, the coolest file. For another
+        (`calibrated`) both agree within 9 % above 2300 K, the coolest file. For another
         spectrum `k` holds its own calibration.
         """
         if abs(1 / k - 1) <= LEVEL_MAX:

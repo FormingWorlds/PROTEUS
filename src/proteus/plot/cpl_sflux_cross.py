@@ -74,17 +74,13 @@ def plot_sflux_cross(
 
     # Arrays for storing data over time
     time_t = []
-    flux_t = []
+    spectra = []
     for f in files:
         time = int(f.split('/')[-1].split('.')[0])
         if time < 0:  # the spectrum of today
             continue
-        wave, flux = np.loadtxt(f, skiprows=1, delimiter='\t').T
         time_t.append(time)
-        flux_t.append(flux)
-
-    time_t = np.array(time_t)
-    flux_t = np.array(flux_t)
+        spectra.append(read_spectrum(f))
 
     # Create figure
     fig, ax = plt.subplots(1, 1)
@@ -100,14 +96,10 @@ def plot_sflux_cross(
     vmax = max(time_t[-1], vmin + 1.0)
     ax.set_xlim([vmin, vmax])
 
-    # Find indices for wavelength bins
-    wl_iarr = []
-    wl_varr = []
-    for w in wl_targets:
-        wl_v, wl_i = find_nearest(wave, w)
-        wl_iarr.append(wl_i)
-        wl_varr.append(wl_v)
-    N = len(wl_iarr)
+    # Flux of each file at the wavelengths of the last one that are nearest to the targets
+    wl_varr = [find_nearest(spectra[-1][0], w)[0] for w in wl_targets]
+    flux_t = np.array([np.interp(wl_varr, *s, left=np.nan, right=np.nan) for s in spectra])
+    N = len(wl_varr)
 
     # Load modern spectrum
     if modern_age > 0:
@@ -116,7 +108,7 @@ def plot_sflux_cross(
 
     # Plot bins over time
     for i in range(N):
-        fl = flux_t.T[wl_iarr[i]]
+        fl = flux_t[:, i]
         c = cm.oleron(1.0 * i / N)
         lbl = '%d' % max(1, round(wl_varr[i]))
 

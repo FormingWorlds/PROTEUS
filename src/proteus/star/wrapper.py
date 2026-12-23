@@ -13,7 +13,7 @@ from proteus.star.phoenix import MASS_LIM, phoenix_grid, phoenix_params
 from proteus.star.photosphere import StarLight
 from proteus.utils.constants import AU, M_sun, R_sun, const_sigma, ergcm2stoWm2
 from proteus.utils.data import RELOCATE_HINT
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.helper import status_on_error
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -22,11 +22,12 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 
+@status_on_error(23)
 def init_star(handler: Proteus):
     """
     Prepare the evolution track of the star and its spectrum today.
 
-    An error of the track or of the spectrum writes status 23.
+    An error of the track or of the spectrum records status 23.
 
     Parameters
     ----------
@@ -127,9 +128,8 @@ def init_star(handler: Proteus):
                         f"No stellar spectrum found for '{mors_cfg.star_name}' in reference data."
                     )
                     log.error(
-                        'Check the available spectra at https://proteus-framework.org/proteus/data.html.'
+                        'Check the available spectra at https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra.'
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No MUSCLES, solar or Named spectrum found in reference data for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. `proteus get stellar` fetches the Named spectra. '
@@ -156,7 +156,6 @@ def init_star(handler: Proteus):
                     log.error(
                         "If you would like to use the NREL modern solar spectrum, please set star.mors.star_name = 'sun'."
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No solar or MUSCLES spectrum for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. {RELOCATE_HINT}'
@@ -182,13 +181,12 @@ def init_star(handler: Proteus):
                         f"Requested MUSCLES spectrum for '{mors_cfg.star_name}', but the file cannot be found in MUSCLES reference data."
                     )
                     log.error(
-                        'Check the available MUSCLES spectra at https://proteus-framework.org/proteus/data.html#stellar-spectra'
+                        'Check the available MUSCLES spectra at https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra'
                     )
                     log.error('To download all MUSCLES spectra: proteus get muscles --all')
                     log.error(
                         "If no observed spectrum is available, consider using a PHOENIX synthetic spectrum by setting star.mors.spectrum_source = 'phoenix'."
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No MUSCLES spectrum for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. {RELOCATE_HINT}'
@@ -200,7 +198,6 @@ def init_star(handler: Proteus):
 
             else:
                 log.error(f'Unknown star.mors.spectrum_source = {src}')
-                UpdateStatusfile(handler.directories, 23)
                 raise ValueError(f'Unknown spectrum_source: {src}')
 
         # Clip mass if required
@@ -209,22 +206,18 @@ def init_star(handler: Proteus):
         if Mstar != handler.config.star.mass:
             log.warning(f'Star mass out of range. Clipped to {Mstar} Msun')
 
-        try:
-            if tracks == 'spada':
-                # A percentile is a rotation rate at 1 Myr, as mors.star.Percentile() assumes;
-                # a period is the measured one of the star today.
-                pcntle = mors_cfg.rot_pcntle
-                period = mors_cfg.rot_period if pcntle is None else None
-                age_rot_Myr = mors_cfg.age_now * 1000 if pcntle is None else 1.0
-                handler.stellar_track = mors.Star(
-                    Mstar=Mstar, Age=age_rot_Myr, percentile=pcntle, Prot=period
-                )
-            else:
-                handler.stellar_track = mors.BaraffeTrack(Mstar)
-            handler.star_light = _init_star_light(handler, Mstar, star_modern_path)
-        except Exception:
-            UpdateStatusfile(handler.directories, 23)
-            raise
+        if tracks == 'spada':
+            # A percentile is a rotation rate at 1 Myr, as mors.star.Percentile() assumes;
+            # a period is the measured one of the star today.
+            pcntle = mors_cfg.rot_pcntle
+            period = mors_cfg.rot_period if pcntle is None else None
+            age_rot_Myr = mors_cfg.age_now * 1000 if pcntle is None else 1.0
+            handler.stellar_track = mors.Star(
+                Mstar=Mstar, Age=age_rot_Myr, percentile=pcntle, Prot=period
+            )
+        else:
+            handler.stellar_track = mors.BaraffeTrack(Mstar)
+        handler.star_light = _init_star_light(handler, Mstar, star_modern_path)
 
 
 def _init_star_light(handler: Proteus, mass: float, path: str | None) -> StarLight:

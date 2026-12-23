@@ -39,6 +39,7 @@ from proteus.utils.helper import (
     UpdateStatusfile,
     is_write_snapshot,
     multiple,
+    status_on_error,
 )
 from proteus.utils.julia_env import (
     exit_if_stopped,
@@ -528,12 +529,13 @@ class Proteus:
         self.hf_row['age_star'] += t_end - self.hf_row['Time']
         self.hf_row['Time'] = t_end
 
+    @status_on_error(23)
     def _run_stellar_step(self) -> bool:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
 
         A star with an evolution track also gets a new spectrum when its Teff or log g has changed
         by more than the limits of `StarLight.outdated`. The stellar quantities are updated with
-        each new spectrum, so `F_ins` is the light of that spectrum.
+        each new spectrum, so `F_ins` is the total of that spectrum times `bol_scale`.
 
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
@@ -554,12 +556,11 @@ class Proteus:
             )
             self.star_wl, self.star_fl = self._stellar_spectrum()
         held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-        new_spectrum = (
-            self.star_wl is None
-            or held > self.config.params.dt.starspec
-            or self.star_light is not None
-            and self.star_light.outdated(self.hf_row['star_spec_age'], self.hf_row['age_star'])
-        )
+        new_spectrum = self.star_wl is None or held > self.config.params.dt.starspec
+        if not new_spectrum and self.star_light is not None:
+            new_spectrum = self.star_light.outdated(
+                self.hf_row['star_spec_age'], self.hf_row['age_star']
+            )
 
         # Stellar quantities are also updated when the time-step is clamped.
         if (
@@ -601,13 +602,9 @@ class Proteus:
         """
         from proteus.star.wrapper import get_new_spectrum, scale_spectrum_to_toa
 
-        try:
-            wl, fl = get_new_spectrum(
-                self.hf_row['star_spec_age'], self.config, star_light=self.star_light
-            )
-        except (OSError, ValueError):
-            UpdateStatusfile(self.directories, 23)
-            raise
+        wl, fl = get_new_spectrum(
+            self.hf_row['star_spec_age'], self.config, star_light=self.star_light
+        )
         return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
 
     def _run_escape_step(self) -> bool:
