@@ -299,6 +299,7 @@ def test_force_baseline_warns_when_swap_exceeds_mesh_max_shift(tmp_path, caplog)
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     (tmp_path / 'data').mkdir(exist_ok=True)
 
@@ -453,6 +454,7 @@ def test_force_baseline_lands_on_unclamped_callable_mesh():
         'Phi_global': 0.80,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1023,6 +1025,7 @@ def test_full_update_with_mesh_blending(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1118,6 +1121,7 @@ def test_update_with_entropy_remap(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1178,6 +1182,7 @@ def test_entropy_remap_radius_with_miscibility(tmp_path, r_solvus_frac, expected
         'Phi_global': 0.8,
         'R_int': R_int,
         'gravity': 9.81,
+        'M_int': 5.972e24,
         'R_solvus': r_solvus_frac * R_int,
     }
 
@@ -1227,6 +1232,7 @@ def test_entropy_remap_exception(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1280,6 +1286,7 @@ def test_update_creates_prev_file(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -2039,6 +2046,71 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
     )
 
     interior_o.zalmoxis_fail_count = 0  # cleanup
+
+
+@pytest.mark.parametrize('path', ['raise', 'mass_anchor'])
+def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
+    """A solve that writes its files and is then refused (an error after the write, a missed
+    mass anchor) leaves the last accepted structure in the row, in zalmoxis_output.dat and in
+    spider_mesh.dat, the file that a resume takes, also at the 8th failure in a row, which ends
+    the run. Only an accepted update blends the new mesh with the one before it and remaps the
+    SPIDER entropy."""
+    config, hf_row, *refs = _dtmagma_scenario()
+    data = tmp_path / 'data'
+    data.mkdir()
+    mesh, prev, output = (
+        data / f for f in ('spider_mesh.dat', 'spider_mesh.dat.prev', 'zalmoxis_output.dat')
+    )
+    mesh.write_text('mesh 1')
+    prev.write_text('mesh 0')
+    output.write_text('profile 1')
+    dirs = {**_mock_dirs(), 'output': str(tmp_path), 'spider_mesh': str(mesh)}
+    dirs['spider_mesh_prev'] = str(prev)
+    before = {k: hf_row[k] for k in ('R_int', 'M_int')}
+    interior_o = _mock_interior_o()
+    interior_o.zalmoxis_fail_count = 6
+
+    def refused(cfg, outdir, row, *a, **k):
+        mesh.write_text('refused')
+        output.write_text('refused')
+        row.update(R_int=6.4e6, M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
+        if path == 'raise':
+            raise RuntimeError('zalmoxis_output.dat schema violation')
+        return (3.504e6, str(mesh))
+
+    def accepted(cfg, outdir, row, *a, **k):
+        mesh.write_text('mesh 2')
+        return (3.504e6, str(mesh))
+
+    def blend_files(old, new, *a, **k):
+        blended.append([Path(f).read_text() for f in (old, new)])
+        return 0.0
+
+    blended = []
+    solver = 'proteus.interior_struct.zalmoxis.zalmoxis_solver'
+    spider = 'proteus.interior_energetics.spider.'
+    end = pytest.raises(RuntimeError, match='schema' if path == 'raise' else 'mass-anchor')
+    with (
+        patch(spider + 'get_all_output_times', return_value=[400.0]),
+        patch(spider + 'blend_mesh_files', blend_files),
+        patch(spider + 'remap_entropy_for_new_mesh') as remap,
+    ):
+        for failures, ends in ((7, nullcontext()), (8, end)):
+            with patch(solver, refused), ends:
+                _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+            assert interior_o.zalmoxis_fail_count == failures
+            texts = [f.read_text() for f in (mesh, prev, output)]
+            assert texts == ['mesh 1', 'mesh 1', 'profile 1']
+            assert {k: hf_row[k] for k in before} == before
+            assert dirs['spider_mesh'] == str(mesh)
+        assert not blended and not remap.called
+
+        with patch(solver, accepted):
+            _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    assert blended == [['mesh 1', 'mesh 2']]
+    assert remap.call_args.kwargs['new_mesh_file'] == str(mesh)
+    assert (mesh.read_text(), prev.read_text()) == ('mesh 2', 'mesh 2')
+    assert interior_o.zalmoxis_fail_count == 0
 
 
 # ============================================================================
