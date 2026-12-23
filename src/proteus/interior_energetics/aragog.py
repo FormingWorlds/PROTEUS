@@ -77,7 +77,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Core boundary conditions for which a resume replays a pending structure update:
 # the modes with a test and a run of the replay.
-_REPLAY_CORE_BCS = ('energy_balance',)
+_REPLAY_CORE_BCS = ('energy_balance', 'core_module')
 
 # The effective step caps are fixed by the config, so record them once per
 # process at INFO for provenance rather than on every per-step solve.
