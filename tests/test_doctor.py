@@ -1767,7 +1767,7 @@ class TestCheckGitModulePinMismatch:
         assert 'tools/get_agni.sh' in r.fix_cmd
         # The SOCRATES rebuild must run before the AGNI one, else AGNI would
         # regenerate against the stale tree and be wiped again.
-        assert r.fix_cmd.index('get_socrates.sh') < r.fix_cmd.index('get_agni.sh')
+        assert r.fix_cmd.index('get_socrates.sh') < r.fix_cmd.index('get_agni.sh 0')
         # Discrimination: the broken behaviour was a bare SOCRATES refresh with
         # no AGNI step; that command has no shell chain.
         assert '&&' in r.fix_cmd
@@ -2279,7 +2279,7 @@ class TestCheckGitModuleStandard:
         r = check_git_module('SOCRATES', {}, required=True)
         assert r.status == FAIL
         assert r.message == 'not installed'
-        assert r.fix_cmd == 'bash tools/get_socrates.sh "$RAD_DIR"'
+        assert r.fix_cmd == f'bash tools/get_socrates.sh {tmp_path}/nowhere'
 
         monkeypatch.delenv('RAD_DIR', raising=False)
         r_unset = check_git_module('SOCRATES', {}, required=True)
@@ -2343,7 +2343,8 @@ class TestCheckGitModuleStandard:
         assert r.fix_cmd == (
             f'move {shlex.quote(str(socrates_dir))} away or delete it, then run: '
             f'cd {shlex.quote(str(root))} && '
-            'bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
+            f"bash tools/get_agni.sh --check && bash tools/get_socrates.sh '{socrates_dir}' && "
+            f"RAD_DIR='{socrates_dir}' bash tools/get_agni.sh 0"
         )
         assert r.auto_fixable is False
 
@@ -2355,7 +2356,7 @@ class TestCheckGitModuleStandard:
         r = check_git_module('SOCRATES', {}, required=True)
         assert r.status == FAIL
         assert r.message == 'not installed'
-        assert r.fix_cmd == 'bash tools/get_socrates.sh "$RAD_DIR"'
+        assert r.fix_cmd == f'bash tools/get_socrates.sh {socrates_dir}'
 
     def test_agni_clone_without_commit_warns_cannot_compare_pin(self, tmp_path):
         """A git repository without commits at a pinned module path warns."""
@@ -2617,6 +2618,13 @@ class TestUpdateEntry:
         assert 'Nothing to update' in out
         # Discrimination: early return means the dry-run banner never prints.
         assert 'Dry run' not in out
+
+    @pytest.mark.parametrize('dry_run', [True, False])
+    def test_a_failure_without_an_automatic_fix_fails_only_the_real_run(self, dry_run):
+        """A dry run reports True, also when no check has a fix that it could run."""
+        manual = CheckResult('CVODE', 'environment', FAIL, 'missing', 'by hand', False)
+        with patch('proteus.doctor.run_all_checks', return_value=[manual]):
+            assert update_entry(dry_run=dry_run) is dry_run
 
     def test_dry_run_lists_fixes_without_executing(self, capsys):
         """Dry run lists the fixable commands but executes none of them."""
@@ -4478,8 +4486,7 @@ def _all_checks(dirs: dict) -> list:
 @pytest.mark.parametrize('wrapper', [False, True], ids=['wrapper missing', 'wrapper built'])
 def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     """A SOCRATES build without the wrapper library of AGNI fails the doctor with the command that
-    builds it; with the library the check passes. The fix is manual here, as the AGNI folder of the
-    test is no git clone."""
+    builds it; with the library the check passes."""
     from proteus.doctor import FAIL, PASS
 
     dirs = _socrates_and_agni(tmp_path, wrapper)
@@ -4490,33 +4497,49 @@ def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     if wrapper:
         assert result.fix_cmd is None
     else:
-        assert result.auto_fixable is False
-        assert 'AGNI folder: not a git clone of its own' in result.message
+        assert result.auto_fixable is True
         fix = [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
         assert shlex.split(result.fix_cmd) == fix
 
 
-@pytest.mark.parametrize('rad', ['socrates', 'link/../socrates'], ids=['name', 'link and ..'])
-def test_socrates_wrapper_fix_names_rad_dir_as_an_absolute_path(tmp_path, monkeypatch, rad):
-    """With a RAD_DIR relative to a working folder whose name has a space, the fix command names
-    the real path of the build, since tools/get_agni.sh builds from inside the AGNI folder; '..'
-    after a link leads to the parent of the link target, not to the folder beside the link."""
+@pytest.mark.parametrize('rad', ['socrates', 'link/../socrates', '/link/../socrates', '/abs'])
+def test_socrates_fixes_name_rad_dir_as_an_absolute_path(
+    tmp_path, monkeypatch, mock_own_clone, rad
+):
+    """With a RAD_DIR relative to a working folder whose name has a space, or with '..', both fixes
+    name the real path of the build, since the fixes run in the PROTEUS folder and build inside
+    AGNI; '..' after a link leads to the parent of the link target, not to the folder beside the
+    link. An absolute link stays as it is."""
     from proteus.doctor import FAIL, check_socrates_wrapper
 
     cwd, build = tmp_path / 'my root', tmp_path / 'my root'
-    if rad == 'link/../socrates':
+    if 'link' in rad:
         build = tmp_path / 'real'
         (build / 'sub').mkdir(parents=True)
         cwd.mkdir()
         (cwd / 'link').symlink_to(build / 'sub')
         (cwd / 'socrates').mkdir()  # the folder that '..' by name reaches
     dirs = _socrates_and_agni(build, wrapper=False)
+    want = str(build / 'socrates')
+    if rad == '/abs':
+        want = f'{cwd}/abs'
+        (cwd / 'abs').symlink_to(cwd / 'socrates')
     monkeypatch.chdir(cwd)
-    monkeypatch.setenv('RAD_DIR', rad)
+    monkeypatch.setenv('RAD_DIR', f'{cwd}{rad}' if rad.startswith('/') else rad)
     result = check_socrates_wrapper(dirs)
     assert result.status == FAIL
-    want = ['RAD_DIR=' + str(build / 'socrates'), 'bash', 'tools/get_agni.sh', '0']
-    assert shlex.split(result.fix_cmd) == want
+    build_agni = [f'RAD_DIR={want}', 'bash', 'tools/get_agni.sh', '0']
+    assert shlex.split(result.fix_cmd) == build_agni
+    pins = {'socrates': {'ref': 'a' * 40}}
+    with (
+        patch('proteus.doctor._module_pins', return_value=pins),
+        patch('proteus.doctor._git_head', return_value='c' * 40),
+        patch('proteus.doctor._get_socrates_version', return_value='soc-test'),
+    ):
+        off_pin = check_git_module('SOCRATES', {})
+    check = ['bash', 'tools/get_agni.sh', '--check', '&&']
+    build_socrates = ['bash', 'tools/get_socrates.sh', want, '&&']
+    assert shlex.split(off_pin.fix_cmd) == [*check, *build_socrates, *build_agni]
 
 
 @pytest.mark.parametrize(
@@ -4549,31 +4572,3 @@ def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
     results = _all_checks(dirs)
     assert 'SOCRATES wrapper' not in [r.name for r in results]
     assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]
-    if case == 'no AGNI':  # no clone to protect, so its install stays automatic
-        assert [r.auto_fixable for r in results if r.name == 'AGNI'] == [True]
-
-
-def test_each_automatic_fix_that_moves_agni_becomes_manual(tmp_path):
-    """With local work in AGNI, every automatic fix that runs tools/get_agni.sh becomes manual and
-    names the work. Another fix, and advice that is manual already, keep their text; without a fix
-    that moves AGNI, its clone is not read."""
-    from proteus.doctor import WARN, CheckResult, _hold_agni_fixes
-
-    def row(fix, auto=True):
-        return CheckResult('row', 'versions', WARN, 'text', fix, auto)
-
-    (tmp_path / 'Project.toml').touch()
-    moving = [row('RAD_DIR=x bash tools/get_agni.sh 0'), row('bash tools/get_agni.sh')]
-    other = [row('pip install -U fwl-io'), row(None), row('delete x: tools/get_agni.sh', False)]
-    with patch('proteus.cli._agni_update_blocker', return_value='1 local commit') as blocker:
-        _hold_agni_fixes(other, str(tmp_path))
-        blocker.assert_not_called()
-        _hold_agni_fixes([*other, *moving], str(tmp_path))
-    blocker.assert_called_once_with(tmp_path)
-    assert [r.auto_fixable for r in moving] == [False, False]
-    assert all(r.message.endswith('AGNI folder: 1 local commit') for r in moving)
-    assert [(r.message, r.auto_fixable) for r in other] == [
-        ('text', True),
-        ('text', True),
-        ('text', False),
-    ]

@@ -4736,8 +4736,17 @@ def _socrates_build(path, wrapper=True):
         _stub(path / 'julia' / 'lib' / 'libSOCRATES_C.so', '')
 
 
+def _agni_build_call(root, rad_dir) -> str:
+    """The logged Julia call that builds the AGNI wrapper, in the project of AGNI: its packages are
+    in the depot of the install, and the default project of a new depot has none."""
+    return (
+        f'julia LD=[] RAD_DIR={rad_dir} --startup-file=no --project={root}/AGNI '
+        f'{root}/AGNI/deps/build.jl nodata'
+    )
+
+
 def _run_socrates_and_agni(
-    tmp_path, rad_dir, built_here, build_fails=False, wrapper=True, env_add=None
+    tmp_path, rad_dir, built_here, build_fails=False, wrapper=True, env_add=None, manifest=True
 ):
     """Run the SOCRATES and AGNI phases with an installed AGNI and stubbed build scripts.
 
@@ -4745,12 +4754,13 @@ def _run_socrates_and_agni(
     in the socrates folder of PROTEUS, with the wrapper library of AGNI when ``wrapper``. The
     SOCRATES script builds one there and logs its call. The Julia stub logs its arguments,
     RAD_DIR and LD_LIBRARY_PATH. It fails when
-    ``build_fails``. ``env_add`` adds variables to the environment of the shell.
+    ``build_fails``. ``env_add`` adds variables to the environment of the shell. AGNI has a Julia
+    manifest when ``manifest``.
     """
     root = tmp_path / 'PROTEUS'
     if built_here:
         _socrates_build(root / 'socrates', wrapper)
-    (root / 'AGNI').mkdir(parents=True)
+    (root / 'AGNI').mkdir(parents=True, exist_ok=True)
     log = tmp_path / 'calls.log'
     log.write_text('')
     _stub(
@@ -4768,7 +4778,8 @@ def _run_socrates_and_agni(
         + f'SCRIPT_DIR={shlex.quote(str(root))}\nPYTHON_JULIAPKG_EXE={shlex.quote(str(julia))}\n'
         + _install_sh_blocks("RED='", 'info()')
         + _install_sh_function('die')
-        + 'collect_env_info() { :; }\nphase() { :; }\njulia_manifest_of() { echo Manifest.toml; }\n'
+        + 'collect_env_info() { :; }\nphase() { :; }\n'
+        + f'julia_manifest_of() {{ {"echo Manifest.toml" if manifest else "return 1"}; }}\n'
         + 'note_agni_julia_version() { :; }\ninstantiate_julia_project() { :; }\n'
         + 'set_install_var() { export "$1=$2"; echo "SET $1=$2"; }\n'
         + 'run_logged() { [ "$1" != --takes ] || shift 2; shift; "$@"; }\n'
@@ -4827,7 +4838,7 @@ class TestSocratesAndAgniPhases:
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == [
             'get_socrates',
-            f'julia LD=[] RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata',
+            _agni_build_call(root, f'{root}/socrates'),
         ]
 
     def test_a_reused_socrates_without_the_agni_wrapper_rebuilds_agni(self, tmp_path):
@@ -4837,9 +4848,7 @@ class TestSocratesAndAgniPhases:
             tmp_path, None, built_here=True, wrapper=False
         )
         assert result.returncode == 0, result.stdout + result.stderr
-        assert calls == [
-            f'julia LD=[] RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata'
-        ]
+        assert calls == [_agni_build_call(root, f'{root}/socrates')]
 
     @pytest.mark.parametrize(
         'case',
@@ -4850,12 +4859,13 @@ class TestSocratesAndAgniPhases:
             'CDPATH with the same name',
             'symlink and ..',
             'absolute symlink',
+            'absolute with symlink and ..',
         ],
     )
     def test_a_relative_rad_dir_is_exported_as_its_physical_path(self, tmp_path, case):
-        """A reused relative RAD_DIR is exported as the absolute physical path of the build, since
-        the AGNI build reads it from inside the AGNI folder and resolves '..' by name, not by link;
-        an absolute RAD_DIR goes on as it is, a symbolic link included."""
+        """A reused RAD_DIR is exported as an absolute path, since the AGNI build reads it from inside
+        the AGNI folder, and with '..' as the physical path, since Julia resolves '..' by name, not
+        by link; another absolute RAD_DIR goes on as it is, a symbolic link included."""
         root = tmp_path / 'PROTEUS'
         rad, want, env_add = 'socrates', root / 'socrates', None
         if case in ('leading dash', 'named -'):
@@ -4864,12 +4874,13 @@ class TestSocratesAndAgniPhases:
         if case == 'CDPATH with the same name':
             _socrates_build(tmp_path / 'decoy' / 'socrates')
             env_add = {'CDPATH': str(tmp_path / 'decoy')}
-        if case == 'symlink and ..':
+        if 'symlink and ..' in case:
             (tmp_path / 'real' / 'sub').mkdir(parents=True)
             root.mkdir()
             (root / 'link').symlink_to(tmp_path / 'real' / 'sub')
             (root / 'soc').mkdir()  # the folder that '..' by name reaches
             rad, want = 'link/../soc', tmp_path / 'real' / 'soc'
+            rad = f'{root}/{rad}' if 'absolute' in case else rad
         exported = want
         if case == 'absolute symlink':
             (tmp_path / 'abs').symlink_to(tmp_path / 'real')
@@ -4898,17 +4909,46 @@ class TestSocratesAndAgniPhases:
         """Report a failed wrapper build with the other failed steps and continue."""
         rad = tmp_path / 'shared build'
         _socrates_build(rad, wrapper=False)
-        result, _, calls = _run_socrates_and_agni(
+        result, root, calls = _run_socrates_and_agni(
             tmp_path, rad, False, build_fails=True, env_add={'FAILED_MODULES': prior}
         )
         assert result.returncode == 0, result.stderr
-        assert len(calls) == 1 and f'RAD_DIR={rad} ' in calls[0]
+        assert calls == [_agni_build_call(root, rad)]
         assert '[WARN]' in result.stderr and str(rad) in result.stderr
         prefix = f'{prior}; ' if prior else ''
         assert f'AFTER {prefix}AGNI' in result.stdout
-        assert 'deps/build.jl' in result.stdout and 'nodata' in result.stdout
         # The command stands beside the warning too, for a later step that stops the installer.
-        assert 'deps/build.jl nodata' in result.stderr
+        (retry,) = [ln for ln in result.stderr.splitlines() if ln.endswith(' nodata')]
+        retry = retry[retry.index('RAD_DIR=') :]
+        assert f'({retry})' in result.stdout
+        subprocess.run(['bash', '-c', retry], cwd=tmp_path, timeout=25)
+        assert (tmp_path / 'calls.log').read_text().splitlines() == calls * 2
+
+    def test_an_agni_clone_without_a_manifest_keeps_a_local_commit(self, tmp_path):
+        """With no Julia manifest, the installer runs the real tools/get_agni.sh, which stops at a
+        clone with a local commit instead of a checkout of the pin."""
+        agni, tools = tmp_path / 'PROTEUS' / 'AGNI', tmp_path / 'PROTEUS' / 'tools'
+        git(tmp_path, 'init', '-q', str(agni))
+        git(agni, 'commit', '-q', '--allow-empty', '-m', 'the pin')
+        pin = git(agni, 'rev-parse', 'HEAD')
+        git(agni, 'branch', 'released')
+        git(agni, 'commit', '-q', '--allow-empty', '-m', 'my work')
+        git(agni, 'remote', 'add', 'origin', str(agni))
+        spec = 'refs/heads/released:refs/remotes/origin/released'
+        git(agni, 'config', 'remote.origin.fetch', spec)
+        head = git(agni, 'rev-parse', 'HEAD')
+        tools.mkdir()
+        for name in ('get_agni.sh', '_get_common.sh'):
+            shutil.copy(INSTALL_SH.parent / 'tools' / name, tools)
+        path = f'{tmp_path}:{os.environ["PATH"]}'
+        env = {'AGNI_GIT_URL': str(agni), 'AGNI_GIT_REF': pin, 'PATH': path}
+        result, _, calls = _run_socrates_and_agni(
+            tmp_path, None, built_here=True, env_add=env, manifest=False
+        )
+        assert result.returncode == 1, result.stdout
+        assert f'{agni} stays as it is' in result.stderr
+        assert 'Could not install AGNI' in result.stderr
+        assert (git(agni, 'rev-parse', 'HEAD'), calls) == (head, [])
 
     def test_a_failed_agni_build_stops_the_installer(self, tmp_path):
         """When the AGNI build fails after a new SOCRATES build, the installer stops with the

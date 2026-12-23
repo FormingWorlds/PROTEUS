@@ -5038,6 +5038,136 @@ def test_setup_script_without_a_bound_julia_runs_the_path_one(tmp_path, script):
     assert 'PYTHON_JULIAPKG_EXE' not in res.stdout + res.stderr
 
 
+def _agni_site(tmp_path: Path, work: str = '') -> dict:
+    """A ``_julia_site`` with an AGNI clone at the remote branch next, 1 commit past the pin v1.0.0.
+
+    ``work`` puts local work or another harmless state into the clone.
+    """
+    site = _julia_site(tmp_path, bound=False)
+    agni, source = site['root'] / 'AGNI', tmp_path / 'work' / 'AGNI'
+    (source / 'version.txt').write_text('2\n')
+    git(source, 'add', '.')
+    git(source, 'commit', '-q', '-m', 'past the pin')
+    git(source, 'push', '-q', str(tmp_path / 'remotes' / 'AGNI.git'), 'HEAD:refs/heads/next')
+    git(
+        site['root'],
+        'clone',
+        '-q',
+        '-b',
+        'next',
+        str(tmp_path / 'remotes' / 'AGNI.git'),
+        'AGNI',
+    )
+    if work == 'symlink to a clone':
+        agni.rename(tmp_path / 'elsewhere')
+        agni.symlink_to(tmp_path / 'elsewhere')
+    if work == 'modified at the pin':
+        git(agni, 'checkout', '-q', '--detach', 'v1.0.0')
+    elif 'branch' not in work:
+        git(agni, 'checkout', '-q', '--detach')
+    if work in ('modified file', 'modified at the pin'):
+        (agni / 'src' / 'get_agni.sh').write_text('julia "mine $1"\n')
+    elif work:
+        (agni / 'mine.txt').write_text('my work\n')
+        git(agni, 'add', 'mine.txt')
+    if work not in ('', 'modified file', 'modified at the pin', 'staged new file'):
+        git(agni, 'commit', '-q', '-m', 'my work')
+    if work == 'tagged commit':
+        git(agni, 'tag', 'mine')
+    if work == 'pushed branch':
+        git(agni, 'push', '-q', 'origin', 'HEAD:refs/heads/mine')
+    return site
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'work',
+    [
+        'modified file',
+        'staged new file',
+        'detached commit',
+        'local branch',
+        'symlink to a clone',
+    ],
+)
+def test_get_agni_leaves_a_clone_with_local_work_where_it_is(tmp_path, work):
+    """A clone off the pin with modified files or with commits on no remote branch stays as it is,
+    and no Julia runs. After the printed commands, the clone moves to the pin and a branch and the
+    stash hold the work."""
+    site = _agni_site(tmp_path, work)
+    agni = site['root'] / 'AGNI'
+    state = [('rev-parse', 'HEAD'), ('status', '--porcelain')]
+    before = [git(agni, *args) for args in state]
+    assert (work in ('modified file', 'staged new file')) is bool(before[1])
+
+    for arg in ('--check', '0'):
+        res = _run_julia_script(site, 'get_agni.sh', (arg,))
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert 'stays as it is' in res.stderr and 'v1.0.0' in res.stderr
+        assert [git(agni, *args) for args in state] == before
+        assert _julia_calls(site, 'path-julia') == []
+
+    commands = [ln.strip() for ln in res.stderr.splitlines() if ln.startswith(' ' * 11 + 'git')]
+    assert len(commands) == 3
+    git(agni, 'config', 'user.name', 't')  # git stash makes a commit
+    git(agni, 'config', 'user.email', 't@e.st')
+    subprocess.run(['bash', '-ec', '\n'.join(commands)], check=True, timeout=30)
+    res = _run_julia_script(site, 'get_agni.sh', ('0',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert git(agni, 'rev-parse', 'HEAD') == git(agni, 'rev-parse', 'v1.0.0')
+    assert git(agni, 'rev-parse', 'my-work') == before[0]
+    assert bool(git(agni, 'stash', 'list')) is bool(before[1])
+    assert len(_julia_calls(site, 'path-julia')) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'work',
+    ['', 'tagged commit', 'pushed branch', 'modified at the pin'],
+    ids=lambda w: w or 'clean',
+)
+def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
+    """A clone moves to the pin when a tag or a remote branch holds its commits. Modified files at the
+    pin do not stop the build, as nothing moves. With ``--check``, nothing moves or runs."""
+    site = _agni_site(tmp_path, work)
+    agni = site['root'] / 'AGNI'
+    head, status = git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')
+    pin = git(agni, 'rev-parse', 'v1.0.0')
+    assert (head == pin) is bool(status) is (work == 'modified at the pin')
+
+    res = _run_julia_script(site, 'get_agni.sh', ('--check',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), _julia_calls(site, 'path-julia')) == (head, [])
+
+    res = _run_julia_script(site, 'get_agni.sh', ('0',))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')) == (pin, status)
+    assert len(_julia_calls(site, 'path-julia')) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('agni', ['empty .git', 'files only', 'absent'])
+def test_get_agni_never_acts_on_the_repository_around_the_folder(tmp_path, agni):
+    """In an AGNI folder that is no clone of its own, git answers for PROTEUS around it: the script
+    stops, and HEAD of PROTEUS stays. An absent AGNI passes ``--check`` without a clone."""
+    site = _julia_site(tmp_path, bound=False)
+    root = site['root']
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'PROTEUS')
+    git(root, 'tag', 'v1.0.0')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'past the tag')
+    head = git(root, 'rev-parse', 'HEAD')
+    if agni != 'absent':
+        (root / 'AGNI' / ('.git' if agni == 'empty .git' else 'src')).mkdir(parents=True)
+
+    res = _run_julia_script(site, 'get_agni.sh', ('--check',))
+
+    assert res.returncode == (0 if agni == 'absent' else 1), res.stdout + res.stderr
+    assert ('is not a git clone of its own; move it away' in res.stderr) is (agni != 'absent')
+    assert git(root, 'rev-parse', 'HEAD') == head
+    assert (root / 'AGNI').exists() is (agni != 'absent')
+
+
 @pytest.mark.unit
 def test_every_setup_script_that_runs_julia_calls_use_proteus_julia_first():
     """Each tools script whose code runs julia calls use_proteus_julia before its first julia.
