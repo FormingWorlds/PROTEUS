@@ -32,6 +32,7 @@ from aragog.parser import (
 )
 from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
+from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
     lid_acts,
     lid_flux_cap,
@@ -558,12 +559,8 @@ def lid_delta_on_of(config) -> float:
         A loaded config refuses the lid on a saturation skin; this guards a config built
         without the loader.
     """
-    atm, ie = config.atmos_clim, config.interior_energetics
-    # the skin validator makes surface_d and surface_k both numbers or both 'saturation'
-    skin = None
-    if not isinstance(atm.surface_d, str):
-        skin = float(ie.solid_cond) * float(atm.surface_d) / float(atm.surface_k)
-    explicit = ie.aragog.lid_delta_on
+    skin = skin_lid_onset(config)
+    explicit = config.interior_energetics.aragog.lid_delta_on
     if explicit is None:
         if skin is None:
             raise ValueError(

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import dis
+import json
 import logging
 import os
 import tomllib
 import traceback
 import warnings
+from functools import reduce
 from pathlib import Path
 from types import CodeType
 from typing import Literal, Union
@@ -128,6 +130,40 @@ def _check_step_cap_zeros(raw: dict, path: Path | str) -> None:
             f'  Omit the key to use the default, set it to -1.0 to disable the cap, '
             f'or set a positive value for a custom cap.'
         )
+
+
+def none_warning(raw: dict, config: Config, path: Path | str) -> str:
+    """Name the value that a setting given as "none" takes from the other settings.
+
+    "none" reads as off, but for these settings it means unset, and their default can switch
+    a process on, such as the tidal reduction of the escape barrier.
+
+    Parameters
+    ----------
+    raw:
+        Raw TOML dict as returned by `read_config`, with its keys checked.
+    config:
+        The configuration structured from it.
+    path:
+        Config file the dict came from, quoted in the warning.
+
+    Returns
+    -------
+    str
+        The warning, or '' when the file gives none of these settings as "none".
+    """
+    taken = []
+    for key, value in config.linked_defaults().items():
+        *parents, leaf = key.split('.')
+        table = reduce(lambda t, name: t.get(name, {}), parents, raw)
+        if table.get(leaf) == 'none' and value is not None:
+            taken.append(f'{key} = {json.dumps(value)}')
+    if not taken:
+        return ''
+    return (
+        f'{path}: "none" does not switch these settings off, it takes the default that follows '
+        f'the other settings: {", ".join(taken)}. Give a value to change it.'
+    )
 
 
 def _reads_instance(code: CodeType) -> bool:
@@ -339,7 +375,10 @@ def read_config_object(path: Path | str) -> Config:
     if orphans or mistyped:
         raise UnknownConfigKeyError(format_orphan_message(orphans, path, mistyped))
 
-    return structure_config(cfg, path)
+    config = structure_config(cfg, path)
+    if message := none_warning(cfg, config, path):
+        log.warning(message)
+    return config
 
 
 __all__ = [
@@ -348,6 +387,7 @@ __all__ = [
     'read_config_object',
     'read_config',
     'structure_config',
+    'none_warning',
     'field_path_kind',
     'find_key_problems',
     'format_orphan_message',
