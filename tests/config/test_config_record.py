@@ -7,7 +7,6 @@ use, and a file that says "none" for one of them gets one warning that names thi
 from __future__ import annotations
 
 import logging
-import math
 import tempfile
 import tomllib
 from functools import reduce
@@ -17,7 +16,7 @@ from pathlib import Path
 import attrs
 import pytest
 from helpers import PROTEUS_ROOT
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from proteus.config import Config, read_config, read_config_object, structure_config
@@ -52,6 +51,10 @@ def _leaves(cls, prefix=''):
 
 
 LEAVES = dict(_leaves(Config))
+STRIDE = 12
+# Settings that a start or the version check writes, whatever the file says.
+SET_BY_THE_START = ('config_version', 'params.offline', 'params.resume')
+GIVEN = 'given'
 
 
 def _put(raw, key, value):
@@ -77,63 +80,109 @@ def _none_warnings(caplog):
     return [r.getMessage() for r in caplog.records if 'does not switch' in r.getMessage()]
 
 
-def _other_value(field, value, draw):
-    """Another value of the type of a setting, not always one that the config accepts."""
+def _other_values(field, value):
+    """Other values to try for a setting, not all of them accepted by the config."""
     options = getattr(field.validator, 'options', None)
     if options:
-        return draw(st.sampled_from(sorted(options, key=str)))
-    if isinstance(value, bool) or field.type in (bool, bool | None):
-        return draw(st.booleans())
+        return [option for option in options if option != value]
+    if isinstance(value, bool):
+        return [not value]
+    if value is None:
+        return [0.5, 2, True, 'other']
+    if isinstance(value, str):
+        return ['none', 0.5, f'{value}_other']
     if isinstance(value, int):
-        return value + draw(st.integers(1, 3))
-    if isinstance(value, float) and math.isfinite(value):
-        return value * draw(st.floats(0.5, 2.0)) if value else draw(st.floats(0.0, 1.0))
-    return value
+        return [value + 1, value - 1]
+    if isinstance(value, float):
+        return [value * 1.5, value / 2, 0.5, 2.0]
+    return []
 
 
-@settings(
-    max_examples=60,
-    deadline=None,
-    derandomize=True,
-    suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
-)
-@given(data=st.data())
-def test_a_run_from_its_record_has_the_config_of_the_run(data):
-    """Every setting of a loaded record equals the setting of the run, for any accepted change
-    of the settings; a setting the run left unset holds the value the run used."""
-    changed = {
-        'escape.module': data.draw(st.sampled_from(['zephyrus', 'dummy', 'none'])),
-        'escape.zephyrus.scheme': data.draw(st.sampled_from(['dispatcher', 'el'])),
-        'atmos_clim.surface_d': data.draw(st.floats(1e-3, 1.0)),
-        'interior_energetics.solid_cond': data.draw(st.floats(1.0, 10.0)),
-        'outgas.lid_seal.delta_close': data.draw(st.floats(1.0, 1e5)),
-        'outgas.lid_seal.phi_close': data.draw(st.floats(0.01, 0.94)),
-    }
-    base = data.draw(st.sampled_from(['minimal', 'dummy', 'all_options']))
-    run = _config(changed, base)
-    for key in data.draw(st.lists(st.sampled_from(sorted(LEAVES)), max_size=25, unique=True)):
-        if key in changed or key in ('config_version', 'params.out.path'):
-            continue
-        value = _other_value(LEAVES[key], attrgetter(key)(run), data.draw)
-        try:
-            run = _config({**changed, key: value}, base)
-        except ValueError:
-            continue
-        changed[key] = value
-
-    with tempfile.TemporaryDirectory() as folder:
-        record = _run_start_and_read_written_config(run, Path(folder))
-
+def _assert_same_config(run, record):
+    """Every setting of a loaded record equals the setting of the run; a setting that the run
+    left unset and that follows other settings holds the value in use."""
     for key in LEAVES:
         old, new = attrgetter(key)(run), attrgetter(key)(record)
         if key in STEP_CAPS:
+            # a cap that is off is recorded as -1
             old, new = max(old, 0.0), max(new, 0.0)
         elif key == 'interior_energetics.aragog.allow_resume_law_change':
             old = False
         elif key in IN_USE and old is None:
             old = IN_USE[key](run)
         assert new == old, f'{key}: the run has {old!r}, its record gives {new!r}'
+
+
+@pytest.mark.parametrize('start', range(STRIDE))
+def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
+    """The record of a run in which every STRIDE-th setting has another value gives the same
+    settings; the settings without an accepted other value are a small part."""
+    keys = [key for key in sorted(LEAVES)[start::STRIDE] if key not in SET_BY_THE_START]
+    changed = {}
+    run = _config(changed)
+    for key in keys:
+        current = attrgetter(key)(run)
+        for value in _other_values(LEAVES[key], current):
+            if value == current:
+                continue
+            try:
+                run = _config({**changed, key: value})
+            except ValueError:
+                continue
+            changed[key] = value
+            break
+    assert len(changed) > 0.7 * len(keys), sorted(set(keys) - set(changed))
+    _assert_same_config(run, _run_start_and_read_written_config(run, tmp_path))
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    escape=st.sampled_from(['dispatcher', 'el', 'dummy', 'none']),
+    base=st.sampled_from(['minimal', 'dummy', 'all_options']),
+    skin=st.tuples(st.floats(1e-3, 1.0), st.floats(0.1, 10.0), st.floats(1.0, 10.0)),
+    seal=st.tuples(st.floats(1.0, 1e5), st.floats(0.01, 0.94)),
+    unset=st.fixed_dictionaries(
+        {key: st.sampled_from([None, 'none', GIVEN]) for key in IN_USE}
+    ),
+    clamp=st.booleans(),
+    tidal=st.booleans(),
+)
+def test_linked_settings_of_a_run_survive_its_record(
+    escape, base, skin, seal, unset, clamp, tidal
+):
+    """The settings that follow the escape scheme, the skin or the lid seal have the same
+    value in the run and in its record, given or left unset."""
+    changes = {'escape.module': escape}
+    if escape in ('dispatcher', 'el'):
+        changes = {
+            'escape.module': 'zephyrus',
+            'escape.zephyrus.scheme': escape,
+            'star.module': 'mors',
+            'star.mors.tracks': 'spada',
+        }
+    changes |= {
+        'atmos_clim.surface_d': skin[0],
+        'atmos_clim.surface_k': skin[1],
+        'interior_energetics.solid_cond': skin[2],
+        'outgas.lid_seal.delta_close': seal[0],
+        'outgas.lid_seal.phi_close': seal[1],
+    }
+    given_values = {
+        'accretion.remelt': 'full',
+        'escape.hill_clamp': clamp,
+        'escape.reservoir': 'pxuv' if escape == 'dispatcher' else 'bulk',
+        'escape.zephyrus.tidal': tidal,
+        'interior_energetics.aragog.lid_delta_on': 0.03,
+        'outgas.lid_seal.delta_open': 0.7 * seal[0],
+        'outgas.lid_seal.phi_open': seal[1] + 0.01,
+    }
+    changes |= {k: given_values[k] if how == GIVEN else how for k, how in unset.items()}
+    run = _config(changes, base)
+    with tempfile.TemporaryDirectory() as folder:
+        record = _run_start_and_read_written_config(run, Path(folder))
+    _assert_same_config(run, record)
     for key, in_use in IN_USE.items():
+        assert attrgetter(key)(record) is not None
         if key != 'interior_energetics.aragog.lid_delta_on':
             assert in_use(record) == in_use(run), key
 
@@ -252,8 +301,8 @@ def test_a_file_that_proteus_writes_gets_no_warning(tmp_path, caplog):
         *parents, leaf = key.split('.')
         assert leaf not in reduce(lambda t, name: t[name], parents, raw)
     with caplog.at_level(logging.WARNING):
-        _run_start_and_read_written_config(run, tmp_path)
         assert read_config_object(case) == run
+        _run_start_and_read_written_config(run, tmp_path)
     assert _none_warnings(caplog) == []
 
 

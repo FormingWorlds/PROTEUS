@@ -963,7 +963,12 @@ class Proteus:
         record = functools.partial(
             self.config.write,
             os.path.join(self.directories['output'], 'init_coupler.toml'),
-            overrides={**step_cap_overrides, **resume_laws.RECORD_OVERRIDES, **loaded},
+            overrides={
+                **self.config.linked_defaults(),
+                **step_cap_overrides,
+                **resume_laws.RECORD_OVERRIDES,
+                **loaded,
+            },
         )
         if not self.config.params.resume:
             record()
