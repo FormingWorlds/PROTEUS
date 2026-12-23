@@ -29,7 +29,7 @@ def phoenix_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(phoenix, 'GetFWLData', lambda: tmp_path)
 
-    def write(teffs=(5700, 5800, 5900), loggs=(4.0, 4.5, 5.0), composition=('-0.0', '+0.0')):
+    def write(teffs=(5800,), loggs=(4.0, 4.5, 5.0), composition=('-0.0', '+0.0')):
         FeH, alpha = composition
         folder = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=tmp_path)
         folder = folder / f'FeH{FeH}_alpha{alpha}'
@@ -77,29 +77,15 @@ class ToyTrack:
         """Radius [R_sun] at `age` [yr]."""
         return self.at(age)[1]
 
-    def BaraffeLuminosity(self, age):
-        """Luminosity [L_sun] at `age` [yr]."""
-        return self.at(age)[2] / 3.828e33
-
     def BaraffeSolarConstant(self, age, sep):
         """Bolometric flux [W m-2] at `age` [yr] and `sep` [au]."""
         return self.at(age)[2] * 1e-7 / (4 * np.pi * (sep * 1.495978707e11) ** 2)
 
 
 @pytest.fixture
-def toy_mors(monkeypatch):
-    """Stand-in for the `mors` module whose two track classes are `ToyTrack`."""
-    fake = SimpleNamespace(
-        Star=ToyTrack,
-        BaraffeTrack=ToyTrack,
-        ModernSpectrumLoad=lambda path, backup: np.loadtxt(path, unpack=True),
-    )
+def star_data(monkeypatch, phoenix_files):
+    """Toy MORS tracks and the PHOENIX files for the toy star today."""
+    fake = SimpleNamespace(Star=ToyTrack, BaraffeTrack=ToyTrack)
     monkeypatch.setitem(sys.modules, 'mors', fake)
-    return fake
-
-
-@pytest.fixture
-def star_data(toy_mors, phoenix_files):
-    """Toy tracks and the toy PHOENIX files that a star of 1 solar mass needs today."""
     phoenix_files()
-    return toy_mors
+    return fake

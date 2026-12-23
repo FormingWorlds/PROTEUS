@@ -15,7 +15,6 @@ Testing standards:
 from __future__ import annotations
 
 import csv
-import shutil
 import tempfile
 from functools import lru_cache
 from pathlib import Path
@@ -37,9 +36,8 @@ PC_CM = 3.0856775814913673e18
 
 
 @pytest.fixture
-def make_run():
+def make_run(request):
     """Factory of a PROTEUS object with a star of an evolution track, ready for its stellar step."""
-    folders = []
 
     def make(mass, source='phoenix', name=None, age_now=4.567, starspec=0.0, orbit=1.0):
         from proteus import Proteus
@@ -47,10 +45,11 @@ def make_run():
         from proteus.utils.coupler import ZeroHelpfileRow
 
         # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path
-        folders.append(tempfile.mkdtemp(prefix='star'))
+        folder = tempfile.TemporaryDirectory(prefix='star')
+        request.addfinalizer(folder.cleanup)
         run = Proteus(config_path=str(ROOT / 'input' / 'dummy.toml'))
         cfg = run.config
-        cfg.params.out.path, cfg.params.offline = folders[-1] + '/out', True
+        cfg.params.out.path, cfg.params.offline = folder.name + '/out', True
         cfg.params.dt.starspec, cfg.params.dt.starinst = starspec, 0.0
         cfg.star.module, cfg.star.mass = 'mors', mass
         cfg.star.mors.star_name, cfg.star.mors.spectrum_source = name, source
@@ -63,9 +62,7 @@ def make_run():
         init_star(run)
         return run
 
-    yield make
-    for folder in folders:
-        shutil.rmtree(folder)
+    return make
 
 
 def _step(run, age):
@@ -87,12 +84,9 @@ def _spectrum(run, age):
     return _file(run, age)
 
 
-def _track(run, age):
-    """Teff [K], radius [cm] and luminosity [erg s-1] of the track at `age` [yr]."""
-    teff, radius, lum = (
-        run.stellar_track.Value(age / 1e6, k) for k in ('Teff', 'Rstar', 'Lbol')
-    )
-    return float(teff), float(radius) * 6.957e10, float(lum)
+def _track(run, age, key):
+    """Track temperature [K] or luminosity [erg s-1] at `age` [yr]."""
+    return float(run.stellar_track.Value(age / 1e6, key))
 
 
 # ---------------------------------------------------------------------------
@@ -183,12 +177,12 @@ def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validati
         for age in ages:
             wl, fl = _spectrum(run, age)
             total.append(np.trapezoid(fl, wl))
-            flux = _track(run, age)[2] / (4 * np.pi * AU_CM**2)
+            flux = _track(run, age, 'Lbol') / (4 * np.pi * AU_CM**2)
             assert total[-1] == pytest.approx(flux, rel=1e-6), (mass, age)
             assert run.hf_row['F_ins'] == pytest.approx(flux * 1e-3, rel=1e-6), (mass, age)
             assert wl[-1] == pytest.approx(1e6, rel=1e-6) and fl.min() >= 0
         fine = np.geomspace(ages[0], ages[-1], 60)
-        lum = [_track(run, age)[2] for age in fine]
+        lum = [_track(run, age, 'Lbol') for age in fine]
         curves[mass] = fine, np.array(lum) / (4e3 * np.pi * AU_CM**2), np.array(total) * 1e-3
 
     def figure():
@@ -211,11 +205,9 @@ def _colour_of_young_stars(teff):
     return np.interp(teff, table['teff_K'][::-1], table['V_Ks'][::-1])
 
 
-def _young_colours(make_run, masses, age=1e7):
-    """Teff [K] and V-Ks [mag] of stars of `masses` [M_sun] at `age` [yr]."""
-    runs = [make_run(mass) for mass in masses]
-    teff = [_track(run, age)[0] for run in runs]
-    return np.array(teff), np.array([_colour(*_spectrum(run, age), 'K') for run in runs])
+def _colours(runs, age):
+    """V-Ks [mag] of each star at `age` [yr]."""
+    return np.array([_colour(*_spectrum(run, age), 'K') for run in runs])
 
 
 @pytest.mark.reference_pinned
@@ -224,12 +216,13 @@ def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run, validatio
     """V-Ks at 10 Myr agrees within 0.10 mag with Pecaut & Mamajek (2013), Table 6, at the Teff
     of the track, for 6 stars of 0.1 to 1.2 solar masses. The colour of the same stars today
     misses it by more than 0.2 mag, so the test can tell the two apart."""
-    masses = (0.1, 0.4, 0.6, 0.8, 1.0, 1.2)
+    runs = [make_run(mass) for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2)]
     table = _table('pecaut_mamajek_2013_table6.csv')
-    teff, colour = _young_colours(make_run, masses)
+    teff = np.array([_track(run, 1e7, 'Teff') for run in runs])
+    colour = _colours(runs, 1e7)
     published = _colour_of_young_stars(teff)
     np.testing.assert_allclose(colour, published, atol=0.10, rtol=0)
-    _, today = _young_colours(make_run, masses, age=4.567e9)
+    today = _colours(runs, 4.567e9)
     assert np.abs(today - published).min() > 0.2
 
     def figure():
@@ -260,7 +253,8 @@ def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_
     Distance 136.2 pc (Melis et al. 2014), E(B-V) = 0.04, A_V = 3.1 E(B-V), E(V-K) = 2.75 E(B-V).
     """
     table, e_bv, stars = _table('kamai_2014_table2.csv'), 0.04, []
-    for mass in (0.6, 0.8, 1.0, 1.2):
+    masses = (0.6, 0.8, 1.0, 1.2)
+    for mass in masses:
         run = make_run(mass)
         wl, fl = _spectrum(run, 1e8)
         v = _mag(wl, fl * (AU_CM / (136.2 * PC_CM)) ** 2, 'V') + 3.1 * e_bv
@@ -292,12 +286,12 @@ def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_
         return fig
 
     validation_plot(figure, 'star_photosphere_pleiades')
-    _plot_colour_over_age(make_run, validation_plot, stars[4])
+    _plot_colour_over_age(make_run, validation_plot, dict(zip(masses, stars[4])))
 
 
 def _plot_colour_over_age(make_run, validation_plot, pleiades):
     """Plot V-Ks from 3 Myr to today for 6 stars, with the published colours at 10 and 100 Myr;
-    `pleiades` holds the latter for 0.6, 0.8, 1.0 and 1.2 solar masses."""
+    `pleiades` maps mass [M_sun] to V-K [mag] at 100 Myr."""
     ages, curves = np.append(np.geomspace(3e6, 4e9, 60), 4.567e9), {}
     for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2):
         light = make_run(mass).star_light
@@ -313,8 +307,8 @@ def _plot_colour_over_age(make_run, validation_plot, pleiades):
             style = {'color': line.get_color(), 'mfc': 'none', 'ms': 8, 'ls': 'none'}
             ax.plot(ages[[0, -1]] / 1e6, [colour[-1]] * 2, ':', lw=1.2, color=line.get_color())
             ax.plot(10, young, 'o', **style)
-            if mass >= 0.6:
-                ax.plot(100, pleiades[(0.6, 0.8, 1.0, 1.2).index(mass)], 's', **style)
+            if mass in pleiades:
+                ax.plot(100, pleiades[mass], 's', **style)
         ax.set(xscale='log', xlabel='Age [Myr]', ylabel='V $-$ K$_s$ [mag]')
         _legend(fig, ax, ncols=6, columnspacing=1.0, title=r'Mass [M$_\odot$]')
         return fig
@@ -369,9 +363,9 @@ def test_the_young_sun_agrees_with_claire_et_al(make_run, validation_plot):
     validation_plot(figure, 'star_photosphere_young_sun')
 
 
-def _share_above(wl, fl, edge=2500.0):
-    """Share of the light above `edge` [nm]."""
-    far = wl >= edge
+def _share_above(wl, fl):
+    """Share of the light at and above 2500 nm."""
+    far = wl >= 2500.0
     return np.trapezoid(fl[far], wl[far]) / np.trapezoid(fl, wl)
 
 
@@ -387,7 +381,7 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
     np.testing.assert_allclose(shares[1], shares[0], rtol=1e-6)
     assert shares[0][1] == pytest.approx(0.075, abs=0.005)
     assert shares[0][-1] == pytest.approx(0.035, abs=0.005)
-    black = [_share_above(wl, _black_body(wl, _track(near, age)[0])) for age in ages]
+    black = [_share_above(wl, _black_body(wl, _track(near, age, 'Teff'))) for age in ages]
     np.testing.assert_allclose(shares[0], black, atol=0.01, rtol=0)
 
     def figure():
@@ -395,7 +389,7 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
 
         fig, ax = plt.subplots(figsize=(7.0, 4.8))
         fine = np.geomspace(ages[0], ages[-1], 60)
-        teff = [_track(near, age)[0] for age in fine]
+        teff = [_track(near, age, 'Teff') for age in fine]
         ax.plot(fine / 1e6, [100 * _share_above(wl, _black_body(wl, t)) for t in teff])
         ax.lines[0].set_label('black body')
         ax.plot(ages / 1e6, 100 * np.array(shares[0]), 'o', ms=9, mfc='none', label='1 au')

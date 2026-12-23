@@ -115,8 +115,8 @@ def _spectra(ax, light, empty: bool) -> dict:
     return {'wavelength_nm': middle, **columns}
 
 
-def _rows(stars: dict, empty: bool):
-    """Figure with 1 row per star, and the numbers behind it."""
+def _rows(out_path, stars: dict, empty: bool):
+    """Save a figure with 1 row per star and return the numbers behind it."""
     fig, axes = plt.subplots(len(stars), 1, figsize=(8.0, 9.6), sharex=True)
     table = {}
     for ax, letter, (title, arguments) in zip(axes, 'abc', stars.items()):
@@ -128,16 +128,15 @@ def _rows(stars: dict, empty: bool):
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncols=6, fontsize=11,
                columnspacing=1.2, handlelength=1.4)  # fmt: skip
-    return fig, table
+    fig.savefig(out_path)
+    return table
 
 
 def make_grid(out_path, masses) -> dict:
     """Spectra of 3 stars of `masses` [M_sun] at 6 ages, with a PHOENIX spectrum today."""
     title = '{} M$_\\odot$: {} at 10 Myr, {} at 4.6 Gyr'
     stars = {title.format(m, *TYPES[m]): (m,) for m in masses}
-    fig, table = _rows(stars, empty=True)
-    fig.savefig(out_path)
-    return table
+    return _rows(out_path, stars, empty=True)
 
 
 def make_observed(out_path) -> dict:
@@ -146,9 +145,7 @@ def make_observed(out_path) -> dict:
         f'{name}, {star[0]:.2g} M$_\\odot$, today {1e3 * star[3]:.0f} Myr old': star
         for name, star in OBSERVED.items()
     }
-    fig, table = _rows(stars, empty=False)
-    fig.savefig(out_path)
-    return table
+    return _rows(out_path, stars, empty=False)
 
 
 def make_joins(out_path) -> dict:

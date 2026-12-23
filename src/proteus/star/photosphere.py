@@ -87,7 +87,7 @@ class StarLight:
         self.now = self.state(age_now)
 
         wl, first = np.unique(wl, return_index=True)  # increasing, each wavelength once
-        fl = np.where(fl[first] > FLUX_MIN, fl[first], FLUX_MIN)
+        fl = np.fmax(fl[first], FLUX_MIN)
         if not (wl[0] > 0 and np.isfinite(wl).all() and np.isfinite(fl).all()):
             raise ValueError(
                 'The stellar spectrum of today has a wavelength or flux out of range'

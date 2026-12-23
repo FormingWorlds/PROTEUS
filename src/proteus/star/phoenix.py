@@ -153,6 +153,13 @@ def ln_planck_ratio(wl, teff: float, teff_ref: float):
     return x_ref - x + np.log(np.expm1(-x_ref) / np.expm1(-x))
 
 
+def _weights(grid, value):
+    """Grid points with positive interpolation weight for a value inside the grid."""
+    i = min(np.searchsorted(grid, value, side='right') - 1, len(grid) - 2)
+    x = (value - grid[i]) / (grid[i + 1] - grid[i])
+    return [(grid[j], w) for j, w in ((i, 1 - x), (i + 1, x)) if w > 0]
+
+
 class PhoenixGrid:
     """PHOENIX spectra at the stellar surface for one composition, at any Teff and log g.
 
@@ -186,16 +193,12 @@ class PhoenixGrid:
         """Wavelengths [nm] and ln(flux) at `teff` [K] and `logg`."""
         if not (0 < teff < np.inf and np.isfinite(logg)):
             raise ValueError(f'PHOENIX needs a Teff above 0 and a log g, got {teff} and {logg}')
-        nodes = []
-        for value, grid in ((teff, PHOENIX_TEFF), (logg, LOGG_GRID)):
-            value = np.clip(value, grid[0], grid[-1])
-            i = min(np.searchsorted(grid, value, side='right') - 1, len(grid) - 2)
-            x = (value - grid[i]) / (grid[i + 1] - grid[i])
-            nodes.append([(grid[j], w) for j, w in ((i, 1 - x), (i + 1, x)) if w > 0])
-        files = [(self._read(t, g), a * b) for t, a in nodes[0] for g, b in nodes[1]]
+        edge = np.clip(teff, PHOENIX_TEFF[0], PHOENIX_TEFF[-1])
+        temperatures = _weights(PHOENIX_TEFF, edge)
+        gravities = _weights(LOGG_GRID, np.clip(logg, LOGG_GRID[0], LOGG_GRID[-1]))
+        files = [(self._read(t, g), a * b) for t, a in temperatures for g, b in gravities]
         wl = files[0][0]['wl'] if key == 'spectrum' else WL_MID
         ln_flux = sum(weight * file[key] for file, weight in files)
-        edge = np.clip(teff, PHOENIX_TEFF[0], PHOENIX_TEFF[-1])
         return wl, ln_flux + ln_planck_ratio(wl, teff, edge)
 
     def ln_bins(self, teff: float, logg: float) -> np.ndarray:

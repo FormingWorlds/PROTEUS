@@ -191,21 +191,21 @@ def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_modu
     shape = planck_lambda(wl_x, T_STAR) * np.where(wl_x > 5500.0, 5.0, 1.0)
     path = tmp_path / 'model.txt'
     np.savetxt(path, np.column_stack([wl_x, shape]))
-    _write_planck_sflux(tmp_path / 'short', 5500.0)
+    short_wl, _ = _write_planck_sflux(tmp_path / 'short', 5500.0)
     data = tmp_path / 'long' / 'data'
     data.mkdir(parents=True)
-    wl = np.append(np.geomspace(300.0, 5500.0, 400), np.geomspace(5500.0, 1.0e6, 300)[1:])
+    wl = np.append(short_wl, np.geomspace(short_wl[-1], 1.0e6, 300)[1:])
     np.savetxt(
         data / '100.sflux',
         np.column_stack([wl, 1.0e-10 * planck_lambda(wl, T_STAR)]),
         header='WL(nm) Flux, t_star = 1.00e+07 yr, black body above 5.50000000e+03 nm',
     )
 
-    joined = stellar_spectrum(str(tmp_path / 'long'), str(path), T_STAR, 1.4e4, 'Test')
-    expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
-    assert np.interp(1.0e4, *joined) == pytest.approx(expected, rel=2e-2)
     for extension in (str(path), None):
         got = stellar_spectrum(str(tmp_path / 'long'), extension, T_STAR, 1.4e4, 'Test')
+        if extension is not None:
+            expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
+            assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
         want = stellar_spectrum(str(tmp_path / 'short'), extension, T_STAR, 1.4e4, 'Test')
         np.testing.assert_allclose(got, want, rtol=1e-7)
 

@@ -38,23 +38,22 @@ ALL_TEFF = tuple(range(3700, 5901, 100))
 @pytest.fixture
 def grid(phoenix_files):
     """Toy PHOENIX grid for every age of the toy star, plus the cool and the hot edge."""
-    phoenix_files(teffs=(2300, 2400), loggs=(3.5, 4.0, 5.5, 6.0))
-    phoenix_files(teffs=(11800, 12000), loggs=(3.5, 4.0, 5.5, 6.0))
+    phoenix_files(teffs=(2300, 2400, 11800, 12000), loggs=(3.5, 4.0, 5.5, 6.0))
     return PhoenixGrid(phoenix_files(teffs=ALL_TEFF, loggs=(4.0, 4.5)), 0.0, 0.0)
 
 
-def _today(grid, n_short=60):
+def _today(grid):
     """Spectrum today at 1 au of the toy star, with a flat part from 1 to 300 nm."""
     teff, radius, _ = ToyTrack.at(NOW)
     wl, fl = grid.spectrum(teff, log_g(1.0, radius))
     fl = fl * (radius * 6.957e8 / 1.495978707e11) ** 2
-    short = np.geomspace(1.0, 299.0, n_short)
-    return np.append(short, wl), np.append(np.full(n_short, 1e-3 * fl[0]), fl)
+    short = np.geomspace(1.0, 299.0, 60)
+    return np.append(short, wl), np.append(np.full(short.size, 1e-3 * fl[0]), fl)
 
 
-def _light(grid, tracks='spada', **kwargs):
+def _light(grid, tracks='spada'):
     """Light of the toy star."""
-    return StarLight(ToyTrack(), tracks, 1.0, NOW, grid, *_today(grid), **kwargs)
+    return StarLight(ToyTrack(), tracks, 1.0, NOW, grid, *_today(grid))
 
 
 # ---------------------------------------------------------------------------
@@ -114,9 +113,10 @@ def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
 @pytest.mark.parametrize(
     'teff, logg', [(0.0, 4.5), (-5800.0, 4.5), (np.nan, 4.5), (np.inf, 4.5), (5800.0, np.nan)]
 )
-def test_a_star_without_a_valid_teff_or_log_g_is_refused(grid, teff, logg):
+def test_a_star_without_a_valid_teff_or_log_g_is_refused(tmp_path, teff, logg):
     """A Teff that is zero, negative or not finite, or a log g that is not finite, stops the run
     before any file is read."""
+    grid = PhoenixGrid(tmp_path, 0.0, 0.0)
     with pytest.raises(ValueError, match='Teff above 0'):
         grid.spectrum(teff, logg)
     assert grid._files == {}
