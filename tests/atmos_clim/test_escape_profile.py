@@ -261,7 +261,9 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
         elif cp == 'never written':
             ds.createVariable('cp', 'f8', ('nlev_c',))
         elif cp == 'text':
-            ds.createVariable('cp', 'S1', ('nlev_c',))[:] = np.full(n, b'x')
+            ds.createVariable('cp', 'S1', ('nlev_c',))[:] = b'x'
+        elif cp == 'string':
+            ds.createVariable('cp', str, ())[...] = 'N/A'
         height = 'z' if janus else 'r'
         ds.createVariable(height, 'f8', ('nlev_c',))[:] = r_or_z
         ds.createVariable(height + 'l', 'f8', ('nlev_l',))[:] = np.interp(
@@ -338,7 +340,7 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
         np.testing.assert_allclose(resumed.escape_profile['vmr'][gas], x, rtol=1e-15)
 
 
-@pytest.mark.parametrize('cp', [False, 'never written', 'text', 'damaged'])
+@pytest.mark.parametrize('cp', [False, 'never written', 'text', 'string', 'damaged'])
 def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, caplog, cp):
     """The heat capacity only feeds a diagnostic, so without it the column is complete."""
     from proteus.atmos_clim.escape_profile import restore_escape_profile
@@ -355,7 +357,8 @@ def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, ca
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
-    assert 'cp' not in resumed.escape_profile and not caplog.records
+    assert 'cp' not in resumed.escape_profile
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     np.testing.assert_allclose(resumed.escape_profile['r'], r[::-1], rtol=1e-15)
 
 

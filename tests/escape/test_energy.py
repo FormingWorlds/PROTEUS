@@ -159,10 +159,7 @@ def test_a_branch_with_its_own_energy_limit_records_zero():
     [({'F_xuv': 1e-3, 'F_int': 1e5}, True), ({'F_xuv': 0.0, 'F_int': 5e5}, False)],
 )
 def test_the_luminosity_capped_residual_records_zero(state, binds):
-    """ZEPHYRUS reports its residual rate as boil-off, and that rate has an energy limit.
-
-    The limit applies to the residual whether or not it lowers the rate of the step.
-    """
+    """The residual rate counts as boil-off and has an energy limit, also where it does not bind."""
     settings = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
     if not binds:
         settings['kappa_photo'] = 1.0
@@ -178,9 +175,9 @@ def test_gas_heat_integrates_the_heat_capacity_along_the_column():
     """cp rising linearly with T integrates to the difference of the squares.
 
     With cp = a T the heat is a (T_surf^2 - T_out^2) / 2 as long as the levels
-    are linear in T. The outflow colder or warmer than the top level keeps the
-    cp of the nearest level, and without cp the gas counts as diatomic with the
-    particle mass of the lowest level.
+    are linear in T. Outside the range of the column the cp of the nearest level
+    holds, and without cp the gas counts as diatomic with the particle mass of
+    the lowest level.
     """
     T = np.linspace(3000.0, 1000.0, 41)
     mmw = np.linspace(1.0, 3.0, T.size) * M_H2 / Avogadro
@@ -273,18 +270,16 @@ def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
     mean over the orbit, which grows as 1 / sqrt(1 - e^2). Their plain product
     gives a ratio 13 percent too high at e = 0.06 and 3.5 times too high at e = 0.5.
     """
-    radius, F_ins = 6.0e6, 1.0e5  # Hill radius [m] and flux [W m-2] of the circular orbit
-    args = {'mass': 6e24, 'radius': radius, 'rate': 1.0e14, 'F_int': 0.0, 'T_out': 1000.0}
-    ratio = [
-        energy_ratio(
-            *_state(r_hill=(1.0 - x) * radius, F_bol=F_ins / np.sqrt(1.0 - x**2), e=x, **args),
-            T_surf=3000.0,
-            cp=np.zeros(5),
-        )
-        for x in (0.0, e)
-    ]
-    assert ratio[0] > 0.0
-    assert ratio[1] == pytest.approx(ratio[0], rel=1e-12)
+    radius, F_ins, F_int = 6.0e6, 1.0e5, 2.0e4  # [m], [W m-2]; r_H = radius on the circle
+
+    def ratio_at(e):
+        r_hill, flux = (1.0 - e) * radius, F_ins / np.sqrt(1.0 - e**2)
+        inputs, result = _state(6e24, radius, r_hill, 1.0e14, flux, F_int, 1000.0, e)
+        return energy_ratio(inputs, result, T_surf=3000.0, cp=np.zeros(5))
+
+    circular = ratio_at(0.0)
+    assert circular > 0.0
+    assert ratio_at(e) == pytest.approx(circular, rel=1e-12)
 
 
 def test_the_heat_of_the_gas_changes_no_other_column():
@@ -293,8 +288,9 @@ def test_the_heat_of_the_gas_changes_no_other_column():
     for change in ({'cp': None}, {'T_surf': np.nan}):
         row = _dispatch('g8_7', **change)
         assert row['esc_energy_ratio'] != pytest.approx(stored['esc_energy_ratio'], rel=0.1)
-        for key in set(stored) - {'esc_energy_ratio', 'T_surf'}:
-            assert row[key] == stored[key] or np.isnan(row[key]) and np.isnan(stored[key]), key
+        for key in stored.keys() - {'esc_energy_ratio', 'T_surf'}:
+            assert np.array_equal(row[key], stored[key], equal_nan=True), key
+    assert np.isnan(row['esc_energy_ratio'])
 
 
 @pytest.mark.physics_invariant
@@ -349,4 +345,4 @@ def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
     text = f'At 22 yr the gas loss needs {ratio} times the power that star and interior give'
-    assert (text in caplog.text) is logged
+    assert (text in caplog.text) is logged and len(caplog.records) == int(logged)
