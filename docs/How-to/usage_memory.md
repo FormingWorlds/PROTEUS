@@ -6,13 +6,14 @@ This page tells you how much memory a PROTEUS run needs, which 3 environment var
 
 A run with AGNI, Aragog and Zalmoxis needs about 5 GiB at its peak. The peak lasts a few seconds, during an update of the interior structure. Between the updates the run stays at a lower level, the plateau.
 
-| Run | Peak [MiB] | Plateau [MiB] | Private part of the plateau [MiB] |
-|---|---|---|---|
-| 1 Earth mass | 4808 | 4028 to 4137 | 3564 to 3673 |
-| 10 Earth masses | 4930 | 4118 to 4257 | 3653 to 3792 |
-| 1 Earth mass, with the 3 variables below | 4409 | 3631 to 3707 | 3164 to 3240 |
+| Run | Rows | Peak [MiB] | Plateau [MiB] | Private part of the plateau [MiB] |
+|---|---|---|---|---|
+| 1 Earth mass | 51 | 4808 | 4028 to 4137 | 3564 to 3673 |
+| 10 Earth masses | 51 | 4930 | 4118 to 4257 | 3653 to 3792 |
+| 1 Earth mass, first 16 rows | 16 | 4761 | 4058 to 4111 | 3594 to 3647 |
+| 1 Earth mass, first 16 rows, with the 3 variables below | 16 | 4409 | 3631 to 3707 | 3164 to 3240 |
 
-The values are the resident memory of the process: all memory that it holds in RAM. The plateau is the range from row 7 of `runtime_helpfile.csv` to the last row. The runs used Zalmoxis 26.12.10, AGNI with 64 spectral bands and 50 levels, and CALLIOPE, on 1 core of an AMD EPYC 7713 under Linux. The first 2 have 51 rows, the third has 16. A run with other modules, more bands or more species needs another amount, so measure 1 run of your own set-up before you start many.
+The values are the resident memory of the process: all memory that it holds in RAM. Rows are the rows of `runtime_helpfile.csv`, 1 for each step of the run; the plateau is the range from row 7 to the last one. The runs used Zalmoxis 26.12.10, AGNI with 64 spectral bands and 50 levels, and CALLIOPE, on 1 core of an AMD EPYC 7713 under Linux. A run with other modules, more bands or more species needs another amount, so measure 1 run of your own set-up before you start many.
 
 Give each run a limit above its peak, not above its plateau: a job that passes its limit for a moment can be stopped.
 
@@ -26,7 +27,7 @@ export MALLOC_TRIM_THRESHOLD_=262144
 export MALLOC_MMAP_THRESHOLD_=262144
 ```
 
-The `_` at the end of the last 2 names is part of the name. The variables control `malloc`, the function of the C library that gives memory to a program. They change no result: the first 16 rows of the 1 Earth mass run are equal to the last bit with and without them, except the wall time.
+The `_` at the end of the last 2 names is part of the name. The variables control `malloc`, the function of the C library that gives memory to a program. In the 16 rows of the table they lower the peak by 352 MiB and the plateau by about 400 MiB, and every column except the wall time is equal to the last bit.
 
 - `MALLOC_ARENA_MAX=1` keeps 1 pool of free memory for all threads. By default threads get pools of their own, and free memory in one pool is of no use to the others.
 - `MALLOC_TRIM_THRESHOLD_=262144` returns free memory at the top of the pool to the system when it is larger than 256 KiB.
