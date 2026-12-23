@@ -522,9 +522,8 @@ def test_the_row_and_the_mesh_file_hold_the_same_slid_structure(tmp_path):
     run.step(0.30, 260.0)
     assert run.row['struct_slide_q'] == pytest.approx(0.0, abs=1e-30)
     assert run.row['R_int'] == pytest.approx(0.99 * R_INT, rel=1e-14)
-    # The gas of 300 bar at R_INT has 300 / 0.99^4 bar at the radius of the solve.
-    end = 2.0 * 280.0e5 - 300.0e5 / 0.99**4
-    assert run.state.grid[-1, 1] == pytest.approx(end, rel=1e-12)
+    # The gas mass fell by 20 parts in 300, so 260 parts are left at the radius of the row.
+    assert run.state.grid[-1, 1] == pytest.approx(260.0e5, rel=1e-12)
     run.solve(0.988)
     run.end_row()
     run.step(0.25, 240.0)

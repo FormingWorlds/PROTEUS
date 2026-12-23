@@ -18,7 +18,7 @@ The surface has a similar error. The melt at the top of the mantle follows an ad
 
 The interior needs the grid at the end of its step, but the melt fraction $\Phi$ and the surface pressure $P_s$ are known only at the start. PROTEUS continues their last change over the real step, the first-order predictor of Piperno & Farhat (2000)[^cite-pipernofarhat2000]. It reads the change over at least half of the step, so a very short last row cannot give a wild value. The predicted $\Phi$ stays between 0 and 1. A planet without an atmosphere has $P_s$ = 1 atm in the grid.
 
-The surface pressure is the weight of the atmosphere on 1 m², $P_s = M_\mathrm{atm}\, g / (4 \pi R^2)$, with the mass of the atmosphere $M_\mathrm{atm}$, the gravity $g$ and the planet radius $R$. The mass grows or falls smoothly, but a structure solve corrects $R$ and $g$ in one row, and $P_s$ jumps with them. PROTEUS therefore continues the mass: it converts the last pressures to the radius and the gravity of the row, continues their change (within a factor of 2 of the row), and converts the result to the radius of the moved grid. In GJ 9827 d with steps of 100,000 yr, a straight line through the pressures themselves ends 80 bar too low in the step after a solve, and the surface temperature is 0.8 K too low there; with the mass, the pressure is right to 1 bar.
+The surface pressure is the weight of the atmosphere on 1 m², $P_s = M_\mathrm{atm}\, g / (4 \pi R^2)$, with the mass of the atmosphere $M_\mathrm{atm}$, the gravity $g$ and the planet radius $R$. The mass grows or falls smoothly, but a structure solve corrects $R$ and $g$ in one row, and $P_s$ jumps with them. PROTEUS therefore continues the mass: it continues the change of $M_\mathrm{atm}$ in the last rows, multiplies the pressure of the row by the ratio of the new mass to the old one (between 1/2 and 2), and converts the result to the radius of the moved grid. In GJ 9827 d with steps of 100,000 yr, a straight line through the pressures themselves ends 80 bar too low in the step after a solve, and the surface temperature is 0.8 K too low there; with the mass, the pressure is right to 1 bar.
 
 Each step computes the grid again from the 2 solves. An error of the prediction in one step does not add to the grid of the next one.
 
@@ -56,7 +56,8 @@ A run of the planet GJ 9827 d (3 Earth masses) with a melt fraction of 0.304 tak
 - **Change of speed.** The contraction per change of $\Phi$ is not constant. The grid runs ahead of the next solve when the contraction slows down, and behind it when the contraction speeds up. The next solve corrects this in one step.
 - **Shortened step.** When the interior solver fails and tries again with a shorter step, the grid stays the one for the end of the planned step. The next step corrects this.
 - **Failed solve.** PROTEUS keeps the previous structure, and the grid goes on from the last good solve.
-- **Grid that is no planet.** The run stops when the radius does not rise outwards, when the pressure does not fall outwards, when a value is not finite, when the surface pressure is below 0, or when the mass below a node differs from that of the solve by more than 0.1 % of the mantle mass.
+- **Grid of another structure.** The run stops when `data/zalmoxis_output.dat` does not have the radii of the row, as after a failed solve that a full disk kept from being taken back.
+- **Grid that is no planet.** The run stops when the radius does not rise outwards, when the pressure does not fall outwards, when a value is not finite, when the surface pressure is below 0, when a density is not above 0, or when the mass below a node differs from that of the solve by more than 0.1 % of the mantle mass.
 
 ## What a run writes
 

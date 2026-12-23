@@ -15,7 +15,8 @@ mass and radius by the same amount, because dP/dm = -G m / (4 pi r^4) holds no p
 (Zhang & Rogers (2022), Eqs. 1 and 2, https://doi.org/10.3847/1538-4357/ac8e65).
 Phi and P_s are the values expected at the end of the step. P_s is the weight of the atmosphere
 per area, M_atm g / (4 pi R^2). A solve corrects the radius and the mass of the interior in one
-row, so the trend is that of the mass M_atm; the slid grid gives R and g.
+row, so the trend is that of the mass M_atm: the pressure of the row is scaled with the change
+of M_atm and with R^-4, at a fixed interior mass, to the radius of the slid grid.
 
 The slid grid replaces ``zalmoxis_output.dat``, so that file always holds the grid of the row.
 A file that is not the grid written last is a new solve.
@@ -123,7 +124,8 @@ def slid_mesh(
     ------
     RuntimeError
         If q is outside 0..2, the radius does not rise or the pressure does not fall
-        outwards, a value is not finite, or a node misses the mass below it in the solve.
+        outwards, a value is not finite, a density is not above 0, or a node misses the mass
+        below it in the solve.
     """
     old, mesh = solve.mesh, solve.mesh.copy()
     misfit = 0.0
@@ -148,13 +150,15 @@ def slid_mesh(
         and (np.diff(mesh[:, 0]) > 0.0).all()
         and (np.diff(mesh[:, 1]) < 0.0).all()
         and mesh[-1, 1] >= 0.0
+        and (mesh[:, 2] > 0.0).all()
         and misfit <= MASS_MISFIT_MAX
     ):
         raise RuntimeError(
             f'The grid between two structure solves is not a hydrostatic mantle: q = {q!r}, '
             f'P_surf = {P_surf!r} Pa, smallest radius step {np.diff(mesh[:, 0]).min():.3e} m, '
-            f'largest pressure step {np.diff(mesh[:, 1]).max():.3e} Pa, mass below a node '
-            f'misses {misfit:.1e} of the mantle mass.'
+            f'largest pressure step {np.diff(mesh[:, 1]).max():.3e} Pa, smallest density '
+            f'{mesh[:, 2].min():.3e} kg m-3, mass below a node misses {misfit:.1e} of the '
+            'mantle mass.'
         )
     return mesh
 
@@ -164,41 +168,44 @@ def state_at_step_end(
 ) -> tuple[float, float]:
     """Melt fraction [1] and surface pressure [bar] expected at the end of the next step.
 
-    The surface pressure is that of the expected atmosphere mass at the radius and the gravity
-    of ``hf_row``; the pressures of the earlier rows are first put on these 2 values.
+    The surface pressure is that of ``hf_row``, scaled with the expected change of the mass of
+    the atmosphere; it holds at the radius and the gravity of ``hf_row``.
     Linear continuation of the last rows over the real step, the first-order predictor of
     Piperno & Farhat (2000), Eq. 2 (https://doi.org/10.1080/12506559.2000.10511480). The change
     is read over at least half of ``dt``, so a short last row is not extrapolated far. Rows
     before the last giant impact do not count. Phi stays in 0..1 and the surface pressure within
-    a factor of 2 of the row. A row, a step or a trend that is not finite, or a surface pressure
-    below 0, raises a RuntimeError.
+    a factor of 2 of the row. A step or a value of these rows that is negative or not finite
+    raises a RuntimeError.
 
     Parameters
     ----------
     hf_row : dict
-        Row the step starts from, with ``R_int`` [m] and ``gravity`` [m s-2].
+        Row the step starts from, with ``M_atm`` [kg] and ``P_surf`` [bar].
     hf_all : pandas.DataFrame or None
         Helpfile table up to that row.
     dt : float
         Length of the step [yr].
     """
-    now = np.array([hf_row['Time'], hf_row['Phi_global'], hf_row['P_surf']], dtype=float)
-    end = now[1:]
-    if hf_all is not None and dt > 0.0:
-        P_row = hf_all['P_surf'] * (hf_all['R_int'] / hf_row['R_int']) ** 2
-        P_row *= hf_row['gravity'] / hf_all['gravity']  # P R^2 / g goes with the gas mass
-        rows = np.column_stack((hf_all['Time'], hf_all['Phi_global'], P_row)).astype(float)
-        same = hf_all['n_impacts_applied'].to_numpy(dtype=float) == hf_row['n_impacts_applied']
-        earlier = rows[same & (rows[:, 0] <= now[0] - 0.5 * dt)]
-        if len(earlier):
-            change = now - earlier[-1]
-            end = end + dt / change[0] * change[1:]
-    if not (np.isfinite([now[0], dt, *end]).all() and now[2] >= 0.0):
+    keys, P_surf = ['Time', 'Phi_global', 'M_atm'], float(hf_row['P_surf'])
+    now = np.array([hf_row[key] for key in keys], dtype=float)
+    Phi, M_atm = now[1:]
+    rows = now[None]
+    if hf_all is not None:
+        same = hf_all['n_impacts_applied'] == hf_row['n_impacts_applied']
+        rows = np.r_[hf_all.loc[same, keys].to_numpy(dtype=float), rows]
+    values = np.r_[rows.ravel(), dt, P_surf]
+    if not (np.isfinite(values).all() and (values >= 0.0).all()):
         raise RuntimeError(
-            f'No grid for the step of {dt} yr from t = {now[0]:.6e} yr with P_surf = {now[2]} '
-            f'bar: Phi_global = {end[0]}, P_surf = {end[1]} bar at its end.'
+            f'No grid for the step of {dt} yr from t = {now[0]:.6e} yr: Phi_global = {Phi}, '
+            f'M_atm = {M_atm} kg, P_surf = {P_surf} bar, or a value of an earlier row, is '
+            'negative or not finite.'
         )
-    return float(np.clip(end[0], 0.0, 1.0)), float(np.clip(end[1], now[2] / 2, now[2] * 2))
+    earlier = rows[now[0] - rows[:, 0] >= 0.5 * dt] if dt > 0.0 else []
+    if len(earlier):
+        change = now - earlier[-1]
+        Phi, M_atm = now[1:] + dt / change[0] * change[1:]
+    gas = np.clip(M_atm / now[2], 0.5, 2.0) if now[2] > 0.0 else 1.0
+    return float(np.clip(Phi, 0.0, 1.0)), float(P_surf * gas)
 
 
 def slide_structure(
@@ -229,9 +236,21 @@ def slide_structure(
     -------
     StructureSlide
         State of this step.
+
+    Raises
+    ------
+    RuntimeError
+        If the grid in ``mesh_file`` does not have the radii of the row, or no grid follows.
     """
     from proteus.interior_energetics.aragog_resume import STRUCTURE_ROW_KEYS
+    from proteus.interior_struct.zalmoxis import zalmoxis_mesh_gaps
 
+    gaps = zalmoxis_mesh_gaps(mesh_file, hf_row)
+    if gaps is None or not np.abs(gaps[:2]).max() <= gaps[2]:
+        raise RuntimeError(
+            f'{mesh_file} is not the grid of the row (R_core = {hf_row["R_core"]} m, R_int = '
+            f'{hf_row["R_int"]} m): distance of both radii and tolerance [m] {gaps}.'
+        )
     mesh, impacts = np.loadtxt(mesh_file), float(hf_row['n_impacts_applied'])
     if state is None or state.n_impacts != impacts:
         solve, before = StructureSolve(mesh, np.nan, float(hf_row['P_center'])), None
@@ -243,7 +262,8 @@ def slide_structure(
 
     Phi, P_surf = state_at_step_end(hf_row, hf_all, dt)
     q = interval_fraction(Phi, solve, before)
-    R_end = solve.mesh[-1, 0] + (q * (solve.mesh[-1, 0] - before.mesh[-1, 0]) if q else 0.0)
+    R_solve = solve.mesh[-1, 0]
+    R_end = R_solve + (q * (R_solve - before.mesh[-1, 0]) if q else 0.0)
     P_surf *= (hf_row['R_int'] / R_end) ** 4  # g / R^2 at a fixed interior mass
     P_top = 1e5 * P_surf if P_surf > 0.0 else atm  # [Pa]
     grid = slid_mesh(solve, before, q, P_top)
@@ -253,6 +273,7 @@ def slide_structure(
     # that goes with R_core^-4 (dP/dm = -G m / (4 pi r^4)).
     old_over_new = float(solve.mesh[0, 0]) / R_core
     P_core = solve.P_center - float(solve.mesh[0, 1])
+    write_mesh_file(mesh_file, grid)
     hf_row['R_int'] = R_int
     hf_row['R_core'] = R_core
     hf_row['gravity'] = surface_gravity(float(hf_row['M_int']), R_int)
@@ -261,7 +282,6 @@ def slide_structure(
     hf_row['P_center'] = P_cmb + P_core * old_over_new**4
     hf_row['struct_slide_q'] = q
     row = {key: float(hf_row[key]) for key in STRUCTURE_ROW_KEYS}
-    write_mesh_file(mesh_file, grid)
     log.info(
         'Interior grid moved between structure solves: q = %.4f, P_surf %+.4e Pa, P_cmb %+.4e Pa, '
         'R_int %+.3e m, R_core %+.3e m from the last solve',
@@ -300,12 +320,15 @@ def _read_mesh(ds: nc.Dataset, name: str) -> tuple[np.ndarray | None, dict]:
 
 
 def write_slide_state(ds: nc.Dataset, state: StructureSlide) -> None:
-    """Store the 2 solves and the grid in force in an open interior snapshot."""
+    """Store the 2 solves and then the grid in force in an open interior snapshot.
+
+    A reader takes the grid as the sign that the state is complete, so it is written last.
+    """
     ds.createDimension('mesh_column', 5)
-    _write_mesh(ds, 'slide_grid', state.grid, {**state.row, 'n_impacts': state.n_impacts})
     for name, part in (('slide_solve', state.solve), ('slide_before', state.before)):
         if part is not None:
             _write_mesh(ds, name, part.mesh, {'Phi': part.Phi, 'P_center': part.P_center})
+    _write_mesh(ds, 'slide_grid', state.grid, {**state.row, 'n_impacts': state.n_impacts})
 
 
 def read_slide_state(snapshot: str) -> StructureSlide | None:
