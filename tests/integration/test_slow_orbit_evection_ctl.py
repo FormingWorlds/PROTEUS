@@ -13,7 +13,7 @@ R_earth, e~0.67 by t=1e5 yr. One run of this test's driver (t=0 to
   from 3.5 R_earth).
 - Capture timing: e crosses 0.02 at t=2.5e4 yr (a'=7.86 R_earth) and 0.1
   at t=2.58e4 yr (a'=7.90 R_earth).
-- Peak: e=0.744 at t=5.18e4 yr, a'=12.33 R_earth. The peak e is within
+- Peak: e=0.743 at t=5.18e4 yr, a'=12.32 R_earth. The peak e is within
   ~3% of the reference; the peak a' is ~4% above it.
 - ``plan_sat_am`` drifts by -4.2% at most relative to its initial value.
 
@@ -39,7 +39,7 @@ Invariants asserted:
 - Resonance capture occurs within a physically reasonable window
   (e crosses 0.1 between t=2e4 and t=4e4 yr), not immediately and not
   never.
-- Peak eccentricity reaches at least 0.6 (below the measured 0.744,
+- Peak eccentricity reaches at least 0.6 (below the measured 0.743,
   allowing for run-to-run solver variance) at a semimajor axis
   within [10, 13] R_earth, bracketing the reference's peak location.
 - The 2-body (planet spin + satellite spin + orbital) angular momentum
@@ -316,7 +316,7 @@ def test_peak_eccentricity_matches_reference_location(
     """Pins the peak-eccentricity magnitude and location against the
     reference (e_peak~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr).
     Tolerance is loose (e >= 0.6, a' in [10, 13]) relative to the
-    measured value (e_peak=0.744 at a'=12.33 R_earth) to absorb run-to-
+    measured value (e_peak=0.743 at a'=12.32 R_earth) to absorb run-to-
     run Radau solver variance without becoming a trivial pass -- 0.6 is
     still far above the ~0.02-0.06 eccentricity anywhere outside the
     resonance, so this discriminates a genuine capture-and-pump event
