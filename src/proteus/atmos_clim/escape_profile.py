@@ -161,14 +161,15 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
 def _snapshot_heat_capacity(nc_path: str):
     """Heat capacity of each level of an AGNI snapshot [J kg-1 K-1], or None without one to read.
 
-    Read apart from the column, so that no fault in this variable, whatever its
-    type, costs the column.
+    Read apart from the column, so that no fault in this variable costs the column.
+    Only a numeric variable counts, because text such as '1' would convert to a number.
     """
     import netCDF4 as nc
 
     try:
         with nc.Dataset(nc_path) as ds:
-            return np.ma.filled(ds.variables['cp'][:].astype(float), np.nan)
+            cp = ds.variables['cp'][:]
+            return np.ma.filled(cp.astype(float), np.nan) if cp.dtype.kind in 'fiu' else None
     except Exception:
         return None
 

@@ -30,8 +30,8 @@ def gas_heat(profile, T_surf: float, T_out: float, cp=None) -> float:
     Minus the integral of cp dT from the surface temperature up the column, to
     the point where the gas first reaches the outflow temperature. cp is linear
     in T between 2 levels, and the lowest level holds it down to the surface. When
-    no level reaches the outflow, the integral goes on from the level nearest in T,
-    with the cp of that level.
+    no level reaches the outflow, the integral goes on from the point nearest in T,
+    a level or the surface, with the cp of that point.
 
     Parameters
     ----------
@@ -77,7 +77,9 @@ def energy_ratio(inputs, result, T_surf: float, cp=None) -> float:
     r_H grows as the distance d and the flux F falls as 1 / d^2, so r_H^2 F is the
     same at every point of the orbit. F_ins is the orbit mean F(a) / sqrt(1 - e^2)
     (:func:`proteus.star.wrapper.flux_weighted_distance`), so with r_H at a (1 - e)
-    the product is r_H^2 F_ins sqrt(1 - e^2) / (1 - e)^2.
+    the product is r_H^2 F_ins sqrt(1 - e^2) / (1 - e)^2. F_ins is the flux that the
+    atmosphere of the row was solved with. Between 2 updates of the star it belongs to
+    the orbit of the last update, so an orbit that moves in between shifts the ratio.
 
     Parameters
     ----------
@@ -119,9 +121,9 @@ def warn_energy_ratio(hf_row: dict) -> bool:
     if not ratio > 1.0:
         return False
     log.warning(
-        'At %.4g yr the gas loss needs %.6g times the power that star and interior give. '
-        'It is too fast, so do not read its duration as a result. '
-        'See esc_energy_ratio for the later steps',
+        'At %.4g yr the gas loss needs more power than star and interior give '
+        '(esc_energy_ratio = %.6g). It is too fast, so do not read its duration as a result. '
+        'See this column for the later steps',
         hf_row['Time'],
         ratio,
     )
