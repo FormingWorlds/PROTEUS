@@ -3227,7 +3227,7 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
     return r_asc, T_asc, temperature_function
 
 
-def _restore_spider_mesh(dirs: dict) -> str | None:
+def _restore_spider_mesh(dirs: dict) -> None:
     """Put the last accepted mesh back into the SPIDER mesh file after a refused solve.
 
     A solve can write the file before it is refused, and a resume reads the file. The run
@@ -3236,20 +3236,14 @@ def _restore_spider_mesh(dirs: dict) -> str | None:
     Parameters
     ----------
     dirs : dict
-        Directory paths; ``spider_mesh`` and its accepted copy ``spider_mesh_prev``.
-
-    Returns
-    -------
-    str or None
-        Path of the mesh file, None for a run without one.
+        Directory paths; ``spider_mesh`` and its accepted copy ``spider_mesh_prev``, which
+        a run without SPIDER does not have.
     """
     from proteus.interior_struct.zalmoxis import copy_zalmoxis_output
 
     accepted = dirs.get('spider_mesh_prev')
-    if not accepted or not os.path.isfile(accepted):
-        return None
-    copy_zalmoxis_output(accepted, dirs['spider_mesh'])
-    return dirs['spider_mesh']
+    if accepted and os.path.isfile(accepted):
+        copy_zalmoxis_output(accepted, dirs['spider_mesh'])
 
 
 def update_structure_from_interior(
@@ -3692,8 +3686,7 @@ def update_structure_from_interior(
                     'monotonic-radius no-op: %s',
                     _exc,
                 )
-            # Clear any in-flight convergence state, so the next trigger evaluates cleanly.
-            # There is no mesh file to restore: a SPIDER run does not reach this path.
+            # The super-liquidus guard excludes SPIDER, so there is no mesh to restore.
             dirs['mesh_shift_active'] = False
             dirs['mesh_convergence_steps'] = 0
             del _r_asc, _T_asc, temperature_function
@@ -3756,7 +3749,6 @@ def update_structure_from_interior(
         hf_row.update(_saved_structure)
         interior_o.structure_stale = True
         interior_o.write_structure_stale(dirs['output'])
-        spider_mesh_file = _restore_spider_mesh(dirs)
         _cmb_radius = float(hf_row.get('R_core', 0.0))
         # Also restore zalmoxis_output.dat from
         # its .prev backup when the wrapper-level mass-anchor check (or
@@ -3781,6 +3773,8 @@ def update_structure_from_interior(
                 'Could not restore zalmoxis_output.dat from .prev on fall-back: %s',
                 _exc,
             )
+        _restore_spider_mesh(dirs)
+        spider_mesh_file = None  # no new mesh to blend or to remap the entropy to
         # Last, so the row and the files hold the accepted structure when the run ends here.
         if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
             log.error(
@@ -3897,7 +3891,7 @@ def update_structure_from_interior(
                     radius_phys=remap_radius,
                 )
     else:
-        # No mesh file produced: reset convergence state
+        # No new mesh: reset convergence state
         dirs['mesh_shift_active'] = False
         dirs['mesh_convergence_steps'] = 0
 
