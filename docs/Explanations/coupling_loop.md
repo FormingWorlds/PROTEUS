@@ -178,6 +178,9 @@ and the final-time cap, shorten the step; escape and the drain cap stop at
 `params.dt.maximum` bounds. During the mushy zone (melt fraction between
 `phi_crit` and `mushy_upper`), the timestep is additionally capped at
 `params.dt.mushy_maximum` to resolve the rapid solidification transition.
+With escape, a step is at most the time in which the last escape rate removes the
+share `escape.step_max_frac` of the reservoir that is left, so gas that escapes
+fast is resolved in time until it is gone.
 When `interior_energetics.module = 'aragog'` and
 `interior_energetics.aragog.top_cell_dt_limit = true` (incompatible with
 `interior_energetics.surface_bc_mode = 'grey_body'`), the timestep is further
