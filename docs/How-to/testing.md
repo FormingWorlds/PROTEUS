@@ -208,12 +208,12 @@ This AST-based linter flags:
 - Missing module-level tier markers
 - Optional packages imported without `pytest.importorskip`
 
-`tools/test_quality_baseline.json` holds the number of findings that each rule
-is allowed. The check exits with code 1 when a rule has more findings than
-that, and the pull request then fails. The code on `main` has as many findings
-as the file allows, so one new weak test is enough to fail: add a second
-assertion that can fail, or correct what the rule names. A change that removes
-findings lowers the numbers with `python tools/check_test_quality.py --baseline`.
+`tools/test_quality_baseline.json` holds the number of cases that each rule is
+allowed. The check exits with code 1 when a rule has more cases than that, and
+the pull request then fails. The code on `main` has as many cases as the file
+allows, so one new weak test is enough to fail: add a second assertion that can
+fail, or correct what the rule names. A change that removes cases lowers the
+numbers with `python tools/check_test_quality.py --baseline`.
 
 ## Checking that a refactor changed nothing
 
