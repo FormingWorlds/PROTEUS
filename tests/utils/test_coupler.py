@@ -5250,8 +5250,8 @@ def test_the_h2_columns_survive_a_restart_and_an_older_file_has_no_flag(tmp_path
         back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
         assert (back['H2_kg_liquid'], back['H2_kg_atm']) == (liquid, atm)
         assert back['H2_miscible'] == flag
-        old = pd.read_csv(path, sep='\t').drop(columns='H2_miscible')
-        old.to_csv(path, sep='\t', index=False)
+        old = pd.read_csv(path, sep='\t', float_precision='round_trip')
+        old.drop(columns='H2_miscible').to_csv(path, sep='\t', index=False)
         back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
         assert back['H2_miscible'] == 0.0
         assert back['H2_kg_liquid'] == liquid
