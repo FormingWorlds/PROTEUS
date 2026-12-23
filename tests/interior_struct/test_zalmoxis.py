@@ -6036,3 +6036,14 @@ def test_volatile_profile_of_a_row_without_the_outgassing_melt_fraction():
     for bad in (float('nan'), float('inf'), float('-inf')):
         with pytest.raises(ValueError, match='Phi_outgas'):
             _paleos_profile(row | {'Phi_outgas': bad})
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('key', ['Phi_global', '_Phi_global_prev'])
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), float('-inf')])
+def test_volatile_profile_refuses_a_melt_fraction_that_is_not_finite(key, bad):
+    """A mantle with a mass and no finite melt fraction stops the solve, also when the row holds
+    the phase masses of the interior."""
+    row = _LATE_MUSH | {'M_mantle_liquid': 1.0e22, 'M_mantle_solid': 1.3e25, key: bad}
+    with pytest.raises(ValueError, match='melt fraction'):
+        _paleos_profile(row)
