@@ -117,7 +117,7 @@ The escape step lowers the element totals. The sections below explain the mass t
 
 $$m_\mathrm{stop} = \frac{4\pi R_\mathrm{int}^2\,p_\mathrm{stop}}{g},$$
 
-with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
+with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar on every body with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
 
 $$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}),$$
 

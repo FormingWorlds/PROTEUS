@@ -128,7 +128,7 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
 
     if P_total > 0:
         for s in gas_list:
-            hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_total
+            hf_row[f'{s}_vmr'] = hf_row[f'{s}_bar'] / P_total
         hf_row['atm_kg_per_mol'] = sum(hf_row[f'{s}_vmr'] * eval_gas_mmw(s) for s in gas_list)
 
     # Element reservoir masses (from species)
