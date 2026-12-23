@@ -1292,6 +1292,9 @@ def test_solver_start(tmp_path, monkeypatch):
     monkeypatch.setattr(solver, '_solve_cvode', receive)
     state = np.array([1.0, 0.0, -2.0])
     suite.kick(3)
+    # The initial loop solves over a zero interval, then builds the state again.
+    np.testing.assert_array_equal(solver._solve_cvode(None, 0.0, 0.0, state), state)
+    assert not Path('start.npz').exists()
     actual = solver._solve_cvode(None, 0.0, 1.0, state)
     assert not np.array_equal(actual, state)
     assert actual[1] == 0
