@@ -153,8 +153,8 @@ def closure_state(
     lid-closed seal reads its lid while it is active, and every other closed seal
     reads the mesh crust below ``phi_open``. The mesh crust is 0 or whole cells, so
     that threshold is the band on the mesh. The lid is at most 0.8 of the top cell:
-    with no melt left in that cell, the lid path reads the mesh crust, which is
-    then the lid and the solid cells below it.
+    with no melt left in that cell (in a closed seal, less than ``phi_solid``), the
+    lid path reads the mesh crust, which is then the lid and the solid cells below it.
 
     Raises
     ------
@@ -174,7 +174,8 @@ def closure_state(
         if 'lid_delta' not in hf_row:
             raise KeyError('The lid seal needs lid_delta [m] while the sub-grid lid is active')
         lid, used = float(hf_row['lid_delta']), PATH_LID
-        if phi_top > 0.0 or not np.isfinite(lid):
+        melt = phi_top > 0.0 if path == PATH_OPEN else phi_top >= seal.phi_solid
+        if melt or not np.isfinite(lid):
             delta = lid
     if not (np.isfinite(delta) and np.isfinite(phi_top)):
         raise ValueError(

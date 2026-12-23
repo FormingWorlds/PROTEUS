@@ -31,7 +31,7 @@ Where $\delta$ comes from depends on the state of the crust. The Aragog sub-grid
 
 | State of the crust | Thickness $\delta$ | What decides the closure |
 |---|---|---|
-| Aragog sub-grid lid acts (`lid_weight > 0`), and the seal is open or was closed by the lid | `lid_delta`, the lid at the top of the top mesh cell; once that cell holds no melt, the depth of the run of solid cells, which includes the lid | both $\delta$ and $\phi_\mathrm{top}$ |
+| Aragog sub-grid lid acts (`lid_weight > 0`), and the seal is open or was closed by the lid | `lid_delta`, the lid at the top of the top mesh cell; once that cell holds no melt (in a closed seal, less than `phi_solid`), the depth of the run of solid cells, which includes the lid | both $\delta$ and $\phi_\mathrm{top}$ |
 | crust on the mesh (no sub-grid lid) | depth of the top run of mesh cells with a melt fraction below `phi_solid` (below `phi_open` while the seal holds) | $\delta$ |
 | no crust | 0 | the seal stays open |
 
