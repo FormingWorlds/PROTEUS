@@ -607,10 +607,10 @@ Pressures are in Pa and temperatures in K. The exponent at high pressure is $n_\
 
 The defaults $n_\infty = 0.37$ and $P_h = 21$ GPa are a [fit of Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html) to the pure liquid iron of Li et al. (2022)[^cite-li2022] over 15 to 2000 GPa, with an error of at most 0.0093 in the local exponent. They take no account of light elements. For a CMB at 133.3 GPa and a centre at 367.6 GPa, the centre is 1.4074 times as hot as the CMB.
 
-The core table of a Zalmoxis structure solve follows the selected law with every `core_bc` and with the SPIDER interior. The Aragog core energy budget follows it only with `core_bc = "core_module"`.
+The core table of a Zalmoxis structure solve follows the selected law with every `core_bc` and interior module. The Aragog core energy budget follows it only with `core_bc = "core_module"`.
 
 - An exponent that is not finite or not above 0 stops config load.
-- A negative or nonfinite shift stops config load. A zero shift gives a constant exponent. The key is in Pa: a shift of 21 loads without an error, so write `2.1e10` for 21 GPa.
+- A negative or nonfinite shift stops config load. A zero shift gives a constant exponent. The key is in Pa: with `"power_law"` a shift of 21 loads without an error, so write `2.1e10` for 21 GPa.
 - With `"exact"`, an exponent or a shift that differs from its default stops config load, because that law reads neither.
 - Outside 15 to 2000 GPa the law extrapolates, without a warning.
 

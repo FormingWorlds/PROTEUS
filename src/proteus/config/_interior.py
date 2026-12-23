@@ -378,7 +378,7 @@ class AragogCoreModule:
         Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with
         constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n for liquid
         iron. The core temperature table of a Zalmoxis structure follows it with every core_bc
-        and with SPIDER, the core energy budget only with core_bc = 'core_module'. A resume
+        and interior module, the core energy budget only with core_bc = 'core_module'. A resume
         that changes the law stops unless allow_resume_law_change is true.
     adiabat_exponent: float
         High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
@@ -650,9 +650,10 @@ class Aragog:
     lid_mush_base, interior_energetics.mixing_length or the core temperature law
     (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
     values in the run's init_coupler.toml, with one warning per switched law in the log. False
-    stops such a resume, because the changed law would act from the resume row on. A SPIDER
-    resume compares the mixing length and the core temperature law; the latter counts with
-    interior_struct.module = 'zalmoxis', for every core_bc. A law the record does not hold must
+    stops such a resume, because the changed law would act from the resume row on. A
+    resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
+    every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
+    laws for Aragog. A law the record does not hold must
     be set in the config file either way; a record that names the Aragog module and lacks
     separation_viscosity counts as 'melt', one that lacks the rheology or lid_mush_base counts
     as off, and one that lacks the core temperature law counts as 'exact'. A SPIDER record

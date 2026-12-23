@@ -19,8 +19,8 @@ when the rheology is on in the run and in the resume.
 of that version from the resume row on, with no check.
 
 The core temperature law (``core_module.adiabat_mode``, and with ``'power_law'`` its exponent and
-pressure shift) is a law of every Aragog and SPIDER run with the Zalmoxis structure, because the
-core temperature table of the structure follows it. With ``core_bc = 'core_module'``, which needs
+pressure shift) is a law of every run with the Zalmoxis structure, because the core temperature
+table of the structure follows it. With ``core_bc = 'core_module'``, which needs
 that structure, it also sets the heat content of the core. A record without it ran under ``'exact'``.
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
@@ -171,8 +171,9 @@ def check_resume_separation_laws(
     -------
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
-        when the laws stay, and when the resume uses neither Aragog nor SPIDER. A SPIDER
-        resume compares only the mixing length and the core temperature law.
+        when the laws stay. With the Zalmoxis structure every resume compares the core
+        temperature law. A SPIDER resume compares besides it only the mixing length, and a
+        dummy or boundary resume nothing else.
 
     Raises
     ------
@@ -182,10 +183,8 @@ def check_resume_separation_laws(
     """
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
     module, stored = _aragog_table(stored_path)
-    if config.interior_energetics.module not in MLT_MODULES:
-        return []
     unknown = module is None and not stored  # no record, or one without these tables
-    recorded_core = stored.get('core_module')  # the structure of a SPIDER run reads it too
+    recorded_core = stored.get('core_module')  # the structure of every run reads it
     if module not in (None, 'aragog'):  # a record of another module holds no Aragog law
         stored = {}
     aragog = config.interior_energetics.aragog
@@ -217,6 +216,15 @@ def check_resume_separation_laws(
         msg = f'{key} is not recorded for this run; it resumes under {new!r}'
         notes.append((logging.INFO, msg))
 
+    if config.interior_struct.module == 'zalmoxis':
+        if unknown:
+            note_unrecorded(f'{CORE_KEY}.adiabat_mode', aragog.core_module.adiabat_mode)
+        else:
+            for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
+                switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
+    if config.interior_energetics.module not in MLT_MODULES:
+        return _finish(switches, refusals, notes)
+
     new = config.interior_energetics.mixing_length
     recorded = _interior_table(stored_path) if module in (None, *MLT_MODULES) else {}
     if 'mixing_length' in recorded:
@@ -231,11 +239,6 @@ def check_resume_separation_laws(
             f'mixing length of the run is unknown; set it in {config_path} to the value the run '
             'used (allow_resume_law_change does not cover a law the run did not record)'
         )
-    if config.interior_struct.module == 'zalmoxis' and unknown:
-        note_unrecorded(f'{CORE_KEY}.adiabat_mode', aragog.core_module.adiabat_mode)
-    elif config.interior_struct.module == 'zalmoxis':
-        for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
-            switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
 

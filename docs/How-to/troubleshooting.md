@@ -256,7 +256,7 @@ A record that names the Aragog module and lacks `separation_viscosity` counts as
 
 The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`) and the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) of the run, with the same allow switch. A record that names the Aragog module and lacks either counts as off. A missing record, or one that names no module and holds no Aragog table, leaves both unchecked, with a note in the log.
 
-The same check, with the same allow switch, keeps the core temperature law of every Aragog and SPIDER run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record without `adiabat_mode` counts as `'exact'`.
+The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module and lacks `adiabat_mode` counts as `'exact'`.
 
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 

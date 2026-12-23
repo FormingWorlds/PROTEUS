@@ -82,7 +82,7 @@ from the interior snapshot. A snapshot without a core temperature restarts the
 core from `T_cmb` of the resumed row. A resume that changes the core temperature
 law (`adiabat_mode`, and with `"power_law"` its exponent or pressure shift) stops,
 unless `interior_energetics.aragog.allow_resume_law_change = true`. This holds for every
-`core_bc` and for SPIDER, because the core temperature table of the Zalmoxis structure
+`core_bc` and interior module, because the core temperature table of the Zalmoxis structure
 follows the law. PROTEUS does not
 compare `alpha` and `c_p`, so a change of them gives no message. A change of `c_p` changes
 the heat content of the core at the resume; a change of `alpha` does so with `"exact"` only.
