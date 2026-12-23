@@ -1507,12 +1507,12 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
     assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()
 
 
-SHARE = 'norma: limit: the bots without a set share 64 CPUs and hold 64; 1 more is too much'
-LINE = f"""{SHARE}
+FULL = 'norma: limit: the fleet holds 128 CPUs; 1 more passes the fleet limit of 128'
+LINE = f"""{FULL}
 norma: position 1 in the line; repeat this command every 5 minutes, \
 20 minutes without a request end the place"""
-LINE_AFTER = """norma: limit: the bots without a set share 64 CPUs and hold 63; \
-3 more go to earlier jobs in the line; 1 more is too much
+LINE_AFTER = """norma: limit: the fleet holds 127 CPUs; \
+3 more go to earlier jobs in the line; 1 more passes the fleet limit of 128
 norma: position 3 in the line after v/run-1, u/run-2; repeat this command every 5 minutes, \
 20 minutes without a request end the place"""
 NOT_QUEUED = 'no job of {name} is queued. Retry with --force (the folder /x/runs/{name} can exist already)'
@@ -1525,19 +1525,13 @@ QOS = (
 @pytest.mark.parametrize(
     ('host', 'code', 'text', 'refused'),
     [
-        ('norma3', 1, SHARE, True),
+        ('norma3', 1, FULL, True),
         ('norma3', 1, LINE, True),
         ('norma3', 1, LINE_AFTER, True),
         (
             'norma3',
             1,
             'norma: limit: proteus-dev-6 holds 16 CPUs; 1 more passes the bot limit of 16',
-            True,
-        ),
-        (
-            'norma3',
-            1,
-            'norma: limit: the fleet holds 128 CPUs; 1 more passes the fleet limit of 128',
             True,
         ),
         (
@@ -1560,10 +1554,10 @@ QOS = (
         ('habrok', 1, QOS, True),
         ('habrok', 1, f'sbatch: error: QOSMaxSubmitJobPerUserLimit\n{QOS}', True),
         # The scheduler can hold a job after each of these answers.
-        ('norma3', 255, SHARE, False),
+        ('norma3', 255, FULL, False),
         ('norma3', 1, 'norma: no connection to x\nnorma: limit: warning only', False),
-        ('norma3', 1, f'norma: no connection to x: timed out\n{SHARE}', False),
-        ('norma3', 1, f'{SHARE}\nnorma: no connection to x: timed out', False),
+        ('norma3', 1, f'norma: no connection to x: timed out\n{FULL}', False),
+        ('norma3', 1, f'{FULL}\nnorma: no connection to x: timed out', False),
         ('norma3', 1, 'norma: limit: a new kind of limit', False),
         ('norma3', 1, f'{LINE_AFTER}\nnorma: no connection to x: timed out', False),
         ('norma3', 1, LINE.replace(' in the line', ' in the queue'), False),
@@ -1578,7 +1572,7 @@ QOS = (
         ),
         ('norma3', 1, 'norma: no connection to x: the service is not ready', False),
         ('norma3', 1, QOS, False),
-        ('habrok', 1, SHARE, False),
+        ('habrok', 1, FULL, False),
         ('habrok', 1, f'{QOS}\nsbatch: error: Socket timed out', False),
         ('habrok', 1, 'sbatch: error: Batch job submission failed: Socket timed out', False),
     ],
@@ -1643,7 +1637,7 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
     [
         (LINE, True),
         (LINE_AFTER, True),
-        (SHARE, True),
+        (FULL, True),
         (f'norma: no connection to x: a; {NOT_QUEUED}', False),
     ],
 )
