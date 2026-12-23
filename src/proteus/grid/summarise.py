@@ -6,9 +6,8 @@ import os
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
-from proteus.utils.coupler import helpfile_path
+from proteus.utils.coupler import helpfile_path, read_helpfile_table
 from proteus.utils.helper import CommentFromStatus, ReadStatus
 
 log = logging.getLogger('fwl.' + __name__)
@@ -49,33 +48,36 @@ def skipped_steps(case_dir: Path) -> int | None:
     helpfile, no ``interior_converged`` column, or a row without an outcome.
     """
     name = 'interior_converged'
-    try:  # 1 column: a helpfile can have 1000 columns and thousands of rows
-        outcomes = pd.read_csv(helpfile_path(case_dir), sep='\t', usecols=[name])[name]
+    try:
+        path = helpfile_path(case_dir)
+        outcomes = read_helpfile_table(path, min_rows=1, columns=[name])[name]
     except (OSError, ValueError):
         return None
     n_skipped = int((outcomes == -1).sum())
-    complete = len(outcomes) > 0 and outcomes.isin([-1, 1]).all()
-    return n_skipped if n_skipped or complete else None
+    return n_skipped if n_skipped or (outcomes == 1).all() else None
 
 
 def log_skipped_steps(skips: dict[int, int | None], *, list_cases: bool) -> None:
-    """Log how many completed cases have skipped interior steps, and list them if asked.
+    """Log how many completed cases have skipped interior steps or no full record.
 
-    ``skips`` holds the result of `skipped_steps` for each completed case.
+    ``skips`` holds the result of `skipped_steps` for each completed case. With ``list_cases``
+    the cases of both groups are listed too.
     """
-    skipped = {idx: n for idx, n in skips.items() if n}
     log.info(
         'Completed: %d, of these %d with skipped interior steps, %d without a full record',
         len(skips),
-        len(skipped),
+        sum(bool(n) for n in skips.values()),
         sum(n is None for n in skips.values()),
     )
     if not list_cases:
         return
-    log.info('Completed cases with skipped interior steps:')
-    for idx, n in skipped.items():
-        log.info('  Case %-5d : %d skipped interior steps', idx, n)
-    if not skipped:
+    log.info('Completed cases with skipped interior steps, or without a full record:')
+    listed = {idx: n for idx, n in skips.items() if n != 0}
+    for idx, n in listed.items():
+        log.info(
+            '  Case %-5d : %s', idx, f'{n} skipped interior steps' if n else 'no full record'
+        )
+    if not listed:
         log.info('  (None)')
 
 

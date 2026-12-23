@@ -302,22 +302,22 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 
 Can you still use a run in which a solver found no solution in some steps?
 
-One failed solve seldom ends the run. The run goes on with an older or an approximate state of that module, and a [helpfile column](../Reference/output.md#helpfile-columns) marks the row: +1 for a solve, a negative number for a failure, 0 for no solve or no record.
+One failed solve seldom ends the run. The run goes on with an older or approximate state of that module, and a negative number in a [helpfile column](../Reference/output.md#helpfile-columns) marks the row.
 
 | Column | What a failure does | When the run stops |
 |--------|---------------------|--------------------|
 | `interior_converged` | Aragog and SPIDER keep the old mantle (a skipped step). The boundary interior ends the step early. | Aragog and SPIDER: third error in a row. Boundary interior: no limit |
-| `struct_converged` | The planet keeps its old radius and density profile until a later update. -2 means 2 failures in one row. | eighth failure in a row |
+| `struct_converged` | The planet keeps its old radius and density profile until a later update. | eighth failure in a row |
 | `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
 | `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
 
-**What a skipped step means.** In a skipped step time goes on, but the mantle does not cool, and the next solve does not catch up. The mantle is therefore late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps.
+**What a skipped step means.** Time goes on, but the mantle does not cool, and the next solve does not catch up. The mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps.
 
-**When you can use the run.** Add the lengths of the skipped steps, each the time difference to the row before. The run is usable when the sum is short compared with the time over which your result changes, for example the time to solidify. Do not use a marked row itself as a result. When many rows are marked, or one during fast change, find the cause first.
+**When you can use the run.** Take the rows with `interior_converged` = -1 and add their step lengths, each the time difference to the row before. The run is usable when the sum is short compared with the time over which your result changes, such as the time to solidify. Do not use a marked row itself as a result. With many marked rows, or one during fast change, find the cause first.
 
-**Where you see it.** The end of the log counts the marked rows, `plot_global` draws a thin red line at each, and `proteus grid-summarise` counts the [completed cases with skipped steps](../How-to/usage_grids.md#viewing-grid-status). A resumed run starts at the last row with a saved state and continues its count of failures.
+**Where you see it.** The end of the log counts the marked rows of each module, `plot_global` draws a thin red line at each, and `proteus grid-summarise` finds the [completed cases with skipped steps](../How-to/usage_grids.md#viewing-grid-status).
 
-**Where this is checked.** `tests/integration/test_integration_solve_outcomes.py` measures the delay and the count with a simple interior, in one run and across a restart.
+**Where this is checked.** `tests/integration/test_integration_solve_outcomes.py` measures the delay with a simple interior, and checks that a restart continues the count of failures.
 
 ## Mass conservation
 

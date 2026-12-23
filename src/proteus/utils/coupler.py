@@ -1244,7 +1244,7 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'interior_converged',  # interior solve outcome: +1 solved, -1 step skipped with the old state kept or, in the boundary interior, cut short, 0 no record [1]
+        'interior_converged',  # interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record [1]
         'struct_converged',  # outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record [1]
         'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
@@ -1885,7 +1885,9 @@ class HelpfileFormatError(ValueError):
     """A helpfile that cannot be read as a table of one row per step."""
 
 
-def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.DataFrame:
+def read_helpfile_table(
+    path: str | os.PathLike, *, min_rows: int = 0, columns: list[str] | None = None
+) -> pd.DataFrame:
     """Read a helpfile table with every float exactly as it was written.
 
     A file whose header holds a tab, as the writer makes it, is split on tabs, so
@@ -1901,6 +1903,9 @@ def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.Dat
         Path to a ``runtime_helpfile.csv``.
     min_rows : int
         Fewest data rows the caller needs.
+    columns : list of str, optional
+        Read only these columns, which is faster. The layout of every row is checked all the
+        same, the values only of these columns. ValueError for a column the file does not hold.
 
     Returns
     -------
@@ -1961,12 +1966,15 @@ def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.Dat
             f'{path}, line {n_lines}: {n_rows} data rows, {min_rows} needed'
         )
     try:
-        table = pd.read_csv(io.BytesIO(data), sep=sep or r'\s+', float_precision='round_trip')
+        table = pd.read_csv(
+            io.BytesIO(data), sep=sep or r'\s+', float_precision='round_trip', usecols=columns
+        )
     except pd.errors.EmptyDataError as err:
         raise HelpfileFormatError(f'{path}, line 1: no columns to parse') from err
     except pd.errors.ParserError as err:
         raise HelpfileFormatError(f'{path}: {err}') from err
     text_columns = list(table.select_dtypes(exclude='number').columns) if n_rows else []
+    n_columns = n_columns if columns is None else len(columns)
     if table.shape != (n_rows, n_columns) or text_columns:
         raise HelpfileFormatError(
             f'{path}, lines 1 to {n_lines}: pandas read {table.shape[0]} rows of '

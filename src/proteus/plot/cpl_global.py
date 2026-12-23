@@ -36,13 +36,14 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
     failed = {name: times for name, times in failed_times(hf_all).items() if len(times)}
     if not failed:
         return
-    times = np.unique(np.concatenate(list(failed.values())))
-    style = {'color': 'tab:red', 'lw': 0.8, 'alpha': max(0.12, 0.7 / len(times) ** 0.3)}
+    times = pd.concat(failed.values())
+    times = times[~times.index.duplicated()]  # a row in which 2 modules fail counts once
+    style = {'color': 'tab:red', 'lw': 0.8, 'alpha': max(0.12, 0.7 / times.nunique() ** 0.3)}
     for ax in fig.axes:
-        ax.vlines(times, 0, 1, transform=ax.get_xaxis_transform(), zorder=0.5, **style)
+        ax.vlines(times.unique(), 0, 1, transform=ax.get_xaxis_transform(), zorder=0.5, **style)
     counts = ', '.join(f'{name} {len(times)}' for name, times in failed.items())
     text = f'Red lines: rows with a failed solve ({counts})'
-    n_before = np.count_nonzero(times < fig.axes[0].get_xlim()[0])
+    n_before = (times < fig.axes[0].get_xlim()[0]).sum()
     if n_before:
         text += f', {n_before} before the time axis'
     fig.text(0.125, 0.925, text, fontsize=11)

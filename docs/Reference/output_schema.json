@@ -1911,7 +1911,7 @@
     {
       "name": "interior_converged",
       "unit": "1",
-      "description": "interior solve outcome: +1 solved, -1 step skipped with the old state kept or, in the boundary interior, cut short, 0 no record",
+      "description": "interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -31618,7 +31618,7 @@
       "file": "src/proteus/utils/solve_outcomes.py",
       "kind": "read",
       "reason": "dynamic key list(_LOWEST)",
-      "function": "restore_fail_counts"
+      "function": "check_history"
     },
     {
       "file": "src/proteus/utils/solve_outcomes.py",

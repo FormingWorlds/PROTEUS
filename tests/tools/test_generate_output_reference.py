@@ -129,8 +129,8 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key ecc_col',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key sma_col',
         "src/proteus/utils/coupler.py::assert_mass_conservation:dynamic key f'{e}_kg_{r}'",
+        'src/proteus/utils/solve_outcomes.py::check_history:dynamic key list(_LOWEST)',
         'src/proteus/utils/solve_outcomes.py::failed_times:dynamic key column',
-        'src/proteus/utils/solve_outcomes.py::restore_fail_counts:dynamic key list(_LOWEST)',
     ]
     actual_reads = sorted(
         f'{e["file"]}::{e["function"]}:{e["reason"]}' for e in matrix['unresolved_events']

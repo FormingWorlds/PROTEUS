@@ -272,9 +272,9 @@ A completed case can still hold steps in which the interior solver failed and th
 Completed: 265, of these 3 with skipped interior steps, 2 without a full record
 ```
 
-The 2 cases without a full record have no known skipped step, but they can have one: the helpfile is missing or damaged, or an older PROTEUS version wrote some of its rows. Check them separately. With the boundary interior, the summary counts the steps that ended early.
+A case without a full record can hold a skipped step that nobody sees: its helpfile is missing or damaged, or an older PROTEUS version wrote some of its rows. With the boundary interior, the summary counts the steps that ended early.
 
-The command below lists the cases with skipped steps and the number of these steps in each. For a case with older rows, this number is a minimum. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains when such a case is still usable.
+The command below lists the cases of both groups, with the number of skipped steps where it is known. For a case with older rows, this number is a minimum. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains when a case with skipped steps is still usable.
 
 ```console
 proteus grid-summarise -o output/grid_demo/ -s skipped
