@@ -19,6 +19,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from tests.star.conftest import toy_surface
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -801,3 +803,26 @@ def test_init_star_phoenix_branch_tolerates_star_name_none(tmp_path, monkeypatch
     backup = tmp_path / 'out' / 'data' / '-1.sflux'
     arr = np.loadtxt(backup)
     assert np.allclose(arr[:, 1], np.array([7.0, 8.0]))
+
+
+@pytest.mark.physics_invariant
+def test_two_phoenix_stars_on_one_grid_point_keep_their_own_flux(
+    tmp_path, toy_mors, phoenix_files
+):
+    """Two stars with the same Teff and log g and radii of 1.0 and 1.2 R_sun, on the same data
+    folder, have spectra today that differ by the factor 1.44 of their surface."""
+    from proteus.star.wrapper import init_star
+
+    phoenix_files()
+    flux = []
+    for radius in (1.0, 1.2):
+        handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
+        mors_cfg = handler.config.star.mors
+        mors_cfg.phoenix_Teff, mors_cfg.phoenix_log_g = 5800.0, 4.5
+        mors_cfg.phoenix_radius = radius
+        init_star(handler)
+        flux.append(np.loadtxt(tmp_path / 'out' / 'data' / '-1.sflux')[:, 1])
+    np.testing.assert_allclose(flux[1] / flux[0], 1.44, rtol=1e-7)
+    # The spectrum is the one of the file at that grid point, at 1 au
+    surface = toy_surface(np.geomspace(300.012, 2499.776, 1500), 5800.0, 4.5)
+    np.testing.assert_allclose(flux[0], surface * (6.957e8 / 1.495978707e11) ** 2, rtol=1e-6)
