@@ -6760,24 +6760,42 @@ def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
     """With 200 yr intervals and 100 yr steps after the first update at 1 yr, the star
     is updated at 300, 600 and 900 yr: a difference of exactly 200 yr (at 500 yr) is not
     enough. Each update gets the star models of the run."""
+    from types import SimpleNamespace
+
     p = _stellar_proteus(tmp_path, starspec=200.0, starinst=200.0)
-    p.star_struct, p.star_props, p.stellar_track = 'struct', 'props', 'track'
-    p.star_modern_wl, p.star_modern_fl = 'modern_wl', 'modern_fl'
+    p.stellar_track = 'track'
+    p.star_light = SimpleNamespace(outdated=lambda last, now: False, wl_black_body=2500.0)
 
     rows, log = _run_in_one_go(p, 9)
 
     updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
     assert updated == [300.0, 600.0, 900.0]
     assert [entry[2] for entry in log] == [int(entry[0]) for entry in log]
-    models = {
-        'star_struct_modern': 'struct',
-        'star_props_modern': 'props',
-        'stellar_track': 'track',
-        'modern_wl': 'modern_wl',
-        'modern_fl': 'modern_fl',
-    }
-    assert log[2][3] == [{'stellar_track': 'track'}, models]
+    assert log[2][3] == [{'stellar_track': 'track'}, {'star_light': p.star_light}]
     assert (rows[-1]['star_spec_time'], rows[-1]['star_inst_time']) == (900.0, 900.0)
+
+
+@pytest.mark.unit
+def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(tmp_path):
+    """With an interval of 1 Gyr, a star that is outdated after 250 yr gets a new spectrum at
+    every third row of 100 yr, counted from the age of its last spectrum, and a resumed run
+    updates at the same rows. The stellar quantities keep their own interval."""
+    from types import SimpleNamespace
+
+    light = SimpleNamespace(outdated=lambda last, now: now - last > 250.0, wl_black_body=2500.0)
+    p = _stellar_proteus(tmp_path / 'a', starspec=1.0e9, starinst=1.0e9)
+    p.star_light = light
+
+    rows, log = _run_in_one_go(p, 9)
+
+    updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
+    assert updated == [300.0, 600.0, 900.0]
+    assert sum(entry[2] for entry in log) == 0
+    resumed = _stellar_proteus(tmp_path / 'b', starspec=1.0e9, starinst=1.0e9)
+    resumed.star_light, resumed.loops['total'] = light, 5
+    assert [entry[0] for entry in _stellar_steps(resumed, [dict(r) for r in rows[:5]], 5)] == [
+        entry[0] for entry in log[4:]
+    ]
 
 
 @pytest.mark.unit
