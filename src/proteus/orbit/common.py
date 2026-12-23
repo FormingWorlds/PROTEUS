@@ -60,6 +60,7 @@ class Tides_t:
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
     needs_response: bool = False
+    short_response_warned: bool = False
 
     def add(self, primary, perturber):
         """Add a new tidal interaction between the primary and the perturber.

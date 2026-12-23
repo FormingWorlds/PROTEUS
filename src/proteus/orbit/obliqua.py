@@ -15,7 +15,12 @@ from scipy.interpolate import interp1d
 
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
-from proteus.orbit.hansen import kmin_kmax_for_e, padded_k_range_for_evection
+from proteus.orbit.hansen import (
+    HANSEN_LIMIT,
+    kmin_kmax_for_e,
+    padded_k_range_for_evection,
+    response_covers,
+)
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
 
@@ -41,6 +46,51 @@ def import_obliqua(dirs: dict):
     jl.seval('using Obliqua')
 
 
+def _join_user_bounds(k_min: int, k_max: int, config: Config) -> tuple[int, int]:
+    """Widen a harmonic range to the integer ``k_min`` and ``k_max`` of the config."""
+    user_min, user_max = config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    if isinstance(user_min, int):
+        k_min = min(k_min, user_min)
+    if isinstance(user_max, int):
+        k_max = max(k_max, user_max)
+    return int(k_min), int(k_max)
+
+
+def _star_sums_all_harmonics(hf_row: dict, config: Config) -> bool:
+    """Whether the ``sp1d`` step requires every harmonic at the eccentricity of the star orbit.
+
+    The step checks the response above 0.9. Beyond the Hansen grid it stops with its own error.
+    """
+    high = 0.9 < hf_row['eccentricity'] <= HANSEN_LIMIT
+    return config.orbit.star_planet_model == 'sp1d' and high
+
+
+def _star_k_range(hf_row: dict, config: Config) -> tuple:
+    """(s_min, s_max) to pass to Obliqua's 'adaptive' spectrum for the star orbit."""
+    if not _star_sums_all_harmonics(hf_row, config):
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    return _join_user_bounds(*kmin_kmax_for_e(hf_row['eccentricity']), config)
+
+
+def _warn_short_star_response(hf_row: dict, tides_o: Tides_t, config: Config) -> None:
+    """Report 1 time per run that Obliqua returned fewer harmonics than the star orbit needs."""
+    if tides_o.short_response_warned or not _star_sums_all_harmonics(hf_row, config):
+        return
+    nmk, e = tides_o.get('planet', 'star').nmk, hf_row['eccentricity']
+    if not response_covers(e, nmk, config.orbit.obliqua.m):
+        tides_o.short_response_warned = True
+        log.warning(
+            'At eccentricity %g the orbit step needs harmonics from k = %d to %d, and some are '
+            'missing in the %d that Obliqua returned (k = %d to %d). The next orbit step repeats '
+            'the tidal response. A restart from this state begins with an approximate orbit step.',
+            e,
+            *kmin_kmax_for_e(e),
+            len(nmk),
+            nmk[:, 2].min(),
+            nmk[:, 2].max(),
+        )
+
+
 def _padded_obliqua_k_range(
     hf_row: dict, interior_o: Interior_t, tides_o: Tides_t, config: Config
 ) -> tuple:
@@ -51,9 +101,6 @@ def _padded_obliqua_k_range(
     is only ever WIDENED by the padding, never narrowed past what the user
     configured.
     """
-    k_min_cfg = config.orbit.obliqua.k_min
-    k_max_cfg = config.orbit.obliqua.k_max
-
     e_now = float(hf_row['eccentricity_sat'])
     padding_factor = float(config.orbit.obliqua.evection_padding_factor)
     if tides_o.evection_zone_active and padding_factor > 0:
@@ -71,15 +118,9 @@ def _padded_obliqua_k_range(
     elif e_now > 0.9 and config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
         k_min_pad, k_max_pad = kmin_kmax_for_e(e_now)
     else:
-        return k_min_cfg, k_max_cfg
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
 
-    # Enforce user-supplied k_min/k_max
-    if isinstance(k_min_cfg, int):
-        k_min_pad = min(k_min_pad, k_min_cfg)
-    if isinstance(k_max_cfg, int):
-        k_max_pad = max(k_max_pad, k_max_cfg)
-
-    return int(k_min_pad), int(k_max_pad)
+    return _join_user_bounds(k_min_pad, k_max_pad, config)
 
 
 # Config fields that must NOT pass straight through into Obliqua's cfg dict:
@@ -153,7 +194,8 @@ def run_obliqua(
     For the satellite perturber, the adaptive k-range window handed to
     Obliqua is padded ahead of where eccentricity is headed over the next
     macro-step while ``tides_o.evection_zone_active`` is set -- see
-    ``_padded_obliqua_k_range``.
+    ``_padded_obliqua_k_range``. For the star perturber above eccentricity
+    0.9 it holds every harmonic of the ``sp1d`` step -- see ``_star_k_range``.
 
     Parameters
     ----------
@@ -176,10 +218,6 @@ def run_obliqua(
     # Calculate axial frequency of rotation
     axial = _jlsca_prec(2 * np.pi / hf_row['axial_period'])
 
-    # Adaptive k-range window passed to Obliqua below
-    s_min_eff = config.orbit.obliqua.k_min
-    s_max_eff = config.orbit.obliqua.k_max
-
     if config.orbit.perturber == 'star':
         log.debug('Running Obliqua for star-planet tides...')
 
@@ -190,6 +228,8 @@ def run_obliqua(
         ecc = _jlsca_float(hf_row['eccentricity'])
         sma = _jlsca_float(hf_row['semimajorax'])
         M_pert = _jlsca_float(hf_row['M_star'])
+
+        s_min_eff, s_max_eff = _star_k_range(hf_row, config)
 
     elif config.orbit.perturber == 'satellite':
         log.debug('Running Obliqua for satellite-planet tides...')
@@ -367,6 +407,8 @@ def run_obliqua(
     storage.nmk = np.vstack(nmk).astype(int)
     storage.sigma = np.asarray(sigma, dtype=float)
     storage.LNk = np.asarray(LNk, dtype=complex)
+    if config.orbit.perturber == 'star':
+        _warn_short_star_response(hf_row, tides_o, config)
 
     # Logging
     sync_log_files(dirs['output'])
