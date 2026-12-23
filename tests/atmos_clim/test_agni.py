@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import pathlib
 import shutil
@@ -3236,6 +3237,32 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
     assert captured_kwargs['ls_increase'] == pytest.approx(0.7)
     assert captured_kwargs['ls_min_scale'] == pytest.approx(1e-4)
     assert 'plot_jacobian' not in captured_kwargs
+
+
+def test_no_wall_clock_ends_an_agni_attempt(monkeypatch):
+    """Every attempt runs without a time limit and with the configured `max_steps`, so the
+    speed of the machine does not decide which fluxes a step takes. All 3 attempts fail
+    here, which also covers the settings of the retries."""
+    limits = []
+
+    def _fake_solve_energy_b(_atmos, **kwargs):
+        limits.append((kwargs['max_runtime'], kwargs['max_steps']))
+        return False
+
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_fake_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.max_steps = 70
+
+    _, success = agni_mod._solve_energy(
+        _make_run_agni_atmos(), 5, {'output': '/tmp/fake_output'}, config
+    )
+
+    assert success is False
+    assert limits == [(math.inf, 70)] * 3
 
 
 def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):

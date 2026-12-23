@@ -46,6 +46,24 @@ cli.Proteus = StubProteus
 cli.start.main(['-c', sys.argv[2]])
 """
 
+_HANGING_RUN = """
+import sys
+import juliacall
+import proteus.proteus as main
+from proteus.utils.helper import UpdateStatusfile
+
+class HangingRun:
+    directories = {'output': sys.argv[1]}
+
+    @main._status_on_exit
+    def start(self):
+        UpdateStatusfile(self.directories, 1)
+        juliacall.Main.seval('Libc.systemsleep(30)')
+
+main.STEP_WALL_LIMIT = 2.0
+HangingRun().start()
+"""
+
 _HOOK_RUN = """
 import sys
 from proteus.utils.helper import UpdateStatusfile
@@ -571,3 +589,17 @@ def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
     assert ('fortran-unit-tail' in text['fort-unit.txt']) is kept
     assert ('fortran-stdout-tail' in text['stdout.txt']) is kept
     assert ('fortran-stderr-tail' in text['stderr.txt']) is kept
+
+
+def test_a_step_that_hangs_in_julia_ends_the_process(tmp_path):
+    """A Julia call holds the Python interpreter, so no Python thread or signal handler can
+    end a solve that hangs. The guard of `Proteus.start` ends the process at the step limit
+    (2 s here, against a call of 30 s) with exit code 1, and stderr names the call. The run
+    keeps status 1, as after a SIGKILL."""
+    env = {k: v for k, v in os.environ.items() if k not in _STRIPPED}
+    env['PYTHONPATH'] = os.pathsep.join(filter(None, [_SRC, env.get('PYTHONPATH')]))
+    done = _run([sys.executable, '-c', _HANGING_RUN, str(tmp_path)], env)
+    assert done.returncode == 1, done.stderr[-2000:]
+    assert 'Timeout (0:00:02)!' in done.stderr
+    assert ' in start' in done.stderr
+    assert ReadStatus(tmp_path) == 1

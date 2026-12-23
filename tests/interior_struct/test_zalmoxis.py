@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import math
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -3865,6 +3866,31 @@ def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, mon
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('use_jax', [False, True], ids=['numpy', 'jax'])
+def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax):
+    """The primary solve and the relaxed retry both run without a time limit: Zalmoxis can
+    accept the best structure at its limit, which depends on the speed of the machine. The
+    iteration limit of the retry stays at 200."""
+    retry_results = _plausible_model_results()
+    primary_results = {**_plausible_model_results(), 'converged': False}
+    primary_results['best_mass_error'] = 0.01
+
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'Seager2007:silicate',
+        None,
+        None,
+        main_results=[primary_results, retry_results],
+        use_jax=use_jax,
+    )
+
+    params = [call_.args[0] for call_ in main_mock.call_args_list]
+    assert [p.get('wall_timeout') for p in params] == [math.inf, math.inf]
+    assert params[1]['max_iterations_outer'] == 200
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_zalmoxis_solver_retry_replaces_density_and_gravity(tmp_path, monkeypatch):
     """A retry-converged solve propagates the retry's density and gravity.
@@ -3914,7 +3940,6 @@ def test_zalmoxis_solver_retry_replaces_density_and_gravity(tmp_path, monkeypatc
     retry_params = main_mock.call_args_list[1].args[0]
     assert retry_params['tolerance_outer'] == pytest.approx(3e-3 * 3, rel=1e-12)
     assert retry_params['max_iterations_outer'] == 200
-    assert retry_params['wall_timeout'] == pytest.approx(600.0)
     assert main_mock.call_args_list[1].kwargs['temperature_function'] is tf
 
     # Surface gravity comes from the mass and radius of the retry solution.

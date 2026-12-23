@@ -1700,11 +1700,14 @@ def test_try_spider_eos_uses_fetched_lookup_dataset(tmp_path):
 
 
 @pytest.mark.unit
-def test_try_spider_subprocess_timeout(tmp_path):
-    """SPIDER subprocess timeout returns False."""
+def test_a_spider_time_limit_ends_the_run(tmp_path):
+    """A SPIDER call that reaches its time limit raises an error that run_interior does not
+    turn into a skipped step (a RuntimeError is), with status 21 and without a second attempt
+    at other settings: a retry would let the speed of the machine decide the result."""
     import subprocess as sub
 
-    from proteus.interior_energetics.spider import _try_spider
+    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.utils.helper import ReadStatus
 
     dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
 
@@ -1713,30 +1716,19 @@ def test_try_spider_subprocess_timeout(tmp_path):
         patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
         patch(
             'proteus.interior_energetics.spider.sp.run',
-            side_effect=sub.TimeoutExpired(cmd='spider', timeout=60),
+            side_effect=sub.TimeoutExpired(cmd='spider', timeout=1800),
         ) as mock_run,
         patch(
             'proteus.interior_energetics.common.compute_initial_entropy',
             return_value=3000.0,
         ),
+        pytest.raises(TimeoutError, match='1800 s') as err,
     ):
-        result = _try_spider(
-            dirs,
-            config,
-            IC_INTERIOR=1,
-            hf_all=None,
-            hf_row=hf_row,
-            step_sf=1.0,
-            atol_sf=1.0,
-        )
+        RunSPIDER(dirs, config, None, hf_row, MagicMock(ic=1))
 
-    assert result is False
-    # Discrimination: the subprocess must actually have been invoked
-    # before timing out. A regression that returned False from a
-    # pre-spawn validation check would also pass `result is False`
-    # but would leave sp.run uncalled, masking that the timeout
-    # branch was never exercised.
-    mock_run.assert_called_once()
+    assert not isinstance(err.value, RuntimeError)
+    assert mock_run.call_count == 1
+    assert ReadStatus(dirs['output']) == 21
 
 
 @pytest.mark.unit
