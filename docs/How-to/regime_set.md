@@ -236,6 +236,11 @@ trial run it came at 11,178 yr, with a melt fraction of 0.966 and a decrease of
 radius, and a restart shortly before the update. It does not test
 a minimum of the planet radius, the loss of the atmosphere by escape, or the
 approach to radiative balance.
+The pair of starts of this case is not reproducible enough for a reference.
+At 6,486 yr, before the event, the atmosphere solve fails and its last attempt
+ends on the wall-clock limit of AGNI, so its flux depends on the speed of the
+CPU. In 2 runs `F_atm` around the event then differs by up to 4.2% at equal ages
+and `P_surf` by up to 0.6%.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
