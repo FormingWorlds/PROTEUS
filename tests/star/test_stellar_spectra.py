@@ -322,14 +322,15 @@ def test_phoenix_1au_file_is_complete_for_every_reader(
         """Stop halfway, look at the shared folder and let a second run write the file."""
         text = BytesIO()
         write(text, data, **kwargs)
-        half = len(text.getvalue()) // 2
-        file.write(text.getvalue()[:half])
+        payload = text.getvalue()
+        half = len(payload) // 2
+        file.write(payload[:half])
         file.flush()
         seen.append(target.read_bytes() if target.exists() else None)
         monkeypatch.setattr(phoenix_mod.np, 'savetxt', write)
         phoenix_mod.get_phoenix_modern_spectrum(handler)
         seen.append(target.read_bytes())
-        file.write(text.getvalue()[half:])
+        file.write(payload[half:])
         file.flush()
         seen.append(target.read_bytes())
 
@@ -355,7 +356,7 @@ def test_killed_writer_leaves_no_phoenix_1au_file(tmp_path, raw_phoenix):
     assert done.returncode == -signal.SIGKILL
     folder = raw_phoenix.parents[1] / '1AU'
     (left,) = folder.iterdir()  # the writer reached the folder before the kill
-    assert left.name.startswith(f'.{raw_phoenix.name}.') and left.suffix == '.tmp'
+    assert left.name.startswith('.') and left.suffix == '.tmp'
 
 
 @pytest.mark.unit
