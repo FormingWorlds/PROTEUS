@@ -2179,7 +2179,7 @@ def _high_k_range_table(monkeypatch):
 
 
 def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **orbit_state):
-    """Prepare one Obliqua call for an orbit model and return its config, a runner and the fake."""
+    """Prepare one Obliqua call for an orbit model and return its config, a runner and the tides."""
     from proteus.orbit import obliqua as obliqua_mod
 
     _patch_identity_conversions(monkeypatch, obliqua_mod)
@@ -2252,7 +2252,7 @@ def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
     config = _make_config('dummy', 'star', 'sp1d')
     options = config.orbit.obliqua
     bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
-    either_side = st.one_of(st.floats(0.0, 0.9), st.floats(0.9, 0.95))
+    either_side = st.one_of(st.floats(0.0, 0.9), st.floats(0.9, 0.95, exclude_min=True))
 
     @settings(max_examples=60, deadline=None)
     @example(0.92, 0, 0)
@@ -2272,6 +2272,22 @@ def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
         assert all(type(k) is int for k in requested)
 
     check()
+
+
+@pytest.mark.parametrize(
+    'bounds,expected', [((0, 0), (-485, 664)), ((-3000, 3000), (-3000, 3000))]
+)
+def test_integer_bounds_only_widen_a_star_call(
+    monkeypatch, tmp_path, _high_k_range_table, bounds, expected
+):
+    """Above 0.9 Obliqua receives the wider of the configured and the required range."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=0.92, eccentricity_sat=0.95
+    )
+    options = config.orbit.obliqua
+    options.k_min, options.k_max = bounds
+    assert run() == expected
+    assert (options.k_min, options.k_max) == bounds
 
 
 @pytest.mark.parametrize('model', ['sp1d', 'ps1d', 'ps1d_evec'])
