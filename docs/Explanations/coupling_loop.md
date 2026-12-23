@@ -291,7 +291,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
-| Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
+| Solidification | `params.stop.solid` | Global melt fraction at or below `phi_crit` |
 | Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |

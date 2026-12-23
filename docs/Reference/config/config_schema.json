@@ -844,7 +844,7 @@
           "value": 1
         }
       ],
-      "description": "Model will terminate (if enabled) or freeze volatiles (if freeze_volatiles) when global melt fraction drops below this value.",
+      "description": "Model will terminate (if enabled) or freeze volatiles (if freeze_volatiles) when the global melt fraction is at or below this value.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -876,7 +876,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When True, outgassing stops at crystallization (Phi_global < phi_crit) but the simulation continues. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. The atmosphere retains its current composition. When False, outgassing continues regardless of melt fraction.",
+      "description": "When True, outgassing stops at crystallization (Phi_global <= phi_crit) but the simulation continues. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. The atmosphere retains its current composition. When False, outgassing continues regardless of melt fraction.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

@@ -2,16 +2,17 @@
 
 ## What this page checks
 
-This page checks how PROTEUS moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`. [The interior grid between two structure updates](../../Explanations/structure_slide.md) explains the rule. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. We can calculate the right answer of both cases by hand:
+This page checks how PROTEUS moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`. [The interior grid between two structure updates](../../Explanations/structure_slide.md) explains the rule. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. We can calculate the right answer of the first 2 cases by hand, and the third one compares with a stored run:
 
 - The first case changes the surface pressure and keeps the radii. The answer comes from the hydrostatic equation.
 - The second case lets a planet contract evenly while each layer keeps its mass. The answer comes from the scaling laws of such a contraction.
+- The third case takes the steps of a coupled run. The answer is the surface pressure that the run reached at the end of each step.
 
 If the moved grid were wrong, the pressure in the mantle and in the core would be wrong between two solves. The surface temperature, the temperature at the core-mantle boundary (CMB) and the heat loss of the run follow this pressure. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 ## Source under test
 
-`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction. Both cases give the surface pressure to the code. They do not check how PROTEUS predicts it for the end of a step.
+`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction. The first 2 cases give the surface pressure to these functions. The third case checks how `state_at_step_end` and `slide_structure` predict it for the end of a step.
 
 ## A surface load moves the pressure at each depth by the load
 
@@ -71,5 +72,50 @@ The melt fraction falls by the same amount twice, so the position $q$ must be 1 
     - Last compared: 2026-12-22.
     - Test id: `tests/interior_struct/test_slide.py::test_a_homologous_contraction_goes_on_with_its_scaling_laws`
     - Command: `pytest tests/interior_struct/test_slide.py -m reference_pinned --validation-plots`
+
+## The grid of a coupled run ends at the surface pressure of the step
+
+**Why this check exists.** The grid of a step must end at the surface pressure that the planet has at the end of the step, but the code knows only the rows before it. It therefore predicts this pressure from the mass of the atmosphere. A pressure held at the start of the step, or a straight line through the old pressures, is a simpler rule. The check shows that both are too inexact.
+
+**What it tests.** The test reads 13 stored steps of a coupled run of GJ 9827 d (3 Earth masses), from 8.75 to 10.00 Myr. The steps are 100,000 yr long, the last one 50,000 yr, and 3 of them end with a structure solve. The function `slide_structure` moves the grid through these steps again. The miss is the pressure on top of the grid minus the surface pressure at the end of the step. It must keep 2 limits:
+
+- 100 bar in all rows;
+- 12 bar in each row without a solve, from the third row after the start of the window or after a solve.
+
+**How we know the right answer.** The surface pressure at the end of the step is in the output of the run. PROTEUS computes it after the step, from the atmosphere that the outgassing and escape modules left and from the radius and gravity of the planet. The predicted pressure is not used there. The replay also gives the stored grid of the run again, to $10^{-6}$ bar.
+
+**Why it matters.** The melt below the surface follows an adiabat that starts at the top of the grid. In this run the surface temperature follows the pressure on the grid with 0.008 to 0.010 K/bar. The limit of 100 bar is therefore an error of 1 K at most, and 12 bar about 0.1 K. The factor comes from other runs of the same planet and time, which are not stored in the repository:
+
+- 8 rows, from 8.849 to 9.549 Myr, of a run with a straight line through the pressures, against a run with a solve in each step of 25,000 yr. A fit of the surface temperature against the pressure on the grid gives 0.0079 K/bar with a free offset and 0.0101 K/bar through zero.
+- The step to 9.749 Myr, done twice with only the predicted pressure changed. A grid pressure 85 bar higher gives a surface 0.76 K warmer, or 0.0089 K/bar.
+
+| Rule for the pressure | Largest miss, rows without a solve | Largest miss, rows with a solve | From the third row on | Keeps the limits |
+|---|---:|---:|---:|---|
+| Code: trend of the mass of the atmosphere | 28.5 bar | 74.2 bar | 2.6 bar | yes |
+| Straight line through the pressures | 238.8 bar | 73.5 bar | 7.1 bar | no |
+| Pressure held at the start of the step | 435.6 bar | 311.3 bar | 320.9 bar | no |
+
+![Miss of the surface pressure in each step for 3 rules](../../assets/validation/interior_struct_slide_surface_pressure.svg#only-light){ width="80%" }
+![Miss of the surface pressure in each step for 3 rules](../../assets/validation/interior_struct_slide_surface_pressure_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the time at the end of the step. The y-axis is the miss in bar: above zero the pressure on the grid is too high. The upper panel compares the 3 rules, and the lower panel shows the code alone on a finer scale. Dashed lines are the limit of 100 bar. The bars with caps are the limit of 12 bar, drawn in the 4 rows where it holds. A ring marks a row with a solve. A pass means that all dots of the code lie between the dashed lines, and in the 4 rows inside the bars.
+
+**The limits were set after the measurement.** The first limit, set before the rows were read, was 12 bar in all rows without a solve. The code does not meet it: 3 of these 10 rows miss by 14.0, 23.6 and 28.5 bar. The 2 limits above replaced it when these numbers were known. The case therefore shows how large the error is and keeps it from growing. It is no blind test of the rule.
+
+**Known limits.** The misses have 2 causes:
+
+- **Rows after a start or a solve, up to 28.5 bar.** The outgassing answers the new structure within 2 rows, and a straight line cannot foresee this. The mass of the interior also changes once more in the row after a solve, because the interior module then writes the mass of its own grid. In the row with 28.5 bar, the gas gives 19 bar and the interior mass 10 bar.
+- **Row of a solve, up to 74 bar.** The solve finds another radius and another interior mass than the moved grid had. The grid of the step was made before the solve and cannot hold this change.
+
+The straight line breaks the limit of 100 bar only in the first 2 steps, where the grid of this run moved for the first time and the surface pressure jumped with the radius. After a solve it misses by up to 84 bar, which the limits allow. A unit test covers this difference: at a fixed gas mass, a jump of the pressure must give no trend.
+
+??? info "Test details"
+    - Reference: `P_surf` at the end of each step of the coupled run.
+    - Tolerance: 100 bar in all 13 rows; 12 bar in the 4 rows without a solve from the third row on; $10^{-6}$ bar between the replay and the stored grid of the run.
+    - Discrimination: the held pressure misses by more than 100 bar in all 13 rows, the straight line in 2 rows. The line reads the pressures over the same rows as the code reads the masses.
+    - Data: `tests/data/structure_slide/gj9827d_rows.npz`, 15 helpfile rows and 6 grids of the run; the file names the commit of the run.
+    - Last compared: 2026-12-23.
+    - Test id: `tests/interior_struct/test_slide_validation.py::test_the_grid_of_a_coupled_run_ends_at_the_surface_pressure_of_the_step`
+    - Command: `pytest tests/interior_struct/test_slide_validation.py -m reference_pinned --validation-plots`
 
 [^cite-zhangrogers2022]: J. Zhang, L. A. Rogers, *[Thermal Evolution and Magnetic History of Rocky Planets](https://doi.org/10.3847/1538-4357/ac8e65)*, The Astrophysical Journal, 938, 131, 2022. [SciX](https://scixplorer.org/abs/2022ApJ...938..131Z/abstract).

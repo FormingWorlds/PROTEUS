@@ -657,7 +657,7 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     """Handle a crystallized mantle: volatile exchange frozen, but escape
     still erodes the atmosphere.
 
-    After the mantle solidifies (Phi_global < phi_crit), volatiles can no
+    After the mantle solidifies (Phi_global <= phi_crit), volatiles can no
     longer exchange between mantle and atmosphere: dissolved volatiles are
     trapped in the solid and outgassing no longer replenishes the atmosphere.
 

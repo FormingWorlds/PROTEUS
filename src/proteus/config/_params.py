@@ -327,9 +327,9 @@ class StopSolid:
         Enable termination at solidification if True.
     phi_crit: float
         Model will terminate (if enabled) or freeze volatiles (if
-        freeze_volatiles) when global melt fraction drops below this value.
+        freeze_volatiles) when the global melt fraction is at or below this value.
     freeze_volatiles: bool
-        When True, outgassing stops at crystallization (Phi_global < phi_crit)
+        When True, outgassing stops at crystallization (Phi_global <= phi_crit)
         but the simulation continues. Dissolved volatiles are trapped in the
         solid mantle and preserved in the helpfile. The atmosphere retains
         its current composition. When False, outgassing continues regardless

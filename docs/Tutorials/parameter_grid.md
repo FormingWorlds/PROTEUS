@@ -104,7 +104,7 @@ up to `max_jobs` at a time, and reports progress until every case has stopped.
 
 Each case runs until one of two conditions is met, whichever comes first:
 
-- **Solidification**: the global melt fraction drops below `phi_crit` (0.01).
+- **Solidification**: the global melt fraction falls to `phi_crit` (0.01) or below.
   This is enabled in the base config.
 - **Energy balance**: the net surface flux becomes small (radiative
   equilibrium). The grid file turns this on for every case via the
