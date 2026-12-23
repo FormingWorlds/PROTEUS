@@ -7,6 +7,7 @@ being silently discarded by the cattrs-based config parser.
 from __future__ import annotations
 
 import logging
+import shlex
 import typing
 
 import attrs
@@ -621,6 +622,16 @@ def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     assert f'"{key}"' in retired and 'planet.mass_total' not in retired
 
 
+@pytest.mark.parametrize('name', ['old run/case.toml', "it's $HOME.toml", '/runs/case.toml'])
+def test_format_orphan_message_gives_a_command_that_a_shell_reads_back(name):
+    """The migration command holds the file as one argument, also with a space, a quote or a
+    dollar sign in its path; a plain path stays without quotes."""
+    msg = format_orphan_message([sorted(_RETIRED)[0]], name)
+    command = msg.split('`')[1]
+    assert shlex.split(command) == ['python', 'tools/migrate_config_v3.py', name]
+    assert (command.split()[-1] == name) is (name == '/runs/case.toml')
+
+
 def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
     """The tool cannot repair a misspelled key, so the message does not name it. A key that
     only contains the name of a retired one is unknown."""
@@ -1139,20 +1150,29 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
     assert field_path_kind(path.upper() or 'X') == 'unknown'
 
 
+@pytest.fixture
+def migration_tool(proteus_root, monkeypatch):
+    """The module ``tools/migrate_config_v3.py``."""
+    monkeypatch.syspath_prepend(proteus_root / 'tools')
+    import migrate_config_v3
+
+    return migrate_config_v3
+
+
 @pytest.mark.parametrize('value', [True, False])
-def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(tmp_path, value):
+def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
+    tmp_path, config_dummy, migration_tool, value
+):
     """The config that an old run stored holds ``lowt_extension``, on or off. The runner, which
     a resume starts from the same file, refuses it, names the tool, and loads its output."""
-    import sys
     import tomllib
 
     import tomlkit
-    from helpers import PROTEUS_ROOT
 
     from proteus import Proteus
     from proteus.config import UnknownConfigKeyError
 
-    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    raw = tomllib.loads(config_dummy.read_text())
     raw['params']['out']['path'] = str(tmp_path / 'run')
     raw.setdefault('interior_struct', {}).setdefault('zalmoxis', {})['lowt_extension'] = value
     stored = tmp_path / 'init_coupler.toml'
@@ -1162,29 +1182,15 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(tmp_path, v
         Proteus(config_path=stored)
     assert f'python tools/migrate_config_v3.py {stored}' in str(err.value)
 
-    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
-    try:
-        import migrate_config_v3 as mig
-    finally:
-        sys.path.pop(0)
-    assert mig.main([str(stored)]) == 0
+    assert migration_tool.main([str(stored)]) == 0
     runner = Proteus(config_path=tmp_path / 'init_coupler.v3_3.toml')
     assert runner.config.params.out.path == str(tmp_path / 'run')
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 
 
-def test_the_tool_and_the_loader_hold_the_same_retired_keys():
+def test_the_tool_and_the_loader_hold_the_same_retired_keys(migration_tool):
     """Every key the loader calls retired is one that the tool removes, and the reverse; none
     of them is a key of the schema."""
-    import sys
-
-    from helpers import PROTEUS_ROOT
-
-    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
-    try:
-        import migrate_config_v3 as mig
-    finally:
-        sys.path.pop(0)
-    assert set(mig.RETIRED) == set(_RETIRED)
+    assert set(migration_tool.RETIRED) == set(_RETIRED)
     assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
-    assert set(getattr(orphans_module, 'RETIRED_KEYS', ())) == set(_RETIRED)
+    assert set(orphans_module.RETIRED_KEYS) == set(_RETIRED)

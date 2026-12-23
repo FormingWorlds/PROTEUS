@@ -217,6 +217,26 @@ def test_a_grid_file_only_changes_its_version(tmp_path):
     assert out.read_text() == 'config_version = "3.3"\nref_config = "base.toml"\n'
 
 
+@pytest.mark.parametrize('version', ['3.0', '3.3'])
+def test_a_grid_file_that_varies_a_retired_key_is_refused(tmp_path, capsys, version):
+    """Without a dimension the grid has other cases, so the tool names it and writes nothing;
+    the same grid without it is translated."""
+    key = 'interior_struct.zalmoxis.lowt_extension'
+    head = f'config_version = "{version}"\nref_config = "base.toml"\n'
+    kept = '["planet.mass_tot"]\nmethod = "direct"\nvalues = [1.0, 2.0]\n'
+    dim = f'["{key}"]\nmethod = "direct"\nvalues = [true, false]\n'
+    src = _write(tmp_path, head + kept + dim)
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert not out.exists()
+    err = capsys.readouterr().err
+    assert key in err and 'planet.mass_tot' not in err
+
+    src.write_text(head + kept)
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert out.read_text() == head.replace(version, '3.3') + kept
+
+
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     """An unknown version is refused, and neither the input nor an existing
     file is replaced."""
