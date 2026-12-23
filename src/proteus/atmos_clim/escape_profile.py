@@ -23,6 +23,19 @@ log = logging.getLogger('fwl.' + __name__)
 VMR_DROP = 1.0e-30
 
 
+def _heat_capacity(read):
+    """Heat capacity per level that ``read()`` returns, NaN where masked, or None if not numeric.
+
+    It only feeds a diagnostic, so a fault in it never costs the column. Text such as '1'
+    does not count, because it would convert to a number.
+    """
+    try:
+        cp = np.ma.asarray(read())
+        return cp.astype(float).filled(np.nan) if cp.dtype.kind in 'fiu' else None
+    except Exception:
+        return None
+
+
 def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
     """Order a column base to top and keep the levels that rise strictly.
 
@@ -33,9 +46,9 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
         per level, in either order.
     vmr : dict
         Gas name to its volume mixing ratio per level.
-    cp : array_like or None
-        Specific heat capacity at constant pressure [J kg-1 K-1] per level. It
-        feeds a diagnostic only, so an unusable one is left out, not refused.
+    cp : numpy.ndarray or None
+        Specific heat capacity at constant pressure [J kg-1 K-1] per level, as
+        :func:`_heat_capacity` returns it. Left out when its shape is not that of ``p``.
 
     Returns
     -------
@@ -82,7 +95,7 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
         raise ValueError('atmosphere column holds no gas')
     column = {'p': p[keep], 'r': r[keep], 'T': T[keep], 'vmr': out_vmr}
     if np.shape(cp) == p.shape:
-        cp = np.asarray(cp, dtype=float)[order][keep]
+        cp = cp[order][keep]
         if np.all(np.isfinite(cp) & (cp > 0.0)):
             column['cp'] = cp
     return column
@@ -96,7 +109,7 @@ def _agni_column(atm) -> dict:
         np.array(atm.r, dtype=float),
         np.array(atm.tmp, dtype=float),
         vmr,
-        cp=np.array(atm.layer_cp, dtype=float),
+        cp=_heat_capacity(lambda: atm.layer_cp),
     )
 
 
@@ -158,20 +171,12 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
     atmos_o.escape_profile_current = True
 
 
-def _snapshot_heat_capacity(nc_path: str):
-    """Heat capacity of each level of an AGNI snapshot [J kg-1 K-1], or None without one to read.
-
-    Read apart from the column, so that no fault in this variable costs the column.
-    Only a numeric variable counts, because text such as '1' would convert to a number.
-    """
+def _snapshot_cp(nc_path: str):
+    """The variable ``cp`` of a snapshot as stored: per kg from AGNI, per mole from JANUS."""
     import netCDF4 as nc
 
-    try:
-        with nc.Dataset(nc_path) as ds:
-            cp = ds.variables['cp'][:]
-            return np.ma.filled(cp.astype(float), np.nan) if cp.dtype.kind in 'fiu' else None
-    except Exception:
-        return None
+    with nc.Dataset(nc_path) as ds:
+        return ds.variables['cp'][:]
 
 
 def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
@@ -186,8 +191,7 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     vmr = {k[: -len('_vmr')]: v for k, v in data.items() if k.endswith('_vmr')}
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
-    # cp is per kg in an AGNI snapshot and per mole in a JANUS one.
-    cp = _snapshot_heat_capacity(nc_path) if module == 'agni' else None
+    cp = _heat_capacity(lambda: _snapshot_cp(nc_path)) if module == 'agni' else None
     return column_from_arrays(data['p'], r, data['t'], vmr, cp=cp)
 
 
