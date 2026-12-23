@@ -243,7 +243,7 @@ A structure solve rewrites `data/zalmoxis_output.dat` at once, while the helpfil
 
 ### Resume stops on a separation law {#resume-stops-on-a-separation-law}
 
-`proteus start --resume` on an Aragog run stops with status 20 and a message such as:
+`proteus start --resume` stops with status 20 when a recorded law of the run changes. For an Aragog run the message is, for example:
 
 ```console
 Resume refused:
@@ -255,6 +255,8 @@ The run's `init_coupler.toml` records the config of its last start; a resume wri
 A record that names the Aragog module and lacks `separation_viscosity` counts as `'melt'`. Any other law the record does not hold must be set in the config file: a `separation_buoyancy` it lacks, a `separation_viscosity` it lacks when it names no interior module, and both laws when `init_coupler.toml` is missing or unreadable or names another interior module (as after a resume with `interior_energetics.module = 'dummy'`). The allow switch does not cover them. A run without a recorded `separation_buoyancy` ran under `'solid'` with an aragog below 26.10.22 and under `'mixture'` from 26.10.22; each start writes the aragog version to its `proteus_NN.log`.
 
 The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`) and the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) of the run, with the same allow switch. A record that names the Aragog module and lacks either counts as off. A missing record, or one that names no module and holds no Aragog table, leaves both unchecked, with a note in the log.
+
+The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module or holds an Aragog table, and lacks `adiabat_mode`, counts as `'exact'`. A missing record, or one with neither, leaves the law unchecked, with a note in the log.
 
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 
