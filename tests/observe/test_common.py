@@ -190,7 +190,7 @@ def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_modu
     separate file the result is the .sflux file itself, the light that the climate step uses,
     although its black body is 20 % brighter than the end of the star's own spectrum.
     """
-    wl_x = np.geomspace(1000.0, 5.0e4, 600)
+    wl_x = np.union1d(np.geomspace(1000.0, 5.0e4, 600), [5500.0])  # both have the point 5500 nm
     shape = planck_lambda(wl_x, T_STAR) * np.where(wl_x > 5500.0, 5.0, 1.0)
     path = tmp_path / 'model.txt'
     np.savetxt(path, np.column_stack([wl_x, shape]))
@@ -209,6 +209,7 @@ def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_modu
     want = stellar_spectrum(str(tmp_path / 'short'), str(path), T_STAR, 1.4e4, 'Test')
     np.testing.assert_allclose(got, want, rtol=1e-7)
     np.testing.assert_allclose(got[0][: short_wl.size], short_wl, rtol=1e-7)  # all its points
+    assert np.diff(got[0]).min() > 0  # and each wavelength once
     expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
     assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
