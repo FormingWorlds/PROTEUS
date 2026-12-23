@@ -89,8 +89,9 @@ upstream modules.
 6. **Stellar evolution** (`update_stellar_quantities`): Interpolates the
    stellar radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
-   the instellation flux and XUV flux. The stellar spectrum is updated less
-   often: when more than `params.dt.starspec` years have passed, or when the star changes its
+   the instellation flux and XUV flux. This happens after `params.dt.starinst` years, with
+   each new spectrum, and when the interior limits its time step. The stellar spectrum is
+   updated less often: when more than `params.dt.starspec` years have passed, or when the star changes its
    temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
    ([The light of the star](star_light.md)). The helpfile
    stores the times of the last updates and the star age and distance of the

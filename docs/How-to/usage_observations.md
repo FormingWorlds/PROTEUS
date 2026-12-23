@@ -140,10 +140,11 @@ and does two things with it:
   `bol_scale` is 0 the file is used unscaled, with a warning.
 - **It continues the spectrum past the end of the star's own spectrum**, with the spectrum in
   `observe.stellar_spectrum`. Without one it keeps the black body that the
-  `.sflux` file of a star with an evolution track holds from there to 1 mm, and logs a
-  warning. When the spectrum still ends before the last wavelength of the observation, a
+  `.sflux` file of a star with an evolution track holds from there to 1 mm.
+  When the spectrum still ends before the last wavelength of the observation, a
   Planck curve at the temperature of the star follows, scaled to the last 1 % of the
-  spectrum, also with a warning. The evolution itself keeps
+  spectrum. A warning names the black body or the Planck curve that the observation
+  uses. The evolution itself keeps
   using the star module's spectrum, and the `observe.stellar_spectrum` file is
   checked only when the observations run, so a configuration that names it
   still loads on a machine without it.

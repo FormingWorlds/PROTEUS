@@ -10,8 +10,8 @@ The flux at 1 au, wavelength wl and age t is ``F(wl, t) = k(t) F_now(wl) q(wl, t
   bands, and of the total light from 92 to 300 nm;
 - ``k`` sets the integral to the bolometric flux of the track, ``L / (4 pi a**2)``.
 
-[Claire et al. (2012)](https://doi.org/10.1088/0004-637X/757/1/95) scale the photosphere of the
-present Sun with the ratio of two model spectra in the same way.
+Claire et al. (2012, The Astrophysical Journal, 757, 95) scale the photosphere of the present Sun
+with the ratio of two model spectra in the same way.
 """
 
 from __future__ import annotations

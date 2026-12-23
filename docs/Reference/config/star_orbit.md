@@ -50,7 +50,7 @@ explains the method.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `age_now` | float | `4.567` | Observed estimated age of the star \[Gyr\]. The star has the spectrum of spectrum_source or star_path at this age. |
-| `star_name` | str or none | `none` | Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html). |
+| `star_name` | str or none | `none` | Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra). |
 | `star_path` | str or none | `none` | Path to custom stellar spectra. If 'none', star_name will be used to find spectra in default locations. |
 | `rot_pcntle` | float or none | `50.0` | Rotation, as percentile of stellar population. |
 | `rot_period` | float or none | `none` | Rotation rate \[days\]. |
@@ -59,8 +59,8 @@ explains the method.
 | `phoenix_FeH` | float | `0.0` | Stellar metallicity \[Fe/H\] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source. Must be >= -4.0 and <= 1.0. |
 | `phoenix_alpha` | float | `0.0` | Alpha-element enhancement \[alpha/M\] of the PHOENIX spectra, -0.2 to +1.2, rounded and used like phoenix_FeH. A value other than 0 becomes 0 at all ages when PHOENIX has no such files for the metallicity or for a temperature of the star, see [PHOENIX synthetic spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#phoenix-synthetic-spectra). Must be >= -0.2 and <= 1.2. |
 | `phoenix_radius` | float or none | `none` | Stellar radius \[R_sun\]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
-| `phoenix_log_g` | float or none | `none` | Surface gravity \[cgs\]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
-| `phoenix_Teff` | float or none | `none` | Effective temperature \[K\]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
+| `phoenix_log_g` | float or none | `none` | Surface gravity, log10(g \[cm s-2\]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'. Must be > 0. |
+| `phoenix_Teff` | float or none | `none` | Effective temperature \[K\]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
 <!-- END GENERATED: config-table [star.mors] -->
 
 ### Dummy star `[star.dummy]`

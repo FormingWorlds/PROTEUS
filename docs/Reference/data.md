@@ -180,10 +180,10 @@ Parameters defining the PHOENIX grid:
 | Metallicity | `phoenix_FeH` | \[Fe/H\] dex | 0.0 (solar) |
 | Alpha enhancement | `phoenix_alpha` | \[α/M\] dex | 0.0 (solar) |
 
-Any parameter set to `"none"` in the config is derived from the MORS
-stellar evolution tracks using `star.mass`. The metallicity and the alpha
-enhancement are rounded to the nearest grid point. In effective temperature and
-surface gravity PROTEUS interpolates between the files.
+Set `phoenix_Teff`, `phoenix_log_g` or `phoenix_radius` to `"none"` to derive it
+from the MORS stellar evolution tracks and `star.mass`. The metallicity and the
+alpha enhancement need a number, which is rounded to the nearest grid point. In
+effective temperature and surface gravity PROTEUS interpolates between the files.
 
 An alpha enhancement other than 0 needs all of these; without one of them the star
 uses the archive with 0 at all ages:

@@ -55,7 +55,7 @@ class Mors:
     age_now: float
         Observed estimated age of the star [Gyr]. The star has the spectrum of spectrum_source or star_path at this age.
     star_name: str
-        Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).
+        Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra).
     star_path: str
         Path to custom stellar spectra. If 'none', star_name will be used to find spectra in default locations.
     spectrum_source: str
@@ -67,9 +67,9 @@ class Mors:
     phoenix_radius: float
         Stellar radius [R_sun]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     phoenix_log_g: float
-        Surface gravity [cgs]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
+        Surface gravity, log10(g [cm s-2]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'.
     phoenix_Teff: float
-        Effective temperature [K]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
+        Effective temperature [K]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     """
 
     age_now: float = field(default=4.567)

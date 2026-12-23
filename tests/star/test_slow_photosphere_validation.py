@@ -445,6 +445,32 @@ def test_the_light_above_2500_nm_barely_depends_on_the_age_of_the_known_spectrum
         assert light[0] == pytest.approx(light[1], rel=0, abs=1e-3), age
 
 
+@pytest.mark.physics_invariant
+def test_a_phoenix_star_at_10_myr_has_the_library_spectrum_of_that_age(make_run):
+    """The light at 10 Myr of a star whose known spectrum is that of 4.567 Gyr agrees with the
+    PHOENIX spectrum at the Teff and log g of 10 Myr: the share of the light below 2.5 um within
+    2e-4 in each of 6 wide bands, and the light in 60 narrow bands within 2 % (3.5 % in the first).
+    The colour of today misses the first limit by a factor of more than 10."""
+    wide = np.array([300.1, 400, 500, 700, 1000, 1500, 2499.7])
+    narrow = np.geomspace(300.1, 2499.7, 61)
+
+    def shares(wl, fl, edges):
+        total = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
+        return np.diff(np.interp(edges, wl, total)) / np.ptp(
+            np.interp(edges[[0, -1]], wl, total)
+        )
+
+    for mass in (0.1, 0.3, 0.6, 0.8, 1.0, 1.2):
+        light = make_run(mass).star_light
+        star = light.state(1e7)
+        library = light.grid.spectrum(star.teff, star.logg)
+        young, today = light.spectrum(1e7), light.spectrum(4.567e9)
+        assert np.abs(shares(*young, wide) - shares(*library, wide)).max() < 2e-4, mass
+        assert np.abs(shares(*today, wide) - shares(*library, wide)).max() > 2e-3, mass
+        error = np.abs(shares(*young, narrow) / shares(*library, narrow) - 1)
+        assert error[0] < 0.035 and error[1:].max() < 0.02, mass
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run, validation_plot):

@@ -1383,7 +1383,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).",
+      "description": "Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1563,7 +1563,7 @@
           "value": 0
         }
       ],
-      "description": "Surface gravity [cgs]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Surface gravity, log10(g [cm s-2]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1584,7 +1584,7 @@
           "value": 0
         }
       ],
-      "description": "Effective temperature [K]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Effective temperature [K]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
