@@ -309,7 +309,7 @@ AGNI cannot run without the wrapper. If the installer compiled SOCRATES itself, 
 !!! tip "CLI alternative: `proteus install-all`"
     If PROTEUS is already importable in your environment, `proteus install-all`
     performs the same setup from the CLI: it installs the SUNDIALS CVODE solver and the required
-    submodules (SOCRATES, and AGNI at the commit PROTEUS pins, through `tools/get_agni.sh` as the installer does), runs the setup scripts of Morrigan, VULCAN, atmodeller and Obliqua (a script that fails gives a warning and the command goes on), downloads reference data, including the PHOENIX grid of the default star (about 1 GB), checks for sufficient
+    submodules (SOCRATES, and AGNI at the commit PROTEUS pins, through `tools/get_agni.sh` as the installer does; it compiles SOCRATES when it finds no build, and runs the AGNI setup again when the build lacks the wrapper of AGNI), runs the setup scripts of Morrigan, VULCAN, atmodeller and Obliqua (a script that fails gives a warning and the command goes on), downloads reference data, including the PHOENIX grid of the default star (about 1 GB), checks for sufficient
     disk space, creates `FWL_DATA` if needed, and sets the environment variables. It prints the
     version of the Julia that PROTEUS uses and warns when it is not 1.13, as `proteus update-all` does.
     It chooses no Julia depot: with no `JULIA_DEPOT_PATH` set, the Julia packages go to `~/.julia`, shared with every other install that has none, and `proteus doctor` warns. To give the install its own depot, run this before `proteus install-all`, and add `--export-env` to record the value: `conda env config vars set JULIA_DEPOT_PATH="$CONDA_PREFIX/julia_depot:"`, then `conda deactivate && conda activate proteus`.
