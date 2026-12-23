@@ -591,6 +591,7 @@ class _FakeAtmosphere:
         self.ocean_tot = 0.0
         # Stellar / transit
         self.instellation = 1361.0
+        self.toa_heating = 340.0
         self.transspec_p = 1e2
         self.transspec_r = 6.371e6
         self.transspec_tmp = 295.0
@@ -2113,6 +2114,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         ocean_maxdepth=0.0,
         ocean_tot=0.0,
         instellation=1361.0,
+        toa_heating=340.0,
         transspec_p=1e2,
         transspec_r=6.371e6,
         transspec_tmp=295.0,
@@ -2172,12 +2174,12 @@ def test_check_agni_schema_rejects_multiple_missing_fields(tmp_path):
     atmos = _build_complete_atmos_stub()
     del atmos.tau_band
     del atmos.flux_tot
-    del atmos.gas_vmr
+    del atmos.toa_heating
     dirs = {'output': str(tmp_path)}
     with pytest.raises(RuntimeError) as excinfo:
         agni_mod._check_agni_schema(atmos, dirs)
     message = str(excinfo.value)
-    for name in ('tau_band', 'flux_tot', 'gas_vmr'):
+    for name in ('tau_band', 'flux_tot', 'toa_heating'):
         assert name in message, f'{name} must appear in the schema-mismatch message'
     # Discriminating: a regression that reported only the first missing
     # field would fail this test because the other two would be absent
@@ -3668,8 +3670,8 @@ class _ProfileAtmosphere:
         self.instellation = 1361.0
         self.albedo_b = 0.0
         self.s0_fact = 0.375
-        self.zenith_degrees = 48.19
-        self.toa_heating = 340.2  # from the instellation and albedo above
+        self.zenith_degrees = 60.0
+        self.toa_heating = 255.2  # W m-2, from the values above
         self.transparent = False
         # Broadcast assignment mirrors the Julia arrays the real struct holds
         self.gas_vmr = {'H2O': np.ones(len(self.p))}
@@ -3724,6 +3726,7 @@ class _ProfileAGNI:
 
     @staticmethod
     def _calc_toa_heating(atmos):
+        """Absorbed flux [W m-2], as calc_toa_heating in state/atmosphere.jl of AGNI."""
         cos_zenith = np.cos(np.radians(atmos.zenith_degrees))
         return atmos.instellation * atmos.s0_fact * (1.0 - atmos.albedo_b) * cos_zenith
 
@@ -4125,42 +4128,28 @@ def test_update_agni_atmos_sets_hill_radius_from_hf_row(monkeypatch):
     assert atmos.hill_radius != pytest.approx(1.0e3)
 
 
-@pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('p_surf', [200.0, 1e-4], ids=['thick', 'transparent'])
-def test_update_agni_atmos_updates_the_absorbed_stellar_flux(monkeypatch, p_surf):
-    """The stellar flux at the top of the column follows the star and the planet albedo.
-
-    Physical scenario: the star brightens from 1361 to 2000 W m-2 and the albedo of the
-    planet rises from 0 to 0.3. The grey-gas scheme takes `toa_heating` as its stellar
-    input, and AGNI derives it from the 2 values only when it builds the struct.
+def test_the_stellar_flux_of_agni_follows_the_star_and_the_albedo(monkeypatch, p_surf):
+    """The absorbed stellar flux at the top is S f (1 - A) cos(z), here with f = 0.375 and
+    z = 60 deg, after each of 4 updates of 1 struct: the star brightens, the albedo rises,
+    the star goes dark and comes back. AGNI itself derives the flux only when it builds the
+    struct. The grey-gas scheme takes it as input, and at zero AGNI skips the shortwave solve.
     """
-    _install_profile_fakes(monkeypatch, _ProfileAGNI())
+    agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, agni)
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
-    hf_row = {
-        'boundary_layer_thickness': 0.01,  # m
-        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
-        'F_ins': 2000.0,
-        'albedo_pl': 0.3,
-        'T_surf': 1900.0,
-        'T_magma': 2000.0,
-        'P_surf': p_surf,  # bar
-        'gravity': 9.8,
-        'R_int': 6.4e6,
-        'M_int': 6.0e24,
-        'axial_period': 86400.0,
-        'longitude': 0.0,
-        'latitude': 0.0,
-        'hill_radius': 1.0e9,
-    }
+    row = _saturation_update_row(0.01, 2.0) | {'P_surf': p_surf}
+    flux = []
+    for star, albedo in [(2000.0, 0.0), (2000.0, 0.3), (0.0, 0.3), (1361.0, 0.3)]:
+        row.update(F_ins=star, albedo_pl=albedo)
+        agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, _build_profile_config())
+        atmos.transparent = 'make_transparent' in agni.calls  # as the function of AGNI does
+        flux.append(atmos.toa_heating)
 
-    agni_mod.update_agni_atmos(atmos, hf_row, {'output': '/tmp/run'}, _build_profile_config())
-
-    # 2000 * 0.375 * 0.7 * cos(48.19 deg) W m-2
-    assert atmos.toa_heating == pytest.approx(350.0, rel=1e-4)
-    # The start value is 340.2; the new flux with the old albedo gives 500.0, and the
-    # old flux with the new albedo 238.2
-    assert min(abs(atmos.toa_heating - x) for x in (340.2, 500.0, 238.2)) > 9.0
+    # W m-2; the global mean S (1 - A) / 4 is 500, 350, 0 and 238
+    assert flux == pytest.approx([375.0, 262.5, 0.0, 178.63], rel=1e-4)
+    assert agni.calls.count('make_transparent') == (4 if p_surf < 1.0 else 0)
 
 
 @pytest.mark.unit

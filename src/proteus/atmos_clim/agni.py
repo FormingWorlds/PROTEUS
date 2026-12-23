@@ -104,6 +104,7 @@ _REQUIRED_ATMOS_FIELDS = (
     'ocean_tot',
     # Stellar / transit
     'instellation',
+    'toa_heating',
     'transspec_p',
     'transspec_r',
     'transspec_tmp',
