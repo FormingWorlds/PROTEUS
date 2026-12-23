@@ -34,7 +34,7 @@ The parts that matter here are:
     step_rate = "mean"
 ```
 
-The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and only the star changes the escape rate.
+The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and only the star changes the escape rate. A planet that cools also changes its atmosphere, which adds an error that the mean rate does not remove ([limits of the rule](../Explanations/outgas.md#the-escape-rate-over-a-step)).
 
 ## Step 2: run the planet 3 times
 

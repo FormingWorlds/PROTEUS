@@ -124,7 +124,7 @@ with the escape rates $r$ \[kg s$^{-1}$\]. The rate $r_\mathrm{start}$ is the on
 **Limits.**
 
 - The step cap acts on the mean, as `esc_clamp_frac` does. If the rate falls to 0 within the step, the step still loses half of its first rate.
-- Escape runs before the climate solve, so its rate uses the atmosphere of the row before. The mean removes the error of the changing star, not the error of this delay.
+- Escape runs before the climate solve, so its rate uses the atmosphere of the row before. The mean removes the error of the changing star, not the error of this delay. If the atmosphere changes fast, the error of the mean therefore falls only in proportion to the step, not with its square.
 
 **Where this is checked.** [The error of the escaped mass falls with the square of the step](../Validation/escape/step_rate.md#the-error-of-the-escaped-mass-falls-with-the-square-of-the-step). [The escape rate over a long step](../Tutorials/escape_step_rate.md) runs a planet with both rates.
 
