@@ -70,6 +70,27 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
 
 
+@pytest.mark.physics_invariant
+def test_the_oxygen_warning_takes_the_threshold_of_a_thin_atmosphere(case32, caplog):
+    """The step with every mass and the rate at 1/10: beside 1e18 kg of gas and a stop at
+    0.001 bar the threshold is 1e15 kg, so O that falls from 1.016e15 to 9.202e14 kg warns."""
+    from proteus.escape.wrapper import run_escape
+
+    config, hf = dummy_escape_case(case32)
+    config.params.stop.escape.enabled = True
+    config.params.stop.escape.p_stop = 1.0e-3
+    config.escape.dummy.rate *= 0.1
+    hf.update({k: 0.1 * v for k, v in hf.items() if '_kg_' in k and k != 'atm_kg_per_mol'})
+    hf['M_atm'] = 1.0e18
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=CASE32_DT_YR)
+    assert hf['O_kg_total'] == pytest.approx(9.2018e14, rel=1e-3)
+    assert (
+        'O_kg_total from 1.016e+15 to 9.202e+14 kg, below the mass threshold 1.000e+15 kg'
+        in caplog.text
+    )
+
+
 # Totals of the same step when the escape floor applies to O, which it then empties.
 MAIN_TOTALS = {
     'H': 1.6632087943171635e19,
