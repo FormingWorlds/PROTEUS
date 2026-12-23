@@ -3243,10 +3243,12 @@ def _restore_spider_mesh(dirs: dict) -> str | None:
     str or None
         Path of the mesh file, None for a run without one.
     """
+    from proteus.interior_struct.zalmoxis import copy_zalmoxis_output
+
     accepted = dirs.get('spider_mesh_prev')
     if not accepted or not os.path.isfile(accepted):
         return None
-    shutil.copy2(accepted, dirs['spider_mesh'])
+    copy_zalmoxis_output(accepted, dirs['spider_mesh'])
     return dirs['spider_mesh']
 
 
@@ -3690,9 +3692,8 @@ def update_structure_from_interior(
                     'monotonic-radius no-op: %s',
                     _exc,
                 )
-            # Restore the mesh as the mass-anchor fallback does, and clear any
-            # in-flight convergence state so the next trigger evaluates cleanly.
-            _restore_spider_mesh(dirs)
+            # Clear any in-flight convergence state, so the next trigger evaluates cleanly.
+            # There is no mesh file to restore: a SPIDER run does not reach this path.
             dirs['mesh_shift_active'] = False
             dirs['mesh_convergence_steps'] = 0
             del _r_asc, _T_asc, temperature_function
@@ -3751,12 +3752,6 @@ def update_structure_from_interior(
             _ZALMOXIS_MAX_CONSECUTIVE_FAILS,
             str(e)[:200],
         )
-        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
-            log.error(
-                'Zalmoxis failed %d consecutive times. Aborting.',
-                interior_o.zalmoxis_fail_count,
-            )
-            raise
         # Restore previous structure values
         hf_row.update(_saved_structure)
         interior_o.structure_stale = True
@@ -3786,6 +3781,13 @@ def update_structure_from_interior(
                 'Could not restore zalmoxis_output.dat from .prev on fall-back: %s',
                 _exc,
             )
+        # Last, so the row and the files hold the accepted structure when the run ends here.
+        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
+            log.error(
+                'Zalmoxis failed %d consecutive times. Aborting.',
+                interior_o.zalmoxis_fail_count,
+            )
+            raise
 
     if spider_mesh_file:
         dirs['spider_mesh'] = spider_mesh_file
