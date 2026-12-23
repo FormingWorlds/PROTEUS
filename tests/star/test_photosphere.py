@@ -20,7 +20,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.observe.common import planck_lambda  # noqa: E402
 from proteus.star.phoenix import log_g  # noqa: E402
-from proteus.star.photosphere import StarLight  # noqa: E402
+from proteus.star.photosphere import WL_PHOT, StarLight  # noqa: E402
 from tests.star.conftest import ToyTrack  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -34,7 +34,7 @@ def _today(grid, age=NOW):
     teff, radius, _ = ToyTrack.at(age)
     wl, fl = grid.spectrum(teff, log_g(1.0, radius))
     fl = fl * (radius * 6.957e8 / 1.495978707e11) ** 2
-    short = np.union1d(np.geomspace(1.0, 299.0, 60), [12.5, 32.0, 92.0, 300.0])
+    short = np.union1d(np.geomspace(1.0, 299.0, 60), [12.5, 32.0, 92.0, WL_PHOT])
     return np.append(short, wl), np.append(np.full(short.size, 1e-3 * fl[0]), fl)
 
 
@@ -108,7 +108,7 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     direct = np.interp(wl[part], wl[phoenix], surface / surface0) * (radius / radius0) ** 2
     np.testing.assert_allclose(ratio[part], direct, rtol=2e-3)
     first = (surface / surface0)[0] * (radius / radius0) ** 2
-    assert ratio[wl == 300.0] == pytest.approx(first, rel=0.02)  # the mean of the first bin
+    assert ratio[wl == WL_PHOT] == pytest.approx(first, rel=0.02)  # the mean of the first bin
     assert first < 0.8 * expected[3]  # the light at 300 nm fell more than all light
 
     far = wl > 2500
