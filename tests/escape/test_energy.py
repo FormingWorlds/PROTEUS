@@ -105,7 +105,7 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
         ax.plot(T_surf, lift, '--', label='Lift alone, without the heat of the gas')
         ax.plot(T_surf, ratio, 'o', label='Dispatcher through PROTEUS')
         ax.set_xlabel(r'Surface temperature $T_\mathrm{surf}$ [K]')
-        ax.set_ylabel('Power needed / power at hand [1]')
+        ax.set_ylabel('Power ratio [1]')
         ax.set_ylim(0.0, 1.35 * max(lift))
         ax.legend(fontsize=8, loc='upper right')
         fig.tight_layout()

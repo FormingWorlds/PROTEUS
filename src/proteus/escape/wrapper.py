@@ -359,6 +359,7 @@ def run_escape(
     from proteus.outgas.trapping import trapping_returned_mass
 
     dirs = dirs or {}
+    hf_row['esc_energy_ratio'] = 0.0  # set by the dispatcher for a loss without an energy limit
 
     if not config.escape.module:
         # Keep a minimal, dependency-free disabled path for unit tests. The
