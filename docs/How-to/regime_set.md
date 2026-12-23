@@ -98,7 +98,7 @@ installation in `manifest.json`.
 | `modules` | Commit of each module under its lower-case name | Yes |
 | `python` | Python interpreter version | Yes |
 | `packages` | First distribution of each name on the Python package search path | Yes |
-| `tables` | Checksums of the interior tables, spectral files and stellar tracks, excluding generated Zalmoxis caches | Yes |
+| `tables` | Checksums of the interior tables, with the water and hydrogen tables for a wet mantle, the spectral files and the stellar tracks, excluding generated Zalmoxis caches | Yes |
 | `rad_dir` | Value of `RAD_DIR` | No |
 
 In the same file, `job` holds the commit of the tool as `tool_commit`,
@@ -118,8 +118,9 @@ Populate the data directory first. Before it submits a job, the tool
 checks the data of all requested cases in one call and prints the
 missing files. Fetch them and submit again. The check looks for the
 interior tables, spectral files, stellar tracks and the star spectrum.
-For a PHOENIX spectrum it needs at least one file of the grid, but does not check
-every file.
+For the stellar tracks and a PHOENIX spectrum it needs at least one file
+of the grid, but does not check every file. Each job repeats the check
+when it starts.
 
 Each job runs offline on one CPU.
 Choose a new ledger directory for each batch. The ledger contains each

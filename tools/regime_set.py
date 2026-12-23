@@ -44,10 +44,11 @@ END = {
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
-# Errors after which the scheduler holds no job, so the case can be submitted again.
-REFUSED = re.compile(
-    r'norma: limit:|no job of \S+ is queued|is not ready|has a queued build'
-    r'|violates accounting/QOS policy'
+# Messages after which the scheduler holds no job {name}, so the case can be submitted again.
+REFUSED = (
+    r'(?m)^norma: (limit: |install \S+ of \S+ (is not ready|has a queued build)'
+    r'|.*; no job of {name} is queued\.)'
+    r'|^sbatch: error: .*: Job violates accounting/QOS policy'
 )
 INSTALLATION = ('modules', 'tables', 'packages', 'python')
 MODULES = {
@@ -535,15 +536,8 @@ def kick(seed):
     EntropySolver._solve_cvode = first
 
 
-def absent_files(key):
-    """List the missing files of a dataset, without the optional high-resolution tables."""
-    from proteus.data import dataset_dir, missing_files
-
-    return [str(dataset_dir(key) / n) for n in missing_files(key) if 'highres' not in n]
-
-
-def data_folders(cfg):
-    """Map the tables and stellar tracks of a case to their folders."""
+def data_paths(cfg):
+    """Map the tables and stellar tracks that a case reads to their files or folders."""
     from mors.data import baraffe_data_dir, spada_data_dir
 
     from proteus.data import (
@@ -553,6 +547,8 @@ def data_folders(cfg):
         dataset_dir,
         spectral_file_key,
     )
+    from proteus.interior_struct.zalmoxis import load_zalmoxis_material_dictionaries
+    from proteus.utils.constants import VOLATILE_EOS_MAP
 
     atm, tracks = cfg.atmos_clim, cfg.star.mors.tracks
     keys = (
@@ -561,8 +557,12 @@ def data_folders(cfg):
         EOS_PALEOS_MGSIO3_UNIFIED,
         spectral_file_key(atm.spectral_group, atm.spectral_bands),
     )
+    paths = {key: dataset_dir(key) for key in keys}
+    if not cfg.interior_struct.zalmoxis.dry_mantle:
+        eos = load_zalmoxis_material_dictionaries()
+        paths |= {k: Path(eos[k]['eos_file']) for k in VOLATILE_EOS_MAP.values()}
     grid = spada_data_dir() if tracks == 'spada' else baraffe_data_dir()
-    return {key: dataset_dir(key) for key in keys} | {f'star.tracks.{tracks}': grid}
+    return paths | {f'star.tracks.{tracks}': grid}
 
 
 def missing_data(cfg):
@@ -572,17 +572,12 @@ def missing_data(cfg):
         STELLAR_SPECTRA_PHOENIX,
         STELLAR_SPECTRA_SOLAR,
         dataset_dir,
-    )
-    from proteus.interior_struct.zalmoxis import (
-        ZalmoxisMissingEOSFilesError,
-        require_paleos_tables,
+        missing_files,
     )
     from proteus.utils.phoenix_helper import phoenix_param
 
     if not Path(os.environ['FWL_DATA']).is_dir():
         return [os.environ['FWL_DATA']]
-    *tables, tracks = data_folders(cfg).items()
-    missing = {name for key, _ in tables for name in absent_files(key)}
     star = cfg.star.mors
     if star.spectrum_source == 'phoenix':
         feh = phoenix_param(star.phoenix_FeH, kind='FeH')
@@ -592,33 +587,42 @@ def missing_data(cfg):
         solar = star.spectrum_source == 'solar'
         folder = dataset_dir(STELLAR_SPECTRA_SOLAR if solar else STELLAR_SPECTRA_MUSCLES)
         spectrum = folder / f'{star.star_name}.txt'
-    for path in (tracks[1], spectrum):
-        if not path.is_file() and not any(path.glob('*')):
+    missing = set()
+    for key, path in (data_paths(cfg) | {'spectrum': spectrum}).items():
+        if key.startswith(('interior.', 'atmos_clim.')):
+            # PROTEUS does not need the high-resolution tables.
+            missing |= {str(path / n) for n in missing_files(key) if 'highres' not in n}
+        elif not path.is_file() and not any(f.is_file() for f in path.rglob('[!.]*')):
             missing.add(str(path))
-    try:
-        require_paleos_tables(cfg, '')
-    except ZalmoxisMissingEOSFilesError as exc:
-        missing.update(re.findall(r'(?m)^  (.+)$', str(exc)))
     return sorted(missing)
 
 
-def target_config(path):
-    """Combine the target checkout's options with the spectrum and stops of case 0."""
-    config = tomllib.loads((Path(os.environ['PROTEUS_DIR']) / OPTIONS).read_text())
-    config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
-    config['params']['stop'] = tomllib.loads(path.read_text())['params']['stop']
-    return config
+def effective_config(path, control):
+    """Return the input of a case as a dictionary and as a checked configuration.
+
+    The control, case 0, takes the options of the target checkout and only the spectrum
+    and the stops of the tool.
+    """
+    from proteus.config import read_config_object
+
+    config = tomllib.loads(path.read_text())
+    if control:
+        stop = config['params']['stop']
+        config = tomllib.loads((Path(os.environ['PROTEUS_DIR']) / OPTIONS).read_text())
+        config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
+        config['params']['stop'] = stop
+    with TemporaryDirectory() as tmp:
+        copy_path = Path(tmp) / path.name
+        copy_path.write_text(toml.dumps(config))
+        return config, read_config_object(copy_path)
 
 
 def check():
     """Print the missing data of each case file in the working directory as JSON."""
-    from proteus.config import read_config_object
-
     report = {}
     for path in sorted(Path.cwd().glob('*.toml')):
-        if path.stem.startswith('00'):
-            path.write_text(toml.dumps(target_config(path)))
-        report[path.stem] = missing_data(read_config_object(path))
+        _, cfg = effective_config(path, path.stem.startswith('00'))
+        report[path.stem] = missing_data(cfg)
     print(json.dumps(report))
 
 
@@ -652,17 +656,14 @@ def provenance(job, cfg):
         if modules.setdefault(name, sha) != sha:
             raise ValueError(f'conflicting module checkouts: {folder.name}')
     tables = {}
-    for key, folder in data_folders(cfg).items():
-        if not key.startswith('star.') and (missing := absent_files(key)):
-            raise FileNotFoundError(f'missing data: {missing}')
-        files = {
-            str(f.relative_to(folder.parent)): digest(f, 'md5')
-            for f in folder.rglob('*')
+    if missing := missing_data(cfg):
+        raise FileNotFoundError(f'missing data: {missing}')
+    for key, path in data_paths(cfg).items():
+        tables[key] = {
+            str(f.relative_to(path.parent)): digest(f, 'md5')
+            for f in (path, *path.rglob('*'))
             if f.is_file() and not re.search(r'\.cache\.pkl(?:\.tmp\..*)?$', f.name)
         }
-        if not files:
-            raise ValueError(f'empty dataset {key}')
-        tables[key] = files
     cpu = next(
         s.split(':', 1)[1].strip()
         for s in CPU_INFO.read_text().splitlines()
@@ -878,22 +879,16 @@ def execute():
     for key in ('RAD_DIR', 'FWL_DATA'):
         if not any(Path(os.environ[key]).iterdir()):
             raise ValueError(f'empty {key}')
-    from proteus.config import read_config_object
-
     case, seed = job['case'], job['seed']
     path = Path('case.toml')
     if digest(path) != job['config']:
         raise ValueError('case file changed')
-    cfg = read_config_object(path)
+    config, cfg = effective_config(path, case == 0)
     if case == 21:
         if digest(Path('impact.csv')) != job['impact']:
             raise ValueError('impact file changed')
         cfg.accretion.timeline.timeline_path = str(Path('impact.csv').resolve())
     machine = provenance(job, cfg)
-    config = tomllib.loads(path.read_text())
-    if case == 0:
-        cfg = read_config_object(Path(os.environ['PROTEUS_DIR']) / OPTIONS)
-        config = target_config(path)
     if job['method']:
         config['params']['dt'].update(method=job['method'], hysteresis_iters=job['hysteresis'])
     start = time.monotonic()
@@ -1157,7 +1152,7 @@ def send(args, folder, job, text):
     try:
         output = run(*cmd, cwd=folder, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as exc:
-        if REFUSED.search(exc.output):
+        if re.search(REFUSED.format(name=job['name']), exc.output):
             shutil.rmtree(folder)
         else:
             (folder / 'submission.txt').write_text(exc.output)

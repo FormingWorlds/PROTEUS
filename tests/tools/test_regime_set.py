@@ -1033,8 +1033,9 @@ def test_compute_manifest(tmp_path, monkeypatch):
         shared = ('interior.eos.paleos_mgsio3', 'interior.eos.paleos_iron', 'atmos_clim.')
         return folder if key.startswith(shared) else tmp_path / key
 
-    monkeypatch.setattr(data, 'dataset_dir', dataset)
+    # The structure module binds dataset_dir at its first import, so patch it first.
     monkeypatch.setattr('proteus.interior_struct.zalmoxis.dataset_dir', dataset)
+    monkeypatch.setattr(data, 'dataset_dir', dataset)
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
     volatiles = {
         'PALEOS:H2O': 'interior.eos.paleos_h2o/paleos_water_eos_table_pt.dat',
