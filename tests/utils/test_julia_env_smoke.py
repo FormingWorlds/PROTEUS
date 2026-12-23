@@ -55,6 +55,7 @@ from proteus.utils.helper import UpdateStatusfile
 class HangingRun:
     directories = {'output': sys.argv[1]}
 
+    @main._end_when_hanging
     @main._status_on_exit
     def start(self):
         UpdateStatusfile(self.directories, 1)
