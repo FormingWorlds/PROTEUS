@@ -10,11 +10,13 @@ import pytest
 
 from proteus.observe.common import planck_lambda
 
+TOY_WL = np.geomspace(300.012, 2499.776, 700)  # wavelengths of the toy files [nm]
+
 
 def toy_surface(wl, teff, logg):
     """Toy flux at the stellar surface [erg s-1 cm-2 nm-1] at `wl` [nm]: a black body with an
     absorption at 500 nm that is deeper for a cooler star and a higher log g."""
-    depth = 0.4 * (4500.0 / teff) * (logg / 4.5)
+    depth = 0.15 * (4500.0 / teff) * (logg / 4.5)
     return 1e-6 * np.pi * planck_lambda(wl, teff) * (1 - depth * np.exp(-((wl / 100 - 5) ** 2)))
 
 
@@ -27,12 +29,12 @@ def phoenix_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(phoenix, 'GetFWLData', lambda: tmp_path)
 
-    def write(teffs=(5700, 5800, 5900), loggs=(4.0, 4.5), composition=('-0.0', '+0.0')):
+    def write(teffs=(5700, 5800, 5900), loggs=(4.0, 4.5, 5.0), composition=('-0.0', '+0.0')):
         FeH, alpha = composition
         folder = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=tmp_path)
         folder = folder / f'FeH{FeH}_alpha{alpha}'
         folder.mkdir(parents=True, exist_ok=True)
-        wl = np.geomspace(300.012, 2499.776, 1500)
+        wl = TOY_WL
         for teff in teffs:
             for logg in loggs:
                 name = phoenix_filename(teff, logg, float(FeH), float(alpha))
@@ -94,3 +96,10 @@ def toy_mors(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, 'mors', fake)
     return fake
+
+
+@pytest.fixture
+def star_data(toy_mors, phoenix_files):
+    """Toy tracks and the toy PHOENIX files that a star of 1 solar mass needs today."""
+    phoenix_files()
+    return toy_mors

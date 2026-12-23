@@ -305,14 +305,9 @@ class Proteus:
         self.o_trace_stop = False  # The solve found the trace O budget spent (status 19)
         self.lockfile = '/tmp/none'  # Path to keepalive file
 
-        # Default values for mors.spada cases
-        self.star_props = None
-        self.star_struct = None
-
-        # Default values for mors.baraffe cases
+        # Evolution track of the star and its light at any age, set for star.module = 'mors'
         self.stellar_track = None
-        self.star_modern_fl = None
-        self.star_modern_wl = None
+        self.star_light = None
 
         # Stellar spectrum (wavelengths, fluxes)
         self.star_wl = None
@@ -536,6 +531,9 @@ class Proteus:
     def _run_stellar_step(self) -> bool:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
 
+        A star with an evolution track also gets a new spectrum when its Teff or log g has
+        changed by more than the limits of `StarLight.outdated`.
+
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
         rows as a run that goes through in one go. Returns whether the spectrum changed.
@@ -567,19 +565,27 @@ class Proteus:
             )
             self.star_wl, self.star_fl = self._stellar_spectrum()
 
-        if self.star_wl is not None and (
-            abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-            <= self.config.params.dt.starspec
-        ):
-            log.info('Updated spectrum not required')
-            return False
+        if self.star_wl is not None:
+            held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+            changed = self.star_light is not None and self.star_light.outdated(
+                self.hf_row['star_spec_age'], self.hf_row['age_star']
+            )
+            if held <= self.config.params.dt.starspec and not changed:
+                log.info('Updated spectrum not required')
+                return False
 
         log.info('Updating stellar spectrum')
         self.hf_row['star_spec_time'] = self.hf_row['Time']
         self.hf_row['star_spec_age'] = self.hf_row['age_star']
         self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
         self.star_wl, self.star_fl = self._stellar_spectrum()
-        write_spectrum(self.star_wl, self.star_fl, self.hf_row, self.directories['output'])
+        write_spectrum(
+            self.star_wl,
+            self.star_fl,
+            self.hf_row,
+            self.directories['output'],
+            wl_black_body=self.star_light.wl_black_body if self.star_light else None,
+        )
         return True
 
     def _stellar_spectrum(self):
@@ -592,15 +598,7 @@ class Proteus:
         from proteus.star.wrapper import get_new_spectrum, scale_spectrum_to_toa
 
         wl, fl = get_new_spectrum(
-            self.hf_row['star_spec_age'],
-            self.config,
-            # Variables needed for mors.spada
-            star_struct_modern=self.star_struct,
-            star_props_modern=self.star_props,
-            # Variables needed for mors.baraffe
-            stellar_track=self.stellar_track,
-            modern_wl=self.star_modern_wl,
-            modern_fl=self.star_modern_fl,
+            self.hf_row['star_spec_age'], self.config, star_light=self.star_light
         )
         return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
 

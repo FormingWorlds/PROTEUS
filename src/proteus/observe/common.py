@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +65,16 @@ def read_spectrum(fpath: str | Path) -> tuple[np.ndarray, np.ndarray]:
     return data[order, 0], data[order, 1]
 
 
+def black_body_start(fpath: str | Path) -> float:
+    """Wavelength [nm] above which a ``.sflux`` file holds a black body, inf without one.
+
+    `proteus.star.wrapper.write_spectrum` names it in the header line.
+    """
+    with open(fpath) as handle:
+        found = re.search(r'black body above (\S+) nm', handle.readline())
+    return float(found[1]) if found else np.inf
+
+
 def planck_lambda(wl_nm: np.ndarray, temperature: float) -> np.ndarray:
     """Planck spectral radiance at `wl_nm` [nm] and `temperature` [K] [W m-3 sr-1]."""
     wl = np.asarray(wl_nm, dtype=float) * 1.0e-9
@@ -71,7 +82,7 @@ def planck_lambda(wl_nm: np.ndarray, temperature: float) -> np.ndarray:
     return 2 * const.h * const.c**2 / wl**5 / np.expm1(x)
 
 
-def _join_scale(
+def join_scale(
     wl: np.ndarray, flux: np.ndarray, model, window: float = STAR_JOIN_WINDOW
 ) -> float:
     """Median ratio of `flux` to `model(wl)` over the reddest factor `window` of `wl`.
@@ -98,7 +109,8 @@ def stellar_spectrum(
     """Latest stellar spectrum of the run, extended to at least `wl_max_nm` [nm].
 
     Returns wavelength [nm] and flux [erg s-1 cm-2 nm-1] at the distance of the
-    ``.sflux`` file. Past the end of that file the spectrum continues with
+    ``.sflux`` file. Past the end of the star's own spectrum in that file, where a black body
+    of the star module can follow, the spectrum continues with
     `extension` (a spectrum file, `observe.stellar_spectrum`), then, if that
     still ends before `wl_max_nm`, with a Planck curve at `t_star` [K]. Each
     continuation sets the shape and the run's own spectrum sets the level: the file is
@@ -107,11 +119,14 @@ def stellar_spectrum(
     bands, over the last STAR_PLANCK_JOIN_WINDOW only, so it starts where the spectrum
     ends. `purpose` names the caller in the log messages.
     """
-    wl, flux = read_spectrum(latest_sflux_path(outdir))
+    star_file = latest_sflux_path(outdir)
+    wl, flux = read_spectrum(star_file)
+    own = wl <= black_body_start(star_file)
+    wl, flux = wl[own], flux[own]
     if extension is not None and wl[-1] < wl_max_nm:
         fpath = os.path.expandvars(os.path.expanduser(extension))
         wl_x, flux_x = read_spectrum(fpath)
-        scale = _join_scale(
+        scale = join_scale(
             wl, flux, lambda w: np.interp(w, wl_x, flux_x, left=np.nan, right=np.nan)
         )
         beyond = wl_x > wl[-1]
@@ -129,7 +144,7 @@ def stellar_spectrum(
             'misses the molecular bands of cool stars; consider setting '
             'observe.stellar_spectrum to a stellar spectrum that covers this range.'
         )
-        scale = _join_scale(
+        scale = join_scale(
             wl, flux, lambda w: planck_lambda(w, t_star), STAR_PLANCK_JOIN_WINDOW
         )
         n_ext = int(np.ceil(np.log(wl_max_nm / wl[-1]) / STAR_EXT_STEP))

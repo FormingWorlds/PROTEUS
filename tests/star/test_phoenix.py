@@ -1,9 +1,8 @@
-"""Unit tests for the PHOENIX parameter resolver and spectrum loader.
+"""Unit tests for the PHOENIX parameter resolver.
 
 Covers ``proteus.star.phoenix.phoenix_params`` (Teff / radius / log g
 resolution from a stellar track or config overrides, plus the mass
-out-of-range guard) and the IO-error branches of
-``get_phoenix_modern_spectrum``.
+out-of-range guard). ``test_photosphere.py`` tests the PHOENIX grid.
 
 Physics: phoenix_params is a pure parameter resolver, not a solver,
 so the discrimination guard tests pin closed-form log g values rather
@@ -171,23 +170,3 @@ def test_phoenix_params_respects_explicit_config_overrides():
     # been queried for Teff or radius.
     assert track.Value.call_count == 0
     assert track.BaraffeStellarTeff.call_count == 0
-
-
-def test_get_phoenix_modern_spectrum_raises_when_params_incomplete():
-    """get_phoenix_modern_spectrum must raise ValueError when
-    phoenix_params returns any of Teff/radius/logg as None.
-
-    Discriminating: a regression that proceeded with a None field
-    would raise a TypeError on the downstream grid lookup, not a
-    clean ValueError with the documented message.
-    """
-    from proteus.star.phoenix import get_phoenix_modern_spectrum
-
-    handler = _build_handler_with_track()
-    # No stellar track and no Teff override -> Teff stays None.
-    hf_row_before = dict(handler.hf_row) if hasattr(handler, 'hf_row') else {}
-    with pytest.raises(ValueError, match='Teff, radius and log g'):
-        get_phoenix_modern_spectrum(handler, stellar_track=None, age_yr=4.567e9)
-    # ValueError is clean; no partial state written
-    if hf_row_before:
-        assert handler.hf_row == hf_row_before
