@@ -1188,6 +1188,30 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 
 
+@pytest.mark.parametrize(('before', 'after'), [(None, 20), (1, 20), (10, 10), (22, 22)])
+def test_a_refused_config_keeps_the_status_of_a_run_that_has_ended(
+    tmp_path, config_dummy, before, after
+):
+    """A plot of a finished run loads its stored config too. When that is refused, the folder
+    keeps the status with which the run ended; a run that did not end gets the error status."""
+    import tomlkit
+
+    from proteus import Proteus
+    from proteus.config import UnknownConfigKeyError
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    raw = tomlkit.parse(config_dummy.read_text())
+    raw['params']['out']['path'] = str(tmp_path / 'run')
+    raw['no_such_key'] = 1
+    stored = tmp_path / 'init_coupler.toml'
+    stored.write_text(tomlkit.dumps(raw))
+    if before is not None:
+        UpdateStatusfile({'output': str(tmp_path / 'run')}, before)
+    with pytest.raises(UnknownConfigKeyError, match='no_such_key'):
+        Proteus(config_path=stored)
+    assert ReadStatus(tmp_path / 'run') == after
+
+
 def test_the_tool_and_the_loader_hold_the_same_retired_keys(migration_tool):
     """Every key the loader calls retired is one that the tool removes, and the reverse; none
     of them is a key of the schema."""
