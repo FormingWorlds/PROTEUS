@@ -266,7 +266,7 @@ controlled parity tests.
 |---|---|---|---|
 | `trans_conduction` | bool | `true` | Include conductive heat transfer. |
 | `trans_convection` | bool | `true` | Include convective heat transfer (mixing length theory). |
-| `trans_grav_sep` | bool | `true` | Include gravitational separation: melt rises and crystals sink through the mush. |
+| `trans_grav_sep` | bool | `true` | Include gravitational separation in the mush, the mixture of crystals and melt: the lighter phase rises and the denser one sinks. |
 | `trans_mixing` | bool | `true` | Include the chemical mixing flux. |
 
 **Heating**

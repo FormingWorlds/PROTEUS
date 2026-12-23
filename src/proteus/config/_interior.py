@@ -1134,7 +1134,7 @@ class Interior:
     trans_convection: bool
         Include convective heat transfer (mixing length theory).
     trans_grav_sep: bool
-        Include gravitational separation: melt rises and crystals sink through the mush.
+        Include gravitational separation in the mush, the mixture of crystals and melt: the lighter phase rises and the denser one sinks.
     trans_mixing: bool
         Include the chemical mixing flux.
     mixing_length: str

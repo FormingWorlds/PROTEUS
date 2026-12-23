@@ -129,12 +129,19 @@ def test_a_liquidus_at_the_solidus_is_refused(tool):
     assert melt == pytest.approx([0.5], abs=1e-12)
 
 
-@pytest.mark.parametrize('stored', [0.5001, 1.0 - 1e-9, 1e-9, np.nan])
-def test_stored_arrays_that_change_a_melt_fraction_are_refused(tool, stored):
-    """The stored single-precision arrays must give the melt fraction of the solver, and the same
-    side of both phase boundaries."""
-    solver = np.array([round(stored, 1) if stored == stored else 0.5])
-    tool['check_phases']('x', solver, solver + 1e-6 * (solver == 0.5))
+@pytest.mark.parametrize(
+    ('solver', 'stored'),
+    [(0.5, 0.5001), (1.0, 1.0 - 1e-9), (0.0, 1e-9), (0.5, np.nan)],
+    ids=['other tables', 'clear to mush', 'solid to mush', 'nan'],
+)
+def test_stored_arrays_that_change_a_melt_fraction_are_refused(tool, solver, stored):
+    """The stored single-precision arrays must give the melt fraction of the solver to 1e-5, and
+    the same side of both phase boundaries. A cell beyond a boundary, where the solver gives 0 or
+    1, passes."""
+    solver = np.array([solver])
+    beyond = solver + 0.3 * np.sign(solver - 0.5)
+    assert tool['check_phases']('x', solver, solver) is None
+    assert tool['check_phases']('x', solver, beyond) is None
     with pytest.raises(ValueError, match='of x do not give the melt fractions'):
         tool['check_phases']('x', solver, np.array([stored]))
 

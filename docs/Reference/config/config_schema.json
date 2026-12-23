@@ -5447,7 +5447,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Include gravitational separation: melt rises and crystals sink through the mush.",
+      "description": "Include gravitational separation in the mush, the mixture of crystals and melt: the lighter phase rises and the denser one sinks.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 2,
