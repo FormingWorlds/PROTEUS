@@ -331,7 +331,7 @@ def test_only_a_run_that_reads_the_entropy_curves_uses_their_range(
     config = _run_config(**fields)
     assert mg.reads_entropy_curves(config) is reads
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
-        mg.warn_resumed_limits({'spider_eos_dir': str(tmp_path)}, config)
+        mg.check_resumed_limits({'spider_eos_dir': str(tmp_path)}, config)
     assert len(caplog.records) == int(reads)
 
 

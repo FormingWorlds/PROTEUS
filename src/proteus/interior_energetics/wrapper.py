@@ -8,6 +8,7 @@ import shutil
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -25,6 +26,7 @@ from proteus.interior_energetics.common import (
     finish_snapshot,
 )
 from proteus.interior_energetics.melting_guard import (
+    LIMITS_FILE,
     MARGIN,
     check_structure,
     file_range,
@@ -612,7 +614,7 @@ def _override_melting_curves_from_pt(
     (when applicable). All warnings flow through the standard logger.
 
     Writes the valid pressure range of the set ``name`` to
-    ``melting_guard.LIMITS_FILE`` in ``eos_dir``.
+    ``melting_guard.LIMITS_FILE`` in ``eos_dir``, after both curves.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -650,6 +652,8 @@ def _override_melting_curves_from_pt(
         label=f'{label_prefix}_liquidus',
     )
     # Replace the curves only when both are derived: an error leaves the old pair in place.
+    # A stop during the replacement leaves no range, because no range fits a mixed pair.
+    Path(eos_dir, LIMITS_FILE).unlink(missing_ok=True)
     for target in (sol_target, liq_target):
         os.replace(target + '.new', target)
     if (

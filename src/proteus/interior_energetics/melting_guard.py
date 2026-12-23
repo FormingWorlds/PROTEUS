@@ -224,11 +224,12 @@ def check_solver(dirs: dict, hf_row: dict, config, aragog_solver=None) -> None:
         check_range(limits, float(P))
 
 
-def warn_resumed_limits(dirs: dict, config) -> None:
-    """Warn when the entropy curves of a resumed run have no stored range or are another set.
+def check_resumed_limits(dirs: dict, config) -> None:
+    """Check the mesh file of a resumed run, and warn when its curves have no range or another set.
 
     The solver reads the curves already in ``dirs['spider_eos_dir']``, so a range stored there
-    applies whatever ``melting_dir`` names.
+    applies whatever ``melting_dir`` names. The mesh file that SPIDER takes can be newer than the
+    resumed row, and a solve that fails keeps the pressure of the row.
     """
     if not reads_entropy_curves(config):
         return
@@ -241,7 +242,8 @@ def warn_resumed_limits(dirs: dict, config) -> None:
             eos_dir,
             name,
         )
-    elif limits['set'] != name:
+        return
+    if limits['set'] != name:
         log.warning(
             'the resumed run reads the melting curves %r, but melting_dir names %r; the limits '
             'of %r apply',
@@ -249,3 +251,5 @@ def warn_resumed_limits(dirs: dict, config) -> None:
             name,
             limits['set'],
         )
+    if dirs.get('spider_mesh'):
+        check_range(limits, float(np.max(np.loadtxt(dirs['spider_mesh'])[:, 1])))
