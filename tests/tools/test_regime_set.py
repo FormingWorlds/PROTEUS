@@ -266,6 +266,8 @@ def test_event_windows():
             age_star=i * 1e9,
             CO2_bar=i,
             H2_bar=5.0,
+            H2O_bar=i,
+            N2_bar=8.0,
             evection_zone=i > 6,
             evection_dt_cap_yr=np.inf,
             Phi_global=(14 - i) / 14,
