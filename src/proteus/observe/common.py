@@ -109,10 +109,10 @@ def stellar_spectrum(
     """Latest stellar spectrum of the run, extended to at least `wl_max_nm` [nm].
 
     Returns wavelength [nm] and flux [erg s-1 cm-2 nm-1] at the distance of the
-    ``.sflux`` file. Past the end of the star's own spectrum in that file, where a black body
-    of the star module can follow, the spectrum continues with
-    `extension` (a spectrum file, `observe.stellar_spectrum`), then, if that
-    still ends before `wl_max_nm`, with a Planck curve at `t_star` [K]. Each
+    ``.sflux`` file. Past the end of the star's own spectrum in that file, the spectrum
+    continues with `extension` (a spectrum file, `observe.stellar_spectrum`) in place of the
+    black body that the star module can write there, then, if the result still ends before
+    `wl_max_nm`, with a Planck curve at `t_star` [K]. Each
     continuation sets the shape and the run's own spectrum sets the level: the file is
     scaled to the median ratio over the reddest factor STAR_JOIN_WINDOW of what comes
     before it, which it shares the molecular bands with; the Planck curve, which has no
@@ -121,36 +121,43 @@ def stellar_spectrum(
     """
     star_file = latest_sflux_path(outdir)
     wl, flux = read_spectrum(star_file)
-    own = wl <= black_body_start(star_file)
-    wl, flux = wl[own], flux[own]
-    if extension is not None and wl[-1] < wl_max_nm:
-        fpath = os.path.expandvars(os.path.expanduser(extension))
-        wl_x, flux_x = read_spectrum(fpath)
-        scale = join_scale(
-            wl, flux, lambda w: np.interp(w, wl_x, flux_x, left=np.nan, right=np.nan)
-        )
-        beyond = wl_x > wl[-1]
-        log.info(
-            f'{purpose}: stellar spectrum continued from {wl[-1] / 1e3:.2f} um with {fpath}'
-        )
-        wl = np.concatenate([wl, wl_x[beyond]])
-        flux = np.concatenate([flux, scale * flux_x[beyond]])
+    end = min(black_body_start(star_file), wl[-1])
+    if extension is not None:
+        own = wl <= end
+        wl, flux = wl[own], flux[own]
+        if end < wl_max_nm:
+            fpath = os.path.expandvars(os.path.expanduser(extension))
+            wl_x, flux_x = read_spectrum(fpath)
+            scale = join_scale(
+                wl, flux, lambda w: np.interp(w, wl_x, flux_x, left=np.nan, right=np.nan)
+            )
+            beyond = wl_x > end
+            log.info(
+                f'{purpose}: stellar spectrum continued from {end / 1e3:.2f} um with {fpath}'
+            )
+            wl = np.concatenate([wl, wl_x[beyond]])
+            flux = np.concatenate([flux, scale * flux_x[beyond]])
+            end = wl[-1]
+    if end >= wl_max_nm:
+        return wl, flux
+
+    source = 'the black body of the star module'
     if wl[-1] < wl_max_nm:
         if t_star is None or not t_star > 0:
             raise ValueError(f'{purpose}: a Planck extension needs T_star > 0, got {t_star}')
-        log.warning(
-            f'{purpose} needs the stellar spectrum up to {wl_max_nm / 1e3:.1f} um, but it '
-            f'ends at {wl[-1] / 1e3:.2f} um. Using a {t_star:.0f} K Planck extension, which '
-            'misses the molecular bands of cool stars; consider setting '
-            'observe.stellar_spectrum to a stellar spectrum that covers this range.'
-        )
+        source = f'a {t_star:.0f} K Planck extension'
         scale = join_scale(
             wl, flux, lambda w: planck_lambda(w, t_star), STAR_PLANCK_JOIN_WINDOW
         )
-        n_ext = int(np.ceil(np.log(wl_max_nm / wl[-1]) / STAR_EXT_STEP))
-        ext = wl[-1] * np.exp(STAR_EXT_STEP * np.arange(1, n_ext + 1))
+        n_ext = int(np.ceil(np.log(wl_max_nm / end) / STAR_EXT_STEP))
+        ext = end * np.exp(STAR_EXT_STEP * np.arange(1, n_ext + 1))
         wl = np.concatenate([wl, ext])
         flux = np.concatenate([flux, scale * planck_lambda(ext, t_star)])
+    log.warning(
+        f'{purpose} needs the stellar spectrum up to {wl_max_nm / 1e3:.1f} um, but it ends at '
+        f'{end / 1e3:.2f} um. Using {source}, which misses the molecular bands of cool stars; '
+        'consider setting observe.stellar_spectrum to a stellar spectrum that covers this range.'
+    )
     return wl, flux
 
 

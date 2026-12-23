@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from cmcrameri import cm
 
+from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
 from proteus.utils.helper import find_nearest, natural_sort
 
@@ -121,7 +122,7 @@ def plot_sflux_cross(
     # Load modern spectrum
     if modern_age > 0:
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
-        X = np.loadtxt(modern_fpath, skiprows=2).T
+        fl_modern = np.interp(wl_varr, *read_spectrum(modern_fpath), left=np.nan, right=np.nan)
 
     # Plot bins over time
     for i in range(N):
@@ -135,7 +136,7 @@ def plot_sflux_cross(
         if modern_age > 0:
             ax.scatter(
                 modern_age,
-                X[1][wl_iarr[i]],
+                fl_modern[i],
                 marker='o',
                 color=c,
                 s=40,

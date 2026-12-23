@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, optional
+from attrs.validators import ge, gt, in_, le, optional
 
 from ._converters import none_if_none
 
@@ -61,9 +61,9 @@ class Mors:
     spectrum_source: str
         Source of stellar spectra. Choices: 'solar', 'muscles', 'phoenix', 'none'.
     phoenix_FeH: float
-        Stellar metallicity [Fe/H] of the PHOENIX spectra. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.
+        Stellar metallicity [Fe/H] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.
     phoenix_alpha: float
-        Alpha-element enhancement [alpha/Fe] of the PHOENIX spectra, used as phoenix_FeH.
+        Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, used as phoenix_FeH. A value other than 0 becomes 0 when the star leaves 3500 to 8000 K on its track.
     phoenix_radius: float
         Stellar radius [R_sun]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     phoenix_log_g: float
@@ -94,8 +94,8 @@ class Mors:
     ### PHOENIX parameters
 
     # Solar by default
-    phoenix_FeH: float = field(default=0.0)  # [Fe/H]
-    phoenix_alpha: float = field(default=0.0)  # [alpha/Fe]
+    phoenix_FeH: float = field(default=0.0, validator=[ge(-4.0), le(1.0)])  # [Fe/H]
+    phoenix_alpha: float = field(default=0.0, validator=[ge(-0.2), le(1.2)])  # [alpha/M]
 
     # calculated if none
     phoenix_radius: float | str = field(

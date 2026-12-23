@@ -115,7 +115,7 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     end = wl[phoenix] > 2500 / 1.06
     bodies = planck_lambda(wl[phoenix][end], teff) / planck_lambda(wl[phoenix][end], teff0)
     median = np.median((surface / surface0)[end] / bodies) * (radius / radius0) ** 2
-    assert level[0] == pytest.approx(median, rel=2e-3)
+    assert level[0] == pytest.approx(median, rel=5e-3)  # the bins are 0.5 % wide
     assert (
         abs(
             ratio[~far][-1]

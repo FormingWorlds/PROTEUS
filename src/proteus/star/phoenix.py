@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 # Mass limits on stellar tracks [Msun]
 MASS_LIM = {'spada': (0.10, 1.25), 'baraffe': (0.01, 1.40)}
 
-LOGG_GRID = np.arange(3.5, 6.1, 0.5)  # the log g of the PHOENIX files that a star can need
+LOGG_GRID = np.arange(3.0, 6.1, 0.5)  # the log g of the PHOENIX files that a star can need
 WL_BINS = np.geomspace(300.5, 2499.0, 423)  # edges of bins of resolution 200 in the files [nm]
 WL_MID = np.sqrt(WL_BINS[1:] * WL_BINS[:-1])  # their centres [nm]
 
@@ -182,6 +182,11 @@ class PhoenixGrid:
         """Wavelengths [nm], ln(flux), and ln(mean flux) in WL_BINS, of the file at a grid point."""
         name = phoenix_filename(teff, logg, self.FeH, self.alpha)
         if name not in self._files:
+            if not (self.folder / name).is_file():
+                raise FileNotFoundError(
+                    f'{name} is missing in {self.folder}. Delete that folder, then run '
+                    f'`proteus get phoenix --feh {self.FeH:+0.1f} --alpha {self.alpha:+0.1f}`.'
+                )
             wl, fl = np.loadtxt(self.folder / name, comments='#', usecols=(0, 1), unpack=True)
             light = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
             bins = np.diff(np.interp(WL_BINS, wl, light)) / np.diff(WL_BINS)

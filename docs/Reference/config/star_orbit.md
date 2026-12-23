@@ -56,8 +56,8 @@ explains the method.
 | `rot_period` | float or none | `none` | Rotation rate \[days\]. |
 | `tracks` | str | `"spada"` | Stellar evolution track to be used. Choices: `"spada"`, `"baraffe"`. |
 | `spectrum_source` | str or none | `"phoenix"` | Source of stellar spectra. Choices: `"solar"`, `"muscles"`, `"phoenix"`, `none`. |
-| `phoenix_FeH` | float | `0.0` | Stellar metallicity \[Fe/H\] of the PHOENIX spectra. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source. |
-| `phoenix_alpha` | float | `0.0` | Alpha-element enhancement \[alpha/Fe\] of the PHOENIX spectra, used as phoenix_FeH. |
+| `phoenix_FeH` | float | `0.0` | Stellar metallicity \[Fe/H\] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source. Must be >= -4.0 and <= 1.0. |
+| `phoenix_alpha` | float | `0.0` | Alpha-element enhancement \[alpha/M\] of the PHOENIX spectra, -0.2 to +1.2, used as phoenix_FeH. A value other than 0 becomes 0 when the star leaves 3500 to 8000 K on its track. Must be >= -0.2 and <= 1.2. |
 | `phoenix_radius` | float or none | `none` | Stellar radius \[R_sun\]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
 | `phoenix_log_g` | float or none | `none` | Surface gravity \[cgs\]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
 | `phoenix_Teff` | float or none | `none` | Effective temperature \[K\]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |

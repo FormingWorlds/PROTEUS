@@ -5,7 +5,8 @@ The flux at 1 au, wavelength wl and age t is ``F(wl, t) = k(t) F_now(wl) q(wl, t
 - ``F_now`` is the spectrum of the star today, continued to 1 mm as a black body;
 - ``q`` is the change of the star since then. From 300 nm to 2.5 um it is the ratio of two
   PHOENIX spectra, ``(R / R0)**2 S(wl; Teff, log g) / S(wl; Teff0, log g0)``; above 2.5 um it
-  goes on as the ratio of two black bodies; below 300 nm it is the ratio of the light of the
+  goes on as the ratio of two black bodies, at the median level of the last 6 % in wavelength;
+  below 300 nm it is the ratio of the light of the
   track in the X-ray and extreme-ultraviolet bands, and of the total light from 92 to 300 nm;
 - ``k`` sets the integral to the bolometric flux of the track, ``L / (4 pi a**2)``.
 
@@ -31,7 +32,9 @@ WL_XUV = (12.5, 32.0, 92.0)  # upper ends of the MORS bands X-ray, EUV1 and EUV2
 WL_PHOT = 300.0  # the ratio of two PHOENIX spectra starts at this wavelength [nm]
 WL_PHOENIX_END = 2500.0  # and ends here [nm]
 WL_END = 1.0e6  # every spectrum reaches 1 mm [nm]
-JOIN_WINDOW = 1.06  # the black body has the level of this last factor in wavelength
+JOIN_WINDOW = (
+    1.06  # a black body has the level of the spectrum over this last factor in wavelength
+)
 DLN_FAR = 0.015  # step in ln(wavelength) of the black body
 LEVEL_MAX = 0.1  # difference in total light between spectrum and track that is an error
 FLUX_MIN = 1.0e-20  # floor of the flux today, as MORS sets it [erg s-1 cm-2 nm-1]
@@ -88,7 +91,13 @@ class StarLight:
 
         wl, first = np.unique(wl, return_index=True)  # increasing, each wavelength once
         fl = np.fmax(fl[first], FLUX_MIN)
-        if not (wl[0] > 0 and np.isfinite(wl).all() and np.isfinite(fl).all()):
+        if not (
+            wl.size
+            and wl[0] > 0
+            and np.isfinite(wl).all()
+            and np.isfinite(fl).all()
+            and fl.max() > FLUX_MIN
+        ):
             raise ValueError(
                 'The stellar spectrum of today has a wavelength or flux out of range'
             )
@@ -128,10 +137,10 @@ class StarLight:
         ratio = (star.radius / now.radius) ** 2 * np.exp(
             np.interp(np.log(wl), np.log(WL_MID), ln_bins)
         )
-        far = wl > WL_PHOENIX_END
-        ratio[far] *= np.exp(
-            ln_planck_ratio(wl[far], star.teff, now.teff)
-            - ln_planck_ratio(WL_PHOENIX_END, star.teff, now.teff)
+        far, join = wl > WL_PHOENIX_END, WL_MID > WL_PHOENIX_END / JOIN_WINDOW
+        level = np.median(ln_bins[join] - ln_planck_ratio(WL_MID[join], star.teff, now.teff))
+        ratio[far] = (star.radius / now.radius) ** 2 * np.exp(
+            ln_planck_ratio(wl[far], star.teff, now.teff) + level
         )
         below = wl < WL_PHOT
         band = np.searchsorted(WL_XUV, wl[below], side='right')
@@ -160,7 +169,7 @@ class StarLight:
         (`calibrated`) both agree within 7 % above 2300 K, the coolest file. For another
         spectrum `k` holds its own calibration.
         """
-        if abs(k - 1) <= LEVEL_MAX:
+        if abs(1 / k - 1) <= LEVEL_MAX:
             return
         text = f'The total of the stellar spectrum is {1 / k:.3g} times that of the track'
         if self.calibrated and teff >= PHOENIX_TEFF[0]:

@@ -1486,8 +1486,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Stellar metallicity [Fe/H] of the PHOENIX spectra. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -4.0
+        },
+        {
+          "op": "<=",
+          "value": 1.0
+        }
+      ],
+      "description": "Stellar metallicity [Fe/H] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1502,8 +1511,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Alpha-element enhancement [alpha/Fe] of the PHOENIX spectra, used as phoenix_FeH.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -0.2
+        },
+        {
+          "op": "<=",
+          "value": 1.2
+        }
+      ],
+      "description": "Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, used as phoenix_FeH. A value other than 0 becomes 0 when the star leaves 3500 to 8000 K on its track.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

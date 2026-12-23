@@ -531,8 +531,8 @@ class Proteus:
     def _run_stellar_step(self) -> bool:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
 
-        A star with an evolution track also gets a new spectrum when its Teff or log g has
-        changed by more than the limits of `StarLight.outdated`.
+        A star with an evolution track also gets both when its Teff or log g has changed by more
+        than the limits of `StarLight.outdated`, so `F_ins` is the light of the new spectrum.
 
         The row keeps the times of the last updates and the star age and distance of the
         last spectrum, so a resumed run computes that spectrum again and updates at the same
@@ -546,9 +546,22 @@ class Proteus:
 
         log = logging.getLogger('fwl.' + __name__)
 
+        # A resumed run has no spectrum yet; a helpfile without its distance gets a new one.
+        if self.star_wl is None and self.hf_row['star_spec_dist'] > 0:
+            log.info(
+                'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
+            )
+            self.star_wl, self.star_fl = self._stellar_spectrum()
+        changed = (
+            self.star_wl is not None
+            and self.star_light is not None
+            and self.star_light.outdated(self.hf_row['star_spec_age'], self.hf_row['age_star'])
+        )
+
         # Stellar quantities are also updated when the time-step is clamped.
         if (
             self.loops['total'] == 0
+            or changed
             or getattr(self.interior_o, 'timestep_clamped', False)
             or abs(self.hf_row['Time'] - self.hf_row['star_inst_time'])
             > self.config.params.dt.starinst
@@ -558,21 +571,10 @@ class Proteus:
                 self.hf_row, self.config, stellar_track=self.stellar_track
             )
 
-        # A resumed run has no spectrum yet; a helpfile without its distance gets a new one.
-        if self.star_wl is None and self.hf_row['star_spec_dist'] > 0:
-            log.info(
-                'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
-            )
-            self.star_wl, self.star_fl = self._stellar_spectrum()
-
-        if self.star_wl is not None:
-            held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-            changed = self.star_light is not None and self.star_light.outdated(
-                self.hf_row['star_spec_age'], self.hf_row['age_star']
-            )
-            if held <= self.config.params.dt.starspec and not changed:
-                log.info('Updated spectrum not required')
-                return False
+        held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+        if self.star_wl is not None and held <= self.config.params.dt.starspec and not changed:
+            log.info('Updated spectrum not required')
+            return False
 
         log.info('Updating stellar spectrum')
         self.hf_row['star_spec_time'] = self.hf_row['Time']
