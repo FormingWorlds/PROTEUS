@@ -376,7 +376,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `trap_dM_RM` | `kg` | mantle mass crystallised this step, negative when it remelted | `outgas/trap_bookkeeping.py` | always | outgas, utils |
+| `trap_dM_RM` | `kg` | mantle mass crystallised this step, negative when it remelted | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_F_tl` | `1` | melt mass fraction the mantle that solidified this step keeps | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_kg_step` | `kg` | net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_kg_cumulative` | `kg` | net volatile mass trapped since the run began | `outgas/trap_bookkeeping.py` | always | outgas |
@@ -946,8 +946,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas, utils |
-| `Phi_outgas` | `1` | Phi_global at the last outgassing solve, or at a later release of trapped volatiles if larger; any other step keeps the value | `outgas/trapping.py`<br>`outgas/wrapper.py` | always | interior_struct, outgas |
+| `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
 
 ### Lid seal
 

@@ -1454,7 +1454,6 @@ def GetHelpfileKeys():
 
     # Outgassing call of the step
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
-    keys.append('Phi_outgas')  # Phi_global at the last outgassing solve, or at a later release of trapped volatiles if larger; any other step keeps the value [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
@@ -2156,24 +2155,6 @@ def GetPostprocessingKeys():
     return keys
 
 
-def _restore_phi_outgas(hf_all: pd.DataFrame) -> pd.DataFrame:
-    """Add ``Phi_outgas`` [1], ``Phi_global`` at the last recorded outgassing solve.
-
-    With volatile trapping, a later and larger ``Phi_global`` replaces it: the rock that melted
-    gave its volatiles to the melt. Until the first recorded solve it is the ``Phi_global`` of
-    each row.
-    """
-    phi = hf_all['Phi_global']
-    if 'outgas_called' in hf_all:
-        called = hf_all['outgas_called'] == 1
-        if 'trap_dM_RM' in hf_all and (hf_all['trap_dM_RM'] < 0.0).any():
-            solved = phi.groupby(called.cumsum()).cummax().where(called.cummax())
-        else:
-            solved = phi.where(called).ffill()
-        phi = solved.fillna(phi)
-    return pd.concat([hf_all, phi.rename('Phi_outgas')], axis=1)
-
-
 def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None = None):
     """
     Read helpfile from disk CSV file to DataFrame
@@ -2231,8 +2212,6 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
     hf_all = read_helpfile_table(fpath)
 
-    if 'Phi_outgas' not in hf_all and 'Phi_global' in hf_all:
-        hf_all = _restore_phi_outgas(hf_all)
     missing = sorted(set(required_columns) - set(hf_all.columns))
     # A run that predates the condensed reservoir held its condensate in
     # `_kg_solid`, so reading the new columns as zero keeps its totals; the
