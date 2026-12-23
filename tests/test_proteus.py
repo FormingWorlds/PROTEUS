@@ -5948,9 +5948,8 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     end: the H and O totals as trapped at the start, 5/7 of the water still
     trapped, the rest outgassed into melt and atmosphere. The released N, 2/7 of
     1.5e18 kg, stays below mass_thresh. With an escape rate of 0 it stays on the
-    planet. With a loss, once the remelt stops, the floor reads that reachable N
-    as depleted, as the desiccation gate does, and empties it down to what is
-    still locked, although the N total stays above mass_thresh."""
+    planet. With a loss, the floor empties it down to what is still locked on the
+    first step after the remelt, although the N total stays above mass_thresh."""
     runner, hf, trapped = _remelting_desiccated_run(
         tmp_path, monkeypatch, n_steps=16, esc_rate=esc_rate
     )
@@ -5990,9 +5989,8 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     h_reach = after['H_kg_atm'] + after['H_kg_liquid']
     assert ((h_reach > 0.0) & (h_reach < _REMELT_THRESH)).sum() >= 5
 
-    # The N released by the remelt is kept while it lasts; once it stops, only a step
-    # with a loss floors it to the locked 5/7, its reachable mass below mass_thresh.
-    remelting = after[after['Phi_global'] < 0.5 - 1e-9]
+    remelting = after[after['trap_kg_returned'] > 0.0]  # the last of them at Phi = 0.5
+    assert len(remelting) == 16
     np.testing.assert_allclose(remelting['N_kg_total'], _REMELT_N, rtol=1e-12)
     assert end['N_kg_total'] == pytest.approx(_REMELT_N * n_kept, rel=1e-9)
     reachable_n = _REMELT_N * (n_kept - 5.0 / 7.0)

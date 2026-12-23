@@ -12,12 +12,14 @@ Related documentation:
 
 from __future__ import annotations
 
+from math import isfinite
+
 import pytest
 from helpers import PROTEUS_ROOT
 
 import proteus.escape.wrapper as wrapper
 from proteus.config import read_config_object
-from proteus.utils.constants import element_list, vol_element_list
+from proteus.utils.constants import element_list, secs_per_year, vol_element_list
 from proteus.utils.coupler import ZeroHelpfileRow
 
 pytest.importorskip('hypothesis')
@@ -65,14 +67,12 @@ def _case(reservoir, gas, dissolved, trapped):
 
 
 def _step(config, row, rates, dt, frozen=False):
-    """Run one escape step [yr] whose module reports ``rates`` [kg s-1]; None is no key."""
+    """Run one escape step [yr] whose module reports ``rates`` [kg s-1]; None removes the key."""
 
     def report(c, hf, *args):
-        for key, rate in rates.items():
-            hf.pop(key, None)
-            if rate is not None:
-                hf[key] = rate
-        hf.setdefault('esc_rate_total', 0.0)
+        hf.update(rates)
+        for key in [k for k, rate in rates.items() if rate is None]:
+            del hf[key]
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(wrapper, 'run_escape_module', report)
@@ -101,18 +101,20 @@ def test_a_refused_step_keeps_every_element_and_books_nothing(
     reservoir, gas, dissolved, trapped, rate, element_only, frozen, dt
 ):
     """A rate of 0, below 0, not finite or missing removes nothing, so an element below the
-    mass threshold keeps its total too. With ``element_only`` and a rate that is not finite,
-    the bulk rate is good and only the rate of H cannot be read."""
+    mass threshold keeps its total too. With ``element_only``, a rate that is missing or not
+    finite is that of H, and the bulk rate is good. A missing bulk rate stops the run."""
     config, row = _case(reservoir, gas, dissolved, trapped)
-    bad_h = element_only and rate is not None and not abs(rate) < float('inf')
-    rates = {'esc_rate_total': 1.0e5 if bad_h else rate, 'esc_rate_H': rate, 'esc_rate_S': 0.0}
-    totals = {e: row[f'{e}_kg_total'] for e in element_list}
-    booked = {k: row[k] for k in BOOKED}
-    _step(config, row, rates, dt, frozen)
-    assert {e: row[f'{e}_kg_total'] for e in element_list} == totals
-    assert {k: row[k] for k in BOOKED} == booked
-    assert row['esc_step_kg'] == row['esc_clamp_frac'] == 0.0
-    assert row['esc_rate_total'] == 0.0
+    keys = tuple(f'{e}_kg_total' for e in element_list) + BOOKED
+    before = {k: row[k] for k in keys}
+    if rate is None:
+        with pytest.raises(KeyError, match='esc_rate_total'):
+            _step(config, row, {'esc_rate_total': None}, dt, frozen)
+    else:
+        bulk = 1.0e5 if element_only and not isfinite(rate) else rate
+        _step(config, row, {'esc_rate_total': bulk, 'esc_rate_H': rate}, dt, frozen)
+        assert row['esc_step_kg'] == row['esc_clamp_frac'] == 0.0
+        assert row['esc_rate_total'] == 0.0
+    assert {k: row[k] for k in keys} == before
 
 
 @pytest.mark.physics_invariant
@@ -129,18 +131,22 @@ def test_a_step_with_a_loss_empties_an_element_below_the_threshold(
     reservoir, gas, dissolved, trapped, rate, dt
 ):
     """Any rate above 0 leaves of S, below the threshold in gas and melt, only its trapped
-    mass. The columns book the drop less the escape share, and H stays."""
+    mass. Escape takes the share of S in the gas, at most ``step_max_frac`` of it, and the
+    floor column books the rest. H loses its share only."""
     config, row = _case(reservoir, gas, dissolved, trapped)
-    before = {e: row[f'{e}_kg_total'] for e in ('H', 'S')}
-    rates = {f'esc_rate_{e}': rate * kg / sum(gas.values()) for e, kg in gas.items()}
+    before = row.copy()
+    rates = {f'esc_rate_{e}': rate * kg / before['M_atm'] for e, kg in gas.items()}
     _step(config, row, {'esc_rate_total': rate, **rates}, dt)
-    drop = before['S'] - row['S_kg_total']
-    deleted = row['S_kg_floor_deleted'] - 2.0e15
-    assert row['S_kg_total'] == pytest.approx(trapped * gas['S'], rel=1e-12, abs=1.0)
-    assert drop == pytest.approx((1.0 + dissolved) * gas['S'], rel=1e-9, abs=1.0)
-    # Escape takes at most the capped share of S and H; the floor deletes the rest of S only.
-    max_frac = config.escape.step_max_frac
-    assert (1.0 - max_frac) * drop - 1.0 <= deleted <= drop + 1.0
-    assert row['H_kg_total'] >= (1.0 - max_frac) * before['H'] * (1.0 - 1e-9)
-    total = 5.0e15 + deleted + row['C_kg_floor_deleted']  # C can be below the threshold too
-    assert row['esc_kg_floor_deleted'] == pytest.approx(total, rel=1e-12)
+    # Only the bulk reservoir holds the dissolved mass, with the element shares of the gas.
+    reach = before['M_atm'] * (1.0 + dissolved if reservoir == 'bulk' else 1.0)
+    loss = min(rate * secs_per_year * dt, config.escape.step_max_frac * reach)
+    share = {e: loss * kg / before['M_atm'] for e, kg in gas.items()}
+    # Round-off of the totals and of the columns, in units of the larger of the two.
+    tol = {'abs': 1.0e-14 * before['S_kg_floor_deleted'] + 1.0, 'rel': 1.0e-12}
+    deleted = (1.0 + dissolved) * gas['S'] - share['S']
+    assert row['S_kg_total'] == pytest.approx(trapped * gas['S'], **tol)
+    booked = row['S_kg_floor_deleted'] - before['S_kg_floor_deleted']
+    assert booked == pytest.approx(deleted, **tol)
+    assert row['H_kg_total'] == pytest.approx(before['H_kg_total'] - share['H'], rel=1.0e-12)
+    planet = sum(before[f'{e}_kg_total'] for e in gas)
+    assert row['esc_step_kg'] == pytest.approx(loss, rel=1.0e-12, abs=1.0e-14 * planet)

@@ -376,7 +376,7 @@ def run_escape(
             element floor of :func:`calc_new_elements` is then off, since no
             outgassing solve follows to repartition a zeroed total. It is also
             off on a step on which trapping returned mass to the melt, and on a
-            step on which escape removes nothing.
+            step whose capped loss is 0.
         interior_o : Interior_t | None
             Interior state. When given, its ``escape_dt_limit`` is set so a
             capped step shortens the next one; see :func:`escape_dt_limit`.
