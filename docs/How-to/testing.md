@@ -199,21 +199,24 @@ bash tools/coverage_analysis.sh
 python tools/check_test_quality.py --check
 ```
 
-This AST-based linter flags:
+The check reads the test files without running them. It counts, per rule:
 
-- Single-assert test functions
-- Weak standalone assertions (`assert result is not None`)
-- Missing function-level docstrings
-- Float `==` comparisons
-- Missing module-level tier markers
-- Optional packages imported without `pytest.importorskip`
+- Tests with no assertion or only one
+- Weak assertions that stand alone (`assert result is not None`)
+- Tests without a docstring
+- `==` next to a float literal other than zero
+- Test files without a module-level tier marker
+- Packages in `OPTIONAL_DEPS` of `tools/check_test_quality.py` that a file
+  imports at module level without `pytest.importorskip`
 
-`tools/test_quality_baseline.json` holds the number of cases that each rule is
-allowed. The check exits with code 1 when a rule has more cases than that, and
-the pull request then fails. The code on `main` has as many cases as the file
-allows, so one new weak test is enough to fail: add a second assertion that can
-fail, or correct what the rule names. A change that removes cases lowers the
-numbers with `python tools/check_test_quality.py --baseline`.
+`tools/test_quality_baseline.json` holds the limit of each rule. A rule that the
+file does not name allows no case. The check exits with code 1 when a rule has
+more cases than its limit, and the pull request then fails. Correct the test,
+for example with a second assertion that a plausible wrong result fails; do not
+raise a limit.
+
+When your change removes cases, wait until `--check` passes, then lower the
+limits with `python tools/check_test_quality.py --baseline` and commit the file.
 
 ## Checking that a refactor changed nothing
 
@@ -287,8 +290,9 @@ When you open a PR, CI runs:
 4. **Diff-cover**: 80% coverage on changed lines
 5. **Lint**: `ruff check` and `ruff format`
 6. **Editable install**: verifies the package installs correctly
-7. **Test quality**: `python tools/check_test_quality.py --check` finds no more
-   weak tests than `tools/test_quality_baseline.json` allows
+7. **Test quality**: no rule of
+   [the test quality check](#test-quality-validation) exceeds its limit. The
+   Linux job runs this check first and stops before the unit tests if it fails
 
 The pull-request cycle runs the unit tier only. The smoke, integration, and
 slow tiers run in the nightly workflow.

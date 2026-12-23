@@ -14,7 +14,7 @@ python tools/agents/check_agents_md.py && python tools/agents/sync_core.py --che
 proteus start -c <config.toml> --offline
 ```
 
-`python tools/check_test_quality.py --check` exits 1, and PR CI fails, when the count of any rule exceeds the committed `tools/test_quality_baseline.json`. `origin/main` sits at the baseline, so one new finding fails: correct the test and never raise the baseline.
+`python tools/check_test_quality.py --check` exits 1, and PR CI fails, when any rule has more findings than the committed `tools/test_quality_baseline.json` allows. Correct the test; never raise a limit in that file.
 
 ## Review checklist
 

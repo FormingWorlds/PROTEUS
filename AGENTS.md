@@ -16,7 +16,7 @@ python tools/check_test_quality.py --check
 python tools/agents/check_agents_md.py && python tools/agents/sync_core.py --check .
 ```
 
-`check_test_quality.py --check` fails, and PR CI with it, when any rule count exceeds the committed `tools/test_quality_baseline.json`. `origin/main` sits at that baseline: correct a new finding, never raise the baseline.
+`check_test_quality.py --check` fails, and PR CI with it, when any rule has more findings than the committed `tools/test_quality_baseline.json` allows. Correct the test; never raise a limit in that file.
 
 The shared blocks (`<!-- fwl-<name>:begin ... -->`) come from `tools/agents/`. To change one, edit it there, run `python tools/agents/sync_core.py <repo>` on every repository with the block, and land them together, or the daily `agents-md-sync.yml` stays red.
 
