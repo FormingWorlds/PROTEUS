@@ -1238,7 +1238,9 @@ def test_a_missing_folder_variable_keeps_the_status_of_a_run_that_has_ended(
     from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
     config = read_config_object(config_dummy)
-    config.params.out.path = str(tmp_path / 'run')
+    config.params.out.path = str(
+        tmp_path / 'absent' / '..' / 'run'
+    )  # no such folder on the way
     config.atmos_clim.module = 'janus'
     UpdateStatusfile({'output': config.params.out.path}, before, reason='its own reason')
     written = (tmp_path / 'run' / 'status').read_text()

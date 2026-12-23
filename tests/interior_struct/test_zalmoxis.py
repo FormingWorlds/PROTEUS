@@ -5311,7 +5311,8 @@ def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, mon
         passed = signature.bind(*call.args, **call.kwargs).arguments
         assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
         assert passed['n_P'] == 8
-    assert passed['n_S'] == 6
+        if mock is tables:
+            assert passed['n_S'] == 6
 
 
 def test_ps_cache_key_golden_digest():

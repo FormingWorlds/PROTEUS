@@ -13,6 +13,7 @@ See ``docs/Validation/outgas/lid_seal.md`` for the comparison.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -52,8 +53,8 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
     row each held species is the dissolved mass of the closing solve and equals
     its floor (relative 1e-15): closure is a fixed point of the leak. Replayed
     with escape off over the stored melt fractions, H2O, CO2, CO and CH4 leak
-    from row 751 on, as the falling melt fraction lowers each floor. They leak from
-    that row on in the stored run too, which has escape on."""
+    on every row from 751 on, as the falling melt fraction lowers each floor. They
+    leak on these rows in the stored run too, which has escape on."""
     row, rows = _closing_row()
     assert rows['row'].tolist() == list(range(750, 764))
     assert (rows[[f'{s}_kg_sealed' for s in LEAKING]].diff()[1:] < 0.0).all(axis=None)
@@ -61,40 +62,43 @@ def test_the_closing_row_of_the_tutorial_sits_on_its_floor():
     leak_step(CFG, at_close, 1.0e-9)
     for s in LEAKING:
         assert at_close[f'{s}_kg_eq'] == pytest.approx(row[f'{s}_kg_sealed'], rel=1e-15, abs=0)
-    first = {}
     for nxt in rows.iloc[1:].itertuples():
         dt = nxt.Time - row['Time']
         row.update({'Time': nxt.Time, 'Phi_global': nxt.Phi_global, 'M_mantle': nxt.M_mantle})
         before = {s: row[f'{s}_kg_sealed'] for s in LEAKING}
         leak_step(CFG, row, dt)
-        for s, m in before.items():
-            if row[f'{s}_kg_sealed'] < m:
-                first.setdefault(s, int(nxt.row))
-    assert first == dict.fromkeys(LEAKING, 751)
+        assert [s for s, m in before.items() if not row[f'{s}_kg_sealed'] < m] == [], nxt.row
 
 
 def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     """The output blocks of docs/Tutorials/lid_seal.md hold the values of the stored rows, and
-    the 4 tables of stored rows agree with each other where they overlap. The sealed atmosphere
-    ends with more CO and less CO2 than the open one."""
+    the 4 tables of stored rows agree with each other where they overlap. The runs have the end
+    time and the oxygen setting of the tutorial config. The sealed atmosphere ends with 1.74
+    times the CO and 0.87 times the CO2 of the open one."""
     rows, end = _read(DATA / 'tutorial_closing_rows.csv'), _read(DATA / 'tutorial_end_rows.csv')
     water, starts = _read(DATA / 'tutorial_water.csv'), _read(DATA / 'tutorial_ensemble.csv')
     held = water[water['seal_active'] > 0.5]
-    shared = {'Time': 'Time', 'Phi_global': 'Phi_global', 'M_mantle': 'M_mantle'}
-    shared |= {'H2O_kg_atm': 'seal_atm', 'H2O_kg_sealed': 'seal_held'}
-    assert np.array_equal(rows[[*shared]], held[[*shared.values()]].iloc[: len(rows)])
-    seal, off, hold = (end[end['run'] == run].iloc[0] for run in ('seal', 'open', 'hold'))
-    ends = [
-        seal.H2O_kg_atm,
-        off.H2O_kg_atm,
-        hold.H2O_kg_atm,
-        seal.H2O_kg_sealed,
-        seal.H2O_kg_eq,
-    ]
+    shared = ['Time', 'Phi_global', 'M_mantle']
+    assert np.array_equal(
+        rows[[*shared, 'H2O_kg_atm', 'H2O_kg_sealed']],
+        held[[*shared, 'seal_atm', 'seal_held']].iloc[: len(rows)],
+    )
+    assert held['seal_eq'].iloc[0] == 0.0  # the leak acts from the next step on
+    assert end['run'].tolist() == ['seal', 'open', 'hold']
+    seal, off, hold = (end.iloc[i] for i in range(3))
+    for run in (seal, off, hold):
+        assert [run.Time, run.Phi_global] == water.iloc[-1][shared[:2]].tolist()
+    ends = [run.H2O_kg_atm for run in (seal, off, hold)] + [seal.H2O_kg_sealed, seal.H2O_kg_eq]
     columns = ['seal_atm', 'open_atm', 'hold_atm', 'seal_held', 'seal_eq']
     assert ends == water.iloc[-1][columns].tolist()
+    assert CFG.params.stop.time.maximum == seal.Time == 140e3
+    assert (rows['fO2_shift_IW_derived'] == CFG.outgas.fO2_shift_IW).all()
+    for name in ('closing_rows', 'water', 'end_rows', 'ensemble'):
+        head = (DATA / f'tutorial_{name}.csv').read_text().splitlines()[0]
+        assert f'planet.fO2_source = "{CFG.planet.fO2_source}"' in head
     assert starts.iloc[0].tolist() == ['printed', 0.0, rows['Time'][0], *ends[:2]]
-    assert seal.CO_kg_atm > 1.7 * off.CO_kg_atm and seal.CO2_kg_atm < 0.9 * off.CO2_kg_atm
+    assert seal.CO_kg_atm / off.CO_kg_atm == pytest.approx(1.74, abs=5e-3)
+    assert seal.CO2_kg_atm / off.CO2_kg_atm == pytest.approx(0.87, abs=5e-3)
 
     close, leak = rows.iloc[0], rows.iloc[1]
     ratio = (held['seal_held'] / held['seal_eq'])[held['seal_held'].diff() < 0.0]
@@ -110,8 +114,9 @@ surface pressure: seal {seal.P_surf:.3f} bar, no seal {off.P_surf:.3f} bar
 held H2O: {seal.H2O_kg_sealed:.3e} kg, floor {seal.H2O_kg_eq:.3e} kg
 H2O in the melt without the seal: {off.H2O_kg_liquid:.3e} kg
 mantle melt fraction without the seal: {off.Phi_global:.3f}"""
-    page = (PROTEUS_ROOT / 'docs' / 'Tutorials' / 'lid_seal.md').read_text().splitlines()
-    assert [line for line in printed.split('\n')[1:] if line not in page] == []
+    page = (PROTEUS_ROOT / 'docs' / 'Tutorials' / 'lid_seal.md').read_text()
+    blocks = re.findall(r'```text\n(.*?)\n```', page, flags=re.DOTALL)
+    assert '\n'.join(blocks[:3]).split('\n') == printed.split('\n')[1:]
 
 
 @pytest.mark.reference_pinned
