@@ -267,7 +267,6 @@ def test_event_windows():
             age_star=i * 1e9,
             H2O_bar=i,
             N2_bar=5.0,
-            R_int=(i - 9) ** 2,
             evection_zone=i > 6,
             evection_dt_cap_yr=np.inf,
             Phi_global=(14 - i) / 14,
@@ -282,11 +281,23 @@ def test_event_windows():
         with pytest.raises(ValueError, match='usable event for case 11'):
             suite.event_index(11, frame.assign(**other))
     assert suite.event_index(15, frame) == 6
-    assert suite.event_index(18, frame) == 9
     assert suite.event_index(20, frame) == 7
     assert suite.event_index(21, frame) == 9
     with pytest.raises(ValueError, match='usable event'):
         suite.event_index(15, frame.assign(N2_bar=30.0))
+
+
+def test_radius_event():
+    """Find the first structure update that shrinks the partly crystallised planet of case 18."""
+    # Radii in m and melt fractions at the updates of a continuous run to 15,000 yr.
+    radius = np.repeat([7491705.0, 7461838.0, 7435996.0, 7420471.0, 7410000.0], [5, 3, 4, 3, 2])
+    melt = np.repeat([1.0, 0.992, 0.972, 0.966, 0.95], [8, 2, 2, 3, 2])
+    frame = pd.DataFrame(dict(R_int=radius, Phi_global=melt))
+    assert suite.event_index(18, frame) == 12
+    # Neither a constant radius nor a larger planet is the event.
+    for other in (np.full(17, 7.4e6), radius[::-1]):
+        with pytest.raises(ValueError, match='usable event for case 18'):
+            suite.event_index(18, frame.assign(R_int=other))
 
 
 @pytest.mark.parametrize(
@@ -1028,8 +1039,9 @@ def test_control_configuration(case, tmp_path, monkeypatch):
         path.write_text(suite.toml.dumps(config))
         stop = read_config_object(path).params.stop
         assert not stop.iters.enabled and stop.time.enabled
-        # The control of 10 and 11 ends shortly after its event at 2 Myr.
-        assert stop.time.maximum == pytest.approx(2.1e6 if case in (10, 11) else 5e9)
+        # The controls of 10, 11 and 18 end shortly after their events.
+        end = {10: 2.1e6, 11: 2.1e6, 18: 1.5e4}.get(case, 5e9)
+        assert stop.time.maximum == pytest.approx(end)
         return None, 99
 
     monkeypatch.setenv('PROTEUS_DIR', str(suite.INPUT.parents[1]))
@@ -2683,7 +2695,7 @@ def test_stop_boundaries(case, code, change, expected):
 
 
 def test_late_escape_requires_preparation(tmp_path):
-    """Case 18 starts with a search for the escape event."""
+    """Case 18 starts with a search for its event."""
     args = ['submit', '--ref', 'HEAD', '--host', 'habrok', '--case', '18']
     assert 18 in suite.EVENTS
     assert '--prepare' in _outcome(suite.main, [*args, '--ledger', str(tmp_path / 'week01')])
