@@ -5078,13 +5078,9 @@ def _agni_site(tmp_path: Path, work: str = '') -> dict:
         git(agni, 'push', '-q', 'origin', 'HEAD:refs/heads/mine')
     if work == 'pin not fetched':
         git(source, 'commit', '-q', '--allow-empty', '-m', 'the new pin')
-        git(
-            source,
-            'push',
-            '-q',
-            str(tmp_path / 'remotes' / 'AGNI.git'),
-            'HEAD:refs/tags/v2.0.0',
-        )
+        git(source, 'tag', 'v2.0.0')
+        remote = str(tmp_path / 'remotes' / 'AGNI.git')
+        git(source, 'push', '-q', remote, 'HEAD:refs/heads/next', 'v2.0.0')
         site['env']['AGNI_GIT_REF'] = 'v2.0.0'
     return site
 
