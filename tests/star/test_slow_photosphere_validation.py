@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from proteus.utils.constants import L_sun
+
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200)]
 
 ROOT = Path(__file__).parents[2]
@@ -92,14 +94,16 @@ def _spectrum(run, age):
     return _file(run, age)
 
 
-def _track(run, age, key):
-    """Temperature 'Teff' [K] or luminosity 'Lbol' [erg s-1] of the track at `age` [yr]."""
-    track = run.stellar_track
+def _teff(run, age):
+    """Effective temperature [K] of the Spada track at `age` [yr]."""
+    return float(run.stellar_track.Value(age / 1e6, 'Teff'))
+
+
+def _luminosity(run, age):
+    """Luminosity [erg s-1] of the track at `age` [yr]."""
     if run.config.star.mors.tracks == 'spada':
-        return float(track.Value(age / 1e6, key))
-    if key == 'Teff':
-        return float(track.BaraffeStellarTeff(age))
-    return float(track.BaraffeLuminosity(age)) * 3.828e33
+        return float(run.stellar_track.Value(age / 1e6, 'Lbol'))
+    return float(run.stellar_track.BaraffeLuminosity(age)) * L_sun * 1e7  # W to erg s-1
 
 
 # ---------------------------------------------------------------------------
@@ -187,16 +191,16 @@ def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validati
     """
     ages, curves = (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9), {}
     for mass in (0.1, 0.2, 0.6, 1.0, 1.2):
-        run, total = make_run(mass, tracks={0.2: 'baraffe'}.get(mass, 'spada')), []
+        run, total = make_run(mass, tracks='baraffe' if mass == 0.2 else 'spada'), []
         for age in ages:
             wl, fl = _spectrum(run, age)
             total.append(np.trapezoid(fl, wl))
-            flux = _track(run, age, 'Lbol') / (4 * np.pi * AU_CM**2)
+            flux = _luminosity(run, age) / (4 * np.pi * AU_CM**2)
             assert total[-1] == pytest.approx(flux, rel=1e-6), (mass, age)
             assert run.hf_row['F_ins'] == pytest.approx(flux * 1e-3, rel=1e-6), (mass, age)
             assert wl[-1] == pytest.approx(1e6, rel=1e-6) and fl.min() >= 0
         fine = np.geomspace(ages[0], ages[-1], 60)
-        lum = [_track(run, age, 'Lbol') for age in fine]
+        lum = [_luminosity(run, age) for age in fine]
         curves[mass] = fine, np.array(lum) / (4e3 * np.pi * AU_CM**2), np.array(total) * 1e-3
 
     def figure():
@@ -232,7 +236,7 @@ def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run, validatio
     misses it by more than 0.2 mag, so the test can tell the two apart."""
     runs = [make_run(mass) for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2)]
     table = _table('pecaut_mamajek_2013_table6.csv')
-    teff = np.array([_track(run, 1e7, 'Teff') for run in runs])
+    teff = np.array([_teff(run, 1e7) for run in runs])
     colour = _colours(runs, 1e7)
     published = _colour_of_young_stars(teff)
     np.testing.assert_allclose(colour, published, atol=0.10, rtol=0)
@@ -409,7 +413,7 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
         rest = 1 - below / (5.670374419e-5 * star.teff**4)
         assert rest == pytest.approx(share, abs=5e-4)
         assert _share_above(*_spectrum(run, 1e7)) == pytest.approx(rest, abs=0.005), mass
-    black = [_share_above(wl, _black_body(wl, _track(near, age, 'Teff'))) for age in ages]
+    black = [_share_above(wl, _black_body(wl, _teff(near, age))) for age in ages]
     np.testing.assert_allclose(shares[0], black, atol=0.01, rtol=0)
 
     def figure():
@@ -417,7 +421,7 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
 
         fig, ax = plt.subplots(figsize=(7.0, 4.8))
         fine = np.geomspace(ages[0], ages[-1], 60)
-        teff = [_track(near, age, 'Teff') for age in fine]
+        teff = [_teff(near, age) for age in fine]
         ax.plot(fine / 1e6, [100 * _share_above(wl, _black_body(wl, t)) for t in teff])
         ax.lines[0].set_label('black body')
         ax.plot(ages / 1e6, 100 * np.array(shares[0]), 'o', ms=9, mfc='none', label='1 au')

@@ -20,7 +20,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.observe.common import planck_lambda  # noqa: E402
 from proteus.star.phoenix import log_g  # noqa: E402
-from proteus.star.photosphere import WL_PHOT, StarLight  # noqa: E402
+from proteus.star.photosphere import StarLight  # noqa: E402
 from tests.star.conftest import ToyTrack  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -30,11 +30,11 @@ NOW = 1.0e9  # age today of the toy star [yr]
 
 def _today(grid, age=NOW):
     """Spectrum at 1 au of the toy star at `age` [yr], with a flat part from 1 to 300 nm that has
-    a point on each edge of the bands."""
+    a point on each edge of the bands and one just below 300 nm."""
     teff, radius, _ = ToyTrack.at(age)
     wl, fl = grid.spectrum(teff, log_g(1.0, radius))
     fl = fl * (radius * 6.957e8 / 1.495978707e11) ** 2
-    short = np.union1d(np.geomspace(1.0, 299.0, 60), [12.5, 32.0, 92.0, WL_PHOT])
+    short = np.union1d(np.geomspace(1.0, 299.0, 60), [12.5, 32.0, 92.0, 299.9, 300.0])
     return np.append(short, wl), np.append(np.full(short.size, 1e-3 * fl[0]), fl)
 
 
@@ -108,7 +108,7 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     direct = np.interp(wl[part], wl[phoenix], surface / surface0) * (radius / radius0) ** 2
     np.testing.assert_allclose(ratio[part], direct, rtol=2e-3)
     first = (surface / surface0)[0] * (radius / radius0) ** 2
-    assert ratio[wl == WL_PHOT] == pytest.approx(first, rel=0.02)  # the mean of the first bin
+    assert ratio[wl == 300] == pytest.approx(first, rel=0.02)  # the mean of the first bin
     assert first < 0.8 * expected[3]  # the light at 300 nm fell more than all light
 
     far = wl > 2500
@@ -163,15 +163,38 @@ def test_the_black_body_starts_at_the_last_wavelength_with_light(grid, flux):
     star keeps its light above 2.5 um."""
     wl, fl = _today(grid)
     whole = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl).spectrum(NOW)
-    cut = fl.copy()
-    cut[-100:] = flux
-    light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, cut)
+    fl[-100:] = flux
+    light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
     assert light.wl_black_body == wl[-101]
     np.testing.assert_array_equal(light.wl[: wl.size - 100], wl[:-100])
     end = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl[:-100], fl[:-100])
     np.testing.assert_array_equal(light.fl_now, end.fl_now)
     at_5_um = [np.interp(5000.0, *s) for s in (light.spectrum(NOW), whole)]
     assert at_5_um[0] == pytest.approx(at_5_um[1], rel=0.2)
+
+
+@pytest.mark.physics_invariant
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(dark=st.sets(st.integers(-40, -2)), flux=st.sampled_from([0.0, -1.0, np.nan]))
+def test_points_without_light_do_not_set_the_level_of_the_black_body(grid, dark, flux):
+    """Whichever of the points before the last one have no light, the black body has the median
+    level of the last 6 % of the points with light, which lies between the lowest and the highest
+    level of the whole spectrum there. The points without light keep the floor."""
+    wl, fl = _today(grid)
+    window = wl > wl[-1] / 1.15
+    levels = fl[window] / planck_lambda(wl[window], ToyTrack.at(NOW)[0])
+    dark = sorted(dark)
+    lit = np.delete(np.arange(wl.size), dark)
+    fl[dark] = flux
+    light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
+    far = light.wl > light.wl_black_body
+    level = light.fl_now[far] / planck_lambda(light.wl[far], ToyTrack.at(NOW)[0])
+    assert levels.min() * (1 - 1e-12) <= level[0] <= levels.max() * (1 + 1e-12)
+    bright = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl[lit], fl[lit])
+    np.testing.assert_array_equal(light.fl_now[far], bright.fl_now[-far.sum() :])
+    np.testing.assert_array_equal(light.fl_now[dark], np.full(len(dark), 1e-20))
 
 
 @pytest.mark.physics_invariant
@@ -200,6 +223,7 @@ def test_an_observed_spectrum_with_gaps_is_cleaned(grid):
     assert light.spectrum(1e7)[1].min() > 0
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'part, value',
     [('flux', np.inf), ('wavelength', 0.0), ('wavelength', -5.0), ('wavelength', np.nan)],
@@ -226,7 +250,7 @@ def test_a_spectrum_without_light_is_refused(grid, flux):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('factor', [0.5, 0.893, 0.907, 1.093, 1.107, 3.0])
+@pytest.mark.parametrize('factor', [0.5, 0.899, 0.901, 1.099, 1.101, 3.0])
 def test_a_phoenix_star_must_have_the_light_of_its_track(grid, caplog, factor):
     """A PHOENIX spectrum with the Teff and radius of the track whose total differs by more than
     10 % from the track stops the run. An observed spectrum gets a warning and is scaled, and a

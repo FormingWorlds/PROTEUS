@@ -135,6 +135,7 @@ def test_phoenix_params_computes_logg_from_mass_and_radius():
     assert abs(params['logg'] - 4.44) < 0.5
 
 
+@pytest.mark.physics_invariant
 def test_phoenix_params_rejects_mass_outside_track_range():
     """phoenix_params must raise ValueError when stellar mass is
     outside the allowed range for the chosen track type.
@@ -149,11 +150,10 @@ def test_phoenix_params_rejects_mass_outside_track_range():
         Mstar=2.0,
         radius_override=2.0,  # provided so logg branch runs
     )
-    handler.config.star.mors.phoenix_Teff = 8000.0
     with pytest.raises(ValueError, match='outside of'):
-        phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
+        phoenix_params(handler)
     handler.config.star.mors.phoenix_log_g = 4.2
-    params = phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
+    params = phoenix_params(handler)
     assert (params['radius'], params['logg']) == (pytest.approx(2.0), pytest.approx(4.2))
 
 
@@ -268,12 +268,16 @@ def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
     assert np.isfinite(grid.ln_bins(2350.0, logg)).all()
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'teff, logg', [(0.0, 4.5), (-5800.0, 4.5), (np.nan, 4.5), (np.inf, 4.5), (5800.0, np.nan)]
 )
-def test_a_star_without_a_valid_teff_or_log_g_is_refused(grid, monkeypatch, teff, logg):
+def test_a_star_without_a_valid_teff_or_log_g_is_refused(
+    phoenix_files, monkeypatch, teff, logg
+):
     """A Teff that is zero, negative or not finite, or a log g that is not finite, stops the run
     before any file is read."""
+    grid = PhoenixGrid(phoenix_files(loggs=(4.5,)), 0.0, 0.0)
     assert grid.spectrum(5800.0, 4.5)[1].min() > 0
     monkeypatch.setattr(grid, '_read', lambda *_: pytest.fail('a file was read'))
     with pytest.raises(ValueError, match='Teff above 0'):

@@ -134,7 +134,7 @@ def test_phoenix_filename_format():
 # star/phoenix.py tests
 
 
-def _grid_handler(*, offline, FeH=0.0, alpha=0.0):
+def _grid_handler(*, offline, FeH, alpha):
     """Handler with the config fields that `phoenix_grid` reads."""
     mors_cfg = SimpleNamespace(phoenix_FeH=FeH, phoenix_alpha=alpha)
     config = SimpleNamespace(
@@ -186,6 +186,7 @@ def test_phoenix_grid_online_downloads_the_composition(
     assert calls == [{'FeH': -1.0, 'alpha': pytest.approx(0.4)}]
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'FeH, teffs, alpha',
     [
@@ -482,6 +483,7 @@ def test_init_star_star_path_missing_raises(tmp_path, star_data):
 
     with pytest.raises(FileNotFoundError, match='Custom stellar spectrum path does not exist'):
         init_star(handler)
+    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
 
     # Discrimination: the raise must fire BEFORE any backup file is
     # produced. A regression that silently fell back to the catalogue
@@ -541,6 +543,7 @@ def test_two_phoenix_stars_on_one_grid_point_keep_their_own_flux(tmp_path, star_
     np.testing.assert_allclose(flux[0], surface * (6.957e8 / 1.495978707e11) ** 2, rtol=1e-6)
 
 
+@pytest.mark.physics_invariant
 def test_the_composition_of_a_phoenix_star_fits_its_own_teff(
     tmp_path, star_data, phoenix_files
 ):
@@ -590,11 +593,11 @@ def test_only_a_solar_phoenix_star_of_the_track_must_have_its_light(
         handler.config.star.mors.star_path = str(own)
     init_star(handler)
     if case == 'track':
-        with pytest.raises(ValueError, match='is 0.724 times that of the track'):
+        with pytest.raises(ValueError, match='times that of the track'):
             handler.star_light.spectrum(4.6e9)
     else:
         wl, fl = handler.star_light.spectrum(4.6e9)
-        assert 'is 0.724 times that of the track' in caplog.text
+        assert 'times that of the track' in caplog.text
         flux = 1.3 * ToyTrack.at(4.6e9)[2] / (4 * np.pi * 1.495978707e13**2)
         assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6)
 

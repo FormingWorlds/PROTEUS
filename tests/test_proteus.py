@@ -6765,13 +6765,15 @@ def test_a_resume_from_a_helpfile_without_the_spectrum_columns_computes_a_new_sp
 
 
 @pytest.mark.unit
-def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
-    """With 200 yr intervals and 100 yr steps after the first update at 1 yr, the star
+@pytest.mark.parametrize('starinst', [200.0, 1.0e9])
+def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path, starinst):
+    """With a new spectrum each 200 yr and 100 yr steps after the first update at 1 yr, the star
     is updated at 300, 600 and 900 yr: a difference of exactly 200 yr (at 500 yr) is not
-    enough. Each update gets the star models of the run."""
+    enough. Each new spectrum comes with new stellar quantities, whatever their own interval,
+    and each update gets the star models of the run."""
     from types import SimpleNamespace
 
-    p = _stellar_proteus(tmp_path, starspec=200.0, starinst=200.0)
+    p = _stellar_proteus(tmp_path, starspec=200.0, starinst=starinst)
     p.stellar_track = 'track'
     p.star_light = SimpleNamespace(outdated=lambda last, now: False, wl_black_body=2500.0)
 
@@ -6810,21 +6812,30 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
 
 
 @pytest.mark.unit
-def test_a_star_model_that_fails_during_the_run_gives_its_status(tmp_path):
-    """An error in the spectrum of a later age, such as a PHOENIX file that is not there, stops
-    the run with status 23, the error of the star model."""
-    from types import SimpleNamespace
+@pytest.mark.parametrize('fails', ['outdated', 'quantities', 'spectrum'])
+@pytest.mark.parametrize(
+    'error', [FileNotFoundError('LTE_T05800'), Exception('not within limits of 1.0 to 11058')]
+)
+def test_a_star_model_that_fails_during_the_run_gives_its_status(tmp_path, fails, error):
+    """An error in any part of the stellar step stops the run with status 23, the error of the
+    star model: a PHOENIX file that is not there, or the plain `Exception` of a MORS track at an
+    age outside its limits."""
+    from proteus.proteus import Proteus, _status_on_exit
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
     p = _stellar_proteus(tmp_path, starspec=1.0e9, starinst=1.0e9)
+    _run_in_one_go(p, 1)
     p.directories['output'] = str(tmp_path)
-    p.config.star.module = 'mors'
-    p.hf_row = {'star_spec_age': 1e7, 'star_spec_dist': 1.5e11}
-    for error in (FileNotFoundError('LTE_T05800'), ValueError('flux below 0')):
-        (tmp_path / 'status').unlink(missing_ok=True)
-        p.star_light = SimpleNamespace(spectrum=MagicMock(side_effect=error))
-        with pytest.raises(type(error), match=str(error)):
-            p._stellar_spectrum()
-        assert (tmp_path / 'status').read_text().splitlines()[0] == '23'
+    UpdateStatusfile(p.directories, 1)
+    p.star_light, quantities = MagicMock(), MagicMock()
+    parts = {'quantities': quantities, 'spectrum': p.star_light.spectrum}
+    parts.get(fails, p.star_light.outdated).side_effect = error
+    with (
+        patch('proteus.star.wrapper.update_stellar_quantities', quantities),
+        pytest.raises(type(error), match=str(error)),
+    ):
+        _status_on_exit(Proteus._run_stellar_step)(p)
+    assert ReadStatus(tmp_path) == 23
 
 
 @pytest.mark.unit
