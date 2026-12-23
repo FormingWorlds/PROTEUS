@@ -21,8 +21,6 @@ import threading
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.atmos_clim import spectral_cache
 from proteus.atmos_clim.spectral_cache import (
@@ -31,6 +29,10 @@ from proteus.atmos_clim.spectral_cache import (
     seed_from_cache,
     store_in_cache,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
