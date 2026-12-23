@@ -814,6 +814,8 @@ def _apply_volatile_consequences(
             hf_row[f'{e}_kg_atm'] = max(0.0, float(hf_row.get(f'{e}_kg_atm', 0.0)) - removed)
     if strip:
         stripped_total = sum(strip.values())
+        # The mass threshold of the escape step reads it.
+        hf_row['M_atm'] = max(0.0, float(hf_row.get('M_atm', 0.0)) - stripped_total)
         hf_row['esc_kg_cumulative'] = (
             float(hf_row.get('esc_kg_cumulative', 0.0)) + stripped_total
         )

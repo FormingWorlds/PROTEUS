@@ -141,11 +141,12 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
 
     With ``noble_alone`` the noble gases are the atmosphere: ``P_surf`` [bar] is their weight
     over the surface, their partial pressures and vmrs follow their mole fractions, and
-    ``atm_kg_per_mol`` is mass over moles. Without it ``P_surf`` is 0, and the vmrs and
+    ``atm_kg_per_mol`` is mass over moles. H, C, N, S and O, all below their thresholds, stay
+    in the melt, where trapping returns them. Without it ``P_surf`` is 0, and the vmrs and
     ``atm_kg_per_mol`` keep their values, as in ``run_desiccated``. In both cases the derived
     IW offset and the O residual are undefined (NaN) and ``outgas_called`` is 0.
     """
-    from proteus.utils.constants import gas_list, noble_gases
+    from proteus.utils.constants import gas_list, noble_gases, vol_element_list
 
     _book_noble_rest(hf_row, [], 0.0)
     hf_row['P_surf'] = 0.0
@@ -155,6 +156,8 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         return
     log.warning('Only noble gases are above their limits; they form the atmosphere unsolved')
+    for e in vol_element_list:
+        hf_row[f'{e}_kg_liquid'] = max(0.0, hf_row[f'{e}_kg_total'])
     kg = sum(hf_row[f'{g}_kg_atm'] for g in noble_gases)
     mol = sum(hf_row[f'{g}_mol_atm'] for g in noble_gases)
     area = 4.0 * np.pi * float(hf_row['R_int']) ** 2  # m2
@@ -206,11 +209,13 @@ def calc_surface_pressures_atmodeller(
     Raises
     ------
     KeyError
-        If a solve runs and the row has no ``M_int``, ``M_core`` or ``R_int``.
+        If a solve runs and the row has no ``M_int``, ``M_core`` or ``R_int``, or if noble
+        gases alone form the atmosphere and it has no ``R_int`` or ``gravity``.
     ValueError
-        If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``) or
-        ``R_int`` is not positive and finite, if the kg total of a constrained element or a
-        noble gas, or the temperature or IW offset of a buffered fO2 source, is not finite, or if
+        If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``), if the
+        ``R_int`` or ``gravity`` of the cases above is not positive and finite, if the kg total
+        of a constrained element or a noble gas, or the temperature or IW offset of a buffered
+        fO2 source, is not finite, or if
         ``planet.fO2_source = "from_O_budget"`` in the init stage, the O budget is at or
         below ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
@@ -293,17 +298,17 @@ def calc_surface_pressures_atmodeller(
     # Trace O sets the fO2 through H, C, N or S; without them it is left out, as below.
     threshold = config.outgas.mass_thresh if initial else mass_threshold(config, hf_row)
     others = o_trace_others(totals, threshold)
+    o_min = element_mass_threshold(config, 'O', threshold, initial=initial, others=others)
     mass_constraints = {
         e: totals[e]
         for e in constrained_elements
-        if totals[e]
-        > element_mass_threshold(config, e, threshold, initial=initial, others=others)
+        if totals[e] > (o_min if e == 'O' else threshold)
     }
+    chemistry = bool(mass_constraints)
     mass_constraints |= {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
-    o_min = element_mass_threshold(config, 'O', threshold, initial=False, others=True)
     if fO2_source == 'from_O_budget' and not initial and others and totals['O'] <= o_min:
         # also an O that the withheld masses take a round-off below 0
         raise OxygenTraceSpent(totals['O'], o_min)
@@ -313,10 +318,7 @@ def calc_surface_pressures_atmodeller(
     if T_magma < config.outgas.T_floor:
         T_magma = float(config.outgas.T_floor)
         log.warning('Outgassing temperature clipped to %.1f K' % T_magma)
-    noble_alone = bool(mass_constraints) and set(mass_constraints) <= set(noble_gases)
-    solve = fO2_source != 'from_O_budget' or bool(
-        mass_constraints if initial else set(mass_constraints) - set(noble_gases)
-    )
+    solve = fO2_source != 'from_O_budget' or (bool(mass_constraints) if initial else chemistry)
     if solve:  # each check of the inputs of the solve raises before the reset
         if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
             raise ValueError(
@@ -333,8 +335,11 @@ def calc_surface_pressures_atmodeller(
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
                 'M_dissolved_target: the row is not a planet.'
             )
-        if not (np.isfinite(R_int) and R_int > 0.0):
-            raise ValueError(f'R_int = {R_int!r} m is not positive and finite')
+    # The weight of noble gases alone needs the gravity too.
+    needed = ('R_int',) if solve else ('R_int', 'gravity') if mass_constraints else ()
+    for name in needed:
+        if not 0.0 < float(hf_row[name]) < np.inf:
+            raise ValueError(f'{name} = {hf_row[name]!r} is not positive and finite')
     log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.
@@ -352,7 +357,7 @@ def calc_surface_pressures_atmodeller(
         hf_row[f'{formula}_cd_activity'] = hf_row[f'{formula}_cd_kg'] = 0.0
 
     if not solve:
-        _write_unsolved_atmosphere(hf_row, noble_alone)
+        _write_unsolved_atmosphere(hf_row, noble_alone=bool(mass_constraints))
         return
 
     eos_models, solubility_models = get_eos_models(), get_solubility_models()

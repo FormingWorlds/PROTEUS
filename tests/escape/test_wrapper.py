@@ -1207,7 +1207,7 @@ def test_run_escape_zephyrus_zeroes_elemental_rates_when_unfract_raises():
         patch('proteus.escape.wrapper.calc_unfract_fluxes') as mock_unfract,
     ):
         mock_unfract.side_effect = ValueError('unfractionated path broken')
-        run_escape(config, hf_row, dt=0.0, stellar_track=None)
+        run_escape(config, hf_row, dt=1.0, stellar_track=None)
 
     # esc_rate_total picks up the mocked EL_escape return value, NOT 0.0.
     # Discrimination guard: separating the bulk-rate assignment from the

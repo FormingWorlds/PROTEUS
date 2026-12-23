@@ -180,6 +180,7 @@ def test_sulfur_that_returns_to_the_solve_reaches_the_cold_start_state():
     row = solve(row, M_atm=2.0e18)  # threshold 2e15 kg
     assert row['SO2_bar'] == 0.0 and row['S_kg_total'] == pytest.approx(1.4e15, rel=1e-3)
     back = solve(row, M_atm=1.0e18)  # threshold 1e15 kg
-    assert back['SO2_bar'] == pytest.approx(cold['SO2_bar'], rel=1e-4)
+    # Each solve holds its budgets to solver_rtol = 1e-4, so 2 solves can differ by more.
+    assert back['SO2_bar'] == pytest.approx(cold['SO2_bar'], rel=1e-3)
     assert back['SO2_bar'] > 1e-6
-    assert back['S_kg_atm'] == pytest.approx(cold['S_kg_atm'], rel=1e-4)
+    assert back['S_kg_atm'] == pytest.approx(cold['S_kg_atm'], rel=1e-3)

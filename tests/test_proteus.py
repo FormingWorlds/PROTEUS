@@ -6871,7 +6871,7 @@ def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     p = _make_resume_main_loop_proteus(tmp_path, interior_module=interior_module)
     p.config.outgas.module = 'atmodeller'
     p.config.planet.fO2_source = 'from_O_budget'
-    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.mass_thresh, p.config.params.stop.escape.p_stop = 1e16, 3.0
     p.config.outgas.T_floor = 0.0
     p.config.params.out.plot_mod = None
     p.config.params.out.archive_mod = None

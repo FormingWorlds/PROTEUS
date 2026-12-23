@@ -207,7 +207,13 @@ def limit_escape_step(
     """
     requested = requested_loss(hf_row, dt, elements)
     if not np.isfinite(requested) or requested <= 0.0:
-        hf_row['esc_clamp_frac'] = 0.0
+        clear_escape_rates(hf_row)
+        if requested != 0.0:
+            log.warning(
+                'Escape removes nothing: the loss the rate asks for, %.3e kg, is not positive '
+                'and finite. The reported rate is 0.',
+                requested,
+            )
         return 0.0
 
     escapable = escapable_mass(hf_row, reservoir, config, elements)
@@ -545,34 +551,18 @@ def check_reported_loss(
     before_kg: float,
     elements: list[str] | None = None,
 ) -> None:
-    """Check that the escape rate a row reports covers the mass that left on its step.
+    """Raise RuntimeError if more mass left on a step than the reported rates give.
 
-    The mass that left, ``esc_step_kg``, must not exceed the mass the reported rate asks for
-    over ``dt``, times ``max_frac / esc_clamp_frac`` on a capped step. It can be smaller,
-    because an element gives no more than escape can reach of it.
-
-    Parameters
-    ----------
-    hf_row : dict
-        Helpfile row after the step.
-    dt : float
-        Length of the step [yr].
-    max_frac : float
-        Largest share of the reservoir one step may remove [1].
-    before_kg : float
-        Sum of the element totals before the step [kg]; the slack is 1e-12 of it plus 1 kg.
-    elements : list of str or None
-        As for :func:`limit_escape_step`.
-
-    Raises
-    ------
-    RuntimeError
-        If more mass left than the reported rate gives.
+    The mass that left, ``esc_step_kg``, is at most :func:`requested_loss` over ``dt`` [yr],
+    times ``max_frac / esc_clamp_frac`` [1] on a capped step. It can be smaller, because an
+    element gives no more than escape can reach of it. The slack for round-off is 1 kg plus
+    1e-12 of the sum of ``before_kg``, the element totals before the step [kg], and that loss.
     """
     asked = requested_loss(hf_row, dt, elements)
     clamp = float(hf_row['esc_clamp_frac'])
     allowed = asked * max_frac / clamp if clamp > max_frac else asked
-    if hf_row['esc_step_kg'] > allowed + 1.0 + 1e-12 * (abs(before_kg) + abs(allowed)):
+    limit = allowed + 1.0 + 1e-12 * (abs(before_kg) + abs(allowed))
+    if not (np.isfinite(limit) and hf_row['esc_step_kg'] <= limit):
         raise RuntimeError(
             f'Escape removed {hf_row["esc_step_kg"]:.6e} kg on this step, above the reported '
             f'rate, which gives {allowed:.6e} kg.'
