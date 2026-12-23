@@ -138,7 +138,13 @@ def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
     _assert_same_config(run, record)
 
 
-@hypothesis.settings(max_examples=60, deadline=None, derandomize=True)
+# No shrinking: it runs into the time limit, which then hides the setting that differs.
+@hypothesis.settings(
+    max_examples=60,
+    deadline=None,
+    derandomize=True,
+    phases=[hypothesis.Phase.explicit, hypothesis.Phase.generate],
+)
 @hypothesis.given(
     escape=st.sampled_from(['dispatcher', 'el', 'dummy', 'none']),
     base=st.sampled_from(['minimal', 'dummy', 'all_options']),
@@ -214,6 +220,14 @@ def test_linked_settings_of_a_run_survive_its_record(
                 'escape.zephyrus.tidal': False,
             },
         ),
+        (
+            {'escape.module': 'dummy', 'escape.zephyrus.scheme': 'dispatcher'},
+            {
+                'escape.reservoir': 'outgas',
+                'escape.hill_clamp': True,
+                'escape.zephyrus.tidal': True,
+            },
+        ),
         ({'accretion.module': 'none'}, {'accretion.remelt': 'full'}),
         (
             {'outgas.lid_seal.delta_close': 400.0, 'outgas.lid_seal.phi_close': 0.25},
@@ -228,7 +242,14 @@ def test_linked_settings_of_a_run_survive_its_record(
             {'interior_energetics.aragog.lid_delta_on': 0.04},
         ),
     ],
-    ids=['dispatcher', 'energy-limited', 'no-accretion', 'lid-seal', 'lid-onset'],
+    ids=[
+        'dispatcher',
+        'energy-limited',
+        'dummy-escape',
+        'no-accretion',
+        'lid-seal',
+        'lid-onset',
+    ],
 )
 def test_the_record_holds_the_value_in_use_of_an_unset_setting(changes, expected, tmp_path):
     """The record of a run names the value, not "none", for each setting left unset."""
@@ -270,7 +291,9 @@ def test_a_file_that_says_none_gets_one_warning_with_the_values_in_use(caplog):
                 'outgas.lid_seal.phi_open': 'none',
             }
         )
-    (message,) = _none_warnings(caplog)
+    messages = _none_warnings(caplog)
+    assert len(messages) == 1
+    message = messages[0]
     assert 'case.toml' in message
     assert 'escape.zephyrus.tidal = true' in message
     assert 'escape.reservoir = "pxuv"' in message

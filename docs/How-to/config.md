@@ -69,7 +69,7 @@ stays `"none"`.
 | `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
 | `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
 
-The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. PROTEUS logs one warning with the values it takes when a file contains `"none"` for any of them. With a saturation skin, `lid_delta_on` has no default and the record leaves it out.
+The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. When it reads a file with `"none"` for any of them, PROTEUS prints one warning with the values it takes. With a saturation skin, `lid_delta_on` has no default and the record leaves it out.
 
 If you start a new run from a copy of `init_coupler.toml` and change a setting in the last column, remove the settings that follow it. Otherwise they keep the values of the earlier run.
 
