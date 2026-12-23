@@ -2243,7 +2243,7 @@ def test_star_orbit_requests_the_harmonics_of_the_orbit_step(
 def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
     """No integer bound removes a required harmonic, and none changes below the threshold."""
     pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
+    from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
     from proteus.orbit.hansen import kmin_kmax_for_e
@@ -2252,9 +2252,12 @@ def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
     config = _make_config('dummy', 'star', 'sp1d')
     options = config.orbit.obliqua
     bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
+    either_side = st.one_of(st.floats(0.0, 0.9), st.floats(0.9, 0.95))
 
     @settings(max_examples=60, deadline=None)
-    @given(st.floats(0.0, 0.95), bound, bound)
+    @example(0.92, 0, 0)
+    @example(0.92, -3000, 3000)
+    @given(either_side, bound, bound)
     def check(eccentricity, low, high):
         """Compare the request with the table and with the bounds of the user."""
         options.k_min, options.k_max = low, high
