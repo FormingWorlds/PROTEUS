@@ -132,7 +132,7 @@ def _check_step_cap_zeros(raw: dict, path: Path | str) -> None:
         )
 
 
-def warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) -> None:
+def none_warning(raw: dict, config: Config, path: Path | str) -> str:
     """Name the value that a setting given as "none" takes from the other settings.
 
     "none" reads as off, but for these settings it means unset, and their default can switch
@@ -146,6 +146,11 @@ def warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) ->
         The configuration structured from it.
     path:
         Config file the dict came from, quoted in the warning.
+
+    Returns
+    -------
+    str
+        The warning, or '' when the file gives none of these settings as "none".
     """
     taken = []
     for key, value in config.linked_defaults().items():
@@ -153,13 +158,12 @@ def warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) ->
         table = reduce(lambda t, name: t.get(name, {}), parents, raw)
         if table.get(leaf) == 'none' and value is not None:
             taken.append(f'{key} = {json.dumps(value)}')
-    if taken:
-        log.warning(
-            '%s: "none" does not switch these settings off, it takes the default that follows '
-            'the other settings: %s. Give a value to change it.',
-            path,
-            ', '.join(taken),
-        )
+    if not taken:
+        return ''
+    return (
+        f'{path}: "none" does not switch these settings off, it takes the default that follows '
+        f'the other settings: {", ".join(taken)}. Give a value to change it.'
+    )
 
 
 def _reads_instance(code: CodeType) -> bool:
@@ -372,7 +376,8 @@ def read_config_object(path: Path | str) -> Config:
         raise UnknownConfigKeyError(format_orphan_message(orphans, path, mistyped))
 
     config = structure_config(cfg, path)
-    warn_none_of_linked_defaults(cfg, config, path)
+    if message := none_warning(cfg, config, path):
+        log.warning(message)
     return config
 
 
@@ -382,7 +387,7 @@ __all__ = [
     'read_config_object',
     'read_config',
     'structure_config',
-    'warn_none_of_linked_defaults',
+    'none_warning',
     'field_path_kind',
     'find_key_problems',
     'format_orphan_message',
