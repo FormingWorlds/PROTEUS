@@ -375,7 +375,8 @@ def run_escape(
             the atmosphere is the only reservoir that can supply escape. The
             element floor of :func:`calc_new_elements` is then off, since no
             outgassing solve follows to repartition a zeroed total. It is also
-            off on a step on which trapping returned mass to the melt.
+            off on a step on which trapping returned mass to the melt, and on a
+            step on which escape removes nothing.
         interior_o : Interior_t | None
             Interior state. When given, its ``escape_dt_limit`` is set so a
             capped step shortens the next one; see :func:`escape_dt_limit`.
@@ -480,7 +481,7 @@ def run_escape(
     parts: dict = {}
 
     # calculate new elemental inventories from loss over duration `dt`
-    floor = not (atmosphere_only or trapping_returned_mass(hf_row))
+    floor = esc_step_kg > 0.0 and not (atmosphere_only or trapping_returned_mass(hf_row))
     solvevol_target = calc_new_elements(
         hf_row,
         dt,
