@@ -2167,3 +2167,164 @@ def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatc
     config.orbit.planet_satellite_model = 'ps0d'
     row['eccentricity_sat'] = 0.95
     assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+
+
+@pytest.fixture
+def _high_k_range_table(monkeypatch):
+    """Build the harmonic ranges only at the grid nodes that the tests above 0.9 use."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.92, 0.95]))
+
+
+def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **eccentricity):
+    """Prepare one Obliqua call for an orbit model and return its config, a runner and the fake."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    star = model == 'sp1d'
+    config = _make_config('dummy', 'star' if star else 'satellite', model if star else None)
+    config.orbit.planet_satellite_model = None if star else model
+    row = dict(
+        Time=10.0,
+        axial_period=8.64e4,
+        orbital_period=2.8e6,
+        semimajorax=3.0e10,
+        M_star=2.0e30,
+        orbital_period_sat=2.4e6,
+        semimajorax_sat=3.8e8,
+        M_sat=7.3e22,
+    )
+    row.update(eccentricity)
+    fake = _make_fake_jl(
+        np.array([0.0, 5e-7]), 1.0, list(nmk), [1e-6] * len(nmk), [0.01 - 0.02j] * len(nmk)
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake)
+    tides = Tides_t()
+    dirs = {'output/data': str(folder), 'output': str(folder)}
+
+    def run():
+        """Return the harmonic limits that Obliqua received."""
+        obliqua_mod.run_obliqua(row, dirs, _make_interior_t(3), tides, config)
+        options = fake.Obliqua.run_tides.call_args[0][-1]['orbit']['obliqua']
+        return options['s_min'], options['s_max']
+
+    return config, run, tides
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'eccentricity,expected',
+    [
+        (0.9, ('none', 'none')),
+        (np.nextafter(0.9, 1), (-485, 664)),
+        (0.92, (-485, 664)),
+        (0.95, (-1062, 1432)),
+        # The orbit step reports an orbit outside the grid, not the tidal call.
+        (np.nextafter(0.95, 1), ('none', 'none')),
+    ],
+)
+def test_star_orbit_requests_the_harmonics_of_the_orbit_step(
+    monkeypatch, tmp_path, _high_k_range_table, eccentricity, expected
+):
+    """Above 0.9 each sp1d call asks Obliqua for all harmonics that the orbit step sums."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.0
+    )
+    assert run() == expected
+    # A fixed star orbit sums no harmonics and keeps the range of Obliqua.
+    config.orbit.star_planet_model = None
+    assert run() == ('none', 'none')
+
+
+@pytest.mark.physics_invariant
+def test_star_bounds_of_the_user_only_widen_the_range(
+    monkeypatch, tmp_path, _high_k_range_table
+):
+    """No integer bound removes a required harmonic, and none changes below the threshold."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.hansen import kmin_kmax_for_e
+
+    bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
+
+    @settings(max_examples=60, deadline=None)
+    @given(st.floats(0.0, 0.95), bound, bound)
+    def check(eccentricity, low, high):
+        """Compare the request with the table and with the bounds of the user."""
+        with pytest.MonkeyPatch.context() as patch:
+            config, run, _ = _tidal_call(
+                patch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.95
+            )
+            options = config.orbit.obliqua
+            options.k_min, options.k_max = low, high
+            requested = run()
+        assert (options.k_min, options.k_max) == (low, high)
+        if eccentricity <= 0.9:
+            assert requested == (low, high)
+            return
+        need = kmin_kmax_for_e(eccentricity)
+        assert requested[0] == (need[0] if low == 'none' else min(low, need[0]))
+        assert requested[1] == (need[1] if high == 'none' else max(high, need[1]))
+        assert all(type(k) is int for k in requested)
+
+    check()
+
+
+@pytest.mark.parametrize('model', ['sp1d', 'ps1d', 'ps1d_evec'])
+@pytest.mark.parametrize('eccentricity', [0.0, 0.42, 0.9])
+@pytest.mark.parametrize('bounds', [('none', 'none'), (-7, 'none'), (-20, 35)])
+def test_orbits_through_090_keep_the_configured_range(
+    monkeypatch, tmp_path, model, eccentricity, bounds
+):
+    """Through 0.9 every orbit model passes the bounds of the config to Obliqua unchanged.
+
+    The other orbit has a high eccentricity, so a mixed-up field changes the request.
+    The harmonic table must stay unused: its construction alone takes seconds.
+    """
+    from proteus.orbit import hansen
+
+    def unexpected(*args, **kwargs):
+        """Fail if a call through 0.9 needs the table."""
+        raise AssertionError('the harmonic table was read')
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, 'init_k_range_table', unexpected)
+    star = model == 'sp1d'
+    config, run, tides = _tidal_call(
+        monkeypatch,
+        tmp_path,
+        model,
+        eccentricity=eccentricity if star else 0.95,
+        eccentricity_sat=0.95 if star else eccentricity,
+    )
+    config.orbit.obliqua.k_min, config.orbit.obliqua.k_max = bounds
+    assert run() == bounds
+    assert tides.get('planet', 'star' if star else 'satellite').nmk.tolist() == [[2, 0, 1]]
+
+
+def test_short_star_spectrum_gives_one_warning(
+    monkeypatch, tmp_path, caplog, _high_k_range_table
+):
+    """A response without 1 requested harmonic is stored, and the log says so 1 time."""
+    modes = [(2, 0, k) for k in range(665)] + [(2, 2, k) for k in range(-485, 665)]
+    modes.remove((2, 2, -300))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    # Order 2 needs k = -258 to 664 at this eccentricity, so the spectrum is complete.
+    assert not caplog.messages
+    modes.remove((2, 2, -121))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    run()
+    assert len(caplog.messages) == 1
+    text = caplog.messages[0]
+    assert '0.92' in text and '-485' in text and '664' in text and str(len(modes)) in text
+    np.testing.assert_array_equal(tides.get('planet', 'star').nmk, modes)

@@ -756,42 +756,20 @@ def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path, model):
 
 
 @pytest.mark.parametrize('model', ['sp1d', 'ps1d'])
-@pytest.mark.parametrize('eccentricity', [0.9, 0.95], ids=['threshold', 'limit'])
-def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch, eccentricity, model):
-    """Only above 0.9 does a missing order-two mode require a fresh response.
-
-    The star orbit applies the same check to its own eccentricity.
-    """
+@pytest.mark.parametrize('omit', [None, (0, 1), (0, 1062), (2, -592), (2, 1432), (2, -7)])
+def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit, model):
+    """At 0.95 one missing harmonic of either order requires a fresh response, at 0.9 none."""
     from proteus.orbit import hansen
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
     hansen.init_k_range_table(np.array([0.9, 0.95]))
     orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     orbit.module = 'obliqua'
     orbit.obliqua = SimpleNamespace(m=[0, 2])
     # A circular satellite orbit cannot hide the eccentricity of the star orbit.
     row['eccentricity_sat'] = 0.0
-    row['eccentricity' if model == 'sp1d' else 'eccentricity_sat'] = eccentricity
-    for entry in tides.interactions:
-        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    restored = restore_orbit(orbit, tmp_path, row, interior)
-    assert restored.needs_response == (eccentricity > 0.9)
-    assert len(list(tmp_path.iterdir())) == 1
-
-
-@pytest.mark.parametrize('omit', [None, (0, 1), (0, 1062), (2, -592), (2, 1432), (2, -7)])
-def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
-    """Restore both spectra only if each required harmonic is present."""
-    from proteus.orbit import hansen
-
-    monkeypatch.setattr(hansen, '_k_range_table', None)
-    monkeypatch.setattr(hansen, '_hansen_table', None)
-    hansen.init_k_range_table(np.array([0.9, 0.95]))
-    orbit, row, tides, interior = _case('ps1d')
-    orbit.module = 'obliqua'
-    orbit.obliqua = SimpleNamespace(m=[0, 2])
-    row['eccentricity_sat'] = 0.95
+    key = 'eccentricity' if model == 'sp1d' else 'eccentricity_sat'
     modes = [(2, 0, k) for k in range(1063)] + [(2, 2, k) for k in range(-592, 1433)]
     if omit:
         modes.remove((2, *omit))
@@ -799,16 +777,18 @@ def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
         entry.nmk = np.array(modes)
         entry.sigma = np.full(len(modes), 1.0e-4)
         entry.LNk = np.full(len(modes), -1.0e-3j)
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    restored = restore_orbit(orbit, tmp_path, row, interior)
-    assert restored.needs_response == (omit is not None)
+    for eccentricity in (0.9, 0.95):
+        row[key] = eccentricity
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        restored = restore_orbit(orbit, tmp_path, row, interior)
+        assert restored.needs_response == (eccentricity > 0.9 and omit is not None)
+        if not restored.needs_response:
+            assert len(restored.interactions) == len(tides.interactions)
+            for response in restored.interactions:
+                np.testing.assert_array_equal(response.nmk, modes)
     if omit and omit[0] == 2:
         orbit.obliqua.m = [0]
         assert not restore_orbit(orbit, tmp_path, row, interior).needs_response
-    if not omit:
-        assert len(restored.interactions) == 2
-        for response in restored.interactions:
-            np.testing.assert_array_equal(response.nmk, modes)
 
 
 @pytest.mark.parametrize('table', ['range', 'values'])
