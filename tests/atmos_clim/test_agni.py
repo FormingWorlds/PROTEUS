@@ -49,7 +49,7 @@ from proteus.atmos_clim.agni import (
     init_agni_atmos,
     write_atmos_ncdf,
 )
-from proteus.atmos_clim.common import Atmos_t
+from proteus.atmos_clim.common import Atmos_t, get_spfile_path
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
@@ -923,12 +923,18 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     sflux.write_text('400.0 1.0\n500.0 2.0\n', encoding='utf-8')
 
     fwl_dir = tmp_path / 'fwl'
-    fwl_dir.mkdir(parents=True, exist_ok=True)
-    base_sf = fwl_dir / 'Honeyside.sf'
-    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
 
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
+
+    prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    prep_spec.parent.mkdir(parents=True)
+    prep_spec.write_bytes(b'first build')
+    prep_spec.with_name('scatter_average_90').write_bytes(b'first build')
+    # AGNI keeps the folder it was compiled with, whatever the run names later
+    fake_agni.paths = SimpleNamespace(RAD_DIR=str(tmp_path / 'socrates'))
+    fake_agni.consts = SimpleNamespace(AGNI_VERSION='1.15.2')
+    fake_agni.spectrum = SimpleNamespace(THERMAL_MIN=25.0, THERMAL_MAX=6000.0, THERMAL_STP=5.0)
 
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
@@ -936,12 +942,15 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     config.atmos_clim.spectral_group = 'Honeyside'
     config.atmos_clim.spectral_bands = '16'
     config.atmos_clim.spectral_cache = str(cache_dir)
+    base_sf = Path(get_spfile_path(str(fwl_dir), config))
+    base_sf.parent.mkdir(parents=True)
+    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
+    base_sf.with_suffix('.sf_k').write_bytes(b'opacity')
 
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
-    monkeypatch.setattr(agni_mod, 'require_spfile_path', lambda *_a, **_k: str(base_sf))
     # The fake AGNI runs no SOCRATES tool, and tmp_path can be longer than they read
     monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', 10**4)
 
@@ -950,7 +959,8 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         dirs={
             'output': str(output_dir),
             'temp': str(scratch),
-            'agni': '/fake/agni',
+            'agni': str(tmp_path / 'later_agni'),
+            'rad': str(tmp_path / 'later_socrates'),
             'fwl': str(fwl_dir),
         },
         config=config,
@@ -973,6 +983,167 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         base_sf=base_sf,
         sflux=sflux,
     )
+
+
+def _run_key(ctx, rayleigh=False, aerosols=None):
+    """Name the cache entry of the run that `_setup_cached_spectral_run` made."""
+    return cache_key(
+        ctx.base_sf,
+        ctx.sflux,
+        'Honeyside',
+        '16',
+        rayleigh=rayleigh,
+        aerosols=aerosols,
+        rad_dir=ctx.fake_agni.paths.RAD_DIR,
+        agni_constants=('1.15.2', 25.0, 6000.0, 5.0),
+    )
+
+
+@pytest.mark.parametrize(
+    'layout',
+    ['regular', 'hard_links', 'linked_files', 'link_chain', 'linked_folder', 'two_names'],
+)
+def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
+    monkeypatch, tmp_path, layout
+):
+    """AGNI reads the resolved pair, and its content names the entry, not its file name.
+
+    In ``two_names`` each link spells the folder in a different letter case. On a
+    case-sensitive file system a hard link gives the opacity file its second path.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    # fwl-io refuses a folder link that leaves the data root
+    folder = Path(ctx.dirs['fwl']) / 'original'
+    source = folder / 'other.sf'
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if layout in ('regular', 'hard_links'):
+        source = ctx.base_sf
+        if layout == 'hard_links':
+            folder.mkdir()
+            for path in (ctx.base_sf, configured_k):
+                (folder / path.name).hardlink_to(path)
+    elif layout == 'linked_folder':
+        source = folder / ctx.base_sf.name
+        ctx.base_sf.parent.rename(folder)
+        ctx.base_sf.parent.symlink_to(folder)
+    else:
+        folder.mkdir()
+        ctx.base_sf.rename(source)
+        configured_k.rename(source_k)
+        if layout == 'two_names':
+            other_k = folder.with_name('ORIGINAL') / source_k.name
+            if not other_k.exists():
+                other_k.parent.mkdir()
+                other_k.hardlink_to(source_k)
+            source_k = other_k
+        for path, target in ((ctx.base_sf, source), (configured_k, source_k)):
+            if layout == 'link_chain':
+                # Two relative links, each in another folder than its target
+                middle = folder.with_name('middle') / target.name
+                middle.parent.mkdir(exist_ok=True)
+                middle.symlink_to(os.path.relpath(target, middle.parent))
+                target = os.path.relpath(middle, path.parent)
+            path.symlink_to(target)
+        assert (configured_k.resolve().parent == folder) is (layout != 'two_names')
+
+    key = _run_key(ctx)
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+
+    assert ctx.fake_agni.last_setup_args[2] == str(source.resolve())
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert (cache / f'{key}.sf').is_file()
+
+
+def test_the_key_names_the_pair_that_agni_reads_when_a_link_changes(monkeypatch, tmp_path):
+    """A link to the base files moves to a new pair during the set-up. AGNI reads the old pair,
+    so the entry has the key of the old one, and the next run builds an entry for the new one.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    folder, name = ctx.base_sf.parent, ctx.base_sf.name
+    old, new = folder.with_name('old'), folder.with_name('new')
+    folder.rename(old)
+    new.mkdir()
+    (new / name).write_text('new pair')
+    (new / f'{name}_k').write_text('new opacity')
+    folder.symlink_to(old)
+    keys = {}
+    for pair in (old, new):
+        ctx.base_sf = pair / name
+        keys[pair.name] = _run_key(ctx)
+    assert keys['old'] != keys['new']
+
+    def move_link(*_args, **_kwargs):
+        """Act between the check of the pair and the cache, as a data update can."""
+        folder.unlink()
+        folder.symlink_to(new)
+        return {'H2O': 1.0}
+
+    monkeypatch.setattr(agni_mod, '_construct_voldict', move_link)
+    for count, pair in enumerate((old, new), start=1):
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+        assert ctx.fake_agni.last_setup_args[2] == str((pair / name).resolve())
+        assert (cache / f'{keys[pair.name]}.sf').is_file()
+        assert len(list(cache.iterdir())) == 2 * count
+
+
+@pytest.mark.parametrize(
+    'defect',
+    ['missing', 'dangling', 'split', 'no_neighbour', 'linked_neighbour', 'only_opacity_linked'],
+)
+def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
+    """Setup stops unless both resolved files are regular files side by side.
+
+    It stops even though the cache holds the prepared pair, because the next update of
+    the stellar spectrum in the same run reads the pair without the cache.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    key = _run_key(ctx)
+    cache.mkdir()
+    for suffix in ('', '_k'):
+        (cache / f'{key}.sf{suffix}').write_text('cached')
+    source = tmp_path / 'original.sf'
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if defect not in ('missing', 'only_opacity_linked'):
+        ctx.base_sf.rename(source)
+        ctx.base_sf.symlink_to(source)
+
+    if defect == 'missing':
+        configured_k.unlink()
+    elif defect == 'dangling':
+        configured_k.unlink()
+        configured_k.symlink_to(source_k)
+    elif defect == 'linked_neighbour':
+        source_k.symlink_to(configured_k)
+    else:
+        if defect == 'split':
+            source_k.write_bytes(b'different opacity')
+        # Without a neighbour, both files are real and in one folder, but do not match
+        name = 'other.sf_k' if defect == 'no_neighbour' else 'other/original.sf_k'
+        other = tmp_path / name
+        other.parent.mkdir(exist_ok=True)
+        configured_k.rename(other)
+        configured_k.symlink_to(other)
+
+    missing = defect in ('missing', 'dangling')
+    error = FileNotFoundError if missing else ValueError
+    message = f'Missing opacity file at {configured_k}. '
+    if not missing:
+        message = (
+            f'{ctx.base_sf} and {configured_k} resolve to {ctx.base_sf.resolve()} and '
+            f'{configured_k.resolve()}, which are not a matching pair of regular files '
+            'in one folder. Put real copies of both files in one folder.'
+        )
+    with pytest.raises(error) as exc:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert str(exc.value).startswith(message)
+    assert missing or str(exc.value) == message
+    assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
+    assert ctx.fake_agni.last_setup_args is None
 
 
 @pytest.mark.unit
@@ -1004,7 +1175,7 @@ def test_spectral_cache_is_filled_from_the_folder_agni_wrote_in(
     built_in = ctx.scratch if work_dir == 'scratch' else ctx.output_dir
     assert (built_in / 'runtime.sf').is_file()
 
-    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    key = _run_key(ctx)
     assert sorted(p.name for p in cache.iterdir()) == [f'{key}.sf', f'{key}.sf_k']
     assert (cache / f'{key}.sf').read_text() == (built_in / 'runtime.sf').read_text()
     assert (cache / f'{key}.sf_k').read_text() == (built_in / 'runtime.sf_k').read_text()
@@ -1255,7 +1426,7 @@ def test_a_cached_spectral_file_is_reused_without_reinserting_the_spectrum(
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
 
-    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    key = _run_key(ctx)
     (cache / f'{key}.sf').write_text('cached prepared file', encoding='utf-8')
     (cache / f'{key}.sf_k').write_text('cached ktable', encoding='utf-8')
 
@@ -1285,7 +1456,7 @@ def test_a_rebuild_after_a_spectrum_update_bypasses_the_spectral_cache(monkeypat
     cache = tmp_path / 'cache'
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
-    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    key = _run_key(ctx)
     (cache / f'{key}.sf').write_text('cached prepared file', encoding='utf-8')
     (cache / f'{key}.sf_k').write_text('cached ktable', encoding='utf-8')
     before = sorted(p.name for p in cache.iterdir())
@@ -1318,9 +1489,7 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
     cache = tmp_path / 'cache'
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
-    without = cache_key(
-        ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None
-    )
+    without = _run_key(ctx)
     (cache / f'{without}.sf').write_text('built without rayleigh', encoding='utf-8')
     (cache / f'{without}.sf_k').write_text('ktable without rayleigh', encoding='utf-8')
     ctx.config.atmos_clim.rayleigh = True
@@ -1330,13 +1499,113 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
     # A miss: the spectrum was handed to AGNI for insertion, not a seeded file.
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (ctx.scratch / 'runtime.sf').read_text() != 'built without rayleigh'
-    with_rayleigh = cache_key(
-        ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=True, aerosols=None
-    )
+    with_rayleigh = _run_key(ctx, rayleigh=True)
     assert sorted(p.name for p in cache.iterdir()) == sorted(
         [f'{without}.sf', f'{without}.sf_k', f'{with_rayleigh}.sf', f'{with_rayleigh}.sf_k']
     )
     assert (cache / f'{without}.sf').read_text() == 'built without rayleigh'
+
+
+def test_a_cached_spectral_file_is_not_reused_by_another_build(monkeypatch, tmp_path):
+    """A new SOCRATES build builds and stores its own pair.
+
+    The entry of the older build stays as it is, and the older build still reuses it.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    old = _run_key(ctx)
+    (cache / f'{old}.sf').write_text('older build', encoding='utf-8')
+
+    prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    first, other = prep_spec.read_bytes(), b'other build'
+    assert len(first) == len(other)  # as 2 builds of one SOCRATES version have
+    prep_spec.write_bytes(other)
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 100.sflux'
+    new = _run_key(ctx)
+    assert new != old
+    names = {f'{old}.sf', f'{old}.sf_k', f'{new}.sf', f'{new}.sf_k'}
+    assert {p.name for p in cache.iterdir()} == names
+    assert (cache / f'{old}.sf').read_text() == 'older build'
+
+    prep_spec.write_bytes(first)
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    assert ctx.fake_agni.last_allocate_input_star == ''
+    assert (ctx.scratch / 'runtime.sf').read_text() == 'older build'
+
+
+_AGNI_CONSTANTS = {
+    'AGNI_VERSION': ('consts', '1.15.3'),
+    'THERMAL_MIN': ('spectrum', 30.0),
+    'THERMAL_MAX': ('spectrum', 5000.0),
+    'THERMAL_STP': ('spectrum', 2.5),
+}
+
+
+@pytest.mark.parametrize('name', _AGNI_CONSTANTS)
+def test_each_agni_constant_alone_gives_a_new_entry(monkeypatch, tmp_path, name):
+    """AGNI writes its thermal source table on the grid of these constants [K] and has changed
+    the step within one version. Each of the 4 values alone names another entry.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    module, other = _AGNI_CONSTANTS[name]
+    module = getattr(ctx.fake_agni, module)
+    first = getattr(module, name)
+    # Value of the constant, spectrum given to AGNI ('' for a reused pair), files in the cache
+    for value, star, files in ((first, ctx.sflux, 2), (other, ctx.sflux, 4), (first, '', 4)):
+        setattr(module, name, value)
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+        assert ctx.fake_agni.last_allocate_input_star == str(star)
+        assert len(list(cache.iterdir())) == files
+
+
+@pytest.mark.parametrize('name', _AGNI_CONSTANTS)
+def test_a_missing_agni_constant_turns_the_cache_off_with_a_warning(
+    monkeypatch, tmp_path, caplog, name
+):
+    """An AGNI that renames a constant gives no complete key: the run warns, prepares its own
+    pair, and neither reads nor writes the cache."""
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    stored = {p.name: p.stat().st_mtime_ns for p in cache.iterdir()}
+    assert len(stored) == 2
+    delattr(getattr(ctx.fake_agni, _AGNI_CONSTANTS[name][0]), name)
+    caplog.clear()
+
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert {p.name: p.stat().st_mtime_ns for p in cache.iterdir()} == stored
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert len(warnings) == 1
+    assert name in warnings[0] and 'spectral_cache' in warnings[0]
+
+
+def test_a_run_without_prep_spec_ends_with_an_installation_error(monkeypatch, tmp_path):
+    """AGNI cannot prepare a pair without it: the run stops before AGNI starts, the error
+    names the file and the script that restores it, and the cache stays as it is.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
+    stored = {p.name: p.read_bytes() for p in cache.iterdir()}
+    assert len(stored) == 2
+    prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    prep_spec.unlink()
+    ctx.fake_agni.last_allocate_input_star = None
+    codes = []
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda _dirs, code: codes.append(code))
+
+    with pytest.raises(FileNotFoundError) as err:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    message = str(err.value)
+    assert str(prep_spec) in message and 'tools/get_socrates.sh' in message
+    assert codes == [20]
+    assert ctx.fake_agni.last_allocate_input_star is None
+    assert {p.name: p.read_bytes() for p in cache.iterdir()} == stored
 
 
 @pytest.mark.unit
@@ -1356,10 +1625,8 @@ def test_a_cached_spectral_file_is_keyed_on_the_aerosols_agni_receives(monkeypat
     monkeypatch.setattr(agni_mod, '_determine_aerosols', lambda _d, *args: {'SiO2': 'mon'})
     monkeypatch.setattr(agni_mod, '_determine_condensates', lambda _v: ['SiO2'])
 
-    tied = cache_key(
-        ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=['SiO2']
-    )
-    untied = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=[])
+    tied = _run_key(ctx, aerosols=['SiO2'])
+    untied = _run_key(ctx, aerosols=[])
     # Discrimination guard: the two runs must map to different entries.
     assert tied != untied
     (cache / f'{tied}.sf').write_text('built with SiO2 block', encoding='utf-8')
@@ -1390,9 +1657,7 @@ def test_a_run_with_a_mie_aerosol_builds_its_own_spectral_file(monkeypatch, tmp_
     ctx.config.atmos_clim.agni.rainout = True
     monkeypatch.setattr(agni_mod, '_determine_aerosols', lambda _d, *args: {'SiO2': 'mie'})
     monkeypatch.setattr(agni_mod, '_determine_condensates', lambda _v: ['SiO2'])
-    key = cache_key(
-        ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=['SiO2']
-    )
+    key = _run_key(ctx, aerosols=['SiO2'])
     (cache / f'{key}.sf').write_text('built with SiO2 block', encoding='utf-8')
     (cache / f'{key}.sf_k').write_text('ktable with SiO2 block', encoding='utf-8')
 
@@ -1792,7 +2057,7 @@ def test_a_cache_hit_runs_no_socrates_tool_and_has_no_file_name_limit(monkeypatc
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', limit)
-    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    key = _run_key(ctx)
     (cache / f'{key}.sf').write_text('cached', encoding='utf-8')
     (cache / f'{key}.sf_k').write_text('cached k', encoding='utf-8')
     with tempfile.TemporaryDirectory(prefix='a') as short:

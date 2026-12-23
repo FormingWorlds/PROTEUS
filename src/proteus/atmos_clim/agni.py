@@ -588,6 +588,28 @@ def _resolve_surface_material(name: str, fwl_dir: str) -> str:
     return os.path.join(fwl_dir, name)
 
 
+def _spectral_constants() -> tuple[str, float, float, float] | None:
+    """Read the constants of the loaded AGNI that set what it writes into a spectral pair.
+
+    Returns
+    ----------
+        tuple or None
+            AGNI version, and the minimum, maximum and step [K] of the temperature grid of
+            the thermal source function. None, with a warning, when AGNI lacks one of them.
+    """
+    try:
+        grid = jl.AGNI.spectrum
+        return (
+            jl.AGNI.consts.AGNI_VERSION,
+            grid.THERMAL_MIN,
+            grid.THERMAL_MAX,
+            grid.THERMAL_STP,
+        )
+    except AttributeError as err:
+        log.warning(f'Not using atmos_clim.spectral_cache, as its key is incomplete: {err}')
+        return None
+
+
 def init_agni_atmos(
     dirs: dict,
     config: Config,
@@ -602,6 +624,10 @@ def init_agni_atmos(
     Seeds the temperature profile from a stored file (see `_stored_profile_path`), or
     sets the guess profile when no file qualifies: the data folder has none, or with
     ``row_times`` no helpfile row has one.
+
+    Without a ``spectral_file`` in the config, the spectral and opacity files are checked
+    even when the prepared pair is in the cache, because the next update of the stellar
+    spectrum reads them without the cache.
 
     Parameters
     ----------
@@ -631,10 +657,13 @@ def init_agni_atmos(
     Raises
     ----------
         FileNotFoundError
-            The spectral file needs the stellar spectrum and ``star_file`` does not exist.
+            The spectral file is missing. Without a ``spectral_file`` in the config,
+            also when the stellar spectrum or the opacity file is missing.
         ValueError
-            The stellar spectrum goes into the spectral file and the path of
-            ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
+            Without a ``spectral_file`` in the config, the opacity file is not the
+            regular file beside the resolved spectral file. Also when AGNI inserts the
+            stellar spectrum and the path of ``io_dir/socstar.dat`` is longer than
+            ``SOCRATES_MAX_PATH`` bytes.
 
     """
 
@@ -675,7 +704,28 @@ def init_agni_atmos(
         if not os.path.isfile(star_file):
             UpdateStatusfile(dirs, 20)
             raise FileNotFoundError(f'No stellar spectrum at {star_file}')
-        input_sf = require_spfile_path(dirs, config)
+        # Julia copies links as links, so AGNI would write through the copy into the source.
+        base_sf = require_spfile_path(dirs, config)
+        input_sf = os.path.realpath(base_sf)
+        companion = base_sf + '_k'
+        if not os.path.isfile(companion):
+            UpdateStatusfile(dirs, 20)
+            raise FileNotFoundError(
+                f'Missing opacity file at {companion}. Restore the pair or fetch a '
+                'supported dataset with `proteus get spectral`.'
+            )
+        input_k = input_sf + '_k'
+        if (
+            os.path.islink(input_k)
+            or not os.path.isfile(input_k)
+            or not os.path.samefile(companion, input_k)
+        ):
+            UpdateStatusfile(dirs, 20)
+            raise ValueError(
+                f'{base_sf} and {companion} resolve to {input_sf} and '
+                f'{os.path.realpath(companion)}, which are not a matching pair of '
+                'regular files in one folder. Put real copies of both files in one folder.'
+            )
         input_star = star_file
 
         # The cache is consulted once the aerosol species are known, because they
@@ -763,15 +813,27 @@ def init_agni_atmos(
 
     # Reuse a cached file built earlier from this base file and this stellar
     # spectrum, and skip the insertion.
-    if cache_candidate:
-        key = cache_key(
-            input_sf,
-            star_file,
-            config.atmos_clim.spectral_group,
-            config.atmos_clim.spectral_bands,
-            rayleigh=config.atmos_clim.rayleigh,
-            aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
-        )
+    agni_constants = _spectral_constants() if cache_candidate else None
+    if agni_constants:
+        try:
+            key = cache_key(
+                input_sf,  # as AGNI reads it: a link at base_sf can change during the set-up
+                star_file,
+                config.atmos_clim.spectral_group,
+                config.atmos_clim.spectral_bands,
+                rayleigh=config.atmos_clim.rayleigh,
+                aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
+                # Julia keeps the AGNI it loaded first, with the RAD_DIR it was compiled with
+                rad_dir=jl.AGNI.paths.RAD_DIR,
+                agni_constants=agni_constants,
+            )
+        except OSError as err:
+            UpdateStatusfile(dirs, 20)
+            raise FileNotFoundError(
+                f'Cannot read a file that the prepared spectral file depends on: {err}. Restore '
+                'SOCRATES with `bash tools/get_socrates.sh`, spectral files with '
+                '`proteus get spectral`.'
+            ) from err
         if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
             log.debug('Reusing prepared spectral file from cache')
             input_sf = os.path.join(io_dir, 'runtime.sf')
