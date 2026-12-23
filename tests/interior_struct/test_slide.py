@@ -10,6 +10,7 @@ with x^-2 and P - P_surf with x^-4, so each answer is known in closed form.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from itertools import product
 from types import SimpleNamespace
@@ -388,10 +389,10 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
         with pytest.raises(RuntimeError, match='No grid for the step'):
             state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
     good, row = _rows(*rows[:2])
-    for dt, P_surf in ((np.nan, 9.0), (np.inf, 9.0), (1e5, np.nan), (1e5, np.inf), (1e5, -1.0)):
-        for history in (good, None):
-            with pytest.raises(RuntimeError, match='No grid for the step'):
-                state_at_step_end({**row, 'P_surf': P_surf}, history, dt)
+    alone = [({**row, k: v}, 1e5) for k in (*names, 'P_surf') for v in (np.nan, np.inf, -1.0)]
+    for (start, dt), history in product([*alone, (row, np.nan), (row, np.inf)], (good, None)):
+        with pytest.raises(RuntimeError, match='No grid for the step'):
+            state_at_step_end(start, history, dt)
 
 
 @pytest.mark.physics_invariant
@@ -601,6 +602,18 @@ def test_a_mesh_file_of_another_structure_than_the_row_is_refused(tmp_path, key,
         slide_structure(run.row, None, None, 1e5, run.file)
     assert np.array_equal(np.loadtxt(run.file), held)
     np.testing.assert_equal(run.row, row)
+
+
+@pytest.mark.parametrize('key', ['R_int', 'R_core'])
+@pytest.mark.parametrize('gap', [-1.5, -0.5, 0.5, 1.5])
+def test_the_radii_of_the_mesh_file_and_the_row_agree_to_1_m(tmp_path, key, gap):
+    """The helpfile rounds the radii, so a gap below 1 m passes and a larger one does not."""
+    run = _Run(tmp_path)
+    run.row[key] += gap
+    refused = pytest.raises(RuntimeError, match='is not the grid of the row')
+    with refused if abs(gap) > 1.0 else nullcontext():
+        state = slide_structure(run.row, None, None, 1e5, run.file)
+        assert run.row[key] == state.row[key]  # the radius of the file
 
 
 def test_a_mesh_file_that_is_cut_off_is_refused(tmp_path):
