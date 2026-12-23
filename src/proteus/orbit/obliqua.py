@@ -53,7 +53,7 @@ def _join_user_bounds(k_min: int, k_max: int, config: Config) -> tuple[int, int]
         k_min = min(k_min, user_min)
     if isinstance(user_max, int):
         k_max = max(k_max, user_max)
-    return int(k_min), int(k_max)
+    return k_min, k_max
 
 
 def _star_sums_all_harmonics(hf_row: dict, config: Config) -> bool:
