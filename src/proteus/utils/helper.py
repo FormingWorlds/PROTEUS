@@ -632,16 +632,18 @@ def shared_target(path: str | Path):
     BinaryIO
         Temporary file, open for writing in binary mode.
     """
-    folder, name = os.path.split(os.path.abspath(path))
-    tmp = os.path.join(folder, f'.{name}.{uuid.uuid4().hex}.tmp')
-    try:
-        with open(tmp, 'xb') as file:
+    folder = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(folder, f'.{uuid.uuid4().hex}.tmp')
+    with open(tmp, 'xb') as file:
+        # From here on the temporary file belongs to this call.
+        try:
             yield file
             file.flush()
             os.fsync(file.fileno())
-        os.replace(tmp, path)
-    finally:
-        safe_rm(tmp)
+            os.replace(tmp, path)
+        except BaseException:
+            safe_rm(tmp)
+            raise
 
 
 STATUS_COMMENTS = {
