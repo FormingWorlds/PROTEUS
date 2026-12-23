@@ -179,8 +179,10 @@ class Zalmoxis:
         Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the
         run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which
         agrees with the measured entropy and with the Clausius-Clapeyron heat of melting
-        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). A resumed run keeps
-        the entropy it was started with, and logs a warning when this field differs.
+        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). SPIDER needs
+        ``'debye893'``: with ``'paleos'`` it can form a stable layer at 12 GPa that
+        heats the mantle above. A resumed run keeps the entropy it was started with, and logs
+        a warning when this field differs.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
