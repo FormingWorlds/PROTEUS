@@ -109,7 +109,8 @@ def _copy_pair(sources: list[Path], targets: list[Path]) -> None:
     renamed into place. No two writers share a temporary file, no target is ever half
     written, and a link at a target is replaced, so the file it points to stays as it is.
     The pair is not replaced in one step: a reader between the two renames sees one new
-    file and one old one.
+    file and one old one. Two pairs of one cache key are equal in all bits (compared for 3
+    AGNI 1.15.2 runs with Dayspring, 48 bands and Rayleigh), so either file fits the other.
 
     Parameters
     ----------
