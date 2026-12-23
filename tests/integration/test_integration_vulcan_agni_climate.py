@@ -215,6 +215,7 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     from vulcan.climate import interp_logp
 
     from proteus.atmos_chem.vulcan import run_vulcan
+    from proteus.atmos_chem.vulcan_network import check_stored_networks, stored_networks
 
     dirs, cfg, hf_row, snap = snapshot
     cfg = copy.deepcopy(cfg)
@@ -235,6 +236,10 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
         combine_edges=False,
     )
     coupled['co'] = coupled['CO_vmr']
+
+    # The result names the network file that VULCAN read, which the resume check compares
+    assert stored_networks(data) == {'100p000_chem.nc': 'CHO_photo_network.txt'}
+    check_stored_networks(cfg, data)
 
     # VULCAN ended at a steady state, after the climate update made there changed T little
     attrs = chem['attrs']

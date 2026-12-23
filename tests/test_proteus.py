@@ -36,6 +36,7 @@ import pandas as pd
 import pytest
 
 from proteus.proteus import _STRUCT_REF_KEYS
+from tests.helpers._vulcan_netcdf import vulcan_layers, write_vulcan_netcdf
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -248,6 +249,45 @@ def test_resume_passes_impact_snapshot_limits(tmp_path, module):
     )
     assert select.call_args.kwargs['min_rows'] == p.loops['init_loops'] + 2
     assert select.call_args.kwargs['replay_impacts'] is (module is not None)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'module, mode, network, refused',
+    [
+        ('vulcan', 'offline', 'SNCHO', True),
+        ('vulcan', 'offline', 'SNCHO_2024', False),
+        ('vulcan', None, 'SNCHO', False),
+        ('dummy', 'offline', 'SNCHO', False),
+    ],
+    ids=['another_network', 'network_of_the_results', 'chemistry_not_run', 'other_module'],
+)
+def test_resume_keeps_the_network_of_the_stored_chemistry(
+    tmp_path, module, mode, network, refused
+):
+    """A resume that will run VULCAN stops before it writes anything when the run folder holds
+    a result of another network, here the 2024 sulfur network; with that network, or when the
+    run starts no VULCAN chemistry, it goes on."""
+    layers = vulcan_layers()
+    (tmp_path / 'data').mkdir()
+    write_vulcan_netcdf(
+        str(tmp_path / 'data' / '100p000_chem.nc'),
+        layers,
+        ['H2', 'H2O'],
+        np.full((len(layers['p']), 2), 0.5),
+        network='/any/install/VULCAN/thermo/SNCHO_photo_network.txt',
+    )
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.atmos_chem.module, p.config.atmos_chem.mode = module, mode
+    p.config.atmos_chem.vulcan.network, p.config.atmos_chem.photo_on = network, True
+    before = sorted(f.relative_to(tmp_path) for f in tmp_path.rglob('*'))
+
+    if refused:
+        with pytest.raises(ValueError, match="network = 'SNCHO_2024'"):
+            p.start(resume=True, offline=True)
+        assert sorted(f.relative_to(tmp_path) for f in tmp_path.rglob('*')) == before
+    else:
+        _resume_with_patches(p, _make_hf_df())  # stops at init_star, past the check
 
 
 @pytest.mark.unit

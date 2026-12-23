@@ -189,6 +189,8 @@ def _vulcan_config(times='end') -> MagicMock:
     """Minimal mock config selecting the VULCAN backend."""
     config = MagicMock()
     config.atmos_chem.module = 'vulcan'
+    config.atmos_chem.vulcan.network = 'SNCHO'
+    config.atmos_chem.photo_on = True
     config.atmos_chem.times = times
     return config
 

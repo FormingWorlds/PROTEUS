@@ -9,6 +9,7 @@ import logging
 import os
 import shutil
 import tarfile
+from collections.abc import Iterator
 
 from proteus.utils.helper import parse_subyear_time, safe_rm
 
@@ -331,6 +332,20 @@ def extract_names(dir: str, names) -> None:
     wanted = set(names)
     with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
         _extract_missing(tar_file, dir, lambda n: n in wanted)
+
+
+def read_members(dir: str, names) -> Iterator[tuple[str, bytes]]:
+    """Yield the name and the content of each archived file of `names`, writing nothing.
+
+    A name with several copies in the tar file gives the last one, as an extraction does.
+    """
+    dir = os.path.abspath(dir)
+    if not names:
+        return
+    with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
+        for name in sorted(names):
+            with tar_file.extractfile(name) as content:
+                yield name, content.read()
 
 
 def update(dir: str) -> None:
