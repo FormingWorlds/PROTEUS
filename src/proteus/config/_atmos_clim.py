@@ -461,6 +461,9 @@ class AtmosClim:
     spectral_cache: str | None
         Folder in which to reuse prepared spectral files across runs that share
         a stellar spectrum. None disables the cache and every run builds its own.
+        A file belongs to one SOCRATES build and one AGNI version: after a rebuild
+        or an update the next run prepares a new one, and the old one stays in the
+        folder until you delete it.
     num_levels: int
         Number of vertical atmosphere levels.
     p_top: float

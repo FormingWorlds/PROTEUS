@@ -792,20 +792,26 @@ def init_agni_atmos(
     # Reuse a cached file built earlier from this base file and this stellar
     # spectrum, and skip the insertion.
     if cache_candidate:
-        key = cache_key(
-            base_sf,
-            star_file,
-            config.atmos_clim.spectral_group,
-            config.atmos_clim.spectral_bands,
-            rayleigh=config.atmos_clim.rayleigh,
-            aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
-        )
-        if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
-            log.debug('Reusing prepared spectral file from cache')
-            input_sf = os.path.join(io_dir, 'runtime.sf')
-            input_star = ''
+        try:
+            key = cache_key(
+                base_sf,
+                star_file,
+                config.atmos_clim.spectral_group,
+                config.atmos_clim.spectral_bands,
+                rayleigh=config.atmos_clim.rayleigh,
+                aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
+                rad_dir=dirs['rad'],
+                agni_dir=dirs['agni'],
+            )
+        except OSError as err:
+            log.warning(f'Not using the spectral-file cache: {err}')
         else:
-            cache_store_key = key
+            if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
+                log.debug('Reusing prepared spectral file from cache')
+                input_sf = os.path.join(io_dir, 'runtime.sf')
+                input_star = ''
+            else:
+                cache_store_key = key
 
     # prep_spec reads io_dir/runtime.sf and io_dir/socstar.dat, the longer name, as bytes
     socstar = os.path.join(io_dir, 'socstar.dat')
