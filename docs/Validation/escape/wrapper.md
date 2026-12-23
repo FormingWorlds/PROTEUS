@@ -27,7 +27,7 @@ with the surface gravity $g$ and the interior radius $R$.
 
 ??? info "Test details"
     - Reference: hydrostatic weight of a thin atmosphere (analytical).
-    - Tolerance: relative 1e-10 on the slope of each step, on the time of each row, on each step limit against 25 % of the pressure over the law, and on the 75 % of the pressure that a step at the limit leaves. The weight over the disc $\pi R^2$, 4 times the slope, must miss by more than 70 %.
+    - Tolerance: relative 1e-10 on the slope of each step, on the time of each row, and on the 75 % of the pressure that a step at the limit leaves. Relative 1e-9 on each step limit against 25 % of the pressure over the law. The weight over the disc $\pi R^2$, 4 times the slope, must miss by more than 70 %.
     - Test id: `tests/integration/test_integration_thin_atmosphere.py::test_the_pressure_of_a_frozen_planet_follows_the_loss_law`
     - Command: `pytest -m reference_pinned tests/integration/test_integration_thin_atmosphere.py --validation-plots`
     - Last compared: 23 December 2026.

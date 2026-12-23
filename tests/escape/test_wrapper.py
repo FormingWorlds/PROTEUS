@@ -1525,7 +1525,7 @@ def _drain(rate_of, max_frac, t_end, mass, dt):
 @pytest.mark.parametrize('first', [5.0, 100.0])
 @pytest.mark.parametrize('max_frac', [0.25, 0.10, 0.05])
 def test_a_constant_rate_empties_the_reservoir_in_a_straight_line(max_frac, first):
-    """Analytical limit: a constant rate R leaves M0 - R t after every time, for every cap.
+    """Analytical limit: a constant rate R lowers the reservoir by R t, for every cap.
 
     The reservoir lasts 200 yr. A first step of 5 yr is within the cap. One of 100 yr asks for
     f = 0.5 and removes the cap c: the loss is late by 100 (1 - c / f) yr, and no later step
@@ -1712,8 +1712,45 @@ def test_the_limit_counts_the_mass_that_the_element_floor_deletes():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'held, dissolved, thresh, rate, limit',
+    [
+        # The floor deletes 1e15 kg of S gas and 9.1e15 kg of S in the melt: 6.4e16 kg H is left.
+        ({'H': 8.0e16, 'S': 1.0e15}, {'S': 9.1e15}, 1e16, 1.62e16, 0.25 * 6.4 / 1.62),
+        # The loss is below the round-off of the 1e24 kg C in the interior.
+        ({'H': 1.0e8}, {'C': 1.0e24}, 1e6, 2.0e7, 1.0),
+    ],
+    ids=['dissolved mass deleted', 'large interior'],
+)
+def test_the_limit_of_an_atmosphere_counts_only_its_gas(held, dissolved, thresh, rate, limit):
+    """With the atmosphere as the reservoir, the mass left is gas: held less taken and deleted."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list, secs_per_year
+
+    config = MagicMock()
+    config.escape.module = 'dummy'
+    config.escape.effective_reservoir = 'outgas'
+    config.escape.dummy.rate = rate / secs_per_year
+    config.escape.step_max_frac = 0.25
+    config.outgas.mass_thresh = thresh
+    config.params.stop.escape.p_stop = 1.0e5
+    hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
+    hf.update({f'{e}_kg_atm': kg for e, kg in held.items()}, esc_kg_cumulative=0.0)
+    for e in {**held, **dissolved}:
+        hf[f'{e}_kg_total'] = held.get(e, 0.0) + dissolved.get(e, 0.0)
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
+    run_escape(config, hf, dt=1.0, interior_o=interior_o)
+    assert hf['H_kg_total'] == pytest.approx(0.8 * held['H'], rel=1e-9)
+    assert hf['S_kg_total'] == 0.0
+    assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
 def test_a_wind_of_an_element_that_is_gone_sets_no_limit():
-    """A hydrogen wind on an atmosphere of oxygen removes nothing, so it sets no limit."""
+    """A hydrogen wind of 2e19 kg/yr on 1e20 kg of oxygen without hydrogen sets no limit.
+
+    With 1e19 kg of hydrogen it takes all of it, and 1e20 kg is left; with 1e20 kg, 1.8e20 kg.
+    """
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
@@ -1728,7 +1765,7 @@ def test_a_wind_of_an_element_that_is_gone_sets_no_limit():
         hf_row.update({f'esc_rate_{e}': 0.0 for e in element_list})
         hf_row.update(esc_rate_total=rate, esc_rate_H=rate)
 
-    for hydrogen, limit in ((0.0, np.inf), (1.0e20, 0.25 * 1.8e20 / 2.0e19)):
+    for hydrogen, limit in ((0.0, np.inf), (1.0e19, 1.25), (1.0e20, 2.25)):
         hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
         hf.update(O_kg_atm=1.0e20, O_kg_total=1.0e20, esc_kg_cumulative=0.0)
         hf.update(H_kg_atm=hydrogen, H_kg_total=hydrogen)

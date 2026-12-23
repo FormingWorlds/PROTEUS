@@ -182,7 +182,7 @@ After a step with escape, the next step is at most the time in which the same ra
 removes the share `escape.step_max_frac` of the mass that is left, down to
 `minimum * step_dt_floor_frac`. The first step with escape, or a step on which the
 rate jumps, can still ask for more than this share. The cap holds the excess back,
-so the loss is late by less than the length of that step.
+so at a steady rate the loss is late by less than the length of that step.
 When `interior_energetics.module = 'aragog'` and
 `interior_energetics.aragog.top_cell_dt_limit = true` (incompatible with
 `interior_energetics.surface_bc_mode = 'grey_body'`), the timestep is further
