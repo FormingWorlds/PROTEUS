@@ -2559,9 +2559,9 @@ def test_escaping_fractions_follow_the_rates_and_vanish_without_any():
 # ---- thin atmosphere: mass threshold, refused steps and the reported rate ----
 
 
-def _thin_case(p_stop, atm_kg, reservoir='outgas'):
-    """Config of the dummy planet with a stop at ``p_stop`` [bar] and a row with ``atm_kg``
-    of H, C and N (1:3:1) and 8 times that dissolved mass."""
+def _thin_case(p_stop, reservoir):
+    """Config of the dummy planet with a stop at ``p_stop`` [bar] and a row with 7e15 kg of
+    H, C and N (1:3:1) in the gas; with ``outgas`` 8 times that mass is dissolved."""
     from helpers import PROTEUS_ROOT
 
     from proteus.config import read_config_object
@@ -2572,7 +2572,9 @@ def _thin_case(p_stop, atm_kg, reservoir='outgas'):
     config.params.stop.escape.p_stop = p_stop
     config.escape.dummy.rate = 1.0e5
     config.escape.reservoir = reservoir
+    atm_kg = 7.0e15
     hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total', 'solid')}
+    hf.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
     for e, share in {'H': 0.2, 'C': 0.6, 'N': 0.2}.items():
         hf[f'{e}_kg_atm'] = share * atm_kg
         hf[f'{e}_kg_total'] = share * atm_kg * (1.0 if reservoir == 'bulk' else 9.0)
@@ -2580,15 +2582,24 @@ def _thin_case(p_stop, atm_kg, reservoir='outgas'):
     return config, hf
 
 
+@pytest.mark.parametrize('module', ['dummy', 'zephyrus'])
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])
 @pytest.mark.physics_invariant
-def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
+def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
+    monkeypatch, reservoir, module
+):
     """7e15 kg of atmosphere, below mass_thresh, loses rate x dt with a stop at 0.001 bar,
-    and no element is deleted."""
+    no element is deleted, and each element reports its share of the rate."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
-    config, hf = _thin_case(1.0e-3, 7.0e15, reservoir)
+    config, hf = _thin_case(1.0e-3, reservoir)
+    if module == 'zephyrus':
+        pytest.importorskip('zephyrus')
+        monkeypatch.setattr('zephyrus.escape.EL_escape', lambda *a, **k: 1.0e5)
+        config.escape.module, config.escape.zephyrus.scheme = module, 'el'
+        hf.update(semimajorax=1.5e11, eccentricity=0.0, M_planet=5.97e24)
+        hf.update(R_xuv=6.5e6, F_xuv=1.0)
     before = sum(hf[f'{e}_kg_total'] for e in element_list)
     run_escape(config, hf, dt=100.0)
     asked = 1.0e5 * 100.0 * secs_per_year
@@ -2597,7 +2608,46 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
         asked, rel=1e-3
     )
     assert hf['esc_kg_floor_deleted'] == 0.0
-    assert hf['esc_rate_total'] == config.escape.dummy.rate
+    assert hf['esc_rate_total'] == 1.0e5
+    rates = {e: hf[f'esc_rate_{e}'] for e in element_list if hf[f'esc_rate_{e}'] != 0.0}
+    assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4}, rel=1e-12)
+
+
+@pytest.mark.parametrize('rate', [float('nan'), float('inf'), 1.0e305, -1.0, 0.0])
+@pytest.mark.physics_invariant
+def test_a_rate_that_removes_nothing_is_reported_as_zero(caplog, rate):
+    """A rate that is not finite, overflows over the step, is negative or is 0 takes no mass;
+    the bulk rate and every element rate are then 0, and all but a rate of 0 warn."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    object.__setattr__(config.escape.dummy, 'rate', rate)
+    before = {e: hf[f'{e}_kg_total'] for e in element_list}
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=1.0e4)
+    assert {e: hf[f'{e}_kg_total'] for e in element_list} == before
+    assert hf['esc_step_kg'] == hf['esc_kg_cumulative'] == hf['esc_clamp_frac'] == 0.0
+    assert {hf[f'esc_rate_{e}'] for e in ('total', *element_list)} == {0.0}
+    assert ('not positive and finite' in caplog.text) is (rate != 0.0)
+
+
+@pytest.mark.physics_invariant
+def test_run_escape_checks_the_loss_against_the_rate_it_reports(monkeypatch):
+    """A step sized at twice rate x dt stops the run before the loss is credited."""
+    from proteus.escape import wrapper
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    monkeypatch.setattr(
+        wrapper,
+        'limit_escape_step',
+        lambda row, dt, *a, **k: (
+            row.update(esc_clamp_frac=0.1) or 2.0 * wrapper.requested_loss(row, dt)
+        ),
+    )
+    with pytest.raises(RuntimeError, match='above the reported rate'):
+        wrapper.run_escape(config, hf, dt=100.0)
+    assert hf['esc_kg_cumulative'] == 0.0
 
 
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])
@@ -2608,8 +2658,7 @@ def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
-    config, hf = _thin_case(3.0, 7.0e15, reservoir)
-    hf.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
+    config, hf = _thin_case(3.0, reservoir)
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
         run_escape(config, hf, dt=100.0)
@@ -2635,6 +2684,9 @@ def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
         (1.6e16, 1.0e6, 0.5, False),
         (0.0, 0.0, 0.0, True),
         (1.0e12, 0.0, 0.0, False),  # mass left at a reported rate of 0
+        (1.0e12, float('nan'), 0.1, False),
+        (1.0e12, float('inf'), 0.1, False),
+        (float('nan'), 1.0e6, 0.1, False),
     ],
 )
 @pytest.mark.physics_invariant
@@ -2648,4 +2700,4 @@ def test_a_loss_above_the_reported_rate_stops_the_run(step_kg, rate, clamp, ok):
     else:
         with pytest.raises(RuntimeError, match='above the reported rate'):
             check_reported_loss(hf, 1.0e3, 0.25, before_kg=1.0e20)
-    assert hf['esc_step_kg'] == step_kg
+    assert hf['esc_step_kg'] == pytest.approx(step_kg, nan_ok=True)

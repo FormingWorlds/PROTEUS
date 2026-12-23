@@ -530,7 +530,7 @@ def test_an_emptied_dummy_atmosphere_keeps_its_last_composition():
     last = {k: hf_row[k] for k in EMPTY_ATMOSPHERE_KEPT_KEYS}
     assert 0.018 < last['atm_kg_per_mol'] < 0.044
     hf_row.update({f'{e}_kg_total': 0.0 for e in 'HCNS'})
-    _run(hf_row)
+    _run(hf_row, initial=False)
     assert hf_row['P_surf'] == 0.0
     assert {hf_row[f'{s}_kg_atm'] for s in gas_list} == {0.0}
     assert {k: hf_row[k] for k in EMPTY_ATMOSPHERE_KEPT_KEYS} == last

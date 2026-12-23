@@ -77,6 +77,9 @@ def _config(
             if update is None
             else SimpleNamespace(dry_mantle=dry, update_interval=update),
         ),
+        params=SimpleNamespace(
+            stop=SimpleNamespace(escape=SimpleNamespace(enabled=True, p_stop=1.0e-3))
+        ),
     )
 
 
@@ -627,6 +630,11 @@ def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
     summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
     summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
     assert caplog.text == ''
+    # 1e18 kg of gas and a stop at 0.001 bar: the threshold is 1e15 kg, so 2 rows count.
+    thin = hf_all.assign(M_atm=1.0e18, R_int=6.284777e6, gravity=10.091238)
+    with caplog.at_level('WARNING'):
+        summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), thin)
+    assert 'mass threshold on 2 solved rows from t = 4.000000e+00 yr' in caplog.text
 
 
 @pytest.mark.parametrize(

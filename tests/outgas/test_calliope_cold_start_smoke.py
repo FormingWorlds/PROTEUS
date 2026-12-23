@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.outgas.calliope import calc_surface_pressures
+from proteus.utils.constants import element_list
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
     _restore_global_rng,
@@ -156,3 +157,29 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     assert 'Final attempt:' in str(error.value)
     assert 'guess limits 3 and 30' in str(error.value)
     assert row == before
+
+
+@pytest.mark.physics_invariant
+def test_sulfur_that_returns_to_the_solve_reaches_the_cold_start_state():
+    """A real solve leaves S out below the mass threshold. When the threshold falls below the
+    S mass, the next warm solve gives the speciation of a cold start: SO2 at IW+4 is not 0."""
+    config = _cold_start_config()
+    config.params.stop.escape.p_stop = 1.0e-3
+    config.outgas.mass_thresh, config.outgas.fO2_shift_IW = 1.0e16, 4.0
+    row = dict(_surface_pressure_hf_row(), R_int=6.284777e6, gravity=10.09, Phi_global=0.3)
+    row.update({f'{e}_kg_total': 0.0 for e in element_list}, T_magma=2100.0)
+    row.update({f'{e}_kg_total': 4.0e17 for e in 'HCN'}, S_kg_total=1.4e15)
+
+    def solve(row, **state):
+        hf = dict(row, **state)
+        calc_surface_pressures({'output': '/tmp/test'}, config, hf)
+        return hf
+
+    cold = solve(row, Time=0.0, M_atm=1.0e18)
+    row = {**cold, 'Time': 10.0}
+    row = solve(row, M_atm=2.0e18)  # threshold 2e15 kg
+    assert row['SO2_bar'] == 0.0 and row['S_kg_total'] == pytest.approx(1.4e15, rel=1e-3)
+    back = solve(row, M_atm=1.0e18)  # threshold 1e15 kg
+    assert back['SO2_bar'] == pytest.approx(cold['SO2_bar'], rel=1e-4)
+    assert back['SO2_bar'] > 1e-6
+    assert back['S_kg_atm'] == pytest.approx(cold['S_kg_atm'], rel=1e-4)

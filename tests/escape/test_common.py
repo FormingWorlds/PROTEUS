@@ -206,7 +206,7 @@ def test_unfract_fluxes_invalid_reservoir_raises():
 
 # Radius [m] and gravity [m s-2] of a 1 Earth-mass planet: 0.001 bar holds 4.92e15 kg.
 _PLANET = {'R_int': 6.284777e6, 'gravity': 10.091238}
-_M_STOP_1E3 = 4.918641387e15
+_M_STOP_AT_1_MBAR_KG = 4.918641387e15
 
 
 def _stop_config(p_stop=1.0e-3, enabled=True, thresh=1.0e16):
@@ -223,8 +223,8 @@ def _stop_config(p_stop=1.0e-3, enabled=True, thresh=1.0e16):
     [
         (5.0e20, 1.0e16),  # thick: mass_thresh
         (1.0e18, 1.0e15),  # thin: 1e-3 of the atmosphere
-        (1.0e15, 1.0e-3 * _M_STOP_1E3),  # below the stop: 1e-3 of the mass at p_stop
-        (0.0, 1.0e-3 * _M_STOP_1E3),
+        (1.0e15, 1.0e-3 * _M_STOP_AT_1_MBAR_KG),  # below the stop: 1e-3 of the mass at p_stop
+        (0.0, 1.0e-3 * _M_STOP_AT_1_MBAR_KG),
     ],
 )
 @pytest.mark.physics_invariant
@@ -236,7 +236,7 @@ def test_the_mass_threshold_follows_a_thin_atmosphere(m_atm, expected):
     got = mass_threshold(_stop_config(), _PLANET | {'M_atm': m_atm})
     assert got == pytest.approx(expected, rel=1e-9)
     # Discrimination: a stop pressure left in bar puts the lower end 1e5 times lower.
-    assert got > 1.0e-3 * _M_STOP_1E3 * 0.999
+    assert got > 1.0e-3 * _M_STOP_AT_1_MBAR_KG * 0.999
 
 
 @pytest.mark.parametrize(
@@ -247,6 +247,8 @@ def test_the_mass_threshold_follows_a_thin_atmosphere(m_atm, expected):
         ({'enabled': False}, {}),
         ({}, {'gravity': 0.0}),  # a row without a structure
         ({}, {'R_int': 0.0}),
+        ({}, {'R_int': -6.284777e6}),
+        ({}, {'R_int': 1.0e200}),
         ({}, {'gravity': float('nan')}),
         ({}, {'R_int': float('nan')}),
         ({}, {'M_atm': float('nan')}),
@@ -265,10 +267,39 @@ def test_the_mass_threshold_stays_at_mass_thresh(stop, planet):
     assert mass_threshold(_stop_config(), _PLANET | {'M_atm': 1.0e16}) < 1.0e14
 
 
+@pytest.mark.parametrize('missing', ['M_atm', 'R_int', 'gravity'])
+def test_a_row_without_a_planet_or_atmosphere_mass_keeps_mass_thresh(missing):
+    """A partial row, as before the first structure solve, gives mass_thresh."""
+    from proteus.escape.common import mass_threshold
+
+    row = _PLANET | {'M_atm': 1.0e16}
+    del row[missing]
+    assert mass_threshold(_stop_config(), row) == 1.0e16
+    assert mass_threshold(_stop_config(), row | {missing: float('nan')}) == 1.0e16
+
+
+@pytest.mark.parametrize(
+    ('ratio', 'share'),
+    [(1.0, 1e-3), (50.0, 1e-3), (99.999, 1e-3), (100.001, 1e-2), (1e3, 1e-3)],
+)
 @pytest.mark.physics_invariant
-def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere():
-    """Over the config domain and any row, the threshold is in (0, mass_thresh]; below
-    mass_thresh, 5 elements at it hold at most 0.5 % of the atmosphere above p_stop."""
+def test_the_rule_changes_where_the_stop_holds_100_times_mass_thresh(ratio, share):
+    """An atmosphere at the stop pressure that weighs ``ratio`` times mass_thresh: below 100
+    the threshold is 0.1 % of it, from 100 on it is mass_thresh, at most 1 % of it."""
+    from proteus.escape.common import mass_threshold
+
+    m_stop = ratio * 1.0e16
+    p_stop = 1.0e-3 * m_stop / _M_STOP_AT_1_MBAR_KG
+    got = mass_threshold(_stop_config(p_stop), _PLANET | {'M_atm': m_stop})
+    assert got == pytest.approx(share * m_stop, rel=1e-4)
+    assert (got == 1.0e16) is (ratio > 100.0)
+
+
+@pytest.mark.physics_invariant
+def test_five_elements_at_the_limit_hold_a_bounded_share_of_the_atmosphere():
+    """Over the config domain and any row, the threshold is in (0, mass_thresh]. Above p_stop,
+    5 elements at it hold at most 0.5 % of the atmosphere below the switch at 100 times
+    mass_thresh, and at most 5 % from the switch on."""
     pytest.importorskip('hypothesis')
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
@@ -281,7 +312,7 @@ def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere
     @settings(max_examples=400, deadline=None, derandomize=True)
     @given(
         m_atm=mass,
-        r=st.one_of(st.sampled_from([0.0, np.nan, np.inf]), st.floats(1.0e5, 1.0e9)),
+        r=st.one_of(anything, st.floats(1.0e5, 1.0e9)),
         g=st.one_of(anything, st.floats(1.0, 50.0)),
         p_stop=st.floats(0.0, 1.0e6, exclude_min=True, exclude_max=True),
         thresh=st.floats(1.0e4, 1.0e20),
@@ -292,9 +323,11 @@ def test_five_elements_at_the_limit_hold_less_than_one_percent_of_the_atmosphere
         row = {'M_atm': m_atm, 'R_int': r, 'gravity': g}
         limit = mass_threshold(_stop_config(p_stop, enabled, thresh), row)
         assert 0.0 < limit <= thresh
+        m_stop = 4.0e5 * np.pi * r * r * p_stop / g if g > 0.0 and r > 0.0 else 0.0
         if limit < thresh:
-            m_stop = 4.0e5 * np.pi * r**2 * p_stop / g
-            assert enabled and m_stop < 100.0 * thresh
-            assert 5.0 * limit <= 0.0050001 * max(m_atm, m_stop)
+            assert enabled and 0.0 < m_stop < 100.0 * thresh
+        if enabled and m_stop > 0.0 and 0.0 <= m_atm < np.inf:
+            share = 0.0050001 if m_stop < 100.0 * thresh else 0.050001
+            assert 5.0 * limit <= share * max(m_atm, m_stop)
 
     check()
