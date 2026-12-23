@@ -25,7 +25,9 @@ Open a new Explanation section with a question. Answer it in 2 or 3 sentences. E
 
 Aim for at most **2,500 words per Explanation page** and **300 words under each heading**. Count prose only. Leave out code, equations, footnote definitions, HTML comments and table separators.
 
-Do not delete extra detail. Move it to the page type that suits it and link to it. For example, explain how crust thickness affects the seal. Link to the settings in Reference. Finish with **Where this is checked.** followed by a link to the Validation case. If you need more space, say why in the pull request.
+Do not delete extra detail. Move it to the page type that suits it and link to it. For example, an Explanation page says how crust thickness affects the seal and links to the settings in Reference. If you need more space, say why in the pull request.
+
+End each new section with **Where this is checked.** and a link to the Validation case.
 
 On the Validation page, explain which error each test can detect and which output it affects. Describe how to read the plot and what agreement looks like. Keep the source, tolerance, test identifier and command in the **Test details** box. See the [case layout](CONTRIBUTING.md#the-layout-of-each-validation-case).
 
@@ -39,7 +41,7 @@ Schaefer & Sasselov (2015)[^cite-schaefer2015] studied the exchange of water bet
 [^cite-schaefer2015]: L. Schaefer, D. Sasselov, *[The persistence of oceans on Earth-like planets: insights from the deep-water cycle](https://doi.org/10.1088/0004-637X/801/1/40)*, The Astrophysical Journal, 801, 40, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...801...40S/abstract).
 ```
 
-Build the key from `cite-`, the first author's surname in lowercase and the year. Put each definition on its own line at the end of the page. List all authors and link the italic title to the DOI. Give the journal, volume, pages or article number, and year. Add the SciX link if available.
+Build the key from `cite-`, the first author's surname in lowercase and the year. Put each definition on its own line at the end of the page. List all authors and link the italic title to the DOI. Give the journal, volume, pages or article number, and year. If the paper is on [SciX](https://scixplorer.org), a search engine for scientific papers, add that link too.
 
 ## Preview your page
 
@@ -65,5 +67,5 @@ Copy the address from the terminal into your browser. Find your page in the menu
 3. Check each citation against the paper.
 4. Follow the links, including links to any headings you changed.
 5. Check the equations and code blocks in the preview.
-6. View plots in light and dark mode. Give each plot alternative text that describes it.
+6. View plots in light and dark mode. The icon to the left of the search box switches between them. Give each plot alternative text that describes it.
 7. Run `zensical build --clean --strict` from the repository root. It fails if a link points to a page or heading that does not exist. It does not check image paths.
