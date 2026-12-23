@@ -269,12 +269,6 @@ For either condition, start a new run with `mixing_length = 'constant'` or expli
 To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission also applies to SPIDER.
 
-The check does not cover the form of the separation flux at a face between 2 cells, because no setting selects it.
-A run that an Aragog version with another form wrote therefore continues with the form of the installed version from the resume row on.
-Aragog takes this flux from the melt fractions of both cells ([Settling of crystals](https://proteus-framework.org/aragog/Explanations/separation_flux.html)), so a mush below clear melt gives it no heat.
-A version that takes the flux at the face state moves heat into the clear melt, so the temperature of the magma can change its course at the resume row.
-Start such a run again from t = 0 when you compare it with a new run.
-
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
 ```console
@@ -299,6 +293,16 @@ Resume: a structure update was pending at the stop. With core_bc = 'core_module'
 ```
 
 The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
+
+#### A changed magma temperature after a resume {#a-changed-magma-temperature-after-a-resume}
+
+The magma temperature can change its course at the resume row although the resume gives no error.
+One cause is another version of Aragog.
+No setting selects how Aragog computes the separation flux at a face between 2 cells, so the resume does not check it, and the installed version computes it from the first resumed step on.
+Aragog takes this flux from the melt fractions of both cells ([Settling of crystals](https://proteus-framework.org/aragog/Explanations/separation_flux.html)), so a mush below clear melt gives it no heat.
+A version that takes the flux at the face state moves heat into the clear melt.
+The [validation page](../Validation/interior_energetics/separation_flux.md#the-clear-magma-of-a-coupled-run) shows 2 planets with both fluxes.
+To compare a resumed run with a new run, start it again from t = 0 with the same version.
 
 ### A resumed run with the sub-grid lid {#a-resumed-run-with-the-sub-grid-lid}
 
