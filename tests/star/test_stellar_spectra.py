@@ -8,6 +8,9 @@
 # Can run offline and without the real mors module
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -253,6 +256,99 @@ def test_get_phoenix_modern_spectrum_scales_to_1au(tmp_path, monkeypatch):
     scale = ((1.0 * R_sun) / AU) ** 2
     assert np.allclose(out[:, 0], wl)
     assert np.allclose(out[:, 1], fl_surface * scale)
+
+
+_KILLED_WRITER = """
+import os, signal, sys
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+import proteus.star.phoenix as phoenix
+
+root = Path(sys.argv[1])
+params = dict(Teff=5800.0, logg=4.5, radius=1.0, FeH=0.0, alpha=0.0)
+phoenix.GetFWLData = lambda: root
+phoenix.phoenix_params = lambda *args, **kwargs: params
+
+
+def killed(path, *args, **kwargs):
+    Path(path).write_text('100.0 1.0e3')
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+phoenix.np.savetxt = killed
+phoenix.get_phoenix_modern_spectrum(SimpleNamespace())
+"""
+
+
+@pytest.fixture
+def raw_phoenix(tmp_path, monkeypatch):
+    """Provide a raw spectrum with a surface flux of 1000 and 2000 erg/cm^2/s/nm."""
+    import proteus.star.phoenix as phoenix_mod
+    from proteus.utils.phoenix_helper import phoenix_filename
+
+    monkeypatch.setattr(phoenix_mod, 'GetFWLData', lambda: tmp_path)
+    name = phoenix_filename(5800.0, 4.5, 0.0, 0.0)
+    raw = _raw_phoenix_path(tmp_path, name, '-0.0', '+0.0')
+    _write_spectrum_file(raw, fl=(1.0e3, 2.0e3))
+    return raw
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('stale', [False, True])
+def test_phoenix_1au_file_is_complete_for_every_reader(
+    tmp_path, monkeypatch, raw_phoenix, stale
+):
+    """While one run writes the 1 AU spectrum, others see the old file, a full new one or none.
+
+    A second run that finishes first must neither expose nor lose data of the first.
+    """
+    import proteus.star.phoenix as phoenix_mod
+    from proteus.utils.constants import AU, R_sun
+
+    handler = _make_handler(tmp_path=tmp_path, offline=True)
+    target = raw_phoenix.parents[1] / '1AU' / raw_phoenix.name
+    old = b'old complete file'
+    if stale:
+        target.parent.mkdir()
+        target.write_bytes(old)
+        os.utime(target, (0, 0))
+    write = np.savetxt
+    seen = []
+
+    def slow(path, data, **kwargs):
+        """Stop halfway, look at the shared folder and let a second run write the file."""
+        write(path, data[:1], **kwargs)
+        seen.append(target.read_bytes() if target.exists() else None)
+        monkeypatch.setattr(phoenix_mod.np, 'savetxt', write)
+        phoenix_mod.get_phoenix_modern_spectrum(handler)
+        seen.append(target.read_bytes())
+        write(path, data, **kwargs)
+        seen.append(target.read_bytes())
+
+    monkeypatch.setattr(phoenix_mod.np, 'savetxt', slow)
+    mask = os.umask(0o022)
+    try:
+        path = phoenix_mod.get_phoenix_modern_spectrum(handler)
+    finally:
+        os.umask(mask)
+    assert path == target
+    assert seen[0] == (old if stale else None)
+    assert seen[1] == seen[2] == target.read_bytes()
+    assert [p.name for p in target.parent.iterdir()] == [target.name]
+    assert target.stat().st_mode & 0o777 == 0o644
+    flux = np.loadtxt(target, comments='#')[:, 1]
+    assert flux == pytest.approx(np.array([1e3, 2e3]) * (R_sun / AU) ** 2, rel=1e-7)
+
+
+@pytest.mark.unit
+def test_killed_writer_leaves_no_phoenix_1au_file(tmp_path, raw_phoenix):
+    """A process killed in the middle of the write leaves nothing under the final name."""
+    done = subprocess.run([sys.executable, '-c', _KILLED_WRITER, str(tmp_path)])
+    assert done.returncode == -signal.SIGKILL
+    folder = raw_phoenix.parents[1] / '1AU'
+    assert len(list(folder.iterdir())) == 1  # the writer reached the folder before the kill
+    assert not (folder / raw_phoenix.name).exists()
 
 
 @pytest.mark.unit
