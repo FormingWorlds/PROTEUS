@@ -4179,7 +4179,7 @@ def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
     assert p.finished_both is True
 
 
-@pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
+@pytest.mark.parametrize('fraction, saved', [(0.0, 0.0), (0.2, 100.0), (0.75, 25.0)])
 def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
     """Escape uses the interior duration even if the row ends on an impact."""
     from types import SimpleNamespace
@@ -4213,7 +4213,7 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         )
     assert calls == [(400.0, 100.0), (impact, 100.0)]
     assert impact - calls[0][0] != calls[1][1]
-    assert p.hf_row['escape_dt_limit'] == saved
+    assert p.hf_row['escape_dt_limit'] == pytest.approx(saved, rel=1e-12, abs=0.0)
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):
