@@ -65,6 +65,8 @@ A restart therefore uses the saved limit from the last complete snapshot.
 The first step uses this limit even if you change the escape settings at restart.
 Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
 
+With `escape.step_rate = "mean"`, the first step after a restart uses the escape rate of the last row, as a run without a stop does ([The escape rate over a step](../Explanations/outgas.md#the-escape-rate-over-a-step)).
+
 ### Resuming a run with star-planet tides
 
 With `orbit.star_planet_model = 'sp1d'`, PROTEUS saves no orbit snapshot, so the first step after restart is approximate.

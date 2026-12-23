@@ -1,0 +1,84 @@
+# Tutorial: the escape rate over a long step (docs/Tutorials/escape_step_rate.md).
+# A planet under a young Sun loses gas for 200 Myr; only the star, and with it the escape rate, changes.
+# Every option that is not set here takes its default (see all_options.toml).
+
+config_version = "3.3"
+
+[params]
+    [params.out]
+        path = "tutorial_escape_mean"
+    [params.dt]
+        method  = "maximum"          # every step has the length dt.maximum
+        initial = 2.0e7              # [yr]
+        minimum = 2.0e7              # [yr]
+        maximum = 2.0e7              # [yr]
+    [params.stop.time]
+        maximum = 2.0e8              # [yr]
+    [params.stop.escape]
+        enabled = false
+    [params.stop.radeqm]
+        enabled = false
+
+[star]
+    module  = "mors"
+    age_ini = 0.05                   # [Gyr]
+    [star.mors]
+        spectrum_source = "solar"
+        star_name       = "sun"
+
+[orbit]
+    module        = "dummy"
+    semimajoraxis = 0.5              # [AU]
+
+[planet]
+    mass_tot         = 1.0           # [M_earth]
+    fO2_source       = "user_constant"
+    temperature_mode = "adiabatic_from_cmb"
+    volatile_mode    = "elements"
+    [planet.elements]
+        O_mode   = "ic_chemistry"
+        O_budget = 0.0
+        H_mode   = "ppmw"
+        H_budget = 1.0e4             # [ppm by mass of the volatile reservoir]
+        C_mode   = "ppmw"
+        C_budget = 1.0e3
+        N_mode   = "ppmw"
+        N_budget = 500.0
+        S_mode   = "ppmw"
+        S_budget = 500.0
+
+[interior_struct]
+    module         = "dummy"
+    core_frac      = 0.55            # radius fraction
+    core_frac_mode = "radius"
+
+[interior_energetics]
+    module = "dummy"
+    [interior_energetics.dummy]
+        mantle_tliq = 2700.0         # [K]
+        mantle_tsol = 1700.0         # [K]
+        mantle_cp   = 5.0e9          # [J kg-1 K-1]; a million times too large, keeps the mantle molten
+
+[outgas]
+    module       = "dummy"
+    fO2_shift_IW = 2                 # [log10 units] above IW
+
+[atmos_clim]
+    module     = "dummy"
+    surf_state = "fixed"
+    rayleigh   = false
+    p_obs      = 20.0e-3             # [bar]
+    albedo_pl  = 0.1
+    [atmos_clim.dummy]
+        gamma = 0.5
+
+[escape]
+    module    = "zephyrus"
+    step_rate = "mean"               # mean of the rates at the start and at the end of a step
+    [escape.zephyrus]
+        scheme = "el"                # energy-limited escape
+
+[atmos_chem]
+    module = "dummy"
+    mode   = "offline"
+    times  = "end"

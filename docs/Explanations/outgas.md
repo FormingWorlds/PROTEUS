@@ -107,6 +107,37 @@ The escape step lowers the element totals. The sections below explain the mass t
 - **Escape share**: the mass of one element that the escape step removes in one step \[kg\].
 - **Capped loss**: the most mass that escape can remove in 1 step, a fraction `escape.step_max_frac` of the reservoir that it draws from \[kg\].
 
+### The escape rate over a step
+
+**Question.** Which escape rate does a step use, when the rate changes while the step runs?
+
+**Short answer.** `escape.step_rate = "end"` (the default) takes the rate at the end of the step. `escape.step_rate = "mean"` takes the mean of the rates at the start and at the end, which is much closer for a long step.
+
+**The rule.** A step of length $\Delta t$ \[s\] asks for the mass
+
+$$m = \Delta t\,\frac{r_\mathrm{start} + r_\mathrm{end}}{2},$$
+
+with the escape rates $r$ \[kg s$^{-1}$\]. The rate $r_\mathrm{start}$ is the one that the row before reports. With `escape.reservoir = "pxuv"` each element has its own mean rate. Otherwise the code takes the mean of the bulk rate and shares the mass by the composition of the reservoir. The columns `esc_rate_*` always hold the rate at the end of the step, so with `"mean"` this rate times $\Delta t$ is not the mass that the step lost. That mass is in `esc_step_kg`.
+
+**Example.** Let the rate fall as $e^{-t/\tau}$. The end rate then loses a fraction $\Delta t/(2\tau)$ too little, and the mean loses $\Delta t^2/(12\tau^2)$ too much. For $\Delta t = 0.1\,\tau$ this is 5 % against 0.08 %.
+
+**Limits.**
+
+- The step cap acts on the mean, as `esc_clamp_frac` does. If the rate falls to 0 within the step, the step still loses half of its first rate.
+- Escape runs before the climate solve, so its rate uses the atmosphere of the row before. The mean removes the error of the changing star, not the error of this delay.
+
+**Where this is checked.** [The error of the escaped mass falls with the square of the step](../Validation/escape/step_rate.md#the-error-of-the-escaped-mass-falls-with-the-square-of-the-step). [The escape rate over a long step](../Tutorials/escape_step_rate.md) runs a planet with both rates.
+
+#### Steps that use the end rate alone
+
+The mean needs 2 rates of the same atmosphere. The column `esc_rate_state` says which atmosphere the rate of a row belongs to: 0 for no rate, 1 for an atmosphere that exchanges gas with the mantle, 2 for an atmosphere over a frozen mantle or under a closed crust. With `"mean"`, a step uses its end rate alone if the row before does not have its own state, 1 or 2:
+
+- the first step with escape
+- a step that ends with a giant impact, because the planet before the impact is another planet
+- a step on which the mantle freezes or melts again
+- a step after a row without a rate: escape was refused below the mass threshold, or no atmosphere column was there
+- the first step after a resume from a helpfile without this column.
+
 ### The mass threshold of a thin atmosphere
 
 **Question.** How does escape take an atmosphere down to a low stop pressure, when the code treats a small element mass as absent?
