@@ -40,11 +40,11 @@ SETTLED = {
         _frozen_core_rho_cen _jax_bc _jax_eos _jax_params _last_T_core _last_T_core_status
         _last_T_shell _last_dSdr_cmb _last_dSdr_cmb_status _last_entropy
         _spider_cumulative_time _spider_eos_dir _stale_struct_steps _tau_drain_cap_valid
-        _tau_drain_invalid_warned dt dt_hysteresis_next
+        _tau_drain_invalid_warned aragog_fail_count dt dt_hysteresis_next
         dt_hysteresis_remaining escape_dt_limit ic lid_cap_resolve_wall lid_cap_resolves
         lookup_cp_melt lookup_cp_solid lookup_rho_melt nlev_b nlev_s
-        remelt_pending_reset t_next_impact temp_profile timestep_clamped
-        trap_seed_snapshot trap_snapshot
+        remelt_pending_reset spider_fail_count structure_stale t_next_impact temp_profile
+        timestep_clamped trap_seed_snapshot trap_snapshot zalmoxis_fail_count
     """,
     'Atmos_t': """
         _atm_janus_last converged escape_profile_current fluxes_converged
@@ -71,13 +71,9 @@ LOST = {
         'Aragog failed after a core heat booking': """
             _core_impact_booked _core_impact_heat _core_struct_booked
         """,
-        'the solver failed in the steps before the stop': """
-            aragog_fail_count spider_fail_count zalmoxis_fail_count
-        """,
         'Aragog advances less than 1 % of the requested time in 20 steps around the stop': """
             aragog_step_progress
         """,
-        'the flag file is lost, or not from the step of the snapshot': 'structure_stale',
         'no orbit snapshot: zeros, or 8 digits, mostly of another step': 'tides',
         'the first interior solve after the resume fails (phi: also in the case of tides)': """
             bulk bulk_liq bulk_visc bulkd density eddy_diff_b g_b mass perm phi phi_b

@@ -125,6 +125,8 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
+    'proteus.proteus.restore_fail_counts',
+    'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',
     'proteus.atmos_clim.run_atmosphere',
     'proteus.atmos_clim.common.Atmos_t',
@@ -3958,6 +3960,8 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(
             patch('proteus.utils.coupler.UpdatePlots', side_effect=_record_plot)
         )
@@ -4723,6 +4727,8 @@ def _run_main_loop_recording_mass(
         stack.enter_context(
             patch('proteus.utils.coupler.ExtendHelpfile', side_effect=_fake_extend_helpfile)
         )
+        # The fake helpfile has no columns to count failed solves in.
+        stack.enter_context(patch('proteus.proteus.summarise_outcomes'))
         stack.enter_context(patch('proteus.utils.coupler.UpdatePlots'))
         stack.enter_context(
             patch('proteus.utils.coupler.assert_mass_conservation', side_effect=_spy_guard)

@@ -162,7 +162,7 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   Zero disables this limit. A hold preserves the count. Another slowdown resets it.
   Each accepted step that requests an increase uses one count, even if a retry
   or another limit shortens the step. This includes a fallback step that keeps
-  the previous interior state. Failed attempts use no counts.
+  the previous interior state (see [Steps with a failed solve](#steps-with-a-failed-solve)). Failed attempts use no counts.
 
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
@@ -297,6 +297,27 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
+
+## Steps with a failed solve
+
+Can you still use a run in which a solver found no solution in some steps?
+
+One failed solve seldom ends the run. The run goes on with an older or approximate state of that module, and a negative number in a [helpfile column](../Reference/output.md#helpfile-columns) marks the row.
+
+| Column | What a failure does | When the run stops |
+|--------|---------------------|--------------------|
+| `interior_converged` | Aragog and SPIDER keep the old mantle (a skipped step). The boundary interior ends the step early. | Aragog and SPIDER: third error in a row. Boundary interior: no limit |
+| `struct_converged` | The planet keeps its old radius and density profile until a later update. | eighth failure in a row |
+| `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
+| `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
+
+**What a skipped step means.** Time goes on, but the mantle does not cool. With Aragog the next solve does not catch up, so the mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps. SPIDER keeps its own clock and catches up in the first step that is longer than the delay.
+
+**When you can use the run.** With Aragog or SPIDER, take the rows with `interior_converged` = -1 and add their step lengths, each the time difference to the row before. The sum is the largest possible delay. The run is usable when the sum is short compared with the time over which your result changes, such as the time to solidify. Do not use a marked row itself as a result. With many marked rows, or one during fast change, find the cause first. The boundary interior cools during a marked step and only ends it early, so its marked steps add no delay.
+
+**Where you see it.** The end of the log counts the marked rows of each module, `plot_global` draws a thin red line at each, and `proteus grid-summarise` finds the [completed cases with skipped steps](../How-to/usage_grids.md#viewing-grid-status).
+
+**Where this is checked.** `tests/integration/test_integration_solve_outcomes.py` measures the delay with a simple interior, and checks that a restart continues the count of failures.
 
 ## Mass conservation
 
