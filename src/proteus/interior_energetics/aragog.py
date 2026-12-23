@@ -1271,21 +1271,15 @@ class AragogRunner:
             surface_pressure=float(hf_row.get('P_surf', 0.0)) * 1e5,
         )
 
-        # Use the external mesh file when available (dummy or Zalmoxis).
-        # The dummy structure writes spider_mesh.dat with uniform
-        # rho_mantle from Noack & Lasbleis 2020. SPIDER reads this file
-        # directly. Without eos_method=2, Aragog builds its own A-W
-        # exponential profile which gives 7.5% more mass (rho varies
-        # 4079-6044 vs uniform 4432). Using the same mesh file ensures
-        # identical cell masses, pressure, gravity, and domain geometry.
+        # Zalmoxis and the dummy structure write their mantle profile to zalmoxis_output.dat;
+        # the SPIDER structure takes a stored spider_mesh.dat, else Adams-Williamson (1).
         spider_mesh = os.path.join(outdir, 'data', 'spider_mesh.dat')
-        if config.interior_struct.module in ('spider', 'dummy') and os.path.isfile(spider_mesh):
+        if config.interior_struct.module in ('zalmoxis', 'dummy'):
+            mesh.eos_method = 2
+            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+        elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
             mesh.eos_method = 2
             mesh.eos_file = spider_mesh
-        elif config.interior_struct.module == 'zalmoxis':
-            mesh.eos_method = 2  # User-defined EOS based on Zalmoxis
-            # Zalmoxis output file with mantle parameters, or the given copy of one.
-            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
 
         # Per-cell step caps: each is a SUNDIALS root function that ends the
         # interior sub-solve when a cell's per-step change reaches the cap. On a
@@ -2408,8 +2402,8 @@ class AragogRunner:
         Called at every coupling timestep to keep the mesh consistent with
         the evolving planet radius, core radius, and surface gravity,
         matching SPIDER's behavior of re-reading R_int / R_core / gravity
-        at each call. The EOS file (zalmoxis_output.dat for Zalmoxis,
-        spider_mesh.dat for SPIDER/dummy) is re-read inside
+        at each call. The profile file (zalmoxis_output.dat of a Zalmoxis or
+        dummy structure, spider_mesh.dat of a SPIDER structure) is re-read inside
         solver.reset(), which is called by setup_or_update_solver
         immediately after this update. Together this propagates any
         mid-run structure update (e.g. a Zalmoxis re-solve inside

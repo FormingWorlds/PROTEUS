@@ -89,6 +89,10 @@ def _make_interior_o(*, spider_eos_dir: str | None, prepopulate_jax: bool = Fals
     interior_o.aragog_solver.parameters.solver.start_time = 0.0
     interior_o.aragog_solver.parameters.solver.end_time = 1.0
     interior_o.aragog_solver._S0 = np.linspace(2000.0, 3000.0, 5)
+    # A mantle of one structural density, other than the EOS density of the cells.
+    interior_o.aragog_solver.evaluator.mesh.eos.get_mass_within_radii = lambda r: (
+        4.0 / 3.0 * np.pi * 5500.0 * np.asarray(r) ** 3
+    )
     if prepopulate_jax:
         interior_o._jax_eos = MagicMock()
         interior_o._jax_params = MagicMock()
@@ -247,56 +251,37 @@ def test_extract_output_mass_closure(tmp_path):
     """``_extract_output`` builds a helpfile dict that satisfies the
     mass-closure invariant ``M_mantle_liquid + M_mantle_solid == M_mantle``.
 
-    Contract from ``aragog_jax.py:262, 337-338``:
-        M_mantle = sum(rho * vol)
-        M_mantle_liquid = sum(phi * mass)
-        M_mantle_solid = M_mantle - sum(phi * mass)
+    M_mantle is the structural mass of the solver mesh, not the sum of the EOS cell masses
+    rho * vol. Phi_global, the mean of phi over the cell masses, splits it.
 
-    The two reservoirs partition the mantle by construction. This test
-    pins that partition with a non-trivial phi profile so a regression
-    that swapped the sign of ``M_mantle_solid`` (computing
-    ``sum(phi * mass)`` for solid instead of liquid) or that lost
-    precision in the subtraction would fail mass closure.
-
-    Discriminating values: the phi profile is asymmetric ``[0.1, 0.3,
-    0.5, 0.7, 0.9]`` so the wrong-formula result (swapping liquid /
-    solid) would land at ``M_total - liquid = 0.5 * M_total`` only by
-    coincidence of a symmetric profile. With the chosen asymmetric
-    profile, swapping yields a different result than the correct one
-    by ~`(2*phi - 1) * mass` summed per cell, several percent of
-    M_mantle, easily resolved against the rel=1e-12 tolerance.
-
-    Also verifies:
-    - T_magma > 0 (sign guard).
-    - 0 <= Phi_global <= 1 (boundedness invariant).
-    - Phi_global is mass-weighted (not volume-weighted): a regression
-      to vol-weighting would yield a different value for the
-      asymmetric phi profile below.
+    The density falls outward and phi rises, so a mean of phi over the volumes and a
+    swap of liquid and solid both miss the expected melt mass.
     """
     config = _make_config()
     interior_o = _make_interior_o(spider_eos_dir=str(tmp_path), prepopulate_jax=True)
     n_stag = 5
-    phi_profile = np.array([0.1, 0.3, 0.5, 0.7, 0.9])
+    phi_profile = np.array([0.05, 0.10, 0.15, 0.20, 0.50])
 
     # Build mesh + eos mocks that return reproducible arrays.
     mesh = MagicMock()
     P_arr = np.linspace(1.0e9, 1.5e11, n_stag)
     mesh.P_stag = P_arr
-    mesh.volume = np.full(n_stag, 1.0e19)
     mesh.radii_basic = np.linspace(3.0e6, 6.4e6, n_stag + 1)
+    mesh.volume = 4.0 / 3.0 * np.pi * np.diff(mesh.radii_basic**3)
     mesh.radii_stag = np.linspace(3.1e6, 6.3e6, n_stag)
     mesh.quantity_matrix = np.eye(n_stag + 1, n_stag)
 
     eos = interior_o._jax_eos
     eos.temperature = lambda P, S: np.linspace(4000.0, 3000.0, n_stag)
     eos.melt_fraction = lambda P, S: phi_profile
-    rho_profile = np.full(n_stag, 4500.0)
+    rho_profile = np.linspace(5500.0, 3500.0, n_stag)
     eos.density = lambda P, S: rho_profile
 
     # Mock evaluate_phase so _extract_output can compute Cp / viscosity.
     fake_props = MagicMock()
     fake_props.viscosity = np.full(n_stag, 1.0e2)
-    fake_props.heat_capacity = np.full(n_stag, 1200.0)
+    cp_profile = np.linspace(1000.0, 1400.0, n_stag)
+    fake_props.heat_capacity = cp_profile
 
     # Mock _build_mesh_arrays so the runner takes our mock mesh.
     with patch.object(AragogJAXRunner, '_build_mesh_arrays', return_value=mesh):
@@ -316,6 +301,11 @@ def test_extract_output_mass_closure(tmp_path):
     with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
         out = runner._extract_output(result, {'F_atm': 1e5}, interior_o)
 
+    r_i, r_o = mesh.radii_basic[[0, -1]]
+    structure = 4.0 / 3.0 * np.pi * 5500.0 * (r_o**3 - r_i**3)
+    assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
+    assert abs(structure / np.sum(rho_profile * mesh.volume) - 1.0) > 0.1  # the EOS sum
+
     # Mass closure: the conservation invariant.
     M_mantle = out['M_mantle']
     M_liq = out['M_mantle_liquid']
@@ -328,34 +318,15 @@ def test_extract_output_mass_closure(tmp_path):
     assert out['T_magma'] > 0, f'T_magma not positive: {out["T_magma"]}'
     assert 0.0 <= out['Phi_global'] <= 1.0, f'Phi_global out of [0,1]: {out["Phi_global"]}'
 
-    # Discrimination: with the asymmetric phi profile + uniform mass, the
-    # mass-weighted mean Phi_global = mean(phi) = 0.5 exactly. The volume-
-    # weighted mean (which would be the regression target) is also 0.5
-    # here because volume is uniform; choose this carefully: the test
-    # below pins the value at 0.5 ± 1e-12. A regression to a different
-    # weighting (e.g. radial weighting) would shift the value.
-    assert out['Phi_global'] == pytest.approx(0.5, abs=1e-12)
-
-    # Discrimination: M_mantle_liquid for this asymmetric phi profile
-    # equals sum(phi * mass) = mean(phi) * M_mantle = 0.5 * M_mantle by
-    # construction (uniform mass, mean(phi)=0.5). A regression that
-    # accidentally computed M_mantle_liquid as sum((1-phi) * mass) (the
-    # solid formula) would land at the SAME value here (also 0.5 * M)
-    # because mean(phi) = mean(1-phi) = 0.5 for this profile. Re-test
-    # with a different phi profile to catch that variant.
-    phi_skewed = np.array([0.05, 0.10, 0.15, 0.20, 0.50])  # mean 0.2
-    eos.melt_fraction = lambda P, S: phi_skewed
-    with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
-        out2 = runner._extract_output(result, {'F_atm': 1e5}, interior_o)
-    # mean(phi_skewed) = 0.2; mass-weighted M_liq = 0.2 * M_total.
-    # If a regression swapped liquid/solid, M_liq would be 0.8 * M_total.
-    assert out2['M_mantle_liquid'] / out2['M_mantle'] == pytest.approx(0.2, abs=1e-12), (
-        'liquid/total ratio does not match the mean phi: liquid/solid swap suspected'
-    )
-    # Closure still holds.
-    assert out2['M_mantle_liquid'] + out2['M_mantle_solid'] == pytest.approx(
-        out2['M_mantle'], rel=1e-12
-    )
+    # The cells weigh by EOS mass; a mean by density or by volume alone is another number.
+    for key, profile in (('Phi_global', phi_profile), ('Cp_eff', cp_profile)):
+        by_mass, *others = (
+            np.average(profile, weights=w)
+            for w in (rho_profile * mesh.volume, rho_profile, mesh.volume, None)
+        )
+        assert out[key] == pytest.approx(by_mass, rel=1e-12)
+        assert min(abs(x / by_mass - 1.0) for x in others) > 0.01
+    assert M_liq == pytest.approx(out['Phi_global'] * structure, rel=1e-12)
 
 
 @pytest.mark.unit

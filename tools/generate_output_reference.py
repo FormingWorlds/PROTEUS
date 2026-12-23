@@ -66,6 +66,9 @@ TOUCHED_PATTERNS: dict[tuple[str, str], str] = {
     ('src/proteus/interior_struct/common.py', 'warn_dry_gravity'): (
         '<element>_kg_liquid, <element>_kg_sealed'
     ),
+    ('src/proteus/interior_struct/dummy.py', 'rewrite_structure_profile'): (
+        'M_int_struct, M_int, M_core, R_core, R_int, core_density'
+    ),
     ('src/proteus/observe/petitRADTRANS.py', '_get_mix'): '<gas>_vmr',
     ('src/proteus/outgas/atmodeller.py', 'calc_surface_pressures_atmodeller'): (
         '<element>_kg_total'

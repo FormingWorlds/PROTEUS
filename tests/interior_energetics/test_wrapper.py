@@ -2858,8 +2858,8 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
     """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
 
-    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
-    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    Without a dummy structure mass ``M_int = M_mantle + M_core`` of the energetics output,
+    which can change on a step; the atmosphere and outgassing steps of that row read the column.
     """
     from proteus.utils.constants import const_G
 
@@ -2884,6 +2884,70 @@ def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
     # A column left at the old mass is off by |dM| / M = 6.7e-4 on the moving rows.
     moved = abs(hf_row['M_int'] / 6.0e24 - 1.0) > 1e-6
     assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
+
+
+def _structure_row(m_mantle_out):
+    """Energetics output on a dummy structure with a 2e24 kg core. The liquid share, 0.25, is not
+    Phi_global, so a split made again from Phi_global shows."""
+    return {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': m_mantle_out,
+        'M_mantle_liquid': 0.25 * m_mantle_out,
+        'M_mantle_solid': 0.75 * m_mantle_out,
+        'M_core': 2.0e24,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'm_mantle_out', [3.5e24 * 1.05521, 3.5e24 * (1 + 8.8e-6), 3.5e24 / 1.05]
+)
+def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
+    """On a dummy structure M_int is the structure mass, whatever mantle mass the energetics returns.
+
+    The mantle is the structure mass less the core; the liquid share of the energetics
+    output and the gravity follow it.
+    """
+    from proteus.utils.constants import const_G
+
+    config = _make_run_interior_config(prevent_warming=False)
+    config.interior_struct.module = 'dummy'
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row.update(M_int=6.0e24, M_int_struct=5.5e24, R_int=6.2e6)
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(m_mantle_out))
+
+    assert hf_row['M_int'] == pytest.approx(5.5e24, rel=0)
+    assert hf_row['M_mantle'] == pytest.approx(5.5e24 - 2.0e24, rel=0)
+    assert hf_row['M_mantle_liquid'] / hf_row['M_mantle'] == pytest.approx(0.25, rel=1e-14)
+    assert hf_row['M_mantle_liquid'] + hf_row['M_mantle_solid'] == pytest.approx(
+        hf_row['M_mantle'], rel=1e-15
+    )
+    assert hf_row['gravity'] == pytest.approx(const_G * 5.5e24 / 6.2e6**2, rel=1e-14)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('struct_module', 'struct_mass'),
+    [('zalmoxis', 5.5e24), ('dummy', 0.0), ('dummy', None)],
+    ids=['zalmoxis', 'dummy-trial-zero', 'dummy-no-column'],
+)
+def test_run_interior_keeps_the_energetics_mass_without_a_dummy_structure_mass(
+    struct_module, struct_mass
+):
+    """Without a dummy structure mass on the row, M_int is the energetics mantle plus the core."""
+    config = _make_run_interior_config(prevent_warming=False)
+    config.interior_struct.module = struct_module
+    hf_all, hf_row = _make_run_interior_state()
+    if struct_mass is not None:
+        hf_row['M_int_struct'] = struct_mass
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(3.7e24))
+
+    assert hf_row['M_int'] == pytest.approx(3.7e24 + 2.0e24, rel=1e-15)
+    assert hf_row['M_mantle'] == pytest.approx(3.7e24, rel=1e-15)
 
 
 @pytest.mark.unit

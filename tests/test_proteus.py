@@ -137,6 +137,7 @@ _START_PATCHES = [
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.interior_struct.dummy.restore_structure_mass',
+    'proteus.interior_struct.dummy.rewrite_structure_profile',
     'proteus.observe.wrapper.run_observe',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
@@ -497,6 +498,31 @@ def test_resume_checks_the_volatile_change_column_before_any_structure_solve(tmp
     )
     assert len(seen) == 1
     assert seen[0] != seen[0]  # the restored row's NaN reached the check
+
+
+@pytest.mark.unit
+def test_a_refused_profile_rewrite_stops_the_resume_before_the_accretion_state(tmp_path):
+    """A dummy + Aragog resume whose profile rewrite is refused writes status 20 and raises
+    before the accretion state, which grows planet.mass_tot, is restored."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    restore = MagicMock()
+    with pytest.raises(RuntimeError, match='Resume refused: probe'):
+        _resume_with_patches(
+            p,
+            _make_hf_df(),
+            patch('proteus.star.wrapper.init_star'),
+            patch('proteus.orbit.wrapper.init_orbit'),
+            patch('proteus.accretion.wrapper.init_accretion', return_value=[]),
+            patch('proteus.accretion.wrapper.restore_accretion_state', restore),
+            patch(
+                'proteus.interior_struct.dummy.rewrite_structure_profile',
+                side_effect=RuntimeError('Resume refused: probe'),
+            ),
+            patch('proteus.proteus.setup_logger'),
+        )
+    restore.assert_not_called()
+    assert (tmp_path / 'status').read_text().split()[0] == '20'
 
 
 @pytest.mark.unit
@@ -3863,6 +3889,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.interior_struct.dummy.restore_structure_mass',
+    'proteus.interior_struct.dummy.rewrite_structure_profile',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
@@ -7054,15 +7081,25 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
 
 
 @pytest.mark.parametrize(
-    'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
+    'resume, struct, energetics',
+    [
+        (True, 'dummy', 'aragog'),
+        (True, 'dummy', 'dummy'),
+        (True, 'dummy', 'spider'),
+        (True, 'spider', 'aragog'),
+        (False, 'dummy', 'aragog'),
+    ],
 )
 def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
-    tmp_path, monkeypatch, resume, struct
+    tmp_path, monkeypatch, resume, struct, energetics
 ):
     """A resume of a dummy structure checks the mass rule on its last init row, whose core and
-    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not."""
+    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not.
+    With Aragog it then writes the mantle profile of the restored structure mass, which a later
+    impact can have overwritten, into the run directory on a copy of the last row."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
     _drop_noop(monkeypatch, 'restore_structure_mass')
+    _drop_noop(monkeypatch, 'rewrite_structure_profile')
     order = []
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
@@ -7073,8 +7110,15 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         order.append(('struct', last['M_core']))
         hf.loc[hf.index[-1], 'M_int_struct'] = MARK  # reaches the row the loop reads
 
+    def _profile(config, row, outdir):
+        assert config is p.config
+        assert outdir == p.directories['output']
+        order.append(('profile', row['M_int_struct']))
+        row['M_int_struct'] = -1.0  # the copy, never the row of hf_all
+
     struct_mass = MagicMock(side_effect=_restore)
     with (
+        patch('proteus.interior_struct.dummy.rewrite_structure_profile', side_effect=_profile),
         patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),
         patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
         patch('proteus.accretion.wrapper.restore_accretion_state', restore),
@@ -7082,20 +7126,25 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         if resume:
             p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
             p.config.interior_struct.module = struct
+            p.config.interior_energetics.module = energetics
             hf = _make_resume_checkpoint_df()
             hf['M_core'] = [float(i) for i in range(len(hf))]
             _run_resumed_loop_until_stop(p, hf, None, _StopAfterAtmosphereCall)
         else:
             p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
             p.config.interior_struct.module = struct
+            p.config.interior_energetics.module = energetics
             p.hf_all = _make_resume_checkpoint_df()
             _run_main_loop_capturing_plots(p, stop_at_loop=6)
     expected = [('restore', None)]
     if resume and struct == 'dummy':
         last = float(p.loops['init_loops'])
         expected[:0] = [('refuse', last), ('struct', last)]
+        if energetics == 'aragog':
+            expected[2:2] = [('profile', MARK)]
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
+    assert sum(o[0] == 'profile' for o in order) == sum(o[0] == 'profile' for o in expected)
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
 
 

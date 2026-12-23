@@ -70,13 +70,13 @@ so that interior and inventory make up the planet mass `M_planet`. The symbols a
 
 The secant method, a root finder that draws a straight line through the last 2 trial masses, finds $M_\mathrm{struct}$. Each trial solves the structure, the budgets and the outgassing again.
 
-Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{struct}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. With the dummy energetics the helpfile column `M_int` holds the same value. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
+Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{struct}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. The helpfile column `M_int` holds the same value. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
 
 #### What the solved mass sets
 
 Which values of an init row follow the solved structure mass, and which do not? Each init loop ends with the solved structure mass. These values follow it:
 
-- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same.
+- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt share of the split, `M_mantle_liquid / M_mantle`, stays the same.
 - `hill_radius`, `roche_limit` and `breakup_period`, and `roche_limit_sat` when `orbit.satellite.include_satellite` is true. The code computes them again from the solved interior mass (`refresh_mass_dependent_orbit`). The [Output format](../Reference/output.md) page describes each column.
 
 The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
@@ -85,14 +85,34 @@ The interior and orbit steps of the loop ran on the trial structure, the structu
 
 #### When the planet mass moves after the init stage
 
-Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The structure is solved again at `M_int_struct` plus the rock, so the interior grows by the rock alone.
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? It does with every interior energetics module (dummy, boundary, Aragog and SPIDER), as long as the outgassing module does not set the O total itself. That holds for the dummy outgassing, and for CALLIOPE and atmodeller with `planet.fO2_source = "from_O_budget"`. 3 events move the target itself:
 
-2 module choices move `M_planet` off its target:
+- A giant impact adds the impactor rock to `planet.mass_tot` and to the structure mass, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`.
+- Escape takes volatiles out of `M_ele` and `M_volatile_change` alike, so `M_planet` falls by the escaped mass and by the traces that the escape step deletes below `outgas.mass_thresh` (`esc_kg_floor_deleted`). The column `esc_kg_cumulative` also counts the atmosphere that impacts strip.
+- Desiccation empties the atmosphere, any volatiles sealed under a crust, and the melt when `outgas.trap_mode` is `"none"`. Volatiles in the solid mantle and condensed on the surface stay. The removed mass leaves `M_volatile_change` and goes to `M_desiccated`.
 
-- Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+After each energetics step PROTEUS sets `M_int` to `M_int_struct` and `M_mantle` to that mass less the core, and keeps the melt share of the energetics output. A structure mantle (`M_int_struct` less `M_core`) or an energetics mantle that is not finite and positive stops the run with `StructureMassError`. Before the first secant solve `M_int_struct` is 0; until then `M_int` is the energetics mantle plus `M_core`.
 
-**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
+#### Which mantle Aragog uses on the dummy structure
+
+Which densities does Aragog use when the structure is the dummy module? The uniform density of the structure sets its mesh and mantle mass; the equation of state (EOS) sets the density in its energy equation.
+
+**The mesh and the mantle mass.** The dummy structure writes its mantle to `data/zalmoxis_output.dat`, on $N$ = `interior_energetics.num_levels` radii. Aragog builds its mesh on this file, and a resumed run writes it again before Aragog starts. Aragog integrates the mass of the profile with the trapezoid rule, so its mantle mass differs from the structure mantle by the trapezoid error only: 8.8e-6 relative for `input/dummy.toml` at the default 80 levels, at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops with `StructureMassError`.
+
+**Known limit: the cell masses of the energy equation.** In the energy equation, the mass of a cell is its volume times the PALEOS table density $\rho(P, S)$, with $P$ the pressure (Pa) and $S$ the specific entropy (J kg$^{-1}$ K$^{-1}$) of the cell. For `input/dummy.toml` with Aragog and `interior_struct.melting_dir = "Monteux-600"` these cells hold 0.868 of the structure mantle at the start and 0.876 after 300 yr (PALEOS v2.0.0 tables, [10.5281/zenodo.24929219](https://doi.org/10.5281/zenodo.24929219), with the separate solid and liquid MgSiO3 tables [10.5281/zenodo.25242964](https://doi.org/10.5281/zenodo.25242964)). The radiogenic and tidal powers `Q_radio_W` and `Q_tidal_W` (W) sum over the same cells, so they are the same share of the heating rate per kg times `M_mantle`.
+
+**Known limit: pressure and gravity inside the mantle.** The dummy structure takes both as straight lines in radius, and Aragog reads both. In a shell of uniform density the gravity inside the mantle is lower than its line, so the pressure at the core-mantle boundary (CMB) is too high. For the solved interior of `input/dummy.toml` (0.9426 Earth masses), against a shell of the same mass, radii and density:
+
+- the pressure at the CMB is 130.8 GPa, against 121.7 GPa from hydrostatic balance (7.5 % too high);
+- the gravity is too high by up to 11.6 %, at 42 % of the mantle thickness above the core.
+
+Aragog therefore takes the melting curves and the mantle properties near the core at too high a pressure. Use `interior_struct.module = "zalmoxis"`, which integrates pressure and gravity through the planet, when the lower mantle is part of the result.
+
+#### When the outgassing sets the oxygen
+
+Which module choice moves `M_planet` off its target? With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) each time the chemistry is solved. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md). With the SPIDER and the boundary energetics only unit tests check the rule.
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 
