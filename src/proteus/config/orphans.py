@@ -280,7 +280,7 @@ def format_orphan_message(
     if retired:
         reasons = '\n'.join(f'  "{key}": {RETIRED_KEYS[key]}.' for key in retired)
         plural = 's' if len(retired) > 1 else ''
-        command = shlex.join(['python', 'tools/migrate_config_v3.py', str(path)])
+        command = shlex.join(['python', 'tools/migrate_config_v3.py', '--', str(path)])
         blocks.append(
             f'Retired configuration key{plural} in {path}:\n{reasons}\n'
             f'  Remove retired keys with `{command}`, which '

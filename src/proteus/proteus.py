@@ -37,6 +37,7 @@ from proteus.utils.helper import (
     PrintSeparator,
     ReadStatus,
     UpdateStatusfile,
+    UpdateStatusUnlessEnded,
     is_write_snapshot,
     multiple,
 )
@@ -256,11 +257,9 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded. The status of a run that
-        # has ended (10 and up) stays: a plot of that run loads its stored config too.
+        # Reject unrecognised keys now that the failure can be recorded.
         if orphan_error:
-            if ReadStatus(self.directories['output']) < 10:
-                UpdateStatusfile(self.directories, 20)
+            UpdateStatusUnlessEnded(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
 
         # Helpfile variables for the current iteration

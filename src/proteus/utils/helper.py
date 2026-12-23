@@ -691,6 +691,13 @@ def ReadStatus(out_abs: Path | str) -> int:
         return STATUS_MISSING
 
 
+def UpdateStatusUnlessEnded(dirs: dict, status: int):
+    """Record ``status`` for a run that cannot be loaded. A run that has ended (10 and up)
+    keeps its status, as its plots load the stored config too."""
+    if ReadStatus(dirs['output']) < 10:
+        UpdateStatusfile(dirs, status)
+
+
 def CleanDir(directory, keep_stdlog=False):
     """Clean a directory.
 
