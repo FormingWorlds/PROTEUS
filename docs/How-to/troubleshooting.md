@@ -269,6 +269,12 @@ For either condition, start a new run with `mixing_length = 'constant'` or expli
 To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission also applies to SPIDER.
 
+The check does not cover the form of the separation flux at a face between 2 cells, because no setting selects it.
+A run that an Aragog version with another form wrote therefore continues with the form of the installed version from the resume row on.
+Aragog takes this flux from the melt fractions of both cells ([Settling of crystals](https://proteus-framework.org/aragog/Explanations/separation_flux.html)), so a mush below clear melt gives it no heat.
+A version that takes the flux at the face state moves heat into the clear melt, so the temperature of the magma can change its course at the resume row.
+Start such a run again from t = 0 when you compare it with a new run.
+
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
 ```console

@@ -5447,7 +5447,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Include gravitational separation (Stokes settling).",
+      "description": "Include gravitational separation: melt rises and crystals sink through the mush.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 2,
@@ -7168,7 +7168,7 @@
           "value": 0
         }
       ],
-      "description": "Crystal settling grain size [m].",
+      "description": "Radius of a crystal that settles [m]. The speed of gravitational separation grows with its square, so a smaller value gives slower sinking; no term for turbulence holds crystals up.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,

@@ -1061,7 +1061,9 @@ class Interior:
     Attributes
     ----------
     grain_size: float
-        Crystal settling grain size [m].
+        Radius of a crystal that settles [m]. The speed of gravitational separation grows with
+        its square, so a smaller value gives slower sinking; no term for turbulence holds
+        crystals up.
     flux_guess: float
         Initial heat flux guess [W m-2]. When < 0 (default), computed
         automatically as sigma * T_magma^4. Set to a positive value to
@@ -1132,7 +1134,7 @@ class Interior:
     trans_convection: bool
         Include convective heat transfer (mixing length theory).
     trans_grav_sep: bool
-        Include gravitational separation (Stokes settling).
+        Include gravitational separation: melt rises and crystals sink through the mush.
     trans_mixing: bool
         Include the chemical mixing flux.
     mixing_length: str

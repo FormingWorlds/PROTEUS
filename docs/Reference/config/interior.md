@@ -266,7 +266,7 @@ controlled parity tests.
 |---|---|---|---|
 | `trans_conduction` | bool | `true` | Include conductive heat transfer. |
 | `trans_convection` | bool | `true` | Include convective heat transfer (mixing length theory). |
-| `trans_grav_sep` | bool | `true` | Include gravitational separation (Stokes settling). |
+| `trans_grav_sep` | bool | `true` | Include gravitational separation: melt rises and crystals sink through the mush. |
 | `trans_mixing` | bool | `true` | Include the chemical mixing flux. |
 
 **Heating**
@@ -294,7 +294,7 @@ controlled parity tests.
 |---|---|---|---|
 | `rfront_loc` | float | `0.4` | Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the Explanations page of the model. Must be > 0 and < 1. |
 | `rfront_wid` | float | `0.2` | Width of the rheological transition in melt mass fraction: the scale of the tanh in the viscosity blend of Aragog and SPIDER. The melt weight of the blend is 0.12 at rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt fractions lie between the solidus and the liquidus. The CMB critical Rayleigh number by phase takes the same melt weight (see ``ra_crit_cmb``). See the rheological transition in the Explanations page of the model. Must be > 0 and < 1. |
-| `grain_size` | float | `0.001` | Crystal settling grain size \[m\]. Must be > 0. |
+| `grain_size` | float | `0.001` | Radius of a crystal that settles \[m\]. The speed of gravitational separation grows with its square, so a smaller value gives slower sinking; no term for turbulence holds crystals up. Must be > 0. |
 | `rheology_elastic_prf` | str | `"kervazo"` | Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'. Choices: `"none"`, `"kervazo"`, `"nur"`. |
 | `mixing_length` | str | `"constant"` | Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true. With core_bc 'energy_balance' or 'gradient', Aragog requires 'constant' because 'nearest' gives zero mixing length at the core boundary. Choices: `"constant"`, `"nearest"`. |
 | `kappah_floor` | float | `10.0` | Eddy diffusivity floor \[m2 s-1\]; prevents mixing-length transport from freezing out. Must be >= 0. |
