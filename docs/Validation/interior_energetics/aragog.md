@@ -36,7 +36,7 @@ This permission does not override the restriction on the Aragog core boundary.
 ## How the runs were made
 
 The 4 mixing-length cases use PALEOS v1 and the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the fourth case, which uses a planet of 1.5 Earth masses for 300 kyr.
-Each run sets the mesh and the mixing length in its configuration.
+Each run sets the mesh and the mixing length in its configuration, and has the mixing flux on (`interior_energetics.trans_mixing = true`).
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The 4 mixing-length tests read this file.
 When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.

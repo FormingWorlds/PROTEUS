@@ -4,8 +4,8 @@ Each case is one PROTEUS run in the folder of its name under the output director
 cases of 1 Earth mass run ``input/tutorials/tutorial_lid_seal.toml`` to 100 kyr
 (``params.stop.time.maximum = 1e5``) with the keys of their description set:
 ``interior_energetics.num_levels`` (80 or 160), ``interior_energetics.aragog.cmb_cell_thickness``
-(0 for the uniform mesh, 1500 or 3000 m), ``interior_energetics.mixing_length``, and for the
-rheology pair ``interior_energetics.aragog.rheology.enabled = true``; the round-off case also
+(0 for the uniform mesh, 1500 or 3000 m), ``interior_energetics.mixing_length``,
+``interior_energetics.trans_mixing = true``, and for the rheology pair ``interior_energetics.aragog.rheology.enabled = true``; the round-off case also
 sets ``planet.mass_tot = 1.000000000001``. The 2 cases of 1.5 Earth masses run
 ``planet_1p5_earth.toml`` of this folder to 300 kyr under the default mixing length; the
 default-mesh case leaves out its ``cmb_cell_thickness = 0`` and sets
