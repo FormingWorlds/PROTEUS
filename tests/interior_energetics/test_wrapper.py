@@ -9594,6 +9594,30 @@ def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('stage', 'expected'), [(1, 1), (2, -1)], ids=['init', 'evolution'])
+def test_a_call_that_returns_its_start_time_is_a_skipped_step(stage, expected):
+    """SPIDER can return an old state without an error. The run then advances the time by the
+    planned step while the mantle stays as it was, so the row is marked as after an error. At
+    the first call the start state is the result, so it counts as solved."""
+    config = _make_run_interior_config(prevent_warming=False, module='spider')
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    hf_row.update(interior_converged=0.0, RF_depth=0.4, boundary_layer_thickness=0.0)
+    interior_o = _mock_interior_o()
+    interior_o.ic, interior_o.dt = stage, 0.0
+    result = (hf_row['Time'], {'T_magma': hf_row['T_magma']})
+    with (
+        patch('proteus.interior_energetics.spider.RunSPIDER'),
+        patch('proteus.interior_energetics.spider.ReadSPIDER', return_value=result),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
+    assert hf_row['interior_converged'] == expected
+    assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
+    assert interior_o.spider_fail_count == 0
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('path', 'before', 'expected'),
     [
@@ -9624,8 +9648,9 @@ def test_the_row_records_the_outcome_of_its_structure_solves(path, before, expec
 
     s, ns, cp = _solver_patches(side_effect=solver)
     rule = 'proteus.interior_energetics.wrapper._use_superliquidus_adiabat_ic'
-    with s, ns, cp, patch(rule, return_value=True):
+    with s as s_mock, ns, cp, patch(rule, return_value=True):
         _update_from_refs(_mock_dirs(), config, hf_row, interior_o, lt, lT, lP)
+    s_mock.assert_called_once()
     assert hf_row['struct_converged'] == expected
     # The failure count of the run and the row agree at each outcome.
     assert interior_o.zalmoxis_fail_count == max(-expected, 0)

@@ -15,6 +15,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import matplotlib as mpl
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -358,7 +359,8 @@ def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_
         rows.loc[100, 'atm_converged'] = -1.0
 
     rc = {} if style == 'default' else mpl.style.library[style]
-    (plain,) = draw_real(global_mod.plot_global, bare, str(tmp_path), config, rc=rc)
+    if not n_failed:
+        (plain,) = draw_real(global_mod.plot_global, bare, str(tmp_path), config, rc=rc)
     (fig,) = draw_real(global_mod.plot_global, rows, str(tmp_path), config, rc=rc)
     marks = [ax.collections for ax in fig.axes]
     assert len(fig.axes) == 6
@@ -383,3 +385,19 @@ def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_
     others = [ax.bbox for ax in fig.axes]
     others += [ax._left_title.get_window_extent(renderer) for ax in fig.axes]
     assert not any(box.overlaps(other) for other in others)
+
+
+def test_failures_before_the_time_axis_are_named_in_the_text():
+    """The global plot starts at 1000 yr by default, so a line before it is not in the panels.
+    The text then says how many lines are outside, so the reader does not look for them."""
+    fig, ax = plt.subplots()
+    ax.set_xlim(1e3, 1e6)
+    rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3], 'interior_converged': -1.0})
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[0].get_text() == (
+        'Red lines: rows with a failed solve (interior 5), 2 lines before the time axis'
+    )
+    ax.set_xlim(0.0, 1e6)
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[1].get_text() == 'Red lines: rows with a failed solve (interior 5)'
+    plt.close(fig)

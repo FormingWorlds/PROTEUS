@@ -50,15 +50,14 @@ def test_a_restart_at_any_row_continues_with_the_count_of_the_run(solves):
     """Each row makes 0, 1 or 2 structure solves that succeed or fail. The count the run keeps
     in memory (0 after a success, plus 1 after a failure) equals the count from the rows up to
     each row, which is where a restart can begin."""
-    live, column, counts = 0, [], []
+    live, column = 0, []
     for row_solves in solves:
         value = 0.0
         for success in row_solves:
             live = 0 if success else live + 1
             value = 1.0 if success else min(value, 0.0) - 1.0
         column.append(value)
-        counts.append(live)
-    assert [failure_streak(column[: i + 1]) for i in range(len(column))] == counts
+        assert failure_streak(column) == live
     assert set(column) <= {-2.0, -1.0, 0.0, 1.0}
 
 
@@ -119,23 +118,47 @@ def test_a_resumed_run_takes_its_counts_from_the_rows(struct, flag, count, stale
     assert f'interior 2, structure {count}' in caplog.text
 
 
+@given(
+    st.sampled_from(['interior_converged', 'struct_converged']),
+    st.floats() | st.integers(-9, 9),
+)
+def test_a_restart_refuses_a_stored_value_that_is_no_outcome(column, value):
+    """A damaged value does not become a failure count: the restart stops and names the value.
+    The other values of -2 to 1 give a count of 0, 1 or 2."""
+    interior_o = Interior_t(5)
+    rows = _rows(**{column: [1.0, float(value)]})
+    if value in (0, 1, -1) or (value == -2 and column == 'struct_converged'):
+        restore_fail_counts(interior_o, rows)
+        counts = {
+            'interior': interior_o.aragog_fail_count,
+            'struct': interior_o.zalmoxis_fail_count,
+        }
+        assert counts.pop(column.split('_')[0]) == max(-value, 0)
+        assert list(counts.values()) == [0]
+    else:
+        with pytest.raises(ValueError, match=f'{column} = '):
+            restore_fail_counts(interior_o, rows)
+        assert interior_o.zalmoxis_fail_count == interior_o.aragog_fail_count == 0
+
+
 @pytest.mark.parametrize('failed', [False, True])
 def test_the_summary_names_each_module_and_warns_only_after_a_failure(failed, caplog):
     """A double structure failure is 1 row, and the first failure is given at its model time."""
     rows = _rows(
-        interior_converged=[1.0] * 4,
+        interior_converged=[1.0, 1.0, 1.0, -1.0] if failed else [1.0] * 4,
         struct_converged=[1.0, 0.0, -2.0, -1.0] if failed else [1.0, 0.0, 1.0, 0.0],
+        outgas_converged=[-1.0, -1.0, 1.0, -1.0] if failed else [1.0] * 4,
         atm_converged=[1.0, -1.0, 1.0, 1.0] if failed else [1.0] * 4,
     )
     with caplog.at_level(logging.INFO, logger='fwl'):
         line = summarise_outcomes(rows)
-    structure, atmosphere = ('0', '0')
+    counts = 'interior 0, structure 0, outgassing 0, atmosphere 0'
     if failed:
-        structure, atmosphere = '2 (first at 2.000e+01 yr)', '1 (first at 1.000e+01 yr)'
-    assert line == (
-        f'Rows with a failed solve, of 4: interior 0, structure {structure}, outgassing 0, '
-        f'atmosphere {atmosphere}'
-    )
+        counts = (
+            'interior 1 (first at 3.000e+01 yr), structure 2 (first at 2.000e+01 yr), '
+            'outgassing 3 (first at 0.000e+00 yr), atmosphere 1 (first at 1.000e+01 yr)'
+        )
+    assert line == f'Rows with a failed solve, of 4: {counts}'
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ('WARNING' if failed else 'INFO', line)
     ]
