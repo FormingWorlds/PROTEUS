@@ -128,7 +128,8 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
     np.testing.assert_allclose(lost[1:], out[1:], rtol=2e-3)
 
     t_warm, _, T_warm = runs['warm']
-    assert t_warm[-1] < END and T_warm.min() > 297.0
+    shown = t_warm <= 5.6e5  # round-off moves the time at which this run leaves its tables
+    assert shown.sum() == 29 and t_warm[-1] < END and T_warm.min() > 297.0
 
     def figure():
         import matplotlib.pyplot as plt
@@ -138,7 +139,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
         for color, p in zip(('C0', 'C1', 'C2'), LEVELS):
             i = np.abs(P - p).argmin()
             ax.plot(t / 1e6, T[i], color=color, label=f'{P[i] / 1e9:.0f} GPa')
-            ax.plot(t_warm / 1e6, T_warm[i], '--', color=color)
+            ax.plot(t_warm[shown] / 1e6, T_warm[i, shown], '--', color=color)
             ax.plot(t[::7] / 1e6, T_rows[i, ::7], 'o', color=color, ms=5)
         ax.plot([], [], 'o', color=ink, ms=5, label='PALEOS rows')
         ax.plot([], [], '--', color=ink, label='tables from 297 K')

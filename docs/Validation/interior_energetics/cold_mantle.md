@@ -41,7 +41,7 @@ It makes both comparisons every 0.02 Myr. A second run uses tables from a copy o
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column.svg#only-light){ width="80%" }
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa. Solid lines are the run with the states from 100 K, which the test asserts. Dots are the PALEOS states at the entropy of the level, every 0.14 Myr. Dashed lines are the run on the tables without the states below 297 K. They become flat near 300 K, and the run stops before 0.7 Myr. The lower panel gives the lost heat: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the solid lines.
+**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa. Solid lines are the run with the states from 100 K, which the test asserts. Dots are the PALEOS states at the entropy of the level, every 0.14 Myr. Dashed lines are the run on the tables without the states below 297 K. They become flat near 300 K. This run leaves its tables and stops before 0.7 Myr, so the lines end at 0.56 Myr. The lower panel gives the lost heat: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the solid lines.
 
 **Known limits.**
 
