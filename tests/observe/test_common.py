@@ -208,6 +208,7 @@ def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_modu
     got = stellar_spectrum(str(tmp_path / 'long'), str(path), T_STAR, 1.4e4, 'Test')
     want = stellar_spectrum(str(tmp_path / 'short'), str(path), T_STAR, 1.4e4, 'Test')
     np.testing.assert_allclose(got, want, rtol=1e-7)
+    np.testing.assert_allclose(got[0][: short_wl.size], short_wl, rtol=1e-7)  # all its points
     expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
     assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
