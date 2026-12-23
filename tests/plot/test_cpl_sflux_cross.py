@@ -118,18 +118,19 @@ def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(
 
 def test_the_files_of_a_run_can_have_other_wavelengths(monkeypatch, tmp_path):
     """A resumed run can write another number of wavelengths than before. Each line has the flux
-    of every file at the plotted wavelength, and a gap where a file has no light."""
+    of every file at the wavelength of the last file that is nearest to the target, and a gap
+    where a file has no light."""
     _, _, ax = _install_mock_plt(monkeypatch)
     (tmp_path / 'data').mkdir()
-    for time, wl in ((100, [100.0, 300.0, 500.0]), (200, [100.0, 200.0, 400.0, 1000.0])):
+    for time, wl in ((100, [250.0, 300.0, 500.0]), (200, [100.0, 200.0, 400.0, 1000.0])):
         _write_sflux(tmp_path / 'data' / f'{time}.sflux', wl, time * np.array(wl))
 
-    sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[400.0, 1000.0])
+    sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[410.0, 990.0, 110.0])
 
     lines = [call.args for call in ax.plot.call_args_list]
-    assert [list(times) for times, _ in lines] == [[100, 200]] * 2
-    np.testing.assert_allclose(lines[0][1], [4e4, 8e4], rtol=1e-12)
-    np.testing.assert_allclose(lines[1][1], [np.nan, 2e5], rtol=1e-12)
+    assert [list(times) for times, _ in lines] == [[100, 200]] * 3
+    expected = [[4e4, 8e4], [np.nan, 2e5], [np.nan, 2e4]]
+    np.testing.assert_allclose([flux for _, flux in lines], expected, rtol=1e-12)
 
 
 def test_plot_sflux_cross_returns_early_when_few_files(monkeypatch, tmp_path):
