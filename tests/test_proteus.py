@@ -6964,6 +6964,7 @@ def test_resume_checks_the_mesh_file_that_spider_takes(tmp_path, energetics, mes
     ):
         _run_resumed_loop_until_stop(p, hf_all, step, _StopAfterAtmosphereCall)
     assert step.call_count == int(not stops)
+    assert bool(p.directories.get('spider_mesh')) == (energetics == 'spider')
 
 
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
