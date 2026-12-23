@@ -47,7 +47,7 @@ This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal
 
 **How to read the plot.** The x-axis is the eccentricity and the y-axis is the share of the tidal power outside a range, on a logarithmic scale. Solid lines are for a planet that turns once per orbit (synchronous). Dotted lines are for the equilibrium spin $w = f_2/f_1$, at which the tide no longer changes the spin. A pass means that both lines for the PROTEUS request lie below the dashed line at $10^{-6}$. The lines for Obliqua's own range must lie between $10^{-6}$ and $10^{-4}$.
 
-**Known limit.** The test does not run Obliqua. The limits of its own range are stored values from the pinned version. A real interior does not have a constant time lag, so its share differs.
+**Known limit.** The test does not run Obliqua. The limits of its own range are stored values from the pinned version. The share differs for a real interior. If a harmonic meets a free oscillation of a solid planet, its Love number can be several orders of magnitude larger, and so can the share outside either range.
 
 ??? info "Test details"
     - Reference: Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48, and Section 3.2.3.
