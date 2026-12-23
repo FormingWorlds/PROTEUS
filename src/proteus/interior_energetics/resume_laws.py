@@ -1,4 +1,4 @@
-"""Keep the laws of a resumed run: the Aragog laws, and the mixing length of Aragog and SPIDER.
+"""Keep the laws of a resumed run: the Aragog laws, and the 2 laws that Aragog and SPIDER share.
 
 ``init_coupler.toml`` in the run directory records the config the run last started
 with as loaded, with ``RECORD_OVERRIDES`` applied. ``Proteus.start()`` writes it again on every
@@ -18,8 +18,9 @@ when the rheology is on in the run and in the resume.
 ``'phase'`` comes from Aragog: a run resumed with fwl-aragog 26.12.14 or later takes the weight
 of that version from the resume row on, with no check.
 
-``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
-either module or of no named module holds it, one of a module without convection does not.
+``interior_energetics.mixing_length`` and ``trans_mixing`` are laws of an Aragog and of a SPIDER run
+alike; a record of either module or of no named module holds them, one of a module without
+convection does not. Such a record without ``trans_mixing`` ran with the mixing flux on.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no Aragog law. Any law
@@ -40,12 +41,12 @@ UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the fi
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
-MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
 # The critical Rayleigh number a core_module record without the setting ran under.
 UNRECORDED_RA_CRIT = 450.0
+UNRECORDED_TRANS_MIXING = True  # a record without the field ran with the mixing flux on
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
 # The permission to switch a separation law holds for one resume, so the record keeps it off.
@@ -68,13 +69,14 @@ def _interior_table(path) -> dict:
 
 
 def _sets(path, key: str) -> bool:
-    """Whether the config file at ``path`` sets the dotted ``interior_energetics`` key."""
+    """Whether the config file at ``path`` sets the dotted ``interior_energetics`` key; the
+    text "none" leaves it unset."""
     table = {'interior_energetics': _interior_table(path)}
     for part in key.split('.'):
         if not isinstance(table, dict) or part not in table:
             return False
         table = table[part]
-    return True
+    return table != 'none'
 
 
 def _aragog_table(path) -> tuple[str | None, dict]:
@@ -165,7 +167,7 @@ def check_resume_separation_laws(
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
         when the laws stay, and when the resume uses neither Aragog nor SPIDER. A SPIDER
-        resume compares only the mixing length.
+        resume compares only the mixing length and the mixing flux.
 
     Raises
     ------
@@ -203,21 +205,27 @@ def check_resume_separation_laws(
                 'allow_resume_law_change = true to switch it at the resume'
             )
 
-    new = config.interior_energetics.mixing_length
+    interior = config.interior_energetics
     recorded = _interior_table(stored_path) if module in (None, *MLT_MODULES) else {}
-    if 'mixing_length' in recorded:
-        old = recorded['mixing_length']
-        if old != new:
-            switch('mixing_length', MIXING_KEY, old, new, f' ({stored_path})')
-    elif _sets(config_path, MIXING_KEY):
-        msg = f'{MIXING_KEY} is not recorded for this run; it resumes under {new!r}'
-        notes.append((logging.INFO, msg))
-    else:
-        refusals.append(
-            f'{MIXING_KEY} is not recorded in {_where(stored_path, module, MLT_MODULES)}: the '
-            f'mixing length of the run is unknown; set it in {config_path} to the value the run '
-            'used (allow_resume_law_change does not cover a law the run did not record)'
-        )
+    if recorded:
+        recorded.setdefault('trans_mixing', UNRECORDED_TRANS_MIXING)
+    for field, name, new in (
+        ('mixing_length', 'mixing length', interior.mixing_length),
+        ('trans_mixing', 'mixing flux', interior.effective_trans_mixing),
+    ):
+        key = f'interior_energetics.{field}'
+        if field in recorded:
+            if recorded[field] != new:
+                switch(field, key, recorded[field], new, f' ({stored_path})')
+        elif _sets(config_path, key):
+            msg = f'{key} is not recorded for this run; it resumes under {new!r}'
+            notes.append((logging.INFO, msg))
+        else:
+            refusals.append(
+                f'{key} is not recorded in {_where(stored_path, module, MLT_MODULES)}: the '
+                f'{name} of the run is unknown; set it in {config_path} to the value the run '
+                'used (allow_resume_law_change does not cover a law the run did not record)'
+            )
     if config.interior_energetics.module != 'aragog':
         return _finish(switches, refusals, notes)
 

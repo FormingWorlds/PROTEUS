@@ -206,6 +206,7 @@ def test_tutorials_and_chili_runs_keep_their_settings():
         'atmos_clim.spectral_bands': '48',
         'atmos_clim.spectral_group': 'Dayspring',
         'interior_energetics.aragog.separation_buoyancy': 'solid',
+        'interior_energetics.trans_mixing': True,
     }
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))

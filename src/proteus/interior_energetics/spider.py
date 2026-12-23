@@ -929,7 +929,9 @@ def _try_spider(
     # Energy transport physics (true->'1', false->'0')
     call_sequence.extend(['-CONDUCTION', str(int(config.interior_energetics.trans_conduction))])
     call_sequence.extend(['-CONVECTION', str(int(config.interior_energetics.trans_convection))])
-    call_sequence.extend(['-MIXING', str(int(config.interior_energetics.trans_mixing))])
+    call_sequence.extend(
+        ['-MIXING', str(int(config.interior_energetics.effective_trans_mixing))]
+    )
     call_sequence.extend(['-SEPARATION', str(int(config.interior_energetics.trans_grav_sep))])
 
     # Tidal heating

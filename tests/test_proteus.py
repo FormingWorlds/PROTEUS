@@ -56,8 +56,10 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.mixing_length = 'constant'  # the record holds it too
+    config.interior_energetics.effective_trans_mixing = False  # and this one
     text = (
-        "[interior_energetics]\nmodule = 'aragog'\nmixing_length = 'constant'\n\n"
+        "[interior_energetics]\nmodule = 'aragog'\nmixing_length = 'constant'\n"
+        'trans_mixing = false\n\n'
         '[interior_energetics.aragog]\n'
         f"separation_viscosity = 'mixture'\nseparation_buoyancy = '{buoyancy}'\n"
     )

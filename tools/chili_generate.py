@@ -136,6 +136,7 @@ RUN_SETTINGS = {
     'atmos_clim.spectral_bands': '48',
     'atmos_clim.spectral_group': 'Dayspring',
     'interior_energetics.aragog.separation_buoyancy': 'solid',
+    'interior_energetics.trans_mixing': True,
 }
 
 # The atmosphere of the submitted runs: their grid, since the tutorials now reach 1e-10 bar,

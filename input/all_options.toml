@@ -467,7 +467,7 @@ config_version = "3.3"
     trans_conduction          = true         # conductive heat transfer
     trans_convection          = true         # convective heat transfer (MLT)
     trans_grav_sep            = true         # gravitational separation (Stokes settling)
-    trans_mixing              = true         # chemical mixing flux
+    trans_mixing              = false        # chemical mixing flux; unset: false for Aragog, true for SPIDER
 
     # Heating
     heat_tidal                = false        # tidal heating (requires orbit.module != "none")

@@ -172,7 +172,7 @@ def valid_spider(instance, attribute, value):
     if not (
         instance.trans_conduction
         or instance.trans_convection
-        or instance.trans_mixing
+        or instance.effective_trans_mixing
         or instance.trans_grav_sep
     ):
         raise ValueError('Must enable at least one energy transport term in SPIDER')
@@ -350,7 +350,7 @@ def valid_aragog(instance, attribute, value):
     if not (
         instance.trans_conduction
         or instance.trans_convection
-        or instance.trans_mixing
+        or instance.effective_trans_mixing
         or instance.trans_grav_sep
     ):
         raise ValueError('Must enable at least one energy transport term in Aragog')
@@ -1133,8 +1133,12 @@ class Interior:
         Include convective heat transfer (mixing length theory).
     trans_grav_sep: bool
         Include gravitational separation (Stokes settling).
-    trans_mixing: bool
-        Include the chemical mixing flux.
+    trans_mixing: bool | None
+        Add the heat flux of chemical mixing in the mush, Eq. 9 of Bower et al. (2018).
+        Unset: false for Aragog, true for SPIDER. The convective heat flux
+        rho T kappa_h dS/dr already holds the latent heat that mixing moves in a mush, so
+        this flux counts it a second time. A resume that changes the recorded value is
+        refused unless interior_energetics.aragog.allow_resume_law_change is true.
     mixing_length: str
         Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at
         every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is
@@ -1232,7 +1236,7 @@ class Interior:
     trans_conduction: bool = field(default=True)
     trans_convection: bool = field(default=True)
     trans_grav_sep: bool = field(default=True)
-    trans_mixing: bool = field(default=True)
+    trans_mixing: bool | None = field(default=None, converter=none_if_none)
     heat_radiogenic: bool = field(default=True)
     heat_tidal: bool = field(default=False)
 
@@ -1359,7 +1363,7 @@ class Interior:
     """Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the
     mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude
     [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat
-    flux only with trans_mixing = true; kappah_floor does not apply to it.
+    flux only with trans_mixing on; kappah_floor does not apply to it.
     SPIDER: -eddy_diffusivity_chemical (1.0 default)."""
 
     # Constant-properties mode (SPIDER -use_const_properties parity).
@@ -1421,6 +1425,13 @@ class Interior:
     Useful for diagnosing T_core and CMB-closure behaviour near phi=0.
     SPIDER path ignores this flag (uses SPIDER's own JSON output which
     already includes Jcond_b, Jconv_b, Jgrav_b, Jmix_b)."""
+
+    @property
+    def effective_trans_mixing(self) -> bool:
+        """Whether the mixing flux is on: ``trans_mixing``, or the default of the module."""
+        if self.trans_mixing is not None:
+            return self.trans_mixing
+        return self.module == 'spider'
 
     def __attrs_post_init__(self):
         """Resolve deprecated tolerance aliases.

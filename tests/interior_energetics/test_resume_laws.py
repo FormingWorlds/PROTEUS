@@ -36,11 +36,12 @@ LOGGER = 'fwl.proteus.interior_energetics.resume_laws'
 
 
 def _user_config(folder, mixing_length=None, **aragog):
-    """A config file from input/minimal.toml with the given mixing length and aragog fields
-    set; returns (Config, path)."""
+    """A config file from input/minimal.toml with the given mixing length (then also the mixing
+    flux) and aragog fields set; returns (Config, path)."""
     text = MINIMAL.read_text()
     if mixing_length is not None:
         text += f"\n[interior_energetics]\n    mixing_length = '{mixing_length}'\n"
+        text += '    trans_mixing = false\n'
     if aragog:
         text += '\n[interior_energetics.aragog]\n' + ''.join(
             f'    {k} = {tomlkit.item(v).as_string()}\n' for k, v in aragog.items()
@@ -215,7 +216,7 @@ def _record_without_module(tmp_path):
     out = tmp_path / 'run'
     out.mkdir()
     (out / 'init_coupler.toml').write_text(
-        "[interior_energetics]\nmixing_length = 'constant'\n"
+        "[interior_energetics]\nmixing_length = 'constant'\ntrans_mixing = false\n"
         "[interior_energetics.aragog]\nseparation_viscosity = 'mixture'\n"
         "separation_buoyancy = 'solid'\n"
     )
@@ -338,6 +339,7 @@ def test_a_resume_that_does_not_use_aragog_is_not_checked(tmp_path):
     out = _stored_run(tmp_path, separation_buoyancy='solid')
     config, path = _user_config(tmp_path)
     config.interior_energetics.module = 'spider'
+    config.interior_energetics.trans_mixing = False  # a law of both modules, kept here
     assert config.interior_energetics.aragog.separation_buoyancy == 'mixture'  # differs
     assert check_resume_separation_laws(config, path, out) == []
 
@@ -393,7 +395,7 @@ def test_a_record_that_names_no_module_but_holds_the_laws_needs_no_law_in_the_fi
     out = tmp_path / 'run'
     out.mkdir()
     (out / 'init_coupler.toml').write_text(
-        "[interior_energetics]\nmixing_length = 'constant'\n"
+        "[interior_energetics]\nmixing_length = 'constant'\ntrans_mixing = false\n"
         "[interior_energetics.aragog]\nseparation_viscosity = 'mixture'\n"
         "separation_buoyancy = 'mixture'\n"
     )
@@ -572,7 +574,7 @@ def test_a_run_without_a_usable_record_does_not_check_the_rheology_or_the_lid(
     if content is not None:
         (out / 'init_coupler.toml').write_bytes(content)
     text = MINIMAL.read_text() + (
-        "\n[interior_energetics]\n    mixing_length = 'constant'\n"
+        "\n[interior_energetics]\n    mixing_length = 'constant'\n    trans_mixing = false\n"
         '[interior_energetics.aragog]\n'
         "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
         '    lid_mush_base = true\n'
@@ -650,7 +652,7 @@ def test_a_run_without_a_usable_record_warns_about_the_end_cells(tmp_path, caplo
     out = tmp_path / 'run'
     out.mkdir()
     text = MINIMAL.read_text() + (
-        "\n[interior_energetics]\n    mixing_length = 'constant'\n"
+        "\n[interior_energetics]\n    mixing_length = 'constant'\n    trans_mixing = false\n"
         '[interior_energetics.aragog]\n'
         "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
     )
@@ -728,6 +730,7 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     _write_record(config, out)
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     doc['interior_energetics']['module'] = record_module or module
+    doc['interior_energetics']['trans_mixing'] = module == 'spider'
     if module == 'aragog':
         doc['interior_energetics']['aragog']['core_bc'] = 'quasi_steady'
     if stored is None:
@@ -738,6 +741,8 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     text = MINIMAL.read_text() + f"\n[interior_energetics]\n    module = '{module}'\n"
     if new is not None:
         text += f"    mixing_length = '{new}'\n"
+    if laws:
+        text += f'    trans_mixing = {str(module == "spider").lower()}\n'
     text += (
         f'[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
     )

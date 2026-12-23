@@ -1190,6 +1190,7 @@ class Config:
             'escape.reservoir': self.escape.effective_reservoir,
             'escape.zephyrus.tidal': self.escape.zephyrus.effective_tidal,
             'interior_energetics.aragog.lid_delta_on': skin_lid_onset(self),
+            'interior_energetics.trans_mixing': self.interior_energetics.effective_trans_mixing,
             'outgas.lid_seal.delta_open': lid_seal.delta_open_value,
             'outgas.lid_seal.phi_open': lid_seal.phi_open_value,
         }

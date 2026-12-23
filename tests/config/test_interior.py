@@ -132,6 +132,8 @@ def _interior(**fields):
     section = raw.setdefault('interior_energetics', {})
     section.pop('trans_mixing', None)
     section |= {k: v for k, v in fields.items() if v is not None}
+    if fields['module'] == 'boundary':  # the only surface that this interior accepts
+        raw.setdefault('atmos_clim', {})['surf_state'] = 'fixed'
     return structure_config(raw, 'case.toml').interior_energetics
 
 

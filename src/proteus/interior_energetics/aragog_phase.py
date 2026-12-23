@@ -182,7 +182,7 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
         conduction=ie.trans_conduction,
         convection=ie.trans_convection,
         grav_sep=ie.trans_grav_sep,
-        mixing=ie.trans_mixing,
+        mixing=ie.effective_trans_mixing,
         eddy_diff_thermal=float(ie.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(ie.eddy_diffusivity_chemical),
         kappah_floor=float(ie.kappah_floor),

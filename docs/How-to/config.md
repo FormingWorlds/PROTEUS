@@ -57,7 +57,7 @@ fully-expanded configuration the simulation actually used.
 A setting whose default comes from the run itself, such as `orbit.axial_period`,
 stays `"none"`.
 
-**Some defaults follow other settings.** When you leave one of these 7 settings unset, its value depends on the settings in the last column. `init_coupler.toml` records the value that the run used.
+**Some defaults follow other settings.** When you leave one of these 8 settings unset, its value depends on the settings in the last column. `init_coupler.toml` records the value that the run used.
 
 | Setting | Value when unset | Follows |
 |---|---|---|
@@ -66,6 +66,7 @@ stays `"none"`.
 | `escape.zephyrus.tidal` | `true` for the scheme `"dispatcher"`, `false` for `"el"` | `escape.zephyrus.scheme` |
 | `accretion.remelt` | `"computed"` with Morrigan, else `"full"` | `accretion.module` |
 | `interior_energetics.aragog.lid_delta_on` | `solid_cond * surface_d / surface_k` | `interior_energetics.solid_cond`, `atmos_clim.surface_d`, `atmos_clim.surface_k` |
+| `interior_energetics.trans_mixing` | `true` for SPIDER, else `false` | `interior_energetics.module` |
 | `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
 | `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
 

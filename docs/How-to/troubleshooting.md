@@ -20,7 +20,7 @@ step-by-step guide or the advice below,
 | `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
-| `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
+| `interior_energetics.aragog.<law>`, `interior_energetics.trans_mixing` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
@@ -268,6 +268,8 @@ Aragog rejects this value when `core_bc` is `'energy_balance'` or `'gradient'`.
 For either condition, start a new run with `mixing_length = 'constant'` or explicitly change the law at the resume row.
 To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission also applies to SPIDER.
+
+The same check keeps the chemical mixing flux (`interior_energetics.trans_mixing`) of an Aragog run and of a SPIDER run. The default is `false` for Aragog and `true` for SPIDER. A record that holds no value counts as `true`. So an Aragog run that was written with `true` and is resumed with a config file that does not set the field stops with status 20. Set `trans_mixing = true` in `[interior_energetics]` to keep the flux of the run, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch it off at the resume row.
 
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 

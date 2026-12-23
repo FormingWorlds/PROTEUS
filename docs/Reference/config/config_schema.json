@@ -5458,12 +5458,12 @@
       "path": "interior_energetics.trans_mixing",
       "toml_section": "interior_energetics",
       "class": "Interior",
-      "type": "bool",
-      "accepts_none": false,
-      "default": "true",
+      "type": "bool or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Include the chemical mixing flux.",
+      "description": "Add the heat flux of chemical mixing in the mush, Eq. 9 of Bower et al. (2018). Unset: false for Aragog, true for SPIDER. The convective heat flux rho T kappa_h dS/dr already holds the latent heat that mixing moves in a mush, so this flux counts it a second time. A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 3,
@@ -7819,7 +7819,7 @@
       "default": "1.0",
       "choices": null,
       "bounds": null,
-      "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
+      "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing on; kappah_floor does not apply to it. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 5,
@@ -14773,11 +14773,11 @@
         "interior_energetics.aragog"
       ],
       "touches": [
+        "effective_trans_mixing",
         "module",
         "trans_conduction",
         "trans_convection",
-        "trans_grav_sep",
-        "trans_mixing"
+        "trans_grav_sep"
       ],
       "doc": "Aragog requires at least one energy transport term to be enabled."
     },
@@ -14816,11 +14816,11 @@
         "interior_energetics.spider"
       ],
       "touches": [
+        "effective_trans_mixing",
         "module",
         "trans_conduction",
         "trans_convection",
-        "trans_grav_sep",
-        "trans_mixing"
+        "trans_grav_sep"
       ],
       "doc": "SPIDER requires at least one energy transport term to be enabled."
     },
