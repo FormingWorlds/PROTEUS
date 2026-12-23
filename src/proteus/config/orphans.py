@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import shlex
 import types
 import typing
 from pathlib import Path
@@ -24,7 +25,7 @@ log = logging.getLogger('fwl.' + __name__)
 # Keys that are no longer read -> the reason; tools/migrate_config_v3.py removes them
 RETIRED_KEYS = {
     'interior_struct.zalmoxis.lowt_extension': (
-        'the solid tables reach 100 K without it, as the PALEOS solid table does'
+        'the entropy tables hold the solid states of PALEOS v2 from 100 K without it'
     ),
     'orbit.obliqua.solid.bulk_l': (
         'Obliqua takes the melt bulk modulus from the interior rheology profiles'
@@ -278,9 +279,11 @@ def format_orphan_message(
 
     if retired:
         reasons = '\n'.join(f'  "{key}": {RETIRED_KEYS[key]}.' for key in retired)
+        plural = 's' if len(retired) > 1 else ''
+        command = shlex.join(['python', 'tools/migrate_config_v3.py', str(path)])
         blocks.append(
-            f'Retired configuration key{"s" * (len(retired) > 1)} in {path}:\n{reasons}\n'
-            f'  Remove retired keys with `python tools/migrate_config_v3.py {path}`, which '
+            f'Retired configuration key{plural} in {path}:\n{reasons}\n'
+            f'  Remove retired keys with `{command}`, which '
             'writes a new file, and use that file, also to resume a run.'
         )
 

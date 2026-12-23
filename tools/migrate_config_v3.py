@@ -13,7 +13,8 @@ The tool also removes the keys that are no longer read (``RETIRED``), which the 
 
 A grid file (one with ``ref_config``) only has its ``config_version`` updated,
 since the grid manager does not read the key and the pins belong in the
-reference config.
+reference config. A grid that varies a retired key is refused, since its cases
+change without that dimension.
 
 Usage
 -----
@@ -169,6 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         pinned = migrate(doc)
     except ValueError as exc:
         print(f'{args.input}: {exc}', file=sys.stderr)
+        return 1
+    varied = [path for path in RETIRED if path in doc]
+    if 'ref_config' in doc and varied:
+        print(
+            f'{args.input}: the grid varies {", ".join(varied)}, which PROTEUS no longer reads. '
+            'Remove this dimension by hand: the grid then has other cases.',
+            file=sys.stderr,
+        )
         return 1
     dropped = drop_retired(doc)
     problems = check(text, tomlkit.dumps(doc))
