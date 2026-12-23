@@ -44,12 +44,26 @@ END = {
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
-# Messages after which the scheduler holds no job {name}, so the case can be submitted again.
-REFUSED = (
-    r'(?m)^norma: (limit: |install \S+ of \S+ (is not ready|has a queued build)'
-    r'|.*; no job of {name} is queued\.)'
-    r'|^sbatch: error: .*: Job violates accounting/QOS policy'
-)
+# Complete answers, with exit code 1, after which the scheduler holds no job {name}.
+REFUSED = {
+    'norma': (
+        r'norma: limit: \S+ holds \d+ CPUs; \d+ more passes the bot limit of \d+',
+        r'norma: limit: the fleet holds \d+ CPUs; \d+ more passes the fleet limit of \d+',
+        r'norma: limit: the bots without a set share \d+ CPUs and hold \d+; \d+ more is too much',
+        r'norma: limit: \d+ CPUs would stay free for other groups; '
+        r'a set leaves at least \d+\. Submit later or use Habrok',
+        r'norma: install \S+ of \S+ is not ready \(\S+ missing\)',
+        r'norma: install \S+ of \S+ has a queued build; wait until it ends',
+        r'norma: (remote command failed \(exit \d+\)|no connection to \S+'
+        r'|condor_submit gave no cluster id): (?s:.*); no job of {name} is queued\. '
+        r'Retry with --force \(the folder \S+ can exist already\)',
+    ),
+    'sbatch': (
+        r'(sbatch: error: \w+\n)?sbatch: error: Batch job submission failed: '
+        r'Job violates accounting/QOS policy '
+        r"\(job submit limit, user's size and/or time limits\)",
+    ),
+}
 INSTALLATION = ('modules', 'tables', 'packages', 'python')
 MODULES = {
     'agni',
@@ -541,37 +555,45 @@ def kick(seed):
     EntropySolver._solve_cvode = first
 
 
+def eos_tables(cfg):
+    """Return the EOS tables that PROTEUS requires at the start of a run, and its complaints.
+
+    The start check of PROTEUS selects the tables and tests each path with ``os.path.isfile``.
+    """
+    from unittest.mock import patch
+
+    from proteus.interior_struct import zalmoxis
+
+    tables, isfile = set(), os.path.isfile
+
+    def record(path):
+        """Note each path that the check asks for."""
+        tables.add(Path(path))
+        return isfile(path)
+
+    if cfg.interior_struct.module == 'zalmoxis':
+        with patch('os.path.isfile', record):
+            try:
+                zalmoxis.require_paleos_tables(cfg, '')
+            except zalmoxis.ZalmoxisMissingEOSFilesError as exc:
+                return tables, [str(exc)]
+    return tables, []
+
+
 def data_paths(cfg):
-    """Map the tables and stellar tracks that a case reads to their files or folders."""
+    """Map the spectral files and stellar tracks that a case reads to their folders."""
     from mors.data import baraffe_data_dir, spada_data_dir
 
-    from proteus.data import (
-        EOS_PALEOS_IRON,
-        EOS_PALEOS_MGSIO3,
-        EOS_PALEOS_MGSIO3_UNIFIED,
-        dataset_dir,
-        spectral_file_key,
-    )
-    from proteus.interior_struct.zalmoxis import load_zalmoxis_material_dictionaries
-    from proteus.utils.constants import VOLATILE_EOS_MAP
+    from proteus.data import dataset_dir, spectral_file_key
 
     atm, tracks = cfg.atmos_clim, cfg.star.mors.tracks
-    keys = (
-        EOS_PALEOS_IRON,
-        EOS_PALEOS_MGSIO3,
-        EOS_PALEOS_MGSIO3_UNIFIED,
-        spectral_file_key(atm.spectral_group, atm.spectral_bands),
-    )
-    paths = {key: dataset_dir(key) for key in keys}
-    if not cfg.interior_struct.zalmoxis.dry_mantle:
-        eos = load_zalmoxis_material_dictionaries()
-        paths |= {k: Path(eos[k]['eos_file']) for k in VOLATILE_EOS_MAP.values()}
+    key = spectral_file_key(atm.spectral_group, atm.spectral_bands)
     grid = spada_data_dir() if tracks == 'spada' else baraffe_data_dir()
-    return paths | {f'star.tracks.{tracks}': grid}
+    return {key: dataset_dir(key), f'star.tracks.{tracks}': grid}
 
 
 def missing_data(cfg):
-    """List the paths that PROTEUS reads for a case but that the data directory lacks."""
+    """List what PROTEUS reads for a case but the data directory lacks, as paths or messages."""
     from proteus.data import (
         STELLAR_SPECTRA_MUSCLES,
         STELLAR_SPECTRA_PHOENIX,
@@ -592,11 +614,10 @@ def missing_data(cfg):
         solar = star.spectrum_source == 'solar'
         folder = dataset_dir(STELLAR_SPECTRA_SOLAR if solar else STELLAR_SPECTRA_MUSCLES)
         spectrum = folder / f'{star.star_name}.txt'
-    missing = set()
+    missing = set(eos_tables(cfg)[1])
     for key, path in (data_paths(cfg) | {'spectrum': spectrum}).items():
-        if key.startswith(('interior.', 'atmos_clim.')):
-            # PROTEUS does not need the high-resolution tables.
-            missing |= {str(path / n) for n in missing_files(key) if 'highres' not in n}
+        if key.startswith('atmos_clim.'):
+            missing |= {str(path / n) for n in missing_files(key)}
         elif not path.is_file() and not any(f.is_file() for f in path.rglob('[!.]*')):
             missing.add(str(path))
     return sorted(missing)
@@ -605,8 +626,8 @@ def missing_data(cfg):
 def effective_config(path, control):
     """Return the input of a case as a dictionary and as a checked configuration.
 
-    The control, case 0, takes the options of the target checkout and only the spectrum
-    and the stops of the tool.
+    The control, case 0, takes the options of the target checkout. Only its stops and its
+    64-band Proudspire opacities come from the tool.
     """
     from proteus.config import read_config_object
 
@@ -638,6 +659,7 @@ def provenance(job, cfg):
     from packaging.utils import canonicalize_name
 
     import proteus
+    from proteus.utils.data import GetFWLData
 
     root = Path(os.environ['PROTEUS_DIR']).resolve()
     if not Path(proteus.__file__).resolve().is_relative_to(root / 'src'):
@@ -660,14 +682,15 @@ def provenance(job, cfg):
             raise ValueError(f'modified module checkout: {folder.name}')
         if modules.setdefault(name, sha) != sha:
             raise ValueError(f'conflicting module checkouts: {folder.name}')
-    tables = {}
     if missing := missing_data(cfg):
-        raise FileNotFoundError(f'missing data: {missing}')
+        raise FileNotFoundError('\n'.join(['missing data:', *missing]))
+    eos = sorted(eos_tables(cfg)[0])
+    tables = {'interior.eos': {os.path.relpath(f, GetFWLData()): digest(f, 'md5') for f in eos}}
     for key, path in data_paths(cfg).items():
         tables[key] = {
             str(f.relative_to(path.parent)): digest(f, 'md5')
-            for f in (path, *path.rglob('*'))
-            if f.is_file() and not re.search(r'\.cache\.pkl(?:\.tmp\..*)?$', f.name)
+            for f in path.rglob('*')
+            if f.is_file()
         }
     cpu = next(
         s.split(':', 1)[1].strip()
@@ -1157,7 +1180,9 @@ def send(args, folder, job, text):
     try:
         output = run(*cmd, cwd=folder, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as exc:
-        if re.search(REFUSED.format(name=job['name']), exc.output):
+        forms = (form.format(name=job['name']) for form in REFUSED[cmd[0]])
+        answer = exc.output.strip()
+        if exc.returncode == 1 and any(re.fullmatch(form, answer) for form in forms):
             shutil.rmtree(folder)
         else:
             (folder / 'submission.txt').write_text(exc.output)
@@ -1183,7 +1208,7 @@ def submit(args):
         except subprocess.CalledProcessError as exc:
             print(exc.output.strip())
             if folder.exists():
-                print(f'{folder}: look for {job["name"]} in the queue before a new submission')
+                print(f'{folder}: unknown answer; look by hand for {job["name"]} in the queue')
                 i += 1
             print('not submitted:', *(f.name for f, _, _ in plan[i:]))
             print('Repeat the same command to submit them.')
