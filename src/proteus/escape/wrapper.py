@@ -247,8 +247,8 @@ def limit_escape_step(
     frac = requested / escapable
     hf_row['esc_clamp_frac'] = frac
     allowed = max_frac * escapable
-    # A step sized on the cap asks for it within round-off, which is no excess.
-    if frac > max_frac * (1.0 + 1e-9):
+    # A step sized on the cap asks for it within the round-off of the model time, no excess.
+    if frac > max_frac * (1.0 + 1e-4):
         log.warning(
             'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
             '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
@@ -294,11 +294,13 @@ def escape_dt_limit(
     -------
     dt_limit : float
         Longest next step [yr], infinite without a loss. Never 0, which the helpfile stores
-        for no limit, also when ``max_frac`` = 1 leaves nothing in the reservoir.
+        for no limit: an empty reservoir gives the smallest normal float.
     """
     if not np.all(np.isfinite([requested, left, dt])) or requested <= 0.0 or dt <= 0.0:
         return float('inf')
-    return max(float(dt) * (max_frac * float(left) / float(requested)), sys.float_info.min)
+    return max(
+        float(dt) * (float(max_frac) * float(left) / float(requested)), sys.float_info.min
+    )
 
 
 def run_escape_module(
@@ -538,11 +540,13 @@ def run_escape(
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
 
-    # Keep the next step within the cap at this rate; a step without a loss sets no limit.
+    # The shares, not removed_kg, tell a small loss from none: the planet totals round it off.
+    # A share is negative where a total was raised to its unreachable mass.
     if interior_o is not None:
-        taken = sum(share for share, _ in parts.values())
-        asked = requested_loss(hf_row, dt, elements) if taken > 0.0 else 0.0
-        left = sum(max(0.0, kg - sum(parts.get(e, (0.0, 0.0)))) for e, kg in held.items())
+        lost = any(share > 0.0 for share, _ in parts.values())
+        asked = requested_loss(hf_row, dt, elements) if lost else 0.0
+        gone = {e: max(0.0, share) + deleted for e, (share, deleted) in parts.items()}
+        left = sum(max(0.0, kg - gone.get(e, 0.0)) for e, kg in held.items())
         interior_o.escape_dt_limit = escape_dt_limit(asked, left, dt, max_frac=max_frac)
 
 

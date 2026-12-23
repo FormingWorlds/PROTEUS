@@ -14,7 +14,7 @@ $$\frac{\mathrm{d}P}{\mathrm{d}t} = -\frac{F\,g}{4\pi R^2},$$
 
 with the surface gravity $g$ and the interior radius $R$.
 
-**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap must not change the answer. Escape removes at most 25 % of the reservoir in 1 step, so once $F$ asks for more than this, the code makes each step only as long as $F$ needs to remove 25 % of the mass that is left. The law holds on these steps too, and the pressure then gives the time of each row.
+**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap must not change the answer. Escape removes at most 25 % of the reservoir in 1 step, so the code makes no step longer than $F$ needs to remove 25 % of the mass that is left. The law holds on these steps too, and the pressure then gives the time of each row.
 
 **Why it matters.** The time at which a rocky planet loses its atmosphere is a result of a run, and it sets when the surface can cool to its bare-rock temperature.
 
