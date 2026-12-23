@@ -187,6 +187,9 @@ function setup_atmos_from_nc!(output_dir::String, ncfile::String, spfile::String
     return atmos, original_model
 end
 
+# Index of the newest of the sorted `star_years` at or before `time` [yr], or the first one
+star_index(star_years, time) = max(1, searchsortedlast(star_years, time))
+
 function postproc(output_dir::String, nsamples::Int, spfile::String)
 
     @info "Working in $output_dir"
@@ -273,7 +276,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
         spectral_file = sf_matches[argmax(record_ids)]
         count(>=(0), record_ids) > 1 && @warn "Several Proudspire 2048 versions found; using $spectral_file"
         isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
-        star_file = joinpath(output_dir, "data", "$(star_years[1]).sflux")
+        star_file = joinpath(output_dir, "data", "$(star_years[star_index(star_years, years[1])]).sflux")
         @info "Spectral file not provided. Will use $spectral_file"
     else
     # use existing spectral file
@@ -299,7 +302,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     lvl::Int = 1
 
     # Years
-    star_idx::Int = 1
+    star_idx::Int = star_index(star_years, years[1])
     current_time::Float64 = years[1]
 
     # Loop over netcdfs and post-process them
@@ -316,24 +319,20 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
 
         # update stellar spectrum?
-        if star_idx < length(star_years)
-            if current_time >= star_years[star_idx+1]
-                # needs updating...
-                @info "    stellar spectrum needs updating"
+        if star_index(star_years, current_time) > star_idx
+            # needs updating...
+            @info "    stellar spectrum needs updating"
 
-                # Iterate counter
-                star_idx += 1
+            # Set new target path
+            star_idx = star_index(star_years, current_time)
+            star_file = joinpath(output_dir, "data", "$(star_years[star_idx]).sflux")
+            @debug "    using $star_file"
 
-                # Set new target path
-                star_file = joinpath(output_dir, "data", "$(star_years[star_idx]).sflux")
-                @debug "    using $star_file"
+            # deallocate old atmos struct
+            atmosphere.deallocate!(atmos)
 
-                # deallocate old atmos struct
-                atmosphere.deallocate!(atmos)
-
-                # create new atmos struct with updated stellar spectrum
-                atmos, original_model = setup_atmos_from_nc!(output_dir, files[i], spectral_file, star_file)
-            end
+            # create new atmos struct with updated stellar spectrum
+            atmos, original_model = setup_atmos_from_nc!(output_dir, files[i], spectral_file, star_file)
         end
 
         # set new composition and structure
