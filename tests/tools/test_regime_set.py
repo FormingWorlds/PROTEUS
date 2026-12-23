@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -1483,6 +1484,13 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
 
 
 SHARE = 'norma: limit: the bots without a set share 64 CPUs and hold 64; 1 more is too much'
+LINE = f"""{SHARE}
+norma: position 1 in the line; repeat this command every 5 minutes, \
+20 minutes without a request end the place"""
+LINE_AFTER = """norma: limit: the bots without a set share 64 CPUs and hold 63; \
+3 more go to earlier jobs in the line; 1 more is too much
+norma: position 3 in the line after v/run-1, u/run-2; repeat this command every 5 minutes, \
+20 minutes without a request end the place"""
 NOT_QUEUED = 'no job of {name} is queued. Retry with --force (the folder /x/runs/{name} can exist already)'
 QOS = (
     'sbatch: error: Batch job submission failed: Job violates accounting/QOS policy '
@@ -1494,6 +1502,8 @@ QOS = (
     ('host', 'code', 'text', 'refused'),
     [
         ('norma3', 1, SHARE, True),
+        ('norma3', 1, LINE, True),
+        ('norma3', 1, LINE_AFTER, True),
         (
             'norma3',
             1,
@@ -1531,6 +1541,9 @@ QOS = (
         ('norma3', 1, f'norma: no connection to x: timed out\n{SHARE}', False),
         ('norma3', 1, f'{SHARE}\nnorma: no connection to x: timed out', False),
         ('norma3', 1, 'norma: limit: a new kind of limit', False),
+        ('norma3', 1, f'{LINE_AFTER}\nnorma: no connection to x: timed out', False),
+        ('norma3', 1, LINE.replace(' in the line', ' in the queue'), False),
+        ('habrok', 1, LINE, False),
         ('norma3', 1, f'norma: a new kind of error; {NOT_QUEUED}', False),
         ('norma3', 1, 'norma: no connection to x: a; no job of {name} is queued.', False),
         (
@@ -1598,6 +1611,49 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
     assert len(sent) == 6
     with pytest.raises(FileExistsError, match='00-s0'):
         suite.main([*args, '--data', '/other'])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('text', 'kept'),
+    [
+        (LINE, True),
+        (LINE_AFTER, True),
+        (SHARE, True),
+        (f'norma: no connection to x: a; {NOT_QUEUED}', False),
+    ],
+)
+def test_repeat_keeps_the_place_in_the_line(tmp_path, monkeypatch, text, kept):
+    """Repeat a refused job under its name, unless its remote folder can exist."""
+    import subprocess
+
+    names, full = [], True
+
+    def scheduler(*cmd, **kwargs):
+        """Record the name of each request, and accept it when the queue has room."""
+        if cmd[0] == 'git':
+            return 'a' * 40
+        names.append(cmd[cmd.index('--name') + 1])
+        assert json.loads((kwargs['cwd'] / 'job.json').read_text())['name'] == names[-1]
+        if full:
+            raise subprocess.CalledProcessError(
+                1, cmd, output=text.format(name=names[-1]) + '\n'
+            )
+        return 'run x: cluster 7, folder y'
+
+    monkeypatch.setattr(suite, 'run', scheduler)
+    ledger = tmp_path / 'week01'
+    args = ['submit', '--ref', 'main', '--install', 'main', '--host', 'norma3']
+    args += ['--ledger', str(ledger), '--case', '25']
+    assert suite.main(args) and suite.main(args)
+    full = False
+    assert not suite.main(args)
+    assert len(names) == 3 and len(set(names)) == (1 if kept else 3)
+    # An accepted job owns its remote folder, so a retry needs a new name.
+    shutil.rmtree(ledger / '25-s0')
+    assert not suite.main(args)
+    assert names[3] not in names[:3]
+    assert [f.name for f in ledger.iterdir()] == ['25-s0']
 
 
 def test_depleted_inventory(capsys):
