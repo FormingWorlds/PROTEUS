@@ -1,15 +1,20 @@
-"""The core temperature table across a resume.
+"""The core module across a resume: its temperature table and a structure update that waits.
 
 A run of ``tests/integration/zalmoxis_aragog_calliope.toml`` with ``core_bc = 'core_module'``,
 ``temperature_mode = 'liquidus_super'`` and a structure update every 100 yr stops at 250 yr and
 resumes. PROTEUS keeps no state of the core table: each solve builds it from the row and the
 live core. A table built from the restored row and core of the resumed run must therefore
 equal, bit for bit, the table built from the stopped run at its last row.
+
+A second run of that config is copied between a structure update and the step that applies it
+to Aragog. The resumed copy must give the rows of the uninterrupted run with equal numbers,
+also when the first step is limited by the top cell (``top_cell_dt_limit``).
 """
 
 from __future__ import annotations
 
 import pathlib
+import shutil
 
 import numpy as np
 import pytest
@@ -21,13 +26,14 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 CONFIG = pathlib.Path(__file__).parent / 'zalmoxis_aragog_calliope.toml'
 
 
-def _runner(outdir, tmax):
+def _runner(outdir, tmax, dt_limit=False):
     from proteus import Proteus
 
     runner = Proteus(config_path=str(CONFIG))
     runner.config.params.out.path = str(outdir)
     runner.config.planet.temperature_mode = 'liquidus_super'
     runner.config.interior_energetics.aragog.core_bc = 'core_module'
+    runner.config.interior_energetics.aragog.top_cell_dt_limit = dt_limit
     z = runner.config.interior_struct.zalmoxis
     z.update_interval, z.update_min_interval = 100.0, 0.0
     runner.init_directories()
@@ -99,3 +105,52 @@ def test_the_resumed_run_builds_the_core_table_of_the_stopped_run(tmp_path, monk
     for k in (0, 1):
         assert _equal(seen['tables'][k], end[k])
         assert not _equal(seen['canary'][k], end[k])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt_limit', [False, True], ids=['plain_step', 'top_cell_limit'])
+def test_a_resume_at_a_waiting_structure_update_equals_the_uninterrupted_run(
+    tmp_path, monkeypatch, dt_limit
+):
+    """The structure is solved again at the end of a step, and Aragog takes the new mesh in the
+    next step. A resume from the files on disk between the two gives every later row of the
+    uninterrupted run with equal numbers in each column except the wall-clock ``runtime``. The
+    first new row holds the compression work [J], 0 when a resume skips the update. With
+    ``dt_limit`` the drain time [yr] of the top cell sets the length of that step."""
+    import proteus.interior_energetics.timestep as timestep
+    import proteus.interior_energetics.wrapper as wrapper
+
+    cut, starts = {}, []
+    run_interior = wrapper.run_interior
+
+    def copy_at_the_update(dirs, config, hf_all, hf_row, *args, **kwargs):
+        """Copy the output folder before the first step that applies a structure update."""
+        starts.append(0 if hf_all is None else len(hf_all))
+        if not cut and hf_all is not None:
+            last = hf_all.iloc[-1]
+            if last['Time'] > 50.0 and last['struct_ref_time'] == last['Time']:
+                shutil.copytree(tmp_path / 'whole', tmp_path / 'resumed')
+                cut['rows'] = len(hf_all)
+        return run_interior(dirs, config, hf_all, hf_row, *args, **kwargs)
+
+    monkeypatch.setattr(wrapper, 'run_interior', copy_at_the_update)
+    whole = _runner(tmp_path / 'whole', 200.0, dt_limit)
+    whole.start(resume=False, offline=True)
+    assert cut and len(whole.hf_all) >= cut['rows'] + 2
+
+    starts.clear()
+    drain, estimate = [], timestep._estimate_tau_drain
+    monkeypatch.setattr(
+        timestep, '_estimate_tau_drain', lambda *a: drain.append(estimate(*a)) or drain[-1]
+    )
+    resumed = _runner(tmp_path / 'resumed', 200.0, dt_limit)
+    resumed.start(resume=True, offline=True)
+    assert starts[0] == cut['rows']  # the resume took the row of the copy, not an earlier one
+
+    assert len(resumed.hf_all) == len(whole.hf_all)
+    for c in whole.hf_all.columns.drop('runtime'):
+        np.testing.assert_array_equal(resumed.hf_all[c], whole.hf_all[c], err_msg=c)
+    last, first_new = (resumed.hf_all.iloc[cut['rows'] + k] for k in (-1, 0))
+    if dt_limit:
+        assert first_new['Time'] - last['Time'] == pytest.approx(drain[0], rel=1e-9)
+    assert abs(first_new['step_dE_compression_J']) > 1.0e26  # J, not the 0 of a skipped update
