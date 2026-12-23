@@ -498,6 +498,11 @@ def _derive_ps_melting_curve(
             P_grid[-1],
         )
     P_target, T_target = P_target[inside], T_target[inside]
+    if len(P_target) < 2:
+        rows = '1 row' if len(P_target) else '0 rows'
+        raise ValueError(
+            f'{pt_path}: {rows} inside the pressures of {phase_table_path}, needs 2'
+        )
 
     # For each P_target, build T(S) at that P by interpolating the
     # T_grid in P, then linearly interp T_target -> S.
@@ -569,7 +574,6 @@ def _derive_ps_melting_curve(
 
     summary = {
         'n_points': len(P_target),
-        'n_p_outside': n_p_outside,
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
@@ -632,20 +636,22 @@ def _override_melting_curves_from_pt(
         liq_phase,
     )
 
-    # Read both files first: a refused file leaves the derived curves as they are.
     limits = file_range(name, solidus_pt_path, liquidus_pt_path)
     summary_sol = _derive_ps_melting_curve(
         solidus_pt_path,
         sol_phase,
-        sol_target,
+        sol_target + '.new',
         label=f'{label_prefix}_solidus',
     )
     summary_liq = _derive_ps_melting_curve(
         liquidus_pt_path,
         liq_phase,
-        liq_target,
+        liq_target + '.new',
         label=f'{label_prefix}_liquidus',
     )
+    # Replace the curves only when both are derived: an error leaves the old pair in place.
+    for target in (sol_target, liq_target):
+        os.replace(target + '.new', target)
     if (
         summary_sol['n_clipped_below']
         + summary_sol['n_clipped_above']
@@ -671,8 +677,10 @@ def _override_melting_curves_from_pt(
 
     edge = min(summary_sol['P_valid_to'], summary_liq['P_valid_to'])
     lower_end(limits, edge, 'a curve reaches the edge of its EOS table')
-    ordered = ordered_to(*summary_sol['curve'], *summary_liq['curve'], margin=-MARGIN)
+    ordered = ordered_to(*summary_sol['curve'], *summary_liq['curve'], strict=True)
     lower_end(limits, ordered, 'the entropy of fusion is not positive')
+    # Rows below the first table pressure are left out, so a curve can start later than its file.
+    limits['valid_from'] = float(max(summary_sol['curve'][0][0], summary_liq['curve'][0][0]))
     write_limits(eos_dir, limits)
     if limits['valid_from'] > 1e5:  # 1 bar in Pa, the surface anchor of the adiabat
         log.warning(

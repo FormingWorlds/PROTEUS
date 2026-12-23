@@ -37,7 +37,7 @@ The exporter writes one folder per parametrisation, under the names below. These
 
 ## Valid pressure range of a melting-curve set
 
-A melting-curve set is the solidus file and the liquidus file that `melting_dir` names. Each set has 1 valid pressure range. A run stops with `MeltingCurveRangeError` when its mantle is deeper than the end of the range. With the Zalmoxis structure, PROTEUS checks this after each structure solve. With the dummy and SPIDER structures, SPIDER and Aragog integrate their own pressure, and PROTEUS checks that pressure after each step.
+A melting-curve set is the solidus file and the liquidus file that `melting_dir` names. Each set has 1 valid pressure range. A run stops with `MeltingCurveRangeError` when its mantle is deeper than the end of the range. After each step of SPIDER or Aragog, PROTEUS checks the highest pressure that the solver used. With the Zalmoxis structure it also checks the mantle after each structure solve.
 
 The range ends at the lowest of these pressures:
 
@@ -45,16 +45,16 @@ The range ends at the lowest of these pressures:
 |---|---|
 | the last row that both files cover | every set |
 | the last row before the solidus passes the liquidus | every set; equal curves are allowed |
-| the last row before a curve reaches the highest temperature or the last pressure of its equation of state (EOS) table | SPIDER and Aragog, which map each row to an entropy; past the edge the entropy is that of the table, not of the curve |
-| the last row with a positive entropy of fusion (the entropy of the liquidus less that of the solidus) | SPIDER and Aragog, whose melt fraction divides by it |
+| the last row inside the pressures of the equation of state (EOS) tables, before a curve reaches the highest temperature of its table | SPIDER and Aragog, which map each row to an entropy; past the edge the entropy is that of the table, not of the curve |
+| the row before the first one whose entropy of fusion (the entropy of the liquidus less that of the solidus) is not positive | SPIDER and Aragog, whose melt fraction divides by it |
 | the stored limit of a served record | `Wolf_Bower+2018`, where the curves are read without an EOS table: the `boundary` module with `melt_model = 'adiabat'`, and the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle |
 
-The range starts at the first row that both files cover. At a lower pressure a solver holds the first value, and the order check includes these held values. What happens when the mantle starts at a lower pressure depends on the reader:
+The range starts at the first row that both files cover, for SPIDER and Aragog at the first one inside the EOS tables. At a lower pressure a solver holds the first value, and the order check includes these held values. What happens when the mantle starts at a lower pressure depends on the reader:
 
 - SPIDER, Aragog and the melt fraction of the `boundary` module hold the first value. The run goes on with a warning. SPIDER and Aragog hold the entropy, so the temperatures there follow an isentrope: for `andrault_2011` the 2 temperatures cross by about 30 K near the surface.
 - The Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle, and the adiabatic gradient of a two-phase mantle EOS (such as `PALEOS-2phase:MgSiO3`) in the `boundary` module, get no value and would take the solid phase. The run stops. Add a first row at 0 GPa to the set.
 
-For SPIDER and Aragog, the range is stored in `melting_curve_limits.json` next to the derived entropy curves. A resumed run reads the curves in its own folder, so it uses the range stored there. With the Zalmoxis structure it checks the stored mesh against that range. PROTEUS gives a warning when the folder holds no range, because the run then goes on without this check, and when the range belongs to another set than `melting_dir` names. A giant impact solves the structure again and derives the curves and the range of `melting_dir`.
+For SPIDER and Aragog, the range is stored in `melting_curve_limits.json` next to the derived entropy curves. A resumed run reads the curves in its own folder, so it uses the range stored there. PROTEUS gives a warning when the folder holds no range, because the run then goes on without this check, and when the range belongs to another set than `melting_dir` names. A giant impact solves the structure again and derives the curves and the range of `melting_dir`.
 
 ### Served sets
 

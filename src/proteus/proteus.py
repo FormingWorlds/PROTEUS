@@ -29,7 +29,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
-from proteus.interior_energetics.melting_guard import check_resumed_limits, check_solver
+from proteus.interior_energetics.melting_guard import check_solver, warn_resumed_limits
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -1331,7 +1331,7 @@ class Proteus:
                 and self.config.interior_energetics.module == 'aragog'
             ):
                 self._resync_zalmoxis_mesh()
-            check_resumed_limits(self.directories, self.hf_row, self.config)
+            warn_resumed_limits(self.directories, self.config)
 
         log.info(' ')
 

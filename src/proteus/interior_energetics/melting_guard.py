@@ -62,8 +62,7 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
 def last_valid(P: np.ndarray, bad: np.ndarray) -> float:
     """Last pressure [Pa] before the first bad row of an ascending ``P``.
 
-    The last pressure when no row is bad. 0 when the first row is bad: every mantle reaches a
-    higher pressure, so that range stops every run.
+    The last pressure when no row is bad. 0, which stops every run, when the first row is bad.
     """
     if not np.any(bad):
         return float(P[-1])
@@ -71,16 +70,17 @@ def last_valid(P: np.ndarray, bad: np.ndarray) -> float:
     return float(P[first_bad - 1]) if first_bad else 0.0
 
 
-def ordered_to(P_s, solidus, P_l, liquidus, margin: float = MARGIN) -> float:
+def ordered_to(P_s, solidus, P_l, liquidus, strict: bool = False) -> float:
     """Pressure [Pa] to which ``solidus`` stays at or below ``liquidus``, in T [K] or S [J/kg/K].
 
     Both curves are interpolated to the rows of either one, so a crossing between the rows of one
     file is found. Outside its rows a curve holds its end value, as it does in the solvers. Equal
-    values are in order for a ``margin`` above 0 and not for one below 0.
+    values, within round-off, are in order unless ``strict``.
     """
     P = np.union1d(P_s, P_l)
-    crossed = np.interp(P, P_s, solidus) > np.interp(P, P_l, liquidus) * (1.0 + margin)
-    return last_valid(P, crossed)
+    gap = np.interp(P, P_l, liquidus) - np.interp(P, P_s, solidus)
+    tolerance = MARGIN * np.max(np.abs(liquidus))
+    return last_valid(P, gap <= tolerance if strict else gap < -tolerance)
 
 
 def lower_end(limits: dict, valid_to: float, reason: str) -> None:
@@ -212,25 +212,23 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
 
 
 def check_solver(dirs: dict, hf_row: dict, config, aragog_solver=None) -> None:
-    """Check the pressure that the solver integrates itself, on the dummy and SPIDER structures.
+    """Check the deepest pressure that SPIDER or Aragog used in its last step.
 
-    It follows the gravity of each step. SPIDER writes ``hf_row['P_cmb']`` [Pa]; Aragog does not,
-    so its basic nodes give the value.
+    On the dummy and SPIDER structures it follows the gravity of the step, and after a resume the
+    mesh can differ from the row. SPIDER writes ``hf_row['P_cmb']`` [Pa]; Aragog does not, so its
+    basic nodes give the value.
     """
-    if config.interior_struct.module == 'zalmoxis' or not reads_entropy_curves(config):
-        return
-    limits = read_limits(dirs.get('spider_eos_dir'))
+    limits = read_limits(dirs.get('spider_eos_dir')) if reads_entropy_curves(config) else None
     if limits is not None:
         P = hf_row['P_cmb'] if aragog_solver is None else np.max(aragog_solver._P_basic_flat)
         check_range(limits, float(P))
 
 
-def check_resumed_limits(dirs: dict, hf_row: dict, config) -> None:
-    """Check the mesh of a resumed run, and warn when its curves have no range or are another set.
+def warn_resumed_limits(dirs: dict, config) -> None:
+    """Warn when the entropy curves of a resumed run have no stored range or are another set.
 
     The solver reads the curves already in ``dirs['spider_eos_dir']``, so a range stored there
-    applies whatever ``melting_dir`` names. A Zalmoxis update that left the range stopped the run
-    after it wrote its mesh, so that mesh is checked.
+    applies whatever ``melting_dir`` names.
     """
     if not reads_entropy_curves(config):
         return
@@ -243,8 +241,7 @@ def check_resumed_limits(dirs: dict, hf_row: dict, config) -> None:
             eos_dir,
             name,
         )
-        return
-    if limits['set'] != name:
+    elif limits['set'] != name:
         log.warning(
             'the resumed run reads the melting curves %r, but melting_dir names %r; the limits '
             'of %r apply',
@@ -252,5 +249,3 @@ def check_resumed_limits(dirs: dict, hf_row: dict, config) -> None:
             name,
             limits['set'],
         )
-    if config.interior_struct.module == 'zalmoxis':
-        check_range(limits, mantle_pressures(hf_row, dirs)[0])
