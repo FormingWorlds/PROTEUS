@@ -1,0 +1,344 @@
+"""Validation of the light of a star at any age, with real PHOENIX spectra and evolution tracks.
+
+Source under test: ``src/proteus/star/photosphere.py``, called as a run calls it (``init_star``,
+then the stellar step of the main loop, which writes the ``.sflux`` file). Invariants: the light
+in the file is the bolometric flux of the track; the colour of a young star is that of real
+stars; the share of the light above 2.5 um does not depend on the orbit; the spectrum today is
+the observed one; a resumed run writes the same files. The reference tables are in
+``tests/validation/data/star_light/``. See ``docs/Validation/star/photosphere.md``.
+
+Testing standards:
+  - docs/How-to/testing.md
+  - docs/Explanations/test_framework.md
+"""
+
+from __future__ import annotations
+
+import csv
+import shutil
+import tempfile
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200)]
+
+ROOT = Path(__file__).parents[2]
+DATA = ROOT / 'tests' / 'validation' / 'data' / 'star_light'
+AU_CM = 1.495978707e13
+PC_CM = 3.0856775814913673e18
+
+
+# ---------------------------------------------------------------------------
+# A star of a run
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def make_run():
+    """Factory of a PROTEUS object with a star of an evolution track, ready for its stellar step."""
+    folders = []
+
+    def make(mass, source='phoenix', name=None, age_now=4.567, starspec=0.0, orbit=1.0):
+        from proteus import Proteus
+        from proteus.star.wrapper import init_star
+        from proteus.utils.coupler import ZeroHelpfileRow
+
+        # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path
+        folders.append(tempfile.mkdtemp(prefix='star'))
+        run = Proteus(config_path=str(ROOT / 'input' / 'dummy.toml'))
+        cfg = run.config
+        cfg.params.out.path, cfg.params.offline = folders[-1] + '/out', True
+        cfg.params.dt.starspec, cfg.params.dt.starinst = starspec, 0.0
+        cfg.star.module, cfg.star.mass = 'mors', mass
+        cfg.star.mors.star_name, cfg.star.mors.spectrum_source = name, source
+        cfg.star.mors.age_now = age_now
+        run.init_directories()
+        Path(run.directories['output/data']).mkdir(parents=True, exist_ok=True)
+        run.loops = {'total': 0}
+        run.hf_row = ZeroHelpfileRow()
+        run.hf_row.update(semimajorax=orbit * AU_CM / 100, eccentricity=0.0)
+        init_star(run)
+        return run
+
+    yield make
+    for folder in folders:
+        shutil.rmtree(folder)
+
+
+def _step(run, age):
+    """Run the stellar step at the star age `age` [yr]. Returns whether it made a new spectrum."""
+    run.hf_row.update(Time=age, age_star=age)
+    new = run._run_stellar_step()
+    run.loops['total'] += 1
+    return new
+
+
+def _file(run, age):
+    """Wavelength [nm] and flux [erg s-1 cm-2 nm-1] in the spectrum file written at `age` [yr]."""
+    return np.loadtxt(f'{run.directories["output/data"]}/{age:.0f}.sflux', skiprows=1).T
+
+
+def _spectrum(run, age):
+    """Spectrum file at `age` [yr], written by the stellar step."""
+    _step(run, age)
+    return _file(run, age)
+
+
+def _track(run, age):
+    """Teff [K], radius [cm] and luminosity [erg s-1] of the track at `age` [yr]."""
+    teff, radius, lum = (
+        run.stellar_track.Value(age / 1e6, k) for k in ('Teff', 'Rstar', 'Lbol')
+    )
+    return float(teff), float(radius) * 6.957e10, float(lum)
+
+
+# ---------------------------------------------------------------------------
+# Colours
+# ---------------------------------------------------------------------------
+
+
+def _table(name):
+    """Columns of a reference table as arrays; text columns stay text."""
+    with open(DATA / name) as handle:
+        rows = list(csv.DictReader(line for line in handle if not line.startswith('#')))
+    out = {}
+    for key in rows[0]:
+        values = [row[key] for row in rows]
+        try:
+            out[key] = np.array(values, dtype=float)
+        except ValueError:
+            out[key] = np.array(values)
+    return out
+
+
+ZERO_POINT = {'B': 6.132683e-08, 'V': 3.627081e-08, 'K': 4.269310e-10}  # erg s-1 cm-2 nm-1
+
+
+def _mag(wl, fl, band):
+    """Magnitude of a spectrum in the band B, V or K (2MASS Ks), against Vega."""
+    table = _table('filters.csv')
+    use = table['band'] == band
+    response = np.interp(wl, table['wavelength_nm'][use], table['response'][use], 0, 0)
+    mean = np.trapezoid(response * fl, wl) / np.trapezoid(response, wl)
+    return -2.5 * np.log10(mean / ZERO_POINT[band])
+
+
+@lru_cache
+def _sun_offset(red):
+    """Observed colour of the Sun minus that of the observed solar spectrum, B-V or V-Ks [mag].
+
+    B-V = 0.653 from Ramirez et al. (2012), https://doi.org/10.1088/0004-637X/752/1/5;
+    V-Ks = 1.560 from Casagrande et al. (2012), https://doi.org/10.1088/0004-637X/761/1/16.
+    """
+    from proteus.data import STELLAR_SPECTRA_SOLAR, dataset_dir
+    from proteus.utils.data import GetFWLData
+
+    path = dataset_dir(STELLAR_SPECTRA_SOLAR, data_root=GetFWLData()) / 'sun.txt'
+    wl, fl = np.loadtxt(path, usecols=(0, 1)).T
+    blue, observed = {'V': ('B', 0.653), 'K': ('V', 1.560)}[red]
+    return observed - (_mag(wl, fl, blue) - _mag(wl, fl, red))
+
+
+def _colour(wl, fl, red):
+    """B-V (`red` = 'V') or V-Ks ('K') [mag], on the scale where the Sun has its observed colour."""
+    return _mag(wl, fl, {'V': 'B', 'K': 'V'}[red]) - _mag(wl, fl, red) + _sun_offset(red)
+
+
+def _black_body(wl, teff):
+    """Black body at the stellar surface [erg s-1 cm-2 nm-1], `wl` in nm."""
+    x = 1.438776877e7 / (wl * teff)
+    return 3.741771852e19 / wl**5 / np.expm1(x)
+
+
+# ---------------------------------------------------------------------------
+# Cases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run):
+    """The integral of the spectrum file is L / (4 pi a^2) within 1e-6 for 4 stars at 6 ages.
+
+    The luminosity L comes from the track itself, and F_ins of the same row agrees with it.
+    """
+    for mass in (0.1, 0.6, 1.0, 1.2):
+        run = make_run(mass)
+        for age in (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9):
+            wl, fl = _spectrum(run, age)
+            flux = _track(run, age)[2] / (4 * np.pi * AU_CM**2)
+            assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6), (mass, age)
+            assert run.hf_row['F_ins'] == pytest.approx(flux * 1e-3, rel=1e-6), (mass, age)
+            assert wl[-1] == pytest.approx(1e6, rel=1e-6) and fl.min() >= 0
+
+
+def _young_colours(make_run, masses, age=1e7):
+    """Teff [K] and V-Ks [mag] of stars of `masses` [M_sun] at `age` [yr]."""
+    runs = [make_run(mass) for mass in masses]
+    teff = [_track(run, age)[0] for run in runs]
+    return np.array(teff), np.array([_colour(*_spectrum(run, age), 'K') for run in runs])
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run):
+    """V-Ks at 10 Myr agrees within 0.10 mag with Pecaut & Mamajek (2013), Table 6, at the Teff
+    of the track, for 6 stars of 0.1 to 1.2 solar masses. The colour of the same stars today
+    misses it by more than 0.2 mag, so the test can tell the two apart."""
+    masses = (0.1, 0.4, 0.6, 0.8, 1.0, 1.2)
+    table = _table('pecaut_mamajek_2013_table6.csv')
+    teff, colour = _young_colours(make_run, masses)
+    published = np.interp(teff, table['teff_K'][::-1], table['V_Ks'][::-1])
+    np.testing.assert_allclose(colour, published, atol=0.10, rtol=0)
+    _, today = _young_colours(make_run, masses, age=4.567e9)
+    assert np.abs(today - published).min() > 0.2
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_star_of_100_myr_has_the_colours_of_the_pleiades_and_the_sun_its_own(make_run):
+    """B-V and V-K at 100 Myr agree within 0.10 mag with the single-star sequence of the Pleiades
+    (Kamai et al. 2014, Table 2) at the V magnitude of the model, for 0.6 to 1.2 solar masses;
+    1 solar mass today has the observed B-V and V-Ks of the Sun.
+
+    Distance 136.2 pc (Melis et al. 2014), E(B-V) = 0.04, A_V = 3.1 E(B-V), E(V-K) = 2.75 E(B-V).
+    """
+    table, e_bv = _table('kamai_2014_table2.csv'), 0.04
+    for mass in (0.6, 0.8, 1.0, 1.2):
+        run = make_run(mass)
+        wl, fl = _spectrum(run, 1e8)
+        v = _mag(wl, fl * (AU_CM / (136.2 * PC_CM)) ** 2, 'V') + 3.1 * e_bv
+        b_v = np.interp(v, table['V'], table['B_V']) - e_bv
+        v_k = np.interp(v, table['V'], table['V_K']) - 2.75 * e_bv
+        assert _colour(wl, fl, 'V') == pytest.approx(b_v, abs=0.10), mass
+        assert _colour(wl, fl, 'K') == pytest.approx(v_k, abs=0.10), mass
+        if mass == 1.0:
+            sun = _spectrum(run, 4.567e9)
+            assert _colour(*sun, 'V') == pytest.approx(0.653, abs=0.10)
+            assert _colour(*sun, 'K') == pytest.approx(1.560, abs=0.10)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_young_sun_agrees_with_claire_et_al(make_run):
+    """The flux of the young Sun over that of the Sun today agrees within 2 % with the spectra of
+    Claire et al. (2012), https://doi.org/10.1088/0004-637X/757/1/95, in 11 bands from 300 to
+    2390 nm, 3.8, 1.8 and 0.6 Gyr ago."""
+    from proteus.data import STELLAR_SPECTRA_SOLAR, dataset_dir
+    from proteus.utils.data import GetFWLData
+
+    edges = np.array([300, 350, 400, 450, 500, 600, 700, 850, 1000, 1300, 1700, 2390.0])
+    folder = dataset_dir(STELLAR_SPECTRA_SOLAR, data_root=GetFWLData())
+
+    def light(wl, fl):
+        total = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
+        return np.diff(np.interp(edges, wl, total))
+
+    run = make_run(1.0, source='solar', name='sunmodern', age_now=4.56)
+    now = light(*_spectrum(run, 4.56e9))
+    claire_now = light(*np.loadtxt(folder / 'SunModern.txt', usecols=(0, 1)).T)
+    for name, ago in (('Sun3.8Ga', 3.8e9), ('Sun1.8Ga', 1.8e9), ('Sun0.6Ga', 0.6e9)):
+        claire = light(*np.loadtxt(folder / f'{name}.txt', usecols=(0, 1)).T) / claire_now
+        ratio = light(*_spectrum(run, 4.56e9 - ago)) / now
+        np.testing.assert_allclose(ratio, claire, rtol=0.02, err_msg=name)
+
+
+def _share_above(wl, fl, edge=2500.0):
+    """Share of the light above `edge` [nm]."""
+    far = wl >= edge
+    return np.trapezoid(fl[far], wl[far]) / np.trapezoid(fl, wl)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run):
+    """The share of the light above 2.5 um is the same at 0.1 and 1 Earth flux within 1e-6. For 1
+    solar mass it is 3.5 % today (3.2 % in the observed solar spectrum) and 7.5 % at 10 Myr,
+    within 0.5 % of all light; a black body of the Teff of the track gives nearly the same."""
+    near, far = make_run(1.0), make_run(1.0, orbit=10**0.5)
+    for age, share in ((1e7, 0.075), (4.567e9, 0.035)):
+        a, b = _share_above(*_spectrum(near, age)), _share_above(*_spectrum(far, age))
+        assert b == pytest.approx(a, rel=1e-6)
+        assert a == pytest.approx(share, abs=0.005)
+        wl = np.geomspace(100.0, 1e6, 20000)
+        assert a == pytest.approx(
+            _share_above(wl, _black_body(wl, _track(near, age)[0])), abs=0.01
+        )
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run):
+    """At `age_now` the light of the Sun is the observed solar spectrum times one number, within
+    1e-12, so no wavelength of an observed star changes its share."""
+    from proteus.data import STELLAR_SPECTRA_SOLAR, dataset_dir
+    from proteus.utils.data import GetFWLData
+
+    run = make_run(1.0, source='solar', name='sun')
+    run.hf_row.update(star_spec_age=4.567e9, star_spec_dist=AU_CM / 100)
+    wl, fl = run._stellar_spectrum()
+    folder = dataset_dir(STELLAR_SPECTRA_SOLAR, data_root=GetFWLData())
+    observed = np.loadtxt(folder / 'sun.txt', usecols=(0, 1)).T
+    np.testing.assert_array_equal(wl, observed[0])
+    ratio = fl / observed[1]
+    np.testing.assert_allclose(ratio, np.median(ratio), rtol=1e-12)
+    # The Spada track has 1.08 solar luminosities at this age
+    assert np.median(ratio) == pytest.approx(1.075, abs=0.005)
+
+
+def _shares(wl, fl, table):
+    """Share of the light in each spectral band; light outside all bands goes to the outer ones."""
+    total = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
+    lo, hi = table['lo_nm'].copy(), table['hi_nm'].copy()
+    lo[np.argmin(lo)], hi[np.argmax(hi)] = 0.0, np.inf
+    return (np.interp(hi, wl, total) - np.interp(lo, wl, total)) / total[-1]
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mass', [0.1, 0.4, 0.8, 1.2])
+@pytest.mark.parametrize('start', [3e6, 1e7])
+def test_the_update_rule_keeps_the_absorbed_light(make_run, mass, start):
+    """From 3 or 10 Myr to 1 Gyr, the light that 24 planet states absorb with the spectrum of the
+    last update differs by at most 1.5 % of the light at the top of the atmosphere from that with
+    a new spectrum at each age, when the time interval alone is 0.1 Gyr.
+
+    The states are clear AGNI columns with Rayleigh scattering, solved for each spectral band
+    (``reflected_share.npz``), of 4 gas mixtures, 10 to 1000 bar, 300 and 1700 K.
+    """
+    table = np.load(DATA / 'reflected_share.npz')
+    held, fresh = make_run(mass, starspec=1e8), make_run(mass)
+    worst, updates, last = 0.0, 0, None
+    for age in np.append(np.geomspace(start, 2e8, 90), np.geomspace(2.2e8, 1e9, 12)).round():
+        if _step(held, age):
+            updates, last = updates + 1, table['refl'] @ _shares(*_file(held, age), table)
+        new = table['refl'] @ _shares(*_spectrum(fresh, age), table)
+        worst = max(worst, np.abs(new - last).max())
+    assert worst <= 0.015
+    assert 10 <= updates <= 60
+
+
+@pytest.mark.physics_invariant
+def test_a_resumed_run_writes_the_same_spectra(make_run):
+    """A run stopped after 4 rows and resumed writes the same bytes at the same rows as the run
+    in one go, for a star that needs updates between the time intervals."""
+    ages = np.geomspace(1e7, 3e7, 12).round()
+    whole = make_run(1.0, starspec=1e8)
+    rows = []
+    for age in ages:
+        _step(whole, age)
+        rows.append(dict(whole.hf_row))
+    resumed = make_run(1.0, starspec=1e8)
+    resumed.hf_row, resumed.loops['total'] = dict(rows[3]), 4
+    for age, row in zip(ages[4:], rows[4:]):
+        _step(resumed, age)
+        assert resumed.hf_row['star_spec_time'] == row['star_spec_time']
+    folders = [Path(run.directories['output/data']) for run in (whole, resumed)]
+    late = [f.name for f in folders[0].glob('*.sflux') if int(f.stem) > ages[3]]
+    assert len(late) >= 3
+    assert late == [f.name for f in folders[1].glob('*.sflux') if int(f.stem) > ages[3]]
+    for name in late:
+        assert (folders[0] / name).read_bytes() == (folders[1] / name).read_bytes()
