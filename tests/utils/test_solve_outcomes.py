@@ -27,7 +27,7 @@ from proteus.utils.solve_outcomes import (
 )
 
 pytest.importorskip('hypothesis')
-from hypothesis import given  # noqa: E402
+from hypothesis import example, given  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -61,6 +61,9 @@ def test_a_restart_at_any_row_continues_with_the_count_of_the_run(solves):
     assert set(column) <= {-2.0, -1.0, 0.0, 1.0}
 
 
+@example(2.0)
+@example(-2.0)
+@example(-3.0)
 @given(st.floats() | st.integers() | st.booleans())
 def test_a_row_takes_only_the_documented_outcomes(value):
     """Any number that is not a documented outcome stops the run, NaN and inf included."""
