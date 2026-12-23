@@ -562,7 +562,8 @@ def test_a_resumed_run_writes_the_same_spectra(make_run):
     resumed.hf_row, resumed.loops['total'] = dict(rows[stop]), stop + 1
     for i in range(stop + 1, len(ages)):
         _step(resumed, ages[i])
-        assert resumed.hf_row['star_spec_time'] == spec[i]
+        for key in ('star_spec_time', 'F_ins'):
+            assert resumed.hf_row[key] == rows[i][key]
         np.testing.assert_array_equal(resumed.star_fl, light[i])
     folders = [Path(run.directories['output/data']) for run in (whole, resumed)]
     late = {f.name for f in folders[0].glob('*.sflux') if int(f.stem) > ages[stop]}

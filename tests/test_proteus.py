@@ -6704,8 +6704,11 @@ def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec,
 
     resumed = _stellar_proteus(tmp_path / 'b', starspec, starinst)
     resumed.loops['total'] = 5
-    log_b = _stellar_steps(resumed, [dict(r) for r in rows[:5]], 5)
+    rows_b = rows[:5]
+    log_b = _stellar_steps(resumed, rows_b, 5)
 
+    for key in ('star_inst_time', 'star_spec_time'):
+        assert [row[key] for row in rows_b] == [row[key] for row in rows]
     assert [entry[0] for entry in log_b] == [entry[0] for entry in log_a[4:]]
     assert [entry[2] for entry in log_b] == [entry[2] for entry in log_a[4:]]
     for (_, fl_a, _, _), (_, fl_b, _, _) in zip(log_a[4:], log_b):
