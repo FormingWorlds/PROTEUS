@@ -2048,52 +2048,50 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
     interior_o.zalmoxis_fail_count = 0  # cleanup
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize('path', ['raise', 'mass_anchor', 'up_step'])
+@pytest.mark.parametrize('path', ['raise', 'mass_anchor', 'last_failure'])
 def test_a_refused_structure_update_leaves_no_refused_mesh_on_disk(tmp_path, path):
     """A solve that writes its SPIDER mesh and is then refused (an error after the write, a
-    missed mass anchor, a rejected radius up-step) leaves the last accepted mesh in
-    spider_mesh.dat, the file that a resume takes, and the run goes on with that file. The
-    next update then starts from it and its accepted mesh replaces it."""
-    config, hf_row, lt, lT, lP = _dtmagma_scenario()  # cooling, so an up-step is rejected
-    config.interior_energetics.module = 'spider'
+    missed mass anchor, the failure that ends the run) leaves the last accepted mesh in
+    spider_mesh.dat, the file that a resume takes. The next update starts from it, and its
+    accepted mesh replaces it."""
+    config, hf_row, lt, lT, lP = _dtmagma_scenario()
     (tmp_path / 'data').mkdir()
     mesh = tmp_path / 'data' / 'spider_mesh.dat'
+    prev = Path(f'{mesh}.prev')
     mesh.write_text('accepted')
-    Path(f'{mesh}.prev').write_text('accepted')
-    dirs = {
-        **_mock_dirs(),
-        'output': str(tmp_path),
-        'spider_mesh': str(mesh),
-        'spider_mesh_prev': f'{mesh}.prev',
-    }
+    prev.write_text('older')
+    dirs = {**_mock_dirs(), 'output': str(tmp_path), 'spider_mesh': str(mesh)}
+    dirs['spider_mesh_prev'] = str(prev)
     before = dict(hf_row)
+    interior_o = _mock_interior_o()
+    if path == 'last_failure':
+        interior_o.zalmoxis_fail_count = wrapper._ZALMOXIS_MAX_CONSECUTIVE_FAILS - 1
 
     def refused(cfg, outdir, row, *a, **k):
         mesh.write_text('refused')
-        if path == 'raise':
+        if path != 'mass_anchor':
             raise RuntimeError('zalmoxis_output.dat schema violation')
-        if path == 'mass_anchor':
-            row.update(M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
-        else:
-            row['R_int'] *= 1.0 + 1.0e-3
+        row.update(M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
         return (3.504e6, str(mesh))
 
     def accepted(cfg, outdir, row, *a, **k):
         mesh.write_text('next')
         return (3.504e6, str(mesh))
 
-    solver = 'proteus.interior_struct.zalmoxis.zalmoxis_solver'
-    adiabat = 'proteus.interior_energetics.wrapper._use_superliquidus_adiabat_ic'
-    interior_o = _mock_interior_o()
-    with patch(solver, side_effect=refused), patch(adiabat, return_value=True):
-        _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
-    assert mesh.read_text() == 'accepted'
-    assert dirs['spider_mesh'] == str(mesh)
+    ends = (
+        pytest.raises(RuntimeError, match='schema') if path == 'last_failure' else nullcontext()
+    )
+    with patch('proteus.interior_struct.zalmoxis.zalmoxis_solver') as solve:
+        solve.side_effect = refused
+        with ends:
+            _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
+        assert (mesh.read_text(), prev.read_text()) == ('accepted', 'accepted')
+        assert dirs['spider_mesh'] == str(mesh)
+        assert hf_row['R_int'] == before['R_int']
 
-    with patch(solver, side_effect=accepted), patch(adiabat, return_value=True):
+        solve.side_effect = accepted
         _update_from_refs(dirs, config, before, interior_o, lt, lT, lP)
-    assert (mesh.read_text(), Path(f'{mesh}.prev').read_text()) == ('next', 'next')
+    assert (mesh.read_text(), prev.read_text()) == ('next', 'next')
     assert interior_o.zalmoxis_fail_count == 0
 
 
