@@ -268,7 +268,7 @@ def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_
         v_k = np.interp(v, table['V'], table['V_K']) - 2.75 * e_bv
         stars.append((v, _colour(wl, fl, 'V'), _colour(wl, fl, 'K'), b_v, v_k))
         assert stars[-1][1:3] == pytest.approx((b_v, v_k), abs=0.10), mass
-        if mass == 1.0:
+        if mass == 1:
             sun = _spectrum(run, 4.567e9)
             assert _colour(*sun, 'V') == pytest.approx(0.653, abs=0.10)
             assert _colour(*sun, 'K') == pytest.approx(1.560, abs=0.10)
@@ -347,6 +347,8 @@ def test_the_young_sun_agrees_with_claire_et_al(make_run, validation_plot):
         ratio = light(*_spectrum(run, 4.56e9 - ago)) / now
         np.testing.assert_allclose(ratio, claire, rtol=0.02, err_msg=name)
         ratios[f'{ago / 1e9} Gyr ago'] = ratio, claire
+    # One factor for all wavelengths does not pass: the oldest Sun has another colour.
+    assert np.ptp(ratios['3.8 Gyr ago'][1]) > 0.05
 
     def figure():
         import matplotlib.pyplot as plt
@@ -487,7 +489,8 @@ def test_the_update_rule_keeps_the_absorbed_light(make_run, validation_plot):
         [[_absorbed_light_error(make_run, table, m, start) for m in masses] for start in starts]
     )
     rule, alone = error[..., 0], error[..., 1]
-    assert rule.max() <= 0.015 < alone.min()
+    assert rule.max() <= 0.015
+    assert alone.min() > 0.015
 
     def figure():
         import matplotlib.pyplot as plt

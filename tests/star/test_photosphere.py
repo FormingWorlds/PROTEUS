@@ -13,13 +13,21 @@ import logging
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
-from proteus.observe.common import planck_lambda
-from proteus.star.phoenix import WL_BINS, WL_MID, PhoenixGrid, ln_planck_ratio, log_g
-from proteus.star.photosphere import StarLight
-from tests.star.conftest import ToyTrack, toy_surface
+pytest.importorskip('hypothesis')
+from hypothesis import HealthCheck, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.observe.common import planck_lambda  # noqa: E402
+from proteus.star.phoenix import (  # noqa: E402
+    WL_BINS,
+    WL_MID,
+    PhoenixGrid,
+    ln_planck_ratio,
+    log_g,
+)
+from proteus.star.photosphere import StarLight  # noqa: E402
+from tests.star.conftest import ToyTrack, toy_surface  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -251,6 +259,7 @@ def test_an_observed_spectrum_with_gaps_is_cleaned(grid):
 def test_a_spectrum_out_of_range_is_refused(grid, part, value):
     """An infinite flux, or a wavelength that is zero, negative or missing, stops the run."""
     wl, fl = _today(grid)
+    assert StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl).wl[2] == wl[2]
     (fl if part == 'flux' else wl)[2] = value
     with pytest.raises(ValueError, match='out of range'):
         StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
@@ -313,6 +322,7 @@ def test_a_spectrum_with_a_negative_or_missing_flux_stops_the_run(grid, value):
     """A flux below 0 or a NaN that appears after the start of the run is not written: the check
     of the total and of the sign refuses the spectrum."""
     light = _light(grid)
+    assert light.spectrum(1e7)[1].min() > 0
     light.fl_now[100] = value
     with pytest.raises(ValueError, match='flux below 0 or a total of'):
         light.spectrum(1e7)

@@ -1,11 +1,9 @@
-# tests/test_stellar_spectra.py
-#
-# Tests for the PROTEUS stellar spectrum pipeline:
-# - phoenix_helper grid/filename/param stuff
-# - choice of the PHOENIX grid (fake downloads)
-# - init_star() spectrum selection (solar / MUSCLES / star_path / PHOENIX)
-#
-# Can run offline and without the real mors module
+"""Tests of the choice of the stellar spectrum: the PHOENIX grid point and file name, the download
+of a PHOENIX grid (faked), and the source that ``init_star`` takes (solar, MUSCLES, a file, PHOENIX).
+
+They run offline and without the real mors module.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
