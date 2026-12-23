@@ -1980,7 +1980,7 @@ def test_crystallized_step_moves_the_same_mass_in_every_record():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_unreadable_reservoir_debits_nothing_and_credits_nothing():
+def test_unreadable_reservoir_debits_nothing_and_credits_nothing(caplog):
     """A reservoir left non-finite by an upstream failure must debit nothing and
     credit nothing, because the desiccation check exists to tell a wiped
     atmosphere apart from real escape and cannot do so if the wipe is credited.
@@ -2010,8 +2010,10 @@ def test_unreadable_reservoir_debits_nothing_and_credits_nothing():
     config.escape.step_dt_floor_frac = 1.0e-3
     config.outgas.mass_thresh = 1.0e10
 
-    run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
 
+    assert 'Escapable reservoir is not finite' in caplog.text  # the cause, not the rates
     assert hf['H_kg_total'] == pytest.approx(budget_kg, rel=1e-12)
     assert hf['esc_step_kg'] == pytest.approx(0.0, abs=1e-6)
     assert hf['esc_kg_cumulative'] == pytest.approx(0.0, abs=1e-6)
