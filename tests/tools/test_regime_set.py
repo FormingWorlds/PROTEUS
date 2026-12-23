@@ -1150,16 +1150,13 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
     assert grid.endswith('FeH-0.0_alpha+0.0')
     assert any('baraffe' in f for f in stars['00'])
     assert any('spada' in f.lower() for f in stars['24'])
-    folders = [
-        Path(f).parent.name.lower() for k in ('01', '07') for f in stars[k] if '.txt' in f
-    ]
-    assert any(f.endswith('/sun.txt') for f in stars['01'])
-    assert any(f.endswith('/trappist-1.txt') for f in stars['07'])
-    assert 'solar' in folders[0] and 'muscles' in folders[1]
+    (sun,) = {f for f in stars['01'] if f.endswith('/sun.txt')}
+    (trappist,) = {f for f in stars['07'] if f.endswith('/trappist-1.txt')}
+    assert 'solar' in sun.lower() and 'muscles' in trappist.lower()
     assert any('baraffe' in f for f in stars['07'])
     for name in set().union(*second.values()):
         path = root / name
-        if path.suffix:
+        if path.suffix in ('.dat', '.txt'):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         else:
@@ -1168,7 +1165,7 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
     assert lacking()['24'] == stars['24']
     for name in set().union(*stars.values()):
         if (root / name).is_dir():
-            (root / name / 'LTE_T05800.txt').touch()
+            (root / name / 'file').touch()
     assert lacking() == dict.fromkeys(('00', '01', '07', '24'), set())
 
 
