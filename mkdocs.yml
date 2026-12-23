@@ -104,6 +104,7 @@ nav:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
+          - Bridgmanite entropy of the tables (brg_entropy.py): Validation/interior_struct/brg_entropy.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
           - Orbital evolution (orbit.py): Validation/orbit/orbit.md
@@ -149,6 +150,7 @@ nav:
       - Bibliography: Reference/bibliography.md
       - API:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
+          - Interior structure (bridgmanite entropy): Reference/api/interior_struct_brg_entropy.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Outgassing:

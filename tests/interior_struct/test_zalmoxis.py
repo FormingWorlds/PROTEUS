@@ -5041,6 +5041,7 @@ def _generate_tables_stubbed(
         eos_file=str(eos),
         solid_eos=None,
         liquid_eos=None,
+        brg_entropy=zmod.selected_brg_entropy(),
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key

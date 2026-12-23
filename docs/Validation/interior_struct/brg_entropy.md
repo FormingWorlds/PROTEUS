@@ -1,0 +1,63 @@
+# brg_entropy.py Validation
+
+## What this page checks
+
+This page checks the tables of pressure and entropy that PROTEUS writes for a PALEOS mantle, as Aragog reads them. The setting `interior_struct.zalmoxis.brg_entropy` chooses the entropy of bridgmanite, the MgSiO$_3$ phase above 12 GPa: `debye893` corrects it to agree with laboratory data, `paleos` takes it from the PALEOS files. Zalmoxis makes the correction, and [its own page](https://proteus-framework.org/Zalmoxis/Validation/bridgmanite_entropy.html) compares the entropy with laboratory data. Here the question is what Aragog computes from the tables. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the tables were wrong, Aragog would move heat where no heat flows, or melt the mantle at a wrong temperature.
+
+## Source under test
+`src/proteus/interior_struct/brg_entropy.py` sets the option before the first table is read, and `generate_spider_tables` in `src/proteus/interior_struct/zalmoxis.py` writes the tables.
+
+## Reference-pinned tests
+
+| Test ID | Reference | What is pinned |
+|---|---|---|
+| `test_brg_entropy_tables::test_a_mantle_of_uniform_temperature_conducts_almost_no_heat` | Fourier's law (analytical) | Conductive flux of Aragog at 400, 700 and 1300 K on 81 nodes below 8 mW m$^{-2}$ with `debye893`; above 15 mW m$^{-2}$ at 1300 K with `paleos` |
+| `test_brg_entropy_tables::test_aragog_reads_the_solidus_at_the_written_solidus` | 0.8 times the PALEOS liquidus, the input of the tables | Solid temperature at the written solidus within 5 K at 20000 pressures |
+
+## Conduction in a mantle of uniform temperature
+
+**Why this check exists.** Aragog evolves the entropy of the mantle and computes conduction from the entropy gradient. At 12 GPa pyroxene changes to bridgmanite and the solid entropy drops, also when the temperature is the same on both sides. Between 2 mesh cells Aragog then sees an entropy gradient that no temperature gradient belongs to, and it computes a false heat flow. An entropy of bridgmanite that is too low makes this drop, and the false flow, larger.
+
+**What it tests.** PROTEUS writes the tables of a 1 Earth-mass planet with both options. The test gives every cell of an Aragog mantle the same temperature: 400, 700 or 1300 K. The mesh has 81 nodes with equal cells. The conductive flux of Aragog must stay below 8 mW m$^{-2}$ at every node.
+
+**How we know the right answer.** Fourier's law says that heat flows by conduction only along a temperature gradient. The right answer is 0.
+
+**Why it matters.** A false flow heats the mantle on one side of 12 GPa and cools it on the other. It matters most in the late evolution, when the mantle is solid and conduction carries the heat through the cold lid.
+
+![Conductive flux of Aragog against pressure in a mantle of uniform temperature](../../assets/validation/interior_struct_brg_entropy_conduction.svg#only-light){ width="80%" }
+![Conductive flux of Aragog against pressure in a mantle of uniform temperature](../../assets/validation/interior_struct_brg_entropy_conduction_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the pressure in GPa, the y-axis the conductive flux in mW m$^{-2}$. Each colour is one temperature, each mark a mesh node. Solid lines are the default `debye893`, dotted lines `paleos`. A pass means that the solid lines stay between the 2 thin grey lines, the limit. The false flux is largest at the node at 12.3 GPa: -4.2, -5.1 and -6.2 mW m$^{-2}$ at 400, 700 and 1300 K, against -9.3, -13.4 and -20.6 with `paleos`.
+
+**Known limit.** The false flux is smaller, not 0, because the entropy still drops a little at 12 GPa. It grows when the mesh cells get smaller: -7.6 mW m$^{-2}$ at 1300 K with 161 nodes.
+
+??? info "Test details"
+    - Reference: Fourier's law, 0 at uniform temperature.
+    - Tolerance: 8 mW m$^{-2}$ at every node for the 3 temperatures; `paleos` must give more than 15 at 1300 K, which shows that the test tells the 2 entropies apart.
+    - Test id: `tests/interior_struct/test_brg_entropy_tables.py::test_a_mantle_of_uniform_temperature_conducts_almost_no_heat` (slow tier)
+    - Command: `pytest -m reference_pinned tests/interior_struct/test_brg_entropy_tables.py --validation-plots`
+
+## Solidus that Aragog reads
+
+**Why this check exists.** The tables and the solidus curve are written by Zalmoxis and read by Aragog. A different interpolation in the 2 codes, or a curve that belongs to other tables, would melt the mantle at a wrong temperature.
+
+**What it tests.** Aragog reads the entropy of the solidus and then the temperature at that entropy, at 20000 pressures from 1 bar to 350 GPa, for both options. The temperature must be the solidus temperature within 5 K.
+
+**How we know the right answer.** The solidus temperature is the input of the tables: 0.8 times the PALEOS liquidus, a formula in pressure.
+
+**Why it matters.** The solidus sets when the last melt of the magma ocean freezes.
+
+This case has no plot here. The [Zalmoxis page](https://proteus-framework.org/Zalmoxis/Validation/equation_of_state.html#solidus-read-back-from-the-solid-table-for-6-planet-masses) shows the same error for 6 planet masses; Aragog finds a largest error of 0.7 K, at 9.2 GPa.
+
+??? info "Test details"
+    - Reference: 0.8 times the PALEOS liquidus.
+    - Tolerance: 5 K at every pressure.
+    - Test id: `tests/interior_struct/test_brg_entropy_tables.py::test_aragog_reads_the_solidus_at_the_written_solidus` (slow tier)
+    - Command: `pytest tests/interior_struct/test_brg_entropy_tables.py`
+
+## Coverage
+
+`tests/interior_struct/test_brg_entropy.py` checks in the unit tier which entropy a new run and a resumed run use, that the tables of the 2 options have different cache keys, and that the initial thermal state of an accreted planet follows the option.
+
+## Last verified
+2026-12-23
