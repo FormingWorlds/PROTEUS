@@ -83,8 +83,8 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
 
     Physical scenario: five levels given top first whose second level from the
     base repeats the radius of the base. The stored cp belongs to the levels
-    kept. A cp of 0 or NaN at a kept level leaves the column without cp, and
-    the pressures, radii and temperatures as they are.
+    kept. A cp of 0 or NaN at a kept level, or of another shape, leaves the
+    column without cp, and the pressures, radii and temperatures as they are.
     """
     p = np.array([1e1, 1e2, 1e3, 1e4, 1e5])
     r = np.array([6.7e6, 6.6e6, 6.5e6, 6.4e6, 6.4e6])
@@ -98,8 +98,8 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
         other = column_from_arrays(p, r, T, vmr, cp=broken)
         assert 'cp' not in other
         np.testing.assert_array_equal(other['T'], col['T'])
-    with pytest.raises(ValueError, match='differ in length'):
-        column_from_arrays(p, r, T, vmr, cp=cp[1:])
+    for shape in (cp[1:], cp[:, None]):
+        assert set(column_from_arrays(p, r, T, vmr, cp=shape)) == {'p', 'r', 'T', 'vmr'}
 
 
 def test_a_malformed_column_is_refused():
@@ -230,7 +230,7 @@ def test_no_column_is_kept_without_the_dispatcher_or_for_a_transparent_agni():
     np.testing.assert_allclose(atmos_o.escape_profile['p'], p[::-1], rtol=1e-15)
 
 
-def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False):
+def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False, cp=True):
     """Write an atmosphere snapshot with the variables PROTEUS reads, cell centres top first."""
     import netCDF4 as nc
 
@@ -252,7 +252,8 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
             ('tmpl', 'nlev_l', np.interp(np.arange(n + 1) - 0.5, np.arange(n), T)),
         ):
             ds.createVariable(name, 'f8', (dim,))[:] = val
-        ds.createVariable('cp', 'f8', ('nlev_c',))[:] = 1000.0 + np.asarray(T)
+        if cp:
+            ds.createVariable('cp', 'f8', ('nlev_c',))[:] = 1000.0 + np.asarray(T)
         height = 'z' if janus else 'r'
         ds.createVariable(height, 'f8', ('nlev_c',))[:] = r_or_z
         ds.createVariable(height + 'l', 'f8', ('nlev_l',))[:] = np.interp(
@@ -326,6 +327,21 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     assert set(resumed.escape_profile['vmr']) == set(live.escape_profile['vmr'])
     for gas, x in live.escape_profile['vmr'].items():
         np.testing.assert_allclose(resumed.escape_profile['vmr'][gas], x, rtol=1e-15)
+
+
+def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path):
+    """The heat capacity only feeds a diagnostic, so its absence keeps the escape column."""
+    from proteus.atmos_clim.escape_profile import restore_escape_profile
+
+    p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0])
+    hf_all = _resume_case(tmp_path, stale=0)
+    _write_snapshot(tmp_path / 'data', 30.0, p, r, T, {'N2': np.ones(3)}, cp=False)
+    resumed = _fresh_atmos()
+    restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
+    assert resumed.escape_profile_current is True
+    assert 'cp' not in resumed.escape_profile
+    np.testing.assert_allclose(resumed.escape_profile['r'], r[::-1], rtol=1e-15)
 
 
 def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_path):

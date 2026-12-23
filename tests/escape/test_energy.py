@@ -1,9 +1,9 @@
 """Unit tests for ``proteus.escape.energy``, the power a fast gas loss needs over the power at hand.
 
 Invariants checked: the ratio equals the closed form for a constant heat
-capacity; it is linear in the escape rate, falls with the surface temperature,
-and lies between 0 and the value of the lift alone; the branches with an energy
-limit of their own, and a step without escape, record 0.
+capacity and is linear in the escape rate; gas that cools on its way needs less
+power and gas that warms needs more; inside the Hill radius of the planet
+nothing is lifted; the rates with an energy limit of their own record 0.
 """
 
 from __future__ import annotations
@@ -15,12 +15,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
-from scipy.constants import G, R
+from scipy.constants import Avogadro, G, R
 
 from proteus.config._escape import Escape, Zephyrus
-from proteus.escape.dispatcher import REGIME_CODES, run_dispatcher
+from proteus.escape.dispatcher import REGIME_CODES, decode_flags, run_dispatcher
 from proteus.escape.energy import energy_ratio, gas_heat, warn_energy_ratio
-from proteus.utils.constants import gas_list
+from proteus.utils.constants import M_sun, gas_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -30,23 +30,20 @@ STEPS = json.loads(
 M_H2 = 2.016e-3  # kg mol-1
 
 
-def _dispatch(name, vmr=None, cp='stored', **row):
+def _dispatch(name, vmr=None, cp='stored', settings=None, **row):
     """Run the dispatcher on a stored first loss step and return its helpfile row."""
     case = STEPS[name]
     hf_row = {f'{g}_vmr': 0.0 for g in gas_list} | case['row'] | row
-    column = {k: np.array(case['column'][k]) for k in ('p', 'r', 'T', 'cp')}
-    column['vmr'] = {g: np.array(x) for g, x in (vmr or case['column']['vmr']).items()}
+    # AGNI stores its levels from the top; escape reads them from the base.
+    raw = case['column']
+    column = {k: np.array(raw[k])[::-1] for k in ('p', 'r', 'T', 'cp')}
+    column['vmr'] = {g: np.array(x)[::-1] for g, x in (vmr or raw['vmr']).items()}
     if cp is None:
         del column['cp']
     elif cp != 'stored':
         column['cp'] = np.full(column['p'].size, cp)
-    # AGNI stores its levels from the top; escape reads them from the base.
-    order = slice(None, None, -1)
-    column = {k: v[order] for k, v in column.items() if k != 'vmr'} | {
-        'vmr': {g: x[order] for g, x in column['vmr'].items()}
-    }
     config = SimpleNamespace(
-        escape=Escape(module='zephyrus', zephyrus=Zephyrus()),
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(**(settings or {}))),
         star=SimpleNamespace(mass=case['star_mass']),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
@@ -55,12 +52,19 @@ def _dispatch(name, vmr=None, cp='stored', **row):
     return hf_row
 
 
-def _closed_form(row, T_out, mu, heat):
-    """Ratio of a steady stream that gives off ``heat`` [J kg-1], from ``scipy`` constants."""
-    M, R_int, r_h = row['M_planet'], row['R_int'], row['hill_radius']
+def _hill_radius(name):
+    """Hill radius [m] of the whole planet of a stored step, on its circular orbit."""
+    row, star = STEPS[name]['row'], STEPS[name]['star_mass'] * M_sun
+    assert row['eccentricity'] == pytest.approx(0.0, abs=0.0)
+    return row['semimajorax'] * (row['M_planet'] / (3.0 * star)) ** (1.0 / 3.0)
+
+
+def _closed_form(row, r_h, T_out, heat):
+    """Power ratio of a hydrogen stream at T_out [K] that gives off ``heat`` [J kg-1]."""
+    M, R_int = row['M_planet'], row['R_int']
     tide = 0.5 * (R_int / r_h) ** 3
     lift = G * M / R_int * (1.0 + tide) - 1.5 * G * M / r_h
-    need = lift + 0.5 * R * T_out / mu - heat
+    need = lift + 0.5 * R * T_out / M_H2 - heat
     supply = np.pi * r_h**2 * row['F_ins'] + 4.0 * np.pi * R_int**2 * row['F_int']
     return row['esc_rate_total'] * need / supply
 
@@ -71,44 +75,46 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
     """A hydrogen column with constant cp needs the power of the closed form.
 
     Physical scenario: the first loss step of a 0.76 Earth-mass planet whose
-    hydrogen boils off at 2.6e14 kg/s, with cp = 9000 J/kg/K at every level and
+    envelope is replaced by hydrogen, with cp = 9000 J/kg/K at every level and
     surface temperatures of 1500 to 4500 K. Reference: the first law of a steady
     stream, rate (lift + c_s^2 / 2 - cp (T_surf - T_wind)) over the power of
-    the star on the Hill disc and of the interior. Discrimination: the lift
-    alone misses by more than 15 percent, and the potential without the tide by
-    more than 2 percent.
+    the star on the Hill disc and of the interior. Discrimination: leaving
+    out the heat misses by more than 15 percent, and the potential of the planet
+    alone, G M (1/R_int - 1/r_H), by more than 2 percent.
     """
     cp, T_surf = 9.0e3, np.linspace(1500.0, 4500.0, 7)
     vmr = {'H2': np.ones(len(STEPS['g8_7']['column']['p']))}
-    ratio, exact, lift, no_tide = [], [], [], []
+    r_h = _hill_radius('g8_7')
+    ratio, exact, no_heat, planet_only = [], [], [], []
     for T in T_surf:
         row = _dispatch('g8_7', vmr=vmr, cp=cp, T_surf=T)
         assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
         T_wind = row['T_eqm'] / 2**0.25
-        exact.append(_closed_form(row, T_wind, M_H2, cp * (T - T_wind)))
-        lift.append(_closed_form(row, T_wind, M_H2, 0.0))
+        heat = cp * (T - T_wind)
+        exact.append(_closed_form(row, r_h, T_wind, heat))
+        no_heat.append(_closed_form(row, r_h, T_wind, 0.0))
         ratio.append(row['esc_energy_ratio'])
-        extra = G * row['M_planet'] / row['hill_radius'] / 2.0
-        no_tide.append(_closed_form(row, T_wind, M_H2, cp * (T - T_wind) - extra))
+        star = G * row['M_planet'] / r_h * (0.5 - 0.5 * (row['R_int'] / r_h) ** 2)
+        planet_only.append(_closed_form(row, r_h, T_wind, heat - star))
     np.testing.assert_allclose(ratio, exact, rtol=1e-4)
     assert np.all(np.diff(ratio) < 0.0)
-    assert np.all(np.array(lift) / ratio > 1.15)
-    assert np.all(np.array(no_tide) / ratio > 1.02)
+    assert np.all(np.array(no_heat) / ratio > 1.15)
+    assert np.all(np.array(planet_only) / ratio > 1.02)
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.plot(T_surf, exact, '-', label='Closed form')
-        ax.plot(T_surf, lift, '--', label='Lift alone, without the heat of the gas')
+        ax.plot(T_surf, no_heat, '--', label='Without the heat that the gas gives off')
         ax.plot(T_surf, ratio, 'o', label='Dispatcher through PROTEUS')
         ax.set_xlabel(r'Surface temperature $T_\mathrm{surf}$ [K]')
         ax.set_ylabel('Power ratio [1]')
-        ax.set_ylim(0.0, 1.35 * max(lift))
+        ax.set_ylim(0.0, 1.35 * max(no_heat))
         legend = ax.legend(fontsize=8, loc='upper right')
         fig.tight_layout()
         fig.canvas.draw()
-        top_line = ax.transData.transform((T_surf[0], max(lift)))[1]
+        top_line = ax.transData.transform((T_surf[0], max(no_heat)))[1]
         assert legend.get_window_extent().y0 > top_line, 'the legend covers a line'
         return fig
 
@@ -118,7 +124,7 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('name', 'branch', 'expected'),
-    [('g8_7', 'boiloff', 2.4764), ('at_c11', 'roche_overflow', 2.9007)],
+    [('g8_7', 'boiloff', 2.4736), ('at_c11', 'roche_overflow', 2.8541)],
 )
 def test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation(name, branch, expected):
     """The first loss step of 2 coupled runs, one for each branch without an energy limit.
@@ -133,20 +139,29 @@ def test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation(name, branch,
     assert row['esc_rate_total'] == pytest.approx(
         STEPS[name]['row']['esc_rate_total'], rel=1e-3
     )
-    assert row['esc_energy_ratio'] == pytest.approx(expected, rel=0.01)
+    assert row['esc_energy_ratio'] == pytest.approx(expected, rel=2e-3)
     # A diatomic gas with 7/2 R gives off less heat than these hot columns do.
     assert _dispatch(name, cp=None)['esc_energy_ratio'] > 1.02 * row['esc_energy_ratio']
 
 
 def test_a_branch_with_its_own_energy_limit_records_zero():
     """A cold, bound envelope escapes in an energy-limited or hydrostatic branch: no mark."""
-    far = {'semimajorax': 1.5e12, 'hill_radius': 1.0e10, 'T_eqm': 150.0}
+    far = {'semimajorax': 1.5e12, 'T_eqm': 150.0}
     row = _dispatch('g8_7', M_planet=5.972e25, esc_energy_ratio=7.0, **far)
     assert row['esc_rate_total'] > 0.0
     assert row['esc_rate_branch'] not in (
         REGIME_CODES['boiloff'],
         REGIME_CODES['roche_overflow'],
     )
+    assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
+
+
+def test_the_luminosity_capped_residual_records_zero():
+    """ZEPHYRUS reports its capped residual as boil-off, and that rate has an energy limit."""
+    capped = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
+    row = _dispatch('g8_7', settings=capped, F_xuv=1e-3, F_int=1e5, esc_energy_ratio=7.0)
+    assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
+    assert {'bolometric_residual', 'luminosity_capped'} <= set(decode_flags(row['esc_flags']))
     assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
@@ -159,8 +174,7 @@ def test_gas_heat_integrates_the_heat_capacity_along_the_column():
     cp of the top level, and without cp the gas counts as diatomic.
     """
     T = np.linspace(3000.0, 1000.0, 41)
-    kg = M_H2 / 6.02214076e23
-    column = SimpleNamespace(T=T, mmw=np.full(41, kg))
+    column = SimpleNamespace(T=T, mmw=np.full(T.size, M_H2 / Avogadro))
     heat = gas_heat(column, 3000.0, 1000.0, cp=5.0 * T)
     assert heat == pytest.approx(2.5 * (3000.0**2 - 1000.0**2), rel=1e-12)
     below = gas_heat(column, 3000.0, 600.0, cp=5.0 * T)
@@ -171,19 +185,55 @@ def test_gas_heat_integrates_the_heat_capacity_along_the_column():
     assert diatomic == pytest.approx(3.5 * R / M_H2 * 2000.0, rel=1e-4)
 
 
-def _state(mass, radius, rate, F_bol, F_int, T_out):
+@pytest.mark.physics_invariant
+def test_gas_heat_ends_where_the_column_reaches_the_outflow_temperature():
+    """Levels above the outflow add no heat: the integral ends inside a level pair.
+
+    With cp = 5 T the heat from 3000 K to 1510 K is 2.5 (3000^2 - 1510^2) J/kg on
+    a column that goes on to 600 K, and also when its top turns warm again. A
+    column that warms with height takes up the same heat on its way down again.
+    """
+    exact = 2.5 * (3000.0**2 - 1510.0**2)
+    falling = np.linspace(3000.0, 600.0, 25)
+    for T in (falling, np.append(falling, [1300.0, 2500.0, 400.0])):
+        heat = gas_heat(SimpleNamespace(T=T), 3000.0, 1510.0, cp=5.0 * T)
+        assert heat == pytest.approx(exact, rel=1e-12)
+    rising = SimpleNamespace(T=falling[::-1])
+    warmed = gas_heat(rising, 600.0, 1510.0, cp=5.0 * falling[::-1])
+    assert warmed == pytest.approx(-2.5 * (1510.0**2 - 600.0**2), rel=1e-12)
+    assert gas_heat(rising, 900.0, 900.0, cp=5.0 * falling) == pytest.approx(0.0, abs=0.0)
+
+
+def _state(mass, radius, r_hill, rate, F_bol, F_int, T_out):
     """Dispatcher inputs and a boil-off result, reduced to what the ratio reads."""
-    kg = M_H2 / 6.02214076e23
-    profile = SimpleNamespace(T=np.linspace(2000.0, T_out, 5), mmw=np.full(5, kg))
+    profile = SimpleNamespace(T=np.linspace(2000.0, T_out, 5))
     inputs = SimpleNamespace(M_p=mass, R_p=radius, F_bol=F_bol, F_int=F_int, profile=profile)
-    wind = {'T_wind': T_out, 'c_s': np.sqrt(R * T_out / M_H2)}
-    result = SimpleNamespace(rate_branch='boiloff', mdot=rate, diagnostics={'bolometric': wind})
+    diagnostics = {
+        'bolometric': {'T_wind': T_out, 'c_s': np.sqrt(R * T_out / M_H2)},
+        'roche': {'R_hill_periapsis': r_hill},
+    }
+    result = SimpleNamespace(
+        rate_branch='boiloff', mdot=rate, flags={}, diagnostics=diagnostics
+    )
     return inputs, result
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('hill', [1.0, 0.5])
+def test_a_planet_that_fills_its_hill_sphere_lifts_nothing(hill):
+    """At R_int >= r_H only the kinetic energy is left to pay, over the smaller disc."""
+    radius, rate, T_out = 6.0e6, 1.0e14, 1000.0
+    inputs, result = _state(6e24, radius, hill * radius, rate, 1.0e5, 50.0, T_out)
+    supply = np.pi * radius**2 * (hill**2 * 1.0e5 + 4.0 * 50.0)
+    expected = rate * 0.5 * R * T_out / M_H2 / supply
+    ratio = energy_ratio(inputs, result, T_surf=3000.0, cp=np.zeros(5))
+    assert ratio == pytest.approx(expected, rel=1e-12)
+    assert energy_ratio(inputs, result, 3000.0, cp=np.full(5, 1e4)) == pytest.approx(0, abs=0)
+
+
+@pytest.mark.physics_invariant
 def test_the_ratio_is_bounded_and_linear_in_the_rate():
-    """The ratio is finite, not negative, linear in the rate, and at most the lift alone.
+    """The ratio is finite, not negative, linear in the rate, and ordered by the heat.
 
     The Hill radius goes from half the planet radius, where nothing is left to
     lift, to 1e4 radii. Gas that gives off heat never needs more than gas with
@@ -206,29 +256,33 @@ def test_the_ratio_is_bounded_and_linear_in_the_rate():
         cp=st.floats(0.0, 2e4),
     )
     def check(mass, radius, hill, rate, F_bol, F_int, T_out, T_surf, cp):
-        inputs, result = _state(mass, radius, rate, F_bol, F_int, T_out)
+        inputs, result = _state(mass, radius, hill * radius, rate, F_bol, F_int, T_out)
 
         def ratio_at(cp):
-            return energy_ratio(inputs, result, hill * radius, T_surf, cp=np.full(5, cp))
+            return energy_ratio(inputs, result, T_surf, cp=np.full(5, cp))
 
-        ratio, lift = ratio_at(cp), ratio_at(0.0)
-        assert np.isfinite(ratio) and ratio >= 0.0 and lift > 0.0
+        ratio, no_heat = ratio_at(cp), ratio_at(0.0)
+        assert np.isfinite(ratio) and ratio >= 0.0 and no_heat > 0.0
         if T_surf >= T_out:
-            assert ratio <= lift * (1.0 + 1e-12)
+            assert ratio <= no_heat * (1.0 + 1e-12)
         else:
-            assert ratio >= lift * (1.0 - 1e-12)
+            assert ratio >= no_heat * (1.0 - 1e-12)
         result.mdot = 2.0 * rate
-        assert ratio_at(cp) == pytest.approx(2.0 * ratio, rel=1e-9, abs=1e-12 * lift)
+        assert ratio_at(cp) == pytest.approx(2.0 * ratio, rel=1e-9, abs=1e-12 * no_heat)
         result.mdot = 0.0
         assert ratio_at(cp) == pytest.approx(0.0, abs=0.0)
 
     check()
 
 
-@pytest.mark.parametrize(('ratio', 'logged'), [(0.0, False), (1.0, False), (1.01, True)])
+@pytest.mark.parametrize(
+    ('ratio', 'logged'), [(0.0, False), (1.0, False), (1.0001, True), (2.47, True)]
+)
 def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
     """The warning names the ratio and the time, and comes only above 1."""
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
-    assert ('1.01 times the power' in caplog.text) is logged
-    assert ('22' in caplog.text) is logged
+    text = (
+        f'At 22 yr the gas loss needs more power than star and interior give ({ratio:.3g} times'
+    )
+    assert (text in caplog.text) is logged

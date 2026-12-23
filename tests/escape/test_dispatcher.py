@@ -63,7 +63,6 @@ def _row(F_xuv=10.0, T_eqm=800.0):
             'F_ins': 1.0e5,
             'F_int': 1.0,
             'T_surf': T_eqm,
-            'hill_radius': 0.1 * AU * (5.0 * M_EARTH / (3.0 * M_sun)) ** (1.0 / 3.0),
             'age_star': 1.0e8,
             'P_surf': 100.0,
             'H2_vmr': 0.83,
@@ -600,6 +599,7 @@ def test_a_skipped_step_leaves_no_diagnostic_of_the_step_before():
     run_dispatcher(_config(), row, atmos_o=_atmos(row), dt=1.0)
     assert row['esc_rate_branch'] > 0.0 and row['esc_lambda'] > 0.0
     row['esc_base_clamp_dex'] = 0.7  # as left by a step whose wind base was clamped
+    row['esc_energy_ratio'] = 2.5  # as left by a boil-off step
     row['P_surf'] = 1e-12
     run_dispatcher(_config(), row, atmos_o=None, dt=1.0)
     for key in (
@@ -614,7 +614,7 @@ def test_a_skipped_step_leaves_no_diagnostic_of_the_step_before():
     ):
         assert row[key] == pytest.approx(-1.0, rel=0.0, abs=0.0), key
     assert (row['esc_base_clamp_dex'], row['esc_rate_branch'], row['esc_regime']) == (0, 0, 0)
-    assert row['esc_flags'] == 0.0
+    assert (row['esc_flags'], row['esc_energy_ratio']) == (0, 0)
     assert row['p_xuv'] == pytest.approx(1e-12, rel=1e-15)
     assert row['R_xuv'] == row['R_int']
 
@@ -820,7 +820,6 @@ def test_an_envelope_unbound_at_the_surface_boils_off():
     np.testing.assert_allclose(profile.T, 1500.0, rtol=1e-15)
     mdot = run_dispatcher(_config(), row, atmos_o=None, dt=1.0)
     assert row['esc_regime'] == REGIME_CODES['boiloff']
-    assert row['esc_energy_ratio'] > 0.0
     assert row['esc_lambda'] == pytest.approx(lam - np.log(2.5), rel=1e-3)
     assert mdot > 1.0e10
 

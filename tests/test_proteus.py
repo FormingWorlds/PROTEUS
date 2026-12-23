@@ -322,6 +322,17 @@ def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path
 
 
 @pytest.mark.unit
+@pytest.mark.unit
+@pytest.mark.parametrize('ratios, warned', [((0, 2.0, 0.2), True), ((0, 1.0, 0.2), False)])
+def test_a_resume_knows_whether_the_run_warned_of_too_little_power(tmp_path, ratios, warned):
+    """A ratio above 1 in any kept row means that the warning is already in the log."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    history = _make_hf_df().assign(esc_energy_ratio=[0.0, 0.0, *ratios])
+    _resume_with_patches(p, history)
+    assert p.escape_energy_warned is warned
+    assert p.hf_all['esc_energy_ratio'].tolist() == [0.0, 0.0, *ratios]
+
+
 def test_resume_restores_the_escape_column_before_the_first_step(tmp_path):
     """start(resume=True) hands the resumed helpfile to restore_escape_profile.
 
@@ -976,8 +987,8 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
             warned.append(p.escape_energy_warned)
 
     assert warned == [False, True, True]
-    records = [r.getMessage() for r in caplog.records if 'times the power' in r.getMessage()]
-    assert len(records) == 1 and '2 times the power' in records[0]
+    records = [text for text in caplog.messages if 'needs more power' in text]
+    assert len(records) == 1 and '(2 times' in records[0]
 
 
 @pytest.mark.unit
@@ -1104,6 +1115,7 @@ def _make_hf_df():
             'Phi_global': [1.0, 0.9, 0.8, 0.7, 0.6],
             'T_eqm': [255.0] * 5,
             'F_atm': [100.0] * 5,
+            'esc_energy_ratio': [0.0] * 5,
         }
     )
 
