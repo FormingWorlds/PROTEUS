@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-import shutil
 import tomllib
 from pathlib import Path
 
@@ -265,8 +264,8 @@ def test_event_windows():
     frame = pd.DataFrame(
         dict(
             age_star=i * 1e9,
-            H2O_bar=i,
-            N2_bar=5.0,
+            CO2_bar=i,
+            H2_bar=5.0,
             evection_zone=i > 6,
             evection_dt_cap_yr=np.inf,
             Phi_global=(14 - i) / 14,
@@ -284,12 +283,27 @@ def test_event_windows():
     assert suite.event_index(20, frame) == 7
     assert suite.event_index(21, frame) == 9
     with pytest.raises(ValueError, match='usable event'):
-        suite.event_index(15, frame.assign(N2_bar=30.0))
+        suite.event_index(15, frame.assign(H2_bar=30.0))
+    # CO2 must pass H2: a lead from the start does not count, a later return to the lead does.
+    with pytest.raises(ValueError, match='usable event'):
+        suite.event_index(15, frame.assign(H2_bar=-1.0))
+    assert (
+        suite.event_index(15, frame.assign(H2_bar=np.where(i < 7, i - 2 + 4 * (i > 2), 5))) == 7
+    )
+
+
+def test_an_event_needs_four_earlier_steps():
+    """The restart comes 4 steps before the event, so an event in the first 4 steps fails."""
+    frame = pd.DataFrame(dict(evection_zone=np.arange(15) >= 5))
+    assert suite.event_index(20, frame) == 5
+    for first in (0, 1, 4):
+        with pytest.raises(ValueError, match='usable event for case 20'):
+            suite.event_index(20, pd.DataFrame(dict(evection_zone=np.arange(15) >= first)))
 
 
 def test_radius_event():
-    """Find the first structure update that shrinks the partly crystallised planet of case 18."""
-    # Radii in m and melt fractions at the updates of a continuous run to 15,000 yr.
+    """Find the first structure update that shrinks the partly molten planet of case 18."""
+    # Radii (m) and melt fractions of a trial run, plus an invented last update to ignore.
     radius = np.repeat([7491705.0, 7461838.0, 7435996.0, 7420471.0, 7410000.0], [5, 3, 4, 3, 2])
     melt = np.repeat([1.0, 0.992, 0.972, 0.966, 0.95], [8, 2, 2, 3, 2])
     frame = pd.DataFrame(dict(R_int=radius, Phi_global=melt))
@@ -1039,8 +1053,8 @@ def test_control_configuration(case, tmp_path, monkeypatch):
         path.write_text(suite.toml.dumps(config))
         stop = read_config_object(path).params.stop
         assert not stop.iters.enabled and stop.time.enabled
-        # The controls of 10, 11 and 18 end shortly after their events.
-        end = {10: 2.1e6, 11: 2.1e6, 18: 1.5e4}.get(case, 5e9)
+        # The controls of 10, 11, 15 and 18 end shortly after their events.
+        end = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 1.5e4}.get(case, 5e9)
         assert stop.time.maximum == pytest.approx(end)
         return None, 99
 
@@ -1507,15 +1521,16 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
     assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()
 
 
-FULL = 'norma: limit: the fleet holds 128 CPUs; 1 more passes the fleet limit of 128'
-LINE = f"""{FULL}
-norma: position 1 in the line; repeat this command every 5 minutes, \
-20 minutes without a request end the place"""
-LINE_AFTER = """norma: limit: the fleet holds 127 CPUs; \
-3 more go to earlier jobs in the line; 1 more passes the fleet limit of 128
-norma: position 3 in the line after v/run-1, u/run-2; repeat this command every 5 minutes, \
-20 minutes without a request end the place"""
-NOT_QUEUED = 'no job of {name} is queued. Retry with --force (the folder /x/runs/{name} can exist already)'
+WAITING = 'norma: proteus-dev-6 has 20 waiting jobs; submit more when some of them started'
+BUILD = (
+    'norma: b/week01 uses the same folder or install as a job in the pool: '
+    'b/install:main (cluster 9, {state}); wait until it ends, or remove it with norma rm'
+)
+NO_JOB = '\nnorma: no job went to the pool; you can repeat the command'
+UNSURE = """
+norma: no look into the pool either: timed out
+norma: the job is in the pool now, or it never comes. Its FleetId is 0a. Before you repeat \
+the command, run norma status --id 0a: it shows if the job waits, runs or has ended"""
 QOS = (
     'sbatch: error: Batch job submission failed: Job violates accounting/QOS policy '
     "(job submit limit, user's size and/or time limits)"
@@ -1525,54 +1540,35 @@ QOS = (
 @pytest.mark.parametrize(
     ('host', 'code', 'text', 'refused'),
     [
-        ('norma3', 1, FULL, True),
-        ('norma3', 1, LINE, True),
-        ('norma3', 1, LINE_AFTER, True),
+        ('norma3', 1, WAITING, True),
+        ('norma3', 1, BUILD.replace('{state}', 'running'), True),
         (
             'norma3',
             1,
-            'norma: limit: proteus-dev-6 holds 16 CPUs; 1 more passes the bot limit of 16',
-            True,
-        ),
-        (
-            'norma3',
-            1,
-            'norma: limit: 3 CPUs would stay free for other groups; a set leaves at least 40. '
-            'Submit later or use Habrok',
+            BUILD.replace('{state}', 'position 2 in the line, starts by itself'),
             True,
         ),
         ('norma3', 1, 'norma: install a of b is not ready (/x/INSTALL_OK missing)', True),
-        ('norma3', 1, 'norma: install a of b has a queued build; wait until it ends', True),
-        ('norma3', 1, f'norma: no connection to x: timed out; {NOT_QUEUED}', True),
+        ('norma3', 1, f'norma: no connection to x: timed out{NO_JOB}', True),
         (
             'norma3',
             1,
-            f'norma: remote command failed (exit 1): ERROR: a\nERROR: b\n; {NOT_QUEUED}',
+            f'norma: remote command failed (exit 1): ERROR: a\nERROR: b{NO_JOB}',
             True,
         ),
-        ('norma3', 1, f'norma: condor_submit gave no cluster id: a\nb; {NOT_QUEUED}', True),
         ('habrok', 1, QOS, True),
         ('habrok', 1, f'sbatch: error: QOSMaxSubmitJobPerUserLimit\n{QOS}', True),
         # The scheduler can hold a job after each of these answers.
-        ('norma3', 255, FULL, False),
-        ('norma3', 1, 'norma: no connection to x\nnorma: limit: warning only', False),
-        ('norma3', 1, f'norma: no connection to x: timed out\n{FULL}', False),
-        ('norma3', 1, f'{FULL}\nnorma: no connection to x: timed out', False),
+        ('norma3', 255, WAITING, False),
+        ('norma3', 1, f'norma: no connection to x: timed out{UNSURE}', False),
+        ('norma3', 1, f'{NO_JOB.strip()}{UNSURE}', False),
+        ('norma3', 1, f'norma: no connection to x: timed out\n{WAITING}', False),
+        ('norma3', 1, f'{WAITING}\nnorma: no connection to x: timed out', False),
+        ('norma3', 1, BUILD.replace('install:', '').replace('{state}', 'running'), False),
         ('norma3', 1, 'norma: limit: a new kind of limit', False),
-        ('norma3', 1, f'{LINE_AFTER}\nnorma: no connection to x: timed out', False),
-        ('norma3', 1, LINE.replace(' in the line', ' in the queue'), False),
-        ('habrok', 1, LINE, False),
-        ('norma3', 1, f'norma: a new kind of error; {NOT_QUEUED}', False),
-        ('norma3', 1, 'norma: no connection to x: a; no job of {name} is queued.', False),
-        (
-            'norma3',
-            1,
-            f'norma: no connection to x: a; {NOT_QUEUED.replace("of {name}", "of other")}',
-            False,
-        ),
         ('norma3', 1, 'norma: no connection to x: the service is not ready', False),
         ('norma3', 1, QOS, False),
-        ('habrok', 1, FULL, False),
+        ('habrok', 1, WAITING, False),
         ('habrok', 1, f'{QOS}\nsbatch: error: Socket timed out', False),
         ('habrok', 1, 'sbatch: error: Batch job submission failed: Socket timed out', False),
     ],
@@ -1592,8 +1588,7 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
         assert cmd[0] == program and kwargs['stderr'] == subprocess.STDOUT
         key = kwargs['cwd'].name
         if full and sent:
-            name = json.loads((kwargs['cwd'] / 'job.json').read_text())['name']
-            raise subprocess.CalledProcessError(code, cmd, output=text.format(name=name) + '\n')
+            raise subprocess.CalledProcessError(code, cmd, output=text + '\n')
         sent.append(key)
         number = 100 + len(sent)
         return str(number) if host == 'habrok' else f'run x: cluster {number}, folder y'
@@ -1604,19 +1599,18 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
     args += ['--ledger', str(ledger), '--case', '0', '25', '24']
     assert suite.main(args)
     out = capsys.readouterr().out
-    assert text.split('{')[0] in out and ('look by hand' in out) != refused
+    assert text in out and ('look by hand' in out) != refused
     assert sent == ['00-s0']
     left = '25-s0 24-s0' if refused else '24-s0'
     assert f'not submitted: {left}\n' in out
     assert (ledger / '25-s0').exists() != refused
     assert not (ledger / '24-s0').exists()
+    assert len(list(ledger.iterdir())) == (1 if refused else 2)
     first = (ledger / '00-s0/job.json').read_bytes()
     full = False
     monkeypatch.setattr(suite, 'tool_commit', lambda: 'b' * 40)
     if not refused:
-        name = json.loads((ledger / '25-s0/job.json').read_text())['name']
-        answer = (ledger / '25-s0/submission.txt').read_text()
-        assert answer == text.format(name=name) + '\n'
+        assert (ledger / '25-s0/submission.txt').read_text() == text + '\n'
         with pytest.raises(FileExistsError, match='25-s0'):
             suite.main(args)
         assert sent == ['00-s0']
@@ -1629,49 +1623,6 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, ref
     assert len(sent) == 6
     with pytest.raises(FileExistsError, match='00-s0'):
         suite.main([*args, '--data', '/other'])
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ('text', 'kept'),
-    [
-        (LINE, True),
-        (LINE_AFTER, True),
-        (FULL, True),
-        (f'norma: no connection to x: a; {NOT_QUEUED}', False),
-    ],
-)
-def test_repeat_keeps_the_place_in_the_line(tmp_path, monkeypatch, text, kept):
-    """Repeat a refused job under its name, unless its remote folder can exist."""
-    import subprocess
-
-    names, full = [], True
-
-    def scheduler(*cmd, **kwargs):
-        """Record the name of each request, and accept it when the queue has room."""
-        if cmd[0] == 'git':
-            return 'a' * 40
-        names.append(cmd[cmd.index('--name') + 1])
-        assert json.loads((kwargs['cwd'] / 'job.json').read_text())['name'] == names[-1]
-        if full:
-            raise subprocess.CalledProcessError(
-                1, cmd, output=text.format(name=names[-1]) + '\n'
-            )
-        return 'run x: cluster 7, folder y'
-
-    monkeypatch.setattr(suite, 'run', scheduler)
-    ledger = tmp_path / 'week01'
-    args = ['submit', '--ref', 'main', '--install', 'main', '--host', 'norma3']
-    args += ['--ledger', str(ledger), '--case', '25']
-    assert suite.main(args) and suite.main(args)
-    full = False
-    assert not suite.main(args)
-    assert len(names) == 3 and len(set(names)) == (1 if kept else 3)
-    # An accepted job owns its remote folder, so a retry needs a new name.
-    shutil.rmtree(ledger / '25-s0')
-    assert not suite.main(args)
-    assert names[3] not in names[:3]
-    assert [f.name for f in ledger.iterdir()] == ['25-s0']
 
 
 def test_depleted_inventory(capsys):
@@ -2688,7 +2639,7 @@ def test_stop_boundaries(case, code, change, expected):
         assert _outcome(suite.check_end, rows, case, code, stop) == 'accepted'
 
 
-def test_late_escape_requires_preparation(tmp_path):
+def test_case_18_requires_preparation(tmp_path):
     """Case 18 starts with a search for its event."""
     args = ['submit', '--ref', 'HEAD', '--host', 'habrok', '--case', '18']
     assert 18 in suite.EVENTS
