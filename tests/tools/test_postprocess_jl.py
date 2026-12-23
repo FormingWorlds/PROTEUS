@@ -1,6 +1,6 @@
 """Unit tests for the stellar spectrum and the planet of each snapshot in ``tools/postprocess.jl``.
 
-The script needs AGNI and a full run, so each test runs 1 function of it alone, in a Julia
+The script needs AGNI and a full run, so each test runs 1 or 2 functions of it alone, in a Julia
 process without packages.
 """
 
@@ -18,20 +18,24 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 SCRIPT = Path(__file__).parents[2] / 'tools' / 'postprocess.jl'
 
 
-def _run(function, code):
-    """Text that the Julia `code` prints, with `function` of the script in place of FUNCTION."""
+def _run(code):
+    """Text that the Julia `code` prints, with the function f of the script for each FUNCTION f."""
     if shutil.which('julia') is None:
         pytest.skip('needs julia')
-    found = re.search(rf'^function {function}\(.*?^end$', SCRIPT.read_text(), flags=re.M | re.S)
-    assert found, f'tools/postprocess.jl has no function {function}'
-    command = ['julia', '--startup-file=no', '-e', code.replace('FUNCTION', found[0])]
+
+    def source(match):
+        found = re.search(rf'^function {match[1]}\(.*?^end$', SCRIPT.read_text(), re.M | re.S)
+        assert found, f'tools/postprocess.jl has no function {match[1]}'
+        return found[0]
+
+    command = ['julia', '--startup-file=no', '-e', re.sub(r'FUNCTION (\S+)', source, code)]
     return subprocess.check_output(command, stderr=subprocess.PIPE, text=True)
 
 
 def _star_paths(years, spfile=''):
     """Spectrum file of each snapshot time in `years` [yr], with spectra of 0, 10, 100 and 1000 yr."""
     call = f'star_paths("data", [0, 10, 100, 1000], {years}, "{spfile}")'
-    return _run('star_paths', f'FUNCTION\nprint(join({call}, " "))').split(' ')
+    return _run(f'FUNCTION star_paths\nprint(join({call}, " "))').split(' ')
 
 
 def test_each_snapshot_gets_the_newest_spectrum_written_before_it():
@@ -69,7 +73,7 @@ Dataset(path, mode) = Dict(
     "tmpl" => [650.0, 750.0, 850.0], "pl" => [1.0, 3.0, 7.0],
     "planet_radius" => [1.2e7], "surf_gravity" => [5.0],
 )
-FUNCTION
+FUNCTION update_atmos_from_nc!
 atmos = atmosphere.Atmos_t(
     1.0, 1.0, 1.0, zeros(3), zeros(2), zeros(3), zeros(2), 0.0,
     Dict("H2" => zeros(2), "N2" => zeros(2)), 6e6, 10.0, 5.4e24, []
@@ -84,7 +88,7 @@ def test_each_snapshot_has_its_own_planet():
     """The layers of a later snapshot are computed with the planet radius, surface gravity, mass
     M = g R^2 / G and surface pressure of its file, not with those of the first, and it has the
     gases of its file."""
-    values = _run('update_atmos_from_nc!', SNAPSHOT).split(' ')
+    values = _run(SNAPSHOT).split(' ')
     radius, gravity, mass, p_surf, *gas = map(float, values)
     assert (radius, gravity) == (pytest.approx(1.2e7), pytest.approx(5.0))
     assert mass == pytest.approx(5.0 * 1.2e7**2 / 6.6743e-11)
@@ -92,13 +96,15 @@ def test_each_snapshot_has_its_own_planet():
     assert gas == pytest.approx([0.3, 0.4, 0.7, 0.6])
 
 
-# Stand-ins for AGNI and for the files, which print each setup, update and calculation
+# Stand-ins for AGNI, the snapshots and the search of files, which print each setup, update and
+# calculation
 LOOP = """
 using Dates, Logging, Printf
 global_logger(NullLogger())
 name(path) = splitext(basename(path))[1]
-glob(pattern, folder) = filter(endswith(pattern[2:end]), readdir(folder, join=true))
-star_paths(folder, stars, years, spfile) = [t < 15 ? "star0" : "star10" for t in years]
+ENV["FWL_DATA"] = "fwl"
+glob(pattern, folder) = startswith(folder, "fwl") ? ["r1/Proudspire.sf"] :
+    filter(endswith(pattern[2:end]), readdir(folder, join=true))
 const OrderedDict = Dict
 MinLevelLogger(args...) = NullLogger()
 Dataset(path, mode) = (attrib = Dict(),)
@@ -112,34 +118,35 @@ module energy
 end
 bands = [Symbol(:band_, d, :_, w) for d in (:u, :d, :n) for w in (:lw, :sw)]
 function setup_atmos_from_nc!(folder, file, spectral, star)
-    print("setup $(name(file)) $(name(star)) ")
+    print("setup $(name(file)) star $(name(star)) $(name(spectral)) ")
     fields = (; (key => ones(1, 1) for key in (bands..., :contfunc_band))...)
     meta = (AGNI_VERSION="", SOCRATES_VERSION="", spectral_file="", star_file="")
     return (; nlev_c=1, nbands=1, bands_min=[0.0], bands_max=[1.0], fields..., meta...), ""
 end
 update_atmos_from_nc!(atmos, file) = print("update $(name(file)) ")
-FUNCTION
-postproc("OUTPUT", SAMPLES, "own.sf")
+FUNCTION star_paths
+FUNCTION postproc
+for (samples, spectral) in ((-1, ""), (2, ""), (-1, "own.sf"))
+    postproc("OUTPUT", samples, spectral)
+    println()
+end
 """
 
 
 def test_each_snapshot_is_computed_with_its_star_and_its_planet(tmp_path):
     """The run loop sets AGNI up with the star of the first snapshot and again at each snapshot
-    whose star differs from the one before. Each snapshot is read before its light is computed."""
+    that has a newer spectrum, 15 yr here, also when it takes the first and the last snapshot
+    only. A spectral file of the user gets 1 setup and no star. Each snapshot is read before its
+    light is computed."""
     (tmp_path / 'data').mkdir()
-    for year in (0, 10, 20, 30):
-        (tmp_path / 'data' / f'{year}_atm.nc').touch()
-    code = LOOP.replace('OUTPUT', str(tmp_path))
-    assert _run('postproc', code.replace('SAMPLES', '-1')).split('run ') == [
-        'setup 0_atm star0 update 0_atm ',
-        'update 10_atm ',
-        'setup 20_atm star10 update 20_atm ',
-        'update 30_atm ',
-        '',
-    ]
-    first_and_last = [
-        'setup 0_atm star0 update 0_atm ',
-        'setup 30_atm star10 update 30_atm ',
-        '',
-    ]
-    assert _run('postproc', code.replace('SAMPLES', '2')).split('run ') == first_and_last
+    for name in ('0_atm.nc', '10_atm.nc', '20_atm.nc', '30_atm.nc', '0.sflux', '15.sflux'):
+        (tmp_path / 'data' / name).touch()
+    every, first_and_last, own = _run(LOOP.replace('OUTPUT', str(tmp_path))).splitlines()
+    first = 'setup 0_atm star 0 Proudspire update 0_atm run '
+    assert every == (
+        f'{first}update 10_atm run setup 20_atm star 15 Proudspire update 20_atm run '
+        'update 30_atm run '
+    )
+    assert first_and_last == f'{first}setup 30_atm star 15 Proudspire update 30_atm run '
+    updates = ''.join(f'update {year}_atm run ' for year in (0, 10, 20, 30))
+    assert own == f'setup 0_atm star  own {updates}'
