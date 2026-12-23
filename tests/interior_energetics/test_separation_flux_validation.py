@@ -1,7 +1,7 @@
 """
 Validation of the separation flux of Aragog between 2 cells of a coupled run.
 
-Invariant: the flux between 2 cells is the lowest value of the flux law between their melt
+Invariant: the heat flux between 2 cells is the lowest value of the flux law between their melt
 fractions where the upper cell holds more melt, else the highest. The tool that stores the data:
 ``tools/verification/separation_flux/two_cells.py``. The stored runs:
 ``test_separation_flux_runs.py``. See
@@ -24,6 +24,8 @@ CONFIG = _ROOT / 'tools' / 'verification' / 'separation_flux' / 'cold.toml'
 # the 2 cells, for the states at 39,392 and 39,655 yr [W/m^2]; and their melt fractions.
 DEPOSIT_FLUX = (1649.8816, 1582.4343)
 DEPOSIT_CELLS = ((0.7979462114, 0.9119755677), (0.7933795267, 0.9077972276))
+# Lower and upper melt fraction of cells on 1 side of the peak of the law, at about 0.855.
+ONE_SIDE = ((0.70, 0.80), (0.80, 0.75), (0.88, 0.94), (0.95, 0.90))
 
 
 @pytest.fixture
@@ -53,23 +55,32 @@ def deposit(tmp_path, monkeypatch):
 
 def _two_cell_problem(eos):
     """Function of a stored state and the melt fractions of its lower and upper cell. It returns
-    the separation heat flux of Aragog between the cells [W/m^2], with the phase parameters of the
-    configuration of the run, and the flux law of the node as a function of melt fractions."""
+    the heat flux [W/m^2] that separation adds in Aragog at the 3 faces, with the phase parameters
+    of the configuration of the run and the peak that a solve stores, and the flux law of the node
+    [W/m^2] at the melt fractions ``x``."""
+    import equinox as eqx
     import jax
     import jax.numpy as jnp
-    from aragog.jax.phase import MeshArrays, compute_fluxes, evaluate_phase, separation_law
+    from aragog.jax.phase import (
+        MeshArrays,
+        compute_fluxes,
+        evaluate_phase,
+        separation_law,
+        with_separation_peak,
+    )
 
     from proteus.config import read_config_object
     from proteus.interior_energetics.aragog_phase import build_jax_phase_params
 
     params = build_jax_phase_params(read_config_object(CONFIG))
+    without = eqx.tree_at(lambda p: p.grav_sep, params, 0.0)
 
     @jax.jit
     def evaluate(state, melt, x):
-        _, P_node, gravity, *P_cells = state[:5]
-        P_cells = jnp.stack(P_cells)
-        radii = 6.0e6 + 4.0e4 * jnp.arange(3.0)
-        slope = jnp.array([[-1.0, 1.0]] * 3) / 4.0e4
+        P_node, gravity, P_cells = state[1], state[2], state[3:5]
+        cell_width = 4.0e4  # m
+        radii = 6.0e6 + cell_width * jnp.arange(3.0)
+        slope = jnp.array([[-1.0, 1.0]] * 3) / cell_width
         mesh = MeshArrays(
             d_dr_matrix=slope,
             quantity_matrix=jnp.array([[1.0, 0.0], [0.5, 0.5], [0.0, 1.0]]),
@@ -79,7 +90,7 @@ def _two_cell_problem(eos):
             mixing_length=jnp.zeros(3),
             mixing_length_sq=jnp.zeros(3),
             mixing_length_cu=jnp.zeros(3),
-            radii_stag=radii[:2] + 2.0e4,
+            radii_stag=radii[:2] + 0.5 * cell_width,
             P_stag=P_cells,
             P_basic=jnp.stack([P_cells[0], P_node, P_cells[1]]),
             gravity=jnp.full(3, gravity),
@@ -87,12 +98,16 @@ def _two_cell_problem(eos):
         )
         solidus, liquidus = eos.solidus_entropy(P_cells), eos.liquidus_entropy(P_cells)
         entropy = solidus + melt * (liquidus - solidus)
-        found = compute_fluxes(entropy, 0.0, eos, params, mesh, jnp.zeros(2)).mass_flux
+        mesh = with_separation_peak(mesh, eos, params)
+        heat, heat_without = (
+            compute_fluxes(entropy, 0.0, eos, p, mesh, jnp.zeros(2)).heat_flux
+            for p in (params, without)
+        )
         node = P_node[None]
         middle = 0.5 * (eos.solidus_entropy(node) + eos.liquidus_entropy(node))
         latent_heat = evaluate_phase(eos, params, node, middle).latent_heat
         law = separation_law(eos, params, mesh)(x[:, None])[:, 0]
-        return found * latent_heat, law * latent_heat
+        return heat - heat_without, law * latent_heat
 
     return lambda state, melt, x: tuple(
         np.asarray(v) for v in evaluate(state, jnp.asarray(melt), x)
@@ -104,11 +119,13 @@ def _two_cell_problem(eos):
 def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
     deposit, validation_plot
 ):
-    """At the top of a mush of 2 stored states the flux of Aragog equals the lowest value of
+    """At the top of a mush of 2 stored states the heat flux of Aragog equals the lowest value of
     the flux law between the 2 cells to 0.1 W/m^2; the law at the mean melt fraction gives over
     300 W/m^2 more. With the melt fractions of the 2 cells exchanged it equals the highest value,
-    over 300 W/m^2 above the law at both cells. With a clear upper cell it is 0, although the law
-    at the lower cell stays above 1 kW/m^2. No flux passes the outer faces."""
+    over 300 W/m^2 above the law at both cells. For 2 cells on the same side of the peak it equals
+    the lowest or highest value too, over 100 W/m^2 from the law at the other cell. With a clear
+    upper cell it is 0, although the law at the lower cell stays above 1 kW/m^2. The heat flux at
+    the 2 outer faces is exactly the one without separation."""
     eos, states = deposit
     flux = _two_cell_problem(eos)
     for state, expected, cells in zip(states, DEPOSIT_FLUX, DEPOSIT_CELLS, strict=True):
@@ -120,11 +137,18 @@ def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
         assert melt == pytest.approx(cells, abs=1e-9)
         between = np.linspace(*melt, 16385)
         found, law = flux(state, melt, between)
-        assert found == pytest.approx([0.0, expected, 0.0], abs=0.1)
-        assert law[law.size // 2] > expected + 300.0
+        assert found[1] == pytest.approx(expected, abs=0.1)
+        at_mean = law[law.size // 2]
+        assert at_mean > expected + 300.0
         exchanged, _ = flux(state, melt[::-1], between)
-        assert exchanged == pytest.approx([0.0, law.max(), 0.0], abs=0.1)
+        assert exchanged[1] == pytest.approx(law.max(), abs=0.1)
         assert law.max() > max(law[0], law[-1]) + 300.0
+        assert not found[[0, 2]].any() and not exchanged[[0, 2]].any()
+        for pair in ONE_SIDE:
+            one_side, part = flux(state, pair, np.linspace(*pair, 16385))
+            solution = part.min() if pair[0] < pair[1] else part.max()
+            assert one_side == pytest.approx([0.0, solution, 0.0], abs=0.1)
+            assert abs(part[0] - part[-1]) > 100.0
         clear, _ = flux(state, [melt[0], 1.0 + 1e-3], between)
         assert not clear.any()
         assert law[0] > 1000.0
@@ -138,14 +162,7 @@ def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
         ax.plot(grid, curve, color='C0', label='flux law at the face')
         ax.axhline(expected, ls='--', lw=1, color='C2', label='2-cell solution')
         ax.plot(melt, law[[0, -1]], 'o', ms=9, mfc='none', color='C1', label='the 2 cells')
-        ax.plot(
-            melt.mean(),
-            law[law.size // 2],
-            's',
-            mfc='none',
-            color='C4',
-            label='flux at the mean',
-        )
+        ax.plot(melt.mean(), at_mean, 's', mfc='none', color='C4', label='flux at the mean')
         ax.plot(melt[:1], found[1:2], 'x', ms=7, mew=2, color='C3', label='Aragog')
         ax.set_xlabel('melt fraction')
         ax.set_ylabel('heat flux [W m$^{-2}$]')

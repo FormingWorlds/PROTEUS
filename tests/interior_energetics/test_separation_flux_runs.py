@@ -21,13 +21,34 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 _ROOT = Path(__file__).parents[2]
 _TOOL = _ROOT / 'tools' / 'verification' / 'separation_flux' / 'clear_magma.py'
 RUNS = _ROOT / 'tests' / 'data' / 'separation_flux' / 'clear_magma.npz'
-# Per planet, from the stored runs: the steps with each flux, the end [yr], the steps with a clear
-# top over a mush, the largest separation flux [W/m^2] and the last top temperatures [K].
+# Measured on the stored runs; a pair holds the run with the flux of the 2 cells, then the other.
 RECORD = {
-    'oxidised': ((50, 40), 165000.0, 50, 20876.1, (2334.544, 2327.342)),
-    'cold': ((100, 100), 46000.0, 92, 24338.4, (2103.671, 2103.670)),
+    'oxidised': {
+        'steps': (50, 40),
+        'steps with a flux': (50, 40),
+        'steps with a clear top over a mush': 50,
+        'end': 165000.0,  # yr
+        'largest flux': (20876.09, 23957.21),  # W/m^2
+        'largest flux of a missing phase': 3511.631,  # W/m^2, of the other flux
+        'last top temperature': (2334.544, 2327.342),  # K
+        'largest temperature difference': 246.29,  # K, at one time
+    },
+    'cold': {
+        'steps': (100, 100),
+        'steps with a flux': (92, 92),
+        'steps with a clear top over a mush': 92,
+        'end': 46000.0,
+        'largest flux': (24338.43, 24347.61),
+        'largest flux of a missing phase': 2537.811,
+        'last top temperature': (2103.671, 2103.670),
+        'largest temperature difference': 0.1225,
+    },
 }
-SOLIDUS, LIQUIDUS = np.array([1000.0, 1000.0]), np.array([2000.0, 1900.0])  # at 1 and 2 Pa
+CURVES = {  # J/kg/K at 1 and 2 Pa
+    'curve_P': np.array([1.0, 2.0]),
+    'solidus': np.array([1000.0, 1000.0]),
+    'liquidus': np.array([2000.0, 1900.0]),
+}
 
 
 @pytest.fixture(scope='module')
@@ -46,8 +67,7 @@ def measure(tool, tmp_path):
         S, J = np.array(S, float), np.array(J, float)
         case = {'time': np.arange(len(S)), 'P': np.ones_like(S), 'T_top': S[:, -1]}
         case |= {'S': S, 'J': J} | arrays
-        curves = {'curve_P': np.array([1.0, 2.0]), 'solidus': SOLIDUS, 'liquidus': LIQUIDUS}
-        np.savez(tmp_path / 'case.npz', **curves, **{f'x.{k}': v for k, v in case.items()})
+        np.savez(tmp_path / 'case.npz', **CURVES, **{f'x.{k}': v for k, v in case.items()})
         return tool['steps'](tmp_path / 'case.npz', 'x')
 
     return run
@@ -60,10 +80,13 @@ def measure(tool, tmp_path):
         ([2300.0, 2050.0, 2020.0], [1500.0, 2045.0, 2040.0], -10.0),
         # the liquidus of the highest mush cell (1950 at 1.5 Pa), not of the lowest (1900)
         ([1800.0, 1850.0, 1940.0], [1500.0, 1800.0, 2010.0], 60.0),
+        # the mush at the bottom, not the solid cell above it (liquidus 1950)
+        ([1800.0, 950.0, 1940.0], [1500.0, 900.0, 2040.0], 100.0),
         ([2300.0, 2050.0, 2020.0], [2300.0, 2045.0, 2040.0], np.nan),  # no mush
+        ([900.0, 900.0, 2020.0], [900.0, 900.0, 2040.0], np.nan),  # solid, no mush
         ([1500.0, 1500.0, 1500.0], [1500.0, 1500.0, 1500.0], np.nan),  # no clear top
     ],
-    ids=['start entropy', 'liquidus', 'all clear', 'all mush'],
+    ids=['start entropy', 'liquidus', 'solid cell', 'all clear', 'no mush', 'all mush'],
 )
 def test_the_bound_of_a_step_is_the_value_worked_out_by_hand(measure, start, end, excess):
     """The excess of a clear top cell over a mush is its entropy minus the larger of the liquidus
@@ -82,6 +105,10 @@ def test_the_bound_of_a_step_is_the_value_worked_out_by_hand(measure, start, end
         (1500.0, 2100.0, 7.0, 7.0),  # crystals out of a clear cell
         (1500.0, 900.0, -7.0, 7.0),  # dense melt out of a solid cell
         (2100.0, 1500.0, -7.0, 7.0),  # light crystals out of a clear cell
+        (1000.0, 1500.0, 7.0, 7.0),  # the same at exactly the solidus or the liquidus
+        (1500.0, 2000.0, 7.0, 7.0),
+        (1500.0, 1000.0, -7.0, 7.0),
+        (2000.0, 1500.0, -7.0, 7.0),
         (2100.0, 1500.0, 7.0, 0.0),
         (900.0, 1500.0, -7.0, 0.0),
         (1500.0, 1600.0, 7.0, 0.0),
@@ -101,32 +128,57 @@ def test_a_missing_phase_is_the_one_that_the_flux_takes_out(
 @pytest.mark.parametrize(
     ('arrays', 'message'),
     [
-        ({'S': np.array([[1500.0, 2100.0], [1500.0, np.nan]])}, 'not finite'),
-        ({'P': np.array([[1.0, 1.0], [np.inf, 1.0]])}, 'not finite'),
-        ({'T_top': np.array([2000.0, np.nan])}, 'not finite'),
-        ({'J': np.array([[np.nan], [np.nan]])}, 'not finite'),
-        ({'time': np.array([1.0, 1.0])}, 'do not rise'),
-        ({'time': np.array([2.0, 1.0])}, 'do not rise'),
+        ({'S': [[1500.0, 2100.0], [1500.0, np.nan]]}, 'not finite'),
+        ({'P': [[1.0, 1.0], [np.inf, 1.0]]}, 'not finite'),
+        ({'T_top': [2000.0, np.nan]}, 'not finite'),
+        ({'J': [[np.nan], [np.nan]]}, 'not finite'),
+        ({'time': [1.0, 1.0]}, 'do not rise'),
+        ({'time': [2.0, 1.0]}, 'do not rise'),
+        ({'J': [[np.nan] * 2, [0.0] * 2]}, 'shapes'),
+        ({'P': [[1.0], [1.0]]}, 'shapes'),
+        ({'T_top': [2000.0]}, 'shapes'),
     ],
 )
 def test_a_run_with_a_broken_array_is_refused(measure, arrays, message):
-    """A NaN or an infinity, which would hide a flux of a missing phase, and times that do not
-    rise stop the measurement and name the case."""
+    """A NaN or an infinity, which would hide a flux of a missing phase, times that do not rise,
+    and shapes that do not fit together stop the measurement and name the case."""
     good = {'S': [[1500.0, 2100.0]] * 2, 'J': [[np.nan], [0.0]]}
     assert len(measure(**good)) == 1
     with pytest.raises(ValueError, match=f'x.*{message}'):
         measure(**good | arrays)
 
 
-def test_a_liquidus_at_the_solidus_is_refused(tool):
-    """A cell without a melting interval has no melt fraction."""
-    curves = {'curve_P': np.array([1.0, 2.0]), 'solidus': SOLIDUS, 'liquidus': SOLIDUS}
-    with pytest.raises(ValueError, match='liquidus must lie above the solidus'):
-        tool['melt_fraction'](np.array([1.0]), np.array([1500.0]), curves)
-    melt, _ = tool['melt_fraction'](
-        np.array([1.0]), np.array([1500.0]), curves | {'liquidus': LIQUIDUS}
-    )
+@pytest.mark.parametrize(
+    'curve',
+    [
+        {'liquidus': CURVES['solidus']},
+        {'liquidus': np.full(2, np.inf)},
+        {'liquidus': np.full(2, np.nan)},
+        {'solidus': np.full(2, -np.inf)},
+    ],
+    ids=['no melting interval', 'infinite liquidus', 'nan liquidus', 'infinite solidus'],
+)
+def test_phase_curves_without_a_finite_melting_interval_are_refused(tool, curve):
+    """A melt fraction needs a finite liquidus above a finite solidus. An infinite curve would
+    hide a flux of a missing phase."""
+    P, S = np.array([1.0]), np.array([1500.0])
+    melt, _ = tool['melt_fraction'](P, S, CURVES)
     assert melt == pytest.approx([0.5], abs=1e-12)
+    with pytest.raises(ValueError, match='finite liquidus above a finite solidus'):
+        tool['melt_fraction'](P, S, CURVES | curve)
+
+
+def test_phase_curves_on_different_pressures_are_refused(tool, tmp_path):
+    """The 2 curves are stored with 1 set of pressures, so their files must have the same one."""
+    layout = '# SPIDER\n# 2\n#\n#\n# 2.0 10.0\n{} 100.0\n{} 200.0\n'
+    (tmp_path / 'solidus_P-S.dat').write_text(layout.format(0.5, 1.0))
+    (tmp_path / 'liquidus_P-S.dat').write_text(layout.format(0.5, 1.0))
+    curves = tool['read_curves'](tmp_path)
+    assert curves['curve_P'] == pytest.approx([1.0, 2.0], rel=1e-12)
+    assert curves['liquidus'] == pytest.approx([1000.0, 2000.0], rel=1e-12)
+    (tmp_path / 'liquidus_P-S.dat').write_text(layout.format(0.5, 1.1))
+    with pytest.raises(ValueError, match='different pressures'):
+        tool['read_curves'](tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -157,14 +209,33 @@ def test_separation_never_heats_the_clear_magma_of_a_coupled_run(tool, planet, v
     each step with the flux of the 2 cells; with the other flux the oxidised magma gains over
     20 J/kg/K in 1 step."""
     cells, face = (tool['steps'](RUNS, f'{planet}_{flux}') for flux in ('cells', 'face'))
-    rows, end, clear, largest, T_top = RECORD[planet]
-    assert (len(cells), len(face)) == rows
-    assert (cells.time.iloc[-1], face.time.iloc[-1]) == pytest.approx((end, end), rel=1e-9)
-    with np.load(RUNS) as data:  # both runs of a planet start from the same state
-        assert np.array_equal(data[f'{planet}_cells.S'][0], data[f'{planet}_face.S'][0])
-    assert cells.excess.notna().sum() == clear
-    assert cells.largest.max() == pytest.approx(largest, rel=1e-3)
-    assert (cells.T_top.iloc[-1], face.T_top.iloc[-1]) == pytest.approx(T_top, abs=0.01)
+    record = RECORD[planet]
+    assert (len(cells), len(face)) == record['steps']
+    assert (
+        tuple((run.largest > 0).sum() for run in (cells, face)) == record['steps with a flux']
+    )
+    assert cells.excess.count() == record['steps with a clear top over a mush']
+    assert [run.time.iloc[-1] for run in (cells, face)] == pytest.approx(
+        [record['end']] * 2, rel=1e-9
+    )
+    largest = [cells.largest.max(), face.largest.max(), face.missing.max()]
+    assert largest == pytest.approx(
+        [*record['largest flux'], record['largest flux of a missing phase']], rel=1e-5
+    )
+    last = [run.T_top.iloc[-1] for run in (cells, face)]
+    assert last == pytest.approx(record['last top temperature'], abs=0.01)
+    with np.load(RUNS) as data:
+        states = [
+            [data[f'{planet}_{flux}.{k}'] for k in ('time', 'T_top', 'P', 'S')]
+            for flux in ('cells', 'face')
+        ]
+    for first, second in zip(*states, strict=True):  # both runs start from the same state
+        assert np.array_equal(first[0], second[0])
+    times = np.union1d(states[0][0], states[1][0])
+    top_cells, top_face = (np.interp(times, time, top) for time, top, *_ in states)
+    assert np.abs(top_cells - top_face).max() == pytest.approx(
+        record['largest temperature difference'], rel=1e-3
+    )
     assert cells.excess.max() <= 0.1
     assert not cells.missing.any()
     assert face.missing.max() > 1000.0
