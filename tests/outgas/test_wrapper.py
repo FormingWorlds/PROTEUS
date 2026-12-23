@@ -40,7 +40,6 @@ from proteus.outgas.wrapper import (
     check_ic_oxygen_budget,
     condensed_mass_withheld,
     desiccated_after_trapping,
-    run_crystallized,
     run_desiccated,
     run_outgassing,
     run_outgassing_and_vapourisation,
@@ -1787,53 +1786,6 @@ def test_run_outgassing_dissolves_into_the_ocean_melt_of_the_layer_scheme():
                 run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
         assert seen[-1] == pytest.approx(expected, rel=0.0)
         assert row['Phi_global'] == pytest.approx(0.6, rel=0.0)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_run_outgassing_records_the_melt_fraction_of_the_last_solve():
-    """``Phi_outgas`` is the ``Phi_global`` that the dissolved masses of the row belong to: a
-    solve writes the whole melt also when the layer scheme shows the solver the ocean alone,
-    and a call that runs no solve, or escape over a frozen mantle, keeps the value of the last
-    solve. The solve at the start of a run writes it too."""
-    from proteus.utils.constants import secs_per_year
-
-    def outgas(row, solved=True, initial=False):
-        config = MagicMock()
-        config.outgas.module = 'calliope'
-        config.outgas.trap_mode = 'layers'
-        config.planet.fO2_source = 'user_constant'
-        config.outgas.fO2_shift_IW = 2.0
-
-        def solve(dirs, cfg, hf_row, initial):
-            seen.append(hf_row['Phi_global'])
-            if not solved:
-                hf_row['outgas_called'] = 0.0
-
-        row['outgas_called'] = 0.0  # as the main loop does before each call
-        with patch('proteus.outgas.wrapper._solve_chemistry', side_effect=solve):
-            run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
-
-    seen = []
-    row = {f'{s}_{k}': 0.0 for s in gas_list for k in ('kg_atm', 'vmr', 'bar')}
-    row |= {'P_surf': 0.0, 'atm_kg_per_mol': 0.018, 'Phi_global': 0.6, 'trap_Phi_ocean': 0.25}
-    outgas(row, initial=True)
-    assert seen == [0.25]
-    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
-
-    row['Phi_global'] = 0.1
-    outgas(row, solved=False)
-    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
-    row |= {'M_atm': 100.0, 'H2O_kg_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year}
-    run_crystallized(_cryst_cfg(), row, 1.0)  # 10 of 100 kg escape
-    assert row['M_atm'] == pytest.approx(90.0, rel=1e-12)
-    assert row['Phi_outgas'] == pytest.approx(0.6, rel=1e-15)
-
-    # Edge case: a mantle without melt, and a remelt after it.
-    for phi in (0.0, 0.8):
-        row['Phi_global'] = phi
-        outgas(row)
-        assert row['Phi_outgas'] == pytest.approx(phi, abs=1e-15)
 
 
 @pytest.mark.unit

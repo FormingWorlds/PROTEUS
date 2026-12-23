@@ -177,7 +177,7 @@ def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_so
     law = 524e-6 * hf_row['H2O_bar'] ** 0.5
 
     def water_fraction(phi):
-        row = hf_row | {'Phi_global': phi}
+        row = hf_row | {'_Phi_global_prev': 0.2, 'Phi_global': phi}
         return build_volatile_profile(row, 'PALEOS:MgSiO3').w_liquid['PALEOS:H2O']
 
     for phi in (0.2, 0.05, 1e-6):

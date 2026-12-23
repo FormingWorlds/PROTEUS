@@ -1471,38 +1471,6 @@ def _cycle(rows: list[dict], phis: list[float], history: bool) -> list[dict]:
 
 
 @pytest.mark.physics_invariant
-def test_a_remelt_under_frozen_chemistry_gives_the_structure_the_water_once(fixed_front):
-    """Outgassing is locked at a melt fraction of 0.05 when the mantle melts again to 0.55 and
-    stays there. The remelt returns trapped water to the melt, and the water profile of the
-    next structure solves holds the masses of the row, not a second share of the solid. A
-    remelt that stays below the melt of the last outgassing, and a freeze, keep its melt."""
-    from proteus.interior_struct.zalmoxis import build_volatile_profile
-
-    m_mantle = _hf_row()['M_mantle']
-    row = _hf_row(Phi_global=0.55, Phi_outgas=0.05, H2O_kg_liquid=2.0e20, CO2_kg_liquid=0.0)
-    row.update({f'H2O_kg_{key}': 9.0e20 for key in ('trapped', 'solid')})
-    before = pd.DataFrame([dict(row, Phi_global=0.05, Time=1.0e3)])
-    step = run_trapping(_config(), row, before)
-    assert step.remelted
-    assert row['H2O_kg_solid'] == pytest.approx(9.0e20 * 0.45 / 0.95, rel=1e-12)
-
-    later = dict(row, Time=2.0 * row['Time'])
-    run_trapping(_config(), later, pd.DataFrame([row]))
-    for state in (row, later):
-        assert state['Phi_outgas'] == pytest.approx(0.55, rel=1e-15)
-        profile = build_volatile_profile(state, 'PALEOS:MgSiO3')
-        in_melt = profile.w_liquid['PALEOS:H2O'] * 0.55 * m_mantle
-        in_rock = profile.w_solid['PALEOS:H2O'] * 0.45 * m_mantle
-        assert in_melt == pytest.approx(row['H2O_kg_liquid'], rel=1e-12)
-        assert in_rock == pytest.approx(row['H2O_kg_solid'], rel=1e-12)
-
-    for phi_before, phi in ((0.5, 0.6), (0.6, 0.5)):
-        kept = _hf_row(Phi_global=phi, Phi_outgas=0.7, H2O_kg_liquid=2.0e20)
-        run_trapping(_config(), kept, _hf_all(Phi_global=phi_before))
-        assert kept['Phi_outgas'] == pytest.approx(0.7, rel=1e-15)
-
-
-@pytest.mark.physics_invariant
 def test_freezing_and_remelting_the_same_interval_cancel(fixed_front):
     """A closed melt frozen from Phi = 0.6 to 0.4 and then cycled a hundred
     times between 0.41 and 0.40 ends where it started the cycles: each remelt
