@@ -100,6 +100,7 @@ def _track(run, age):
 # ---------------------------------------------------------------------------
 
 
+@lru_cache
 def _table(name):
     """Columns of a reference table as arrays; text columns stay text."""
     with open(DATA / name) as handle:
@@ -204,6 +205,12 @@ def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validati
     validation_plot(figure, 'star_photosphere_total_light')
 
 
+def _colour_of_young_stars(teff):
+    """V-Ks [mag] of stars of 5 to 30 Myr at `teff` [K], Pecaut & Mamajek (2013), Table 6."""
+    table = _table('pecaut_mamajek_2013_table6.csv')
+    return np.interp(teff, table['teff_K'][::-1], table['V_Ks'][::-1])
+
+
 def _young_colours(make_run, masses, age=1e7):
     """Teff [K] and V-Ks [mag] of stars of `masses` [M_sun] at `age` [yr]."""
     runs = [make_run(mass) for mass in masses]
@@ -220,7 +227,7 @@ def test_a_star_of_10_myr_has_the_colour_of_real_young_stars(make_run, validatio
     masses = (0.1, 0.4, 0.6, 0.8, 1.0, 1.2)
     table = _table('pecaut_mamajek_2013_table6.csv')
     teff, colour = _young_colours(make_run, masses)
-    published = np.interp(teff, table['teff_K'][::-1], table['V_Ks'][::-1])
+    published = _colour_of_young_stars(teff)
     np.testing.assert_allclose(colour, published, atol=0.10, rtol=0)
     _, today = _young_colours(make_run, masses, age=4.567e9)
     assert np.abs(today - published).min() > 0.2
@@ -285,6 +292,34 @@ def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_
         return fig
 
     validation_plot(figure, 'star_photosphere_pleiades')
+    _plot_colour_over_age(make_run, validation_plot, stars[4])
+
+
+def _plot_colour_over_age(make_run, validation_plot, pleiades):
+    """Plot V-Ks from 3 Myr to today for 6 stars, with the published colours at 10 and 100 Myr;
+    `pleiades` holds the latter for 0.6, 0.8, 1.0 and 1.2 solar masses."""
+    ages, curves = np.append(np.geomspace(3e6, 4e9, 60), 4.567e9), {}
+    for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2):
+        light = make_run(mass).star_light
+        colour = np.array([_colour(*light.spectrum(age), 'K') for age in ages])
+        curves[mass] = colour, _colour_of_young_stars(light.state(1e7).teff)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.0, 5.4))
+        for mass, (colour, young) in curves.items():
+            (line,) = ax.plot(ages / 1e6, colour, label=f'{mass}')
+            style = {'color': line.get_color(), 'mfc': 'none', 'ms': 8, 'ls': 'none'}
+            ax.plot(ages[[0, -1]] / 1e6, [colour[-1]] * 2, ':', lw=1.2, color=line.get_color())
+            ax.plot(10, young, 'o', **style)
+            if mass >= 0.6:
+                ax.plot(100, pleiades[(0.6, 0.8, 1.0, 1.2).index(mass)], 's', **style)
+        ax.set(xscale='log', xlabel='Age [Myr]', ylabel='V $-$ K$_s$ [mag]')
+        _legend(fig, ax, ncols=6, columnspacing=1.0, title=r'Mass [M$_\odot$]')
+        return fig
+
+    validation_plot(figure, 'star_photosphere_colour_over_age')
 
 
 @pytest.mark.reference_pinned
