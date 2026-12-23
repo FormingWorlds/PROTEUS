@@ -803,16 +803,13 @@ class AragogRunner:
             )
             is True
         )
-        # On resume with top_cell_dt_limit, compute dt once after setup populates aragog_solver.
+        # On resume with top_cell_dt_limit, dt needs the solver, so the set-up computes it.
         dt = (
-            0.0
+            None
             if defer_dt
             else AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
         )
         self.setup_or_update_solver(config, hf_row, interior_o, dt, dirs, hf_all=hf_all)
-        if defer_dt and getattr(interior_o, 'aragog_solver', None) is not None:
-            dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
-            interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
 
         self._config = config
@@ -868,7 +865,7 @@ class AragogRunner:
         config: Config,
         hf_row: dict,
         interior_o: Interior_t,
-        dt: float,
+        dt: float | None,
         dirs: dict,
         hf_all: pd.DataFrame | None = None,
     ):
@@ -890,7 +887,7 @@ class AragogRunner:
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt or 0.0, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
@@ -976,10 +973,6 @@ class AragogRunner:
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
                         float(np.mean(S_snap)),
                     )
-                    if pending is not None:
-                        AragogRunner._replay_structure_update(
-                            config, hf_row, interior_o, dt, hf_all=hf_all
-                        )
             else:
                 # Fresh run: set entropy IC from Zalmoxis T(r) profile
                 AragogRunner._set_entropy_ic(config, interior_o, dirs['output'], hf_row)
@@ -988,6 +981,13 @@ class AragogRunner:
                     interior_o,
                     dirs['output'],
                     hf_row=hf_row,
+                )
+            if dt is None:  # on the mesh of the last step, as in a running loop
+                dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
+                interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
+            if pending is not None:
+                AragogRunner._replay_structure_update(
+                    config, hf_row, interior_o, dt, hf_all=hf_all
                 )
         else:
             # Track how long Aragog has been integrating on a stale
