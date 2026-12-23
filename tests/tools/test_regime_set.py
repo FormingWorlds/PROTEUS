@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -20,6 +21,13 @@ suite = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(suite)
 
 CASES = sorted(suite.INPUT.glob('*.toml'))
+IRON = 'paleos_iron_eos_table_pt.dat'
+PAIR = (
+    'paleos_mgsio3_tables_pt_proteus_solid.dat',
+    'paleos_mgsio3_tables_pt_proteus_liquid.dat',
+)
+WATER = 'paleos_water_eos_table_pt.dat'
+HYDROGEN = 'chabrier2021_H.dat'
 
 
 @pytest.fixture(autouse=True)
@@ -1041,26 +1049,28 @@ def test_compute_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(suite, 'run', lambda *args: 'abc' if 'rev-parse' in args else '')
     folder = tmp_path / 'r12'
     folder.mkdir()
-    optional = 'paleos_mgsio3_tables_pt_proteus_solid_highres.dat'
-    absent = [optional]
+    absent = []
     monkeypatch.setattr(data, 'missing_files', lambda _: absent)
 
     def dataset(key, data_root=None):
-        """Put the registry tables in one folder and the other data in one folder each."""
-        shared = ('interior.eos.paleos_mgsio3', 'interior.eos.paleos_iron', 'atmos_clim.')
-        return folder if key.startswith(shared) else tmp_path / key
+        """Put the spectral files in one folder and the other data in one folder each."""
+        return folder if key.startswith('atmos_clim.') else tmp_path / key
 
     # The structure module binds dataset_dir at its first import, so patch it first.
     monkeypatch.setattr('proteus.interior_struct.zalmoxis.dataset_dir', dataset)
     monkeypatch.setattr(data, 'dataset_dir', dataset)
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
-    volatiles = {
-        'PALEOS:H2O': 'interior.eos.paleos_h2o/paleos_water_eos_table_pt.dat',
-        'Chabrier:H': 'interior.eos.chabrier_2021_hhe/EOS_Chabrier2021_HHe/chabrier2021_H.dat',
-    }
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
+    pair = tmp_path / 'interior.eos.paleos_mgsio3'
+    tables = [
+        tmp_path / 'interior.eos.paleos_iron' / IRON,
+        *(pair / name for name in PAIR),
+        tmp_path / 'interior.eos.paleos_h2o' / WATER,
+        tmp_path / 'interior.eos.chabrier_2021_hhe/EOS_Chabrier2021_HHe' / HYDROGEN,
+    ]
     spectra = dataset('star.spectra.phoenix') / 'FeH-0.0_alpha+0.0'
-    for path in (*(tmp_path / f for f in volatiles.values()), spectra / 'LTE.txt'):
-        path.parent.mkdir(parents=True)
+    for path in (*tables, spectra / 'LTE.txt'):
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'abc')
     tracks = tmp_path / 'r13/fs255_grid'
     tracks.mkdir(parents=True)
@@ -1079,18 +1089,18 @@ def test_compute_manifest(tmp_path, monkeypatch):
         monkeypatch.syspath_prepend(str(info.parent))
     monkeypatch.setenv('RAD_DIR', str(root / 'socrates'))
     (folder / 'solid').write_bytes(b'abc')
-    absent.append('paleos_mgsio3_tables_pt_proteus_solid.dat')
-    with pytest.raises(FileNotFoundError, match='proteus_solid.dat') as error:
+    absent.append('band.sf')
+    with pytest.raises(FileNotFoundError, match='band.sf'):
         suite.provenance(job, cfg)
-    assert optional not in str(error.value)
-    absent.remove('paleos_mgsio3_tables_pt_proteus_solid.dat')
-    for name in volatiles.values():
-        (tmp_path / name).rename(tmp_path / 'away')
-        with pytest.raises(FileNotFoundError, match=Path(name).name):
+    absent.clear()
+    for path in tables:
+        away = path.rename(tmp_path / 'away')
+        with pytest.raises(FileNotFoundError, match=path.name):
             suite.provenance(job, cfg)
-        (tmp_path / 'away').rename(tmp_path / name)
-    (folder / 'solid.cache.pkl').write_bytes(b'cache')
-    (folder / 'solid.cache.pkl.tmp.123').write_bytes(b'partial')
+        away.rename(path)
+    # The record holds the tables that PROTEUS reads, not the caches or tables beside them.
+    for name in ('solid.cache.pkl', 'solid.cache.pkl.tmp.123', 'solid_highres.dat'):
+        (pair / name).write_bytes(b'other')
     with pytest.raises(ValueError, match='unexpected host'):
         suite.provenance(job | dict(host='norma1'), cfg)
     assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
@@ -1136,15 +1146,12 @@ def test_compute_manifest(tmp_path, monkeypatch):
         lambda *args: 'def' if args[2] == duplicate and 'rev-parse' in args else status(*args),
     )
     assert 'conflicting' in _outcome(suite.provenance, job, cfg)
-    grid = result['tables'].pop('star.tracks.spada')
-    assert grid == {'fs255_grid/M1.track': '900150983cd24fb0d6963f7d28e17f72'}
-    for key, name in volatiles.items():
-        assert result['tables'].pop(key) == {
-            Path(name).name: '900150983cd24fb0d6963f7d28e17f72'
-        }
-    assert len(result['tables']) == 4
-    for files in result['tables'].values():
-        assert files == {'r12/solid': '900150983cd24fb0d6963f7d28e17f72'}
+    checksum = '900150983cd24fb0d6963f7d28e17f72'
+    assert result['tables'] == {
+        'interior.eos': {str(path.relative_to(tmp_path)): checksum for path in tables},
+        'atmos_clim.spectral_files.proudspire.64': {'r12/solid': checksum},
+        'star.tracks.spada': {'fs255_grid/M1.track': checksum},
+    }
 
 
 def test_missing_data(tmp_path, monkeypatch, capsys):
@@ -1173,7 +1180,13 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
         report = json.loads(capsys.readouterr().out.splitlines()[-1])
         for case in (0, 1, 7, 24):
             assert (jobs / f'{case:02}.toml').read_bytes() == CASES[case].read_bytes()
-        return {k: {str(Path(f).relative_to(root)) for f in v} for k, v in report.items()}
+        lines = {
+            k: [f.strip() for text in v for f in text.splitlines()] for k, v in report.items()
+        }
+        return {
+            k: {str(Path(f).relative_to(root)) for f in v if f.startswith(str(root))}
+            for k, v in lines.items()
+        }
 
     assert lacking() == dict.fromkeys(('00', '01', '07', '24'), {'.'})
     root.mkdir()
@@ -1223,6 +1236,85 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
         if (root / name).is_dir():
             (root / name / 'file').touch()
     assert lacking() == dict.fromkeys(('00', '01', '07', '24'), set())
+
+
+@pytest.fixture
+def eos_files(tmp_path, monkeypatch):
+    """Create an empty file for each table that the EOS registry of PROTEUS names."""
+    from proteus.interior_struct import zalmoxis
+
+    root = tmp_path / 'fwl_data'
+    root.mkdir()
+    monkeypatch.setenv('FWL_DATA', str(root))
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', root)
+    monkeypatch.setattr('mors.data.FWL_DATA_DIR', root)
+    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
+    registry = zalmoxis.load_zalmoxis_material_dictionaries()
+    files = {Path(f) for entry in registry.values() for f in zalmoxis._table_paths(entry)}
+    assert len(files) > 10
+    for file in files:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    return files
+
+
+def absent_tables(cfg):
+    """Return the names of the EOS tables that the data check calls missing."""
+    text = '\n'.join(suite.missing_data(cfg))
+    return {Path(f).name for f in re.findall(r'\S+/interior/eos/\S+', text)}
+
+
+@pytest.mark.parametrize('path', CASES, ids=lambda p: p.stem)
+def test_each_missing_table(path, eos_files):
+    """Name each table that a case reads when it is the only one absent, and no other table."""
+    case = int(path.stem[:2])
+    _, cfg = suite.effective_config(path, case == 0)
+    required = {IRON, *PAIR}
+    if case == 0:
+        required.add('paleos_mgsio3_eos_table_pt.dat')
+    if case not in (0, 1, 2, 7):
+        required |= {WATER, HYDROGEN}
+    assert not absent_tables(cfg)
+    for file in eos_files:
+        expected = {file.name} & required
+        file.unlink()
+        assert absent_tables(cfg) == expected
+        # A folder under the name of the table does not replace it.
+        file.mkdir()
+        (file / 'readme').touch()
+        assert absent_tables(cfg) == expected
+        (file / 'readme').unlink()
+        file.rmdir()
+        file.touch()
+        required -= expected
+    assert not required
+
+
+@pytest.mark.parametrize(
+    ('option', 'value', 'name'),
+    [
+        ('core_eos', 'Seager2007:iron', 'eos_seager07_iron.txt'),
+        ('mantle_eos', 'PALEOS-2phase:MgSiO3-highres', 'solid_highres.dat'),
+        ('ice_layer_eos', 'PALEOS:H2O', WATER),
+        ('lowt_extension', True, 'solid_lowT.dat'),
+    ],
+)
+def test_table_of_another_option(tmp_path, monkeypatch, eos_files, option, value, name):
+    """Follow the options of the target checkout to a table that no numbered case reads."""
+    options = tomllib.loads((_ROOT / suite.OPTIONS).read_text())
+    options['interior_struct']['zalmoxis'][option] = value
+    target = tmp_path / 'target' / suite.OPTIONS
+    target.parent.mkdir(parents=True)
+    target.write_text(suite.toml.dumps(options))
+    monkeypatch.setenv('PROTEUS_DIR', str(tmp_path / 'target'))
+    _, cfg = suite.effective_config(CASES[0], True)
+    (solid,) = (f for f in eos_files if f.name == PAIR[0])
+    extension = solid.with_name(solid.stem + '_lowT.dat')
+    extension.touch()
+    assert not absent_tables(cfg)
+    (file,) = (f for f in (*eos_files, extension) if f.name.endswith(name))
+    file.unlink()
+    assert absent_tables(cfg) == {file.name}
 
 
 @pytest.mark.parametrize('host', ['norma3', 'habrok'])
@@ -1380,24 +1472,71 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
     assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()
 
 
-LIMIT_TEXT = 'norma: limit: proteus holds 16 CPUs; 1 more passes the bot limit of 16'
-QOS_TEXT = 'sbatch: error: Batch job submission failed: Job violates accounting/QOS policy'
+SHARE = 'norma: limit: the bots without a set share 64 CPUs and hold 64; 1 more is too much'
+NOT_QUEUED = 'no job of {name} is queued. Retry with --force (the folder /x/runs/{name} can exist already)'
+QOS = (
+    'sbatch: error: Batch job submission failed: Job violates accounting/QOS policy '
+    "(job submit limit, user's size and/or time limits)"
+)
 
 
 @pytest.mark.parametrize(
-    ('host', 'text', 'refused'),
+    ('host', 'code', 'text', 'refused'),
     [
-        ('norma3', LIMIT_TEXT, True),
-        ('habrok', QOS_TEXT, True),
-        ('norma3', 'norma: install main of x is not ready (/x/INSTALL_OK missing)', True),
-        ('norma3', 'norma: install main of x has a queued build; wait until it ends', True),
-        ('norma3', 'norma: timed out; no job of {name} is queued. Retry with --force', True),
-        ('norma3', 'norma: timed out; no job of other is queued. Retry with --force', False),
-        ('norma3', 'norma: no connection to x: the service is not ready', False),
-        ('habrok', 'sbatch: error: Batch job submission failed: Socket timed out', False),
+        ('norma3', 1, SHARE, True),
+        (
+            'norma3',
+            1,
+            'norma: limit: proteus-dev-6 holds 16 CPUs; 1 more passes the bot limit of 16',
+            True,
+        ),
+        (
+            'norma3',
+            1,
+            'norma: limit: the fleet holds 128 CPUs; 1 more passes the fleet limit of 128',
+            True,
+        ),
+        (
+            'norma3',
+            1,
+            'norma: limit: 3 CPUs would stay free for other groups; a set leaves at least 40. '
+            'Submit later or use Habrok',
+            True,
+        ),
+        ('norma3', 1, 'norma: install a of b is not ready (/x/INSTALL_OK missing)', True),
+        ('norma3', 1, 'norma: install a of b has a queued build; wait until it ends', True),
+        ('norma3', 1, f'norma: no connection to x: timed out; {NOT_QUEUED}', True),
+        (
+            'norma3',
+            1,
+            f'norma: remote command failed (exit 1): ERROR: a\nERROR: b\n; {NOT_QUEUED}',
+            True,
+        ),
+        ('norma3', 1, f'norma: condor_submit gave no cluster id: a\nb; {NOT_QUEUED}', True),
+        ('habrok', 1, QOS, True),
+        ('habrok', 1, f'sbatch: error: QOSMaxSubmitJobPerUserLimit\n{QOS}', True),
+        # The scheduler can hold a job after each of these answers.
+        ('norma3', 255, SHARE, False),
+        ('norma3', 1, 'norma: no connection to x\nnorma: limit: warning only', False),
+        ('norma3', 1, f'norma: no connection to x: timed out\n{SHARE}', False),
+        ('norma3', 1, f'{SHARE}\nnorma: no connection to x: timed out', False),
+        ('norma3', 1, 'norma: limit: a new kind of limit', False),
+        ('norma3', 1, f'norma: a new kind of error; {NOT_QUEUED}', False),
+        ('norma3', 1, 'norma: no connection to x: a; no job of {name} is queued.', False),
+        (
+            'norma3',
+            1,
+            f'norma: no connection to x: a; {NOT_QUEUED.replace("of {name}", "of other")}',
+            False,
+        ),
+        ('norma3', 1, 'norma: no connection to x: the service is not ready', False),
+        ('norma3', 1, QOS, False),
+        ('habrok', 1, SHARE, False),
+        ('habrok', 1, f'{QOS}\nsbatch: error: Socket timed out', False),
+        ('habrok', 1, 'sbatch: error: Batch job submission failed: Socket timed out', False),
     ],
 )
-def test_refused_submission(tmp_path, monkeypatch, capsys, host, text, refused):
+def test_refused_submission(tmp_path, monkeypatch, capsys, host, code, text, refused):
     """Keep no folder for a refused job, list the rest and continue in the same ledger."""
     import subprocess
 
@@ -1413,7 +1552,7 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, text, refused):
         key = kwargs['cwd'].name
         if full and sent:
             name = json.loads((kwargs['cwd'] / 'job.json').read_text())['name']
-            raise subprocess.CalledProcessError(1, cmd, output=text.format(name=name))
+            raise subprocess.CalledProcessError(code, cmd, output=text.format(name=name) + '\n')
         sent.append(key)
         number = 100 + len(sent)
         return str(number) if host == 'habrok' else f'run x: cluster {number}, folder y'
@@ -1424,7 +1563,8 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, text, refused):
     args += ['--ledger', str(ledger), '--case', '0', '25', '24']
     assert suite.main(args)
     out = capsys.readouterr().out
-    assert text.split('{')[0] in out and sent == ['00-s0']
+    assert text.split('{')[0] in out and ('look by hand' in out) != refused
+    assert sent == ['00-s0']
     left = '25-s0 24-s0' if refused else '24-s0'
     assert f'not submitted: {left}\n' in out
     assert (ledger / '25-s0').exists() != refused
@@ -1433,7 +1573,9 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, text, refused):
     full = False
     monkeypatch.setattr(suite, 'tool_commit', lambda: 'b' * 40)
     if not refused:
-        assert (ledger / '25-s0/submission.txt').read_text() == text
+        name = json.loads((ledger / '25-s0/job.json').read_text())['name']
+        answer = (ledger / '25-s0/submission.txt').read_text()
+        assert answer == text.format(name=name) + '\n'
         with pytest.raises(FileExistsError, match='25-s0'):
             suite.main(args)
         assert sent == ['00-s0']
