@@ -51,7 +51,7 @@ REFUSED = {
     'norma': (
         r'norma: \S+ has \d+ waiting jobs; submit more when some of them started',
         r'norma: \S+ uses the same folder or install as a job in the pool: '
-        r'\S+/install:\S+ \([^()]*\); wait until it ends, or remove it with norma rm',
+        r'\S+/install:\S+ \([^()\n]*\); wait until it ends, or remove it with norma rm',
         r'norma: install \S+ of \S+ is not ready \(\S+ missing\)',
         r'norma: (?s:.*)\nnorma: no job went to the pool; you can repeat the command',
     ),
@@ -1063,8 +1063,8 @@ def submission_plan(args):
         key = case_key(args, case)
         folder = args.ledger / f'{key}-s{args.seed}'
         name = f'{args.ledger.name}-{folder.name}-{uuid.uuid4().hex[:12]}'
-        if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
-            raise ValueError('choose a simple ledger name')
+        if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}', name):
+            raise ValueError('choose a simple, shorter ledger name')
         text = case_text(args, case, path)
         job = dict(
             case=case,
