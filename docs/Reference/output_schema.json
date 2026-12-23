@@ -31547,18 +31547,6 @@
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "template <g>_kg_atm",
-      "function": "_write_unsolved_atmosphere"
-    },
-    {
-      "file": "src/proteus/outgas/atmodeller.py",
-      "kind": "read",
-      "reason": "template <g>_mol_atm",
-      "function": "_write_unsolved_atmosphere"
-    },
-    {
-      "file": "src/proteus/outgas/atmodeller.py",
-      "kind": "read",
       "reason": "dynamic key k",
       "function": "calc_surface_pressures_atmodeller"
     },
