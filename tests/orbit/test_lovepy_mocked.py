@@ -318,6 +318,43 @@ def test_run_lovepy_single_layer_conserves_power_and_stores_modes(monkeypatch, m
     assert np.all(np.real(storage.LNk) == 0.0)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['dummy', 'boundary'])
+def test_run_lovepy_single_layer_heat_matches_the_bulk_power(monkeypatch, module):
+    """The mantle heat of a LovePy result agrees with the bulk power to 1%.
+
+    The rates (W/kg) and the bulk power (W) come from ``calc_lovepy_tides``
+    of LovePy b0557159 for a mantle of 4500 kg/m3 between 0.55 and 1 Earth
+    radii: a period of 32665.897569353245 s, an eccentricity of 0.05, 1e17 Pa s,
+    a shear modulus of 6.5e10 Pa, a bulk modulus of 1.8e11 Pa and ncalc 1000.
+    """
+    from proteus.orbit import lovepy as lovepy_mod
+
+    rates, power = np.array([0.0, 5.863723014783336e-4]), 1.5361011594318806e21
+    fake_jl = MagicMock(name='jl')
+    fake_jl.calc_lovepy_tides = MagicMock(return_value=(rates, power, -0.0125))
+    monkeypatch.setattr(lovepy_mod, 'jl', fake_jl)
+    monkeypatch.setattr(lovepy_mod, '_jlarr', lambda a: a)
+    monkeypatch.setattr(lovepy_mod, '_jlsca', lambda s: s)
+
+    interior_o = _make_interior_t(module=module, nlev_s=1)
+    interior_o.radius = 6.371e6 * np.array([0.55, 1.0])
+    interior_o.density = np.array([4500.0])
+    lovepy_mod.run_lovepy(
+        {'orbital_period': 32665.897569353245, 'eccentricity': 0.05},
+        dirs={},
+        interior_o=interior_o,
+        tides_o=Tides_t(),
+        config=_make_config(module=module),
+    )
+    edges = fake_jl.calc_lovepy_tides.call_args.args[3]
+    np.testing.assert_allclose(edges, 6.371e6 * np.array([0.55, 0.775, 1.0]), rtol=1e-12)
+    mass = 4500 * 4 * np.pi / 3 * (interior_o.radius[1] ** 3 - interior_o.radius[0] ** 3)
+    assert interior_o.tides[0] * mass == pytest.approx(power, rel=0.01)
+    # The outer rate over the whole mantle gives 1.55 times the bulk power.
+    assert rates[1] * mass / power == pytest.approx(1.551, abs=1e-3)
+
+
 # ---------------------------------------------------------------------------
 # run_lovepy: spider / aragog heated branch.
 # ---------------------------------------------------------------------------
