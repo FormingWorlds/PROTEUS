@@ -11,9 +11,11 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import tomllib
 import uuid
@@ -42,6 +44,11 @@ END = {
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
+# Errors after which the scheduler holds no job, so the case can be submitted again.
+REFUSED = re.compile(
+    r'norma: limit:|no job of \S+ is queued|is not ready|has a queued build'
+    r'|violates accounting/QOS policy'
+)
 INSTALLATION = ('modules', 'tables', 'packages', 'python')
 MODULES = {
     'agni',
@@ -59,6 +66,7 @@ TOTALS = tuple(e + '_kg_total' for e in 'HCNSO')
 TRACK = ('Time', 'M_planet', 'n_impacts_applied', *FIELDS, *TOTALS, 'runtime')
 MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
+OPTIONS = 'input/all_options.toml'
 CPU_INFO = Path('/proc/cpuinfo')
 LIMIT = 86400  # elapsed time in s
 RESTART_CLOCK_EXIT = 76
@@ -527,6 +535,93 @@ def kick(seed):
     EntropySolver._solve_cvode = first
 
 
+def absent_files(key):
+    """List the missing files of a dataset, without the optional high-resolution tables."""
+    from proteus.data import dataset_dir, missing_files
+
+    return [str(dataset_dir(key) / n) for n in missing_files(key) if 'highres' not in n]
+
+
+def data_folders(cfg):
+    """Map the tables and stellar tracks of a case to their folders."""
+    from mors.data import baraffe_data_dir, spada_data_dir
+
+    from proteus.data import (
+        EOS_PALEOS_IRON,
+        EOS_PALEOS_MGSIO3,
+        EOS_PALEOS_MGSIO3_UNIFIED,
+        dataset_dir,
+        spectral_file_key,
+    )
+
+    atm, tracks = cfg.atmos_clim, cfg.star.mors.tracks
+    keys = (
+        EOS_PALEOS_IRON,
+        EOS_PALEOS_MGSIO3,
+        EOS_PALEOS_MGSIO3_UNIFIED,
+        spectral_file_key(atm.spectral_group, atm.spectral_bands),
+    )
+    grid = spada_data_dir() if tracks == 'spada' else baraffe_data_dir()
+    return {key: dataset_dir(key) for key in keys} | {f'star.tracks.{tracks}': grid}
+
+
+def missing_data(cfg):
+    """List the paths that PROTEUS reads for a case but that the data directory lacks."""
+    from proteus.data import (
+        STELLAR_SPECTRA_MUSCLES,
+        STELLAR_SPECTRA_PHOENIX,
+        STELLAR_SPECTRA_SOLAR,
+        dataset_dir,
+    )
+    from proteus.interior_struct.zalmoxis import (
+        ZalmoxisMissingEOSFilesError,
+        require_paleos_tables,
+    )
+    from proteus.utils.phoenix_helper import phoenix_param
+
+    if not Path(os.environ['FWL_DATA']).is_dir():
+        return [os.environ['FWL_DATA']]
+    *tables, tracks = data_folders(cfg).items()
+    missing = {name for key, _ in tables for name in absent_files(key)}
+    star = cfg.star.mors
+    if star.spectrum_source == 'phoenix':
+        feh = phoenix_param(star.phoenix_FeH, kind='FeH')
+        alpha = phoenix_param(star.phoenix_alpha, kind='alpha')
+        spectrum = dataset_dir(STELLAR_SPECTRA_PHOENIX) / f'FeH{feh}_alpha{alpha}'
+    else:
+        solar = star.spectrum_source == 'solar'
+        folder = dataset_dir(STELLAR_SPECTRA_SOLAR if solar else STELLAR_SPECTRA_MUSCLES)
+        spectrum = folder / f'{star.star_name}.txt'
+    for path in (tracks[1], spectrum):
+        if not path.is_file() and not any(path.glob('*')):
+            missing.add(str(path))
+    try:
+        require_paleos_tables(cfg, '')
+    except ZalmoxisMissingEOSFilesError as exc:
+        missing.update(re.findall(r'(?m)^  (.+)$', str(exc)))
+    return sorted(missing)
+
+
+def target_config(path):
+    """Combine the target checkout's options with the spectrum and stops of case 0."""
+    config = tomllib.loads((Path(os.environ['PROTEUS_DIR']) / OPTIONS).read_text())
+    config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
+    config['params']['stop'] = tomllib.loads(path.read_text())['params']['stop']
+    return config
+
+
+def check():
+    """Print the missing data of each case file in the working directory as JSON."""
+    from proteus.config import read_config_object
+
+    report = {}
+    for path in sorted(Path.cwd().glob('*.toml')):
+        if path.stem.startswith('00'):
+            path.write_text(toml.dumps(target_config(path)))
+        report[path.stem] = missing_data(read_config_object(path))
+    print(json.dumps(report))
+
+
 def provenance(job, cfg):
     """Check the target checkout and record the software and input data actually used."""
     from importlib.metadata import distributions, version
@@ -534,19 +629,11 @@ def provenance(job, cfg):
     from packaging.utils import canonicalize_name
 
     import proteus
-    from proteus.data import (
-        EOS_PALEOS_IRON,
-        EOS_PALEOS_MGSIO3,
-        EOS_PALEOS_MGSIO3_UNIFIED,
-        dataset_dir,
-        missing_files,
-        spectral_file_key,
-    )
 
     root = Path(os.environ['PROTEUS_DIR']).resolve()
     if not Path(proteus.__file__).resolve().is_relative_to(root / 'src'):
         raise ValueError(f'wrong PROTEUS import: {proteus.__file__}')
-    paths = ('src', 'input/all_options.toml', 'input/tutorials/tutorial_earth_moon.json')
+    paths = ('src', OPTIONS, 'input/tutorials/tutorial_earth_moon.json')
     modules = {}
     for folder in (root, *root.iterdir(), *root.parent.glob('modules/*')):
         name = folder.name.lower()
@@ -565,16 +652,9 @@ def provenance(job, cfg):
         if modules.setdefault(name, sha) != sha:
             raise ValueError(f'conflicting module checkouts: {folder.name}')
     tables = {}
-    atm = cfg.atmos_clim
-    for key in (
-        EOS_PALEOS_IRON,
-        EOS_PALEOS_MGSIO3,
-        EOS_PALEOS_MGSIO3_UNIFIED,
-        spectral_file_key(atm.spectral_group, atm.spectral_bands),
-    ):
-        folder = dataset_dir(key)
-        if missing_files(key) or not folder.is_dir():
-            raise FileNotFoundError(folder)
+    for key, folder in data_folders(cfg).items():
+        if not key.startswith('star.') and (missing := absent_files(key)):
+            raise FileNotFoundError(f'missing data: {missing}')
         files = {
             str(f.relative_to(folder.parent)): digest(f, 'md5')
             for f in folder.rglob('*')
@@ -812,11 +892,8 @@ def execute():
     machine = provenance(job, cfg)
     config = tomllib.loads(path.read_text())
     if case == 0:
-        options = Path(os.environ['PROTEUS_DIR']) / 'input/all_options.toml'
-        cfg = read_config_object(options)
-        config = tomllib.loads(options.read_text())
-        config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
-        config['params']['stop'] = tomllib.loads(path.read_text())['params']['stop']
+        cfg = read_config_object(Path(os.environ['PROTEUS_DIR']) / OPTIONS)
+        config = target_config(path)
     if job['method']:
         config['params']['dt'].update(method=job['method'], hysteresis_iters=job['hysteresis'])
     start = time.monotonic()
@@ -891,6 +968,7 @@ def execute():
             code=code,
             scheduler_id=number,
             phi_crit=threshold,
+            spectrum=digest(Path('planet/data/-1.sflux'), 'md5'),
             run_steps=run_steps,
             offset=offset,
             prepare_s=prepared - start,
@@ -904,10 +982,55 @@ def execute():
     )
 
 
+def tool_commit():
+    """Return the commit of this tool, with a suffix if its checkout has tracked edits."""
+    describe = ('describe', '--always', '--abbrev=40', '--exclude=*', '--dirty=-modified')
+    return run('git', '-C', INPUT.parents[1], *describe)
+
+
+def is_cooling(args, case):
+    """Report whether a case runs until its mantle is solid or the clock stops it."""
+    return case in COOLING_CASES and not args.short
+
+
+def case_text(args, case, path):
+    """Return the input file of a case with the stops and variant of this submission."""
+    config = tomllib.loads(path.read_text())
+    stop = config['params']['stop']
+    if is_cooling(args, case):
+        stop['clock'] = dict(enabled=True, maximum=LIMIT)
+    if args.short:
+        stop['strict'] = False
+        stop['solid']['enabled'] = False
+        stop['time'].update(enabled=True, maximum=1e6)
+        stop['radeqm']['enabled'] = False
+        stop['escape']['enabled'] = False
+    if args.positive:
+        config['outgas']['fO2_shift_IW'] = 6.0
+    return toml.dumps(config)
+
+
+def submitted(folder, job):
+    """Report whether a folder holds a queued job for the same request."""
+    if not folder.exists():
+        return False
+    if (folder / 'scheduler.json').exists():
+        old = json.loads((folder / 'job.json').read_text())
+        if old == job | {k: old.get(k) for k in ('name', 'tool_commit')}:
+            return True
+    raise FileExistsError(folder)
+
+
 def submission_plan(args):
-    """Check every case and destination before the first scheduler call."""
+    """Check every case and folder, and return the cases that have no job yet."""
+    sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
+    if args.host != 'habrok' and not args.install:
+        raise ValueError('Norma requires --install')
+    if args.data and not Path(args.data).is_absolute():
+        raise ValueError('--data must be an absolute path')
     if len(set(args.case)) != len(args.case):
         raise ValueError('duplicate case in submission')
+    commit = tool_commit()
     plan = []
     for case in args.case:
         (path,) = INPUT.glob(f'{case:02}_*.toml')
@@ -919,38 +1042,7 @@ def submission_plan(args):
         name = f'{args.ledger.name}-{key}-s{args.seed}-{uuid.uuid4().hex[:12]}'
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
             raise ValueError('choose a simple ledger name')
-        folder = args.ledger / f'{key}-s{args.seed}'
-        if folder.exists():
-            raise FileExistsError(folder)
-        plan.append((case, key, name, folder, path))
-    return plan
-
-
-def submit(args):
-    """Reserve each job on disk before asking Norma or Slurm for one CPU."""
-    sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
-    if args.host != 'habrok' and not args.install:
-        raise ValueError('Norma requires --install')
-    if args.data and not Path(args.data).is_absolute():
-        raise ValueError('--data must be an absolute path')
-    for case, key, name, folder, path in submission_plan(args):
-        folder.mkdir(parents=True)
-        config = tomllib.loads(path.read_text())
-        stop = config['params']['stop']
-        cooling = case in COOLING_CASES and not args.short
-        if cooling:
-            stop['clock'] = dict(enabled=True, maximum=LIMIT)
-        if args.short:
-            stop['strict'] = False
-            stop['solid']['enabled'] = False
-            stop['time'].update(enabled=True, maximum=1e6)
-            stop['radeqm']['enabled'] = False
-            stop['escape']['enabled'] = False
-        if args.positive:
-            config['outgas']['fO2_shift_IW'] = 6.0
-        (folder / 'case.toml').write_text(toml.dumps(config))
-        for src in (Path(__file__), INPUT / 'impact.csv'):
-            shutil.copyfile(src, folder / src.name)
+        text = case_text(args, case, path)
         job = dict(
             case=case,
             key=key,
@@ -964,58 +1056,139 @@ def submit(args):
             method=args.method,
             hysteresis=args.hysteresis,
             name=name,
-            config=digest(folder / 'case.toml'),
+            config=hashlib.sha256(text.encode()).hexdigest(),
             tool=digest(Path(__file__)),
-            impact=digest(folder / 'impact.csv') if case == 21 else None,
+            tool_commit=commit,
+            impact=digest(INPUT / 'impact.csv') if case == 21 else None,
         )
-        write(folder / 'job.json', job)
-        command = [
-            'timeout',
-            '--kill-after=60',
-            str(LIMIT + 3600 if cooling else LIMIT),
-            'python',
-            '-u',
-            'regime_set.py',
-            'execute',
-        ]
-        if args.host == 'habrok':
-            cmd = [
-                'sbatch',
-                '--parsable',
-                '--job-name',
-                name,
-                '--time=25:05:00' if cooling else '--time=24:05:00',
-                '--cpus-per-task=1',
-                '--wrap',
-                ' '.join(command) + '; rc=$?; echo "$rc" > exit_code; exit "$rc"',
-            ]
-            pattern = r'^(\d+)'
+        folder = args.ledger / f'{key}-s{args.seed}'
+        if submitted(folder, job):
+            print(folder.name, 'already submitted')
         else:
-            cmd = [
-                'norma',
-                'submit',
-                '--install',
-                args.install,
-                '--name',
-                name,
-                '--host',
-                args.host,
-                '--cpus',
-                '1',
-                '--mem',
-                '12',
-            ]
-            for file in sorted(folder.iterdir()):
-                cmd.extend(['--input', file.name])
-            cmd.extend(['--', *command])
-            pattern = r'cluster (\d+)'
-        output = run(*cmd, cwd=folder)
-        (folder / 'submission.txt').write_text(output + '\n')
-        match = re.search(pattern, output)
-        if not match:
-            raise ValueError(f'job id missing in {output}')
-        write(folder / 'scheduler.json', dict(id=match[1], command=cmd))
-        print(name, match[1], flush=True)
+            plan.append((folder, job, text))
+    return plan
+
+
+def lacking_data(args, plan):
+    """Check the data of all cases in one call inside the installation at the site."""
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        shutil.copyfile(__file__, folder / 'regime_set.py')
+        for _, job, text in plan:
+            (folder / f'{job["key"]}.toml').write_text(text)
+        command = ('python', 'regime_set.py', 'check')
+        if args.host == 'habrok':
+            env = os.environ | ({'FWL_DATA': args.data} if args.data else {})
+            output = run(*command, cwd=folder, env=env)
+        else:
+            job_file = run(
+                *('norma', 'submit', '--dry-run', '--install', args.install),
+                *('--name', 'data-check', '--', 'true'),
+            )
+            (env_file,) = set(re.findall(r'source (\S+/env\.sh)', job_file))
+            data = f'export FWL_DATA={shlex.quote(args.data)} && ' if args.data else ''
+            script = (
+                'd=$(mktemp -d) && trap \'rm -rf "$d"\' EXIT && cd "$d" && tar -xf - && '
+                f'source {env_file} && {data}{" ".join(command)}'
+            )
+            files = sorted(folder.iterdir())
+            with (folder / 'cases.tar').open('w+b') as stream:
+                with tarfile.open(fileobj=stream, mode='w') as archive:
+                    for path in files:
+                        archive.add(path, path.name)
+                stream.seek(0)
+                gateway = os.environ.get('NORMA_GATEWAY', 'kapteyngateway')
+                output = run('ssh', gateway, script, stdin=stream)
+    report = json.loads(output.splitlines()[-1])
+    return {key: files for key, files in report.items() if files}
+
+
+def scheduler_command(args, job, files):
+    """Return the submission command for one CPU and the pattern of its job number."""
+    cooling = is_cooling(args, job['case'])
+    command = [
+        'timeout',
+        '--kill-after=60',
+        str(LIMIT + 3600 if cooling else LIMIT),
+        'python',
+        '-u',
+        'regime_set.py',
+        'execute',
+    ]
+    if args.host == 'habrok':
+        cmd = [
+            'sbatch',
+            '--parsable',
+            '--job-name',
+            job['name'],
+            '--time=25:05:00' if cooling else '--time=24:05:00',
+            '--cpus-per-task=1',
+            '--wrap',
+            ' '.join(command) + '; rc=$?; echo "$rc" > exit_code; exit "$rc"',
+        ]
+        return cmd, r'(?m)^(\d+)'
+    cmd = [
+        'norma',
+        'submit',
+        '--install',
+        args.install,
+        '--name',
+        job['name'],
+        '--host',
+        args.host,
+        '--cpus',
+        '1',
+        '--mem',
+        '12',
+    ]
+    for file in files:
+        cmd.extend(['--input', file])
+    return [*cmd, '--', *command], r'cluster (\d+)'
+
+
+def send(args, folder, job, text):
+    """Write the job folder and submit it. Remove the folder if the scheduler refuses."""
+    folder.mkdir(parents=True)
+    (folder / 'case.toml').write_text(text)
+    for src in (Path(__file__), INPUT / 'impact.csv'):
+        shutil.copyfile(src, folder / src.name)
+    write(folder / 'job.json', job)
+    cmd, pattern = scheduler_command(args, job, sorted(f.name for f in folder.iterdir()))
+    try:
+        output = run(*cmd, cwd=folder, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as exc:
+        if REFUSED.search(exc.output):
+            shutil.rmtree(folder)
+        else:
+            (folder / 'submission.txt').write_text(exc.output)
+        raise
+    (folder / 'submission.txt').write_text(output + '\n')
+    match = re.search(pattern, output)
+    if not match:
+        raise ValueError(f'job id missing in {output}')
+    write(folder / 'scheduler.json', dict(id=match[1], command=cmd))
+    print(output, job['name'], match[1], sep='\n', flush=True)
+
+
+def submit(args):
+    """Submit the cases that have no job yet, or name the data or the cases that are left."""
+    plan = submission_plan(args)
+    if plan and (lacking := lacking_data(args, plan)):
+        for key, files in lacking.items():
+            print(f'{key}: missing data', *files, sep='\n  ')
+        return True
+    for i, (folder, job, text) in enumerate(plan):
+        try:
+            send(args, folder, job, text)
+        except subprocess.CalledProcessError as exc:
+            print(exc.output.strip())
+            if folder.exists():
+                print(f'{folder}: look for {job["name"]} in the queue before a new submission')
+                i += 1
+            print('not submitted:', *(f.name for f, _, _ in plan[i:]))
+            print('Repeat the same command to submit them.')
+            return True
+    return False
 
 
 def collect_run(folder, fetch):
@@ -1274,7 +1447,7 @@ def snapshot(records, ages, scatter):
             raise ValueError('mixed Aragog versions')
         if job.get('case') == 21 and job['impact'] != other['impact']:
             raise ValueError('mixed impact files')
-        if any(result[k] != meta[k] for k in (*INSTALLATION, 'machine')) or any(
+        if any(result[k] != meta[k] for k in (*INSTALLATION, 'machine', 'spectrum')) or any(
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
             raise ValueError('mixed scatter runs')
@@ -1673,6 +1846,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('execute', help='compute node only')
+    commands.add_parser('check', help='list the missing data of the case files in this folder')
     send = commands.add_parser('submit')
     get = commands.add_parser('collect')
     for cmd in (send, get):
@@ -1709,6 +1883,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.action == 'execute':
         return execute()
+    if args.action == 'check':
+        return check()
     if args.short:
         for case in args.case:
             case_key(args, case)

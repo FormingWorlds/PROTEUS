@@ -430,6 +430,7 @@ def test_two_comparators_and_scatter(tmp_path):
         result = dict(
             code=13,
             **INSTALLATION,
+            spectrum='abc',
             machine=['norma', 'cpu', 1],
             wall_s=10.0,
             diagnostics={},
@@ -2210,6 +2211,8 @@ def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
     )
     suite.write(tmp_path / 'job.json', job)
     suite.write(tmp_path / 'manifest.json', {})
+    (tmp_path / 'planet/data').mkdir(parents=True)
+    (tmp_path / 'planet/data/-1.sflux').touch()
     monkeypatch.setattr(suite, 'inspect_run', lambda *_: ({}, {}, None))
     observed = []
 
@@ -2385,11 +2388,9 @@ def test_stop_boundaries(case, code, change, expected):
 
 def test_late_escape_requires_preparation(tmp_path):
     """Case 18 starts with a search for the escape event."""
-    from types import SimpleNamespace
-
-    args = SimpleNamespace(case=[18], prepare=False, ledger=tmp_path)
+    args = ['submit', '--ref', 'HEAD', '--host', 'habrok', '--case', '18']
     assert 18 in suite.EVENTS
-    assert '--prepare' in _outcome(suite.submission_plan, args)
+    assert '--prepare' in _outcome(suite.main, [*args, '--ledger', str(tmp_path / 'week01')])
     assert not list(tmp_path.iterdir())
 
 
