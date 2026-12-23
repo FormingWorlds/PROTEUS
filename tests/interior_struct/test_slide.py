@@ -29,6 +29,7 @@ from proteus.interior_struct.slide import (
     state_at_step_end,
     write_slide_state,
 )
+from proteus.utils.phys import surface_gravity
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -308,6 +309,7 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
 def _rows(*rows, impacts=None):
     table = pd.DataFrame(rows, columns=['Time', 'Phi_global', 'P_surf'])
     table['n_impacts_applied'] = [0.0] * len(rows) if impacts is None else impacts
+    table['R_int'], table['gravity'] = R_INT, 10.0
     return table, table.iloc[-1].to_dict()
 
 
@@ -361,7 +363,9 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     )
     after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
     assert after == (pytest.approx(0.7), pytest.approx(700.0))
-    for i, name, value in product((0, 1), ('P_surf', 'Phi_global'), (np.nan, np.inf, -np.inf)):
+    values = [*product(('P_surf', 'Phi_global'), (np.nan, np.inf, -np.inf))]
+    values += [('R_int', np.nan), ('gravity', np.nan), ('gravity', 0.0)]
+    for i, (name, value) in product((0, 1), values):
         bad, _ = _rows(*rows[:2])
         bad.loc[i, name] = value
         with pytest.raises(RuntimeError, match='No grid for the step'):
@@ -390,6 +394,7 @@ class _Run:
         mesh = _planet(x, self.row['P_surf'] * 1e5)
         np.savetxt(self.file, mesh, fmt='%.17e')
         self.row |= {'R_core': mesh[0, 0], 'R_int': mesh[-1, 0], 'P_cmb': mesh[0, 1]}
+        self.row |= {'gravity': surface_gravity(self.row['M_int'], mesh[-1, 0])}
         self.row |= {'P_center': mesh[0, 1] + 2.3e11 / x**4}
         self.row |= {'struct_ref_Phi': self.row['Phi_global']}
 
@@ -402,6 +407,38 @@ class _Run:
 
     def end_row(self):
         self.rows.append(dict(self.row))
+
+
+@pytest.mark.physics_invariant
+def test_the_grid_carries_the_weight_of_the_atmosphere_at_the_end_of_the_step(tmp_path):
+    """The gas mass grows by the same amount in each step. The grid then ends at its weight per
+    area, M_atm g / (4 pi R_int^2), at the end of the step, also in the row after a solve that
+    moved the radius back out and took 7e-4 off the mass of the interior. A straight line
+    through the surface pressures carries that jump on and misses by more than 1 bar."""
+
+    def pressure(step):  # [bar]
+        M_atm = 3.0e22 * (1.0 + 0.007 * step)  # [kg]
+        return 1e-5 * M_atm * run.row['gravity'] / (4.0 * np.pi * run.row['R_int'] ** 2)
+
+    run = _Run(tmp_path)
+    run.row['P_surf'] = run.rows[0]['P_surf'] = pressure(0)
+    positions, line = [], []
+    for i, x in enumerate((0.990, 0.988, None, 0.9875, None, None), start=1):
+        if i > 1:
+            line.append(2.0 * run.rows[-1]['P_surf'] - run.rows[-2]['P_surf'])
+        run.step(0.40 - 0.05 * i, np.nan)
+        positions.append(run.row['struct_slide_q'])
+        if i > 1:
+            assert run.state.grid[-1, 1] == pytest.approx(1e5 * pressure(i), rel=1e-9)
+            line[-1] -= pressure(i)
+        run.row['P_surf'] = pressure(i)
+        if x is not None:
+            run.row['M_int'] *= 1.0 - 7e-4
+            run.solve(x)
+            run.row['P_surf'] = pressure(i)
+        run.end_row()
+    assert positions == pytest.approx([0.0, 0.0, 1.0, 2.0, 0.5, 1.0], abs=1e-9)
+    assert min(abs(line[1]), abs(line[3])) > 1.0  # the rows after a solve
 
 
 @pytest.mark.physics_invariant
