@@ -933,6 +933,7 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
     prep_spec.parent.mkdir(parents=True)
     prep_spec.write_bytes(b'first build')
+    fake_agni.paths = SimpleNamespace(RAD_DIR=str(tmp_path / 'socrates'))
 
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
@@ -958,7 +959,8 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
             'output': str(output_dir),
             'temp': str(scratch),
             'agni': str(agni_dir),
-            'rad': str(tmp_path / 'socrates'),
+            # AGNI keeps the folder it was compiled with when RAD_DIR changes later
+            'rad': str(tmp_path / 'later_socrates'),
             'fwl': str(fwl_dir),
         },
         config=config,
@@ -992,7 +994,7 @@ def _run_key(ctx, rayleigh=False, aerosols=None):
         '16',
         rayleigh=rayleigh,
         aerosols=aerosols,
-        rad_dir=ctx.dirs['rad'],
+        rad_dir=ctx.fake_agni.paths.RAD_DIR,
         agni_dir=ctx.dirs['agni'],
     )
 
