@@ -15,7 +15,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 | Test | Reference | What it checks |
 |---|---|---|
 | `test_the_light_in_the_file_is_the_luminosity_of_the_track` | luminosity of the track, $L / (4 \pi a^2)$ | total light of 5 stars at 6 ages (rel=1e-6) |
-| `test_a_phoenix_star_at_10_myr_has_the_library_spectrum_of_that_age` | PHOENIX spectrum of the young star | share of the light of 6 stars in 6 wide bands (0.0002 of all light); light in 60 narrow bands (rel=0.02, first band 0.035) |
+| `test_a_phoenix_star_at_10_myr_has_the_library_spectrum_of_that_age` | PHOENIX spectrum of the young star | share of the light from 300 nm to 2.5 μm of 6 stars in 6 wide bands (0.0002 of that light); light in 60 narrow bands (rel=0.02, first band 0.035) |
 | `test_a_star_of_10_myr_has_the_colour_of_real_young_stars` | Pecaut & Mamajek (2013)[^cite-pecaut2013], Table 6 | V-K$_s$ of 6 stars at 10 Myr (0.10 mag) |
 | `test_a_star_of_100_myr_has_the_colours_of_the_pleiades` | Kamai et al. (2014)[^cite-kamai2014], Table 2; colours of the Sun | B-V and V-K$_s$ of 4 stars at 100 Myr and of the Sun (0.10 mag) |
 | `test_the_young_sun_agrees_with_claire_et_al` | Claire et al. (2012)[^cite-claire2012] | flux of the young Sun over the flux today in 11 bands (rel=0.02) |
@@ -82,7 +82,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 ![B-V and V-K of 4 stars at 100 Myr against the Pleiades](../../assets/validation/star_photosphere_pleiades.svg#only-light){ width="100%" }
 ![B-V and V-K of 4 stars at 100 Myr against the Pleiades](../../assets/validation/star_photosphere_pleiades_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The x-axis is the brightness V, bright stars on the left. The left panel has B-V and the right panel V-K$_s$, with the axis label V-K. The lines are the Pleiades without reddening, with bars of 0.10 mag, the tolerance. The circles are the model stars of 0.6, 0.8, 1.0 and 1.2 solar masses, from right to left. A pass means that each circle lies within its bar. The largest difference is 0.035 mag.
+**How to read the plot.** The x-axis is the brightness V, bright stars on the left. The left panel has B-V and the right panel V-K$_s$, with the axis label V-K. The lines are the Pleiades without reddening, with bars of 0.10 mag, the tolerance. The circles are the model stars of 0.6, 0.8, 1.0 and 1.2 solar masses, from right to left. A pass means that each circle lies within its bar. The largest difference is 0.034 mag.
 
 ![V-Ks colour of 6 stars against age with published colours](../../assets/validation/star_photosphere_colour_over_age.svg#only-light){ width="80%" }
 ![V-Ks colour of 6 stars against age with published colours](../../assets/validation/star_photosphere_colour_over_age_dark.svg#only-dark){ width="80%" }

@@ -143,7 +143,7 @@ and does two things with it:
   `.sflux` file of a star with an evolution track holds from there to 1 mm.
   When the spectrum still ends before the last wavelength of the observation, a
   Planck curve at the temperature of the star follows, scaled to the last 1 % of the
-  spectrum. A warning names the black body or the Planck curve that the observation
+  spectrum, or to its last 5 points when that part has fewer. A warning names the black body or the Planck curve that the observation
   uses. The evolution itself keeps
   using the star module's spectrum, and the `observe.stellar_spectrum` file is
   checked only when the observations run, so a configuration that names it

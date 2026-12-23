@@ -30,7 +30,7 @@ The factor $q$ has 4 parts in wavelength. Each part uses the best source for its
 | 300 nm to 2.5 μm | $(R / R_0)^2\, S(\lambda; T, g) / S(\lambda; T_0, g_0)$ | the light of the visible surface; the library covers it |
 | above 2.5 μm | the ratio of 2 black bodies of $T$ and $T_0$, at the median level of the factor from 2.36 to 2.5 μm | the library ends at 2.5 μm |
 
-The last number, $k$, makes the sum over all wavelengths equal to the light of the track, $L / (4 \pi a^2)$ with $a$ = 1 au. For a PHOENIX star of solar composition above 2,300 K with the temperature, radius and gravity of its track, it lies between 0.98 and 1.05 on Spada tracks and between 0.97 and 1.09 on Baraffe tracks. For an observed star, or for a star with your own temperature, radius or gravity, it also holds the difference in brightness from the track.
+The last number, $k$, makes the sum over all wavelengths equal to the light of the track, $L / (4 \pi a^2)$ with $a$ = 1 au. For a PHOENIX star of solar composition above 2,300 K with the temperature, radius and gravity of its track, it is about 0.98 to 1.05 on Spada tracks and about 0.97 to 1.09 on Baraffe tracks. For an observed star, or for a star with your own temperature, radius or gravity, it also holds the difference in brightness from the track.
 
 At $t$ = today, $q$ is 1 at every wavelength. An observed star then has exactly its observed colours.
 
@@ -42,7 +42,7 @@ The files have steps of 100 K in $T$ (200 K above 7,000 K) and 0.5 in $\log_{10}
 
 A star has one composition at all ages, the grid point nearest to `star.mors.phoenix_FeH` and `phoenix_alpha`. The library has files with an alpha enhancement other than 0 for a part of its temperatures and metallicities only. When it has none for the metallicity, or for a temperature of the star on its track, PROTEUS logs a warning and uses the files with an enhancement of 0 at all ages. [Stellar spectra](../Reference/data.md#phoenix-synthetic-spectra) gives the limits.
 
-A second black body belongs to the spectrum of today itself. When its last point with light lies before 1 mm, a black body of the temperature $T_0$ continues it from there to 1 mm, at the median level of the points with light in the last 6 % in wavelength. The header of each `.sflux` file names the wavelength where the black body starts.
+A second black body belongs to the spectrum of today itself. When its last point with light lies before 1 mm, a black body of the temperature $T_0$ continues it from there to 1 mm, at the median level of the points with light in the last 6 % in wavelength. The header of each file `data/<time>.sflux` of a run names the wavelength where the black body starts.
 
 ## Example: the Sun at 10 Myr
 
@@ -92,8 +92,8 @@ A star of 1 solar mass gets about 20 new spectra between 3 and 100 Myr. Each one
 
 ## Accuracy and limits
 
-- **The method itself.** For a PHOENIX star at 10 Myr the result can be compared with the PHOENIX spectrum of the young star. In 6 wide bands from 300 nm to 2.5 μm, each band has the same share of the light within 0.01 percentage points. In 60 narrow bands, the light in each band agrees within 2 % of its value, and within 3 % in the band next to 300 nm. A [test](../Validation/star/photosphere.md#tests) checks both.
-- **The light above 2.5 μm.** A star emits $\sigma T^4$ per area in total, and the library has its light below 2.5 μm; the rest is the light above. At 10 Myr the share of the light above 2.5 μm agrees with this rest within 0.8 percentage points for stars of 0.1 to 1.0 solar masses. The age of the known spectrum matters little: for 1 solar mass, a known spectrum of 10 Myr instead of 4.567 Gyr changes the light above 2.5 μm by up to 1.2 % of its value.
+- **The method itself.** For a PHOENIX star at 10 Myr the result can be compared with the PHOENIX spectrum of the young star. In 6 wide bands from 300 nm to 2.5 μm, each band has the same share of this light within 0.02 percentage points. In 60 narrow bands, the light in each band agrees within 2 % of its value, and within 3 % in the band next to 300 nm. A [test](../Validation/star/photosphere.md#tests) checks both.
+- **The light above 2.5 μm.** A star emits $\sigma T^4$ per area in total, and the library has its light from 300 nm to 2.5 μm. The rest is an estimate of the light above 2.5 μm, since these stars have very little light below 300 nm. At 10 Myr the share of the light above 2.5 μm agrees with this estimate within 0.8 percentage points for stars of 0.1 to 1.0 solar masses. The age of the known spectrum matters little: for 1 solar mass, a known spectrum of 10 Myr instead of 4.567 Gyr changes the light above 2.5 μm by up to 1.2 % of its value.
 - **The track.** The colour is right for the temperature of the track, but the track can be wrong. Below 5,000 K, 34 members of 3 young star groups (Tables 1 and 9 of Pecaut & Mamajek 2013[^cite-pecaut2013]) are redder in V-K$_s$ than the track gives at their luminosity, by 0.2 to 0.7 mag in the median. 0.2 mag is about 140 K at 4,400 K. Real cool stars are also larger and cooler than their tracks: Spada et al. (2013)[^cite-spada2013] discuss this radius discrepancy.
 - **No light below 300 nm for a PHOENIX star.** The file starts at 300 nm. The X-ray and ultraviolet light for the escape modules (`F_xuv`) comes from the track and not from this file.
 - **Hot gas.** The line lists of the default spectral files hold no alkali metals (Na, K) and no H$^-$. These absorb visible and near-infrared light in hot gas, so a hot clear atmosphere can reflect too much light in the model. This holds for an old star and for a young one.
