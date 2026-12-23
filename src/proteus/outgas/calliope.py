@@ -387,6 +387,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     once with seed 42 and ten times the limit. Keep any first result,
     including a fallback from the fixed-offset solver.
     A conserving call writes ``fO2_shift_uncertainty`` [dex] of the CALLIOPE result.
+    The solve accepts an element mass error of about ``outgas.mass_thresh``; for an element
+    below the mass threshold, the mass it does not hold is booked in ``{e}_kg_liquid``.
 
     Raises
     ------
@@ -469,7 +471,8 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         target['O'] = hf_row['O_kg_total']
 
     # construct guess for CALLIOPE
-    p_guess = construct_guess(hf_row, target, mass_threshold(config, hf_row))
+    threshold = mass_threshold(config, hf_row)
+    p_guess = construct_guess(hf_row, target, threshold)
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, config)
@@ -530,6 +533,11 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
+
+    # The solve accepts a mass error of about mass_thresh, so it can drop a small element.
+    for e in ('H', 'C', 'N', 'S') + (('O',) if fO2_source == 'from_O_budget' else ()):
+        if target[e] < threshold:
+            hf_row[f'{e}_kg_liquid'] = max(0.0, target[e] - hf_row[f'{e}_kg_atm'])
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative

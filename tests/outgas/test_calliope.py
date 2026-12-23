@@ -1039,7 +1039,7 @@ def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, include
     row = dict(_surface_pressure_hf_row(), Time=1e3, M_atm=7e15, R_int=6.284777e6)
     row.update({f'{s}_bar': 1e-4 for s in vol_list}, gravity=10.091238)
     row.update({f'{e}_kg_total': 0.0 for e in element_list})
-    row.update({f'{e}_kg_total': 2e16 for e in 'HCN'}, S_kg_total=1e13)
+    row.update({f'{e}_kg_total': 2e16 for e in 'HCN'}, S_kg_total=1e13, S_kg_atm=0.0)
     with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value={}) as solve:
         calc_surface_pressures({'output': '/tmp/test'}, config, row)
     opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
