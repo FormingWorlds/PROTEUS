@@ -82,7 +82,7 @@ def planck_lambda(wl_nm: np.ndarray, temperature: float) -> np.ndarray:
     return 2 * const.h * const.c**2 / wl**5 / np.expm1(x)
 
 
-def join_scale(
+def _join_scale(
     wl: np.ndarray, flux: np.ndarray, model, window: float = STAR_JOIN_WINDOW
 ) -> float:
     """Median ratio of `flux` to `model(wl)` over the reddest factor `window` of `wl`.
@@ -128,7 +128,7 @@ def stellar_spectrum(
         if end < wl_max_nm:
             fpath = os.path.expandvars(os.path.expanduser(extension))
             wl_x, flux_x = read_spectrum(fpath)
-            scale = join_scale(
+            scale = _join_scale(
                 wl, flux, lambda w: np.interp(w, wl_x, flux_x, left=np.nan, right=np.nan)
             )
             beyond = wl_x > end
@@ -146,7 +146,7 @@ def stellar_spectrum(
         if t_star is None or not t_star > 0:
             raise ValueError(f'{purpose}: a Planck extension needs T_star > 0, got {t_star}')
         source = f'a {t_star:.0f} K Planck extension'
-        scale = join_scale(
+        scale = _join_scale(
             wl, flux, lambda w: planck_lambda(w, t_star), STAR_PLANCK_JOIN_WINDOW
         )
         n_ext = int(np.ceil(np.log(wl_max_nm / wl[-1]) / STAR_EXT_STEP))

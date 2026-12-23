@@ -63,7 +63,7 @@ def plot_sflux(
     star_cmap = plt.get_cmap('Spectral')
 
     # Find and sort files
-    files_unsorted = glob.glob(output_dir + '/data/*.sflux')
+    files_unsorted = glob.glob(output_dir + '/data/[!-]*.sflux')  # -1.sflux is the star today
     files = natural_sort(files_unsorted)
 
     if len(files) == 0:
@@ -89,8 +89,6 @@ def plot_sflux(
     flux_t = []
     for f in files:
         time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:  # the spectrum of today
-            continue
         wave, flux = read_spectrum(f)
         time_t.append(time)
         wave_t.append(wave)

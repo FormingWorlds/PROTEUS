@@ -727,14 +727,16 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
 def status_on_error(status: int):
     """Decorate a step of the run, whose first argument is the `Proteus` object. An error in the
     step records `status` and is raised again; a stop of the run records nothing here."""
+    from proteus.utils.julia_env import run_was_stopped
 
     def decorate(step):
         @functools.wraps(step)
         def wrapper(handler, *args, **kwargs):
             try:
                 return step(handler, *args, **kwargs)
-            except Exception:
-                UpdateStatusfile(handler.directories, status)
+            except Exception as exc:
+                if not run_was_stopped(exc):
+                    UpdateStatusfile(handler.directories, status)
                 raise
 
         return wrapper

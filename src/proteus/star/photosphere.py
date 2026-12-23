@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from proteus.observe.common import join_scale, planck_lambda
+from proteus.observe.common import planck_lambda
 from proteus.star.phoenix import WL_MID, PhoenixGrid, ln_planck_ratio, log_g
 from proteus.utils.constants import AU, ergcm2stoWm2
 from proteus.utils.phoenix_helper import PHOENIX_TEFF
@@ -97,9 +97,8 @@ class StarLight:
         end = self.wl_black_body = wl[lit][-1]  # above the last light it is a black body [nm]
         self.wl, self.fl_now = wl[wl <= end], fl[wl <= end]
         if end < WL_END:
-            level = join_scale(
-                wl[lit], fl[lit], lambda w: planck_lambda(w, self.now.teff), JOIN_WINDOW
-            )
+            join = lit & (wl >= end / JOIN_WINDOW)
+            level = np.median(fl[join] / planck_lambda(wl[join], self.now.teff))
             n_far = int(np.ceil(np.log(WL_END / end) / DLN_FAR))
             far = np.geomspace(end, WL_END, n_far + 1)[1:]
             self.wl = np.append(self.wl, far)
