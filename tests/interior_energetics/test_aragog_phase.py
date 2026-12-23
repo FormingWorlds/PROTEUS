@@ -458,6 +458,7 @@ def test_jax_only_fields_carry_configured_values():
     assert captured_kwargs, 'PhaseParams was not constructed by the builder'
     call_kwargs = captured_kwargs[0]
     assert call_kwargs['phase_smoothing_width'] == pytest.approx(_JAX_PHASE_SMOOTHING_WIDTH)
+    assert 'bottom_up_grav_sep' not in call_kwargs  # Aragog decides
 
 
 def test_numpy_only_fields_carry_configured_values():
