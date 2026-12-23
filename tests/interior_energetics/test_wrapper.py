@@ -299,6 +299,7 @@ def test_force_baseline_warns_when_swap_exceeds_mesh_max_shift(tmp_path, caplog)
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     (tmp_path / 'data').mkdir(exist_ok=True)
 
@@ -453,6 +454,7 @@ def test_force_baseline_lands_on_unclamped_callable_mesh():
         'Phi_global': 0.80,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1023,6 +1025,7 @@ def test_full_update_with_mesh_blending(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1118,6 +1121,7 @@ def test_update_with_entropy_remap(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1178,6 +1182,7 @@ def test_entropy_remap_radius_with_miscibility(tmp_path, r_solvus_frac, expected
         'Phi_global': 0.8,
         'R_int': R_int,
         'gravity': 9.81,
+        'M_int': 5.972e24,
         'R_solvus': r_solvus_frac * R_int,
     }
 
@@ -1227,6 +1232,7 @@ def test_entropy_remap_exception(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
@@ -1280,6 +1286,7 @@ def test_update_creates_prev_file(tmp_path):
         'Phi_global': 0.8,
         'R_int': 6.371e6,
         'gravity': 9.81,
+        'M_int': 5.972e24,
     }
     interior_o = _mock_interior_o()
 
