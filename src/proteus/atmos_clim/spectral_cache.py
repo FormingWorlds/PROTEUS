@@ -47,7 +47,7 @@ def cache_key(
     rayleigh: bool,
     aerosols: Sequence[str] | None,
     rad_dir: Path | str,
-    agni_dir: Path | str,
+    agni_constants: tuple[str, float, float, float],
 ) -> str:
     """Name the cache entry for a prepared spectral file. All files are hashed by content.
 
@@ -55,6 +55,8 @@ def cache_key(
     file, so both settings are part of the key. Two builds of one SOCRATES version
     can write different `.sf_k` files, so the key holds the content of the programs
     that AGNI runs: `prep_spec`, and `scatter_average_90` for aerosol species.
+    A change of the AGNI code that writes the pair is not covered while the version and
+    the temperature grid stay the same.
 
     Parameters
     ----------
@@ -67,7 +69,8 @@ def cache_key(
     - aerosols (Sequence[str] | None): Aerosol species included, or None when
       aerosols are disabled. Order does not matter.
     - rad_dir (Path | str): SOCRATES folder, which holds the programs in `bin/`.
-    - agni_dir (Path | str): AGNI folder, whose `Project.toml` holds the version.
+    - agni_constants (tuple): Version of the loaded AGNI, and the minimum, maximum and
+      step [K] of the temperature grid on which it tabulates the thermal source function.
 
     Returns
     ----------
@@ -77,12 +80,13 @@ def cache_key(
     ----------
     - OSError: One of the files cannot be read, so the pair has no name.
     """
-    files = [base_sf, f'{base_sf}_k', star_spectrum, Path(agni_dir) / 'Project.toml']
+    files = [base_sf, f'{base_sf}_k', star_spectrum]
     programs = ['prep_spec', 'scatter_average_90'] if aerosols else ['prep_spec']
     files += [Path(rad_dir) / 'bin' / program for program in programs]
     parts = (
         group,
         bands,
+        f'agni={agni_constants}',
         f'rayleigh={bool(rayleigh)}',
         # Disabled and enabled with no species are distinct: AGNI still sets
         # the aerosol flag when inserting blocks in the second case.

@@ -588,6 +588,28 @@ def _resolve_surface_material(name: str, fwl_dir: str) -> str:
     return os.path.join(fwl_dir, name)
 
 
+def _spectral_constants() -> tuple[str, float, float, float] | None:
+    """Read the constants of the loaded AGNI that set what it writes into a spectral pair.
+
+    Returns
+    ----------
+        tuple or None
+            AGNI version, and the minimum, maximum and step [K] of the temperature grid of
+            the thermal source function. None, with a warning, when AGNI lacks one of them.
+    """
+    try:
+        grid = jl.AGNI.spectrum
+        return (
+            jl.AGNI.consts.AGNI_VERSION,
+            grid.THERMAL_MIN,
+            grid.THERMAL_MAX,
+            grid.THERMAL_STP,
+        )
+    except AttributeError as err:
+        log.warning(f'Not using atmos_clim.spectral_cache, as its key is incomplete: {err}')
+        return None
+
+
 def init_agni_atmos(
     dirs: dict,
     config: Config,
@@ -791,7 +813,8 @@ def init_agni_atmos(
 
     # Reuse a cached file built earlier from this base file and this stellar
     # spectrum, and skip the insertion.
-    if cache_candidate:
+    agni_constants = _spectral_constants() if cache_candidate else None
+    if agni_constants:
         try:
             key = cache_key(
                 input_sf,  # as AGNI reads it: a link at base_sf can change during the set-up
@@ -802,14 +825,14 @@ def init_agni_atmos(
                 aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
                 # Julia keeps the AGNI it loaded first, with the RAD_DIR it was compiled with
                 rad_dir=jl.AGNI.paths.RAD_DIR,
-                agni_dir=jl.AGNI.paths.ROOT_DIR,
+                agni_constants=agni_constants,
             )
         except OSError as err:
             UpdateStatusfile(dirs, 20)
             raise FileNotFoundError(
                 f'Cannot read a file that the prepared spectral file depends on: {err}. Restore '
-                'SOCRATES with `bash tools/get_socrates.sh`, AGNI with `bash tools/get_agni.sh`, '
-                'spectral files with `proteus get spectral`.'
+                'SOCRATES with `bash tools/get_socrates.sh`, spectral files with '
+                '`proteus get spectral`.'
             ) from err
         if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
             log.debug('Reusing prepared spectral file from cache')

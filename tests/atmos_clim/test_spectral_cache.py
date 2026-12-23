@@ -47,12 +47,15 @@ def _make_inputs(tmp_path):
     (tmp_path / 'socrates' / 'bin').mkdir(parents=True)
     (tmp_path / 'socrates' / 'bin' / 'prep_spec').write_bytes(b'first build')
     (tmp_path / 'socrates' / 'bin' / 'scatter_average_90').write_bytes(b'first build')
-    (tmp_path / 'AGNI').mkdir()
-    (tmp_path / 'AGNI' / 'Project.toml').write_bytes(b'version = "1.15.2"')
     return base, star
 
 
-def _key(base, star, group='Honeyside', bands='48', *, rayleigh=True, aerosols=None):
+_AGNI = ('1.15.2', 25.0, 6000.0, 5.0)  # version, and temperature grid [K]
+
+
+def _key(
+    base, star, group='Honeyside', bands='48', *, rayleigh=True, aerosols=None, agni=_AGNI
+):
     """Name an entry for the build beside the base file, by default for Rayleigh only."""
     return cache_key(
         base,
@@ -62,7 +65,7 @@ def _key(base, star, group='Honeyside', bands='48', *, rayleigh=True, aerosols=N
         rayleigh=rayleigh,
         aerosols=aerosols,
         rad_dir=base.parent / 'socrates',
-        agni_dir=base.parent / 'AGNI',
+        agni_constants=agni,
     )
 
 
@@ -126,7 +129,7 @@ def test_every_setting_of_the_key_must_be_named(tmp_path):
         'rayleigh': True,
         'aerosols': None,
         'rad_dir': tmp_path / 'socrates',
-        'agni_dir': tmp_path / 'AGNI',
+        'agni_constants': _AGNI,
     }
     assert cache_key(base, star, 'Honeyside', '48', **named) == _key(base, star)
     for left_out in named:
@@ -181,7 +184,7 @@ _KEY_INPUTS = {
     'rayleigh': st.booleans(),
     'aerosols': st.none() | st.sets(_NAMES, max_size=3).map(sorted),
     'prep_spec': st.binary(max_size=32),
-    'project': st.binary(max_size=32),
+    'agni': st.tuples(_NAMES, *[st.floats(0.0, 1e4)] * 3),
 }
 
 
@@ -193,8 +196,8 @@ def _key_of(inputs):
         Path(f'{base}_k').write_bytes(inputs['opacity'])
         star.write_bytes(inputs['star'])
         (base.parent / 'socrates' / 'bin' / 'prep_spec').write_bytes(inputs['prep_spec'])
-        (base.parent / 'AGNI' / 'Project.toml').write_bytes(inputs['project'])
-        plain = {name: inputs[name] for name in ('group', 'bands', 'rayleigh', 'aerosols')}
+        names = ('group', 'bands', 'rayleigh', 'aerosols', 'agni')
+        plain = {name: inputs[name] for name in names}
         return _key(base, star, **plain)
 
 
@@ -217,9 +220,10 @@ def test_key_is_the_same_in_two_processes(tmp_path):
         'import runpy, sys\n'
         "cache_key = runpy.run_path(sys.argv[1])['cache_key']\n"
         "print(cache_key(sys.argv[2], sys.argv[3], 'Honeyside', '48', rayleigh=True,\n"
-        "      aerosols={'SiO2', 'H2SO4', 'Fe'}, rad_dir=sys.argv[4], agni_dir=sys.argv[5]))"
+        "      aerosols={'SiO2', 'H2SO4', 'Fe'}, rad_dir=sys.argv[4],\n"
+        f'      agni_constants={_AGNI}))'
     )
-    argv = [spectral_cache.__file__, base, star, tmp_path / 'socrates', tmp_path / 'AGNI']
+    argv = [spectral_cache.__file__, base, star, tmp_path / 'socrates']
     keys = [
         subprocess.check_output(
             [sys.executable, '-c', code, *map(str, argv)],
@@ -235,8 +239,7 @@ def test_key_is_the_same_in_two_processes(tmp_path):
 
 @pytest.mark.parametrize(
     'name',
-    ['Honeyside.sf_k', 'socrates/bin/prep_spec', 'socrates/bin/scatter_average_90']
-    + ['AGNI/Project.toml'],
+    ['Honeyside.sf_k', 'socrates/bin/prep_spec', 'socrates/bin/scatter_average_90'],
 )
 def test_a_pair_without_one_of_its_files_has_no_key(tmp_path, name):
     """A missing file raises with its path, so no entry gets a key without it."""

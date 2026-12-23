@@ -927,17 +927,12 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
 
-    agni_dir = tmp_path / 'AGNI'
-    agni_dir.mkdir()
-    (agni_dir / 'Project.toml').write_text('version = "1.15.2"\n', encoding='utf-8')
     prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
     prep_spec.parent.mkdir(parents=True)
     prep_spec.write_bytes(b'first build')
     prep_spec.with_name('scatter_average_90').write_bytes(b'first build')
-    # AGNI keeps the folders it was compiled with, whatever the run names later
-    fake_agni.paths = SimpleNamespace(
-        ROOT_DIR=str(agni_dir), RAD_DIR=str(tmp_path / 'socrates')
-    )
+    # AGNI keeps the folder it was compiled with, whatever the run names later
+    fake_agni.paths = SimpleNamespace(RAD_DIR=str(tmp_path / 'socrates'))
     fake_agni.consts = SimpleNamespace(AGNI_VERSION='1.15.2')
     fake_agni.spectrum = SimpleNamespace(THERMAL_MIN=25.0, THERMAL_MAX=6000.0, THERMAL_STP=5.0)
 
@@ -1000,7 +995,7 @@ def _run_key(ctx, rayleigh=False, aerosols=None):
         rayleigh=rayleigh,
         aerosols=aerosols,
         rad_dir=ctx.fake_agni.paths.RAD_DIR,
-        agni_dir=ctx.fake_agni.paths.ROOT_DIR,
+        agni_constants=('1.15.2', 25.0, 6000.0, 5.0),
     )
 
 
@@ -1511,18 +1506,8 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
     assert (cache / f'{without}.sf').read_text() == 'built without rayleigh'
 
 
-@pytest.mark.parametrize(
-    'name, other',
-    [
-        # The same length, as 2 builds of one SOCRATES version have
-        ('socrates/bin/prep_spec', b'other build'),
-        ('AGNI/Project.toml', b'version = "1.15.3"\n'),
-    ],
-)
-def test_a_cached_spectral_file_is_not_reused_by_another_build(
-    monkeypatch, tmp_path, name, other
-):
-    """A new SOCRATES build or AGNI version builds and stores its own pair.
+def test_a_cached_spectral_file_is_not_reused_by_another_build(monkeypatch, tmp_path):
+    """A new SOCRATES build builds and stores its own pair.
 
     The entry of the older build stays as it is, and the older build still reuses it.
     """
@@ -1532,9 +1517,10 @@ def test_a_cached_spectral_file_is_not_reused_by_another_build(
     old = _run_key(ctx)
     (cache / f'{old}.sf').write_text('older build', encoding='utf-8')
 
-    first = (tmp_path / name).read_bytes()
-    assert len(first) == len(other)
-    (tmp_path / name).write_bytes(other)
+    prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    first, other = prep_spec.read_bytes(), b'other build'
+    assert len(first) == len(other)  # as 2 builds of one SOCRATES version have
+    prep_spec.write_bytes(other)
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 100.sflux'
@@ -1544,7 +1530,7 @@ def test_a_cached_spectral_file_is_not_reused_by_another_build(
     assert {p.name for p in cache.iterdir()} == names
     assert (cache / f'{old}.sf').read_text() == 'older build'
 
-    (tmp_path / name).write_bytes(first)
+    prep_spec.write_bytes(first)
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == ''
     assert (ctx.scratch / 'runtime.sf').read_text() == 'older build'
@@ -1598,19 +1584,17 @@ def test_a_missing_agni_constant_turns_the_cache_off_with_a_warning(
     assert name in warnings[0] and 'spectral_cache' in warnings[0]
 
 
-@pytest.mark.parametrize('name', ['socrates/bin/prep_spec', 'AGNI/Project.toml'])
-def test_a_run_without_a_build_file_ends_with_an_installation_error(
-    monkeypatch, tmp_path, name
-):
-    """AGNI cannot prepare a pair without these files: the run stops before AGNI starts, the
-    error names the file and the scripts that restore it, and the cache stays as it is.
+def test_a_run_without_prep_spec_ends_with_an_installation_error(monkeypatch, tmp_path):
+    """AGNI cannot prepare a pair without it: the run stops before AGNI starts, the error
+    names the file and the script that restores it, and the cache stays as it is.
     """
     cache = tmp_path / 'cache'
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     stored = {p.name: p.read_bytes() for p in cache.iterdir()}
     assert len(stored) == 2
-    (tmp_path / name).unlink()
+    prep_spec = tmp_path / 'socrates' / 'bin' / 'prep_spec'
+    prep_spec.unlink()
     ctx.fake_agni.last_allocate_input_star = None
     codes = []
     monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda _dirs, code: codes.append(code))
@@ -1618,8 +1602,7 @@ def test_a_run_without_a_build_file_ends_with_an_installation_error(
     with pytest.raises(FileNotFoundError) as err:
         init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     message = str(err.value)
-    assert str(tmp_path / name) in message
-    assert 'tools/get_socrates.sh' in message and 'tools/get_agni.sh' in message
+    assert str(prep_spec) in message and 'tools/get_socrates.sh' in message
     assert codes == [20]
     assert ctx.fake_agni.last_allocate_input_star is None
     assert {p.name: p.read_bytes() for p in cache.iterdir()} == stored
