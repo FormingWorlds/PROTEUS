@@ -4,7 +4,7 @@
 
 Can a solid mantle keep cooling below 300 K as it loses heat?
 Aragog, the interior solver, reads the state of the mantle from tables of pressure and specific entropy.
-Zalmoxis builds these tables from the PALEOS equation of state of Attia et al. (2026)[^cite-attia2026], whose solid MgSiO$_3$ table starts at 100 K.
+Zalmoxis builds these tables from the PALEOS equation of state. Attia et al. (2026)[^cite-attia2026] describe its states from 300 K up; the solid MgSiO$_3$ table of PALEOS v2, which this test uses, starts at 100 K.
 The test runs Aragog on a mantle that loses a known amount of heat, and compares the result with the conservation of energy and with the PALEOS table.
 If this part of the model is wrong, a cold planet keeps a surface that is too warm, or its run stops near 300 K.
 The case below says why the check exists, what it tests, how we know the right answer and why it matters; its box "Test details" gives the tolerance and the command.
@@ -29,7 +29,7 @@ The case below says why the check exists, what it tests, how we know the right a
 - the heat lost through the surface with the drop in the heat content of the column;
 - the temperature of each level with the PALEOS state of the same pressure and entropy.
 
-It makes both comparisons every 0.02 Myr. A second run uses tables from a copy of the PALEOS solid table without the states below 297 K. Aragog must stop this run at the edge of its tables.
+It makes both comparisons every 0.02 Myr. A second run uses tables from a copy of the PALEOS solid table without the states below 297 K. Aragog must stop this run at the edge of its tables, at the time when the top level of the first run reaches the temperature of that edge.
 
 **How we know the right answer.** Energy is conserved: the heat lost through the surface must equal the integral of $\rho C_P\,\mathrm{d}T$ over the column. The surface flux and the area give the first number. The PALEOS states give the second one: $\rho$ and $C_P$ at each temperature, without the entropy tables.
 
@@ -38,7 +38,7 @@ It makes both comparisons every 0.02 Myr. A second run uses tables from a copy o
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column.svg#only-light){ width="80%" }
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa: the lines are the run, and the dots are the PALEOS states at the entropy of the level, every 0.14 Myr. The cross marks where the run on the tables without the states below 297 K stops: its top level is then at 309 K, the coldest state that these tables have at its pressure. The lower panel gives the lost heat: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the lines.
+**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa: the lines are the run, and the dots are the PALEOS states at the entropy of the level, every 0.14 Myr. The cross marks the time at which the run on the tables without the states below 297 K stops. Its height is 309 K, the lowest temperature of these tables at the pressure of the top level. The lower panel gives the lost heat in $10^{29}$ J: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the lines.
 
 **Known limits.**
 
@@ -49,7 +49,7 @@ It makes both comparisons every 0.02 Myr. A second run uses tables from a copy o
 ??? info "Test details"
     - Reference: conservation of energy, with $\rho$ and $C_P$ of the PALEOS MgSiO$_3$ solid table of Attia et al. (2026).
     - Tolerance: 0.2 % for the heat from the PALEOS states, and 0.5 % for the heat from the temperatures that Aragog returns. For the temperature 0.1 K below 11.8 GPa, 1.7 K from 11.8 to 113 GPa and 7.5 K above.
-    - At the end every level must be between 160 and 260 K. On the tables without the states below 297 K, the run must stop with the error "cold solid" at the top level, at 309 K within 2 K.
+    - At the end every level must be between 160 and 260 K. The tables without the states below 297 K must start at 309 K, within 2 K, at the pressure of the top level. The run on them must stop with the error "cold solid" at the top level, when that level of the first run is within 2 K of this limit.
     - Test id: `tests/interior_energetics/test_cold_solid_mantle.py::test_a_cold_solid_column_loses_the_heat_of_the_paleos_table` (slow tier)
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_cold_solid_mantle.py --validation-plots`
 

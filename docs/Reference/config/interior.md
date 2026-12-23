@@ -100,8 +100,8 @@ belong to the experimental binodal-aware mode.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `lookup_nP` | int | `1350` | Number of pressure points in the P-S tables for Aragog and SPIDER generated from PALEOS. Must be >= 100. |
-| `lookup_nS` | int | `280` | Number of entropy points in the P-S tables for Aragog and SPIDER generated from PALEOS. In the solid table these points start at 300 K. Below them it holds further points of the same step, as many as the PALEOS solid table allows (its v2 starts at 100 K). Must be >= 50. |
+| `lookup_nP` | int | `1350` | Number of pressure points in the pressure-entropy (P-S) tables that Zalmoxis builds from PALEOS for Aragog and SPIDER. Must be >= 100. |
+| `lookup_nS` | int | `280` | Number of entropy points in the pressure-entropy (P-S) tables that Zalmoxis builds from PALEOS for Aragog and SPIDER. In the solid table they cover the states from 300 K up. Zalmoxis adds points of the same entropy step for the colder states of the PALEOS solid table (v2 starts at 100 K), so that table has more entropy points than this number. Must be >= 50. |
 
 **Miscibility** (experimental, not production-ready)
 
