@@ -918,7 +918,7 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
     assert cfg.interior_energetics.aragog.phi_step_cap == pytest.approx(0.0)
 
 
-def _run_start_and_read_written_config(cfg, tmp_path, config_path='input/minimal.toml'):
+def _run_start_and_read_written_config(cfg, tmp_path, none_warning=''):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
@@ -933,7 +933,8 @@ def _run_start_and_read_written_config(cfg, tmp_path, config_path='input/minimal
 
     proteus = SimpleNamespace(
         config=cfg,
-        config_path=str(PROTEUS_ROOT / config_path),
+        config_path=str(PROTEUS_ROOT / 'input' / 'minimal.toml'),
+        none_warning=none_warning,
         directories={
             'output': str(outdir),
             'output/data': str(outdir / 'data'),

@@ -407,7 +407,8 @@ def test_a_misdeclared_section_is_reported_by_its_name(section, tmp_path):
 
 def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch, caplog):
     """The runner gives the warning at the start of the run, once its log file is open, and
-    not while it reads the file, when the log of an earlier run can still be active."""
+    not while it reads the file, when the log of an earlier run can still be active. The start
+    does not need the file, which can be in the output folder that it empties."""
     raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
     _put(raw, 'escape.zephyrus.tidal', 'none')
     path = tmp_path / 'case.toml'
@@ -419,6 +420,7 @@ def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch,
     )
     with caplog.at_level(logging.WARNING):
         run = Proteus(config_path=path)
-        _run_start_and_read_written_config(run.config, tmp_path, config_path=path)
+        path.unlink()
+        _run_start_and_read_written_config(run.config, tmp_path, run.none_warning)
     assert warnings_at_opening == [[]]
     assert len(_none_warnings(caplog)) == 1
