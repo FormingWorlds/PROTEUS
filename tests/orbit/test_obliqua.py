@@ -2269,7 +2269,7 @@ def test_obliqua_coupled_energy(validation_plot):
             # Omitting the last interval must exceed the full error allowance.
             assert abs(heat[:-1].sum() / totals[i, j, 0] - 1) > 0.01
 
-    error = totals[:, :, 1:] / totals[:, :, :1] - 1
+    error = totals[:, :, 2] / totals[:, :, 0] - 1
     change = totals[:, 0] / totals[:, 1] - 1
     assert np.max(np.abs(change)) < 0.005
 
@@ -2280,8 +2280,8 @@ def test_obliqua_coupled_energy(validation_plot):
         fig, (a, b) = plt.subplots(1, 2, figsize=(9, 4.7), sharey=True)
         fig.subplots_adjust(left=0.21, right=0.98, bottom=0.39, top=0.88, wspace=0.17)
         y = np.arange(len(cases))[::-1]
-        a.plot(100 * error[:, 0, 1], y + 0.09, 'o', label='4 yr')
-        a.plot(100 * error[:, 1, 1], y - 0.09, 's', label='2 yr')
+        a.plot(100 * error[:, 0], y + 0.09, 'o', label='4 yr')
+        a.plot(100 * error[:, 1], y - 0.09, 's', label='2 yr')
         b.plot(100 * change[:, 0], y + 0.09, 'o', label='Mechanical loss')
         b.plot(100 * change[:, 2], y - 0.09, 's', label='Interior heat')
         a.set_yticks(y, list(cases.values()))

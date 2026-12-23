@@ -266,11 +266,12 @@ def test_run_lovepy_aragog_returns_zero_when_full_mantle_below_visc_thresh(monke
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['dummy', 'boundary'])
 def test_run_lovepy_single_layer_conserves_power_and_stores_modes(monkeypatch, module):
-    """The mantle absorbs the integrated profile even when only the outer shell heats."""
+    """The mantle absorbs the heat of both shells."""
     from proteus.orbit import lovepy as lovepy_mod
 
+    rates = np.array([1e-7, 1.5e-6])
     fake_jl = MagicMock(name='jl')
-    fake_jl.calc_lovepy_tides = MagicMock(return_value=(np.array([0.0, 1.5e-6]), 0.05, -0.0125))
+    fake_jl.calc_lovepy_tides = MagicMock(return_value=(rates, 0.05, -0.0125))
     monkeypatch.setattr(lovepy_mod, 'jl', fake_jl)
     monkeypatch.setattr(lovepy_mod, '_jlarr', lambda a: a)
     monkeypatch.setattr(lovepy_mod, '_jlsca', lambda s: s)
@@ -285,11 +286,11 @@ def test_run_lovepy_single_layer_conserves_power_and_stores_modes(monkeypatch, m
         hf_row, dirs={}, interior_o=interior_o, tides_o=tides_o, config=cfg
     )
     assert fake_jl.calc_lovepy_tides.call_count == 1
-    # The midpoint at 2 Mm leaves 19/26 of the mass in the outer shell.
-    expected = 1.5e-6 * 19 / 26
+    # The midpoint at 2 Mm leaves 7/26 of the mass in the inner shell and 19/26 in the outer.
+    expected = (7 * 1e-7 + 19 * 1.5e-6) / 26
     assert interior_o.tides[0] == pytest.approx(expected, rel=1e-12, abs=0)
     assert expected != pytest.approx(1.5e-6)
-    assert expected != pytest.approx(0.75e-6)
+    assert expected != pytest.approx(0.8e-6)
     # Imk2 returned as Python float.
     assert isinstance(out, float)
     assert out == pytest.approx(-0.0125, rel=1e-12)
@@ -339,17 +340,27 @@ def test_run_lovepy_single_layer_heat_matches_the_bulk_power(monkeypatch, module
 
     interior_o = _make_interior_t(module=module, nlev_s=1)
     interior_o.radius = 6.371e6 * np.array([0.55, 1.0])
-    for key, value in (('density', 4500), ('visc', 1e17), ('shear', 6.5e10), ('bulk', 1.8e11)):
-        setattr(interior_o, key, np.array([float(value)]))
-    lovepy_mod.run_lovepy(
+    # Position of each property in the call of calc_lovepy_tides, and its value.
+    props = {
+        'density': (2, 4500.0),
+        'visc': (4, 1e17),
+        'shear': (5, 6.5e10),
+        'bulk': (6, 1.8e11),
+    }
+    for key, (_, value) in props.items():
+        setattr(interior_o, key, np.array([value]))
+    imk2 = lovepy_mod.run_lovepy(
         {'orbital_period': 32665.897569353245, 'eccentricity': 0.05},
         dirs={},
         interior_o=interior_o,
         tides_o=Tides_t(),
         config=_make_config(module=module),
     )
-    edges = fake_jl.calc_lovepy_tides.call_args.args[3]
-    np.testing.assert_allclose(edges, 6.371e6 * np.array([0.55, 0.775, 1.0]), rtol=1e-12)
+    args = fake_jl.calc_lovepy_tides.call_args.args
+    np.testing.assert_allclose(args[3], 6.371e6 * np.array([0.55, 0.775, 1.0]), rtol=1e-12)
+    for slot, value in props.values():
+        np.testing.assert_allclose(args[slot], [value, value], rtol=1e-12)
+    assert imk2 == pytest.approx(-1.4132918197461227e-3, rel=1e-12)
     mass = 4500 * 4 * np.pi / 3 * (interior_o.radius[1] ** 3 - interior_o.radius[0] ** 3)
     assert interior_o.tides[0] * mass == pytest.approx(power, rel=0.01)
     # The outer rate over the whole mantle gives 1.55 times the bulk power.
