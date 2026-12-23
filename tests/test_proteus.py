@@ -4194,7 +4194,9 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         """Use a capped step before the impact to expose a stale limit."""
         calls.append((row['Time'], dt))
         request = fraction if row['Time'] == impact else 0.5
-        interior_o.escape_dt_limit = escape_dt_limit(request, dt, max_frac=0.25)
+        interior_o.escape_dt_limit = escape_dt_limit(
+            request, 1.0 - min(request, 0.25), dt, max_frac=0.25
+        )
 
     with (
         patch(
