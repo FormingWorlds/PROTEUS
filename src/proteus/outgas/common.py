@@ -154,6 +154,7 @@ def expected_keys():
         'fO2_shift_IW_derived',
         'fO2_shift_uncertainty',
         'O_res',
+        'H2_miscible',
     ]
 
     # reservoirs

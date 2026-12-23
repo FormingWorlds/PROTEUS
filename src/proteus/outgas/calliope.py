@@ -9,6 +9,7 @@ import numpy as np
 if TYPE_CHECKING:
     from proteus.config import Config
 
+import calliope.solubility
 from calliope.constants import molar_mass, ocean_moles
 from calliope.solve import (
     equilibrium_atmosphere,
@@ -40,6 +41,21 @@ mass_ocean = ocean_moles * molar_mass['H2']
 # Seed of CALLIOPE's start and restart draws, so identical runs agree. The same integer
 # seeds CALLIOPE's own PCG64 generator (from_O_budget) or the global MT19937 stream.
 RANDOM_SEED = 42
+
+
+def _h2_law(config: Config) -> str:
+    """``outgas.calliope.solubility_H2``; RuntimeError if the installed CALLIOPE lacks the law.
+
+    CALLIOPE before 26.12.23 ignores the option, so its solve would leave all H2 in the gas.
+    """
+    law = config.outgas.calliope.solubility_H2
+    if law != 'none' and law not in getattr(calliope.solubility, 'H2_LAWS', ()):
+        raise RuntimeError(
+            f'outgas.calliope.solubility_H2 = {law!r} needs fwl-calliope 26.12.23 or newer, '
+            f'not the installed {calliope.__version__}. Update with: '
+            'pip install -U "fwl-calliope>=26.12.23"'
+        )
+    return law
 
 
 def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = True):
@@ -74,6 +90,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         solvevol_inp['Phi_global'] = hf_row['Phi_global']
     else:
         solvevol_inp['Phi_global'] = 0.0
+    solvevol_inp['solubility_H2'] = _h2_law(config)
 
     # Surface properties; the target masses and the solve both use the floored temperature
     solvevol_inp['T_magma'] = max(hf_row['T_magma'], config.outgas.T_floor)
@@ -522,6 +539,8 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
+    # CALLIOPE gives the flag only with the law that has a critical temperature
+    hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative

@@ -457,7 +457,7 @@ def save_zalmoxis_output_snapshot(outdir: str, time: float) -> None:
         )
 
 
-def build_volatile_profile(hf_row: dict, mantle_eos: str):
+def build_volatile_profile(hf_row: dict, mantle_eos: str, h2_in_density: bool = True):
     """Build a VolatileProfile from helpfile volatile masses.
 
     Computes per-phase (liquid/solid) mass fractions for dissolved volatiles
@@ -480,6 +480,9 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         ``M_mantle_solid`` as a fallback.
     mantle_eos : str
         Primary mantle EOS identifier (e.g. ``'PALEOS:MgSiO3'``).
+    h2_in_density : bool
+        False leaves H2 out of the profile. Its mass then stays in the mantle mass of the
+        solve, at the density of the silicate, as for a species without a table.
 
     Returns
     -------
@@ -516,6 +519,8 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     has_nonzero = False
 
     for species, eos_name in VOLATILE_EOS_MAP.items():
+        if species == 'H2' and not h2_in_density:
+            continue
         kg_liq = float(hf_row.get(f'{species}_kg_liquid', 0.0))
         kg_sol = float(hf_row.get(f'{species}_kg_solid', 0.0))
 
@@ -3445,7 +3450,11 @@ def zalmoxis_solver(
             mantle_eos,
         )
     else:
-        volatile_profile = build_volatile_profile(hf_row, mantle_eos)
+        # Zalmoxis removes part of the dissolved H2 with a miscibility rule of its own, so the
+        # H2 of the CALLIOPE laws stays out of the density.
+        volatile_profile = build_volatile_profile(
+            hf_row, mantle_eos, h2_in_density=config.outgas.module != 'calliope'
+        )
 
     # Configure global miscibility if enabled. The config gate rejects
     # global_miscibility at load time until the Zalmoxis pin supports
