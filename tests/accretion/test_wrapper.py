@@ -871,7 +871,8 @@ def test_escape_on_the_impact_step_draws_on_the_stripped_atmosphere(monkeypatch)
 
 @pytest.mark.unit
 def test_a_partial_strip_lowers_the_atmospheric_reservoir_by_the_stripped_mass(monkeypatch):
-    """A 25% strip leaves three quarters of each element's atmosphere."""
+    """A 25% strip leaves three quarters of each element's atmosphere, and the escape rate of
+    the row before no longer counts for the next step."""
     from proteus.accretion.wrapper import apply_impact
 
     monkeypatch.setattr(
@@ -881,10 +882,13 @@ def test_a_partial_strip_lowers_the_atmospheric_reservoir_by_the_stripped_mass(m
         accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.25)
     )
     _atm_state(handler.hf_row, H=(4.0e20, 5.0e20), N=(1.0e19, 4.0e20))
+    handler.hf_row.update(esc_rate_total=1.0e6, esc_rate_state=1.0)
     apply_impact(handler, _impact_event())
 
     assert handler.hf_row['H_kg_atm'] == pytest.approx(3.0e20, rel=1e-12)
     assert handler.hf_row['N_kg_atm'] == pytest.approx(7.5e18, rel=1e-12)
+    # The escape rate of the row before belongs to the planet before the impact.
+    assert handler.hf_row['esc_rate_state'] == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.unit

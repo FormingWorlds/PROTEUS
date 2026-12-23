@@ -225,3 +225,24 @@ def test_an_unknown_scheme_is_refused():
     with pytest.raises(ValueError, match='scheme'):
         Zephyrus(scheme='dispatch')
     assert Zephyrus(scheme='el').scheme == 'el'
+
+
+def test_step_rate_takes_two_names_and_nothing_else():
+    """``step_rate`` is "end" by default or "mean"; every other value of any type is refused."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    assert Escape().step_rate == 'end'
+    assert Escape(step_rate='mean').step_rate == 'mean'
+
+    @hypothesis.settings(max_examples=100, deadline=None)
+    @hypothesis.given(st.none() | st.booleans() | st.integers() | st.floats() | st.text())
+    def refused(value):
+        hypothesis.assume(value not in ('end', 'mean'))
+        with pytest.raises(ValueError, match='step_rate'):
+            Escape(step_rate=value)
+
+    refused()
+    for near in ('End', 'mean ', 'start', ['mean']):
+        with pytest.raises(ValueError, match='step_rate'):
+            Escape(step_rate=near)

@@ -966,6 +966,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
 
     p = _make_proteus_instance(tmp_path)
     p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
+    p.hf_row['esc_rate_state'] = 1.0  # the next escape step must not use this row's rate
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
     p.desiccated, p.crystallized = desiccated, False
@@ -976,6 +977,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     escape.assert_not_called()
     assert p.interior_o.escape_dt_limit == np.inf
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
+    assert p.hf_row['esc_rate_state'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 

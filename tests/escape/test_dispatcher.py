@@ -540,10 +540,11 @@ def test_no_atmosphere_or_a_broken_flux_means_no_escape_this_step(caplog):
     import logging
 
     config = _config()
-    thin = dict(_row(), P_surf=1e-12)
+    thin = dict(_row(), P_surf=1e-12, esc_rate_state=1.0)
     assert run_dispatcher(config, thin, atmos_o=None, dt=1.0) == 0.0
     assert thin['esc_rate_total'] == 0.0 and thin['esc_rate_H'] == 0.0
     assert (thin['esc_regime'], thin['esc_profile_source']) == (0.0, 0.0)
+    assert thin['esc_rate_state'] == 0.0  # the zero is no rate for the next step
     for key in ('F_xuv', 'F_ins', 'F_int'):
         for bad in (float('nan'), float('inf')):
             broken = dict(_row(), **{key: bad})
