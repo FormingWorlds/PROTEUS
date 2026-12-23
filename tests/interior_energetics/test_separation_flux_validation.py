@@ -100,7 +100,8 @@ def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
 ):
     """At the top of a mush of 2 stored states the flux of Aragog equals the lowest value of
     the flux law between the 2 cells to 0.1 W/m^2; the law at the mean melt fraction gives over
-    300 W/m^2 more."""
+    300 W/m^2 more. With a clear upper cell the lowest value is 0, although the law at the lower
+    cell stays above 1 kW/m^2."""
     eos, states = deposit
     grid = np.linspace(0.6, 1.0, 161)
     evaluate = _deposit_flux(eos, grid)
@@ -109,6 +110,11 @@ def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
         assert melt == pytest.approx(cells, abs=1e-9)
         assert found[0] == pytest.approx(expected, abs=0.1)
         assert at_cells[1] > expected + 300.0
+        clear = state.copy()
+        clear[6] = eos.liquidus_entropy(state[4:5])[0] + 1.0
+        _, flux_clear, _, law_clear = (np.asarray(v) for v in evaluate(clear))
+        assert flux_clear[0] == 0.0
+        assert law_clear[0] > 1000.0
 
     def figure():
         import matplotlib.pyplot as plt

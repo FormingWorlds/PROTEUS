@@ -14,7 +14,9 @@ from it.
 The bound of a step: separation gives nothing to a clear cell from below, and convection
 carries heat only out of a cell with a higher entropy. So the entropy of a clear top cell ends a
 step at or below the larger of 2 values: the liquidus entropy of the highest mush cell at the
-end of the step, and the largest start entropy of the cells above that cell.
+end of the step, and the largest start entropy of the cells above that cell. The bound leaves
+out internal heating and conduction from below, which add less than 0.003 J/kg/K to the top cell
+in any step of these runs.
 
 Usage::
 
@@ -86,6 +88,8 @@ def steps(path, case: str) -> pd.DataFrame:
         solidus, liquidus = (
             np.interp(P, data['curve_P'], data[k]) for k in ('solidus', 'liquidus')
         )
+    if not np.isfinite(flux[1:]).all():
+        raise ValueError(f'the separation flux of {case} is not finite after its first state')
     melt = (S - solidus) / (liquidus - solidus)
     excess = np.full(len(time), np.nan)
     for i in range(1, len(time)):
