@@ -319,19 +319,16 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
 
         # update stellar spectrum?
-        if star_index(star_years, current_time) > star_idx
-            # needs updating...
+        next_idx = star_index(star_years, current_time)
+        if next_idx > star_idx
             @info "    stellar spectrum needs updating"
 
-            # Set new target path
-            star_idx = star_index(star_years, current_time)
+            star_idx = next_idx
             star_file = joinpath(output_dir, "data", "$(star_years[star_idx]).sflux")
             @debug "    using $star_file"
 
-            # deallocate old atmos struct
             atmosphere.deallocate!(atmos)
 
-            # create new atmos struct with updated stellar spectrum
             atmos, original_model = setup_atmos_from_nc!(output_dir, files[i], spectral_file, star_file)
         end
 
