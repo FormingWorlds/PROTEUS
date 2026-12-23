@@ -97,11 +97,17 @@ def migrate(doc) -> list[str]:
     """Translate a parsed 3.x document in place and return what was pinned.
 
     A document of the current version takes no pins. The ``RETIRED`` keys are left to
-    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
+    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`,
+    and a grid with a retired key as a dimension also raises ``ValueError``.
     """
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:
+        if varied := [path for path in RETIRED if path in doc]:
+            raise ValueError(
+                f'the grid varies {", ".join(varied)}, which PROTEUS no longer reads. '
+                'Remove this dimension by hand: the grid then has other cases.'
+            )
         return []
     pinned = []
     for path, value in pins.items():
@@ -170,14 +176,6 @@ def main(argv: list[str] | None = None) -> int:
         pinned = migrate(doc)
     except ValueError as exc:
         print(f'{args.input}: {exc}', file=sys.stderr)
-        return 1
-    varied = [path for path in RETIRED if path in doc]
-    if 'ref_config' in doc and varied:
-        print(
-            f'{args.input}: the grid varies {", ".join(varied)}, which PROTEUS no longer reads. '
-            'Remove this dimension by hand: the grid then has other cases.',
-            file=sys.stderr,
-        )
         return 1
     dropped = drop_retired(doc)
     problems = check(text, tomlkit.dumps(doc))
