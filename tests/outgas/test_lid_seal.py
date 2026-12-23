@@ -1047,6 +1047,24 @@ def test_a_seal_on_the_lid_and_solid_cells_holds_down_to_delta_open():
     np.testing.assert_allclose([d for _, d in states], [1.2e4, 9e3, 6e3, 3e3], rtol=1e-12)
 
 
+@pytest.mark.parametrize(
+    ('phi_top', 'sealed_after', 'thickness'), [(9e-4, True, 1.2e4), (1.1e-3, False, 2.4e3)]
+)
+def test_a_trace_of_melt_under_the_lid_does_not_open_a_closed_seal(
+    phi_top, sealed_after, thickness
+):
+    """A seal closed on 4 solid cells of 3 km still reads them when the rest of its top cell
+    holds less melt than phi_solid (1e-3), and the lid alone, 2.4 km, from there on."""
+    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    sealed, _ = _step(row, _thin_mesh(4), False)
+    assert sealed is True and row['seal_path'] == 2.0
+    interior = _thin_mesh(4)
+    interior.phi[-1] = phi_top
+    sealed, _ = _step(row, interior, sealed)
+    assert sealed is sealed_after
+    assert row['seal_delta'] == pytest.approx(thickness, rel=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(('tau', 'dt'), [(1.0e4, 1.0e3), (3.0, 1.0e4)], ids=['part', 'drain'])
 def test_each_element_leaks_its_own_sealed_mass_off_the_stoichiometry(tau, dt):
