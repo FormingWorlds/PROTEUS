@@ -38,7 +38,11 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
         return
     times = pd.concat(failed.values())
     times = times[~times.index.duplicated()]  # a row in which 2 modules fail counts once
-    style = {'color': 'tab:red', 'lw': 0.8, 'alpha': max(0.12, 0.7 / times.nunique() ** 0.3)}
+    style = {
+        'color': 'tab:red',
+        'lw': 0.8,
+        'alpha': max(0.12, 0.7 / max(times.nunique(), 1) ** 0.3),
+    }
     for ax in fig.axes:
         ax.vlines(times.unique(), 0, 1, transform=ax.get_xaxis_transform(), zorder=0.5, **style)
     counts = ', '.join(f'{name} {len(times)}' for name, times in failed.items())

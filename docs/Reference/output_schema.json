@@ -31617,12 +31617,6 @@
     {
       "file": "src/proteus/utils/solve_outcomes.py",
       "kind": "read",
-      "reason": "dynamic key list(_LOWEST)",
-      "function": "check_history"
-    },
-    {
-      "file": "src/proteus/utils/solve_outcomes.py",
-      "kind": "read",
       "reason": "dynamic key column",
       "function": "failed_times"
     }

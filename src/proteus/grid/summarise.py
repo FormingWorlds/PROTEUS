@@ -50,8 +50,8 @@ def skipped_steps(case_dir: Path) -> int | None:
     name = 'interior_converged'
     try:
         path = helpfile_path(case_dir)
-        outcomes = read_helpfile_table(path, min_rows=1, columns=[name])[name]
-    except (OSError, ValueError):
+        outcomes = read_helpfile_table(path, min_rows=1)[name]
+    except (OSError, ValueError, KeyError):
         return None
     n_skipped = int((outcomes == -1).sum())
     return n_skipped if n_skipped or (outcomes == 1).all() else None

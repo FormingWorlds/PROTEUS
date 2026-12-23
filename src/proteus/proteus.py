@@ -52,7 +52,6 @@ from proteus.utils.logs import (
     setup_logger,
 )
 from proteus.utils.solve_outcomes import (
-    check_history,
     check_outcomes,
     reset_outcomes,
     restore_fail_counts,
@@ -1153,7 +1152,6 @@ class Proteus:
             # Check length
             if len(self.hf_all) <= self.loops['init_loops'] + 1:
                 raise RuntimeError('Simulation is too short to be resumed')
-            check_history(self.hf_all)  # before a file of a dropped row is deleted
 
             # Unpack the latest snapshots and the runtime files before choosing a
             # resume point; the older snapshots stay in the archive.

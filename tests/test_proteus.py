@@ -125,7 +125,6 @@ def _make_proteus_instance(
 
 # All the lazy imports inside start() that must be mocked to reach the resume path.
 _START_PATCHES = [
-    'proteus.proteus.check_history',
     'proteus.proteus.restore_fail_counts',
     'proteus.proteus.summarise_outcomes',
     'proteus.atmos_chem.wrapper.run_chemistry',

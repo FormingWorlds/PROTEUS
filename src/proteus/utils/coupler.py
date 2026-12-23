@@ -1885,9 +1885,7 @@ class HelpfileFormatError(ValueError):
     """A helpfile that cannot be read as a table of one row per step."""
 
 
-def read_helpfile_table(
-    path: str | os.PathLike, *, min_rows: int = 0, columns: list[str] | None = None
-) -> pd.DataFrame:
+def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.DataFrame:
     """Read a helpfile table with every float exactly as it was written.
 
     A file whose header holds a tab, as the writer makes it, is split on tabs, so
@@ -1903,9 +1901,6 @@ def read_helpfile_table(
         Path to a ``runtime_helpfile.csv``.
     min_rows : int
         Fewest data rows the caller needs.
-    columns : list of str, optional
-        Read only these columns, which is faster. The layout of every row is checked all the
-        same, the values only of these columns. ValueError for a column the file does not hold.
 
     Returns
     -------
@@ -1966,15 +1961,12 @@ def read_helpfile_table(
             f'{path}, line {n_lines}: {n_rows} data rows, {min_rows} needed'
         )
     try:
-        table = pd.read_csv(
-            io.BytesIO(data), sep=sep or r'\s+', float_precision='round_trip', usecols=columns
-        )
+        table = pd.read_csv(io.BytesIO(data), sep=sep or r'\s+', float_precision='round_trip')
     except pd.errors.EmptyDataError as err:
         raise HelpfileFormatError(f'{path}, line 1: no columns to parse') from err
     except pd.errors.ParserError as err:
         raise HelpfileFormatError(f'{path}: {err}') from err
     text_columns = list(table.select_dtypes(exclude='number').columns) if n_rows else []
-    n_columns = n_columns if columns is None else len(columns)
     if table.shape != (n_rows, n_columns) or text_columns:
         raise HelpfileFormatError(
             f'{path}, lines 1 to {n_lines}: pandas read {table.shape[0]} rows of '

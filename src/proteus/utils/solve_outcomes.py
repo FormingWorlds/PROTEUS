@@ -47,12 +47,6 @@ def check_outcomes(row: Mapping[str, float]) -> None:
             raise ValueError(f'{column} = {row[column]!r} is not in {lowest} to 1')
 
 
-def check_history(hf_all: pd.DataFrame) -> None:
-    """Raise ValueError when a row of a stored helpfile holds a value that is no outcome."""
-    for row in hf_all[list(_LOWEST)].drop_duplicates().to_dict('records'):
-        check_outcomes(row)
-
-
 def failure_streak(outcomes: Iterable[float]) -> int:
     """Count the failed solves since the last success, in one column of outcomes, oldest first.
 
