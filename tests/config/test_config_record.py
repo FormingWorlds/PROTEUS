@@ -16,11 +16,12 @@ from pathlib import Path
 import attrs
 import pytest
 from helpers import PROTEUS_ROOT
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config import Config, read_config, read_config_object, structure_config
 from tests.config.test_config import _run_start_and_read_written_config
+
+hypothesis = pytest.importorskip('hypothesis')
+st = pytest.importorskip('hypothesis.strategies')
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -132,11 +133,13 @@ def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
             changed[key] = value
             break
     assert len(changed) > 0.7 * len(keys), sorted(set(keys) - set(changed))
-    _assert_same_config(run, _run_start_and_read_written_config(run, tmp_path))
+    record = _run_start_and_read_written_config(run, tmp_path)
+    assert record.linked_defaults() == {}
+    _assert_same_config(run, record)
 
 
-@settings(max_examples=60, deadline=None, derandomize=True)
-@given(
+@hypothesis.settings(max_examples=60, deadline=None, derandomize=True)
+@hypothesis.given(
     escape=st.sampled_from(['dispatcher', 'el', 'dummy', 'none']),
     base=st.sampled_from(['minimal', 'dummy', 'all_options']),
     skin=st.tuples(st.floats(1e-3, 1.0), st.floats(0.1, 10.0), st.floats(1.0, 10.0)),
@@ -250,6 +253,7 @@ def test_a_setting_given_in_the_file_stays_in_the_record(tmp_path):
         {'escape.module': 'zephyrus', 'escape.zephyrus.scheme': 'dispatcher', **given_values}
     )
     record = _run_start_and_read_written_config(run, tmp_path)
+    assert run.linked_defaults().keys().isdisjoint(given_values)
     assert {k: attrgetter(k)(record) for k in given_values} == given_values
 
 
