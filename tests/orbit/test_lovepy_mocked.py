@@ -293,7 +293,7 @@ def test_run_lovepy_single_layer_conserves_power_and_stores_modes(monkeypatch, m
     assert expected != pytest.approx(0.8e-6)
     # Imk2 returned as Python float.
     assert isinstance(out, float)
-    assert out == pytest.approx(-0.0125, rel=1e-12)
+    assert out == pytest.approx(-0.0125, rel=1e-12, abs=0)
 
     storage = tides_o.get(primary='planet', perturber='star')
     np.testing.assert_array_equal(storage.nmk, [[2, 0, 1], [2, 2, 1], [2, 2, 3]])
@@ -356,11 +356,15 @@ def test_run_lovepy_single_layer_heat_matches_the_bulk_power(monkeypatch, module
         tides_o=Tides_t(),
         config=_make_config(module=module),
     )
-    args = fake_jl.calc_lovepy_tides.call_args.args
+    call = fake_jl.calc_lovepy_tides.call_args
+    args = call.args
+    assert args[0] == pytest.approx(2 * np.pi / 32665.897569353245, rel=1e-12, abs=0)
+    assert args[1] == pytest.approx(0.05, rel=1e-12, abs=0)
+    assert call.kwargs['ncalc'] == 1000
     np.testing.assert_allclose(args[3], 6.371e6 * np.array([0.55, 0.775, 1.0]), rtol=1e-12)
     for slot, value in props.values():
         np.testing.assert_allclose(args[slot], [value, value], rtol=1e-12)
-    assert imk2 == pytest.approx(-1.4132918197461227e-3, rel=1e-12)
+    assert imk2 == pytest.approx(-1.4132918197461227e-3, rel=1e-12, abs=0)
     mass = 4500 * 4 * np.pi / 3 * (interior_o.radius[1] ** 3 - interior_o.radius[0] ** 3)
     assert interior_o.tides[0] * mass == pytest.approx(power, rel=0.01)
     # The outer rate over the whole mantle gives 1.55 times the bulk power.
