@@ -6,16 +6,21 @@ A run that needs more memory than you ask for can be stopped by the cluster. Thi
 
 A run with AGNI, Aragog and Zalmoxis needs about 5 GiB at its peak. **Set the limit above the peak**, for example at 6 GB: a job that passes its limit for a moment can be stopped.
 
-The peak lasts a few seconds, during an update of the interior structure. Between the updates the run stays at a lower level, the plateau. The table gives the resident memory of the process, which is all memory that it holds in RAM, and the part of it that is anonymous memory ([see below](#what-your-cluster-counts)).
+The peak lasts a few seconds, during an update of the interior structure. Between the updates the run stays at a lower level, the plateau. The table gives resident memory, which is all memory that the process holds in RAM:
+
+- **Rows** is the number of steps, 1 row of `runtime_helpfile.csv` for each.
+- **Peak** is the highest value of the whole run.
+- **Plateau** is the lowest and the highest value at the end of a step, from row 7 on. The last column gives the part of it that is [anonymous memory](#what-your-cluster-counts).
 
 | Run | Rows | Peak [MiB] | Plateau [MiB] | Anonymous part of the plateau [MiB] |
 |---|---|---|---|---|
+| 1 Earth mass | 601 | 5101 | 4120 to 4460 | 3654 to 3992 |
 | 1 Earth mass | 51 | 4808 | 4028 to 4137 | 3564 to 3673 |
 | 10 Earth masses | 51 | 4930 | 4118 to 4257 | 3653 to 3792 |
-| 1 Earth mass, first 16 rows | 16 | 4761 | 4058 to 4111 | 3594 to 3647 |
-| 1 Earth mass, first 16 rows, with the 3 variables below | 16 | 4409 | 3631 to 3707 | 3164 to 3240 |
+| 1 Earth mass, first 16 rows of the run with 51 | 16 | 4761 | 4058 to 4111 | 3594 to 3647 |
+| 1 Earth mass, with the 3 variables below | 16 | 4409 | 3631 to 3707 | 3164 to 3240 |
 
-Rows are the rows of `runtime_helpfile.csv`, 1 for each step of the run; the plateau is the range from row 7 to the last one. The runs used Zalmoxis 26.12.10, AGNI with 64 spectral bands and 50 levels, and CALLIOPE, on 1 core of an AMD EPYC 7713 under Linux.
+The memory grows slowly with the length of the run, and 2 runs of one configuration can differ: the first 2 runs of the table differ by 144 MiB in the peak of their first 51 rows. All of them used Zalmoxis 26.12.10, AGNI with 64 spectral bands and 50 levels, and CALLIOPE, on 1 core of an AMD EPYC 7713 under Linux.
 
 A run with other modules, more bands or more species needs another amount, so [measure 1 run](#measure-your-own-run) of your own set-up before you start many.
 
@@ -29,7 +34,9 @@ export MALLOC_TRIM_THRESHOLD_=262144
 export MALLOC_MMAP_THRESHOLD_=262144
 ```
 
-The `_` at the end of the last 2 names is part of the name. In the 16 rows of the table the variables lower the peak by about 350 MiB and the plateau by about 400 MiB, and every column except the wall time is equal to the last bit.
+The `_` at the end of the last 2 names is part of the name.
+
+The last 2 lines of the table cover the same 16 steps without and with the variables: the peak is about 350 MiB lower and the plateau about 400 MiB. The results do not change. Every column of the 2 `runtime_helpfile.csv` files is equal to the last bit, except `runtime`, the wall time.
 
 They control `malloc`, the function of the C library that gives memory to a program:
 
@@ -42,7 +49,7 @@ By default glibc raises the last 2 limits while the program runs, and large tabl
 ## Measure your own run
 
 - **Any Linux system:** `/usr/bin/time -v proteus start --offline -c <config.toml>`. The line `Maximum resident set size` gives the peak of the largest process in KiB.
-- **Slurm:** `sacct -j <jobid> --format=JobName,MaxRSS,ReqMem,State` after the job ends. Read the line of the job step that ran your case. Slurm can sample the memory at intervals, so it can miss a short peak.
+- **Slurm:** `sacct -j <jobid> --format=JobID,JobName%24,MaxRSS,ReqMem,State` after the job ends. Read `MaxRSS` on the line of the job step that ran your case, and `ReqMem`, the memory you asked for, on the line of the job. Slurm can sample the memory at intervals, so it can miss a short peak.
 - **HTCondor:** `condor_history <jobid> -limit 1 -af MemoryUsage RequestMemory` after the job ends. The value is sampled and can miss the peak: for the 2 runs of 51 rows it was 3634 and 3793 MiB, the level of the anonymous memory on the plateau.
 
 ## What your cluster counts
@@ -53,8 +60,8 @@ Slurm counts them in different ways. `MaxRSS` is the largest value of 1 task in 
 
 | Plugin | What `MaxRSS` contains |
 |---|---|
-| `jobacct_gather/cgroup` | All memory that the kernel charges to the task, file pages included. The option `no_file_cache` leaves the file pages out |
-| `jobacct_gather/linux` | The sum of the resident memory of the processes of the task, so a shared page counts once per process. The options `UsePss` and `NoShared` change this |
+| `jobacct_gather/cgroup` | All memory that the kernel charges to the task, file pages included. The option `no_file_cache` (cgroup v2 only) leaves the file pages out, and `MaxRSS` can then miss a short peak |
+| `jobacct_gather/linux` | The sum of the resident memory of the processes of the task, so a shared page counts once per process. With `UsePss` the processes that share a page divide it between them; with `NoShared` shared memory is left out |
 
 This command shows the plugin and the options of your cluster, and the [Slurm manual](https://slurm.schedmd.com/slurm.conf.html) describes them:
 
