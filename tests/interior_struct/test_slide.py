@@ -603,6 +603,18 @@ def test_a_mesh_file_of_another_structure_than_the_row_is_refused(tmp_path, key,
     np.testing.assert_equal(run.row, row)
 
 
+def test_a_mesh_file_that_is_cut_off_is_refused(tmp_path):
+    """A mesh file without its last bytes still reads as numbers, with a surface temperature of
+    2 K. The check of the file finds that its last line has no end."""
+    run = _Run(tmp_path)
+    with open(run.file, 'rb+') as file:
+        file.truncate(file.seek(0, 2) - 5)  # the exponent of 2000 K
+    assert np.loadtxt(run.file)[-1, [0, 4]] == pytest.approx([run.row['R_int'], 2.0])
+    with pytest.raises(RuntimeError, match='is not the grid of the row'):
+        slide_structure(run.row, None, None, 1e5, run.file)
+    assert run.state is None and 'struct_slide_q' not in run.row
+
+
 def test_a_grid_that_cannot_be_written_leaves_the_row_as_it_was(tmp_path, monkeypatch):
     """On a full disk the mesh file keeps the last grid, so the row keeps its structure."""
     run = _run_between_solves(tmp_path)
@@ -677,6 +689,7 @@ def test_a_snapshot_without_a_slid_grid_holds_no_state(tmp_path):
     with nc.Dataset(tmp_path / 'part_int.nc', 'w') as ds:
         with pytest.raises((IndexError, ValueError)):
             write_slide_state(ds, part)
+        assert 'slide_solve' in ds.variables and 'slide_grid' not in ds.variables
     assert read_slide_state(str(tmp_path / 'part_int.nc')) is None
     with nc.Dataset(tmp_path / 'a_int.nc', 'w') as ds:
         ds.createDimension('basic', 3)
