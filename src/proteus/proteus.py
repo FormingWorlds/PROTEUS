@@ -788,6 +788,7 @@ class Proteus:
             solve_structure,
             update_planet_mass,
         )
+        from proteus.interior_struct.brg_entropy import select_brg_entropy
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
 
         #    synthetic observations
@@ -960,10 +961,11 @@ class Proteus:
         # writes it after its first interior step, once the solver has passed the mesh check of
         # the snapshot, so an attempt that stops earlier keeps the record of the run.
         loaded = {key: attrgetter(key)(self.config) for key in IMPACT_CONFIG_FIELDS}
+        overrides = {**step_cap_overrides, **resume_laws.RECORD_OVERRIDES, **loaded}
         record = functools.partial(
             self.config.write,
             os.path.join(self.directories['output'], 'init_coupler.toml'),
-            overrides={**step_cap_overrides, **resume_laws.RECORD_OVERRIDES, **loaded},
+            overrides=overrides,
         )
         if not self.config.params.resume:
             record()
@@ -996,6 +998,7 @@ class Proteus:
         # Is the model resuming from a previous state?
         if not self.config.params.resume:
             # New simulation
+            select_brg_entropy(self.config, self.directories['output'])
             self._require_paleos_tables()
 
             # SPIDER initial condition
@@ -1150,6 +1153,9 @@ class Proteus:
             # Unpack the latest snapshots and the runtime files before choosing a
             # resume point; the older snapshots stay in the archive.
             archive.extract_latest(self.directories['output/data'])
+            overrides['interior_struct.zalmoxis.brg_entropy'] = select_brg_entropy(
+                self.config, self.directories['output']
+            )
             self._require_paleos_tables()
 
             # Resume from the latest snapshot pair that is complete and belongs

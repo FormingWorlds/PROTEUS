@@ -175,6 +175,12 @@ class Zalmoxis:
         from the P-S tables only; the phase P-T tables written for it are not
         read, so they need no extension. With the switch on, Aragog logs its
         minimum heat capacity warning at each coupling iteration.
+    brg_entropy: str
+        Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the
+        run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which
+        agrees with the measured entropy and with the Clausius-Clapeyron heat of melting
+        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). A resumed run keeps
+        the entropy it was started with, and logs a warning when this field differs.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
@@ -264,6 +270,7 @@ class Zalmoxis:
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
     lowt_extension: bool = field(default=False, validator=is_bool)
+    brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -489,6 +496,7 @@ DOC_GROUPS = {
                 'ice_layer_eos',
                 'mushy_zone_factor',
                 'lowt_extension',
+                'brg_entropy',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

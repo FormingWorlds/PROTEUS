@@ -32,6 +32,11 @@ from proteus.data import (
     EOS_WOLF_BOWER_2018,
     dataset_dir,
 )
+from proteus.interior_struct.brg_entropy import (
+    AS_IN_FILE,
+    paleos_overlay,
+    selected_brg_entropy,
+)
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
 from proteus.utils.constants import (
@@ -2612,6 +2617,14 @@ def _resumed_ps_tables(
                 built.group(1),
                 p_max,
             )
+            old, new = stored.partition('_gen=')[2], _key_part(_ps_generator_identity())
+            if old != new:
+                log.warning(
+                    'The P-S tables of the new planet mass come from another table generator '
+                    '(%s, before %s): the solidus and the table values can change at this step',
+                    new,
+                    old or 'unknown',
+                )
             if dropped is not None:
                 dropped.append(eos_dir)
             continue
@@ -2711,6 +2724,11 @@ def _atomic_write_text(path: str, text: str) -> None:
             os.remove(tmp)
 
 
+def _key_part(text) -> str:
+    """``text`` with each run of characters other than letters and digits as one '-'."""
+    return re.sub(r'[^A-Za-z0-9]+', '-', str(text)).strip('-')
+
+
 def _ps_cache_key(
     *,
     P_max: float,
@@ -2724,6 +2742,7 @@ def _ps_cache_key(
     liquid_eos: str | None,
     generator: str | None = None,
     lowt_file: str | None = None,
+    brg_entropy: str = AS_IN_FILE,
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2759,6 +2778,9 @@ def _ps_cache_key(
         Low-temperature solid extension; its path, a digest of its data lines
         and a digest of the data lines of ``solid_eos`` (header lines left out)
         enter the key. None leaves the key as it is without an extension.
+    brg_entropy : str
+        Bridgmanite entropy of the tables; ``'paleos'``, the entropy of the PALEOS files,
+        leaves the key as it is.
 
     Returns
     -------
@@ -2770,13 +2792,12 @@ def _ps_cache_key(
         eos_identity += f'|lowt={lowt_file}:{_data_digest(lowt_file)}'
         eos_identity += f'|solid={_data_digest(solid_eos)}'
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
-    eos_name = re.sub(r'[^A-Za-z0-9]+', '-', str(mantle_eos)).strip('-')
     if generator is None:
         generator = _ps_generator_identity()
-    gen_name = re.sub(r'[^A-Za-z0-9]+', '-', str(generator)).strip('-')
+    brg = '' if brg_entropy == AS_IN_FILE else f'_brg={brg_entropy}'
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
-        f'_layout={layout}_eos={eos_name}-{eos_digest}_gen={gen_name}'
+        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{brg}_gen={_key_part(generator)}'
     )
 
 
@@ -2803,8 +2824,9 @@ def _ps_generator_identity() -> str:
     """Identity of the Zalmoxis code that generates the P-S tables.
 
     The installed Zalmoxis version plus a digest of the table generator
-    (``zalmoxis.eos_export``) and the melting curves it reads
-    (``zalmoxis.melting_curves``). The digest covers editable installs, whose
+    (``zalmoxis.eos_export``), the melting curves it reads
+    (``zalmoxis.melting_curves``) and the entropy shift it applies
+    (``zalmoxis.eos.paleos_overlay``, where installed). The digest covers editable installs, whose
     version metadata is fixed at install time while the source moves on.
 
     Returns
@@ -2819,8 +2841,9 @@ def _ps_generator_identity() -> str:
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
+    modules = [zalmoxis.eos_export, zalmoxis.melting_curves, paleos_overlay()]
     try:
-        for mod in (zalmoxis.eos_export, zalmoxis.melting_curves):
+        for mod in filter(None, modules):
             h.update(Path(mod.__file__).read_bytes())
     except (OSError, TypeError):
         return version
@@ -2955,6 +2978,7 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
         lowt_file=lowt_file,
+        brg_entropy=selected_brg_entropy(),
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, lowt_file, cache_key
@@ -4012,8 +4036,8 @@ def zalmoxis_solver(
             try:
                 import math
 
-                from scipy.interpolate import LinearNDInterpolator
-                from zalmoxis.eos.interpolation import load_paleos_unified_table
+                from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
+                from zalmoxis.eos_export import load_paleos_all_properties
 
                 # Get EOS file paths from the material dictionaries
                 mat_dicts = load_zalmoxis_material_dictionaries()
@@ -4023,20 +4047,19 @@ def zalmoxis_solver(
                 # Build nabla_ad(P, T) from PALEOS MgSiO3 unified table
                 mantle_file = mantle_mat.get('eos_file', '')
                 if mantle_file and os.path.isfile(mantle_file):
-                    _cache = load_paleos_unified_table(mantle_file)
+                    _table = load_paleos_all_properties(mantle_file)
+                    _axes = _table['unique_log_p'], _table['unique_log_t']
+                    _nabla = RegularGridInterpolator(_axes, _table['nabla_ad'])
 
-                    def _paleos_nabla_ad(P_Pa, T_K, _c=_cache):
+                    def _paleos_nabla_ad(P_Pa, T_K):
                         if P_Pa <= 0 or T_K <= 0:
                             return 0.3
-                        lp = max(_c['logp_min'], min(math.log10(P_Pa), _c['logp_max']))
-                        lt = max(_c['logt_min'], min(math.log10(T_K), _c['logt_max']))
-                        try:
-                            v = float(_c['nabla_ad_interp']([[lp, lt]])[0])
-                            if np.isfinite(v) and v > 0:
-                                return v
-                        except Exception:
-                            pass
-                        return 0.3
+                        point = [
+                            max(axis[0], min(math.log10(x), axis[-1]))
+                            for axis, x in zip(_axes, (P_Pa, T_K))
+                        ]
+                        v = float(_nabla(point)[0])
+                        return v if np.isfinite(v) and v > 0 else 0.3
 
                     nabla_ad_func = _paleos_nabla_ad
                     log.info('Using PALEOS nabla_ad(P,T) for initial thermal state adiabat')
@@ -4047,14 +4070,17 @@ def zalmoxis_solver(
                     """Build a C_p(P, T) interpolator from a PALEOS table."""
                     if not eos_file or not os.path.isfile(eos_file):
                         return None
-                    _data = np.genfromtxt(eos_file, usecols=range(9), comments='#')
-                    _P, _T, _cp = _data[:, 0], _data[:, 1], _data[:, 5]
-                    _valid = (_P > 0) & np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
+                    table = load_paleos_all_properties(eos_file)
+                    _lp, _lt = np.meshgrid(
+                        table['unique_log_p'], table['unique_log_t'], indexing='ij'
+                    )
+                    _cp = table['cp']
+                    _valid = np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
                     if np.sum(_valid) < 10:
                         return None
-                    _lp = np.log10(_P[_valid])
-                    _lt = np.log10(_T[_valid])
-                    _interp = LinearNDInterpolator(list(zip(_lp, _lt)), _cp[_valid])
+                    _interp = LinearNDInterpolator(
+                        np.column_stack([_lp[_valid], _lt[_valid]]), _cp[_valid]
+                    )
 
                     def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
                         if P_Pa <= 0 or T_K <= 0:
