@@ -1614,9 +1614,12 @@ def test_escape_dt_limit_is_positive_or_absent_for_every_input():
             assert limit == np.inf
 
     check()
+    # A float32 step must not turn the limit into a float32, in which it is 0.
     for one in (1.0, np.float32(1.0), np.float64(1.0)):
-        assert escape_dt_limit(4.0, 0.0, one, 1.0) == sys.float_info.min
-        assert escape_dt_limit(4.0, -1.0, one, 1.0) == sys.float_info.min
+        assert float(escape_dt_limit(4.0, 0.0, one, 1.0)) == sys.float_info.min
+        assert float(escape_dt_limit(4.0, -1.0, one, 1.0)) == sys.float_info.min
+    for bad in ((np.nan, 1.0, 1.0), (np.inf, 1.0, 1.0), (1.0, np.nan, 1.0), (1.0, 1.0, np.nan)):
+        assert escape_dt_limit(*bad) == np.inf
 
 
 @pytest.mark.unit
