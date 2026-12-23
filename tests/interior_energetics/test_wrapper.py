@@ -2049,50 +2049,57 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
 
 
 @pytest.mark.parametrize('path', ['raise', 'mass_anchor', 'last_failure'])
-def test_a_refused_structure_update_leaves_no_refused_mesh_on_disk(tmp_path, path):
-    """A solve that writes its SPIDER mesh and is then refused (an error after the write, a
-    missed mass anchor, the failure that ends the run) leaves the last accepted mesh in
-    spider_mesh.dat, the file that a resume takes. The next update starts from it, and its
-    accepted mesh replaces it."""
-    config, hf_row, lt, lT, lP = _dtmagma_scenario()
-    (tmp_path / 'data').mkdir()
-    mesh = tmp_path / 'data' / 'spider_mesh.dat'
-    prev = Path(f'{mesh}.prev')
+def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
+    """A solve that writes its files and is then refused (an error after the write, a missed
+    mass anchor, the failure that ends the run) leaves the last accepted structure in the row,
+    in zalmoxis_output.dat and in spider_mesh.dat, the file that a resume takes, and does not
+    remap the SPIDER state. The next update starts from it, and its accepted mesh replaces it."""
+    config, hf_row, *refs = _dtmagma_scenario()
+    config.interior_energetics.module = 'spider'
+    data = tmp_path / 'data'
+    data.mkdir()
+    mesh, prev, output = (
+        data / f for f in ('spider_mesh.dat', 'spider_mesh.dat.prev', 'zalmoxis_output.dat')
+    )
     mesh.write_text('accepted')
     prev.write_text('older')
+    output.write_text('accepted')
     dirs = {**_mock_dirs(), 'output': str(tmp_path), 'spider_mesh': str(mesh)}
     dirs['spider_mesh_prev'] = str(prev)
     before = dict(hf_row)
     interior_o = _mock_interior_o()
-    if path == 'last_failure':
-        interior_o.zalmoxis_fail_count = wrapper._ZALMOXIS_MAX_CONSECUTIVE_FAILS - 1
+    limit = wrapper._ZALMOXIS_MAX_CONSECUTIVE_FAILS
+    interior_o.zalmoxis_fail_count = limit - (1 if path == 'last_failure' else 2)
+    ends = (
+        pytest.raises(RuntimeError, match='schema') if path == 'last_failure' else nullcontext()
+    )
 
     def refused(cfg, outdir, row, *a, **k):
         mesh.write_text('refused')
+        output.write_text('refused')
+        row.update(R_int=6.4e6, M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
         if path != 'mass_anchor':
             raise RuntimeError('zalmoxis_output.dat schema violation')
-        row.update(M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
         return (3.504e6, str(mesh))
 
     def accepted(cfg, outdir, row, *a, **k):
         mesh.write_text('next')
         return (3.504e6, str(mesh))
 
-    ends = (
-        pytest.raises(RuntimeError, match='schema') if path == 'last_failure' else nullcontext()
-    )
-    with patch('proteus.interior_struct.zalmoxis.zalmoxis_solver') as solve:
-        solve.side_effect = refused
-        with ends:
-            _update_from_refs(dirs, config, hf_row, interior_o, lt, lT, lP)
-        assert (mesh.read_text(), prev.read_text()) == ('accepted', 'accepted')
-        assert dirs['spider_mesh'] == str(mesh)
-        assert hf_row['R_int'] == before['R_int']
+    solver = 'proteus.interior_struct.zalmoxis.zalmoxis_solver'
+    times = 'proteus.interior_energetics.spider.get_all_output_times'
+    with patch(solver, refused), patch(times, return_value=[]) as remap, ends:
+        _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    assert [f.read_text() for f in (mesh, prev, output)] == ['accepted'] * 3
+    assert [hf_row[k] for k in ('R_int', 'M_int')] == [before[k] for k in ('R_int', 'M_int')]
+    assert dirs['spider_mesh'] == str(mesh)
+    assert not remap.called
 
-        solve.side_effect = accepted
-        _update_from_refs(dirs, config, before, interior_o, lt, lT, lP)
+    with patch(solver, accepted), patch(times, return_value=[]) as remap:
+        _update_from_refs(dirs, config, before, interior_o, *refs)
     assert (mesh.read_text(), prev.read_text()) == ('next', 'next')
     assert interior_o.zalmoxis_fail_count == 0
+    assert remap.called
 
 
 # ============================================================================
