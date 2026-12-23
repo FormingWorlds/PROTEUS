@@ -3166,11 +3166,8 @@ def test_an_impact_strips_a_thin_atmosphere_when_the_stop_pressure_is_low(p_stop
     row = {'H_kg_atm': 6.0e15, 'C_kg_atm': 1.0e15, 'H_kg_total': 6.0e16, 'C_kg_total': 1.0e16}
     row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
     amounts = _target_strip_amounts(cfg, row, 0.4)
-    if not strips:
-        assert amounts == {}
-        return
-    assert amounts['H'] == pytest.approx(2.4e15, rel=1e-12)
-    assert sum(amounts.values()) == pytest.approx(0.4 * 7.0e15, rel=1e-12)
+    # 40 % of each element of the atmosphere
+    assert amounts == pytest.approx({'H': 2.4e15, 'C': 4.0e14} if strips else {}, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -3199,7 +3196,8 @@ def test_what_an_impact_leaves_above_the_stop_pressure_is_kept():
     assert row['M_atm'] == pytest.approx(left, rel=1e-9)
     assert row['N_kg_total'] == pytest.approx(left, rel=1e-9)
     assert check_desiccation(config, row) is False
-    assert _target_strip_amounts(config, row, 0.5)['N'] == pytest.approx(left / 2, rel=1e-9)
+    second = _target_strip_amounts(config, row, 0.5)
+    assert second == pytest.approx({'N': left / 2}, rel=1e-9)
     run_escape(config, row, dt=100.0)
     asked = 1.0e4 * 100.0 * secs_per_year
     assert row['N_kg_total'] == pytest.approx(left - asked, rel=1e-9)
