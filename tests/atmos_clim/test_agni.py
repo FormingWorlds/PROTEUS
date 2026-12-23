@@ -3244,8 +3244,8 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
 )
 def test_no_wall_clock_ends_an_agni_attempt(monkeypatch, loops_total, configured, max_steps):
     """All 3 attempts run without a time limit, so the speed of the machine does not decide
-    which fluxes a step takes. The step limit is 200 in the first 3 iterations and the
-    configured `max_steps` after that."""
+    which fluxes a step takes. The first 3 iterations take 200 steps in place of a smaller
+    (70) and a larger (300) `max_steps`; later iterations take the configured value."""
     solve = MagicMock(return_value=False)
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=solve))

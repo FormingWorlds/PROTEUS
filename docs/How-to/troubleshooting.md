@@ -145,12 +145,12 @@ Report the failed interval and step count with these files so the solver call ca
 
 Two time limits end a run that hangs:
 
-- **`Timeout (24:00:00)!`** The set-up or one step took 24 h. The process prints the Python stack to stderr and ends with exit code 1. The first lines of the stack name the call that hangs. The status file does not change, so it can still read as running. Offline chemistry and the plots after the last step have no time limit.
+- **`Timeout (24:00:00)!`** The set-up or one step took 24 h. The process prints the Python stack of each thread to stderr and ends with exit code 1. The stack that contains `proteus.py` shows the call that did not return. The status file does not change, so it can still read as running, and the temporary folder `proteus_*` under `$TMPDIR` stays. Offline chemistry and the plots after the last step have no time limit.
 - **`SPIDER did not end a step within 1800 s`** One SPIDER call took 30 min. The run stops with status 21.
 
 If the run has enough saved history, `proteus start -r -c <config.toml>` continues from the [last usable snapshot](usage_running.md#resuming-a-stopped-run). If the same step hangs again, keep the output folder and the stack for a bug report. To limit the wall time of a whole run, use `params.stop.clock`, which stops at the end of a step.
 
-A slow machine needs more time for a step, but AGNI and Zalmoxis have no time limit at which they return an unfinished result. They stop at iteration limits. For an atmosphere with opacity, the limit of each AGNI attempt is 200 steps in the first 3 iterations of PROTEUS and `atmos_clim.agni.max_steps` after that. Zalmoxis has its own iteration limits.
+AGNI and Zalmoxis stop at iteration limits and not at a time limit, so a slow machine does not change a result. When AGNI solves for the temperature profile of an atmosphere with opacity (`atmos_clim.agni.solve_energy = true`), each attempt takes at most 200 steps in the first 3 iterations of PROTEUS and `atmos_clim.agni.max_steps` after that.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 

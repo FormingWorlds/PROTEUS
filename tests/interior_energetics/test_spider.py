@@ -1700,9 +1700,11 @@ def test_try_spider_eos_uses_fetched_lookup_dataset(tmp_path):
 
 
 @pytest.mark.unit
-def test_a_spider_time_limit_ends_the_run(tmp_path):
+@pytest.mark.parametrize('log_output', [True, False])
+def test_a_spider_time_limit_ends_the_run(tmp_path, log_output):
     """At the limit of 1800 s for a SPIDER call the run stops with status 21. A second attempt
-    or a skipped step would make the result depend on the speed of the machine."""
+    or a skipped step would make the result depend on the speed of the machine. The failure
+    count starts at 1, so a reset and an increment both show."""
     import subprocess as sub
 
     from proteus.interior_energetics.wrapper import run_interior
@@ -1710,7 +1712,7 @@ def test_a_spider_time_limit_ends_the_run(tmp_path):
 
     dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
     config.interior_energetics.module = 'spider'
-    config.interior_energetics.spider.log_output = True
+    config.interior_energetics.spider.log_output = log_output
     interior_o = MagicMock(ic=1, spider_fail_count=1)
 
     with (
@@ -1730,7 +1732,8 @@ def test_a_spider_time_limit_ends_the_run(tmp_path):
 
     assert mock_run.call_count == 1
     assert mock_run.call_args.kwargs['timeout'] == 1800
-    assert mock_run.call_args.kwargs['stdout'].closed
+    out = mock_run.call_args.kwargs['stdout']
+    assert out.closed if log_output else out == sub.DEVNULL
     assert interior_o.spider_fail_count == 1
     assert ReadStatus(dirs['output']) == 21
 

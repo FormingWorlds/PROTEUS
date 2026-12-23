@@ -99,6 +99,20 @@ def _restart_hang_guard() -> None:
     faulthandler.dump_traceback_later(STEP_WALL_LIMIT, exit=True, file=sys.__stderr__)
 
 
+def _end_when_hanging(start):
+    """Set the hang guard before the first call of ``start`` and cancel it at the end."""
+
+    @functools.wraps(start)
+    def wrapper(self, *args, **kwargs):
+        try:
+            _restart_hang_guard()
+            return start(self, *args, **kwargs)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
+    return wrapper
+
+
 def _check_resume_oxygen(start):
     """Refuse a change of oxygen law before the run can overwrite its saved status."""
 
@@ -123,9 +137,8 @@ def _status_on_exit(start):
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
+        register_status_hook(self.directories['output'])
         try:
-            _restart_hang_guard()
-            register_status_hook(self.directories['output'])
             return start(self, *args, **kwargs)
         except BaseException as exc:
             with sigterm_held():
@@ -134,8 +147,6 @@ def _status_on_exit(start):
             if not isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 exit_if_stopped()
             raise
-        finally:
-            faulthandler.cancel_dump_traceback_later()
 
     return wrapper
 
@@ -763,6 +774,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
+    @_end_when_hanging
     @_check_resume_oxygen
     @_run_temp_dir
     @_status_on_exit

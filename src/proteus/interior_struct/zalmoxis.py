@@ -3645,8 +3645,7 @@ def zalmoxis_solver(
     converged_density = model_results['converged_density']
     converged_mass = model_results['converged_mass']
 
-    # A solve that did not converge gets 1 retry. Above 5 % best mass error it gets none:
-    # looser tolerances do not help at the plateau of the Picard iteration (7-10 %).
+    # Looser tolerances do not help at the plateau of the Picard iteration (7-10 % mass error)
     _core_table_excess(model_results, core_temperature_arrays)  # no retry
     primary_best_mass_error = model_results.get('best_mass_error')
     skip_retry_high_error = (

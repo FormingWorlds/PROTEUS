@@ -3867,13 +3867,13 @@ def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, mon
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'use_jax, with_temperature',
-    [(False, True), (True, True), (True, False)],
-    ids=['numpy', 'jax', 'start_up'],
+    [(False, True), (True, True), (True, False), (False, False)],
+    ids=['numpy', 'jax', 'jax_start_up', 'numpy_start_up'],
 )
 def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax, with_temperature):
-    """The first solve and the relaxed retry have no wall timeout, at which Zalmoxis can accept
-    an unfinished structure, on both paths and at the start-up, which has no temperature
-    profile and so never uses JAX. The retry still stops at 200 outer iterations."""
+    """Neither the first solve nor the relaxed retry has a time limit. The start-up has no
+    temperature profile, so it uses NumPy even when JAX is enabled. The retry doubles the
+    limit of 100 outer iterations."""
     primary_results = _plausible_model_results()
     primary_results.update(converged=False, best_mass_error=0.01)
 

@@ -4041,18 +4041,39 @@ def test_each_step_restarts_the_hang_guard_and_the_final_stage_has_none(tmp_path
     assert events[6:] == ['off', 'chem', 'off']
 
 
-def test_an_interrupt_while_the_hang_guard_is_set_leaves_no_timer(tmp_path):
-    """A Ctrl-C that arrives with the first setting of the guard cancels the timer, which
-    would otherwise end the Python session of the caller 24 h later."""
+@pytest.mark.parametrize(
+    'call, events',
+    [
+        ('faulthandler.dump_traceback_later', ['off']),
+        ('proteus.proteus.tempfile.mkdtemp', ['on', 'off']),
+        ('proteus.proteus.register_status_hook', ['on', 'off']),
+    ],
+    ids=['guard', 'temporary_folder', 'status_hook'],
+)
+def test_an_interrupt_before_the_run_starts_leaves_no_hang_guard(tmp_path, call, events):
+    """The guard is set before the calls of the set-up that can hang. A Ctrl-C in one of them
+    cancels the timer, which would otherwise end the Python session of the caller 24 h later,
+    and does not touch the status of the run that is in the folder."""
+    from proteus.utils.coupler import UpdateStatusfile
+    from proteus.utils.helper import ReadStatus
+
     p = _make_proteus_instance(tmp_path)
+    UpdateStatusfile(p.directories, 1)
+    seen = []
     with (
-        patch('faulthandler.dump_traceback_later', side_effect=KeyboardInterrupt),
-        patch('faulthandler.cancel_dump_traceback_later') as cancel,
+        patch(
+            'faulthandler.dump_traceback_later', side_effect=lambda *a, **k: seen.append('on')
+        ),
+        patch(
+            'faulthandler.cancel_dump_traceback_later', side_effect=lambda: seen.append('off')
+        ),
+        patch(call, side_effect=KeyboardInterrupt),
         pytest.raises(KeyboardInterrupt),
     ):
         p.start(resume=False, offline=True)
 
-    cancel.assert_called_once_with()
+    assert seen == events
+    assert ReadStatus(p.directories['output']) == 1
 
 
 def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):
