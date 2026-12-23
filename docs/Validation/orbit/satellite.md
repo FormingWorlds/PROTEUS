@@ -2,11 +2,12 @@
 
 ## What this page checks
 
-This page checks the planet-satellite tides of `proteus.orbit.satellite`: the angular momentum of the planet and its satellite, and the capture of the satellite into the evection resonance. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the spin of the planet and the orbit of the satellite evolve wrongly. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+This page checks the planet-satellite tides of `proteus.orbit.satellite`: the angular momentum of the planet and its satellite, the tidal precession of a nearly circular orbit, and the capture of the satellite into the evection resonance. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the spin of the planet and the orbit of the satellite evolve wrongly. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 | Test id | Reference | Scope |
 |---|---|---|
 | `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023)[^cite-korenaga2023] Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)[^cite-touma1994]) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
+| `tests/orbit/test_satellite.py::test_elastic_tide_precession_follows_the_closed_form` | Ragozzine & Wolf (2009)[^cite-ragozzine2009] Eqs. 6 and 7 | Compares the tidal precession that `ps1d_evec` integrates with the closed form for a Love number that does not depend on frequency, for eccentricities from 1e-6 to 0.3. |
 | `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu & Canup (2020)[^cite-rufu2020] Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
 | `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Same source as above (peak e~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr) | Same driver; asserts the eccentricity peak reaches >= 0.6 at a' between `10` and `13` R_earth. Compared against the run recorded in the test file, with its peak at e=0.744, a'=12.33 R_earth, t=5.18e4 yr; the peak a' is about 4% above the reference. The post-peak contraction phase (a' declining to ~10.2 R_earth by t=1e5 yr in the reference) was not reached in that run and is not asserted here. |
 
@@ -30,6 +31,33 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
     - Tolerance: relative 1e-6 against Eq. 60; more than 50 times from the planet-mass version; range 1e34 to 1e35 kg m^2/s.
     - Test id: `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass`
     - Command: `pytest -m reference_pinned tests/orbit/test_satellite.py --validation-plots`
+
+## Tidal precession of a nearly circular orbit
+
+**Why this check exists.** The tidal bulge turns the ellipse of the orbit slowly in its plane. This precession has a finite rate even when the orbit is almost a circle. The code gets the rate from a sum of small terms divided by $e^2$, with $e$ the eccentricity, so a small error in one term can give a very large rate with the wrong sign.
+
+**What it tests.** We give both bodies the same real Love number at every frequency: the tide follows the other body without delay. The value is 1.5, the Love number of a uniform fluid body, because `ps1d_evec` always uses 1.5 close to zero frequency. A distant star and a planet without rotation leave only the tidal part of the precession. We take the rate that `ps1d_evec` passes to its solver and compare it with the closed form at 12 eccentricities below 0.002, at every grid point of the [Hansen table](../../Explanations/orbit.md#hansen-coefficients) up to 0.3, and midway between them.
+
+**How we know the right answer.** Without delay, the bulge always points at the other body and its force depends only on the distance. Eqs. 6 and 7 of Ragozzine & Wolf (2009) then give the rate for a planet of mass $M_p$ and radius $R$ and a satellite of mass $M_s$:
+
+$$\dot\varpi = \frac{15}{2}\, n\, k_2\, \frac{M_s}{M_p} \left(\frac{R}{a}\right)^5 \frac{1 + \frac{3}{2}e^2 + \frac{1}{8}e^4}{(1-e^2)^5},$$
+
+with $n$ the mean motion, $k_2$ the Love number and $a$ the semi-major axis. The tide on the satellite adds the same term with the two bodies exchanged. The code uses a different route, the sum over harmonics in Eq. 130 of Correia & Valente (2022). For a circular orbit the factor is 15/2.
+
+**Why it matters.** The satellite enters the evection resonance when its orbit turns once per year. The tidal part of the precession shifts the distance at which this happens.
+
+**Known limit.** Between the grid points above $e=0.002$ the code interpolates linearly. With the constant Love number of this test, the error of the tidal precession there is largest near 0.0027, where it reaches 1.9%, and falls below 0.2% above 0.01. It can be larger for a Love number that changes with frequency: the [Hansen section](../../Explanations/orbit.md#hansen-coefficients) gives an example with 20.8%.
+
+![Relative error of the tidal precession against eccentricity](../../assets/validation/orbit_satellite_elastic_precession.svg#only-light){ width="80%" }
+![Relative error of the tidal precession against eccentricity](../../assets/validation/orbit_satellite_elastic_precession_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the eccentricity and the y-axis the relative difference between the rate in the code and the closed form. The circles are eccentricities below the first grid point, and the squares a selection of midpoints between grid points. A pass means that every marker lies below the dashed line over it. The dotted line shows the error that a straight line between a circular orbit and the first grid point would give, which the test rejects.
+
+??? info "Test details"
+    - Reference: Ragozzine & Wolf (2009), Eqs. 6 and 7.
+    - Tolerance: relative $10^{-4}$ for $e < 0.002$ and at the grid points, 0.02 between the grid points, and $2 \times 10^{-3}$ between the grid points above $e = 0.01$.
+    - Test id: `tests/orbit/test_satellite.py::test_elastic_tide_precession_follows_the_closed_form`
+    - Command: `pytest tests/orbit/test_satellite.py -m reference_pinned -k follows_the_closed_form --validation-plots`
 
 ## Capture into the evection resonance
 
@@ -133,6 +161,8 @@ expands, provided `L > I*Omega` (the prograde-satellite regime PROTEUS
 targets).
 
 [^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
+
+[^cite-ragozzine2009]: D. Ragozzine, A. S. Wolf, *[Probing the interiors of very hot Jupiters using transit light curves](https://doi.org/10.1088/0004-637X/698/2/1778)*, The Astrophysical Journal, 698, 1778-1794, 2009. [SciX](https://scixplorer.org/abs/2009ApJ...698.1778R/abstract).
 
 [^cite-touma1994]: J. Touma, J. Wisdom, *[Evolution of the Earth-Moon system](https://doi.org/10.1086/117209)*, The Astronomical Journal, 108, 1943-1961, 1994. [SciX](https://scixplorer.org/abs/1994AJ....108.1943T/abstract).
 

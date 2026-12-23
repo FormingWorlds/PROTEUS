@@ -500,8 +500,34 @@ def _extend_table(table, low, high):
     return _HansenTable(grid, low, high, table.n_deg, values)
 
 
+def _near_circular(offset, w, node):
+    """Scale coefficients from the first node down to a circular orbit.
+
+    At degree 2, which PROTEUS uses, a coefficient grows as e^|k-m| from zero,
+    or as 1 + O(e^2) for k = m. A straight line would make the e^2 harmonics
+    too large by 1/w. The modes k = 0 of orders -2 and 2 vanish at every e
+    and stay at round-off. Another degree can start at a higher power: at
+    degree 3 the mode m = 2, k = 1 starts as e^3/2.
+
+    Parameters
+    ----------
+    offset : ndarray
+        Harmonic index minus order, k - m.
+    w : float
+        Eccentricity divided by that of the first node, 0 <= w < 1.
+    node : ndarray
+        Dimensionless coefficients at the first node.
+    """
+    circular = offset == 0
+    power = np.where(circular, 2, np.abs(offset))
+    return circular + (node - circular) * w**power
+
+
 def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
     """Interpolate dimensionless Hansen coefficients over the inclusive harmonic range.
+
+    Between nodes the interpolation is linear. Below the first node after a
+    circular orbit each coefficient follows its leading power of e at degree 2.
 
     For tidal degree 2 (Hansen superscript n = -(2+1) = -3), the table
     contains orders -2 through 2. A high eccentricity or a wide forecast
@@ -545,6 +571,11 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]
     w = 0.0 if e1 == e0 else (e - e0) / (e1 - e0)
 
+    if e0 == 0:
+        return k_range, {
+            m: _near_circular(k_range - m, w, values[1, lo:hi])
+            for m, values in table.values.items()
+        }
     results = {
         m: (1.0 - w) * values[idx, lo:hi] + w * values[idx + 1, lo:hi]
         for m, values in table.values.items()
