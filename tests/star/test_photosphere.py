@@ -198,6 +198,23 @@ def test_points_without_light_do_not_set_the_level_of_the_black_body(grid, dark,
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('near', [1, 2])
+def test_the_blue_light_does_not_set_the_level_of_the_black_body(grid, near):
+    """With only 1 or 2 points in the last 6 %, the black body has their median level, and 100
+    times more light below 400 nm changes nothing above the last point."""
+    wl, fl = _today(grid)
+    kept = (wl < 400) | (wl >= wl[-near])
+    wl, fl = wl[kept], fl[kept]
+    light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
+    far = light.wl > light.wl_black_body
+    level = light.fl_now[far] / planck_lambda(light.wl[far], ToyTrack.at(NOW)[0])
+    levels = fl[-near:] / planck_lambda(wl[-near:], ToyTrack.at(NOW)[0])
+    assert level == pytest.approx(np.full(far.sum(), np.median(levels)), rel=1e-12)
+    blue = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, np.where(wl < 400, 100 * fl, fl))
+    np.testing.assert_array_equal(blue.fl_now[far], light.fl_now[far])
+
+
+@pytest.mark.physics_invariant
 def test_a_spectrum_that_reaches_1_mm_gets_no_black_body(grid):
     """A given spectrum that ends at 1 mm, like `sun.txt`, keeps its own points only."""
     wl, fl = _today(grid)

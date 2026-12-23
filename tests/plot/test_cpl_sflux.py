@@ -66,13 +66,16 @@ def _write_sflux(path, wavelengths, fluxes, skiprows_header: int = 1, delimiter:
     path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
-def test_plot_sflux_returns_early_when_no_files(monkeypatch, tmp_path):
-    """With no .sflux files in output_dir/data/, the function logs a
-    warning and returns. Discrimination: neither subplots NOR savefig
+@pytest.mark.parametrize('names', [[], ['-1.sflux']])
+def test_plot_sflux_returns_early_when_no_files(monkeypatch, tmp_path, names):
+    """With no .sflux files in output_dir/data/, or only the spectrum of today, the function
+    logs a warning and returns. Discrimination: neither subplots NOR savefig
     are called (a regression that fell through would create a figure).
     """
     mock_plt, mock_fig, _ = _install_mock_plt(monkeypatch)
     (tmp_path / 'data').mkdir()
+    for name in names:
+        _write_sflux(tmp_path / 'data' / name, [100.0, 500.0], [1e-3, 1e-3])
 
     sflux_mod.plot_sflux(output_dir=str(tmp_path))
 

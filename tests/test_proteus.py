@@ -6814,12 +6814,19 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
 @pytest.mark.unit
 @pytest.mark.parametrize('fails', ['outdated', 'quantities', 'spectrum'])
 @pytest.mark.parametrize(
-    'error', [FileNotFoundError('LTE_T05800'), Exception('not within limits of 1.0 to 11058')]
+    'error, cause, status',
+    [
+        (FileNotFoundError('LTE_T05800'), None, 23),
+        (Exception('not within limits of 1.0 to 11058'), None, 23),
+        (RuntimeError('call failed'), SystemExit(143), 25),
+    ],
 )
-def test_a_star_model_that_fails_during_the_run_gives_its_status(tmp_path, fails, error):
+def test_a_star_model_that_fails_during_the_run_gives_its_status(
+    tmp_path, fails, error, cause, status
+):
     """An error in any part of the stellar step stops the run with status 23, the error of the
     star model: a PHOENIX file that is not there, or the plain `Exception` of a MORS track at an
-    age outside its limits."""
+    age outside its limits. A stop of the run that a library wraps in its own error keeps 25."""
     from proteus.proteus import Proteus, _status_on_exit
     from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
@@ -6829,13 +6836,14 @@ def test_a_star_model_that_fails_during_the_run_gives_its_status(tmp_path, fails
     UpdateStatusfile(p.directories, 1)
     p.star_light, quantities = MagicMock(), MagicMock()
     parts = {'quantities': quantities, 'spectrum': p.star_light.spectrum}
+    error.__cause__ = cause
     parts.get(fails, p.star_light.outdated).side_effect = error
     with (
         patch('proteus.star.wrapper.update_stellar_quantities', quantities),
         pytest.raises(type(error), match=str(error)),
     ):
         _status_on_exit(Proteus._run_stellar_step)(p)
-    assert ReadStatus(tmp_path) == 23
+    assert ReadStatus(tmp_path) == status
 
 
 @pytest.mark.unit
