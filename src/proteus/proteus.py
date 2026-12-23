@@ -28,6 +28,7 @@ from proteus.config import (
     read_config,
     read_config_object,
     structure_config,
+    warn_none_of_linked_defaults,
 )
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
@@ -889,6 +890,10 @@ class Proteus:
 
         # Print module configuration
         print_module_configuration(self.directories, self.config, self.config_path)
+        if os.path.isfile(self.config_path):
+            warn_none_of_linked_defaults(
+                read_config(self.config_path), self.config, self.config_path
+            )
 
         # Ensure that submodules are on the correct versions
         validate_module_versions(self.directories, self.config)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from functools import reduce
 from operator import attrgetter
@@ -1178,8 +1179,9 @@ class Config:
         Returns
         -------
         dict
-            The value by dotted key. None for a lid onset thickness without a default,
-            which is the case for a saturation skin. A setting with a given value is absent.
+            The value by dotted key. None for a thickness that the setting would refuse: a
+            saturation skin has no lid onset thickness, and an extreme input can give 0 or
+            infinity. A setting with a given value is absent.
         """
         lid_seal = self.outgas.lid_seal
         in_use = {
@@ -1191,7 +1193,11 @@ class Config:
             'outgas.lid_seal.delta_open': lid_seal.delta_open_value,
             'outgas.lid_seal.phi_open': lid_seal.phi_open_value,
         }
-        return {key: v for key, v in in_use.items() if attrgetter(key)(self) is None}
+        return {
+            key: None if isinstance(v, float) and not 0.0 < v < math.inf else v
+            for key, v in in_use.items()
+            if attrgetter(key)(self) is None
+        }
 
     def write(self, out: str, overrides: dict | None = None):
         """

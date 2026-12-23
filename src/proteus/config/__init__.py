@@ -132,7 +132,7 @@ def _check_step_cap_zeros(raw: dict, path: Path | str) -> None:
         )
 
 
-def _warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) -> None:
+def warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) -> None:
     """Name the value that a setting given as "none" takes from the other settings.
 
     "none" reads as off, but for these settings it means unset, and their default can switch
@@ -141,7 +141,7 @@ def _warn_none_of_linked_defaults(raw: dict, config: Config, path: Path | str) -
     Parameters
     ----------
     raw:
-        Raw TOML dict as returned by `read_config`.
+        Raw TOML dict as returned by `read_config`, with its keys checked.
     config:
         The configuration structured from it.
     path:
@@ -320,7 +320,6 @@ def structure_config(raw: dict, path: Path | str) -> Config:
                 UserWarning,
                 stacklevel=2,
             )
-        _warn_none_of_linked_defaults(raw, obj, path)
         log.debug(
             'Config structured: star.module=%s, interior_energetics.module=%s, '
             'outgas.module=%s, atmos_clim.module=%s, escape.module=%s',
@@ -372,7 +371,9 @@ def read_config_object(path: Path | str) -> Config:
     if orphans or mistyped:
         raise UnknownConfigKeyError(format_orphan_message(orphans, path, mistyped))
 
-    return structure_config(cfg, path)
+    config = structure_config(cfg, path)
+    warn_none_of_linked_defaults(cfg, config, path)
+    return config
 
 
 __all__ = [
@@ -381,6 +382,7 @@ __all__ = [
     'read_config_object',
     'read_config',
     'structure_config',
+    'warn_none_of_linked_defaults',
     'field_path_kind',
     'find_key_problems',
     'format_orphan_message',
