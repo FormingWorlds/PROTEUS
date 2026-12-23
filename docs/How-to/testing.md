@@ -292,7 +292,7 @@ When you open a PR, CI runs:
 6. **Editable install**: verifies the package installs correctly
 7. **Test quality**: no rule of
    [the test quality check](#test-quality-validation) exceeds its limit. The
-   Linux job runs this check first and stops before the unit tests if it fails
+   Linux job runs this check before the unit tests and skips them if it fails
 
 The pull-request cycle runs the unit tier only. The smoke, integration, and
 slow tiers run in the nightly workflow.
