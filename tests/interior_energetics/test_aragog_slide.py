@@ -157,7 +157,8 @@ def _resume(tmp_path, stored, pending=None, replay=None, **config):
     solver.parameters.mesh = SimpleNamespace(eos_file=file, core_density=1.0e4)
     solver._S0, solver._last_compression_J = np.zeros(3), 1e27
     solver.reset.side_effect = lambda: calls.reset(solver._solution, np.loadtxt(file))
-    interior_o = SimpleNamespace(aragog_solver=None, ic=2, _last_entropy=ENTROPY, tides=None)
+    interior_o = SimpleNamespace(aragog_solver=None, ic=2, tides=None)
+    interior_o._last_entropy = ENTROPY.copy()
     interior_o._last_dSdr_cmb, interior_o.structure_slide = -6.2e-9, None
 
     def _setup(config, build_row, interior_o, outdir, mesh_file=None):

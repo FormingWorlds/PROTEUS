@@ -384,15 +384,17 @@ def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
     assert impact == pytest.approx((0.9, 900.0), rel=1e-12)
     after = state_at_step_end(table.iloc[3].to_dict(), table, 1e5)
     assert after == (pytest.approx(0.7), pytest.approx(700.0))
-    names = ('Time', 'Phi_global', 'M_atm')
-    for i, name, value in product((0, 1), names, (np.nan, np.inf, -np.inf, -1.0)):
-        bad, _ = _rows(*rows[:2])
+    names, short = ('Time', 'Phi_global', 'M_atm'), (1.2e5, 0.088, 101.2)
+    for i, name, value in product((0, 1, 2), names, (np.nan, np.inf, -np.inf, -1.0)):
+        bad, _ = _rows(*rows[:2], short)
         bad.loc[i, name] = value
         with pytest.raises(RuntimeError, match='No grid for the step'):
-            state_at_step_end(bad.iloc[1].to_dict(), bad, 1e5)
+            state_at_step_end(bad.iloc[2].to_dict(), bad, 1e5)
     good, row = _rows(*rows[:2])
     alone = [({**row, k: v}, 1e5) for k in (*names, 'P_surf') for v in (np.nan, np.inf, -1.0)]
-    for (start, dt), history in product([*alone, (row, np.nan), (row, np.inf)], (good, None)):
+    for (start, dt), history in product(
+        [*alone, (row, np.nan), (row, np.inf), (row, -1e5)], (good, None)
+    ):
         with pytest.raises(RuntimeError, match='No grid for the step'):
             state_at_step_end(start, history, dt)
 
@@ -592,7 +594,7 @@ def test_a_failed_solve_leaves_the_interval_as_it_was(tmp_path):
 
 
 @pytest.mark.parametrize('key', ['R_int', 'R_core'])
-@pytest.mark.parametrize('value', [np.nan, 0.0, 6.4e6])
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, 0.0, 6.4e6])
 def test_a_mesh_file_of_another_structure_than_the_row_is_refused(tmp_path, key, value):
     """A rejected solve whose mesh stayed on disk, and a row without a valid radius, stop the
     run. They must not become the last solve or a grid without an atmosphere."""
@@ -604,6 +606,17 @@ def test_a_mesh_file_of_another_structure_than_the_row_is_refused(tmp_path, key,
         slide_structure(run.row, None, None, 1e5, run.file)
     assert np.array_equal(np.loadtxt(run.file), held)
     np.testing.assert_equal(run.row, row)
+
+
+def test_a_pressure_that_is_no_number_is_not_a_missing_atmosphere(tmp_path):
+    """Half of the smallest step a float holds is 0, so the row is its own last row and the
+    trend is 0/0. The run stops; it does not go on with 1 atm in place of 300 bar."""
+    run = _Run(tmp_path)
+    held, table = np.loadtxt(run.file), pd.DataFrame([run.row])
+    with np.errstate(invalid='ignore', divide='ignore'):
+        with pytest.raises(RuntimeError, match='not a hydrostatic mantle'):
+            slide_structure(run.row, table, None, 5e-324, run.file)
+    assert np.array_equal(np.loadtxt(run.file), held)
 
 
 @pytest.mark.parametrize('key', ['R_int', 'R_core'])
