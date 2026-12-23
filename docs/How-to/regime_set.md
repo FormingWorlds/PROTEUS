@@ -159,10 +159,10 @@ job and ends with exit code 1. Repeat the same command with the same ledger
 later. It skips each case that already has a job for the same commit, input,
 options and tool.
 
-If the CPUs on norma are full, the job waits in the pool and starts by itself.
-Do not submit it again.
+If the CPUs on norma are full, norma accepts the job, holds it in the pool and
+starts it by itself. Do not submit it again.
 
-The tool knows the complete text of each refusal. After any other
+The tool knows the complete text of the usual refusals. After any other
 answer, such as a lost connection, the scheduler can hold the job
 although the tool has no job number. The tool then prints `unknown answer`,
 and the folder stays and stops the next submission. Look for the job name
@@ -216,28 +216,30 @@ time of 2.1 Myr.
   step, or the case fails. It does not test 1 Gyr of melt history.
 
 **Case 15** starts from a young star, and its control run ends at a model time
-of 6,000 yr. The oxygen budget is fixed, so H2 turns into water and CO into CO2
-while the planet cools. The event is the first step at which the partial
-pressure of CO2 exceeds that of H2. In a trial run it came at 3,769 yr, with a
-melt fraction of 0.943, 0.061 bar of CO2 and 0.052 bar of H2, down from 0.25 bar
-of H2 at the start. The planet keeps its hydrogen, almost all of it dissolved in
-the melt as water. The case tests this change of the gas and a restart shortly
-before it. It does not test a loss of hydrogen to space or a change of the main
-gas, which is helium. No case tests steam passing nitrogen: here steam leads
-from the first step.
+of 6,000 yr. The oxygen budget is almost constant, so H2 turns into water and
+CO into CO2 while the planet cools. The event is the first step at which the
+partial pressure of CO2 exceeds that of H2. In a trial run it came at 3,769
+yr, with a melt fraction of 0.943, 0.061 bar of CO2 and 0.052 bar of H2, down
+from 0.25 bar of H2 at the start. Up to then escape removes only 6 ppm of the
+hydrogen and 2 ppm of the oxygen, and 99% of the hydrogen is dissolved in the
+melt as water. The case tests this change of the gas and a restart shortly
+before it. It does not test a loss of hydrogen to space or a change of the
+main gas, which is helium. No case tests steam passing nitrogen: here steam
+leads from the first step.
 
 **Case 18** starts from a young star, and its control run ends at a model time
-of 4,000 yr. PROTEUS solves the interior structure again when `T_magma`, the melt
-fraction or the dissolved water or hydrogen has changed enough, and the interior
-radius `R_int` changes only at these updates. The event is the first update that
-shrinks the planet. In 3 runs it came at 2,956 yr, with a fully molten mantle and
-a decrease of 29.9 km. The case tests strong irradiation, an escape radius `R_xuv`
-at the Hill radius, and a restart shortly before the update. It does not test
-a partly molten mantle, a minimum of the planet radius, the loss of the
-atmosphere by escape, or the approach to radiative balance.
-A later event would not be reproducible: at 6,486 yr the atmosphere solve
-fails and its last attempt ends on the wall-clock limit of AGNI, so its flux
-depends on the speed of the CPU.
+of 4,000 yr. PROTEUS solves the interior structure again when `T_magma`, the
+melt fraction or the dissolved water or hydrogen has changed enough, and the
+interior radius `R_int` changes only at these updates. The event is the first
+update that shrinks the planet. In 3 runs it came at 2,956 yr, with a fully
+molten mantle and a decrease of 29.9 km. The case tests strong irradiation, an
+escape radius `R_xuv` at the Hill radius, and a restart shortly before the
+update. It does not test a partly solid mantle, because the melt fraction
+stays above 0.999 in the 12 steps. It also does not test a minimum of the
+planet radius, the loss of the atmosphere by escape, or the approach to
+radiative balance. An event after 6,486 yr would not be reproducible: the
+atmosphere solve at that age fails and its last attempt ends on the wall-clock
+limit of AGNI, so its flux depends on the speed of the CPU.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
