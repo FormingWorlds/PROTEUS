@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from proteus.utils.coupler import HelpfileFormatError, helpfile_path, read_helpfile_table
+from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import CommentFromStatus, ReadStatus
 
 log = logging.getLogger('fwl.' + __name__)
@@ -42,18 +43,19 @@ def status_category(code: int) -> str:
 
 
 def skipped_steps(case_dir: Path) -> int | None:
-    """Count the rows of a case in which a failed interior step kept the old state.
+    """Count the rows of a case with a failed interior step (``interior_converged = -1``).
 
-    Returns None without a record of every row: no readable helpfile, no
-    ``interior_converged`` column, or a row at 0 that an older run wrote.
+    Returns None when no such row is known and the record is not complete: no readable
+    helpfile, no ``interior_converged`` column, or a row without an outcome.
     """
-    try:
-        outcomes = read_helpfile_table(helpfile_path(case_dir), min_rows=1)[
-            'interior_converged'
-        ]
-    except (OSError, KeyError, HelpfileFormatError):
+    name = 'interior_converged'
+    try:  # 1 column: a helpfile can have 1000 columns and thousands of rows
+        outcomes = pd.read_csv(helpfile_path(case_dir), sep='\t', usecols=[name])[name]
+    except (OSError, ValueError):
         return None
-    return None if (outcomes == 0).any() else int((outcomes < 0).sum())
+    n_skipped = int((outcomes == -1).sum())
+    complete = len(outcomes) > 0 and outcomes.isin([-1, 1]).all()
+    return n_skipped if n_skipped or complete else None
 
 
 def log_skipped_steps(skips: dict[int, int | None], *, list_cases: bool) -> None:
@@ -63,7 +65,7 @@ def log_skipped_steps(skips: dict[int, int | None], *, list_cases: bool) -> None
     """
     skipped = {idx: n for idx, n in skips.items() if n}
     log.info(
-        'Completed: %d, of these %d with skipped interior steps, %d without a record',
+        'Completed: %d, of these %d with skipped interior steps, %d without a full record',
         len(skips),
         len(skipped),
         sum(n is None for n in skips.values()),
@@ -133,7 +135,10 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
 
     completed = [i for i in indices if status_category(case_status[i]) == 'Completed']
     skips = {i: skipped_steps(case_paths[i]) for i in completed}
-    log_skipped_steps(skips, list_cases=str(tgt_status).strip().lower() == 'skipped')
+    list_skipped = str(tgt_status).strip().lower() == 'skipped'
+    log_skipped_steps(skips, list_cases=list_skipped)
+    if list_skipped:
+        return True
 
     # Check options
     gen_cases = {
@@ -155,7 +160,7 @@ def summarise(pgrid_dir: str, tgt_status: str = None):
     if tgt_status == 'complete':
         tgt_status = 'completed'
 
-    matched = tgt_status == 'skipped'
+    matched = False
 
     # general cases
     for g in gen_cases.keys():  # for each general case

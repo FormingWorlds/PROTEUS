@@ -48,17 +48,9 @@ def check_outcomes(row: Mapping[str, float]) -> None:
 
 
 def failure_streak(outcomes: Iterable[float]) -> int:
-    """Return the number of failed solves in a row at the end of ``outcomes``.
+    """Count the failed solves since the last success, in one column of outcomes, oldest first.
 
-    Parameters
-    ----------
-    outcomes : Iterable[float]
-        One column of outcomes [1], oldest first. A 0 is no solve, so it does not end a streak.
-
-    Returns
-    -------
-    int
-        Failed solves since the last solve that succeeded.
+    A 0 is no solve, so it does not end a streak. A structure outcome of -2 is 2 failures.
     """
     streak = 0
     for value in outcomes:
@@ -70,8 +62,11 @@ def restore_fail_counts(interior_o: Interior_t, hf_all: pd.DataFrame) -> None:
     """Set the failure counts and the stale-structure flag of a resumed run from its rows.
 
     A stop rule then counts the failed solves before and after the restart as one streak. Rows
-    without a structure outcome leave the flag as it is, read from its file.
+    without a structure outcome leave the flag as it is, read from its file. A stored value that
+    is no outcome raises ValueError.
     """
+    for row in hf_all[list(_LOWEST)].drop_duplicates().to_dict('records'):
+        check_outcomes(row)
     interior = failure_streak(hf_all['interior_converged'])
     interior_o.aragog_fail_count = interior_o.spider_fail_count = interior
     interior_o.zalmoxis_fail_count = failure_streak(hf_all['struct_converged'])
@@ -99,10 +94,12 @@ def summarise_outcomes(hf_all: pd.DataFrame) -> str:
 
     The line is a warning when a solve failed, and it gives the model time [yr] of the first one.
     """
-    parts = []
+    parts, level = [], logging.INFO
     for name, times in failed_times(hf_all).items():
-        first = f' (first at {times.iloc[0]:.3e} yr)' if len(times) else ''
-        parts.append(f'{name} {len(times)}{first}')
+        parts.append(f'{name} {len(times)}')
+        if len(times):
+            parts[-1] += f' (first at {times.iloc[0]:.3e} yr)'
+            level = logging.WARNING
     line = f'Rows with a failed solve, of {len(hf_all)}: ' + ', '.join(parts)
-    log.log(logging.WARNING if 'first at' in line else logging.INFO, line)
+    log.log(level, line)
     return line

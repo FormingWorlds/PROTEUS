@@ -30,8 +30,8 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
     """Draw a thin red line in each panel at each row with a failed solve, and name the counts.
 
     The lines are behind the curves, and fainter the more there are. The text above the panels
-    counts the rows of the whole run, also those outside the time axis. A run without a failure,
-    or written without the outcome columns, leaves the figure as it is.
+    counts the rows of the whole run and those before the start of the time axis. A run
+    without a failure, or written without the outcome columns, leaves the figure as it is.
     """
     failed = {name: times for name, times in failed_times(hf_all).items() if len(times)}
     if not failed:
@@ -41,7 +41,11 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
     for ax in fig.axes:
         ax.vlines(times, 0, 1, transform=ax.get_xaxis_transform(), zorder=0.5, **style)
     counts = ', '.join(f'{name} {len(times)}' for name, times in failed.items())
-    fig.text(0.125, 0.925, f'Red lines: rows with a failed solve ({counts})', fontsize=11)
+    text = f'Red lines: rows with a failed solve ({counts})'
+    n_before = np.count_nonzero(times < fig.axes[0].get_xlim()[0])
+    if n_before:
+        text += f', {n_before} before the time axis'
+    fig.text(0.125, 0.925, text, fontsize=11)
 
 
 def plot_global(

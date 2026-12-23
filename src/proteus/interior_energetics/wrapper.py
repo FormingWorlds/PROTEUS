@@ -3028,6 +3028,7 @@ def run_interior(
                 dtswitch,
             )
         else:
+            hf_row['interior_converged'] = -1.0
             log.warning(
                 '%s sim_time (%.2f yr) <= hf_row[Time] (%.2f yr); '
                 'falling back to dtswitch=%.2f yr',

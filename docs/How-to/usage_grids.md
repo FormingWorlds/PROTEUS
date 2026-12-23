@@ -269,10 +269,12 @@ A case without a readable status file, because it stopped before PROTEUS wrote o
 A completed case can still hold steps in which the interior solver failed and the mantle kept its old state. The summary counts these cases:
 
 ```console
-Completed: 265, of these 3 with skipped interior steps, 2 without a record
+Completed: 265, of these 3 with skipped interior steps, 2 without a full record
 ```
 
-A case is without a record when its helpfile is missing or cannot be read, or when an older PROTEUS version wrote some of its rows. The command below lists the cases with skipped steps and the number of these steps in each. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains when such a case is still usable.
+The 2 cases without a full record have no known skipped step, but they can have one: the helpfile is missing or damaged, or an older PROTEUS version wrote some of its rows. Check them separately. With the boundary interior, the summary counts the steps that ended early.
+
+The command below lists the cases with skipped steps and the number of these steps in each. For a case with older rows, this number is a minimum. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains when such a case is still usable.
 
 ```console
 proteus grid-summarise -o output/grid_demo/ -s skipped

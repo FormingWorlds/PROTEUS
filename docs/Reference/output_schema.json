@@ -1911,7 +1911,7 @@
     {
       "name": "interior_converged",
       "unit": "1",
-      "description": "interior solve outcome: +1 solved, -1 failed and old state kept or step cut, 0 no record",
+      "description": "interior solve outcome: +1 solved, -1 step skipped with the old state kept or, in the boundary interior, cut short, 0 no record",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1936,7 +1936,7 @@
     {
       "name": "struct_converged",
       "unit": "1",
-      "description": "structure solve outcome: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no solve or no record",
+      "description": "outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -31613,6 +31613,12 @@
       "kind": "read",
       "reason": "dynamic key f'{e}_kg_{r}'",
       "function": "assert_mass_conservation"
+    },
+    {
+      "file": "src/proteus/utils/solve_outcomes.py",
+      "kind": "read",
+      "reason": "dynamic key list(_LOWEST)",
+      "function": "restore_fail_counts"
     },
     {
       "file": "src/proteus/utils/solve_outcomes.py",

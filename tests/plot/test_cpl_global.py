@@ -395,7 +395,7 @@ def test_failures_before_the_time_axis_are_named_in_the_text():
     rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3], 'interior_converged': -1.0})
     global_mod.mark_failed_rows(fig, rows)
     assert fig.texts[0].get_text() == (
-        'Red lines: rows with a failed solve (interior 5), 2 lines before the time axis'
+        'Red lines: rows with a failed solve (interior 5), 2 before the time axis'
     )
     ax.set_xlim(0.0, 1e6)
     global_mod.mark_failed_rows(fig, rows)
