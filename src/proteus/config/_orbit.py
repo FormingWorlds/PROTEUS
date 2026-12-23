@@ -176,15 +176,17 @@ class Obliqua:
     m : int
         Tidal harmonic (m=2 semidiurnal, m=1 diurnal).
     k_min : int
-        Lowest harmonic index k of the response; with "none", Obliqua selects it. Up to
-        eccentricity 0.9 an integer replaces that choice and can narrow the range, except
-        near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
-        the range that PROTEUS requests. These models stop if the range exceeds ``|k| = 1432``.
+        Lowest harmonic index k of the response. With "none", Obliqua selects it; an
+        integer replaces that choice and can narrow the range. PROTEUS requests the range
+        itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near
+        evection if ``evection_padding_factor`` > 0; there an integer can only widen it.
+        These three models stop if the range exceeds ``|k| = 1432``. ``sp0d`` ignores this key.
     k_max : int
-        Highest harmonic index k of the response; with "none", Obliqua selects it. Up to
-        eccentricity 0.9 an integer replaces that choice and can narrow the range, except
-        near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
-        the range that PROTEUS requests. These models stop if the range exceeds ``|k| = 1432``.
+        Highest harmonic index k of the response. With "none", Obliqua selects it; an
+        integer replaces that choice and can narrow the range. PROTEUS requests the range
+        itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near
+        evection if ``evection_padding_factor`` > 0; there an integer can only widen it.
+        These three models stop if the range exceeds ``|k| = 1432``. ``sp0d`` ignores this key.
     evection_padding_factor : float
         Safety multiplier on the linear look-ahead eccentricity padding
         applied to Obliqua's own adaptive k-range selection.

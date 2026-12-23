@@ -477,14 +477,15 @@ The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The ind
 
 **Which harmonics does Obliqua compute?** Only a limited range of $k$. Each harmonic costs one more solution for the interior.
 
-- **Up to eccentricity 0.9**, Obliqua selects the range. It leaves out the two ends of the spectrum, where the sum of $(1+|k|)\,X_k^2$ over the coefficients $X_k$ is less than a millionth of the total at each end. The orbit step sums only the harmonics that Obliqua returns.
-- **Above eccentricity 0.9**, the orbit step also needs weaker harmonics, which the table of the [Hansen coefficients](#hansen-coefficients) lists. PROTEUS asks Obliqua in each tidal call for all of them at the current eccentricity. An integer `orbit.obliqua.k_min` or `orbit.obliqua.k_max` can only widen that range.
-- **Near evection** in `ps1d_evec`, PROTEUS forecasts the range that the satellite orbit will need, up to eccentricity 0.95.
-- **If the eccentricity rises** and a step above 0.9 needs harmonics that the response does not hold, PROTEUS runs Obliqua once more with the widest range of the table, the current interior and the last accepted orbit. Tides usually lower the eccentricity. A lower eccentricity needs fewer harmonics.
+- **Up to eccentricity 0.9**, Obliqua selects the range. It leaves out the two ends of the spectrum, where the sum of $(1+|k|)\,X_k^2$ over the coefficients $X_k$ is less than a millionth of the total at each end. The orbit step sums only what Obliqua returns. `sp0d` always uses the same three.
+- **Above eccentricity 0.9**, `sp1d` (for the star orbit), `ps1d` and `ps1d_evec` (for the satellite orbit) also need weaker harmonics, which the table of the [Hansen coefficients](#hansen-coefficients) lists. PROTEUS asks Obliqua for all of them in each tidal call.
+- **Near the [evection resonance](#evection-resonance-ps1d_evec)**, `ps1d_evec` forecasts the range that the satellite orbit will need, up to eccentricity 0.95, unless `orbit.obliqua.evection_padding_factor` is 0.
+- **An integer** `orbit.obliqua.k_min` or `orbit.obliqua.k_max` replaces the choice of Obliqua. It can only widen a range that PROTEUS requests.
+- **If the eccentricity rises** and a step above 0.9 needs harmonics that the response does not hold, PROTEUS runs Obliqua once more with the widest range of the table, the current interior and the last accepted orbit. Tides usually lower the eccentricity, and then the last response holds all of them.
 
-**What can the range miss?** It depends on the coefficients alone, not on the response of the planet. A solid planet has free oscillations with periods near one hour. If the forcing of a harmonic meets one of them, its Love number can rise by several orders of magnitude, and a few weak harmonics can carry [much of the heat](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09). At eccentricity 0.9 or below, the range that Obliqua selects can leave out such a harmonic, and `orbit.obliqua.k_min` or `orbit.obliqua.k_max` can add it.
+**What can the range miss?** The range follows from the Hansen coefficients alone, not from the response of the planet. A solid planet has free oscillations with periods near one hour. If the forcing of a harmonic meets one of them, its Love number can rise by several orders of magnitude. A harmonic outside the range can then carry [part of the heat](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09). At eccentricity 0.9 or below, `orbit.obliqua.k_min` and `orbit.obliqua.k_max` can add such a harmonic.
 
-**Where this is checked.** The [harmonic range test](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09) checks that the requested range holds every harmonic of the orbit step. For a constant time lag, this range leaves out less than a millionth of the tidal power.
+**Where this is checked.** The [harmonic range test](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09) checks that the requested range holds every harmonic of the `sp1d` step. For a constant time lag, this range leaves out less than a millionth of the tidal power.
 
 ## Adaptive substep controller
 
