@@ -1228,6 +1228,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     atmos.instellation = float(hf_row['F_ins'])
     setfield = getattr(jl, 'setfield!')
     setfield(atmos, jl.Symbol('albedo_b'), float(hf_row['albedo_pl']))
+    atmos.toa_heating = jl.AGNI.atmosphere.calc_toa_heating(atmos)  # follows from both
 
     # ---------------------
     # Update compositions
