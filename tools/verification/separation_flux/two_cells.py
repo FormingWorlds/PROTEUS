@@ -1,7 +1,7 @@
 """Store the states and the EOS tables of the 2-cell check of the separation flux.
 
-The 2 states are the last 2 interior snapshots of a PROTEUS run of 1 Earth mass with 1 ocean of
-water at IW and 3.16 au, at 39,392 and 39,655 yr. In both a mush at melt fraction 0.8 lies below
+The 2 states come from a PROTEUS run of 1 Earth mass with 1 ocean of water at IW and 3.16 au, with
+the flux at the melt fraction of the face: the snapshots at 39,392 and 39,655 yr. In both a mush at melt fraction 0.8 lies below
 a cell at melt fraction 0.91, at basic node 77 of the Aragog mesh. ``main`` writes into one
 compressed ``.npz``:
 
@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 from aragog.eos.entropy import _load_spider_phase_boundary, _load_spider_ps_table
 
+SNAPSHOTS = ('39392p241', '39655p384')  # the time of each state in the names of its files
 NODE = 77
 P_RANGE = (2.2e9, 3.95e9)  # Pa; holds the node and both cells of the 2 states
 TABLES = [
@@ -32,27 +33,34 @@ TABLES = [
 ]
 
 
-def read_state(path: Path, structures: list[np.ndarray]) -> list[float]:
+def read_state(data_dir: Path, name: str) -> list[float]:
     """Row of ``states`` of one interior snapshot. The pressure and the gravity of the node come
-    from the structure profile whose radii match the mesh of the snapshot."""
+    from the structure profile whose first and last radius match the mesh to 1 m. No match, or
+    matches that differ by more than 1e-6 at the node, raise."""
     from netCDF4 import Dataset
 
-    with Dataset(path) as data:
+    with Dataset(data_dir / f'{name}_int.nc') as data:
         time = float(data['time'][...])
         radius = np.asarray(data['radius_b'][:], float) * 1e3
         pressure = np.asarray(data['pres_s'][:], float) * 1e9
         entropy = np.asarray(data['entropy_s'][:], float)
-    ends = [abs(s[0, 0] - radius[0]) + abs(s[-1, 0] - radius[-1]) for s in structures]
-    structure = structures[int(np.argmin(ends))]
-    if min(ends) > 1.0:
-        raise ValueError(f'no structure profile matches the mesh of {path.name}')
-    node = [np.interp(radius[NODE], structure[:, 0], abs(structure[:, k])) for k in (1, 3)]
-    return [time, *node, *pressure[NODE - 1 : NODE + 1], *entropy[NODE - 1 : NODE + 1]]
+    nodes = []
+    for path in data_dir.glob('*_zalmoxis.dat'):
+        profile = np.loadtxt(path)
+        profile = profile[np.argsort(profile[:, 0])]
+        if np.abs(profile[[0, -1], 0] - radius[[0, -1]]).max() <= 1.0:
+            columns = (np.abs(profile[:, k]) for k in (1, 3))
+            nodes.append([np.interp(radius[NODE], profile[:, 0], c) for c in columns])
+    if not nodes or not np.allclose(nodes, nodes[0], rtol=1e-6, atol=0.0):
+        raise ValueError(
+            f'{len(nodes)} structure profiles match the mesh of {name}, or they differ'
+        )
+    return [time, *nodes[0], *pressure[NODE - 1 : NODE + 1], *entropy[NODE - 1 : NODE + 1]]
 
 
 def window(grid: np.ndarray, low: float, high: float) -> slice:
     """Points of a rising ``grid`` in [low, high] and 1 more on each side."""
-    first, last = np.searchsorted(grid, [low, high])
+    first, last = np.searchsorted(grid, low), np.searchsorted(grid, high, side='right')
     return slice(max(first - 1, 0), last + 1)
 
 
@@ -83,14 +91,7 @@ def main(argv=None) -> int:
     ap.add_argument('tables', type=Path, help='pressure-entropy tables of the run')
     ap.add_argument('npz', type=Path)
     a = ap.parse_args(argv)
-    structures = [
-        profile[np.argsort(profile[:, 0])]
-        for profile in map(np.loadtxt, a.run_data.glob('*_zalmoxis.dat'))
-    ]
-    snapshots = sorted(
-        a.run_data.glob('*_int.nc'), key=lambda p: float(p.name.split('_')[0].replace('p', '.'))
-    )
-    states = [read_state(path, structures) for path in snapshots[-2:]]
+    states = [read_state(a.run_data, name) for name in SNAPSHOTS]
     a.npz.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(a.npz, states=np.array(states), **cut_tables(a.tables))
     print(np.array(states))
