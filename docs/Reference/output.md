@@ -1238,6 +1238,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_rate_Ar` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
 | `esc_rate_Kr` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
 | `esc_rate_Xe` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
+| `esc_rate_state` | `1` | atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen | `accretion/wrapper.py`<br>`escape/dispatcher.py`<br>`escape/step_rate.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape |
 | `esc_regime` | `1` | dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_rate_branch` | `1` | code of the branch that set the rate, 0 if not set | `escape/dispatcher.py` | escape.module = "zephyrus" | escape |
 | `esc_kn_sonic` | `1` | Knudsen number at the sonic point, -1 if not evaluated | `escape/dispatcher.py` | escape.module = "zephyrus" | escape |
@@ -1328,6 +1329,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_chem/common.py::resolve_chemistry_targets`: `dynamic key key`
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
+- `src/proteus/escape/step_rate.py::_read_rates`: `dynamic key k`
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)

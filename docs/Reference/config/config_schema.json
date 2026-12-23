@@ -12800,6 +12800,25 @@
       "group_qualifier": null
     },
     {
+      "path": "escape.step_rate",
+      "toml_section": "escape",
+      "class": "Escape",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"end\"",
+      "choices": [
+        "end",
+        "mean"
+      ],
+      "bounds": null,
+      "description": "Escape rate that sizes the loss of a step: \"end\" (the rate at the end of the step) or \"mean\" (the mean of the rates at its start and end, whose error falls with the square of the step). The first escape step, and a step after a giant impact or after the atmosphere froze, vanished or came back, uses its end rate.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "escape.step_max_frac",
       "toml_section": "escape",
       "class": "Escape",

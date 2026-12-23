@@ -170,6 +170,7 @@ def test_the_floor_ledger_counts_each_floor_step(elem):
             module='dummy',
             effective_reservoir='outgas',
             dummy=SimpleNamespace(rate=8.0e4),
+            step_rate='end',
             step_max_frac=0.25,
             step_dt_floor_frac=1.0e-3,
         ),

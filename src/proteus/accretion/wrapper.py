@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.escape.common import mass_threshold
+from proteus.escape.step_rate import NO_RATE
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
@@ -804,6 +805,8 @@ def _apply_volatile_consequences(
     f_loss : float
         Collision loss fraction in [0, 1], reported in the strip log line.
     """
+    # The escape rate of the row before belongs to the planet before the impact.
+    hf_row['esc_rate_state'] = NO_RATE
     # Debit the atmosphere too: escape on this step sizes its loss from it.
     for e in element_list:
         if e in strip:

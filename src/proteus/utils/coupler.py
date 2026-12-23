@@ -1041,6 +1041,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_lambda',
         'esc_profile_source',
         'esc_rate_branch',
+        # zero is no rate the next step can use
+        'esc_rate_state',
         'esc_regime',
         'esc_T_esc_neutral',
         'esc_T_esc_plasma',
@@ -1502,6 +1504,7 @@ def GetHelpfileKeys():
     keys.append('esc_rate_total')       # bulk escape rate [kg s-1]
     for e in element_list:
         keys.append('esc_rate_' + e)    # escape rate of each element [kg s-1]
+    keys.append('esc_rate_state')       # atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen [1]
     keys.append('esc_regime')           # dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set [1]
     keys.append('esc_rate_branch')      # code of the branch that set the rate, 0 if not set [1]
     keys.append('esc_kn_sonic')         # Knudsen number at the sonic point, -1 if not evaluated [1]

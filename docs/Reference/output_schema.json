@@ -30416,6 +30416,39 @@
       "consumers_possible": []
     },
     {
+      "name": "esc_rate_state",
+      "unit": "1",
+      "description": "atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/step_rate.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "esc_regime",
       "unit": "1",
       "description": "dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set",
@@ -31486,6 +31519,12 @@
       "kind": "read",
       "reason": "dynamic key e + key",
       "function": "calc_unfract_fluxes"
+    },
+    {
+      "file": "src/proteus/escape/step_rate.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "_read_rates"
     },
     {
       "file": "src/proteus/escape/wrapper.py",

@@ -715,12 +715,6 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
         )
         return
 
-    if m_atm <= 0.0 or esc_rate <= 0.0 or not m_elements > 0.0:
-        # No atmosphere, no active escape, or an unreadable element atmosphere:
-        # reservoirs stay as-is.
-        log.info('Crystallized mantle: volatile exchange frozen, reservoirs preserved')
-        return
-
     # Mass lost to escape over this step. With the mantle frozen it comes
     # entirely out of the atmosphere. Prefer the loss the escape step actually
     # applied: sizing this from the raw rate instead would empty the atmosphere
@@ -729,6 +723,13 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     if esc_step_kg is None or not np.isfinite(float(esc_step_kg)):
         esc_step_kg = esc_rate * secs_per_year * dt
     esc_step_kg = float(esc_step_kg)
+
+    # A step whose escape ends with a zero rate can still have lost mass before its end.
+    if m_atm <= 0.0 or max(esc_rate, esc_step_kg) <= 0.0 or not m_elements > 0.0:
+        # No atmosphere, no active escape, or an unreadable element atmosphere:
+        # reservoirs stay as-is.
+        log.info('Crystallized mantle: volatile exchange frozen, reservoirs preserved')
+        return
 
     if esc_step_kg > m_elements:
         # Escape took more from the elemental totals than the column holds, so

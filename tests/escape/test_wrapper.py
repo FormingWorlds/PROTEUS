@@ -2515,6 +2515,7 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
             module='zephyrus',
             uses_dispatcher=True,
             effective_reservoir='pxuv',
+            step_rate='end',
             step_max_frac=0.25,
         ),
         outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),

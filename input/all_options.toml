@@ -853,6 +853,7 @@ config_version = "3.3"
     reservoir                 = "none"       # escaping composition: pxuv | outgas | bulk; none: pxuv under the dispatcher, outgas otherwise
     hill_clamp                = "none"       # limit the XUV level to the Hill radius: true | false; none: off under the dispatcher, on otherwise
     hill_clamp_frac           = 1.0          # fraction of the Hill radius used as that limit
+    step_rate                 = "end"        # escape rate that sizes the loss of a step: end (at its end) | mean (of its start and end)
     step_max_frac             = 0.25         # largest share of the reservoir one step may remove
     step_dt_floor_frac        = 1e-3         # how far below dt.minimum a capped step may shorten the next
 

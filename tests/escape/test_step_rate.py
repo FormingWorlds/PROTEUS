@@ -40,15 +40,16 @@ def _base():
     return read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
 
 
-def _planet(step_rate='mean', atm_kg=1.0e21, **row):
-    """Config and row of a planet with ``atm_kg`` in the air and 4 times that dissolved."""
+def _planet(step_rate='mean', atm_kg=1.0e21, dissolved=4.0, **row):
+    """Config and row of a planet with ``atm_kg`` in the air and ``dissolved`` times that in
+    the melt."""
     config = copy.deepcopy(_base())
     config.escape.step_rate = step_rate
     config.escape.reservoir = 'outgas'
     hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total', 'solid')}
     for e, share in SHARES.items():
         hf[f'{e}_kg_atm'] = share * atm_kg
-        hf[f'{e}_kg_total'] = 5.0 * share * atm_kg
+        hf[f'{e}_kg_total'] = (1.0 + dissolved) * share * atm_kg
     hf.update(M_atm=atm_kg, R_int=6.4e6, gravity=9.8, P_surf=200.0, Time=0.0)
     return config, hf | row
 
@@ -58,6 +59,16 @@ def _step(config, hf, rate, dt, **kwargs):
     config.escape.dummy.rate = rate
     run_escape(config, hf, dt=dt, **kwargs)
     return hf['esc_step_kg']
+
+
+def _set_module_rates(monkeypatch, rates):
+    """Replace the escape module by one that gives ``rates`` {element: kg s-1}."""
+
+    def module(config, hf_row, *args, **kwargs):
+        hf_row.update({f'esc_rate_{e}': rates.get(e, 0.0) for e in element_list})
+        hf_row['esc_rate_total'] = sum(rates.values())
+
+    monkeypatch.setattr('proteus.escape.wrapper.run_escape_module', module)
 
 
 def _total(hf):
@@ -126,7 +137,7 @@ def test_the_error_of_the_escaped_mass_has_order_two_in_the_step(validation_plot
         ax.set_xscale('log')
         ax.set_yscale('log')
         ax.set_xlabel(r'Step length $\Delta t / \tau$')
-        ax.set_ylabel('Relative error of the escaped mass')
+        ax.set_ylabel('Error of escaped mass')
         ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
         fig.tight_layout()
         assert_legend_clear(fig)
@@ -181,17 +192,10 @@ def test_each_element_loses_its_own_mean_rate_under_the_dispatcher(monkeypatch):
     config.escape.reservoir = 'pxuv'
     start, end = {'H': 3.0e5, 'O': 1.0e5}, {'H': 1.0e5, 'O': 5.0e5}
 
-    def set_rates(rates):
-        def module(config, hf_row, *args, **kwargs):
-            hf_row.update({f'esc_rate_{e}': rates.get(e, 0.0) for e in element_list})
-            hf_row['esc_rate_total'] = sum(rates.values())
-
-        monkeypatch.setattr('proteus.escape.wrapper.run_escape_module', module)
-
-    set_rates(start)
+    _set_module_rates(monkeypatch, start)
     run_escape(config, hf, dt=0.0)
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
-    set_rates(end)
+    _set_module_rates(monkeypatch, end)
     run_escape(config, hf, dt=1.0e5)
     lost = {e: before[e] - hf[f'{e}_kg_total'] for e in element_list}
     span = 1.0e5 * secs_per_year
@@ -240,7 +244,8 @@ def test_the_end_rate_counts_alone_without_a_rate_of_the_same_atmosphere(state, 
 def test_gas_that_returns_after_a_bare_step_escapes_at_its_end_rate():
     """A capped step empties the air below the mass threshold, the next step is refused and
     reports no rate, and gas that returns later escapes at dt r_end, not at half of it."""
-    config, hf = _planet(atm_kg=1.2e16)  # threshold 1e16 kg with the default stop at 3 bar
+    # The threshold is 1e16 kg with the default stop at 3 bar; the melt keeps every element.
+    config, hf = _planet(atm_kg=1.2e16, dissolved=1.0e3)
     _step(config, hf, 1.0e10, 0.0)
     booked = _step(config, hf, 1.0e10, 1.0e3)
     assert booked == pytest.approx(0.25 * 1.2e16, rel=1e-6)
@@ -257,24 +262,36 @@ def test_gas_that_returns_after_a_bare_step_escapes_at_its_end_rate():
     assert booked == pytest.approx(1.0e9 * secs_per_year, rel=1e-4)
 
 
-@pytest.mark.parametrize('bad', [np.nan, np.inf, -1.0e6])
+@pytest.mark.parametrize('bad', [np.nan, np.inf])
 @pytest.mark.physics_invariant
-def test_a_rate_that_cannot_be_read_never_enters_the_mean(bad):
-    """An end rate that is not finite, or negative, books nothing and marks its row as without
-    a rate, so the next step uses its end rate alone. A row that claims such a rate as its own
-    is refused before anything changes."""
+def test_an_end_rate_that_is_not_finite_never_enters_the_mean(monkeypatch, bad):
+    """Such a step books nothing and marks its row as without a rate, so the next step uses
+    its end rate alone."""
     config, hf = _planet()
-    _step(config, hf, 1.0e6, 0.0)
+    _set_module_rates(monkeypatch, {'H': 1.0e6})
+    run_escape(config, hf, dt=0.0)
     before = _total(hf)
-    assert _step(config, hf, bad, 1.0e4) == 0.0
+    _set_module_rates(monkeypatch, {'H': bad})
+    run_escape(config, hf, dt=1.0e4)
+    assert hf['esc_step_kg'] == 0.0
     assert _total(hf) == before
     assert hf['esc_rate_state'] == NO_RATE
-    assert _step(config, hf, 1.0e6, 1.0e4) == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
+    _set_module_rates(monkeypatch, {'H': 1.0e6})
+    run_escape(config, hf, dt=1.0e4)
+    assert hf['esc_step_kg'] == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
 
+
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -1.0e6])
+@pytest.mark.physics_invariant
+def test_a_row_before_that_claims_an_invalid_rate_is_refused(bad):
+    """A row marked with a rate of the same atmosphere that is not finite, or negative, stops
+    the run before anything changes."""
+    config, hf = _planet()
+    _step(config, hf, 1.0e6, 0.0)
     hf['esc_rate_total'] = bad
     row = dict(hf)
     with pytest.raises(ValueError, match='esc_rate_total'):
-        _step(config, hf, 1.0e6, 1.0e4)
+        run_escape(config, hf, dt=1.0e4)
     np.testing.assert_equal(hf, row)
 
 

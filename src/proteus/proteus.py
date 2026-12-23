@@ -612,6 +612,7 @@ class Proteus:
         loop. On a loop without escape the per-step limit and records are reset,
         so last step's request does not carry forward. Returns whether escape ran.
         """
+        from proteus.escape.step_rate import NO_RATE
         from proteus.escape.wrapper import readable_total, run_escape
         from proteus.interior_struct.common import debit_escaped_mass
 
@@ -619,6 +620,7 @@ class Proteus:
             self.interior_o.escape_dt_limit = np.inf
             self.hf_row['esc_clamp_frac'] = 0.0
             self.hf_row['esc_step_kg'] = 0.0
+            self.hf_row['esc_rate_state'] = NO_RATE
             return False
         PrintHalfSeparator()
         stop = self.config.params.stop.solid

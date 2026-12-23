@@ -400,6 +400,7 @@ def _no_escape(hf_row: dict) -> float:
     for e in element_list:
         hf_row[f'esc_rate_{e}'] = 0.0
     for key in (
+        'esc_rate_state',
         'esc_regime',
         'esc_rate_branch',
         'esc_profile_source',

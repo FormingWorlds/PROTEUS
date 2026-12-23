@@ -312,6 +312,11 @@ class Escape:
     hill_clamp_frac: float
         Fraction of the Hill radius used as that limit, when hill_clamp is
         enabled.
+    step_rate: str
+        Escape rate that sizes the loss of a step: "end" (the rate at the end of the
+        step) or "mean" (the mean of the rates at its start and end, whose error falls
+        with the square of the step). The first escape step, and a step after a giant
+        impact or after the atmosphere froze, vanished or came back, uses its end rate.
     step_max_frac: float
         Largest share of the escapable reservoir a single step may remove. The
         bulk rate is sized without reference to how much mass remains, so over
@@ -349,6 +354,7 @@ class Escape:
     hill_clamp: bool | None = field(default=None, converter=none_if_none)
     hill_clamp_frac: float = field(default=1.0, validator=(gt(0.0), le(1.0)))
 
+    step_rate: str = field(default='end', validator=in_(('end', 'mean')))
     step_max_frac: float = field(default=0.25, validator=(gt(0.0), le(1.0)))
     step_dt_floor_frac: float = field(default=1.0e-3, validator=(gt(0.0), le(1.0)))
 
