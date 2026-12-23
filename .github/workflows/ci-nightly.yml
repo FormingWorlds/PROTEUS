@@ -400,7 +400,7 @@ jobs:
               tests/integration/test_slow_janus_aragog.py
               tests/inference/test_bo_convergence.py
               tests/inference/test_inference_slow.py
-          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope) ----
+          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope, melting guard on the served sets) ----
           # The viscosity-blend slope fixture takes about 240 s (Linux) and 390 s (macOS) under --cov.
           - shard: misc
             tier: critical
@@ -408,6 +408,7 @@ jobs:
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_slow_melting_guard_served.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
           - shard: misc
@@ -416,6 +417,7 @@ jobs:
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_slow_melting_guard_served.py
               tests/interior_energetics/test_rheology_paleos_tables.py
               tests/interior_energetics/test_rheological_transition_sk06.py
           # std-config runs one test via matrix.select (-k); Linux-only because it boots AGNI,

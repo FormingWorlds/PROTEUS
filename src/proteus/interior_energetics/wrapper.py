@@ -8,6 +8,7 @@ import shutil
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -23,6 +24,17 @@ from proteus.interior_energetics.common import (
     MissingMeltingCurveError,
     _mantle_note,
     finish_snapshot,
+)
+from proteus.interior_energetics.melting_guard import (
+    LIMITS_FILE,
+    MARGIN,
+    check_structure,
+    file_range,
+    last_valid,
+    lower_end,
+    ordered_to,
+    read_pt_curve,
+    write_limits,
 )
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
@@ -458,6 +470,9 @@ def _derive_ps_melting_curve(
           - ``max_inversion_residual_K``: maximum |T_recovered -
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
+          - ``P_valid_to``: pressure [Pa] of the last row before the first one
+            at or above the T ceiling of the table; rows outside its P grid are left out
+          - ``curve``: the written pressures [Pa] and entropies [J/kg/K]
 
     Notes
     -----
@@ -469,42 +484,44 @@ def _derive_ps_melting_curve(
     grid (~125 points for the standard 1TPa-dK09 lookup), giving
     ~10 K precision in T at 100 GPa.
     """
-    pt = np.loadtxt(pt_path, comments='#')
-    if pt.ndim != 2 or pt.shape[1] != 2:
-        raise ValueError(f'{pt_path}: expected 2-column (P, T) format, got shape {pt.shape}')
-    P_target = pt[:, 0]
-    T_target = pt[:, 1]
+    P_target, T_target = read_pt_curve(pt_path)
 
     P_grid, S_grid, T_grid = _load_spider_ps_phase_table(phase_table_path)
-    # Sort P_target into the grid range; clip outside.
-    P_clipped = np.clip(P_target, P_grid[0], P_grid[-1])
-    n_p_clipped = int(np.sum(P_target != P_clipped))
-    if n_p_clipped:
+    # Leave out the rows outside the grid: clipped to its edge, they would repeat 1 pressure.
+    inside = (P_target >= P_grid[0]) & (P_target <= P_grid[-1])
+    n_p_outside = int(np.sum(~inside))
+    if n_p_outside:
         log.warning(
-            'derive_ps_melting %s: %d/%d P points outside EoS P grid [%.3e, %.3e] Pa, '
-            'clipped to grid edge',
+            'derive_ps_melting %s: %d/%d P points outside EoS P grid [%.3e, %.3e] Pa, left out',
             label,
-            n_p_clipped,
+            n_p_outside,
             len(P_target),
             P_grid[0],
             P_grid[-1],
+        )
+    P_target, T_target = P_target[inside], T_target[inside]
+    if len(P_target) < 2:
+        rows = '1 row' if len(P_target) else '0 rows'
+        raise ValueError(
+            f'{pt_path}: {rows} inside the pressures of {phase_table_path}, needs 2'
         )
 
     # For each P_target, build T(S) at that P by interpolating the
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
+    at_ceiling = np.zeros(len(P_target), dtype=bool)
     residuals = []
-    S_out = np.empty_like(P_clipped)
+    S_out = np.empty_like(P_target)
     # Pre-find P bracket indices for efficiency
-    p_idx = np.searchsorted(P_grid, P_clipped, side='right') - 1
+    p_idx = np.searchsorted(P_grid, P_target, side='right') - 1
     p_idx = np.clip(p_idx, 0, len(P_grid) - 2)
     P_lo = P_grid[p_idx]
     P_hi = P_grid[p_idx + 1]
-    w = (P_clipped - P_lo) / (P_hi - P_lo)
+    w = (P_target - P_lo) / (P_hi - P_lo)
 
-    for i in range(len(P_clipped)):
-        # T column at P_clipped[i] from linear interp in P
+    for i in range(len(P_target)):
+        # T column at P_target[i] from linear interp in P
         T_col = (1 - w[i]) * T_grid[p_idx[i], :] + w[i] * T_grid[p_idx[i] + 1, :]
         # Monotone in S? Verify and warn if not.
         if np.any(np.diff(T_col) <= 0):
@@ -517,6 +534,7 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
+        at_ceiling[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -544,11 +562,11 @@ def _derive_ps_melting_curve(
     # unchanged.
     P_scale = 1.0e9
     S_scale = 4824266.84604467  # = R_universal * 1000 / M_MgSiO3, hard-coded in WB17 dist
-    P_nondim = P_clipped / P_scale
+    P_nondim = P_target / P_scale
     S_nondim = S_out / S_scale
 
     with open(target_path, 'w') as out:
-        out.write(f'# 5 {len(P_clipped)}\n')
+        out.write(f'# 5 {len(P_target)}\n')
         out.write('# Pressure [nondim], Entropy [nondim]\n')
         out.write('# column * scaling factor = SI units: Pressure [Pa], Entropy [J/kg/K]\n')
         out.write('# scaling factors (constant) for each column given on line below\n')
@@ -557,11 +575,12 @@ def _derive_ps_melting_curve(
             out.write(f'{p:.18e} {s:.18e}\n')
 
     summary = {
-        'n_points': len(P_clipped),
-        'n_p_clipped': n_p_clipped,
+        'n_points': len(P_target),
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
+        'P_valid_to': last_valid(P_target, at_ceiling),
+        'curve': (P_target, S_out),
     }
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
@@ -579,6 +598,7 @@ def _override_melting_curves_from_pt(
     liquidus_pt_path: str,
     *,
     label_prefix: str = '',
+    name: str = '',
 ) -> None:
     """Replace existing P-S melting curves in ``eos_dir`` with derivations
     from the configured P-T file.
@@ -592,6 +612,9 @@ def _override_melting_curves_from_pt(
     Sanity prints the in-grid round-trip residual, the number of clipped
     points, and the change in T_sol(135 GPa) before/after the override
     (when applicable). All warnings flow through the standard logger.
+
+    Writes the valid pressure range of the set ``name`` to
+    ``melting_guard.LIMITS_FILE`` in ``eos_dir``, after both curves.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -615,18 +638,24 @@ def _override_melting_curves_from_pt(
         liq_phase,
     )
 
+    limits = file_range(name, solidus_pt_path, liquidus_pt_path)
     summary_sol = _derive_ps_melting_curve(
         solidus_pt_path,
         sol_phase,
-        sol_target,
+        sol_target + '.new',
         label=f'{label_prefix}_solidus',
     )
     summary_liq = _derive_ps_melting_curve(
         liquidus_pt_path,
         liq_phase,
-        liq_target,
+        liq_target + '.new',
         label=f'{label_prefix}_liquidus',
     )
+    # Replace the curves only when both are derived: an error leaves the old pair in place.
+    # A stop during the replacement leaves no range, because no range fits a mixed pair.
+    Path(eos_dir, LIMITS_FILE).unlink(missing_ok=True)
+    for target in (sol_target, liq_target):
+        os.replace(target + '.new', target)
     if (
         summary_sol['n_clipped_below']
         + summary_sol['n_clipped_above']
@@ -648,6 +677,20 @@ def _override_melting_curves_from_pt(
             summary_sol['n_clipped_above'],
             summary_liq['n_clipped_below'],
             summary_liq['n_clipped_above'],
+        )
+
+    edge = min(summary_sol['P_valid_to'], summary_liq['P_valid_to'])
+    lower_end(limits, edge, 'a curve reaches the edge of its EOS table')
+    ordered = ordered_to(*summary_sol['curve'], *summary_liq['curve'], strict=True)
+    lower_end(limits, ordered, 'the entropy of fusion is not positive')
+    # Rows below the first table pressure are left out, so a curve can start later than its file.
+    limits['valid_from'] = float(max(summary_sol['curve'][0][0], summary_liq['curve'][0][0]))
+    write_limits(eos_dir, limits)
+    if limits['valid_from'] > 1e5:  # 1 bar in Pa, the surface anchor of the adiabat
+        log.warning(
+            'melting curves %r start at %.6g GPa; the solver holds the first value at lower pressure',
+            name,
+            limits['valid_from'] / 1e9,
         )
 
 
@@ -768,6 +811,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'reuse[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_solidus_ps'] = os.path.join(existing, 'solidus_P-S.dat')
             dirs['spider_liquidus_ps'] = os.path.join(existing, 'liquidus_P-S.dat')
@@ -839,6 +883,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                 str(sol_pt_path),
                 str(liq_pt_path),
                 label_prefix=f'fwl[{melting_dir}]',
+                name=melting_dir,
             )
         dirs['spider_eos_dir'] = target_dir
         dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -892,6 +937,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'spider_submodule[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_eos_dir'] = target_dir
             dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -2019,6 +2065,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
             dirs['spider_eos_dir'] = spider_tables['eos_dir']
             dirs['spider_solidus_ps'] = spider_tables['solidus_path']
             dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
+    check_structure(dirs, hf_row, config)
 
 
 def _remelt_scalar_backend(
@@ -2578,6 +2625,11 @@ def solve_structure(
         structure only (default is True).
     mass : float or None, optional
         Interior mass [kg] of a dummy structure; another structure module refuses it.
+
+    Raises
+    ------
+    melting_guard.MeltingCurveRangeError
+        A Zalmoxis mantle leaves the valid pressure range of the melting curves the run reads.
     """
     if mass is not None and config.interior_struct.module != 'dummy':
         raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
@@ -2608,9 +2660,10 @@ def solve_structure(
                             'the simulation from terminating. Consider phi_crit >= 0.01.',
                             config.params.stop.solid.phi_crit,
                         )
-                    return determine_interior_radius_with_zalmoxis(
+                    determine_interior_radius_with_zalmoxis(
                         dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
                     )
+                    return check_structure(dirs, hf_row, config)
                 finally:
                     config.orbit.module = _orig_orbit_module
         raise ValueError(
@@ -3713,6 +3766,7 @@ def update_structure_from_interior(
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
         interior_o.write_structure_stale(dirs['output'])
+        check_structure(dirs, hf_row, config)
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
         log.info(
