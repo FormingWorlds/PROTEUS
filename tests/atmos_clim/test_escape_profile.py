@@ -89,10 +89,12 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
     p = np.array([1e1, 1e2, 1e3, 1e4, 1e5])
     r = np.array([6.7e6, 6.6e6, 6.5e6, 6.4e6, 6.4e6])
     T = np.array([200.0, 250.0, 300.0, 400.0, 500.0])
-    cp = np.array([1100.0, 1200.0, 1300.0, 0.0, 1500.0])
     vmr = {'N2': np.ones(5)}
-    col = column_from_arrays(p, r, T, vmr, cp=cp)
-    np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
+    for dropped in (1400.0, 0.0):
+        cp = np.array([1100.0, 1200.0, 1300.0, dropped, 1500.0])
+        col = column_from_arrays(p, r, T, vmr, cp=cp)
+        assert 'cp' in col
+        np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
     for bad in (0.0, np.nan):
         broken = np.array([1100.0, 1200.0, bad, 0.0, 1500.0])
         other = column_from_arrays(p, r, T, vmr, cp=broken)
@@ -320,6 +322,7 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
+    assert 'cp' in live.escape_profile and 'cp' in resumed.escape_profile
     for key in ('p', 'r', 'T', 'cp'):
         np.testing.assert_allclose(
             resumed.escape_profile[key], live.escape_profile[key], rtol=1e-15
