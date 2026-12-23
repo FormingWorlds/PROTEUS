@@ -1926,6 +1926,34 @@ def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, s
 
 
 @pytest.mark.unit
+def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
+    """The first atmosphere solve is in the init stage, so the tables that built the initial
+    state are released from the first iteration on, not when the init stage ends."""
+    stages = []
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 0
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
+    with (
+        patch.object(p, '_solve_structure_baseline_if_needed'),
+        patch('proteus.interior_struct.zalmoxis.set_core_target_at_init_end'),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: stages.append(p.init_stage),
+        ),
+    ):
+        _run_main_loop_recording_mass(
+            p,
+            stop_at_loop=6,
+            rows=[],
+            row_writer=lambda hf_row, step: _write_post_outgas_row(hf_row, step, vapour=False),
+        )
+    assert stages[:5] == [True] * 4 + [False]
+
+
+@pytest.mark.unit
 def test_finished_run_saves_the_final_copy_after_the_final_snapshot(tmp_path):
     """The last row of a finished run gets its copy once its _int.nc is on disk.
 
