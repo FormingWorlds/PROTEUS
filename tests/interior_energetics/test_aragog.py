@@ -6467,58 +6467,40 @@ def test_solver_environment_log_names_the_configured_integrator(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
 @pytest.mark.parametrize(
-    'pressure,installed,available',
+    'phi,rheology,floor,reported',
     [
-        (1e9, False, False),
-        (5e7, True, False),
-        (1e8, True, True),
-        (1e9, True, True),
-        (2e9, True, True),
-        (1.2e11, True, False),
-        (None, True, False),
+        (0.0, False, 10.0, True),
+        (0.01, False, 10.0, False),
+        (0.0, True, 10.0, False),
+        (0.0, False, 0.0, False),
     ],
 )
-def test_cold_solid_retry_reports_transport_and_available_data(
-    monkeypatch, tmp_path, caplog, structure, pressure, installed, available
+def test_cold_solid_retry_reports_the_diffusivity_floor(
+    monkeypatch, caplog, phi, rheology, floor, reported
 ):
-    """The last refusal reports the solid floor and only an installed extension."""
+    """The last refusal of a cold solid state names the diffusivity floor only where it acts, in
+    a solid mantle without solid rheology, always asks for wider EOS data, and re-raises the
+    solver error itself."""
     from aragog.solver.entropy_solver import AcceptedStateRangeError
-
-    from proteus.interior_struct import zalmoxis as zmod
 
     solver, _ = _retry_solver([])
     runner, interior, row = _retry_runner(solver, monkeypatch)
-    row['Phi_global'] = 0.0
-    config = runner._config
-    config.interior_energetics.aragog.rheology.enabled = False
-    config.interior_energetics.kappah_floor = 10.0
-    config.interior_struct.module = structure
-    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.lowt_extension = False
-    pair = (str(tmp_path / 'solid'), str(tmp_path / 'liquid'))
-    for name in ('solid', 'liquid'):
-        (tmp_path / name).touch()
-    if installed:
-        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text(
-            '# P T rho u s cp cv alpha nabla_ad phase\n'
-            '1e8 100 1 1 1 1 1 1 1 solid\n2e9 100 1 1 1 1 1 1 1 solid\n'
-        )
-    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', dict)
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *args: pair)
+    row['Phi_global'] = phi
+    energy = runner._config.interior_energetics
+    energy.aragog.rheology.enabled = rheology
+    energy.kappah_floor = floor
     error = AcceptedStateRangeError('basic node 79')
     error.limit_kind = 'cold'
-    error.pressure_pa = pressure
+    error.pressure_pa = 1e9
     solver.solve.side_effect = error
-    with pytest.raises(AcceptedStateRangeError, match='basic node 79'):
+    with pytest.raises(AcceptedStateRangeError, match='basic node 79') as raised:
         runner._solve_with_retry(row, interior)
+    assert raised.value is error
     assert solver.solve.call_count == 6 and not solver.get_state.called
-    assert 'unphysical' in caplog.text and 'kappah_floor' in caplog.text
-    assert ('lowt_extension' in caplog.text) == available
-    assert ('wider' in caplog.text) != available
-    assert 'Could not check' not in caplog.text
-    assert config.interior_struct.zalmoxis.lowt_extension is False
+    assert ('unphysical' in caplog.text and 'kappah_floor' in caplog.text) == reported
+    assert ('kappah_floor' in caplog.text) == reported
+    assert 'wider temperature' in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -6548,74 +6530,7 @@ def test_local_limit_advice_distinguishes_absent_windows(reason, caplog):
     assert ('validity mask' in caplog.text) == reason.startswith('no window')
     assert ('solver state' in caplog.text) == (reason == 'non-finite entropy')
     assert ('entropy profile' in caplog.text) == (reason == 'outside the EOS tables')
-    assert 'kappah_floor' not in caplog.text and 'lowt_extension' not in caplog.text
-
-
-@pytest.mark.parametrize(
-    'phi,rheology,floor', [(0.01, False, 10), (0, True, 10), (0, False, 0)]
-)
-def test_diagnostic_failure_preserves_the_range_exception(
-    monkeypatch, caplog, phi, rheology, floor
-):
-    """An unreadable registry cannot replace the last range error with a data error."""
-    from aragog.solver.entropy_solver import AcceptedStateRangeError
-
-    from proteus.interior_energetics import aragog
-
-    solver, _ = _retry_solver([])
-    runner, interior, row = _retry_runner(solver, monkeypatch)
-    row['Phi_global'] = phi
-    energy = runner._config.interior_energetics
-    energy.aragog.rheology.enabled = rheology
-    energy.kappah_floor = floor
-    probe = MagicMock(side_effect=TypeError('invalid table path'))
-    monkeypatch.setattr(aragog, '_has_cold_extension', probe)
-    failure = AcceptedStateRangeError('basic node 0 at 1e11 Pa, cold solid')
-    failure.limit_kind = 'cold'
-    failure.pressure_pa = 1e11
-    solver.solve.side_effect = failure
-    with pytest.raises(AcceptedStateRangeError) as raised:
-        runner._solve_with_retry(row, interior)
-    assert raised.value is failure
-    probe.assert_called_once()
-    assert 'invalid table path' in caplog.text and 'kappah_floor' not in caplog.text
-    assert 'wider temperature' in caplog.text
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    'structure,eos,enabled',
-    [
-        ('spider', 'PALEOS-2phase:MgSiO3', False),
-        ('dummy', 'PALEOS-2phase:MgSiO3', True),
-        ('zalmoxis', 'other', False),
-    ],
-)
-def test_inapplicable_extension_skips_table_lookup(monkeypatch, structure, eos, enabled):
-    """Do not suggest a solid extension that is active or unavailable for this model."""
-    from proteus.interior_energetics.aragog import _has_cold_extension
-    from proteus.interior_struct import zalmoxis as zmod
-
-    config = MagicMock()
-    config.interior_struct.module = structure
-    config.interior_struct.zalmoxis.mantle_eos = eos
-    config.interior_struct.zalmoxis.lowt_extension = enabled
-    lookup = MagicMock()
-    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lookup)
-    assert not _has_cold_extension(config, 1e9)
-    lookup.assert_not_called()
-
-
-@pytest.mark.unit
-def test_cold_limit_without_pressure_gives_general_advice(caplog):
-    """An unknown pressure gives no information about the extension tables."""
-    from types import SimpleNamespace
-
-    from proteus.interior_energetics.aragog import _report_eos_limit
-
-    _report_eos_limit(MagicMock(), {}, SimpleNamespace(limit_kind='cold'))
-    assert 'wider temperature' in caplog.text
-    assert 'Could not check' not in caplog.text and 'lowt_extension' not in caplog.text
+    assert 'kappah_floor' not in caplog.text
 
 
 def test_each_eos_retry_reports_the_full_surface_error(monkeypatch, caplog):

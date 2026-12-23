@@ -21,6 +21,19 @@ from ._config import Config
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Keys that are no longer read -> the reason; tools/migrate_config_v3.py removes them
+RETIRED_KEYS = {
+    'interior_struct.zalmoxis.lowt_extension': (
+        'the solid tables reach 100 K without it, as the PALEOS solid table does'
+    ),
+    'orbit.obliqua.solid.bulk_l': (
+        'Obliqua takes the melt bulk modulus from the interior rheology profiles'
+    ),
+    'orbit.obliqua.solid.dbulk_power': (
+        'Obliqua takes the drained frame modulus from the interior rheology profiles'
+    ),
+}
+
 
 class UnknownConfigKeyError(ValueError):
     """Raised when a config file carries keys outside the schema.
@@ -245,6 +258,8 @@ def format_orphan_message(
         Multi-line message listing the keys and how to resolve them.
     """
     blocks: list[str] = []
+    retired = [key for key in orphans if key in RETIRED_KEYS]
+    orphans = [key for key in orphans if key not in RETIRED_KEYS]
 
     if orphans:
         keys = ', '.join(f'"{key}"' for key in orphans)
@@ -259,6 +274,14 @@ def format_orphan_message(
             f'  {keys}\n'
             f'  {subject} unrecognised, so {setting} will have no effect. '
             f'Check for typos or outdated option names.'
+        )
+
+    if retired:
+        reasons = '\n'.join(f'  "{key}": {RETIRED_KEYS[key]}.' for key in retired)
+        blocks.append(
+            f'Retired configuration key{"s" * (len(retired) > 1)} in {path}:\n{reasons}\n'
+            f'  Remove retired keys with `python tools/migrate_config_v3.py {path}`, which '
+            'writes a new file, and use that file, also to resume a run.'
         )
 
     if mistyped:

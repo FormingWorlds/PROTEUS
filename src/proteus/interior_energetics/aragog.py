@@ -780,32 +780,6 @@ class RetryLadderExhaustedError(RuntimeError):
     """Every attempt of the retry ladder of one Aragog call failed."""
 
 
-def _has_cold_extension(config: Config, pressure_pa: float | None) -> bool:
-    """Check whether the unused solid extension spans the failed pressure in Pa."""
-    from proteus.interior_struct import zalmoxis
-    from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
-
-    if pressure_pa is None or config.interior_struct.module not in ('zalmoxis', 'dummy'):
-        return False
-    zc = config.interior_struct.zalmoxis
-    key = energetics_eos_key(zc.mantle_eos)
-    if (
-        zc.lowt_extension
-        or key not in zalmoxis.PALEOS_REGISTRY_KEYS
-        or lowt_extension_unsupported(key)
-    ):
-        return False
-    tables = zalmoxis.load_zalmoxis_material_dictionaries()
-    solid, liquid = zalmoxis.resolve_2phase_mgsio3_paths(zc.mantle_eos, tables)
-    if not solid or not liquid:
-        return False
-    extension = Path(solid).with_name(zalmoxis.LOWT_EXTENSION_FILE)
-    if not extension.is_file():
-        return False
-    pressures = np.loadtxt(extension, usecols=0, ndmin=1)
-    return bool(pressures.size and pressures.min() <= pressure_pa <= pressures.max())
-
-
 def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
     """Report transport and available EOS data without replacing the solver exception."""
     kind = getattr(error, 'limit_kind', None)
@@ -827,15 +801,6 @@ def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
                 '(kappah_floor=%g m^2/s) can cause unphysical cooling.',
                 interior.kappah_floor,
             )
-        try:
-            if _has_cold_extension(config, getattr(error, 'pressure_pa', None)):
-                log.warning(
-                    'The solid extension spans this pressure. Check its entropy range before a new run with '
-                    'interior_struct.zalmoxis.lowt_extension = true.'
-                )
-                return
-        except Exception as exc:  # Keep the range error if the data check fails.
-            log.warning('Could not check the solid table files: %s', exc)
     elif kind != 'hot':
         log.warning('Check the entropy profile against the EOS table range.')
         return
