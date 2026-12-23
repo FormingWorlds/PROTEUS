@@ -1199,6 +1199,7 @@ def send(args, folder, job, text):
         answer = exc.output.strip()
         if exc.returncode == 1 and any(re.fullmatch(form, answer) for form in forms):
             shutil.rmtree(folder)
+            # norma refuses a second run under a name whose remote folder exists.
             if 'can exist already' not in answer:
                 name_file(folder).write_text(job['name'])
         else:
