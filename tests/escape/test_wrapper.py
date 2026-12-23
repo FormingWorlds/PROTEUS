@@ -1534,6 +1534,7 @@ def test_a_constant_rate_empties_the_reservoir_in_a_straight_line(max_frac, firs
     mass, life = 8.0e22, 200.0  # [kg], [yr]
     late = first * (1.0 - min(1.0, max_frac * life / first))  # [yr]
     left, fracs = _drain(lambda _: mass / life, max_frac, 0.99 * life, mass=mass, dt=first)
+    assert fracs[0] == pytest.approx(first / life, rel=1e-9)
     assert left == pytest.approx((0.01 + late / life) * mass, rel=1e-9)
     np.testing.assert_allclose(fracs[1:-1], max_frac, rtol=1e-9)
 
