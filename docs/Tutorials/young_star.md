@@ -78,6 +78,8 @@ star   27.2 Myr, 5651 K, 1.037 R_sun
 star  237.4 Myr, 5729 K, 0.891 R_sun
 ```
 
+The loop prints every fourth file; write `files` instead of `files[::4]` to see all 21.
+
 The star first shrinks at nearly the same temperature, and then warms by 1,200 K between 11 and 27 Myr.
 Most of the 21 spectra belong to this time.
 The temperature asks for one more at 29.5 Myr and the gravity for one at 36.7 Myr.

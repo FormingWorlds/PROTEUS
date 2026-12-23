@@ -182,15 +182,21 @@ Parameters defining the PHOENIX grid:
 
 Any parameter set to `"none"` in the config is derived from the MORS
 stellar evolution tracks using `star.mass`. The metallicity and the alpha
-enhancement are rounded to the nearest grid point. An alpha enhancement other
-than 0 exists from 3,500 K (4,000 K for \[Fe/H\] = -3) to 8,000 K only: a star that
-leaves this range on its track uses the archive with 0. In effective temperature and
+enhancement are rounded to the nearest grid point. In effective temperature and
 surface gravity PROTEUS interpolates between the files.
+
+An alpha enhancement other than 0 needs all of these; without one of them the star
+uses the archive with 0 at all ages:
+
+- \[Fe/H\] on the grid is above -4 and at most 0;
+- every temperature on the track, and `phoenix_Teff` of a `phoenix` star, lies between
+  3,500 K (4,000 K for \[Fe/H\] = -3) and 8,000 K.
 
 ### Custom stellar spectrum
 
 A user-supplied spectrum is loaded when `star.mors.star_path` is set. It
-overrides `spectrum_source`, `star_name`, and all `phoenix_*` parameters.
+replaces the file of `spectrum_source` and `star_name`, and `phoenix_Teff`,
+`phoenix_log_g` and `phoenix_radius` have no effect.
 Environment variables (e.g. `$FWL_DATA`, `$HOME`) in the path are expanded
 at load time.
 

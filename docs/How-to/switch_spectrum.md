@@ -1,8 +1,9 @@
 # Switch and choose a stellar spectrum
 
-PROTEUS supports four stellar spectrum sources, selected via
-`star.mors.spectrum_source` in your config file. This guide walks through
-each option and when to use it.
+Choose the spectrum that your star has at the age `star.mors.age_now`; PROTEUS
+[makes the spectra of other ages from it](../Explanations/star_light.md). There
+are three built-in sources, set with `star.mors.spectrum_source`, and your own file,
+set with `star.mors.star_path`.
 
 !!! info "Applies to `module = "mors"` only"
     Spectrum selection is only available when `star.module = "mors"`.
@@ -178,14 +179,16 @@ directly, regardless of what `spectrum_source` is set to.
 ```toml
 [star.mors]
     star_path = "/absolute/path/to/my_spectrum.txt"
-    # or, if the file is inside $FWL_DATA:
-    star_path = "$FWL_DATA/stellar_spectra/my_spectrum.txt"
+    # or, for a file inside $FWL_DATA:
+    # star_path = "$FWL_DATA/stellar_spectra/my_spectrum.txt"
 ```
 
-!!! warning "`star_path` overrides everything"
-    Setting `star_path` bypasses `spectrum_source`, `star_name`, `phoenix_Teff`,
-    `phoenix_log_g` and `phoenix_radius`. `phoenix_FeH`, `phoenix_alpha` and
-    `age_now` still count: they set how the spectrum changes with age.
+!!! warning "Which settings still count"
+    With `star_path`, the file of `spectrum_source` and `star_name` is not read, and
+    `phoenix_Teff`, `phoenix_log_g` and `phoenix_radius` have no effect. The config
+    still needs a `star_name` when `spectrum_source` is `"solar"` or `"muscles"`.
+    `phoenix_FeH`, `phoenix_alpha` and `age_now` still count: they set how the
+    spectrum changes with age.
 
 Your spectrum file must be:
 

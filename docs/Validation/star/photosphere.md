@@ -24,7 +24,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 
 ## The file holds the light of the track
 
-**Why this check exists.** The spectrum is put together from parts with different sources. A wrong unit, a wrong distance or a missing part of the spectrum gives a planet the wrong amount of energy.
+**Why this check exists.** The spectrum is put together from parts with different sources. A wrong unit or a wrong distance gives a planet the wrong amount of energy.
 
 **What it tests.** The test sums the flux $F(\lambda)$ in the spectrum file over all wavelengths for 5 stars at 6 ages from 5 Myr to 4.567 Gyr. The star of 0.2 solar masses has a Baraffe track, and those of 0.1, 0.6, 1.0 and 1.2 solar masses have Spada tracks. The sum must be $L / (4 \pi a^2)$, with $L$ the luminosity of the track and $a$ = 1 au. `F_ins` in the same helpfile row must have the same value.
 
@@ -36,6 +36,8 @@ This page checks the spectrum that a star with an evolution track gives to the p
 ![Total light in the spectrum file against age for 5 stars](../../assets/validation/star_photosphere_total_light_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** The x-axis is the age of the star in Myr and the y-axis the light at 1 au in W m$^{-2}$, both on log scales. Each line is the luminosity of a track over $4 \pi a^2$. The circles are the sums over the spectrum files, which the test asserts. A pass means that each circle lies on its line. The tolerance of 1e-6 is too small to see.
+
+**Known limit.** The code scales each spectrum to the luminosity of the track, so a spectrum with a missing band also passes this test. The colours and the light above 2.5 μm below test how the light is spread over the wavelengths.
 
 ??? info "Test details"
     - Reference: luminosity of the evolution track, Spada et al. (2013)[^cite-spada2013] or Baraffe et al. (2015)[^cite-baraffe2015], an analytical identity.
@@ -70,7 +72,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 
 **Why this check exists.** At 100 Myr a star of 0.6 to 1.2 solar masses has nearly the temperature of today. The spectrum must then give both the right brightness and the right colour: the test reads the colour of the cluster at the brightness V of the model star.
 
-**What it tests.** The test places the model star of 100 Myr at the distance of the Pleiades cluster from Melis et al. (2014)[^cite-melis2014], 136.2 pc, and adds the reddening by dust, 0.04 mag in B-V. The colours B-V (blue minus green) and V-K$_s$ must agree with the cluster at the same V. The star of 1 solar mass at 4.567 Gyr must have the observed colours of the Sun.
+**What it tests.** The test places the model star of 100 Myr at the distance of the Pleiades cluster from Melis et al. (2014)[^cite-melis2014], 136.2 pc, and dims its V by the dust in front of the cluster. It reads the colours of the cluster at this V and removes the reddening by the dust, 0.04 mag in B-V. The colours B-V (blue minus green) and V-K$_s$ of the model must agree with them. The star of 1 solar mass at 4.567 Gyr must have the observed colours of the Sun.
 
 **How we know the right answer.** Kamai et al. (2014)[^cite-kamai2014] give the sequence of single stars of the Pleiades. The observed colours of the Sun are B-V = 0.653 from Ramírez et al. (2012)[^cite-ramirez2012] and V-K$_s$ = 1.560 from Casagrande et al. (2012).
 
@@ -105,9 +107,9 @@ This page checks the spectrum that a star with an evolution track gives to the p
 ![Flux of the Sun at 3 ages over the flux today against wavelength](../../assets/validation/star_photosphere_young_sun.svg#only-light){ width="80%" }
 ![Flux of the Sun at 3 ages over the flux today against wavelength](../../assets/validation/star_photosphere_young_sun_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the wavelength and the y-axis the flux over the flux today. The lines are the published spectra and the circles the model, with bars of 2 %, the tolerance. The Sun of 3.8 Gyr ago is fainter at each wavelength, and more so in blue light. A pass means that each bar meets its line.
+**How to read the plot.** The x-axis is the wavelength in nm and the y-axis the flux over the flux today. The lines are the published spectra and the circles the model, with bars of 2 %, the tolerance. The Sun of 3.8 Gyr ago is fainter at each wavelength, and more so in blue light. A pass means that each bar meets its line.
 
-**Known limit.** The Sun of 0.6 Gyr ago has nearly the colour of today, so one factor for all wavelengths would also pass at that age. The Sun of 3.8 Gyr ago has another colour: its factor changes by 0.10 from blue to infrared light, and the test requires more than 0.05.
+**Known limit.** The Sun of 0.6 Gyr ago has nearly the colour of today, so one factor for all wavelengths would also pass at that age. The Sun of 3.8 Gyr ago has another colour: the published factor changes by 0.10 from blue to infrared light, and the test requires that it changes by more than 0.05.
 
 ??? info "Test details"
     - Reference: Claire et al. (2012), spectra `SunModern`, `Sun0.6Ga`, `Sun1.8Ga` and `Sun3.8Ga` in `FWL_DATA`.
@@ -119,20 +121,25 @@ This page checks the spectrum that a star with an evolution track gives to the p
 
 **Why this check exists.** The PHOENIX files end at 2.5 μm. The code continues them to 1 mm. Without that part, the spectral file of the atmosphere module has to add its own light there, and it does not know the temperature of the star.
 
-**What it tests.** The share of the light above 2.5 μm for a star of 1 solar mass must be 7.6 % at 10 Myr and 3.6 % today, each within 0.5 % of all light. It must stay within 1 % of all light of the share of a black body with the temperature of the track. The light at 3.16 au must be 1/10 of that at 1 au, with the same share above 2.5 μm. For stars of 0.1 and 0.8 solar masses at 10 Myr the share must agree with the energy balance of the PHOENIX spectrum, 14.8 % and 9.9 %, within 0.5 % of all light.
+**What it tests.** The test measures the share of the light above 2.5 μm, in % of all light:
 
-**How we know the right answer.** The observed solar spectrum has 3.2 % of its light above 2.5 μm. For a cool star the energy balance gives the answer: a surface of the temperature $T$ emits $\sigma T^4$ in total, the PHOENIX file has the part below 2.5 μm, and the rest is the light above. This check does not use the continuation of the code.
+- for 1 solar mass it must be 7.6 % at 10 Myr and 3.6 % today, each to 0.5 %;
+- at each age it must agree to 1 % with a black body of the temperature of the track;
+- at 3.16 au it must be the same as at 1 au, with 1/10 of the total light;
+- for 0.1 and 0.8 solar masses at 10 Myr it must agree to 0.5 % with the energy balance of the PHOENIX spectrum, 14.8 % and 9.9 %.
+
+**How we know the right answer.** The observed solar spectrum has 3.2 % of its light above 2.5 μm. For a cool star the energy balance gives the answer: a surface of the temperature $T$ emits $\sigma T^4$ in total, the PHOENIX file has the part from 300 nm to 2.5 μm, and the rest is the light above. The rest also holds the light below 300 nm, which is at most 0.2 % of all light for these 2 stars (the share of a black body). This check does not use the continuation of the code.
 
 **Why it matters.** H$_2$O and CO$_2$ absorb nearly all light above 2.5 μm, high in the atmosphere.
 
 ![Share of the light above 2.5 micrometres against age](../../assets/validation/star_photosphere_light_above_2500_nm.svg#only-light){ width="80%" }
 ![Share of the light above 2.5 micrometres against age](../../assets/validation/star_photosphere_light_above_2500_nm_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the age of the star in Myr and the y-axis the share of its light above 2.5 μm in %, for 1 solar mass. The line is a black body of the temperature of the track. The open circles are the spectrum files at 1 au and the crosses those at 3.16 au. A pass means that each cross lies in its circle and each circle within 1 % of all light of the line.
+**How to read the plot.** The x-axis is the age of the star in Myr and the y-axis the share of its light above 2.5 μm in %, for 1 solar mass. The line is a black body of the temperature of the track. The open circles are the spectrum files at 1 au and the crosses those at 3.16 au. A pass means that each cross lies in its circle and each circle at most 1 % of all light from the line. The plot does not show the stars of 0.1 and 0.8 solar masses.
 
 ??? info "Test details"
     - Reference: $1 - \int S\,d\lambda / (\sigma T^4)$ of the PHOENIX spectrum below 2.5 μm; black body at the temperature of the track; 3.2 % in the observed solar spectrum `sun`.
-    - Tolerance: absolute 0.005 of all light on 0.076, 0.036 and the energy balance; absolute 0.01 against the black body; relative 1e-6 between the orbits.
+    - Tolerance: absolute 0.005 of all light on 0.076, 0.036 and the energy balance; absolute 0.0005 on the 2 stored values of the energy balance; absolute 0.01 against the black body; relative 1e-6 between the orbits.
     - Test id: `tests/star/test_slow_photosphere_validation.py::test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit`
     - Command: `pytest -m reference_pinned tests/star/test_slow_photosphere_validation.py --validation-plots`
 
@@ -161,7 +168,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 
 **Why this check exists.** A run does not make a new spectrum at each step. If it waits too long while the star changes, the atmosphere absorbs light of an old colour.
 
-**What it tests.** Stars of 0.1, 0.4, 0.8 and 1.2 solar masses evolve from 3 and from 10 Myr to 1 Gyr. At each of about 100 ages the test takes the spectrum of the last update and a new one. It computes the light that 24 planets absorb with each. The planets are clear atmospheres of 4 gas mixtures at 10, 100 and 1,000 bar with surfaces at 300 and 1,700 K. The difference must stay within 1.5 % of the incoming light. An update each 0.1 Gyr alone must miss this limit for each star.
+**What it tests.** Stars of 0.1, 0.4, 0.8 and 1.2 solar masses evolve from 3 and from 10 Myr to 1 Gyr. At each of about 100 ages the test takes the spectrum of the last update and a new one. It computes the light that 24 planets absorb with each. The planets are clear atmospheres of 4 gas mixtures at 10, 100 and 1,000 bar with surfaces at 300 and 1,700 K. The difference must stay below 1.5 % of the incoming light, with 10 to 60 updates per star. An update each 0.1 Gyr alone must miss this limit for each star.
 
 **How we know the right answer.** The new spectrum at each age is the reference. The reflected share of each planet in each spectral band comes from AGNI with Rayleigh scattering, stored in `reflected_share.npz`.
 
@@ -170,7 +177,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 ![Largest error of the absorbed light against stellar mass](../../assets/validation/star_photosphere_update_rule.svg#only-light){ width="80%" }
 ![Largest error of the absorbed light against stellar mass](../../assets/validation/star_photosphere_update_rule_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the mass of the star and the y-axis the largest error over all planets and ages, in % of the incoming light, on a log scale. The circles are the rule of the code: a new spectrum after a change of 50 K in effective temperature or of 0.1 in $\log_{10} g$, or after 0.1 Gyr. The test also requires 10 to 60 updates per star (not in the plot). The crosses are an update each 0.1 Gyr alone. The dotted line is the limit of the test. A pass means that all circles lie below it and all crosses above it. The circles lie at 0.6 to 1.0 % and the crosses at 1.9 to 24 %.
+**How to read the plot.** The x-axis is the mass of the star and the y-axis the largest error over all planets and ages, in % of the incoming light, on a log scale. The circles are the rule of the code: a new spectrum after a change of more than 50 K in effective temperature or of more than 0.1 in $\log_{10} g$, or after 0.1 Gyr. The crosses are an update each 0.1 Gyr alone. The dotted line is the limit of the test. A pass means that all circles lie below it and all crosses above it. The plot does not show the number of updates. The circles lie at 0.6 to 1.0 % and the crosses at 1.9 to 24 %.
 
 ??? info "Test details"
     - Reference: the same calculation with a new spectrum at each age; reflected shares in `tests/validation/data/star_light/reflected_share.npz`.

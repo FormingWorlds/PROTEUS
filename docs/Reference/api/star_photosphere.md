@@ -1,6 +1,6 @@
 # `proteus.star.photosphere`
 
-The spectrum of a star at 1 au at any age of its evolution track, the grid of PHOENIX spectra that it uses, and the functions that bring the spectrum to the planet.
+Use these functions to get the spectrum of a star at 1 au at any age of its evolution track, to bring it to the distance of the planet, and to write it to a file. The grid of PHOENIX spectra gives the change of the star with age.
 
 For how this part works, see [The light of the star](../../Explanations/star_light.md). [Stellar spectrum files](../output.md#stellar-spectrum-files) gives the format of the files.
 

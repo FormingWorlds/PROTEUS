@@ -24,16 +24,14 @@ if TYPE_CHECKING:
 
 def init_star(handler: Proteus):
     """
-    Star-related things to be done when the simulation begins.
+    Prepare the evolution track of the star and its spectrum today.
 
-    This includes:
-        - Preparing the stellar model
-        - Reading the present-day stellar spectrum
+    An error of the track or of the spectrum writes status 23.
 
     Parameters
     ----------
-        handler : Proteus
-            Proteus object instance
+    handler : Proteus
+        Proteus object instance
     """
 
     log.info('Preparing stellar model')
@@ -234,17 +232,17 @@ def _init_star_light(handler: Proteus, mass: float, path: str | None) -> StarLig
 
     Parameters
     ----------
-        handler : Proteus
-            Proteus object instance, with its stellar track
-        mass : float
-            Stellar mass of the track [M_sun]
-        path : str | None
-            File with the spectrum today at 1 au; None takes it from PHOENIX
+    handler : Proteus
+        Proteus object instance, with its stellar track
+    mass : float
+        Stellar mass of the track [M_sun]
+    path : str | None
+        File with the spectrum today at 1 au; None takes it from PHOENIX
 
     Returns
-    ----------
-        StarLight
-            Spectrum of the star at any age
+    -------
+    StarLight
+        Spectrum of the star at any age
     """
     track, mors_cfg = handler.stellar_track, handler.config.star.mors
     backup = os.path.join(handler.directories['output/data'], '-1.sflux')
@@ -289,19 +287,19 @@ def get_new_spectrum(t_star: float, config: Config, star_light: StarLight | None
 
     Parameters
     ----------
-        t_star : float
-            Stellar age [yr]
-        config : Config
-            Proteus configuration object
-        star_light : StarLight | None
-            Light of a star with an evolution track (`star.module = 'mors'`)
+    t_star : float
+        Stellar age [yr]
+    config : Config
+        Proteus configuration object
+    star_light : StarLight | None
+        Light of a star with an evolution track (`star.module = 'mors'`)
 
     Returns
-    ----------
-        wl : np.ndarray
-            Wavelength [nm]
-        fl : np.ndarray
-            Flux at 1 AU [erg s-1 cm-2 nm-1]
+    -------
+    wl : np.ndarray
+        Wavelength [nm]
+    fl : np.ndarray
+        Flux at 1 AU [erg s-1 cm-2 nm-1]
     """
 
     log.debug('Get new stellar spectrum (star age = %g Gyr)' % (t_star / 1e9))
@@ -322,14 +320,14 @@ def scale_spectrum_to_toa(fl_arr, sep: float):
     Parameters
     ----------
     fl_arr : iterable
-        Stellar fluxes at 1 AU
+        Stellar fluxes at 1 AU [erg s-1 cm-2 nm-1]
     sep : float
         Planet-star distance [m]
 
     Returns
     -------
     fl_arr : np.ndarray
-        Incoming stellar radiation scaled to the correct distance.
+        Stellar fluxes at the distance of the planet [erg s-1 cm-2 nm-1]
     """
     return np.array(fl_arr) * ((AU / sep) ** 2)
 

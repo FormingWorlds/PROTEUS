@@ -87,7 +87,7 @@ upstream modules.
    iteration.
 
 6. **Stellar evolution** (`update_stellar_quantities`): Interpolates the
-   stellar mass, radius, effective temperature, and luminosity from
+   stellar radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
    the instellation flux and XUV flux. The stellar spectrum is updated less
    often: when more than `params.dt.starspec` years have passed, or when the star changes its

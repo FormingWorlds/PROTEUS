@@ -50,7 +50,8 @@ For a star with an evolution track:
 
 - the sum of the flux over all wavelengths is the bolometric flux of the track at the age of the star, without `star.bol_scale`;
 - the file reaches 1 mm. Where the spectrum of today ends earlier, a black body continues it, and the header names the wavelength: `black body above 2.49977583e+03 nm`;
-- the file starts at 300 nm for `spectrum_source = "phoenix"`, and at the first wavelength of the observed spectrum otherwise.
+- the file starts at 300 nm for `spectrum_source = "phoenix"`, and at the first wavelength of the observed spectrum otherwise;
+- a file has about 1 MB for a PHOENIX star and up to 90 MB for a MUSCLES star.
 
 `data/-1.sflux` is the spectrum of today at 1 au, before any change with age: a copy of the file of an observed star with its own header, or the PHOENIX spectrum of the star. [The light of the star](../Explanations/star_light.md) explains how the files are made.
 

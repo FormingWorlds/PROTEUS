@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks that the light of a young star reaches the radiative transfer of AGNI with the right colour. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The reflected share of the light is a good probe: gas molecules scatter blue light much more than red light, so a wrong colour of the star changes the share at once. If this step is wrong, an atmosphere of a young planet absorbs too little or too much light, and the planet cools at the wrong rate.
+This page checks that the light of a young star reaches the radiative transfer of AGNI with the right colour. Validation means that a test compares the result of the code with a known right answer. Here the test compares the light that 4 atmospheres reflect under the spectrum of PROTEUS with the light that they reflect under a library spectrum of the young star itself. The reflected share is a good probe: gas molecules scatter blue light much more than red light, so a wrong colour of the star changes the share at once. If this step is wrong, an atmosphere of a young planet absorbs too little or too much light, and the planet cools at the wrong rate.
 
 [The light of the star](../../Explanations/star_light.md) explains the spectrum, and [Light of a star at any age](../star/photosphere.md) checks the spectrum itself.
 
@@ -22,7 +22,7 @@ This page checks that the light of a young star reaches the radiative transfer o
 
 **What it tests.** The star has 0.6 solar masses. Its track gives 3,698 K at 10 Myr and 3,970 K today. The stellar step writes both spectra. AGNI then does the radiative transfer of 4 fixed atmospheres of 100 bar over a surface of 1,700 K, with Rayleigh scattering. Their main gases are H$_2$, H$_2$O, CO$_2$, and a mixture of CH$_4$, H$_2$ and He. The reflected share is the upward over the downward starlight at the top of the atmosphere.
 
-**How we know the right answer.** The reference uses the same 4 columns under the light of one file of the PHOENIX library: 3,700 K and $\log_{10} g$ = 4.0. It is the nearest file to the star, which has 3,698 K and 4.25 on its track. This file is a model of the young star itself, without any scaling from today.
+**How we know the right answer.** The reference uses the same 4 columns under the light of one file of the PHOENIX library: 3,700 K and $\log_{10} g$ = 4.0, with $g$ the surface gravity of the star in cm s$^{-2}$. It is the nearest file to the star, which has 3,698 K and $\log_{10} g$ = 4.2497 on its track. This file is a model of the young star itself, without any scaling from today.
 
 **Why it matters.** The reflected share is the albedo that the planet gets from its own atmosphere when `atmos_clim.rayleigh = true`.
 

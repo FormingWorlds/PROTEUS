@@ -1521,7 +1521,7 @@
           "value": 1.2
         }
       ],
-      "description": "Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, used as phoenix_FeH. A value other than 0 becomes 0 when the star leaves 3500 to 8000 K on its track.",
+      "description": "Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, rounded and used like phoenix_FeH. A value other than 0 becomes 0 at all ages when PHOENIX has no such files for the metallicity or for a temperature of the star, see [PHOENIX synthetic spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#phoenix-synthetic-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
