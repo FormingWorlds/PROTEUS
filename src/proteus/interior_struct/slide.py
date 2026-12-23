@@ -246,7 +246,7 @@ def slide_structure(
     from proteus.interior_struct.zalmoxis import zalmoxis_mesh_gaps
 
     gaps = zalmoxis_mesh_gaps(mesh_file, hf_row)
-    if gaps is None or not np.abs(gaps[:2]).max() <= gaps[2]:
+    if gaps is None or not np.abs(gaps[:2]).max() <= gaps[2] < np.inf:
         raise RuntimeError(
             f'{mesh_file} is not the grid of the row (R_core = {hf_row["R_core"]} m, R_int = '
             f'{hf_row["R_int"]} m): distance of both radii and tolerance [m] {gaps}.'
@@ -265,7 +265,7 @@ def slide_structure(
     R_solve = solve.mesh[-1, 0]
     R_end = R_solve + (q * (R_solve - before.mesh[-1, 0]) if q else 0.0)
     P_surf *= (hf_row['R_int'] / R_end) ** 4  # g / R^2 at a fixed interior mass
-    P_top = 1e5 * P_surf if P_surf > 0.0 else atm  # [Pa]
+    P_top = atm if P_surf == 0.0 else 1e5 * P_surf  # [Pa]
     grid = slid_mesh(solve, before, q, P_top)
 
     R_core, R_int, P_cmb = float(grid[0, 0]), float(grid[-1, 0]), float(grid[0, 1])
