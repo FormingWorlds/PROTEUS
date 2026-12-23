@@ -34,7 +34,7 @@ For a weekly check, [submit](#submit-a-run) the unperturbed run,
 | 15 | Hydrogen leaves the gas and CO2 passes it | 12 steps around the event |
 | 16 | A wet mantle | 12 steps |
 | 17 | GJ 9827 d | 1% melt or 24 h of run time |
-| 18 | TOI-500 b analogue at 0.01 au | 12 steps around a contraction of the partly molten planet |
+| 18 | TOI-500 b analogue at 0.01 au | 12 steps around the first contraction of the molten planet |
 | 19 | Tidal heat on an eccentric orbit | 1% melt |
 | 20, 21 | A satellite near evection and an impact after partial solidification | 12 steps around the event |
 | 22, 23 | Extreme oxygen fugacity and a nitrogen-rich mantle | 12 steps |
@@ -227,20 +227,17 @@ gas, which is helium. No case tests steam passing nitrogen: here steam leads
 from the first step.
 
 **Case 18** starts from a young star, and its control run ends at a model time
-of 15,000 yr. PROTEUS solves the interior structure again when `T_magma`, the melt
+of 4,000 yr. PROTEUS solves the interior structure again when `T_magma`, the melt
 fraction or the dissolved water or hydrogen has changed enough, and the interior
-radius `R_int` changes only at these updates. The event is
-the first update that shrinks the planet at a melt fraction below 0.98. In a
-trial run it came at 11,178 yr, with a melt fraction of 0.966 and a decrease of
-15.5 km. The case tests strong irradiation, an escape radius `R_xuv` at the Hill
-radius, and a restart shortly before the update. It does not test
-a minimum of the planet radius, the loss of the atmosphere by escape, or the
-approach to radiative balance.
-The pair of starts of this case is not reproducible enough for a reference.
-At 6,486 yr, before the event, the atmosphere solve fails and its last attempt
-ends on the wall-clock limit of AGNI, so its flux depends on the speed of the
-CPU. In 2 runs `F_atm` around the event then differs by up to 4.2% at equal ages
-and `P_surf` by up to 0.6%.
+radius `R_int` changes only at these updates. The event is the first update that
+shrinks the planet. In 3 runs it came at 2,956 yr, with a fully molten mantle and
+a decrease of 29.9 km. The case tests strong irradiation, an escape radius `R_xuv`
+at the Hill radius, and a restart shortly before the update. It does not test
+a partly molten mantle, a minimum of the planet radius, the loss of the
+atmosphere by escape, or the approach to radiative balance.
+A later event would not be reproducible: at 6,486 yr the atmosphere solve
+fails and its last attempt ends on the wall-clock limit of AGNI, so its flux
+depends on the speed of the CPU.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
