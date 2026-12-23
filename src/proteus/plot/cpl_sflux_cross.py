@@ -74,26 +74,16 @@ def plot_sflux_cross(
 
     # Arrays for storing data over time
     time_t = []
-    wave_t = []
     flux_t = []
     for f in files:
-        # Load data
-        X = np.loadtxt(f, skiprows=1, delimiter='\t').T
-
-        # Parse data
         time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:
+        if time < 0:  # the spectrum of today
             continue
-        wave = X[0]
-        flux = X[1]
-
-        # Save data
+        wave, flux = np.loadtxt(f, skiprows=1, delimiter='\t').T
         time_t.append(time)
-        wave_t.append(wave)
         flux_t.append(flux)
 
     time_t = np.array(time_t)
-    wave_t = np.array(wave_t)
     flux_t = np.array(flux_t)
 
     # Create figure

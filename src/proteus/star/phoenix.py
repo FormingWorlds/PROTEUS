@@ -11,7 +11,6 @@ import scipy.constants as const
 from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
 from proteus.utils.constants import M_sun, R_sun, const_G
 from proteus.utils.data import RELOCATE_HINT, GetFWLData, download_phoenix
-from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.phoenix_helper import (
     PHOENIX_TEFF,
     phoenix_filename,
@@ -126,7 +125,6 @@ def phoenix_params(handler: Proteus, stellar_track=None, age_yr: float | None = 
             )
             log.error(msg)
 
-            UpdateStatusfile(handler.directories, 23)
             raise ValueError(msg)
 
         logg = log_g(Mstar, radius)
@@ -241,14 +239,12 @@ def phoenix_grid(handler: Proteus, teffs) -> PhoenixGrid:
     folder = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=GetFWLData()) / name
     if not any(folder.glob('LTE_T*.txt')):
         if handler.config.params.offline:
-            UpdateStatusfile(handler.directories, 23)
             raise FileNotFoundError(
                 f'PHOENIX grid not found: {folder} (offline mode). Each star with evolution '
                 f'tracks needs it. Fetch it with `proteus get phoenix --feh {FeH:+0.1f} '
                 f'--alpha {alpha:+0.1f}`. {RELOCATE_HINT}'
             )
         if not download_phoenix(alpha=alpha, FeH=FeH):
-            UpdateStatusfile(handler.directories, 23)
             raise RuntimeError(
                 f'Failed to download PHOENIX grid for [Fe/H]={FeH:+0.1f}, [alpha/M]={alpha:+0.1f}'
             )

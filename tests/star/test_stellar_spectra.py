@@ -134,29 +134,28 @@ def test_phoenix_filename_format():
 # star/phoenix.py tests
 
 
-def _grid_handler(tmp_path, *, offline, FeH=0.0, alpha=0.0):
-    """Handler with the config fields and directories that `phoenix_grid` reads."""
+def _grid_handler(*, offline, FeH=0.0, alpha=0.0):
+    """Handler with the config fields that `phoenix_grid` reads."""
     mors_cfg = SimpleNamespace(phoenix_FeH=FeH, phoenix_alpha=alpha)
     config = SimpleNamespace(
         star=SimpleNamespace(mors=mors_cfg), params=SimpleNamespace(offline=offline)
     )
-    (tmp_path / 'out').mkdir(exist_ok=True)
-    return SimpleNamespace(config=config, directories={'output': str(tmp_path / 'out')})
+    return SimpleNamespace(config=config)
 
 
 def test_phoenix_grid_offline_without_files_names_the_command(tmp_path, monkeypatch):
-    """Offline and without the grid, a run stops with status 23 and the command that fetches the
-    grid of its composition, and it starts no download."""
+    """Offline and without the grid, a run stops with the command that fetches the grid of its
+    composition, and it starts no download."""
     import proteus.star.phoenix as phoenix
 
     monkeypatch.setattr(phoenix, 'GetFWLData', lambda: tmp_path)
     monkeypatch.setattr(phoenix, 'download_phoenix', lambda **_: pytest.fail('download'))
-    handler = _grid_handler(tmp_path, offline=True, FeH=-1.0, alpha=0.4)
+    handler = _grid_handler(offline=True, FeH=-1.0, alpha=0.4)
     with pytest.raises(
         FileNotFoundError, match=r'`proteus get phoenix --feh -1\.0 --alpha \+0\.4`.*relocate'
     ):
         phoenix.phoenix_grid(handler, [5000.0, 5800.0])
-    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
+    assert not any(tmp_path.rglob('LTE_T*'))
 
 
 @pytest.mark.parametrize('works', [True, False])
@@ -164,7 +163,7 @@ def test_phoenix_grid_online_downloads_the_composition(
     tmp_path, monkeypatch, phoenix_files, works
 ):
     """Online and without the grid, the grid of the composition is downloaded; a failed download
-    stops the run with status 23."""
+    stops the run."""
     import proteus.star.phoenix as phoenix
 
     calls = []
@@ -176,7 +175,7 @@ def test_phoenix_grid_online_downloads_the_composition(
         return works
 
     monkeypatch.setattr(phoenix, 'download_phoenix', download)
-    handler = _grid_handler(tmp_path, offline=False, FeH=-1.1, alpha=0.35)
+    handler = _grid_handler(offline=False, FeH=-1.1, alpha=0.35)
     if works:
         grid = phoenix.phoenix_grid(handler, [5000.0, 5800.0])
         wl, fl = grid.spectrum(5800.0, 4.5)
@@ -184,7 +183,6 @@ def test_phoenix_grid_online_downloads_the_composition(
     else:
         with pytest.raises(RuntimeError, match=r'\[Fe/H\]=-1\.0, \[alpha/M\]=\+0\.4'):
             phoenix.phoenix_grid(handler, [5000.0, 5800.0])
-        assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
     assert calls == [{'FeH': -1.0, 'alpha': pytest.approx(0.4)}]
 
 
@@ -201,7 +199,7 @@ def test_phoenix_grid_online_downloads_the_composition(
     ids=['edges', 'too_cool', 'too_hot', 'poor_edge', 'poor_too_cool', 'metal_rich'],
 )
 def test_phoenix_grid_has_one_composition_for_the_whole_track(
-    tmp_path, caplog, phoenix_files, FeH, teffs, alpha
+    caplog, phoenix_files, FeH, teffs, alpha
 ):
     """[alpha/M] = 0.4 stays only when the grid has it at each Teff of the track; else the star
     has [alpha/M] = 0 at all ages, with a warning."""
@@ -209,7 +207,7 @@ def test_phoenix_grid_has_one_composition_for_the_whole_track(
 
     for name in ('+0.0', '+0.4'):
         phoenix_files(composition=(f'{FeH:+.1f}' if FeH else '-0.0', name), teffs=(5800,))
-    grid = phoenix_grid(_grid_handler(tmp_path, offline=True, FeH=FeH, alpha=0.4), teffs)
+    grid = phoenix_grid(_grid_handler(offline=True, FeH=FeH, alpha=0.4), teffs)
     assert (grid.FeH, grid.alpha) == (FeH, pytest.approx(alpha))
     assert grid.folder.name.endswith(f'_alpha{alpha:+.1f}')
     assert any('[alpha/M]' in r.message for r in caplog.records) == (alpha == 0)

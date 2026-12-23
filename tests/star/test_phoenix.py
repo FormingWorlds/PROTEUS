@@ -12,7 +12,7 @@ See also:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -142,19 +142,19 @@ def test_phoenix_params_rejects_mass_outside_track_range():
     Edge: spada tracks span 0.10 - 1.25 M_sun. A 2.0 M_sun star
     must fail validation.
 
-    Discriminating: side-effect check. The status file update happens
-    just before the raise; assert that UpdateStatusfile was called
-    with the configured directories and status code 23.
+    Discriminating: the same star with its own log g needs no mass and passes.
     """
     handler = _build_handler_with_track(
         tracks='spada',
         Mstar=2.0,
         radius_override=2.0,  # provided so logg branch runs
     )
-    with patch('proteus.star.phoenix.UpdateStatusfile') as mock_update:
-        with pytest.raises(ValueError, match='outside of'):
-            phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
-    mock_update.assert_called_once_with(handler.directories, 23)
+    handler.config.star.mors.phoenix_Teff = 8000.0
+    with pytest.raises(ValueError, match='outside of'):
+        phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
+    handler.config.star.mors.phoenix_log_g = 4.2
+    params = phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
+    assert (params['radius'], params['logg']) == (pytest.approx(2.0), pytest.approx(4.2))
 
 
 def test_phoenix_params_respects_explicit_config_overrides():

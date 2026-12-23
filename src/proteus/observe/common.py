@@ -149,8 +149,8 @@ def stellar_spectrum(
         scale = join_scale(
             wl, flux, lambda w: planck_lambda(w, t_star), STAR_PLANCK_JOIN_WINDOW
         )
-        n_ext = int(np.ceil(np.log(wl_max_nm / end) / STAR_EXT_STEP))
-        ext = end * np.exp(STAR_EXT_STEP * np.arange(1, n_ext + 1))
+        n_ext = int(np.ceil(np.log(wl_max_nm / wl[-1]) / STAR_EXT_STEP))
+        ext = wl[-1] * np.exp(STAR_EXT_STEP * np.arange(1, n_ext + 1))
         wl = np.concatenate([wl, ext])
         flux = np.concatenate([flux, scale * planck_lambda(ext, t_star)])
     log.warning(

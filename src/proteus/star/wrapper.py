@@ -211,23 +211,22 @@ def init_star(handler: Proteus):
         if Mstar != handler.config.star.mass:
             log.warning(f'Star mass out of range. Clipped to {Mstar} Msun')
 
-        if tracks == 'spada':
-            # A percentile is a rotation rate at 1 Myr, as mors.star.Percentile() assumes;
-            # a period is the measured one of the star today.
-            pcntle = mors_cfg.rot_pcntle
-            period = mors_cfg.rot_period if pcntle is None else None
-            age_rot_Myr = mors_cfg.age_now * 1000 if pcntle is None else 1.0
-            try:
+        try:
+            if tracks == 'spada':
+                # A percentile is a rotation rate at 1 Myr, as mors.star.Percentile() assumes;
+                # a period is the measured one of the star today.
+                pcntle = mors_cfg.rot_pcntle
+                period = mors_cfg.rot_period if pcntle is None else None
+                age_rot_Myr = mors_cfg.age_now * 1000 if pcntle is None else 1.0
                 handler.stellar_track = mors.Star(
                     Mstar=Mstar, Age=age_rot_Myr, percentile=pcntle, Prot=period
                 )
-            except Exception as e:
-                UpdateStatusfile(handler.directories, 23)
-                raise e
-        else:
-            handler.stellar_track = mors.BaraffeTrack(Mstar)
-
-        handler.star_light = _init_star_light(handler, Mstar, star_modern_path)
+            else:
+                handler.stellar_track = mors.BaraffeTrack(Mstar)
+            handler.star_light = _init_star_light(handler, Mstar, star_modern_path)
+        except Exception:
+            UpdateStatusfile(handler.directories, 23)
+            raise
 
 
 def _init_star_light(handler: Proteus, mass: float, path: str | None) -> StarLight:

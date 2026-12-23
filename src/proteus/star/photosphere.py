@@ -89,16 +89,12 @@ class StarLight:
 
         wl, first = np.unique(wl, return_index=True)  # increasing, each wavelength once
         fl = np.fmax(fl[first], FLUX_MIN)
-        if not (
-            wl.size
-            and wl[0] > 0
-            and np.isfinite(wl).all()
-            and np.isfinite(fl).all()
-            and fl.max() > FLUX_MIN
-        ):
+        lit = np.flatnonzero(fl > FLUX_MIN)
+        if not (lit.size and wl[0] > 0 and np.isfinite(wl).all() and np.isfinite(fl).all()):
             raise ValueError(
                 'The stellar spectrum of today has a wavelength or flux out of range'
             )
+        wl, fl = wl[: lit[-1] + 1], fl[: lit[-1] + 1]  # it ends at the last point with light
         self.wl_black_body = wl[-1]  # above this wavelength the light is a black body [nm]
         if wl[-1] < WL_END:
             level = join_scale(wl, fl, lambda w: planck_lambda(w, self.now.teff), JOIN_WINDOW)
