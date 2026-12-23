@@ -74,8 +74,10 @@ def energy_ratio(inputs, result, T_surf: float, cp=None) -> float:
     tide, on the line to the star (Erkaev et al. 2007), at the closest approach
     a (1 - e). The power at hand is an upper limit: it takes all starlight on the
     disc of the Hill radius, and an interior that takes up heat counts as 0.
-    r_H^2 F is the same at every point of the orbit. With F_ins, the mean flux of
-    the orbit, it is r_H^2 F_ins sqrt(1 - e^2) / (1 - e)^2.
+    r_H grows as the distance d and the flux F falls as 1 / d^2, so r_H^2 F is the
+    same at every point of the orbit. F_ins is the orbit mean F(a) / sqrt(1 - e^2)
+    (:func:`proteus.star.wrapper.flux_weighted_distance`), so with r_H at a (1 - e)
+    the product is r_H^2 F_ins sqrt(1 - e^2) / (1 - e)^2.
 
     Parameters
     ----------

@@ -23,7 +23,7 @@ This page checks `src/proteus/escape/dispatcher.py`, the coupling of PROTEUS to 
 
 **Why it matters.** The energy-limited rate is a closed form that can be evaluated by hand, so a coupling error shows here directly. The case does not reproduce the rates of the `el` scheme, which PROTEUS used before the dispatcher. That scheme takes the $R_\mathrm{xuv}^3$ form, which the dashed line shows at the same radius, and reads $R_\mathrm{xuv}$ at `escape.zephyrus.Pxuv` (5e-5 bar by default) rather than at the 0.02 bar level.
 
-**Known limit.** The case checks the coupling on one branch. The other branches (boil-off, recombination- and photon-limited winds, Jeans escape, and Roche-lobe overflow) take the same inputs, and ZEPHYRUS validates their rates. [The power that a loss needs](energy.md) checks 1 step of boil-off and 1 step of Roche-lobe overflow.
+**Known limit.** The case checks the coupling on one branch. The other branches (boil-off, recombination- and photon-limited winds, Jeans escape, and Roche-lobe overflow) take the same inputs, and ZEPHYRUS validates their rates. [The power that a loss needs](energy.md) checks the power ratio of 1 step of boil-off and 1 step of Roche-lobe overflow.
 
 ![Escape rate against XUV flux for an energy-limited state](../../assets/validation/escape_dispatcher_energy_limited.svg#only-light){ width="80%" }
 ![Escape rate against XUV flux for an energy-limited state](../../assets/validation/escape_dispatcher_energy_limited_dark.svg#only-dark){ width="80%" }
