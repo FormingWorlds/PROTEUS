@@ -17,9 +17,9 @@ TOY_WL = np.geomspace(300.012, 2499.776, 700)  # wavelengths of the toy files [n
 def toy_surface(wl, teff, logg):
     """Toy flux at the stellar surface [erg s-1 cm-2 nm-1] at `wl` [nm]: a black body with an
     absorption at 500 nm that is deeper for a cooler star and a higher log g, and a band from
-    2350 nm to the end of the file that is deeper for a cooler star."""
+    2350 nm that grows to the end of the file and is deeper for a cooler star."""
     depth = 0.15 * (4500.0 / teff) * (logg / 4.5) * np.exp(-((wl / 100 - 5) ** 2))
-    band = 0.15 * (4500.0 / teff) ** 3 * np.clip((wl - 2350.0) / 150.0, 0.0, 1.0)
+    band = 0.22 * (4500.0 / teff) ** 3 * np.clip((wl - 2350.0) / 150.0, 0.0, 1.0) ** 2
     return 1e-6 * np.pi * planck_lambda(wl, teff) * (1 - depth - np.minimum(band, 0.5))
 
 

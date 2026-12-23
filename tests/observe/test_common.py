@@ -14,6 +14,7 @@ import pytest
 import scipy.constants as const
 
 from proteus.observe.common import (
+    black_body_start,
     check_stellar_spectrum,
     latest_sflux_path,
     planck_lambda,
@@ -123,6 +124,20 @@ def test_stellar_spectrum_planck_extension_follows_the_star(tmp_path, caplog):
     assert abs(held / truth - 1) > 1.0
     assert 'MIRI test needs the stellar spectrum up to 14.0 um' in caplog.text
     assert 'observe.stellar_spectrum' in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_stellar_spectrum_continues_a_black_body_of_the_star_module_past_its_end(tmp_path):
+    """A file whose own spectrum ends at 2.5 um and whose black body ends at 1 mm goes on from
+    1 mm when 1.1 mm is asked for: the points of the file stay, and the wavelengths increase."""
+    wl, flux = _write_planck_sflux(tmp_path, 1.0e6)
+    path = tmp_path / 'data' / '100.sflux'
+    path.write_text(f'# black body above 2500.0 nm\n{path.read_text()}')
+    assert black_body_start(str(path)) == pytest.approx(2500.0, rel=1e-12)
+    out_wl, out_flux = stellar_spectrum(str(tmp_path), None, T_STAR, 1.1e6, 'Test')
+    np.testing.assert_allclose(out_wl[: wl.size], wl, rtol=1e-12)
+    assert out_wl[-1] >= 1.1e6 and (np.diff(out_wl) > 0).all()
+    np.testing.assert_allclose(out_flux, 1e-10 * planck_lambda(out_wl, T_STAR), rtol=1e-6)
 
 
 @pytest.mark.physics_invariant

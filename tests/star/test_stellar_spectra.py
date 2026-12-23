@@ -592,11 +592,11 @@ def test_only_a_solar_phoenix_star_of_the_track_must_have_its_light(
         handler.config.star.mors.star_path = str(own)
     init_star(handler)
     if case == 'track':
-        with pytest.raises(ValueError, match='is 0.723 times that of the track'):
+        with pytest.raises(ValueError, match='is 0.724 times that of the track'):
             handler.star_light.spectrum(4.6e9)
     else:
         wl, fl = handler.star_light.spectrum(4.6e9)
-        assert 'is 0.723 times that of the track' in caplog.text
+        assert 'is 0.724 times that of the track' in caplog.text
         flux = 1.3 * ToyTrack.at(4.6e9)[2] / (4 * np.pi * 1.495978707e13**2)
         assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6)
 
@@ -642,19 +642,39 @@ def test_a_star_without_a_track_is_a_black_body_at_every_age():
     np.testing.assert_array_equal(fl, get_new_spectrum(4e9, config)[1])
 
 
-def test_init_star_reports_a_track_that_mors_refuses(tmp_path, star_data):
-    """An error of the 'spada' track stops the run with status 23 before a spectrum is read."""
+@pytest.mark.parametrize('tracks', ['spada', 'baraffe'])
+def test_init_star_reports_a_track_that_mors_refuses(tmp_path, star_data, tracks):
+    """An error of the track stops the run with status 23 before a spectrum is read."""
     from proteus.star.wrapper import init_star
 
-    def refuse(**_):
+    def refuse(*_, **__):
         raise RuntimeError('age out of range')
 
-    star_data.Star = refuse
-    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix', tracks='spada')
+    star_data.Star = star_data.BaraffeTrack = refuse
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix', tracks=tracks)
     with pytest.raises(RuntimeError, match='age out of range'):
         init_star(handler)
     assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
     assert not (tmp_path / 'out' / 'data' / '-1.sflux').exists()
+
+
+@pytest.mark.parametrize('case', ['a file is missing', 'the spectrum has no light'])
+def test_init_star_reports_a_star_without_a_spectrum(tmp_path, star_data, case):
+    """A PHOENIX folder without the file of the star, or a spectrum file of the user without
+    light, stops the run with status 23."""
+    from proteus.star.wrapper import init_star
+
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
+    if case == 'a file is missing':
+        next(tmp_path.rglob('LTE_T05800_logg4.50*')).unlink()
+        error, text = FileNotFoundError, 'LTE_T05800'
+    else:
+        _write_spectrum_file(tmp_path / 'star.txt', fl=(0.0, 0.0))
+        handler.config.star.mors.star_path = str(tmp_path / 'star.txt')
+        error, text = ValueError, 'out of range'
+    with pytest.raises(error, match=text):
+        init_star(handler)
+    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
 
 
 @pytest.mark.parametrize('wl_black_body, start', [(2499.776, 2499.776), (None, np.inf)])

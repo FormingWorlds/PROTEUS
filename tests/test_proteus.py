@@ -6691,13 +6691,16 @@ def _run_in_one_go(p, steps):
         pytest.param(1.0e9, 1.0e9, id='no_update_after_the_start'),
         pytest.param(250.0, 150.0, id='update_every_few_steps'),
         pytest.param(50.0, 50.0, id='interval_shorter_than_a_step'),
+        pytest.param(150.0, 1.0e9, id='spectrum_more_often_than_the_light'),
     ],
 )
 def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec, starinst):
     """A run stopped after 5 rows and resumed has, at every later row, the spectrum and
     the update rows of the same run made in one go; the spectrum of the resume row,
-    which a resume used to compute, differs from it unless that row updated it."""
+    which a resume used to compute, differs from it unless that row updated it. Each new
+    spectrum comes with new stellar quantities, so `F_ins` is its light."""
     rows, log_a = _run_in_one_go(_stellar_proteus(tmp_path / 'a', starspec, starinst), 9)
+    assert all(entry[2] == 1 for entry in log_a if entry[0])
 
     resumed = _stellar_proteus(tmp_path / 'b', starspec, starinst)
     resumed.loops['total'] = 5
@@ -6782,8 +6785,8 @@ def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
 def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(tmp_path):
     """With an interval of 1 Gyr, a star that is outdated after 250 yr gets a new spectrum at
     every third row of 100 yr, counted from the age of its last spectrum. A resumed run
-    updates at the same rows, also when its first step is such a row. The stellar quantities are updated at these rows too, so `F_ins`
-    is the light of the new spectrum."""
+    updates at the same rows, also when its first step is such a row. The stellar quantities
+    are updated at these rows too, so `F_ins` is the light of the new spectrum."""
     from types import SimpleNamespace
 
     light = SimpleNamespace(outdated=lambda last, now: now - last > 250.0, wl_black_body=2500.0)
@@ -6800,6 +6803,25 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
         resumed.star_light, resumed.loops['total'] = light, done
         steps = _stellar_steps(resumed, [dict(r) for r in rows[:done]], 10 - done)
         assert [entry[0] for entry in steps] == [entry[0] for entry in log[done - 1 :]]
+        assert [entry[2] for entry in steps] == [entry[2] for entry in log[done - 1 :]]
+
+
+@pytest.mark.unit
+def test_a_star_model_that_fails_during_the_run_gives_its_status(tmp_path):
+    """An error in the spectrum of a later age, such as a PHOENIX file that is not there, stops
+    the run with status 23, the error of the star model."""
+    from types import SimpleNamespace
+
+    p = _stellar_proteus(tmp_path, starspec=1.0e9, starinst=1.0e9)
+    p.directories['output'] = str(tmp_path)
+    p.config.star.module = 'mors'
+    p.hf_row = {'star_spec_age': 1e7, 'star_spec_dist': 1.5e11}
+    for error in (FileNotFoundError('LTE_T05800'), ValueError('flux below 0')):
+        (tmp_path / 'status').unlink(missing_ok=True)
+        p.star_light = SimpleNamespace(spectrum=MagicMock(side_effect=error))
+        with pytest.raises(type(error), match=str(error)):
+            p._stellar_spectrum()
+        assert (tmp_path / 'status').read_text().splitlines()[0] == '23'
 
 
 @pytest.mark.unit

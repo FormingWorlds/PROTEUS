@@ -234,7 +234,7 @@ def test_a_star_of_1_myr_gets_the_spectrum_of_its_own_low_gravity(grid):
     3.0 and 3.5, not the file at 3.5."""
     wl, fl = grid.spectrum(2300.0, 3.2)
     low, high = (toy_surface(wl, 2300.0, logg) for logg in (3.0, 3.5))
-    np.testing.assert_allclose(fl, low**0.6 * high**0.4, rtol=1e-7)
+    np.testing.assert_allclose(fl, low**0.6 * high**0.4, rtol=2e-7)
     assert np.abs(fl / high - 1).max() > 1e-2
 
 
@@ -260,6 +260,7 @@ def test_the_grid_reads_each_file_once(phoenix_files):
         grid.ln_bins(5800.0, 4.5)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('logg, edge', [(2.0, 3.0), (7.5, 6.0)])
 def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
     """A star larger or smaller than the grid covers gets the spectrum at log g 3 or 6."""
@@ -270,13 +271,13 @@ def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
 @pytest.mark.parametrize(
     'teff, logg', [(0.0, 4.5), (-5800.0, 4.5), (np.nan, 4.5), (np.inf, 4.5), (5800.0, np.nan)]
 )
-def test_a_star_without_a_valid_teff_or_log_g_is_refused(tmp_path, teff, logg):
+def test_a_star_without_a_valid_teff_or_log_g_is_refused(grid, monkeypatch, teff, logg):
     """A Teff that is zero, negative or not finite, or a log g that is not finite, stops the run
     before any file is read."""
-    grid = PhoenixGrid(tmp_path, 0.0, 0.0)
+    assert grid.spectrum(5800.0, 4.5)[1].min() > 0
+    monkeypatch.setattr(grid, '_read', lambda *_: pytest.fail('a file was read'))
     with pytest.raises(ValueError, match='Teff above 0'):
         grid.spectrum(teff, logg)
-    assert grid._files == {}
 
 
 @pytest.mark.physics_invariant

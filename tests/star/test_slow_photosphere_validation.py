@@ -93,10 +93,13 @@ def _spectrum(run, age):
 
 
 def _track(run, age, key):
-    """Track temperature [K] or luminosity [erg s-1] at `age` [yr]."""
-    if run.config.star.mors.tracks == 'baraffe':
-        return float(run.stellar_track.BaraffeLuminosity(age)) * 3.828e33
-    return float(run.stellar_track.Value(age / 1e6, key))
+    """Temperature 'Teff' [K] or luminosity 'Lbol' [erg s-1] of the track at `age` [yr]."""
+    track = run.stellar_track
+    if run.config.star.mors.tracks == 'spada':
+        return float(track.Value(age / 1e6, key))
+    if key == 'Teff':
+        return float(track.BaraffeStellarTeff(age))
+    return float(track.BaraffeLuminosity(age)) * 3.828e33
 
 
 # ---------------------------------------------------------------------------
@@ -424,6 +427,17 @@ def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, va
         return fig
 
     validation_plot(figure, 'star_photosphere_light_above_2500_nm')
+
+
+@pytest.mark.physics_invariant
+def test_the_light_above_2500_nm_barely_depends_on_the_age_of_the_known_spectrum(make_run):
+    """A PHOENIX star of 1 solar mass has at 30 Myr and at 1 Gyr the same light above 2.5 um within
+    2 %, or 0.1 % of all light, whether its known spectrum is that of 10 Myr or of 4.567 Gyr."""
+    runs = [make_run(1.0, age_now=age) for age in (0.01, 4.567)]
+    for age in (3e7, 1e9):
+        light = [_share_above(*_spectrum(run, age)) for run in runs]
+        assert light[0] == pytest.approx(light[1], rel=0.02, abs=0), age
+        assert light[0] == pytest.approx(light[1], rel=0, abs=1e-3), age
 
 
 @pytest.mark.reference_pinned

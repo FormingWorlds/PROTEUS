@@ -91,9 +91,13 @@ def _install_mock_plt(monkeypatch):
     return mock_plt, mock_fig, mock_ax
 
 
-def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(monkeypatch, tmp_path):
-    """The spectrum of today can end before those of the run, which go on to 1 mm. Each mark has
-    its flux at the plotted wavelength, and none where it has no light."""
+@pytest.mark.parametrize('delimiter', ['\t', ' '])
+def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(
+    monkeypatch, tmp_path, delimiter
+):
+    """The spectrum of today, a copy of the file of the user with tabs or spaces, can end before
+    those of the run, which go on to 1 mm. Each mark has its flux at the plotted wavelength, and
+    none where it has no light."""
     _, _, ax = _install_mock_plt(monkeypatch)
     data = tmp_path / 'data'
     data.mkdir()
@@ -102,7 +106,8 @@ def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(monkeypa
         np.savetxt(
             data / f'{time}.sflux', np.column_stack([wl, wl]), header='h', delimiter='\t'
         )
-    np.savetxt(data / '-1.sflux', [[300.0, 3.0], [500.0, 5.0], [1000.0, 10.0]], delimiter='\t')
+    today = [[300.0, 3.0], [500.0, 5.0], [1000.0, 10.0]]
+    np.savetxt(data / '-1.sflux', today, delimiter=delimiter)
 
     sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[400.0, 2000.0], modern_age=4.6e9)
 

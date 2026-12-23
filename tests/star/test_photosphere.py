@@ -117,8 +117,10 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     np.testing.assert_allclose(level, level[0], rtol=1e-10)
     end = wl[phoenix] > 2500 / 1.06
     bodies = planck_lambda(wl[phoenix][end], teff) / planck_lambda(wl[phoenix][end], teff0)
-    median = np.median((surface / surface0)[end] / bodies) * (radius / radius0) ** 2
+    levels = (surface / surface0)[end] / bodies * (radius / radius0) ** 2
+    median = np.median(levels)
     assert level[0] == pytest.approx(median, rel=5e-3)  # the bins are 0.5 % wide
+    assert abs(np.mean(levels) / median - 1) > 0.01  # the mean of the band is another level
     assert (
         abs(
             ratio[~far][-1]
@@ -162,6 +164,26 @@ def test_the_black_body_joins_the_level_of_the_spectrum(grid):
     assert level[0] == pytest.approx(median, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('flux', [0.0, -1.0, np.nan])
+def test_the_black_body_starts_at_the_last_wavelength_with_light(grid, flux):
+    """A given spectrum whose last 100 points have no light, as an observed one can have, goes on
+    as a black body from its last point with light, at the level of the points before it. The
+    star keeps its light above 2.5 um."""
+    wl, fl = _today(grid)
+    whole = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl).spectrum(NOW)
+    cut = fl.copy()
+    cut[-100:] = flux
+    light = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, cut)
+    assert light.wl_black_body == wl[-101]
+    np.testing.assert_array_equal(light.wl[: wl.size - 100], wl[:-100])
+    end = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl[:-100], fl[:-100])
+    np.testing.assert_array_equal(light.fl_now, end.fl_now)
+    at_5_um = [np.interp(5000.0, *s) for s in (light.spectrum(NOW), whole)]
+    assert at_5_um[0] == pytest.approx(at_5_um[1], rel=0.2)
+
+
+@pytest.mark.physics_invariant
 def test_a_spectrum_that_reaches_1_mm_gets_no_black_body(grid):
     """A given spectrum that ends at 1 mm, like `sun.txt`, keeps its own points only."""
     wl, fl = _today(grid)
@@ -174,6 +196,7 @@ def test_a_spectrum_that_reaches_1_mm_gets_no_black_body(grid):
     assert light.wl_black_body == pytest.approx(1e6, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_an_observed_spectrum_with_gaps_is_cleaned(grid):
     """Zero, negative and missing fluxes get the floor of 1e-20, repeated wavelengths go, and the
     points are sorted, so the spectrum stays positive at every age."""
@@ -191,7 +214,8 @@ def test_an_observed_spectrum_with_gaps_is_cleaned(grid):
     [('flux', np.inf), ('wavelength', 0.0), ('wavelength', -5.0), ('wavelength', np.nan)],
 )
 def test_a_spectrum_out_of_range_is_refused(grid, part, value):
-    """An infinite flux, or a wavelength that is zero, negative or missing, stops the run."""
+    """A flux of plus infinity, or a wavelength that is zero, negative or missing, stops the
+    run."""
     wl, fl = _today(grid)
     assert StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl).wl[2] == wl[2]
     (fl if part == 'flux' else wl)[2] = value
@@ -211,7 +235,7 @@ def test_a_spectrum_without_light_is_refused(grid, flux):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('factor', [0.5, 0.895, 0.905, 1.095, 1.105, 3.0])
+@pytest.mark.parametrize('factor', [0.5, 0.893, 0.907, 1.093, 1.107, 3.0])
 def test_a_phoenix_star_must_have_the_light_of_its_track(grid, caplog, factor):
     """A PHOENIX spectrum with the Teff and radius of the track whose total differs by more than
     10 % from the track stops the run. An observed spectrum gets a warning and is scaled, and a
