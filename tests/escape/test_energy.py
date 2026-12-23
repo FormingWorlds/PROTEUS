@@ -281,8 +281,9 @@ def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
     """r_H^2 F is the same at every point of an orbit, so its mean is that of a circle.
 
     The Hill radius is the one at the closest approach, a (1 - e), and F_ins the
-    mean over the orbit, which grows as 1 / sqrt(1 - e^2). Their plain product
-    gives a ratio 13 percent too high at e = 0.06 and 3.5 times too high at e = 0.5.
+    mean over the orbit, which grows as 1 / sqrt(1 - e^2). With the interior flux
+    of this test their plain product gives a ratio 6.8 percent too high at e = 0.06
+    and 1.65 times the right one at e = 0.5.
     """
     radius, F_ins, F_int = 6.0e6, 1.0e5, 2.0e4  # [m], [W m-2]; r_H = radius on the circle
 
