@@ -319,10 +319,9 @@ url = "https://github.com/nichollsh/LovePy"
 ref = "main"
 
 [tool.proteus.modules.obliqua]
-# Multi-phase tides module (Julia, with juliacall bridge).
-# Cloned in-place and instantiated by tools/get_obliqua.sh, mirroring
-# the AGNI pattern. Pinned to a main that returns the tidal heat of 0D
-# layers as a radial profile (FormingWorlds/Obliqua#39).
+# Multi-phase tides module (Julia, with juliacall bridge), cloned in place and
+# instantiated by tools/get_obliqua.sh like AGNI. Pinned to a main that returns
+# the tidal heat of 0D layers as a radial profile (FormingWorlds/Obliqua#39).
 url = "https://github.com/FormingWorlds/Obliqua.git"
 ref = "7cc73b28407fe658646616485c7b105e7603661e"
 
