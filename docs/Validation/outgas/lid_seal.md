@@ -126,11 +126,11 @@ This case has no plot: it checks one step against an identity.
 
 **Why this check exists.** Within a step the floor moves, because the melt fraction falls and because the leak fills the atmosphere, but the step takes the floor of its end state. The result is then first order in the step length. This check measures how large that error is, and that it falls with the step as a first-order method must.
 
-**What it tests.** Held water, CO$_2$ and N$_2$ start at the melt equilibrium of a closing state, with escape off. The global melt fraction falls linearly from 0.19 to 0.135 over 43 kyr, close to the path of the [tutorial](../../Tutorials/lid_seal.md). The leak step runs this path in 120 and in 480 equal steps, for $\tau$ from 100 yr to 10 Myr. Each atmospheric and held mass at the end is compared with the reference, as a fraction of the inventory of its species: the held mass plus the atmospheric mass. That error must be below $10^{-4}$. Where the step is short against the leak ($\lambda \Delta t < 0.1$), 4 times more steps must cut the largest error by at least 3.5 times.
+**What it tests.** Held water, CO$_2$ and N$_2$ start at the melt equilibrium of a closing state, with escape off. The global melt fraction falls linearly from 0.19 to 0.135 over 43 kyr. This path is made for the test; in the [tutorial](../../Tutorials/lid_seal.md) the melt fraction falls faster, from 0.220 to 0.117 in the first 43 kyr after closure. The leak step runs this path in 120 and in 480 equal steps, for $\tau$ from 100 yr to 10 Myr. Each atmospheric and held mass at the end is compared with the reference, as a fraction of the inventory of its species: the held mass plus the atmospheric mass. That error must be below $10^{-4}$. Where the step is short against the leak ($\lambda \Delta t < 0.1$), 4 times more steps must cut the largest error by at least 3.5 times.
 
 **How we know the right answer.** A stiff ODE solver (Radau, relative tolerance $10^{-11}$) integrates the same law in continuous time. The test writes the solubility laws out itself, without the CALLIOPE classes.
 
-**Why it matters.** The adaptive step of a PROTEUS run changes from step to step; in the held part of the tutorial run it is 82 to 159 yr (the last step, cut to end at 140 kyr, is 79 yr), shorter than the 358 yr steps of this test. The error of the step must stay small against the gas each species holds.
+**Why it matters.** The adaptive step of a PROTEUS run changes from step to step; in the held part of the tutorial run it is 78 to 356 yr, shorter than the 358 yr steps of this test. The error of the step must stay small against the gas each species holds.
 
 This case has no plot; the table gives its result. Each error is the largest over the 6 masses, as a fraction of the inventory of its species, except the last column. The error cut is the error of 120 steps over that of 480 steps; 4 is the first-order value.
 
@@ -266,7 +266,7 @@ This case has no plot: the next case shows the same band on the tutorial run.
 
 **Why this check exists.** Without trapping the floor has the reservoir of the chemistry solve, the melt. At closure each held species is the dissolved mass of the closing solve, so it must equal its floor. A floor on another reservoir would hold the gas back or let it leak at closure.
 
-**What it tests.** The test takes the closing row of the tutorial run, stored in `tests/data/lid_seal/tutorial_closing_rows.csv`. The floor of water, CO$_2$, CO and CH$_4$ at that row must equal the held mass to a relative $10^{-15}$. The test then replays the next 13 rows with escape off; all 4 species must leak from the first held step.
+**What it tests.** The test takes the closing row of the tutorial run, stored in `tests/data/lid_seal/tutorial_closing_rows.csv`. The floor of water, CO$_2$, CO and CH$_4$ at that row must equal the held mass to a relative $10^{-15}$. The test then replays the next 13 rows with escape off; all 4 species must leak from the first held step, as they do in the stored run.
 
 **How we know the right answer.** The floor $X_\mathrm{eq} \Phi M_\mathrm{mantle}$ and the dissolved mass of the closing solve use the same solubility law at the same partial pressures and the same melt mass. When $\Phi$ falls, the floor falls below the held mass.
 
@@ -276,7 +276,7 @@ This case has no plot: it checks the floor at closure and the row of the first l
 
 ??? info "Test details"
     - Reference: the dissolved masses of the closing solve, from stored rows of the tutorial run.
-    - Tolerance: relative $10^{-15}$ at closure; exact row numbers of the first leak.
+    - Tolerance: relative $10^{-15}$ at closure; exact row numbers of the closing row (750) and of the first leak (751).
     - Test id: `tests/outgas/test_lid_seal_tutorial.py::test_the_closing_row_of_the_tutorial_sits_on_its_floor`
     - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`
 
@@ -290,7 +290,7 @@ This case has no plot: it checks the floor at closure and the row of the first l
 
 A separate check reads only the stored end values of 6 pairs of runs. Its spread applies only to the mesh with a 3000 m cell at the core boundary. It includes 5 starts with changes of about $2.5 \times 10^{-9}$ K or less in the initial superheat. In each of the 6 pairs in `tests/data/lid_seal/tutorial_ensemble.csv`, the atmosphere holds 3.00 % more water at 140 kyr with the seal than without it. Across the starts the closure times span 0.02 yr. The range in atmospheric water as a fraction of the mean is 0.00010 % with the seal and 0.00012 % without it.
 
-**Known limit.** The held gas keeps its species, while the open run takes oxygen from the redox buffer of the melt as the magma cools. The stored water columns cannot test how the gas composition changes ([Limits of the leak](../../Explanations/lid_seal.md#limits-of-the-leak)).
+**Known limit.** The held gas keeps its species, while the open run takes oxygen from the redox buffer of the melt as the magma cools. At 140 kyr the atmosphere of the run with the seal has 1.74 times the CO and 0.87 times the CO$_2$ of the open run; the replay compares water only and does not test this difference ([Limits of the leak](../../Explanations/lid_seal.md#limits-of-the-leak)).
 
 **Why it matters.** The stored runs show how much water this planet releases through a closed crust.
 

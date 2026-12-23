@@ -16,7 +16,7 @@ import argparse
 import tomllib
 from pathlib import Path
 
-from _runs import closing_row, read_run
+from _runs import closing_row, header, read_run
 
 BASE_SUPERHEAT = 500.0  # [K], the default planet.delta_T_super of the tutorial
 
@@ -47,9 +47,7 @@ def main(argv=None) -> int:
             (name, repr(dts - BASE_SUPERHEAT), repr(float(s.Time[k])))
             + (repr(float(s.H2O_kg_atm.iloc[-1])), repr(float(o.H2O_kg_atm.iloc[-1])))
         )
-    head = (
-        '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
+    head = header(seal_dir, a.commit, a.aragog, a.calliope) + (
         '# The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; '
         'each with the seal on and off.\n'
         '# Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] '

@@ -94,6 +94,7 @@ About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ 
 
 At closure the held mass of each volatile is the mass dissolved in the melt.
 Without trapping, its floor counts the melt alone, so each held volatile starts on its floor.
+The closing row itself stores 0 in the floor column `H2O_kg_eq`, because the leak starts to act on the next step; so the block below reads the floor from the row after it.
 When the global melt fraction $\Phi$ falls, the melt shrinks, the floor falls below the held mass, and the volatile leaks:
 
 ```python

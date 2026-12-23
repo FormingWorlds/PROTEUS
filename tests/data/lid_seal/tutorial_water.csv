@@ -1,4 +1,4 @@
-# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), PROTEUS commit 7b01b615f, aragog commit 380efece9, CALLIOPE 26.12.12.
+# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md) with planet.fO2_source = "user_constant", PROTEUS commit 7b01b615f, aragog commit 380efece9, CALLIOPE 26.12.12.
 # H2O [kg]: atmosphere of the seal, open and hold (tau_leak inf) runs, held mass and its floor;
 # melt fraction, mantle mass [kg] and escape of the step [kg, kg s-1] of the seal run.
 # Every 5th row before the closing row 750, every row from it.

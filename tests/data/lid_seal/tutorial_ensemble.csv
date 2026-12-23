@@ -1,4 +1,4 @@
-# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), PROTEUS commit 7b01b615f, aragog commit 380efece9, CALLIOPE 26.12.12.
+# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md) with planet.fO2_source = "user_constant", PROTEUS commit 7b01b615f, aragog commit 380efece9, CALLIOPE 26.12.12.
 # The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; each with the seal on and off.
 # Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] of the seal and the open run.
 run,dT,t_close,seal_atm,open_atm

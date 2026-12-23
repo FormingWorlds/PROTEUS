@@ -2,8 +2,9 @@
 
 Reads the seal run, the open run (seal off) and the hold run (tau_leak = inf) and writes, into
 the output folder, ``tutorial_closing_rows.csv`` (the closing row and the 13 rows after it, the
-columns that are not 0 on the closing row) and ``tutorial_water.csv`` (water in the atmosphere
-and under the crust; every 5th row before closure, every row from it).
+species columns that are not 0 on the closing row), ``tutorial_water.csv`` (water in the
+atmosphere and under the crust; every 5th row before closure, every row from it) and
+``tutorial_end_rows.csv`` (the last row of each run).
 
 Usage::
 
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from _runs import closing_row, read_run
+from _runs import closing_row, header, read_run
 
 
 def main(argv=None) -> int:
@@ -34,13 +35,10 @@ def main(argv=None) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     seal, off, hold = read_run(a.seal), read_run(a.open), read_run(a.hold)
     k = closing_row(seal)
-    head = (
-        '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
-    )
+    head = header(a.seal, a.commit, a.aragog, a.calliope)
     c = seal.iloc[k]
     keep = ['Time', 'Phi_global', 'M_mantle', 'R_int', 'gravity', 'T_magma']
-    keep += ['fO2_shift_IW_derived', 'M_atm']
+    keep += ['fO2_shift_IW_derived', 'M_atm', 'seal_delta', 'seal_phi_top']
     for x in seal.columns:
         if x.endswith(('_kg_atm', '_mol_atm', '_kg_sealed', '_mol_sealed')) and c[x] != 0.0:
             keep.append(x)
@@ -50,7 +48,8 @@ def main(argv=None) -> int:
         f.write(head)
         f.write(
             f'# Seal run, rows {k} (the closing row) to {k + 13}; '
-            f'only columns that are not 0 on row {k}.\n'
+            f'the species columns that are not 0 on row {k}.\n'
+            '# seal_delta is the crust thickness [m], seal_phi_top the top-cell melt fraction.\n'
         )
         rows.to_csv(f, index=False, float_format='%.17g')
     idx = sorted(set(range(0, k, 5)) | set(range(k, len(seal))))
@@ -81,6 +80,17 @@ def main(argv=None) -> int:
         )
         f.write(f'# Every 5th row before the closing row {k}, every row from it.\n')
         water.to_csv(f, index=False, float_format='%.17g')
+    end = ['Time', 'Phi_global', 'P_surf', 'H2O_kg_atm', 'CO_kg_atm', 'CO2_kg_atm']
+    end += ['H2O_kg_liquid', 'H2O_kg_sealed', 'H2O_kg_eq']
+    last = pd.DataFrame([run.iloc[-1][end] for run in (seal, off, hold)])
+    last.insert(0, 'run', ['seal', 'open', 'hold'])
+    with open(a.out / 'tutorial_end_rows.csv', 'w') as f:
+        f.write(head)
+        f.write('# Last row of the seal, open and hold (tau_leak inf) runs: Time [yr], melt\n')
+        f.write(
+            '# fraction, P_surf [bar] and masses [kg]; the floor H2O_kg_eq of the seal run.\n'
+        )
+        last.to_csv(f, index=False, float_format='%.17g')
     print('closing row', k, 'columns', len(keep), 'water rows', len(water))
     return 0
 
