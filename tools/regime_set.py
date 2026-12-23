@@ -43,24 +43,17 @@ END = {
 }
 EVENTS = {10, 11, 15, 18, 20, 21}
 # End of the control run in years, shortly after the event of the case.
-CONTROL_END = {10: 2.1e6, 11: 2.1e6, 18: 1.5e4}
+CONTROL_END = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 1.5e4}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
-# Complete answers, with exit code 1, after which the scheduler holds no job {name}.
+# Complete answers, with exit code 1, after which the scheduler holds no new job.
 REFUSED = {
     'norma': (
-        r'norma: limit: \S+ holds \d+ CPUs; \d+ more passes the bot limit of \d+',
-        r'norma: limit: the fleet holds \d+ CPUs; '
-        r'(\d+ more go to earlier jobs in the line; )?\d+ more passes the fleet limit of \d+'
-        r'(\nnorma: position \d+ in the line( after [^;\n]+)?; repeat this command every '
-        r'\d+ minutes, \d+ minutes without a request end the place)?',
-        r'norma: limit: \d+ CPUs would stay free for other groups; '
-        r'a set leaves at least \d+\. Submit later or use Habrok',
+        r'norma: \S+ has \d+ waiting jobs; submit more when some of them started',
+        r'norma: \S+ uses the same folder or install as a job in the pool: '
+        r'\S+/install:\S+ \([^()]*\); wait until it ends, or remove it with norma rm',
         r'norma: install \S+ of \S+ is not ready \(\S+ missing\)',
-        r'norma: install \S+ of \S+ has a queued build; wait until it ends',
-        r'norma: (remote command failed \(exit \d+\)|no connection to \S+'
-        r'|condor_submit gave no cluster id): (?s:.*); no job of {name} is queued\. '
-        r'Retry with --force \(the folder \S+ can exist already\)',
+        r'norma: (?s:.*)\nnorma: no job went to the pool; you can repeat the command',
     ),
     'sbatch': (
         r'(sbatch: error: \w+\n)?sbatch: error: Batch job submission failed: '
@@ -522,10 +515,10 @@ def event_index(case, frame):
         mask = frame.star_spec_time.diff() > 0
         mask &= (frame.Phi_global > 0.01) & (frame.Phi_global < 0.99)
     elif case == 15:
-        mask = frame.H2O_bar > frame.N2_bar
+        mask = frame.CO2_bar > frame.H2_bar
         mask &= ~mask.shift(fill_value=True)
     elif case == 18:
-        # R_int changes only at structure updates, here at melt fractions of 1, 0.992 and 0.966.
+        # R_int changes only at structure updates; 0.98 skips those of a nearly molten mantle.
         mask = (frame.R_int.diff() < 0) & (frame.Phi_global < 0.98)
     elif case == 20:
         mask = frame.evection_zone == 1
@@ -1050,11 +1043,6 @@ def submitted(folder, job):
     raise FileExistsError(folder)
 
 
-def name_file(folder):
-    """Return the file that keeps the name of a refused job, which owns its place in the line."""
-    return folder.with_name(folder.name + '.name')
-
-
 def submission_plan(args):
     """Check every case and folder, and return the cases that have no job yet."""
     sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
@@ -1075,8 +1063,6 @@ def submission_plan(args):
         key = case_key(args, case)
         folder = args.ledger / f'{key}-s{args.seed}'
         name = f'{args.ledger.name}-{folder.name}-{uuid.uuid4().hex[:12]}'
-        if (saved := name_file(folder)).exists():
-            name = saved.read_text()
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
             raise ValueError('choose a simple ledger name')
         text = case_text(args, case, path)
@@ -1190,17 +1176,12 @@ def send(args, folder, job, text):
         shutil.copyfile(src, folder / src.name)
     write(folder / 'job.json', job)
     cmd, pattern = scheduler_command(args, job, sorted(f.name for f in folder.iterdir()))
-    name_file(folder).unlink(missing_ok=True)
     try:
         output = run(*cmd, cwd=folder, stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as exc:
-        forms = (form.format(name=job['name']) for form in REFUSED[cmd[0]])
         answer = exc.output.strip()
-        if exc.returncode == 1 and any(re.fullmatch(form, answer) for form in forms):
+        if exc.returncode == 1 and any(re.fullmatch(f, answer) for f in REFUSED[cmd[0]]):
             shutil.rmtree(folder)
-            # norma refuses a second run under a name whose remote folder exists.
-            if 'can exist already' not in answer:
-                name_file(folder).write_text(job['name'])
         else:
             (folder / 'submission.txt').write_text(exc.output)
         raise

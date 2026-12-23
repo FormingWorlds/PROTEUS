@@ -31,7 +31,8 @@ For a weekly check, [submit](#submit-a-run) the unperturbed run,
 | 11 | A new stellar spectrum above a partly molten mantle | 12 steps around the new spectrum |
 | 12 | Low stellar flux | 1% melt or 24 h of run time |
 | 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
-| 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
+| 15 | Hydrogen leaves the gas and CO2 passes it | 12 steps around the event |
+| 16 | A wet mantle | 12 steps |
 | 17 | GJ 9827 d | 1% melt or 24 h of run time |
 | 18 | TOI-500 b analogue at 0.01 au | 12 steps around a contraction of the partly molten planet |
 | 19 | Tidal heat on an eccentric orbit | 1% melt |
@@ -152,17 +153,14 @@ directory, pass its absolute path on the compute node with `--data`.
 A duplicate case, incompatible options, missing data or a folder of a
 different request stops the entire submission before the first job.
 
-If the scheduler refuses a job, for example at a CPU limit, the tool
-removes the folder of that case, lists the cases without a job and ends
-with exit code 1. Repeat the same command with the same ledger later.
-It skips each case that already has a job for the same commit, input,
+If the scheduler refuses a job, for example because the installation is not
+ready, the tool removes the folder of that case, lists the cases without a
+job and ends with exit code 1. Repeat the same command with the same ledger
+later. It skips each case that already has a job for the same commit, input,
 options and tool.
 
-If the shared CPUs on norma are full, the refused job gets a place in a line.
-Repeat the command every 5 minutes, because 20 minutes without a
-request end the place. The place belongs to the job name, so the tool keeps
-that name in a file such as `17-s0.name` in the ledger and uses it again.
-It deletes the file when norma accepts the job.
+If the CPUs on norma are full, the job waits in the pool and starts by itself.
+Do not submit it again.
 
 The tool knows the complete text of each refusal. After any other
 answer, such as a lost connection, the scheduler can hold the job
@@ -209,17 +207,29 @@ time of 2.1 Myr.
 - **Case 10** starts at a stellar age of 9.998 Gyr with a hot mantle. It tests
   the planet under an old star with little radiogenic heat, and a restart
   there. It does not test 10 Gyr of escape or of cooling. The hot start
-  still acts on the event, but weakly: a step of 4,000 yr changes `T_magma` by
-  +0.003 K and the melt fraction by −0.00004. The first step of this length, at
+  still acts at the event, but weakly. There, a step of 4,000 yr changes `T_magma`
+  by +0.003 K and the melt fraction by −0.00004. The first step of this length, at
   31,000 yr, changes the melt fraction by −0.014.
 - **Case 11** starts at a stellar age of 0.998 Gyr. PROTEUS writes a new
   spectrum when the last one is older than `params.dt.starspec`
   (1.99 Myr here). The melt fraction must lie between 0.01 and 0.99 at that
   step, or the case fails. It does not test 1 Gyr of melt history.
 
+**Case 15** starts from a young star, and its control run ends at a model time
+of 6,000 yr. The oxygen budget is fixed, so H2 turns into water and CO into CO2
+while the planet cools. The event is the first step at which the partial
+pressure of CO2 exceeds that of H2. In a trial run it came at 3,769 yr, with a
+melt fraction of 0.943, 0.061 bar of CO2 and 0.052 bar of H2, down from 0.25 bar
+of H2 at the start. The planet keeps its hydrogen, almost all of it dissolved in
+the melt as water. The case tests this change of the gas and a restart shortly
+before it. It does not test a loss of hydrogen to space or a change of the main
+gas, which is helium. No case tests steam passing nitrogen: here steam leads
+from the first step.
+
 **Case 18** starts from a young star, and its control run ends at a model time
-of 15,000 yr. PROTEUS solves the interior structure again each time `T_magma` has
-fallen by 5%, and only these updates change the interior radius `R_int`. The event is
+of 15,000 yr. PROTEUS solves the interior structure again when `T_magma`, the melt
+fraction or the dissolved water or hydrogen has changed enough, and the interior
+radius `R_int` changes only at these updates. The event is
 the first update that shrinks the planet at a melt fraction below 0.98. In a
 trial run it came at 11,178 yr, with a melt fraction of 0.966 and a decrease of
 15.5 km. The case tests strong irradiation, an escape radius `R_xuv` at the Hill
