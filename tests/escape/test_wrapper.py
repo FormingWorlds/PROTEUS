@@ -1610,10 +1610,11 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
     step, and a refused step (a reservoir below the mass threshold) no limit. All 3 run on
     the same interior object, so a limit left by the step before is seen.
     """
-    from proteus.escape.wrapper import ESCAPE_STEP_MAX_FRAC, run_escape
+    from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
     dt = 1.0e4
+    cap = 0.1  # not the default, so the limit has to read it from the config
     escapable = 8.0e22
 
     def _fresh_hf(rate):
@@ -1630,7 +1631,7 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
     config.escape.module = 'dummy'
     config.escape.effective_reservoir = 'outgas'
     config.outgas.mass_thresh = 1.0e10
-    config.escape.step_max_frac = 0.25
+    config.escape.step_max_frac = cap
     config.escape.step_dt_floor_frac = 1.0e-3
 
     interior_o = SimpleNamespace(escape_dt_limit=float('inf'))
@@ -1642,19 +1643,15 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
 
     assert np.isfinite(interior_o.escape_dt_limit)
     assert 0.0 < interior_o.escape_dt_limit < dt
-    # The step removed a quarter, so the limit is 0.25 / 2.5 of three quarters of dt.
-    assert interior_o.escape_dt_limit == pytest.approx(
-        dt * ESCAPE_STEP_MAX_FRAC * (1.0 - ESCAPE_STEP_MAX_FRAC) / 2.5, rel=1e-6
-    )
+    # The step asked for 2.5 of the reservoir and left 1 - cap of it.
+    assert interior_o.escape_dt_limit == pytest.approx(dt * cap * (1.0 - cap) / 2.5, rel=1e-6)
 
     # A weak loss sets a limit far above the step.
     calm_rate = 1.9e-05 * escapable / (secs_per_year * dt)
     config.escape.dummy.rate = calm_rate
     run_escape(config, _fresh_hf(calm_rate), dt=dt, interior_o=interior_o)
 
-    assert interior_o.escape_dt_limit == pytest.approx(
-        dt * ESCAPE_STEP_MAX_FRAC / 1.9e-05, rel=1e-4
-    )
+    assert interior_o.escape_dt_limit == pytest.approx(dt * cap / 1.9e-05, rel=1e-4)
 
     # A step that escape refuses has no rate to follow.
     empty = _fresh_hf(over_rate)
