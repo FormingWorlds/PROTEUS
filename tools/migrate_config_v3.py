@@ -101,15 +101,13 @@ def migrate(doc) -> list[str]:
     and a grid with a retired key as a dimension also raises ``ValueError``.
     """
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
-    grid = 'ref_config' in doc
-    varied = [path for path in RETIRED if path in doc]
-    if grid and varied:
+    if varied := [path for path in RETIRED if path in doc]:
         raise ValueError(
             f'the grid varies {", ".join(varied)}, which PROTEUS no longer reads. '
             'Remove this dimension by hand: the grid then has other cases.'
         )
     doc['config_version'] = NEW_VERSION
-    if grid:
+    if 'ref_config' in doc:
         return []
     pinned = []
     for path, value in pins.items():

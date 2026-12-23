@@ -5377,18 +5377,22 @@ def test_incomplete_paleos_masks_require_regeneration(
     _seed_tables(directory, key)
     for phase in missing:
         (directory / f'valid_mask_{phase}.dat').unlink(missing_ok=True)
-    _, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+    out, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
     bounds.assert_called_once()
     tables.assert_called_once()
     assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert out['solidus_path'] == str(directory / 'solidus_P-S.dat')
+    assert out['liquidus_path'] == str(directory / 'liquidus_P-S.dat')
+    assert not (directory / '.publish.lock').exists()  # only a shared grid takes the lock
     assert 'missing validity mask' in caplog.text
     if resume:
         assert 'change the entropy' in caplog.text
         assert 'no kept P-S entropy tables' not in caplog.text
 
 
-def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
-    """A cache pointer cannot supply one missing mask to a run directory."""
+def test_resume_requires_both_masks_in_the_selected_directory(tmp_path, caplog):
+    """A cache pointer cannot supply one missing mask to a run directory. A read without a key
+    gives no warning: it only looks up the folder of the tables."""
     from proteus.interior_struct import zalmoxis as zmod
 
     hypothesis = pytest.importorskip('hypothesis')
@@ -5416,6 +5420,7 @@ def test_resume_requires_both_masks_in_the_selected_directory(tmp_path):
             assert result['eos_dir'] == str(expected)
 
     check()
+    assert 'validity mask' not in caplog.text
 
 
 @pytest.mark.parametrize('existing', [False, True])

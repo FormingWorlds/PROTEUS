@@ -615,6 +615,7 @@ def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
     assert f'"{key}"' in msg and _RETIRED[key] in msg
     assert '`python tools/migrate_config_v3.py -- /runs/case.toml`' in msg
     assert 'typo' not in msg and 'Unrecognised' not in msg
+    assert msg.startswith('Retired configuration key in /runs/case.toml')
 
     both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
     unknown, retired = both.split('Retired configuration key')
