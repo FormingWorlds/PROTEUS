@@ -619,6 +619,62 @@ def test_an_update_that_starts_the_inner_core_counts_its_entropy_of_fusion():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does():
+    """The core after an update that a resume replays equals, bit for bit, the core after the
+    same update in the running loop: the temperature, the profile, the heat booked for the
+    ledger and the reference of the next call. The loop reads the core temperature from its
+    solution, the resume from the snapshot value."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_core import profile_key
+
+    T_CORE = 6053.74  # K, at the end of the last call
+    r_new, p_new, p_cen = GEOMETRY[1]
+    config = MagicMock()
+    config.interior_energetics.aragog.core_bc = 'core_module'
+    after = {}
+    for case in ('loop', 'resume'):
+        solver, interior_o = _core_solver()
+        before = solver._core_module_budget
+        solver._S0, solver._solution, solver._last_compression_J = np.ones(5), None, 0.0
+        interior_o.ic = 2
+        if case == 'loop':
+            solver.get_current_core_temperature = lambda: T_CORE
+            interior_o._core_t_end, interior_o._core_budget_end = T_CORE, before
+        else:
+            solver._T_core_init = T_CORE
+
+        def move(solver=solver):
+            """Put the solver on the new structure, as its reset does."""
+            solver._r_basic_flat = np.array([r_new, 3.5e6])
+            solver._P_basic_flat = np.array([p_new, 1.0e11])
+            solver._cache_bc_constants()
+
+        solver.reset = move
+        name = '_apply_structure_update' if case == 'loop' else '_replay_structure_update'
+        with (
+            patch.object(AragogRunner, 'update_structure'),
+            patch.object(AragogRunner, 'update_solver'),
+            patch.object(AragogRunner, '_refresh_entropy_eos'),
+        ):
+            row = {'P_center': p_cen, 'M_core': 1.93e24, 'Time': 322.0}
+            getattr(AragogRunner, name)(config, row, interior_o, 100.0)
+        after[case] = (
+            solver._T_core_init,
+            profile_key(solver._core_module_budget),
+            interior_o._core_struct_booked,
+            interior_o._core_t_end,
+            profile_key(interior_o._core_budget_end),
+        )
+
+    assert after['resume'] == after['loop']
+    # The update compresses the core: it warms by tens of K and moves off the old profile.
+    assert 10.0 < after['loop'][0] - T_CORE < 500.0
+    assert after['loop'][1] != after['loop'][4]
+    assert after['loop'][2] > 1.0e27  # J
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('override', 'expected'), [(5100.0, 5100.0), (None, 4999.0)], ids=['set_start', 'solution']
 )

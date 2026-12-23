@@ -1,15 +1,19 @@
-"""The core temperature table across a resume.
+"""The core module across a resume: its temperature table and a structure update that waits.
 
 A run of ``tests/integration/zalmoxis_aragog_calliope.toml`` with ``core_bc = 'core_module'``,
 ``temperature_mode = 'liquidus_super'`` and a structure update every 100 yr stops at 250 yr and
 resumes. PROTEUS keeps no state of the core table: each solve builds it from the row and the
 live core. A table built from the restored row and core of the resumed run must therefore
 equal, bit for bit, the table built from the stopped run at its last row.
+
+A second run of that config is cut between a structure update and the step that applies it to
+Aragog. The resumed run must give the rows of the uninterrupted run, bit for bit.
 """
 
 from __future__ import annotations
 
 import pathlib
+import shutil
 
 import numpy as np
 import pytest
@@ -99,3 +103,44 @@ def test_the_resumed_run_builds_the_core_table_of_the_stopped_run(tmp_path, monk
     for k in (0, 1):
         assert _equal(seen['tables'][k], end[k])
         assert not _equal(seen['canary'][k], end[k])
+
+
+@pytest.mark.physics_invariant
+def test_a_resume_at_a_waiting_structure_update_equals_the_uninterrupted_run(
+    tmp_path, monkeypatch
+):
+    """The structure is solved again at the end of a step, and Aragog takes the new mesh in the
+    next step. A resume from the files on disk between the two gives every later row of the
+    uninterrupted run with equal numbers in each column except the wall-clock ``runtime``. The
+    first new row holds the compression work of the update, which a resume that skips the
+    update books as 0 J."""
+    import proteus.interior_energetics.wrapper as wrapper
+
+    cut = {}
+    run_interior = wrapper.run_interior
+
+    def copy_at_the_update(dirs, config, hf_all, hf_row, *args, **kwargs):
+        """Copy the output folder before the first step that applies a structure update."""
+        if not cut and hf_all is not None:
+            last = hf_all.iloc[-1]
+            if last['Time'] > 50.0 and last['struct_ref_time'] == last['Time']:
+                shutil.copytree(tmp_path / 'whole', tmp_path / 'resumed')
+                cut['rows'] = len(hf_all)
+        return run_interior(dirs, config, hf_all, hf_row, *args, **kwargs)
+
+    monkeypatch.setattr(wrapper, 'run_interior', copy_at_the_update)
+    whole = _runner(tmp_path / 'whole', 200.0)
+    whole.start(resume=False, offline=True)
+    assert cut and len(whole.hf_all) >= cut['rows'] + 2
+
+    resumed = _runner(tmp_path / 'resumed', 200.0)
+    resumed.start(resume=True, offline=True)
+
+    columns = [c for c in whole.hf_all if c != 'runtime']
+    assert len(resumed.hf_all) == len(whole.hf_all)
+    for c in columns:
+        np.testing.assert_array_equal(
+            resumed.hf_all[c].to_numpy(), whole.hf_all[c].to_numpy(), err_msg=c
+        )
+    first_new = resumed.hf_all.iloc[cut['rows']]
+    assert abs(first_new['step_dE_compression_J']) > 1.0e26  # J, not the 0 of a skipped update

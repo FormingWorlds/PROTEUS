@@ -6043,7 +6043,8 @@ def test_a_resume_without_a_pending_update_sets_up_as_before():
         (True, 'spider', 'energy_balance', 0, False, None, True),
         (True, 'zalmoxis', 'energy_balance', 0, True, None, True),
         (True, 'zalmoxis', 'energy_balance', 1, False, 'a giant impact', True),
-        (True, 'zalmoxis', 'core_module', 0, False, "core_bc = 'core_module'", True),
+        (True, 'zalmoxis', 'core_module', 0, True, None, True),
+        (True, 'zalmoxis', 'core_module', 1, False, 'a giant impact', True),
         (True, 'zalmoxis', 'gradient', 0, False, "core_bc = 'gradient'", True),
         (True, 'zalmoxis', 'bower2018', 0, False, "core_bc = 'bower2018'", True),
         (True, 'zalmoxis', 'quasi_steady', 0, False, "core_bc = 'quasi_steady'", True),
@@ -6055,20 +6056,21 @@ def test_a_resume_without_a_pending_update_sets_up_as_before():
         'zalmoxis_resume',
         'impact_since_the_snapshot',
         'core_module',
+        'core_module_impact',
         'gradient',
         'bower2018',
         'quasi_steady',
         'nothing_pending',
     ],
 )
-def test_the_pending_update_is_replayed_for_a_plain_energy_balance_resume_only(
+def test_the_pending_update_is_replayed_for_a_core_that_carries_its_heat(
     caplog, resume, struct_module, core_bc, impacts_since, expected_found, warned_for, pending
 ):
     """A fresh run and a structure module other than Zalmoxis do not read the
     snapshot. A Zalmoxis resume returns what the search finds for its node count
-    with ``core_bc = 'energy_balance'`` and no giant impact since the snapshot
-    structure; any other core boundary condition, and an impact in between, give
-    None and one warning that names the reason. A search that finds nothing gives
+    with ``core_bc`` ``energy_balance`` or ``core_module`` and no giant impact since the
+    snapshot structure; any other core boundary condition, and an impact in between,
+    give None and one warning that names the reason. A search that finds nothing gives
     None without a warning in any mode."""
     from proteus.interior_energetics import aragog_resume
     from proteus.interior_energetics.aragog import AragogRunner
