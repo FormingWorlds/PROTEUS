@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from contextlib import nullcontext
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -620,29 +621,38 @@ def test_an_update_that_starts_the_inner_core_counts_its_entropy_of_fusion():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does():
+@pytest.mark.parametrize('t_core', [6053.74, 4527.0], ids=['liquid', 'inner_core'])
+def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does(t_core):
     """The core after an update that a resume replays equals, bit for bit, the core after the
-    same update in the running loop: the temperature, the profile, the heat booked for the
-    ledger and the reference of the next call. The loop reads the core temperature from its
-    solution, the resume from the snapshot value."""
-    from proteus.interior_energetics.aragog import AragogRunner
-    from proteus.interior_energetics.aragog_core import profile_key
+    same update in the running loop: the start vector of the next solve, the profile, the
+    inner core, the heat booked for the ledger and the reference of the next call. The loop
+    reads the core temperature [K] from its solution, the resume from the snapshot value."""
+    from aragog.solver.entropy_solver import EntropySolver
 
-    T_CORE = 6053.74  # K, at the end of the last call
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_core import _inner_core_mass, profile_key
+
     r_new, p_new, p_cen = GEOMETRY[1]
     config = MagicMock()
     config.interior_energetics.aragog.core_bc = 'core_module'
     after = {}
     for case in ('loop', 'resume'):
         solver, interior_o = _core_solver()
-        before = solver._core_module_budget
+        interior_o.ic, interior_o._last_entropy = 2, np.array([3100.0, 3050.0, 3000.0])
         solver._S0, solver._solution, solver._last_compression_J = np.ones(5), None, 0.0
-        interior_o.ic = 2
+        solver._n_stag, solver._core_bc, solver._dSdr_cmb_init = 3, 'core_module', -6.2e-9
+        solver.entropy_eos, solver._core_shell = None, lambda: None
+        solver._remap_entropy_to_current_mesh = np.copy
+        solver._resolve_dSdr_cmb_init = partial(EntropySolver._resolve_dSdr_cmb_init, solver)
+        solver.set_initial_entropy = partial(EntropySolver.set_initial_entropy, solver)
         if case == 'loop':
-            solver.get_current_core_temperature = lambda: T_CORE
-            interior_o._core_t_end, interior_o._core_budget_end = T_CORE, before
+            solver.get_current_core_temperature = lambda: t_core
+            interior_o._core_t_end = t_core
+            interior_o._core_budget_end = solver._core_module_budget
+            update = AragogRunner._apply_structure_update
         else:
-            solver._T_core_init = T_CORE
+            solver._T_core_init = t_core
+            update = AragogRunner._replay_structure_update
 
         def move(solver=solver):
             """Put the solver on the new structure, as its reset does."""
@@ -651,17 +661,19 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does()
             solver._cache_bc_constants()
 
         solver.reset = move
-        name = '_apply_structure_update' if case == 'loop' else '_replay_structure_update'
         with (
             patch.object(AragogRunner, 'update_structure'),
             patch.object(AragogRunner, 'update_solver'),
             patch.object(AragogRunner, '_refresh_entropy_eos'),
         ):
             row = {'P_center': p_cen, 'M_core': 1.93e24, 'Time': 322.0}
-            getattr(AragogRunner, name)(config, row, interior_o, 100.0)
+            update(config, row, interior_o, 100.0)
+        t_new = float(solver._S0[-1])
+        budget = solver._core_module_budget
         after[case] = (
-            solver._T_core_init,
-            profile_key(solver._core_module_budget),
+            solver._S0.tobytes(),
+            profile_key(budget),
+            _inner_core_mass(budget, t_new),
             interior_o._core_struct_booked,
             interior_o._core_t_end,
             profile_key(interior_o._core_budget_end),
@@ -669,9 +681,11 @@ def test_a_replayed_structure_update_carries_the_core_as_the_running_loop_does()
 
     assert after['resume'] == after['loop']
     # The update compresses the core: it warms by tens of K and moves off the old profile.
-    assert 10.0 < after['loop'][0] - T_CORE < 500.0
-    assert after['loop'][1] != after['loop'][4]
-    assert after['loop'][2] > 1.0e27  # J
+    _, profile, inner_core, booked, _, old_profile = after['loop']
+    assert 10.0 < t_new - t_core < 500.0
+    assert profile != old_profile
+    assert booked > 1.0e27  # J
+    assert (inner_core > 0.0) == (t_core < 5000.0)
 
 
 @pytest.mark.unit
