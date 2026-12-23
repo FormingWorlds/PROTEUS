@@ -2349,7 +2349,8 @@ def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validati
     data = np.loadtxt(path, delimiter=',', skiprows=5)
     zonal, sectoral = (data[data[:, 1] == m] for m in (0, 2))
     e = zonal[:, 0]
-    assert np.array_equal(e, sectoral[:, 0]) and 0.9 < e[0] < e[-1] == hansen.HANSEN_LIMIT
+    assert np.array_equal(e, sectoral[:, 0])
+    assert e.min() > 0.9 and e.max() == hansen.HANSEN_LIMIT
     monkeypatch.setattr(hansen, '_k_range_table', None)
     hansen.init_k_range_table(hansen._FULL_GRID[hansen._FULL_GRID >= 0.9])
     config = _make_config('aragog', 'star', 'sp1d')
