@@ -114,9 +114,14 @@ def test_the_pressure_of_a_frozen_planet_follows_the_loss_law(run, validation_pl
     t_law = t[0] + (p[0] - p) / law
     np.testing.assert_allclose(t, t_law, rtol=1e-10)
 
-    limited = np.isclose(p[1:] / p[:-1], 0.75, rtol=1e-10, atol=0.0)
-    i = int(np.argmax(limited))
-    assert i >= 5 and len(limited) - i >= 5 and np.all(limited[i:])
+    # The saved limit is the time in which F removes 1/4 of the gas that is left.
+    limit = hf['escape_dt_limit'].to_numpy()[first:]
+    np.testing.assert_allclose(limit[1:], 0.25 * p[1:] / law, rtol=1e-9)
+    assert limit[0] == 0.0
+    limited = np.diff(t)[1:] > (1.0 - 1e-9) * limit[1:-1]
+    first_limited = int(np.argmax(limited))
+    assert 5 <= first_limited <= len(limited) - 5 and np.all(limited[first_limited:])
+    np.testing.assert_allclose(p[2:][limited] / p[1:-1][limited], 0.75, rtol=1e-10)
     assert p[-1] <= P_STOP < p[-2]
 
     def figure():

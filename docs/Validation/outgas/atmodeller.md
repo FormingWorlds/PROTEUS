@@ -253,7 +253,7 @@ The terms of this case:
 **Known limit.**
 
 - It is one run of one planet, and the starts cover 2310.5 to 2641 yr.
-- The escape step cap (`escape.step_max_frac` = 0.5) limits escape on nearly every trace row, so the cap, not the escape rate, sets the times of the run. The rates per factor of 10 in oxygen do not depend on time.
+- In the stored run the escape step cap (`escape.step_max_frac` = 0.5) limits escape on nearly every trace row, so the cap, not the escape rate, sets its times. The rates per factor of 10 in oxygen do not depend on time.
 - The run never reaches 10$^6$ kg of oxygen, so it does not test the status 19 stop. Unit tests in `tests/test_proteus.py` and `tests/utils/test_terminate.py` cover that stop.
 - The test does not bound how much the run amplifies the kick of a start: a tolerance of 10$^{-4}$ on a kick of 10$^{-12}$ allows an amplification of up to about 10$^{8}$.
 - The test reads stored rows, so it checks the code that wrote them (the commit in the field `run.commit` of the data file), not the code under test, until the run is stored again. The integration tests in `tests/integration/test_integration_o_trace_atmodeller.py` run the outgassing step of the code under test on the stored rows of the 1 and 10 Earth-mass cases. The unit tests in `tests/escape/test_o_trace_constraint.py` run its escape step on the 1 Earth-mass row.

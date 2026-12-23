@@ -324,8 +324,9 @@ class Escape:
         all. A larger value lets one step take more of what is left, so a
         reduced case draws its reservoir down in fewer and coarser steps. Each
         step with escape also limits the next one to the time in which its rate
-        removes this share of the mass left, so a constant rate loses its full
-        mass at every setting.
+        removes this share of the mass left, down to the floor that
+        ``step_dt_floor_frac`` sets. The first step with escape, or one on which
+        the rate jumps, can still ask for more; the cap holds that excess back.
     step_dt_floor_frac: float
         How far below ``params.dt.minimum`` escape may shorten a step. Where the
         rate asks for a step below this floor, the cap holds the loss back and it

@@ -643,10 +643,11 @@ def next_step(
         allowed = max(esc_dt_limit, esc_floor)
         if allowed < dtswitch:
             log.info(
-                'Time-stepping: escape limits dt to %.2e yr instead of %.2e yr, which keeps '
-                'the loss within the per-step cap',
+                'Time-stepping: escape limits dt to %.2e yr instead of %.2e yr; the last rate '
+                'removes the per-step cap in %.2e yr',
                 allowed,
                 dtswitch,
+                esc_dt_limit,
             )
             dtswitch = allowed
         if esc_dt_limit < esc_floor:

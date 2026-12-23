@@ -1563,13 +1563,17 @@ def test_a_rate_that_falls_with_the_reservoir_decays_exponentially_for_every_cap
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('max_frac', [0.25, 0.10, 0.05])
 def test_a_rate_that_jumps_is_above_the_cap_for_one_step(max_frac):
-    """The limit comes from the last rate, so a rate that rises 20 times is cut on 1 step."""
-    mass, slow = 8.0e22, 4.0e19  # [kg], [kg yr-1]
+    """The limit comes from the last rate, so a rate that rises 200 times is cut on 1 step."""
+    mass, slow = 8.0e22, 4.0e18  # [kg], [kg yr-1]
     left, fracs = _drain(
-        lambda m: slow if m > 0.97 * mass else 20.0 * slow, max_frac, 100.0, mass=mass, dt=20.0
+        lambda m: slow if m == mass else 200.0 * slow, max_frac, 150.0, mass=mass, dt=20.0
     )
-    assert 0.0 < left < 0.9 * mass
-    assert np.count_nonzero(fracs > max_frac * (1.0 + 1e-9)) == 1
+    assert fracs[0] == pytest.approx(0.001, rel=1e-9) and fracs[1] > 1.0
+    np.testing.assert_allclose(fracs[2:-1], max_frac, rtol=1e-9)
+    # 20 yr at the slow rate, 100 yr that lose the cap, and 30 yr at the fast rate.
+    assert left == pytest.approx(
+        0.999 * mass * (1.0 - max_frac) - 30.0 * 200.0 * slow, rel=1e-9
+    )
 
 
 @pytest.mark.physics_invariant

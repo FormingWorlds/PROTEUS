@@ -246,59 +246,59 @@ def limit_escape_step(
 
     frac = requested / escapable
     hf_row['esc_clamp_frac'] = frac
-    if frac <= max_frac:
-        return requested
-
     allowed = max_frac * escapable
-    log.warning(
-        'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
-        '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
-        requested,
-        frac,
-        escapable,
-        allowed,
-        max_frac,
-    )
-    return allowed
+    # A step sized on the cap asks for it within round-off, which is no excess.
+    if frac > max_frac * (1.0 + 1e-9):
+        log.warning(
+            'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
+            '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
+            requested,
+            frac,
+            escapable,
+            allowed,
+            max_frac,
+        )
+    return min(requested, allowed)
 
 
 def escape_dt_limit(
-    clamp_frac: float,
+    requested: float,
+    left: float,
     dt: float,
     max_frac: float = ESCAPE_STEP_MAX_FRAC,
 ) -> float:
     """Longest next step [yr] on which the present escape rate stays within the cap.
 
-    A step of length ``dt`` asked for the share ``clamp_frac`` = R dt / M of the reservoir M,
-    at the rate R, and removed at most ``max_frac`` of it. The rate then takes ``max_frac`` of
-    the mass left, M (1 - min(clamp_frac, max_frac)), in::
+    The step of length ``dt`` asked for the mass ``requested``, so the rate is
+    ``requested / dt``. It takes the share ``max_frac`` of the mass that is left in::
 
-        dt_limit = dt * max_frac * (1 - min(clamp_frac, max_frac)) / clamp_frac
+        dt_limit = max_frac * left / (requested / dt)
 
-    So a constant rate removes its full mass on every later step. The limit also holds below
-    the cap: without it, the step after a small request can be as long as
+    The limit also holds after a small request: without it, the next step can be as long as
     ``params.dt.minimum`` and ask for many times the reservoir. A weak loss gives a limit far
-    above any step. The step does not go below the floor of ``escape.step_dt_floor_frac``.
+    above any step. :func:`proteus.interior_energetics.timestep.next_step` applies the floor of
+    ``escape.step_dt_floor_frac``.
 
     Parameters
     ----------
-    clamp_frac : float
-        Requested loss as a fraction of the reservoir [1], see :func:`limit_escape_step`.
+    requested : float
+        Mass that the rate asked for over ``dt``, before the cap [kg].
+    left : float
+        Escapable mass left after the step [kg].
     dt : float
         Length of the step that made the request [yr].
     max_frac : float
-        Largest share of the reservoir one step may remove [1].
+        Largest share of the reservoir one step may remove, above 0 and at most 1 [1].
 
     Returns
     -------
     dt_limit : float
         Longest next step [yr], infinite without a loss. Never 0, which the helpfile stores
-        for no limit: with ``max_frac`` = 1 a capped step leaves nothing to size a step on.
+        for no limit, also when ``max_frac`` = 1 leaves nothing in the reservoir.
     """
-    if not (np.isfinite(clamp_frac) and np.isfinite(dt)) or clamp_frac <= 0.0 or dt <= 0.0:
+    if not np.all(np.isfinite([requested, left, dt])) or requested <= 0.0 or dt <= 0.0:
         return float('inf')
-    left = 1.0 - min(clamp_frac, max_frac)
-    return max(dt * max_frac * left / clamp_frac, sys.float_info.min)
+    return max(float(dt) * (max_frac * float(left) / float(requested)), sys.float_info.min)
 
 
 def run_escape_module(
@@ -461,13 +461,6 @@ def run_escape(
         elements=elements,
     )
 
-    # Keep the next step within the cap at this rate. Set on every call, so a step
-    # that removes nothing clears the limit of an earlier one.
-    if interior_o is not None:
-        interior_o.escape_dt_limit = escape_dt_limit(
-            float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
-        )
-
     from proteus.outgas.trapping import unreachable_mass
 
     before_kg = readable_total(hf_row)
@@ -542,6 +535,12 @@ def run_escape(
     check_reported_loss(hf_row, dt, max_frac, before_kg, elements)
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
+
+    # Keep the next step within the cap at this rate; a step without a loss sets no limit.
+    if interior_o is not None:
+        asked = requested_loss(hf_row, dt, elements) if removed_kg > 0.0 else 0.0
+        left = asked / (hf_row['esc_clamp_frac'] or 1.0) - (before_kg - readable_total(hf_row))
+        interior_o.escape_dt_limit = escape_dt_limit(asked, left, dt, max_frac=max_frac)
 
 
 def check_reported_loss(

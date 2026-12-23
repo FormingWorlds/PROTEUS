@@ -58,12 +58,12 @@ If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
 The default value of zero disables the limit immediately.
 
-On each step with escape, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years). On a longer step, the same escape rate would remove more than the share `escape.step_max_frac` of the reservoir.
+On each step with escape, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years). On a longer step, the same escape rate would ask for more than the share `escape.step_max_frac` of the mass that is left.
 The controller applies the escape timestep floor to this value.
 An impact can shift the time in the row without changing the step length used by escape.
 A restart therefore uses the saved limit from the last complete snapshot.
 The first step uses this limit even if you change the escape settings at restart.
-Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
+Zero means that no limit applies, because the last step lost no mass. If the column is absent, PROTEUS warns and uses zero.
 
 ### Resuming a run with star-planet tides
 
