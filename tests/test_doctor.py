@@ -2620,11 +2620,12 @@ class TestUpdateEntry:
         assert 'Dry run' not in out
 
     @pytest.mark.parametrize('dry_run', [True, False])
-    def test_a_failure_without_an_automatic_fix_fails_only_the_real_run(self, dry_run):
+    def test_a_failure_without_an_automatic_fix_fails_only_the_real_run(self, capsys, dry_run):
         """A dry run reports True, also when no check has a fix that it could run."""
         manual = CheckResult('CVODE', 'environment', FAIL, 'missing', 'by hand', False)
         with patch('proteus.doctor.run_all_checks', return_value=[manual]):
             assert update_entry(dry_run=dry_run) is dry_run
+        assert 'none of them have an automatic fix' in capsys.readouterr().out
 
     def test_dry_run_lists_fixes_without_executing(self, capsys):
         """Dry run lists the fixable commands but executes none of them."""
