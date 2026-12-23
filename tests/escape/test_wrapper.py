@@ -2586,7 +2586,8 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
     reports a wind of pure hydrogen at 1e3 kg/s for 1000 yr, 3.16e13 kg. The
     whole-planet hydrogen total falls by that mass and oxygen keeps its total;
     the water that lost its hydrogen leaves its oxygen in the atmosphere, held
-    for the outgassing step as O2. The trapped hydrogen is not touched.
+    for the outgassing step as O2. The trapped hydrogen is not touched. The limit of
+    the next step counts the water that is left, without 1e20 kg of silicon vapour.
     """
     from proteus.escape.wrapper import run_escape
     from proteus.outgas.fractionated_debit import FROZEN_DEBIT_KEY as ATM_DEBIT_KEY
@@ -2606,6 +2607,8 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
             'O_kg_atm': m_o,
             'H_kg_total': m_h + 1e20,
             'O_kg_total': m_o + 9e20,
+            'Si_kg_atm': 1e20,
+            'Si_kg_total': 1e23,
         }
     )
 
@@ -2626,10 +2629,13 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
         outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),
     )
     before_h, before_o = row['H_kg_total'], row['O_kg_total']
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
     with patch('proteus.escape.dispatcher.run_dispatcher', side_effect=fake_dispatch):
-        run_escape(config, row, dt=dt, atmosphere_only=True)
+        run_escape(config, row, dt=dt, atmosphere_only=True, interior_o=interior_o)
 
     lost = 1e3 * secs_per_year * dt
+    left = 1e20 - lost
+    assert interior_o.escape_dt_limit == pytest.approx(0.25 * left / lost * dt, rel=1e-9)
     assert before_h - row['H_kg_total'] == pytest.approx(lost, rel=1e-9)
     assert row['O_kg_total'] == pytest.approx(before_o, rel=1e-12)
     assert row['esc_step_kg'] == pytest.approx(lost, rel=1e-9)
