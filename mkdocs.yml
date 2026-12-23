@@ -95,6 +95,7 @@ nav:
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
+          - Solid mantle below 300 K (aragog.py): Validation/interior_energetics/cold_mantle.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md

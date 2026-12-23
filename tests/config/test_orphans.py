@@ -626,7 +626,8 @@ def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
     only contains the name of a retired one is unknown."""
     for key in ('planet.mass_total', 'interior_struct.zalmoxis.lowt_extension2'):
         msg = format_orphan_message([key], 'case.toml')
-        assert 'migrate_config' not in msg and 'typos' in msg
+        assert 'migrate_config' not in msg
+        assert key in msg and 'typos' in msg
 
 
 # ---------------------------------------------------------------------------

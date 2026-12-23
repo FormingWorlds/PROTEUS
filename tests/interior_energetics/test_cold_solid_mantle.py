@@ -26,10 +26,16 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 T_START = 400.0  # [K]
 FLUX = 40.0  # surface heat flux [W/m2]
 END = 7.0e5  # [yr]
+TIMES = np.linspace(0.0, END, 36)  # [yr]
+LEVELS = (2e9, 5e10, 1.4e11)  # plotted pressures [Pa]
 
 
 def _column(solid, liquid, folder):
-    """Solution of the cooling column on tables built from the P-T files ``solid`` and ``liquid``."""
+    """Solver of the cooling column on tables built from the P-T files ``solid`` and ``liquid``.
+
+    The tolerance of 1e-9 keeps the effect of round-off on the temperatures below 1e-5 K, a
+    small part of the tolerance of the stored plot.
+    """
     from aragog.eos.entropy import EntropyEOS
     from aragog.solver.entropy_solver import EntropySolver
     from zalmoxis import eos_export
@@ -46,8 +52,9 @@ def _column(solid, liquid, folder):
     bc.outer_boundary_condition, bc.outer_boundary_value = 4, FLUX
     bc.inner_boundary_condition, bc.core_bc = 2, 'quasi_steady'
     energy.convection, energy.kappah_floor = False, 0.0
-    p.phase_solid.thermal_conductivity = 1.0e7  # [W/m/K]: 8 K across the mantle
+    p.phase_solid.thermal_conductivity = 1.0e7  # [W/m/K]: at most 13 K within a phase
     p.mesh.number_of_nodes, p.solver.end_time = 40, END
+    p.solver.atol = p.solver.rtol = 1e-9
     solver = EntropySolver(p, entropy_eos=EntropyEOS(folder))
     solver.initialize()
     return solver
@@ -59,7 +66,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
     """A solid mantle that loses 40 W/m2 cools from 400 K to 160-250 K in 7e5 yr.
 
     The heat that leaves equals the integral of rho Cp dT over the PALEOS solid rows within
-    0.2 % at 5 times, and at every solver time the temperature of each level is that of the
+    0.2 % every 0.02 Myr, and at these times the temperature of each level is that of the
     PALEOS rows at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and 7.5 K above.
     On tables without the states below 297 K no level cools below 297 K, and the run leaves
     the tables before its end.
@@ -67,6 +74,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
     Reference: the PALEOS MgSiO3 solid table (Attia et al. 2026,
     https://doi.org/10.1051/0004-6361/202660790).
     """
+    from scipy.interpolate import CubicSpline
     from zalmoxis import eos_export
 
     paths = _installed_tables()
@@ -95,9 +103,11 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
         S_rows = np.array([rows('s', p, T_axis) for p in P])
         solver.set_initial_entropy(S_rows[:, at_start])
         solver.solve()
-        S = solver._solution.y[: P.size]
+        t, new = np.unique(solver._solution.t, return_index=True)
+        times = TIMES[TIMES <= t[-1]]
+        S = CubicSpline(t, solver._solution.y[: P.size, new], axis=1)(times)
         T = np.array([np.ravel(solver.entropy_eos.temperature(P, s)) for s in S.T]).T
-        runs[name] = (solver._solution.t, S, T)
+        runs[name] = (times, S, T)
     t, S, T = runs['cold']
     assert t[-1] == END
     T_rows = np.array([np.interp(s, s_rows, T_axis) for s, s_rows in zip(S, S_rows)])
@@ -112,10 +122,10 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
     content = np.column_stack([np.zeros(P.size), content])
     volume = np.ravel(solver._volume_flat)
     area = 4.0 * np.pi * 6.371e6**2
-    k = np.searchsorted(t, END * np.array([0.2, 0.4, 0.6, 0.8, 1.0]))
-    kept = np.array([np.interp(T_i[k], T_axis, c) for T_i, c in zip(T_rows, content)])
+    kept = np.array([np.interp(T_i, T_axis, c) for T_i, c in zip(T_rows, content)])
     lost = volume @ (content[:, [at_start]] - kept)
-    np.testing.assert_allclose(lost, FLUX * area * t[k] * Julian_year, rtol=2e-3)
+    out = FLUX * area * t * Julian_year
+    np.testing.assert_allclose(lost[1:], out[1:], rtol=2e-3)
 
     t_warm, _, T_warm = runs['warm']
     assert t_warm[-1] < END and T_warm.min() > 297.0
@@ -125,16 +135,16 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(tmp_path, valida
 
         fig, (ax, ax2) = plt.subplots(2, 1, figsize=(6, 7), sharex=True)
         ink = plt.rcParams['text.color']
-        for color, p in zip(('C0', 'C1', 'C2'), (2e9, 5e10, 1.4e11)):
+        for color, p in zip(('C0', 'C1', 'C2'), LEVELS):
             i = np.abs(P - p).argmin()
-            ax.plot(t[::4] / 1e6, T[i, ::4], color=color, label=f'{P[i] / 1e9:.0f} GPa')
-            ax.plot(t_warm[::4] / 1e6, T_warm[i, ::4], '--', color=color)
-            ax.plot(t[k] / 1e6, T_rows[i, k], 'o', color=color, ms=5)
+            ax.plot(t / 1e6, T[i], color=color, label=f'{P[i] / 1e9:.0f} GPa')
+            ax.plot(t_warm / 1e6, T_warm[i], '--', color=color)
+            ax.plot(t[::7] / 1e6, T_rows[i, ::7], 'o', color=color, ms=5)
         ax.plot([], [], 'o', color=ink, ms=5, label='PALEOS rows')
         ax.plot([], [], '--', color=ink, label='tables from 297 K')
         ax.set_ylabel('Temperature [K]')
-        ax2.plot(t[::4] / 1e6, FLUX * area * t[::4] * Julian_year / 1e29, color=ink)
-        ax2.plot(t[k] / 1e6, lost / 1e29, 'o', color=ink, ms=5)
+        ax2.plot(t / 1e6, out / 1e29, color=ink)
+        ax2.plot(t[::7] / 1e6, lost[::7] / 1e29, 'o', color=ink, ms=5)
         ax2.set_ylabel(r'Heat lost [$10^{29}$ J]')
         ax2.set_xlabel('Time [Myr]')
         legend = fig.legend(loc='lower center', ncol=3, fontsize='small')
