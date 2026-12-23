@@ -113,6 +113,7 @@ def test_both_solves_take_the_floored_temperature(caplog, source, solver):
     """Both CALLIOPE entry points get T_floor for a T_magma below it, with one clip warning."""
     config = _element_mode_config({})
     config.planet.fO2_source = source
+    config.outgas.mass_thresh = 1.0e16
     T_floor = config.outgas.T_floor
     hf_row = dict(_surface_pressure_hf_row(), T_magma=T_floor - 100)
     result = {'fO2_shift_derived': 0.0, 'O_res': 0.0}

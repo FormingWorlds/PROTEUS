@@ -966,6 +966,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
 
     p = _make_proteus_instance(tmp_path)
     p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
+    p.hf_row.update(esc_rate_total=1.0e5, esc_rate_H=9.0e4, esc_rate_N=1.0e4)
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
     p.desiccated, p.crystallized = desiccated, False
@@ -977,6 +978,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     assert p.interior_o.escape_dt_limit == np.inf
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
+    assert {v for k, v in p.hf_row.items() if k.startswith('esc_rate_')} == {0.0}
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 
 
@@ -6878,7 +6880,7 @@ def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     p = _make_resume_main_loop_proteus(tmp_path, interior_module=interior_module)
     p.config.outgas.module = 'atmodeller'
     p.config.planet.fO2_source = 'from_O_budget'
-    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.mass_thresh, p.config.params.stop.escape.p_stop = 1e16, 3.0
     p.config.outgas.T_floor = 0.0
     p.config.params.out.plot_mod = None
     p.config.params.out.archive_mod = None
