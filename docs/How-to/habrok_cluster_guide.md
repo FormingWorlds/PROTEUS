@@ -66,7 +66,7 @@ Anything written to `output/` will then be stored inside the `/scratch` partitio
 
 ## Resource limits
 
-Each PROTEUS simulation should be allocated at least 2 GB of memory - ideally 3 GB.
+A run with AGNI, Aragog and Zalmoxis needs about 5 GiB of memory at its peak, so ask for 6 GB. [Memory of a run](usage_memory.md) gives measured values and 3 variables that lower them.
 Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to a maximum of 10 days on the "regular" node partition.
 The parallel and GPU partitions are limited to 5 and 3 days respectively; they should be avoided since PROTEUS will not benefit from these.
 
@@ -92,7 +92,7 @@ Create `run_proteus.sh`:
 ```bash
 #!/bin/bash
 #SBATCH --job-name=proteus
-#SBATCH --mem-per-cpu=3G
+#SBATCH --mem-per-cpu=6G
 #SBATCH --time=1-00:00:00          # up to 10 days on the regular partition
 
 # A batch shell does not source ~/.bashrc, so set up the environment explicitly.
