@@ -50,9 +50,8 @@ COOLING_CASES = {3, 4, 12, 17}
 REFUSED = {
     'norma': (
         r'norma: limit: \S+ holds \d+ CPUs; \d+ more passes the bot limit of \d+',
-        r'norma: limit: the fleet holds \d+ CPUs; \d+ more passes the fleet limit of \d+',
-        r'norma: limit: the bots without a set share \d+ CPUs and hold \d+; '
-        r'(\d+ more go to earlier jobs in the line; )?\d+ more is too much'
+        r'norma: limit: the fleet holds \d+ CPUs; '
+        r'(\d+ more go to earlier jobs in the line; )?\d+ more passes the fleet limit of \d+'
         r'(\nnorma: position \d+ in the line( after [^;\n]+)?; repeat this command every '
         r'\d+ minutes, \d+ minutes without a request end the place)?',
         r'norma: limit: \d+ CPUs would stay free for other groups; '
