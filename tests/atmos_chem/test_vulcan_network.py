@@ -142,8 +142,12 @@ def test_the_check_stops_exactly_for_a_kept_result_of_another_network():
     )
     def check(stored, replaced, key):
         names = {1.0: '1p000', 12.32: '12p320', 500.0: '500p000', 1.0e6: '1000000p000'}
-        files = {f'{names[t]}_chem.nc': record for t, record in stored.items()}
-        kept = [record or OLD for t, record in stored.items() if t not in replaced]
+        files = {f'{names[t]}_chem.nc': record for t, record in sorted(stored.items())}
+        other = [
+            f'{names[t]}_chem.nc'
+            for t, record in sorted(stored.items())
+            if t not in replaced and (record or OLD) != NETWORK_FILES[key]
+        ]
         with patch(
             'proteus.atmos_chem.vulcan_network.stored_networks', return_value=files
         ) as reader:
@@ -152,10 +156,11 @@ def test_the_check_stops_exactly_for_a_kept_result_of_another_network():
                 message = None
             except ValueError as exc:
                 message = str(exc)
-            assert (message is not None) is any(file != NETWORK_FILES[key] for file in kept)
+            assert (message is not None) is bool(other)
             named = message and re.search(r"network = '(\w+)' and \S+ = (true|false)", message)
             if named:
                 first = re.search(r'data/(\S+_chem.nc)', message)[1]
+                assert first == other[0]
                 reader.return_value = {first: files[first]}
                 check_stored_networks(_config(named[1], named[2] == 'true'), 'data')
 

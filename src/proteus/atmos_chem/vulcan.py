@@ -206,7 +206,7 @@ def network_settings(config: Config) -> tuple[str, list, list, list] | None:
             sct_arr = ['H2', 'O2', 'N2', 'CO2']
             ele_arr = ['H', 'O', 'C', 'N']
 
-        case 'SNCHO' | 'SNCHO_2024':
+        case _:  # SNCHO and SNCHO_2024
             plt_arr = [
                 'H2',
                 'H',
