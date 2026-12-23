@@ -1889,7 +1889,7 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
     assert gaps[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
 
 
-@pytest.mark.parametrize('struct', ['zalmoxis', 'spider'])
+@pytest.mark.parametrize('struct', ['zalmoxis', 'spider', 'dummy'])
 def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
     """Each step releases the mantle text tables after its structure update, which can read
     them, and before the atmosphere loads its own tables; without Zalmoxis nothing is released."""
@@ -1926,7 +1926,10 @@ def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, s
 
 def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
     """The first atmosphere solve is in the init stage, so each step from the first one on
-    releases the tables before the outgassing, which the atmosphere follows."""
+    releases the tables after its interior solve, which can read them, and before the
+    outgassing, which the atmosphere follows."""
+    from proteus.interior_energetics import wrapper
+
     steps = []
     p = _make_main_loop_proteus(
         tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
@@ -1935,8 +1938,11 @@ def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
     p.config.interior_struct.zalmoxis.update_interval = 0
     p.config.interior_struct.zalmoxis.equilibrate_init = False
 
+    def note(name):
+        steps.append((name, wrapper.run_interior.call_count, p.init_stage))
+
     def outgas(hf_row, step):
-        steps.append(('outgas', p.init_stage))
+        note('outgas')
         return _write_post_outgas_row(hf_row, step, vapour=False)
 
     with (
@@ -1944,13 +1950,13 @@ def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
         patch('proteus.interior_struct.zalmoxis.set_core_target_at_init_end'),
         patch(
             'proteus.utils.memory.release_mantle_text_tables',
-            side_effect=lambda: steps.append(('release', p.init_stage)),
+            side_effect=lambda: note('release'),
         ),
     ):
         _run_main_loop_recording_mass(p, stop_at_loop=6, rows=[], row_writer=outgas)
-    names, stages = zip(*steps)
-    assert names == ('release', 'outgas') * (len(steps) // 2)
-    assert stages[:10] == (True,) * 8 + (False,) * 2
+    assert steps[:10] == [
+        (name, solves, solves < 5) for solves in range(1, 6) for name in ('release', 'outgas')
+    ]
 
 
 @pytest.mark.unit
