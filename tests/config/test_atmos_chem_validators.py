@@ -124,6 +124,34 @@ def test_atmos_chem_photo_off_accepted_for_the_networks_without_sulfur(network):
         Vulcan(network=f'{network}_2024')
 
 
+def test_atmos_chem_network_accepts_four_names_and_nothing_else():
+    """Over text and values of a wrong type, only the four network names pass, and the sulfur
+    networks need photochemistry; the default is SNCHO, the network of 2025."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    names = ('CHO', 'NCHO', 'SNCHO', 'SNCHO_2024')
+    near = ('sncho', 'SNCHO_2025', 'SNCHO ', '', 'none')
+    wrong = st.one_of(st.none(), st.booleans(), st.integers(), st.floats(), st.text())
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(value=st.sampled_from(names + near) | wrong, photo_on=st.booleans())
+    def check(value, photo_on):
+        if value not in names:
+            with pytest.raises(ValueError, match='network'):
+                Vulcan(network=value)
+            return
+        vulcan = Vulcan(network=value)
+        if photo_on or 'S' not in value:
+            chem = AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+            assert (chem.vulcan.network, chem.photo_on) == (value, photo_on)
+        else:
+            with pytest.raises(ValueError, match=f"photo_on = false.*'{value}'"):
+                AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+
+    check()
+    assert Vulcan().network == 'SNCHO'
+
+
 @pytest.mark.unit
 def test_atmos_chem_times_accepts_end_all_and_a_list_of_years():
     """'end' and 'all' are kept as strings; a list of times [yr] is kept in

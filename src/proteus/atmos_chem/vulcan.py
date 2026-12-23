@@ -11,6 +11,7 @@ import numpy as np
 # Import PROTEUS
 from proteus.atmos_chem.common import chem_csv_name, escape_atom_fluxes, snapshot_star_file
 from proteus.atmos_chem.vulcan_agni import VULCAN_TMP_FLOOR
+from proteus.atmos_chem.vulcan_network import NETWORK_FILES
 from proteus.atmos_clim.common import read_atmosphere_data
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
@@ -186,31 +187,26 @@ def network_settings(config: Config) -> tuple[str, list, list, list] | None:
     ----------
     settings : tuple or None
         Network file name, elements of the network, species to plot and
-        scattering species. None if the network is not recognised.
+        scattering species. None if VULCAN has no such network.
     """
-    match config.atmos_chem.vulcan.network:
+    network, photo_on = config.atmos_chem.vulcan.network, config.atmos_chem.photo_on
+    network_file = NETWORK_FILES.get((network, photo_on))
+    if network_file is None:
+        log.error(f"VULCAN has no network '{network}' with photo_on = {photo_on}")
+        return None
+
+    match network:
         case 'CHO':
             ele_arr = ['H', 'O', 'C']
             plt_arr = ['H2', 'H', 'H2O', 'CH4', 'CO', 'CO2', 'C2H2']
             sct_arr = ['H2', 'O2', 'CO2']
-            if config.atmos_chem.photo_on:
-                network_file = 'CHO_photo_network.txt'
-            else:
-                network_file = 'CHO_thermo_network.txt'
 
         case 'NCHO':
             plt_arr = ['H2', 'H', 'H2O', 'CH4', 'CO', 'CO2', 'C2H2', 'NH3', 'N2']
             sct_arr = ['H2', 'O2', 'N2', 'CO2']
             ele_arr = ['H', 'O', 'C', 'N']
-            if config.atmos_chem.photo_on:
-                network_file = 'NCHO_photo_network.txt'
-            else:
-                network_file = 'NCHO_thermo_network.txt'
 
-        case 'SNCHO':
-            if not config.atmos_chem.photo_on:
-                log.error('VULCAN has no SNCHO network without photochemistry')
-                return None
+        case 'SNCHO' | 'SNCHO_2024':
             plt_arr = [
                 'H2',
                 'H',
@@ -227,11 +223,6 @@ def network_settings(config: Config) -> tuple[str, list, list, list] | None:
             ]
             sct_arr = ['H2', 'O2', 'N2', 'CO2']
             ele_arr = ['H', 'O', 'C', 'N', 'S']
-            network_file = 'SNCHO_photo_network.txt'
-
-        case _:
-            log.error(f"Network not recognised: '{config.atmos_chem.vulcan.network}'")
-            return None
 
     return network_file, ele_arr, plt_arr, sct_arr
 
@@ -651,7 +642,10 @@ def run_vulcan(
         }
         if not conden:
             log.warning(f"Network '{network_file}' has no condensation VULCAN supports")
-        log.debug(f'Condensing species: {list(conden.keys())}')
+        else:
+            log.info(
+                f'    VULCAN condenses {", ".join(conden)}; the evolution does not see this'
+            )
     elif vcfg.use_settling:
         log.warning('VULCAN settling has no effect without condensation')
     vcfg.start_conden_time = 1e10

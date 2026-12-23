@@ -88,6 +88,7 @@ from proteus.atmos_chem.vulcan import (  # noqa: E402
     read_vulcan_netcdf,
     run_vulcan,
 )
+from proteus.atmos_chem.vulcan_network import NETWORK_FILES  # noqa: E402
 from proteus.utils.constants import CHEM_CONDENSATE_DENSITY  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -99,8 +100,8 @@ def _vulcan_mock_in_sys_modules(tmp_path_factory, monkeypatch):
     sys.modules for each test, whatever another test file left there. THERMO_DIR is a
     stand-in folder with an empty file for each network PROTEUS selects."""
     thermo = tmp_path_factory.mktemp('thermo')
-    for name in ('CHO_photo', 'CHO_thermo', 'NCHO_photo', 'NCHO_thermo', 'SNCHO_photo'):
-        (thermo / f'{name}_network.txt').touch()
+    for name in NETWORK_FILES.values():
+        (thermo / name).touch()
     monkeypatch.setattr(mock_vulcan_package.paths, 'THERMO_DIR', str(thermo))
     with patch.dict(sys.modules, {'vulcan': mock_vulcan_package}):
         yield
@@ -353,7 +354,7 @@ def test_run_vulcan_refuses_non_agni_atmosphere(tmp_path):
 
 @pytest.mark.unit
 def test_run_vulcan_unrecognised_network_returns_false_before_solver(tmp_path):
-    """Only CHO, NCHO and SNCHO are implemented; another name returns False
+    """A network name that PROTEUS has no file for returns False
     before the solver runs, so no result file appears."""
     result, _, _ = _run(tmp_path, _make_mock_config(network='INVALID'), _make_mock_hf_row())
 
@@ -378,7 +379,10 @@ def test_run_vulcan_without_the_network_file_names_the_clone_install(tmp_path, m
 
 @pytest.mark.parametrize(
     'network,photo_on,expected',
-    [('NCHO', False, 'NCHO_thermo_network.txt'), ('SNCHO', True, 'SNCHO_photo_network.txt')],
+    [
+        ('NCHO', False, 'NCHO_thermo_network.txt'),
+        ('SNCHO', True, 'SNCHO_photo_network_2025.txt'),
+    ],
     ids=['ncho_without_photochemistry', 'sncho_photochemical'],
 )
 def test_compile_network_compiles_the_network_file_the_runs_use(network, photo_on, expected):
@@ -416,11 +420,12 @@ def test_compile_network_without_the_network_file_compiles_nothing(tmp_path, mon
         ('CHO', ['H', 'O', 'C']),
         ('NCHO', ['H', 'O', 'C', 'N']),
         ('SNCHO', ['H', 'O', 'C', 'N', 'S']),
+        ('SNCHO_2024', ['H', 'O', 'C', 'N', 'S']),
     ],
 )
 def test_run_vulcan_network_selection(tmp_path, network, expected_elements):
     """Each network has its own element list: CHO, NCHO adds nitrogen, SNCHO
-    adds sulfur. The network file follows the network and photochemistry."""
+    adds sulfur."""
     config = _make_mock_config(network=network)
     config.atmos_chem.vulcan.make_funs = False
 
@@ -428,7 +433,7 @@ def test_run_vulcan_network_selection(tmp_path, network, expected_elements):
 
     assert result is True
     assert vcfg.atom_list == expected_elements
-    assert Path(vcfg.network).name == f'{network}_photo_network.txt'
+    assert Path(vcfg.network).name == NETWORK_FILES[network, True]
 
 
 @pytest.mark.unit
@@ -439,15 +444,16 @@ def test_run_vulcan_network_selection(tmp_path, network, expected_elements):
         ('CHO', False, 'CHO_thermo_network.txt'),
         ('NCHO', True, 'NCHO_photo_network.txt'),
         ('NCHO', False, 'NCHO_thermo_network.txt'),
-        ('SNCHO', True, 'SNCHO_photo_network.txt'),
+        ('SNCHO', True, 'SNCHO_photo_network_2025.txt'),
+        ('SNCHO_2024', True, 'SNCHO_photo_network.txt'),
     ],
-    ids=['CHO_photo', 'CHO_thermo', 'NCHO_photo', 'NCHO_thermo', 'SNCHO_photo'],
+    ids=['CHO_photo', 'CHO_thermo', 'NCHO_photo', 'NCHO_thermo', 'SNCHO', 'SNCHO_2024'],
 )
 def test_network_settings_selects_the_file_and_species_of_each_network(
     network, photo_on, expected_file
 ):
-    """Each network maps to its own file, photochemical or thermochemical; SNCHO has
-    only the photochemical one. Every species to plot or to scatter
+    """Each network maps to its own file, photochemical or thermochemical; the two sulfur
+    networks have only the photochemical one, SNCHO that of 2025. Every species to plot or to scatter
     is made of elements of the network, which VULCAN requires."""
     from proteus.utils.helper import mol_to_ele
 
@@ -456,7 +462,7 @@ def test_network_settings_selects_the_file_and_species_of_each_network(
     )
 
     assert network_file == expected_file
-    assert set(ele_arr) == set(network)  # the network name spells its elements
+    assert set(ele_arr) == set(network.partition('_')[0])  # the name spells its elements
     for sp in plt_arr + sct_arr:
         assert set(mol_to_ele(sp)) <= set(ele_arr), sp
 
@@ -464,11 +470,11 @@ def test_network_settings_selects_the_file_and_species_of_each_network(
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'network,photo_on,named',
-    [('INVALID', True, 'INVALID'), ('SNCHO', False, 'SNCHO')],
-    ids=['unknown_network', 'SNCHO_without_photochemistry'],
+    [('INVALID', True, 'INVALID'), ('SNCHO', False, 'SNCHO'), ('SNCHO_2024', False, '_2024')],
+    ids=['unknown_network', 'SNCHO_without_photo', 'SNCHO_2024_without_photo'],
 )
 def test_network_settings_refuses_a_network_vulcan_does_not_have(network, photo_on, named):
-    """An unrecognised network, and SNCHO without photochemistry, which VULCAN has no
+    """An unrecognised network, and SNCHO or SNCHO_2024 without photochemistry, which VULCAN has no
     file for, give None and log an error naming the network, rather than falling back
     to another network."""
     with patch('proteus.atmos_chem.vulcan.log') as mock_log:
@@ -1359,7 +1365,9 @@ def test_run_vulcan_condenses_every_supported_gas_of_the_network(tmp_path, monke
     config.atmos_chem.vulcan.use_condense = True
     config.atmos_chem.vulcan.use_settling = True
     config.atmos_chem.vulcan.r_p = 2.5e-4  # cm
-    _write_network(tmp_path, monkeypatch, 'SNCHO_photo_network.txt', _NETWORK_WITH_CONDENSATION)
+    _write_network(
+        tmp_path, monkeypatch, NETWORK_FILES['SNCHO', True], _NETWORK_WITH_CONDENSATION
+    )
 
     result, vcfg, _ = _run(tmp_path, config, _make_mock_hf_row(year=650.0))
 
@@ -1391,7 +1399,7 @@ def test_run_vulcan_without_condensation_sets_no_condensates(
     config = _make_mock_config(network=network)
     config.atmos_chem.vulcan.make_funs = False
     config.atmos_chem.vulcan.use_condense = use_condense
-    _write_network(tmp_path, monkeypatch, f'{network}_photo_network.txt', text)
+    _write_network(tmp_path, monkeypatch, NETWORK_FILES[network, True], text)
 
     with patch('proteus.atmos_chem.vulcan.log') as mock_log:
         result, vcfg, _ = _run(tmp_path, config, _make_mock_hf_row(year=660.0))
