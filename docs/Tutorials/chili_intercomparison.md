@@ -78,6 +78,9 @@ volume.
     The PROTEUS runs shown here used PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
     All PROTEUS runs on this page leave out the
     [gas continuum](../Explanations/model.md#the-gas-continuum); a run of the configs includes it.
+    All runs and all configs have the mixing flux on (`interior_energetics.trans_mixing = true`), which is
+    not the default for Aragog ([How eddies move heat through a mush](../Explanations/model.md#how-eddies-move-heat-through-a-mush)),
+    because the comparison fixes its settings.
     The runs do not follow the long-term solid-state evolution of the mantle or
     the loss of the atmosphere after their end. The PROTEUS results in the CHILI
     paper and the results shown here come from different versions of the code and
@@ -303,7 +306,8 @@ timescale:
 | **H$_\mathrm{mid}$** (7.8$\times$10$^{20}$ kg) | 5 EO, low C | 5 EO, mid C | 5 EO, high C |
 | **H$_\mathrm{high}$** (16.0$\times$10$^{20}$ kg) | 10 EO, low C | 10 EO, mid C | 10 EO, high C |
 
-Grid configs are in `input/tutorials/chili_grid/`. Run all 9 cases:
+Grid configs are in `input/tutorials/chili_grid/`. They have the mixing flux on, like every case
+of the comparison, because the comparison fixes its settings. Run all 9 cases:
 
 ```bash
 for cfg in input/tutorials/chili_grid/*.toml; do

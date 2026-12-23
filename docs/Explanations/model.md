@@ -93,6 +93,27 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 **Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
 
+### How eddies move heat through a mush
+
+A mush is a layer where melt and crystals are in the same place. An eddy that rises through it carries both, and with them their latent heat. The entropy $S$ of melt plus crystals contains this latent heat. So 1 flux (W m$^{-2}$) holds all the heat that the eddies carry:
+
+$$F_\mathrm{conv} = -\rho\,T\,\kappa\,\frac{\partial S}{\partial r},$$
+
+with the density $\rho$ (kg m$^{-3}$), the temperature $T$ (K), the eddy diffusivity $\kappa$ (m$^2$ s$^{-1}$), $S$ in J kg$^{-1}$ K$^{-1}$ and the radius $r$ (m).
+
+Bower et al. (2018)[^cite-bower2018] add a second flux for the melt that the same eddies move, their Eq. 9. This mixing flux counts the latent heat a second time. With it, the entropy profile of a mush becomes much too steep in most of the mantle, and small changes in it grow. [The heat flux of a mush](https://proteus-framework.org/aragog/Explanations/mush_heat_flux.html) in the Aragog docs derives the law and shows where the second count comes from.
+
+The setting `interior_energetics.trans_mixing` adds the mixing flux. When you leave it unset, the value depends on the module:
+
+- **Aragog**: `false`. The heat flux is the law above.
+- **SPIDER**: `true`. SPIDER keeps the sum of both fluxes by default, because its runs reproduce Bower et al. (2018).
+
+So an Aragog run and a SPIDER run with default settings do not have the same heat flux in the mush. Set the same value in both to compare the 2 codes. A resumed run must keep the value that it was written with ([Resume stops on a separation law](../How-to/troubleshooting.md#resume-stops-on-a-separation-law)).
+
+The heat of melt that separates from the crystals by gravity is a different flux (`interior_energetics.trans_grav_sep`), and this setting does not change it.
+
+**Where this is checked.** [Heat flux of a mush](https://proteus-framework.org/aragog/Validation/mush_heat_flux.html) on the Validation tab of Aragog.
+
 ## Atmosphere climate: AGNI, JANUS
 
 The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum.
