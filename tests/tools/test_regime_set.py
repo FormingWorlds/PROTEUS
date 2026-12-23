@@ -72,7 +72,8 @@ def test_regime_input(path):
         assert stop.solid.enabled and stop.solid.phi_crit == pytest.approx(0.01)
         assert not stop.time.enabled and not stop.escape.enabled and not stop.strict
     if case and not chili:
-        assert cfg.star.age_ini == pytest.approx(0.01)
+        assert cfg.star.age_ini == pytest.approx({10: 9.998, 11: 0.998}.get(case, 0.01))
+        assert cfg.params.dt.starspec == pytest.approx(1.99e6 if case == 11 else 1e9)
         assert not cfg.interior_struct.zalmoxis.dry_mantle
         assert stop.escape.p_stop == pytest.approx(1e-3)
         assert cfg.planet.elements.Xe_mode == 'solar'
@@ -270,15 +271,20 @@ def test_event_windows():
             evection_zone=i > 6,
             evection_dt_cap_yr=np.inf,
             Phi_global=(14 - i) / 14,
+            star_spec_time=np.where(i < 8, 0.0, 8e6),
         )
     )
     assert suite.event_index(10, frame) == 10
+    # The new spectrum of case 11 counts only while the mantle is partly molten.
+    assert suite.event_index(11, frame) == 8
+    assert suite.event_index(11, frame.assign(age_star=0.0)) == 8
+    for other in (dict(star_spec_time=0.0), dict(Phi_global=0.01), dict(Phi_global=0.99)):
+        with pytest.raises(ValueError, match='usable event for case 11'):
+            suite.event_index(11, frame.assign(**other))
     assert suite.event_index(15, frame) == 6
     assert suite.event_index(18, frame) == 9
     assert suite.event_index(20, frame) == 7
     assert suite.event_index(21, frame) == 9
-    with pytest.raises(ValueError, match='usable event'):
-        suite.event_index(11, frame)
     with pytest.raises(ValueError, match='usable event'):
         suite.event_index(15, frame.assign(N2_bar=30.0))
 
@@ -1020,13 +1026,19 @@ def test_control_configuration(case, tmp_path, monkeypatch):
         """Read the configuration that the control run gets and report a failed run."""
         path = tmp_path / f'{name}.toml'
         path.write_text(suite.toml.dumps(config))
-        assert not read_config_object(path).params.stop.iters.enabled
+        stop = read_config_object(path).params.stop
+        assert not stop.iters.enabled and stop.time.enabled
+        # The control of 10 and 11 ends shortly after its event at 2 Myr.
+        assert stop.time.maximum == pytest.approx(2.1e6 if case in (10, 11) else 5e9)
         return None, 99
 
     monkeypatch.setenv('PROTEUS_DIR', str(suite.INPUT.parents[1]))
     monkeypatch.setattr(suite, 'leg', control)
+    config = tomllib.loads(CASES[case].read_text())
     with pytest.raises(ValueError, match='^control failed: 99$'):
-        suite.prepare(tomllib.loads(CASES[case].read_text()), case)
+        suite.prepare(config, case)
+    # The replay keeps its end time, so the 12 steps after the restart are not cut.
+    assert config['params']['stop']['time']['maximum'] == pytest.approx(5e9)
 
 
 def test_compute_manifest(tmp_path, monkeypatch):
