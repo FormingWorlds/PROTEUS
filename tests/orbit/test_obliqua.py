@@ -2178,7 +2178,7 @@ def _high_k_range_table(monkeypatch):
     hansen.init_k_range_table(np.array([0.9, 0.92, 0.95]))
 
 
-def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **eccentricity):
+def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **orbit_state):
     """Prepare one Obliqua call for an orbit model and return its config, a runner and the fake."""
     from proteus.orbit import obliqua as obliqua_mod
 
@@ -2196,7 +2196,7 @@ def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **eccentricity):
         semimajorax_sat=3.8e8,
         M_sat=7.3e22,
     )
-    row.update(eccentricity)
+    row.update(orbit_state)
     fake = _make_fake_jl(
         np.array([0.0, 5e-7]), 1.0, list(nmk), [1e-6] * len(nmk), [0.01 - 0.02j] * len(nmk)
     )
@@ -2233,35 +2233,32 @@ def test_star_orbit_requests_the_harmonics_of_the_orbit_step(
         monkeypatch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.0
     )
     assert run() == expected
-    # A fixed star orbit sums no harmonics and keeps the range of Obliqua.
-    config.orbit.star_planet_model = None
-    assert run() == ('none', 'none')
+    # Without a harmonic sum the star orbit keeps the range of Obliqua.
+    for other in (None, 'sp0d'):
+        config.orbit.star_planet_model = other
+        assert run() == ('none', 'none')
 
 
 @pytest.mark.physics_invariant
-def test_star_bounds_of_the_user_only_widen_the_range(
-    monkeypatch, tmp_path, _high_k_range_table
-):
+def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
     """No integer bound removes a required harmonic, and none changes below the threshold."""
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
     from hypothesis import strategies as st
 
     from proteus.orbit.hansen import kmin_kmax_for_e
+    from proteus.orbit.obliqua import _star_k_range
 
+    config = _make_config('dummy', 'star', 'sp1d')
+    options = config.orbit.obliqua
     bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
 
     @settings(max_examples=60, deadline=None)
     @given(st.floats(0.0, 0.95), bound, bound)
     def check(eccentricity, low, high):
         """Compare the request with the table and with the bounds of the user."""
-        with pytest.MonkeyPatch.context() as patch:
-            config, run, _ = _tidal_call(
-                patch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.95
-            )
-            options = config.orbit.obliqua
-            options.k_min, options.k_max = low, high
-            requested = run()
+        options.k_min, options.k_max = low, high
+        requested = _star_k_range({'eccentricity': eccentricity}, config)
         assert (options.k_min, options.k_max) == (low, high)
         if eccentricity <= 0.9:
             assert requested == (low, high)
@@ -2317,7 +2314,7 @@ def test_short_star_spectrum_gives_one_warning(
     )
     run()
     # Order 2 needs k = -258 to 664 at this eccentricity, so the spectrum is complete.
-    assert not caplog.messages
+    assert not caplog.messages and not tides.short_response_warned
     modes.remove((2, 2, -121))
     _, run, tides = _tidal_call(
         monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
@@ -2366,6 +2363,7 @@ def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validati
         f3 = (1 + 31 / 2 * x**2 + 255 / 8 * x**4 + 185 / 16 * x**6 + 25 / 64 * x**8) / q**7.5
         k0, x0 = hansen._resolved_spectrum(-3, 0, x)
         k2, x2 = hansen._resolved_spectrum(-3, 2, x)
+        # Highest index of order 0, then the lowest and the highest index of order 2
         ranges = {
             'PROTEUS': (requested[i, 1], *requested[i]),
             'Obliqua': (zonal[i, 3], *sectoral[i, 2:]),

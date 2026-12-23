@@ -179,12 +179,12 @@ class Obliqua:
         Lowest harmonic index k of the response; with "none", Obliqua selects it. Up to
         eccentricity 0.9 an integer replaces that choice and can narrow the range, except
         near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
-        the range that PROTEUS requests.
+        the range that PROTEUS requests. These models stop if the range exceeds ``|k| = 1432``.
     k_max : int
         Highest harmonic index k of the response; with "none", Obliqua selects it. Up to
         eccentricity 0.9 an integer replaces that choice and can narrow the range, except
         near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
-        the range that PROTEUS requests.
+        the range that PROTEUS requests. These models stop if the range exceeds ``|k| = 1432``.
     evection_padding_factor : float
         Safety multiplier on the linear look-ahead eccentricity padding
         applied to Obliqua's own adaptive k-range selection.

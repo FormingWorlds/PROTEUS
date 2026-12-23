@@ -56,25 +56,22 @@ def _join_user_bounds(k_min: int, k_max: int, config: Config) -> tuple[int, int]
     return k_min, k_max
 
 
-def _star_sums_all_harmonics(hf_row: dict, config: Config) -> bool:
-    """Whether the ``sp1d`` step requires every harmonic at the eccentricity of the star orbit.
-
-    The step checks the response above 0.9. Beyond the Hansen grid it stops with its own error.
-    """
-    high = 0.9 < hf_row['eccentricity'] <= HANSEN_LIMIT
-    return config.orbit.star_planet_model == 'sp1d' and high
+def _sp1d_checks_harmonics(hf_row: dict, config: Config) -> bool:
+    """Whether ``sp1d`` checks the response: above 0.9, up to the end of the Hansen grid."""
+    e = hf_row['eccentricity']
+    return config.orbit.star_planet_model == 'sp1d' and 0.9 < e <= HANSEN_LIMIT
 
 
 def _star_k_range(hf_row: dict, config: Config) -> tuple:
     """(s_min, s_max) to pass to Obliqua's 'adaptive' spectrum for the star orbit."""
-    if not _star_sums_all_harmonics(hf_row, config):
+    if not _sp1d_checks_harmonics(hf_row, config):
         return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
     return _join_user_bounds(*kmin_kmax_for_e(hf_row['eccentricity']), config)
 
 
 def _warn_short_star_response(hf_row: dict, tides_o: Tides_t, config: Config) -> None:
     """Report 1 time per run that Obliqua returned fewer harmonics than the star orbit needs."""
-    if tides_o.short_response_warned or not _star_sums_all_harmonics(hf_row, config):
+    if tides_o.short_response_warned or not _sp1d_checks_harmonics(hf_row, config):
         return
     nmk, e = tides_o.get('planet', 'star').nmk, hf_row['eccentricity']
     if not response_covers(e, nmk, config.orbit.obliqua.m):
