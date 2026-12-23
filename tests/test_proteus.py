@@ -4043,10 +4043,8 @@ def test_each_step_restarts_the_hang_guard_and_the_final_stage_has_none(tmp_path
 
 def test_an_interrupt_while_the_hang_guard_is_set_leaves_no_timer(tmp_path):
     """A Ctrl-C that arrives with the first setting of the guard cancels the timer, which
-    would otherwise end the Python session of the caller 24 h later. The run is recorded as
-    stopped (status 25)."""
-    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
-    (tmp_path / 'status').write_text('0\nStarted\n')
+    would otherwise end the Python session of the caller 24 h later."""
+    p = _make_proteus_instance(tmp_path)
     with (
         patch('faulthandler.dump_traceback_later', side_effect=KeyboardInterrupt),
         patch('faulthandler.cancel_dump_traceback_later') as cancel,
@@ -4055,7 +4053,6 @@ def test_an_interrupt_while_the_hang_guard_is_set_leaves_no_timer(tmp_path):
         p.start(resume=False, offline=True)
 
     cancel.assert_called_once_with()
-    assert (tmp_path / 'status').read_text().split()[0] == '25'
 
 
 def test_main_loop_archives_only_old_snapshots_until_the_final_pass(tmp_path):

@@ -1701,10 +1701,8 @@ def test_try_spider_eos_uses_fetched_lookup_dataset(tmp_path):
 
 @pytest.mark.unit
 def test_a_spider_time_limit_ends_the_run(tmp_path):
-    """A SPIDER call that reaches its limit of 1800 s stops the run with status 21. There is no
-    second attempt at other settings, and `run_interior` does not count a failure and skip
-    the step, as it does after a RuntimeError: both would let the speed of the machine decide
-    the result. The output file of SPIDER is closed."""
+    """At the limit of 1800 s for a SPIDER call the run stops with status 21. A second attempt
+    or a skipped step would make the result depend on the speed of the machine."""
     import subprocess as sub
 
     from proteus.interior_energetics.wrapper import run_interior
@@ -1713,7 +1711,7 @@ def test_a_spider_time_limit_ends_the_run(tmp_path):
     dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
     config.interior_energetics.module = 'spider'
     config.interior_energetics.spider.log_output = True
-    interior_o = MagicMock(ic=1, spider_fail_count=0)
+    interior_o = MagicMock(ic=1, spider_fail_count=1)
 
     with (
         patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
@@ -1733,7 +1731,7 @@ def test_a_spider_time_limit_ends_the_run(tmp_path):
     assert mock_run.call_count == 1
     assert mock_run.call_args.kwargs['timeout'] == 1800
     assert mock_run.call_args.kwargs['stdout'].closed
-    assert interior_o.spider_fail_count == 0
+    assert interior_o.spider_fail_count == 1
     assert ReadStatus(dirs['output']) == 21
 
 

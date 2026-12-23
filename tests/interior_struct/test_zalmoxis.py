@@ -3865,11 +3865,15 @@ def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, mon
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('use_jax', [False, True], ids=['numpy', 'jax'])
-def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax):
-    """The primary solve and the relaxed retry both run without a time limit, on the path that
-    the config names: Zalmoxis can accept the best structure at its limit, which depends on
-    the speed of the machine. The iteration limit of the retry stays at 200."""
+@pytest.mark.parametrize(
+    'use_jax, with_temperature',
+    [(False, True), (True, True), (True, False)],
+    ids=['numpy', 'jax', 'start_up'],
+)
+def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax, with_temperature):
+    """The first solve and the relaxed retry have no wall timeout, at which Zalmoxis can accept
+    an unfinished structure, on both paths and at the start-up, which has no temperature
+    profile and so never uses JAX. The retry still stops at 200 outer iterations."""
     primary_results = _plausible_model_results()
     primary_results.update(converged=False, best_mass_error=0.01)
 
@@ -3877,15 +3881,15 @@ def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax):
         tmp_path,
         monkeypatch,
         'PALEOS-2phase:MgSiO3',
-        _cooled_mantle_arrays(primary_results),  # without a temperature JAX is off
+        _cooled_mantle_arrays(primary_results) if with_temperature else None,
         None,
         main_results=[primary_results, _plausible_model_results()],
         use_jax=use_jax,
     )
 
     params = [call_.args[0] for call_ in main_mock.call_args_list]
-    assert [p['use_jax'] for p in params] == [use_jax, use_jax]
-    assert [p.get('wall_timeout') for p in params] == [np.inf, np.inf]
+    solves = [(p['use_jax'], p.get('wall_timeout')) for p in params]
+    assert solves == [(use_jax and with_temperature, np.inf)] * 2
     assert params[1]['max_iterations_outer'] == 200
 
 

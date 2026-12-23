@@ -3238,11 +3238,14 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
     assert 'plot_jacobian' not in captured_kwargs
 
 
-@pytest.mark.parametrize('loops_total, max_steps', [(0, 200), (2, 200), (3, 70)])
-def test_no_wall_clock_ends_an_agni_attempt(monkeypatch, loops_total, max_steps):
-    """Every attempt runs without a time limit, so the speed of the machine does not decide
+@pytest.mark.parametrize(
+    'loops_total, configured, max_steps',
+    [(0, 300, 200), (2, 70, 200), (3, 70, 70), (3, 300, 300)],
+)
+def test_no_wall_clock_ends_an_agni_attempt(monkeypatch, loops_total, configured, max_steps):
+    """All 3 attempts run without a time limit, so the speed of the machine does not decide
     which fluxes a step takes. The step limit is 200 in the first 3 iterations and the
-    configured `max_steps` (70 here) after that. All 3 attempts fail, to cover the retries."""
+    configured `max_steps` after that."""
     solve = MagicMock(return_value=False)
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=solve))
@@ -3250,7 +3253,7 @@ def test_no_wall_clock_ends_an_agni_attempt(monkeypatch, loops_total, max_steps)
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
     config = _make_solve_energy_config()
-    config.atmos_clim.agni.max_steps = 70
+    config.atmos_clim.agni.max_steps = configured
 
     _, success = agni_mod._solve_energy(
         _make_run_agni_atmos(), loops_total, {'output': '/tmp/fake_output'}, config
