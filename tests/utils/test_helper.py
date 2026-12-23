@@ -1106,6 +1106,28 @@ def test_shared_target_keeps_the_old_file_when_the_write_fails(tmp_path, error):
     assert list(tmp_path.iterdir()) == [final]
 
 
+def test_shared_target_saves_all_bytes_before_the_move(tmp_path, monkeypatch):
+    """The complete file is on the disk before it gets its final name."""
+    final = tmp_path / 'table.npz'
+    replace, seen = os.replace, []
+
+    def sync(descriptor):
+        """Record the size of the file that is saved."""
+        seen.append(('fsync', os.fstat(descriptor).st_size))
+
+    def move(source, target):
+        """Record the size of the file that is moved."""
+        seen.append(('replace', os.stat(source).st_size))
+        replace(source, target)
+
+    monkeypatch.setattr(os, 'fsync', sync)
+    monkeypatch.setattr(os, 'replace', move)
+    with shared_target(final) as file:
+        file.write(b'12345')
+    assert seen == [('fsync', 5), ('replace', 5)]
+    assert final.read_bytes() == b'12345'
+
+
 def test_shared_target_accepts_the_longest_file_name(tmp_path):
     """Every name that a plain write accepts also works through the temporary file."""
     final = tmp_path / ('n' * os.pathconf(tmp_path, 'PC_NAME_MAX'))
