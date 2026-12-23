@@ -123,9 +123,9 @@ def _status_on_exit(start):
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
-        register_status_hook(self.directories['output'])
         try:
             _restart_hang_guard()
+            register_status_hook(self.directories['output'])
             return start(self, *args, **kwargs)
         except BaseException as exc:
             with sigterm_held():

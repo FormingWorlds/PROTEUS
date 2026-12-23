@@ -28,8 +28,8 @@ step-by-step guide or the advice below,
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
-| `Timeout (24:00:00)!` | [A step does not end](#a-step-does-not-end) |
-| `SPIDER did not end a step within 1800 s` | [A step does not end](#a-step-does-not-end) |
+| `Timeout (24:00:00)!` | [The set-up or a step does not end](#a-step-does-not-end) |
+| `SPIDER did not end a step within 1800 s` | [The set-up or a step does not end](#a-step-does-not-end) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
 | `Refusing to delete it` during an install | [Module checkout kept](#an-install-refuses-to-replace-a-module-checkout) |
@@ -141,14 +141,16 @@ through the last accepted step.
 Keep the status file, the run log and the configuration with the last snapshots.
 Report the failed interval and step count with these files so the solver call can be reproduced.
 
-### A step does not end {#a-step-does-not-end}
+### The set-up or a step does not end {#a-step-does-not-end}
 
-The solvers stop at iteration limits, not at a time limit: AGNI at `atmos_clim.agni.max_steps` (200 steps in the first 3 iterations) and Zalmoxis at its own iteration limits. A slow machine needs more time for a step, and no result is cut short. Two time limits end a run that hangs:
+Two time limits end a run that hangs:
 
-- **24 h for the set-up of the run or for one step.** The process ends with exit code 1 and prints `Timeout (24:00:00)!` with the Python stack to stderr. The first lines of the stack name the call that hangs. The status file keeps its last value: 0 in the set-up, 1 in the main loop. Offline chemistry and the plots after the last step have no limit.
-- **30 min for one SPIDER call.** The run stops with status 21 and `SPIDER did not end a step within 1800 s`.
+- **`Timeout (24:00:00)!`** The set-up or one step took 24 h. The process prints the Python stack to stderr and ends with exit code 1. The first lines of the stack name the call that hangs. The status file does not change, so it can still read as running. Offline chemistry and the plots after the last step have no time limit.
+- **`SPIDER did not end a step within 1800 s`** One SPIDER call took 30 min. The run stops with status 21.
 
-In both cases `proteus start -r -c <config.toml>` continues from the last snapshot, if the run is long enough to resume. If the same step hangs again, keep the output folder and the stack for a bug report. To limit the wall time of a whole run, use `params.stop.clock`, which stops at the end of a step.
+If the run has enough saved history, `proteus start -r -c <config.toml>` continues from the [last usable snapshot](usage_running.md#resuming-a-stopped-run). If the same step hangs again, keep the output folder and the stack for a bug report. To limit the wall time of a whole run, use `params.stop.clock`, which stops at the end of a step.
+
+A slow machine needs more time for a step, but AGNI and Zalmoxis have no time limit at which they return an unfinished result. They stop at iteration limits. For an atmosphere with opacity, the limit of each AGNI attempt is 200 steps in the first 3 iterations of PROTEUS and `atmos_clim.agni.max_steps` after that. Zalmoxis has its own iteration limits.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
