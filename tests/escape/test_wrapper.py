@@ -2608,7 +2608,7 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
         asked, rel=1e-3
     )
     assert hf['esc_kg_floor_deleted'] == 0.0
-    assert hf['esc_rate_total'] == 1.0e5
+    assert hf['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-15)
     rates = {e: hf[f'esc_rate_{e}'] for e in element_list if hf[f'esc_rate_{e}'] != 0.0}
     assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4}, rel=1e-12)
 

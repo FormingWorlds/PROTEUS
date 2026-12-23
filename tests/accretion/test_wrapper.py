@@ -3166,6 +3166,7 @@ def test_an_impact_strips_a_thin_atmosphere_when_the_stop_pressure_is_low(p_stop
     row = {'H_kg_atm': 6.0e15, 'C_kg_atm': 1.0e15, 'H_kg_total': 6.0e16, 'C_kg_total': 1.0e16}
     row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
     amounts = _target_strip_amounts(cfg, row, 0.4)
+    assert set(amounts) == ({'H', 'C'} if strips else set())
     # 40 % of each element of the atmosphere
     assert amounts == pytest.approx({'H': 2.4e15, 'C': 4.0e14} if strips else {}, rel=1e-12)
 

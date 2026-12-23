@@ -1045,4 +1045,4 @@ def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, include
     opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
     assert opts['SO2_included'] == opts['S2_included'] == included
     assert kwargs['p_guess']['S2'] == 1e-4 * included
-    assert opts['CO2_included'] == 1 and kwargs['atol'] == 1.0e16
+    assert opts['CO2_included'] == 1 and kwargs['atol'] == config.outgas.mass_thresh

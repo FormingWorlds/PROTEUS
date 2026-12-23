@@ -274,8 +274,9 @@ def test_a_row_without_a_planet_or_atmosphere_mass_keeps_mass_thresh(missing):
 
     row = _PLANET | {'M_atm': 1.0e16}
     del row[missing]
-    assert mass_threshold(_stop_config(), row) == 1.0e16
-    assert mass_threshold(_stop_config(), row | {missing: float('nan')}) == 1.0e16
+    assert mass_threshold(_stop_config(), row) == pytest.approx(1.0e16, rel=1e-15)
+    row[missing] = float('nan')
+    assert mass_threshold(_stop_config(), row) == pytest.approx(1.0e16, rel=1e-15)
 
 
 @pytest.mark.parametrize(
@@ -290,9 +291,10 @@ def test_the_rule_changes_where_the_stop_holds_100_times_mass_thresh(ratio, shar
 
     m_stop = ratio * 1.0e16
     p_stop = 1.0e-3 * m_stop / _M_STOP_AT_1_MBAR_KG
-    got = mass_threshold(_stop_config(p_stop), _PLANET | {'M_atm': m_stop})
+    config = _stop_config(p_stop)
+    got = mass_threshold(config, _PLANET | {'M_atm': m_stop})
     assert got == pytest.approx(share * m_stop, rel=1e-4)
-    assert (got == 1.0e16) is (ratio > 100.0)
+    assert (got == config.outgas.mass_thresh) is (ratio > 100.0)
 
 
 @pytest.mark.physics_invariant

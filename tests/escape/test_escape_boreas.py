@@ -369,5 +369,6 @@ def test_the_split_of_the_boreas_rate_takes_the_mass_threshold_of_a_thin_atmosph
     row.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
     row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
     wrapper.run_boreas(cfg, row, {'output': '/tmp'})
+    assert row['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-12)
     rates = {e: row[f'esc_rate_{e}'] for e in ('H', 'C', 'N', 'S')}
     assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4, 'S': 0.0}, rel=1e-12)
