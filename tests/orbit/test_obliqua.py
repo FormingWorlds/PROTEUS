@@ -2328,3 +2328,75 @@ def test_short_star_spectrum_gives_one_warning(
     text = caplog.messages[0]
     assert '0.92' in text and '-485' in text and '664' in text and str(len(modes)) in text
     np.testing.assert_array_equal(tides.get('planet', 'star').nmk, modes)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validation_plot):
+    """The requested harmonics leave out less than a millionth of the tidal power.
+
+    Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48 with the energy balance of their
+    Sect. 3.2.3, give the power of a planet with a constant time lag without a sum over
+    harmonics: K n**2 (f3 - 2 f2 w + f1 w**2) for the spin w in units of the mean motion n.
+    The range that Obliqua selects by itself misses the bound at every eccentricity.
+    """
+    from pathlib import Path
+
+    from proteus.orbit import hansen
+    from proteus.orbit.obliqua import _star_k_range
+
+    path = Path(__file__).parents[1] / 'validation/data/obliqua_harmonics/limits.csv'
+    data = np.loadtxt(path, delimiter=',', skiprows=5)
+    zonal, sectoral = (data[data[:, 1] == m] for m in (0, 2))
+    e = zonal[:, 0]
+    assert np.array_equal(e, sectoral[:, 0]) and 0.9 < e[0] < e[-1] == hansen.HANSEN_LIMIT
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(hansen._FULL_GRID[hansen._FULL_GRID >= 0.9])
+    config = _make_config('aragog', 'star', 'sp1d')
+    requested = np.array([_star_k_range({'eccentricity': x}, config) for x in e])
+    assert (requested[:, 0] < sectoral[:, 2]).all()
+    assert (requested[:, 1] > np.maximum(zonal[:, 3], sectoral[:, 3])).all()
+
+    share = {}
+    for i, x in enumerate(e):
+        q = 1 - x**2
+        f1 = (1 + 3 * x**2 + 3 / 8 * x**4) / q**4.5
+        f2 = (1 + 15 / 2 * x**2 + 45 / 8 * x**4 + 5 / 16 * x**6) / q**6
+        f3 = (1 + 31 / 2 * x**2 + 255 / 8 * x**4 + 185 / 16 * x**6 + 25 / 64 * x**8) / q**7.5
+        k0, x0 = hansen._resolved_spectrum(-3, 0, x)
+        k2, x2 = hansen._resolved_spectrum(-3, 2, x)
+        ranges = {
+            'PROTEUS': (requested[i, 1], *requested[i]),
+            'Obliqua': (zonal[i, 3], *sectoral[i, 2:]),
+        }
+        for spin, w in (('synchronous', 1.0), ('equilibrium', f2 / f1)):
+            order0, order2 = (k0 * x0) ** 2 / 12, ((2 * w - k2) * x2) ** 2 / 4
+            power = f3 - 2 * f2 * w + f1 * w**2
+            assert order0.sum() + order2.sum() == pytest.approx(power, rel=1e-13)
+            for name, (top, low, high) in ranges.items():
+                left = order0[abs(k0) > top].sum() + order2[(k2 < low) | (k2 > high)].sum()
+                share.setdefault((name, spin), []).append(left / power)
+    for (name, spin), values in share.items():
+        if name == 'PROTEUS':
+            assert max(values) < 1e-6
+        else:
+            assert 1e-6 < min(values) and max(values) < 1e-4
+
+    def figure():
+        """Show the share of the tidal power outside each range."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(8, 5.5), layout='constrained')
+        for (name, spin), values in share.items():
+            color = 'C0' if name == 'PROTEUS' else 'C1'
+            ls = '-' if spin == 'synchronous' else ':'
+            ax.semilogy(e[::5], values[::5], ls, color=color, label=f'{name}, {spin}')
+        ax.axhline(1e-6, ls='--', color='0.5', label='Limit of the test')
+        ax.set(xlabel='Eccentricity', ylabel='Share of tidal power left out')
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+        fig.canvas.draw()
+        box, legend = ax.get_window_extent(), ax.get_legend().get_window_extent()
+        assert legend.y0 > box.y1 and box.x0 < legend.x0 < legend.x1 < box.x1
+        return fig
+
+    validation_plot(figure, 'orbit_obliqua_star_harmonics')
