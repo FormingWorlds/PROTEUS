@@ -61,6 +61,11 @@ spectrum in `tides_o`).
 | `lovepy` | Solid-only viscoelastic (Maxwell) Love number from the topmost region above a viscosity threshold. | Degree-2 only, small eccentricity, spin-orbit synchronisation. |
 | `obliqua` | Multi-phase (solid/mushy/fluid) Love-number spectrum from the full interior profile, for arbitrary tidal degree/mode (`orbit.obliqua.n`/`m`) and eccentricity. | The only module that can compute a satellite-side response (see [Satellite Love-number lookup](#satellite-love-number-lookup-obliqua-only) below); requires `orbit.perturber` set explicitly. |
 
+**Where the heat goes.** The zero-dimensional Obliqua models (`solid0d` and `fluid0d`) give one power for a whole layer.
+Obliqua spreads that power evenly over the volume of the layer, so the heating rate per kilogram is inversely proportional to the local density.
+The dummy interior has one mantle layer, and so does the boundary interior under its linear melt model.
+Obliqua (dummy interior only) and LovePy divide that layer into 2 shells, and PROTEUS heats it at the mass-weighted mean of the 2 shell rates.
+
 **Where this is checked.** See [tidal work and mantle heat](../Validation/orbit/obliqua.md#energy-lost-to-tides-in-the-planet)
 and [heat as a function of depth](../Validation/orbit/obliqua.md#heat-as-a-function-of-depth).
 
