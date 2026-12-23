@@ -1038,19 +1038,31 @@ def test_a_missing_record_leaves_the_core_temperature_law_unchecked(tmp_path, ca
     assert "adiabat_mode is not recorded for this run; it resumes under 'power_law'" in (
         caplog.text
     )
+    caplog.clear()
+    config.interior_struct.module = 'dummy'  # no core table, so the law has no reader
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path / 'none') == []
+    assert 'separation_viscosity is not recorded' in caplog.text
+    assert 'adiabat_mode' not in caplog.text
 
 
-def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivity(tmp_path):
-    """A core_module record without the 3 settings resumes under 'exact' and refuses the law
-    of pressure."""
-    out = _core_run(tmp_path)
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivity(
+    tmp_path, module
+):
+    """An Aragog record without the 3 settings, and a SPIDER record without an Aragog table,
+    resume under 'exact' and refuse the law of pressure."""
+    core = {'core_bc': 'energy_balance', 'module': module}
+    out = _core_run(tmp_path, **core)
     record = tomlkit.parse((out / 'init_coupler.toml').read_text())
-    core = record['interior_energetics']['aragog']['core_module']
+    aragog = record['interior_energetics']['aragog']
     for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
-        del core[key]
+        del aragog['core_module'][key]
+    if module == 'spider':
+        del record['interior_energetics']['aragog']
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
-    config, path = _core_config(tmp_path, name='same.toml')
+    config, path = _core_config(tmp_path, name='same.toml', **core)
     assert check_resume_separation_laws(config, path, out) == []
-    config, path = _core_config(tmp_path, name='other.toml', law=POWER)
+    config, path = _core_config(tmp_path, name='other.toml', law=POWER, **core)
     with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
         check_resume_separation_laws(config, path, out)
