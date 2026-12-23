@@ -1890,6 +1890,42 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('struct', ['zalmoxis', 'spider'])
+def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
+    """Each step releases the mantle text tables after its structure update, which can read
+    them, and before the atmosphere loads its own tables; without Zalmoxis nothing is released."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    order = []
+    stop = _stop_on_second_atmosphere_call()
+
+    def atmosphere(*args, **kwargs):
+        order.append('atmosphere')
+        stop()
+
+    with (
+        patch(
+            'proteus.interior_energetics.wrapper.update_structure_from_interior',
+            side_effect=lambda *a, **k: order.append('structure'),
+        ),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: order.append('release'),
+        ),
+    ):
+        _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), atmosphere)
+
+    step = ['structure', 'release', 'atmosphere'] if struct == 'zalmoxis' else ['atmosphere']
+    assert order[-2 * len(step) :] == 2 * step
+    assert order.count('release') == (2 if struct == 'zalmoxis' else 0)
+
+
+@pytest.mark.unit
 def test_finished_run_saves_the_final_copy_after_the_final_snapshot(tmp_path):
     """The last row of a finished run gets its copy once its _int.nc is on disk.
 

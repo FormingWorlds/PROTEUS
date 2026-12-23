@@ -848,6 +848,7 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
+        from proteus.utils.memory import release_mantle_text_tables
         from proteus.utils.terminate import (
             check_termination,
             print_termination_criteria,
@@ -1498,6 +1499,10 @@ class Proteus:
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
+
+            # Only the initial state and new P-S tables need the text tables of the mantle.
+            if self.config.interior_struct.module == 'zalmoxis':
+                release_mantle_text_tables()
 
             ############### / INTERIOR AND STRUCTURE
             # Trapping, outgassing and the atmosphere read the gravity column below.
