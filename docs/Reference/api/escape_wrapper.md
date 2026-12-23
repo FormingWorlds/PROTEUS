@@ -1,6 +1,6 @@
 # `proteus.escape.wrapper`
 
-The escape step: the cap on the loss of one step, the new element totals, and the record of the escaped mass.
+Escape modules give a rate. These functions turn the rate into the mass that leaves in a step: they hold the loss to a share of the reservoir, set the rates to 0 when nothing leaves, and check the booked loss against the reported rate.
 
 For how escape changes the element totals, see [What escape does to the element totals](../../Explanations/outgas.md#what-escape-does-to-the-element-totals).
 

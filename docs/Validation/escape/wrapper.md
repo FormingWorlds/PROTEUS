@@ -14,20 +14,20 @@ $$\frac{\mathrm{d}P}{\mathrm{d}t} = -\frac{F\,g}{4\pi R^2},$$
 
 with the surface gravity $g$ and the interior radius $R$.
 
-**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap is part of the answer: escape removes at most 25 % of the reservoir in 1 step. While the cap acts, the escape step removes between 0.75 and 1 times the mass that $F$ asks for. So the time of each row lies between the law at $F$ and the law at 0.75 $F$ drawn from the first capped row.
+**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap is part of the answer: escape removes at most 25 % of the reservoir in 1 step. After a capped step, the step limiter makes the next step 3/4 as long. The atmosphere is then also 3/4 as heavy, so each such step asks for 1/3 of it and takes 1/4. This sets the flux to exactly 0.75 $F$, and the time of each row has 1 right answer: the law at $F$ up to the first capped step, and the law at 0.75 $F$ from the row after it.
 
 **Why it matters.** The time at which a rocky planet loses its atmosphere is a result of a run, and it sets when the surface can cool to its bare-rock temperature.
 
 ![Surface pressure of a planet that loses its atmosphere against time, with the loss law](../../assets/validation/escape_wrapper_loss_law.svg#only-light){ width="80%" }
 ![Surface pressure of a planet that loses its atmosphere against time, with the loss law](../../assets/validation/escape_wrapper_loss_law_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time in years, and the y-axis is the surface pressure in bar on a logarithmic scale. The circles are the rows of the PROTEUS run. The solid line is the law at $F$. The dashed line is the law at 0.75 $F$, from the row before the first capped step. The dotted line is the stop pressure. A pass means that the first 13 circles lie on the solid line, the later circles lie between the 2 lines, and only the last circle is below the dotted line.
+**How to read the plot.** The x-axis is the time in years, and the y-axis is the surface pressure in bar on a logarithmic scale. The circles are the rows of the PROTEUS run. The solid line is the law at $F$. The dashed line is the law at 0.75 $F$, from the first capped row. The dotted line is the stop pressure. A pass means that the circles lie on the solid line and then on the dashed line, and that only the last circle is below the dotted line.
 
 **Known limit.** The case has no melt. Over a molten mantle, dissolved gas replaces part of the lost gas, and the pressure falls more slowly than the law.
 
 ??? info "Test details"
     - Reference: hydrostatic weight of a thin atmosphere (analytical).
-    - Tolerance: relative 1e-10 on the slope of each uncapped step and on the 2 time limits. The weight over the disc $\pi R^2$, 4 times the slope, must miss by more than 70 %.
+    - Tolerance: relative 1e-10 on the slope of each uncapped step, on the 25 % of each capped step and on the time of each row; 1e-9 on the slope of the capped steps after the first. The weight over the disc $\pi R^2$, 4 times the slope, must miss by more than 70 %.
     - Test id: `tests/integration/test_integration_thin_atmosphere.py::test_the_pressure_of_a_frozen_planet_follows_the_loss_law`
     - Command: `pytest -m reference_pinned tests/integration/test_integration_thin_atmosphere.py --validation-plots`
     - Last compared: 23 December 2026.
