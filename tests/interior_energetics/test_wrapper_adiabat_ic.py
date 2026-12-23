@@ -1489,23 +1489,26 @@ def test_monotonic_radius_guard_accepts_genuine_contraction(tmp_path):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'step, impacts, kept', [(2.0e3, 0, True), (6.0e3, 0, False), (-1.0e3, 1, True)]
+    'step, impacts, moves, kept',
+    [(2.0e3, 0, True, True), (6.0e3, 0, True, False), (-1.0e3, 1, True, True)]
+    + [(2.0e3, 0, False, False)],
 )
 def test_the_radius_guard_compares_a_solve_with_the_last_solve_when_the_grid_moves(
-    tmp_path, step, impacts, kept
+    tmp_path, step, impacts, moves, kept
 ):
     """The grid moved 5 km inwards since the last solve, 2 km too far. The new solve is 2 km
     above the moved radius and still 3 km below the last solve, so the planet contracted and
     the solve is kept, at the position 0 of its interval. A solve 1 km above the last solve is
     refused, and the moved structure, its position and its file stay, so the slide goes on from
     the same 2 solves. After a giant impact the row holds the grown planet, whose radius is the
-    bound; the last solve of the smaller planet is not."""
+    bound; the last solve of the smaller planet is not. With the option off the bound is the
+    radius of the row."""
     from proteus.interior_struct.slide import StructureSlide, StructureSolve
 
     R_solve, M_target = 1.2007e7, 5.972e24
     R_slid = R_solve + (9.0e3 if impacts else -5.0e3)  # radius of the row [m]
     config = _monotonic_config(module='aragog', temperature_mode='liquidus_super')
-    config.interior_struct.zalmoxis.slide_between_updates = True
+    config.interior_struct.zalmoxis.slide_between_updates = moves
     interior_o = _monotonic_interior_o()
     solve = StructureSolve(np.array([[3.504e6], [R_solve]]), 0.85, 1.6e12)
     interior_o.structure_slide = StructureSlide(solve, None, solve.mesh, {}, 0.0)
