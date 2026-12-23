@@ -186,13 +186,13 @@ def state_at_step_end(
     dt : float
         Length of the step [yr].
     """
-    keys, P_surf = ['Time', 'Phi_global', 'M_atm'], float(hf_row['P_surf'])
-    now = np.array([hf_row[key] for key in keys], dtype=float)
+    now = np.array([hf_row['Time'], hf_row['Phi_global'], hf_row['M_atm']], dtype=float)
+    P_surf, rows = float(hf_row['P_surf']), now[None]
     Phi, M_atm = now[1:]
-    rows = now[None]
     if hf_all is not None:
         same = hf_all['n_impacts_applied'] == hf_row['n_impacts_applied']
-        rows = np.r_[hf_all.loc[same, keys].to_numpy(dtype=float), rows]
+        table = hf_all.loc[same, ['Time', 'Phi_global', 'M_atm']]
+        rows = np.r_[table.to_numpy(dtype=float), rows]
     values = np.r_[rows.ravel(), dt, P_surf]
     if not (np.isfinite(values).all() and (values >= 0.0).all()):
         raise RuntimeError(

@@ -405,7 +405,10 @@ def test_the_trend_of_the_surface_pressure_is_that_of_the_gas_mass():
         for growth in (1.0, 1.05):
             row['M_atm'] = 3.0e22
             table['M_atm'] = [3.0e22 * (2.0 - growth), 3.0e22]
-            assert state_at_step_end(row, table, 1e5)[1] == pytest.approx(growth * P_surf)
+            Phi, P_end = state_at_step_end(row, table, 1e5)
+            assert Phi == pytest.approx(0.36, rel=1e-12)
+            assert P_end == pytest.approx(growth * P_surf, rel=1e-12)
+            assert abs(P_end - (2.0 * P_surf - P_before)) > 0.9  # the line through P_surf
 
 
 @pytest.mark.parametrize('spacings', [1, 2, 3])
@@ -414,7 +417,8 @@ def test_a_step_near_the_resolution_of_the_time_has_a_state_at_its_end(spacings)
     the row it starts from, where the trend is 0 / 0."""
     table, row = _rows((9.9e8, 0.40, 100.0), (1e9, 0.38, 110.0))
     Phi, P_surf = state_at_step_end(row, table, spacings * np.spacing(1e9))
-    assert (Phi, P_surf) == pytest.approx((0.38, 110.0), rel=1e-12)
+    assert Phi == pytest.approx(0.38, rel=1e-12)
+    assert P_surf == pytest.approx(110.0, rel=1e-12)
 
 
 class _Run:
