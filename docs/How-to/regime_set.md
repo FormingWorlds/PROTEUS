@@ -33,7 +33,7 @@ For a weekly check, [submit](#submit-a-run) the unperturbed run,
 | 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
 | 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
 | 17 | GJ 9827 d | 1% melt or 24 h of run time |
-| 18 | TOI-500 b analogue at 0.01 au | 12 steps around a radius minimum |
+| 18 | TOI-500 b analogue at 0.01 au | 12 steps around a contraction of the partly molten planet |
 | 19 | Tidal heat on an eccentric orbit | 1% melt |
 | 20, 21 | A satellite near evection and an impact after partial solidification | 12 steps around the event |
 | 22, 23 | Extreme oxygen fugacity and a nitrogen-rich mantle | 12 steps |
@@ -208,11 +208,24 @@ time of 2.1 Myr.
 
 - **Case 10** starts at a stellar age of 9.998 Gyr with a hot mantle. It tests
   the planet under an old star with little radiogenic heat, and a restart
-  there. It does not test 10 Gyr of escape or of cooling.
+  there. It does not test 10 Gyr of escape or of cooling. The hot start
+  still acts on the event, but weakly: a step of 4,000 yr changes `T_magma` by
+  +0.003 K and the melt fraction by −0.00004. The first step of this length, at
+  31,000 yr, changes the melt fraction by −0.014.
 - **Case 11** starts at a stellar age of 0.998 Gyr. PROTEUS writes a new
   spectrum when the last one is older than `params.dt.starspec`
   (1.99 Myr here). The melt fraction must lie between 0.01 and 0.99 at that
   step, or the case fails. It does not test 1 Gyr of melt history.
+
+**Case 18** starts from a young star, and its control run ends at a model time
+of 15,000 yr. PROTEUS solves the interior structure again each time `T_magma` has
+fallen by 5%, and only these updates change the interior radius `R_int`. The event is
+the first update that shrinks the planet at a melt fraction below 0.98. In a
+trial run it came at 11,178 yr, with a melt fraction of 0.966 and a decrease of
+15.5 km. The case tests strong irradiation, an escape radius `R_xuv` at the Hill
+radius, and a restart shortly before the update. It does not test
+a minimum of the planet radius, the loss of the atmosphere by escape, or the
+approach to radiative balance.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of

@@ -42,6 +42,8 @@ END = {
     26: 15,
 }
 EVENTS = {10, 11, 15, 18, 20, 21}
+# End of the control run in years, shortly after the event of the case.
+CONTROL_END = {10: 2.1e6, 11: 2.1e6, 18: 1.5e4}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
 # Complete answers, with exit code 1, after which the scheduler holds no job {name}.
@@ -524,15 +526,13 @@ def event_index(case, frame):
         mask = frame.H2O_bar > frame.N2_bar
         mask &= ~mask.shift(fill_value=True)
     elif case == 18:
-        dr = frame.R_int.diff()
-        mask = (dr <= 0) & (dr.shift(-1) > 0)
+        # R_int changes only at structure updates, here at melt fractions of 1, 0.992 and 0.966.
+        mask = (frame.R_int.diff() < 0) & (frame.Phi_global < 0.98)
     elif case == 20:
         mask = frame.evection_zone == 1
     else:
         mask = frame.Phi_global < 0.4
     indices = np.flatnonzero(mask)
-    if case == 18:
-        indices = indices[-1:]
     if not len(indices) or indices[0] <= 4:
         raise ValueError(f'no usable event for case {case}')
     return int(indices[0])
@@ -871,8 +871,8 @@ def prepare(config, case):
     control = copy.deepcopy(config)
     stop = control['params']['stop']
     stop['iters']['enabled'] = False
-    if case in (10, 11):
-        stop['time']['maximum'] = 2.1e6  # 0.1 Myr after the event
+    if case in CONTROL_END:
+        stop['time']['maximum'] = CONTROL_END[case]
     if case == 21:
         control['accretion'] = {'module': 'none'}
         stop['solid'].update(enabled=True, phi_crit=0.4)
