@@ -19,9 +19,9 @@ from helpers import PROTEUS_ROOT
 from scipy.constants import Avogadro, G, R
 
 from proteus.config._escape import Escape, Zephyrus
-from proteus.escape.dispatcher import REGIME_CODES, decode_flags, run_dispatcher
+from proteus.escape.dispatcher import PROFILE_KEPT, REGIME_CODES, decode_flags, run_dispatcher
 from proteus.escape.energy import energy_ratio, gas_heat, warn_energy_ratio
-from proteus.utils.constants import M_sun, gas_list
+from proteus.utils.constants import M_sun, element_list, gas_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -31,10 +31,15 @@ STEPS = json.loads(
 M_H2 = 2.016e-3  # kg mol-1
 
 
-def _dispatch(name, vmr=None, cp='stored', settings=None, **row):
-    """Run the dispatcher on a stored first loss step and return its helpfile row."""
+def _dispatch(name, vmr=None, cp='stored', settings=None, current=True, **row):
+    """Run the dispatcher on a stored first loss step and return its helpfile row.
+
+    The row starts without the stored rate and branch, so both come from this call.
+    ``current`` is False for the column of an earlier solve.
+    """
     case = STEPS[name]
-    hf_row = {f'{g}_vmr': 0.0 for g in gas_list} | case['row'] | row
+    hf_row = {f'{g}_vmr': 0.0 for g in gas_list} | case['row']
+    hf_row |= dict.fromkeys(('esc_rate_total', 'esc_rate_O', 'esc_rate_branch'), np.nan) | row
     # AGNI stores its levels from the top; escape reads them from the base.
     raw = case['column']
     column = {k: np.array(raw[k])[::-1] for k in ('p', 'r', 'T', 'cp')}
@@ -48,7 +53,7 @@ def _dispatch(name, vmr=None, cp='stored', settings=None, **row):
         star=SimpleNamespace(mass=case['star_mass']),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
-    atmos_o = SimpleNamespace(escape_profile=column, escape_profile_current=True)
+    atmos_o = SimpleNamespace(escape_profile=column, escape_profile_current=current)
     run_dispatcher(config, hf_row, atmos_o=atmos_o, dt=1.0)
     return hf_row
 
@@ -140,6 +145,15 @@ def test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation(name, branch,
     assert row['esc_energy_ratio'] == pytest.approx(expected, rel=2e-3)
     # A diatomic gas with 7/2 R gives off less heat than these hot columns do.
     assert _dispatch(name, cp=None)['esc_energy_ratio'] > 1.02 * row['esc_energy_ratio']
+
+
+def test_the_column_of_an_earlier_solve_keeps_its_heat_capacity():
+    """After a rejected solve the ratio still takes the cp stored with the column it reads."""
+    row = _dispatch('g8_7', current=False)
+    assert row['esc_profile_source'] == PROFILE_KEPT
+    assert row['esc_energy_ratio'] == pytest.approx(2.4718, rel=1e-4)
+    diatomic = _dispatch('g8_7', cp=None, current=False)
+    assert diatomic['esc_energy_ratio'] == pytest.approx(2.8999, rel=1e-4)
 
 
 def test_a_branch_with_its_own_energy_limit_records_zero():
@@ -282,12 +296,23 @@ def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
     assert ratio_at(e) == pytest.approx(circular, rel=1e-12)
 
 
-def test_the_heat_of_the_gas_changes_no_other_column():
-    """Without cp, or without a surface temperature, the loss and its records stay the same."""
-    stored = _dispatch('g8_7')
+@pytest.mark.parametrize('name', ['g8_7', 'at_c11'])
+def test_the_heat_of_the_gas_changes_no_other_column(name):
+    """Without cp, or without a surface temperature, the loss and its records stay the same.
+
+    The planet loses the stored bulk rate, and each element, oxygen included, at its mass
+    share of the atmosphere, because neither branch sorts the gas by weight.
+    """
+    stored = _dispatch(name)
+    rate = STEPS[name]['row']['esc_rate_total']
+    assert stored['esc_rate_total'] == pytest.approx(rate, rel=1e-3)
+    mass = {e: stored.get(f'{e}_kg_atm', 0.0) for e in element_list}
+    for e in ('H', 'O', 'C', 'S', 'He'):
+        share = mass[e] / sum(mass.values())
+        assert stored[f'esc_rate_{e}'] == pytest.approx(rate * share, rel=1e-3), e
     for change in ({'cp': None}, {'T_surf': np.nan}):
-        row = _dispatch('g8_7', **change)
-        assert row['esc_energy_ratio'] != pytest.approx(stored['esc_energy_ratio'], rel=0.1)
+        row = _dispatch(name, **change)
+        assert row['esc_energy_ratio'] != pytest.approx(stored['esc_energy_ratio'], rel=0.01)
         for key in stored.keys() - {'esc_energy_ratio', 'T_surf'}:
             assert np.array_equal(row[key], stored[key], equal_nan=True), key
     assert np.isnan(row['esc_energy_ratio'])

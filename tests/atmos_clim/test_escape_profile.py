@@ -105,6 +105,35 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
         assert set(column_from_arrays(p, r, T, vmr, cp=shape)) == {'p', 'r', 'T', 'vmr'}
 
 
+@pytest.mark.parametrize(
+    'cp',
+    [
+        None,
+        ['1'] * 3,
+        [[1e3, 1e3], [1e3]],
+        np.ones(3, dtype=[('value', float)]),
+        np.full((3, 1), 1e3),
+        np.full(2, 1e3),
+        np.ma.masked_equal([1e3, 5e4, 1e3], 5e4),
+    ],
+    ids=['no field', 'text', 'ragged', 'compound', '2-D', 'short', 'masked'],
+)
+def test_a_live_agni_column_without_usable_heat_capacity_is_still_stored(caplog, cp):
+    """The heat capacity only feeds a diagnostic, so its faults never cost escape the column."""
+    p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0])
+    atm = _agni_atm(p, r, T, {'N2': np.ones(3)})
+    atm.layer_cp = cp
+    if cp is None:
+        del atm.layer_cp
+    live = SimpleNamespace(_atm=atm, converged=True, escape_profile=None)
+    store_escape_profile(live, _config('agni'), {})
+    assert live.escape_profile_current is True
+    assert set(live.escape_profile) == {'p', 'r', 'T', 'vmr'}
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    np.testing.assert_allclose(live.escape_profile['T'], T[::-1], rtol=1e-15)
+
+
 def test_a_malformed_column_is_refused():
     """Arrays of different lengths, too few usable levels, or no gas are refused."""
     with pytest.raises(ValueError, match='differ in length'):
@@ -440,6 +469,8 @@ def test_a_resumed_janus_column_starts_at_the_interior_radius(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('janus'), hf_all, str(tmp_path))
     np.testing.assert_allclose(resumed.escape_profile['r'], [6.4e6, 6.45e6, 6.5e6], rtol=1e-15)
+    # The snapshot holds a positive cp, which JANUS gives per mole.
+    assert set(resumed.escape_profile) == {'p', 'r', 'T', 'vmr'}
     assert resumed.escape_profile_current is True
 
 
@@ -476,8 +507,9 @@ def _janus_snapshot(tmp_path, monkeypatch, time):
     atm.x_cond = {g: np.zeros(n) for g in atm.vol_list}
     atm.p_vol = {g: np.zeros(n) for g in atm.vol_list}
     atm.pl_vol = {g: np.zeros(n + 1) for g in atm.vol_list}
-    for key in ('mu', 'cp', 're', 'lwm', 'clfr'):
+    for key in ('mu', 're', 'lwm', 'clfr'):
         setattr(atm, key, np.zeros(n))
+    atm.cp = np.linspace(30.0, 40.0, n)  # [J mol-1 K-1]
     atm.bands_set = False
     atm.has_contfunc = False
     (tmp_path / 'data').mkdir(exist_ok=True)
@@ -507,6 +539,7 @@ def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, 
         resumed, _config('janus'), _resume_case(tmp_path, stale=0), str(tmp_path)
     )
     col = resumed.escape_profile
+    assert set(col) == set(live.escape_profile) == {'p', 'r', 'T', 'vmr'}
     # Base first: the deepest level holds the most water.
     np.testing.assert_allclose(col['p'], [1e5, 1e4, 1e3, 1e2, 1e1], rtol=1e-6)
     np.testing.assert_allclose(col['vmr']['H2O'], [0.9, 0.5, 1e-2, 1e-3, 1e-4], rtol=1e-6)
