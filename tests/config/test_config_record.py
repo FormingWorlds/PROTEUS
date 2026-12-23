@@ -421,6 +421,9 @@ def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch,
     with caplog.at_level(logging.WARNING):
         run = Proteus(config_path=path)
         path.unlink()
-        _run_start_and_read_written_config(run.config, tmp_path, run.none_warning)
+        _run_start_and_read_written_config(run.config, tmp_path, path, run.none_warning)
     assert warnings_at_opening == [[]]
-    assert len(_none_warnings(caplog)) == 1
+    messages = _none_warnings(caplog)
+    assert len(messages) == 1
+    assert 'case.toml' in messages[0]
+    assert 'escape.zephyrus.tidal = true' in messages[0]
