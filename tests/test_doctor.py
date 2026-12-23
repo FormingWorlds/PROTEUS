@@ -2275,11 +2275,11 @@ class TestCheckGitModuleStandard:
         self, tmp_path, monkeypatch
     ):
         """RAD_DIR pointing to nonexistent folder reports not installed naming RAD_DIR."""
-        monkeypatch.setenv('RAD_DIR', str(tmp_path / 'nowhere'))
+        monkeypatch.setenv('RAD_DIR', str(tmp_path / 'no where'))
         r = check_git_module('SOCRATES', {}, required=True)
         assert r.status == FAIL
         assert r.message == 'not installed'
-        assert r.fix_cmd == f'bash tools/get_socrates.sh {tmp_path}/nowhere'
+        assert r.fix_cmd == f"bash tools/get_socrates.sh '{tmp_path}/no where'"
 
         monkeypatch.delenv('RAD_DIR', raising=False)
         r_unset = check_git_module('SOCRATES', {}, required=True)

@@ -5067,15 +5067,25 @@ def _agni_site(tmp_path: Path, work: str = '') -> dict:
         git(agni, 'checkout', '-q', '--detach')
     if work in ('modified file', 'modified at the pin'):
         (agni / 'src' / 'get_agni.sh').write_text('julia "mine $1"\n')
-    elif work:
+    elif work not in ('', 'pin not fetched'):
         (agni / 'mine.txt').write_text('my work\n')
         git(agni, 'add', 'mine.txt')
-    if work not in ('', 'modified file', 'modified at the pin', 'staged new file'):
+    if 'commit' in work or 'branch' in work or 'clone' in work:
         git(agni, 'commit', '-q', '-m', 'my work')
     if work == 'tagged commit':
         git(agni, 'tag', 'mine')
     if work == 'pushed branch':
         git(agni, 'push', '-q', 'origin', 'HEAD:refs/heads/mine')
+    if work == 'pin not fetched':
+        git(source, 'commit', '-q', '--allow-empty', '-m', 'the new pin')
+        git(
+            source,
+            'push',
+            '-q',
+            str(tmp_path / 'remotes' / 'AGNI.git'),
+            'HEAD:refs/tags/v2.0.0',
+        )
+        site['env']['AGNI_GIT_REF'] = 'v2.0.0'
     return site
 
 
@@ -5123,7 +5133,7 @@ def test_get_agni_leaves_a_clone_with_local_work_where_it_is(tmp_path, work):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'work',
-    ['', 'tagged commit', 'pushed branch', 'modified at the pin'],
+    ['', 'pin not fetched', 'tagged commit', 'pushed branch', 'modified at the pin'],
     ids=lambda w: w or 'clean',
 )
 def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
@@ -5132,7 +5142,7 @@ def test_get_agni_moves_a_clone_whose_work_is_safe(tmp_path, work):
     site = _agni_site(tmp_path, work)
     agni = site['root'] / 'AGNI'
     head, status = git(agni, 'rev-parse', 'HEAD'), git(agni, 'status', '--porcelain')
-    pin = git(agni, 'rev-parse', 'v1.0.0')
+    pin = git(tmp_path / 'remotes' / 'AGNI.git', 'rev-parse', site['env']['AGNI_GIT_REF'])
     assert (head == pin) is bool(status) is (work == 'modified at the pin')
 
     res = _run_julia_script(site, 'get_agni.sh', ('--check',))

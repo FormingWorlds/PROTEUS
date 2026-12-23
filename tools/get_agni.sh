@@ -36,12 +36,11 @@ esac
 
 if [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
     fetch_movable_clone "$dest" "$ag_ref"
-fi
-[ "${1:-}" != --check ] || exit 0
-if [ ! -e "$dest/.git" ]; then
+elif [ "${1:-}" != --check ]; then
     echo "Cloning AGNI ($ag_url @ $ag_ref) into $dest..."
     git clone "$ag_url" "$dest"
 fi
+[ "${1:-}" != --check ] || exit 0
 git -C "$dest" checkout --quiet "$ag_ref"
 
 echo "AGNI at $(git -C "$dest" rev-parse --short HEAD)"
