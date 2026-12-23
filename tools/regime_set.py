@@ -519,13 +519,18 @@ def event_index(case, frame):
 
 
 def kick(seed):
-    """Perturb the first nonzero CVODE state once and record the actual input."""
+    """Perturb the first CVODE state that is integrated in time, and record this input.
+
+    The calls of the initial loop cover zero years, and its next pass builds the entropy again.
+    """
     from aragog.solver.entropy_solver import EntropySolver
 
     solve = EntropySolver._solve_cvode
 
     def first(self, start_time, end_time, y0, *args, **kwargs):
         """Pass the perturbed initial state to the original CVODE routine."""
+        if end_time <= start_time:
+            return solve(self, start_time, end_time, y0, *args, **kwargs)
         EntropySolver._solve_cvode = solve
         state = y0 * (1 + 1e-14 * np.random.default_rng(seed).standard_normal(y0.shape))
         if not np.isfinite(state).all() or np.array_equal(state, y0):
