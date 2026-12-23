@@ -208,7 +208,7 @@ for when it runs, which snapshots it processes and the files it writes.
 | `module` | str or none | `none` | Chemistry module. Choices: `none`, `"vulcan"`, `"dummy"`. |
 | `mode` | str or none | `none` | When to run the chemistry module automatically. Options: none (only with `proteus offchem`), offline (after the simulation ends), online (not yet implemented). Choices: `none`, `"offline"`, `"online"`. |
 | `times` | str or list or dict | `"end"` | Snapshots to run the chemistry on, with `mode = 'offline'` or `proteus offchem`. Options: end (the final state), all (every atmosphere snapshot), a list of times \[yr\], each selecting the first helpfile row at or after it, or a table of helpfile keys, each with a list of values in the unit of that column, such as `{Time = [1e2, 1e3], Phi_global = [0.01], T_surf = [1500]}`; each value selects every helpfile row at which its column reaches or crosses it, and `end = true` in the table adds the final state. With a list or a table, the run also writes an atmosphere snapshot at each target row; the chemistry of a target uses the latest atmosphere snapshot at or before its row. |
-| `photo_on` | bool | `true` | Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry. |
+| `photo_on` | bool | `true` | Use photochemistry. Required with the VULCAN networks SNCHO and SNCHO_2024, which VULCAN has only with photochemistry. |
 | `Kzz_on` | bool | `true` | Use Kzz. |
 | `Kzz_const` | float or none | `none` | Constant Kzz value \[cm2/s\]. If 'none', Kzz is read from NetCDF file. |
 | `moldiff_on` | bool | `true` | Use molecular diffusion. |
@@ -230,7 +230,7 @@ steady-state mixing ratios from a chemical reaction network.
 | `ini_mix` | str | `"profile"` | Initial mixing ratios. Options: profile (the climate profile), outgas (the surface mixing ratios at every level), previous (the result of the latest earlier chemistry snapshot, interpolated in log pressure; needs fix_surf = true; falls back to profile when there is none). Choices: `"profile"`, `"outgas"`, `"previous"`. |
 | `fix_surf` | bool | `false` | Fix the surface mixing ratios based on outgassed composition. |
 | `escape_bc` | bool | `false` | Upper boundary condition. If true, each atom in the network leaves the top layer at the PROTEUS escape rate; requires fix_surf = true. If false, no gas crosses the top. |
-| `network` | str | `"SNCHO"` | Chemical network. Options: CHO, NCHO, SNCHO. Choices: `"CHO"`, `"NCHO"`, `"SNCHO"`. |
+| `network` | str | `"SNCHO"` | Chemical network, named by its elements. Options: CHO, NCHO, SNCHO (the 2025 version), SNCHO_2024 (the 2024 version of SNCHO). The results in one run folder must come from one network. Choices: `"CHO"`, `"NCHO"`, `"SNCHO"`, `"SNCHO_2024"`. |
 | `save_frames` | bool | `false` | Save simulation state as plots. |
 | `yconv_cri` | float | `0.05` | Steady state - max change in mixing ratio over test period. |
 | `slope_cri` | float | `0.0001` | Steady state - max rate of change of mixing ratio over test period. |
@@ -239,7 +239,7 @@ steady-state mixing ratios from a chemical reaction network.
 | `conv_step` | int | `100` | Steady state - maximum number of solver steps the test period reaches back. Must be > 0. |
 | `use_vm_mol` | bool | `false` | Use the upwind scheme for molecular diffusion. Must be false, because VULCAN does not support it yet. |
 | `use_vz` | bool | `false` | Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`. |
-| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense. |
+| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense, water included. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it. |
 | `use_settling` | bool | `false` | Include gravitational settling of the condensate particles. Has an effect only with `use_condense`. |
 | `r_p` | float | `0.005` | Default radius of every condensate particle \[cm\]. Must be > 0. |
 | `runtime` | float | `1e+22` | Maximum integrated model time \[s\]. Must be > 0. |
@@ -274,7 +274,7 @@ Cross-field constraints enforced when the config file loads:
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
-- Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
+- Refuse the sulfur networks of VULCAN without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
 - surface_d and surface_k are each a positive number, or both 'saturation'.
 - Reject enabling this option when the dummy atmos_clim module is selected.

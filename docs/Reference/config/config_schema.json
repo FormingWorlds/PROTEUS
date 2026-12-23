@@ -11172,10 +11172,11 @@
       "choices": [
         "CHO",
         "NCHO",
-        "SNCHO"
+        "SNCHO",
+        "SNCHO_2024"
       ],
       "bounds": null,
-      "description": "Chemical network. Options: CHO, NCHO, SNCHO.",
+      "description": "Chemical network, named by its elements. Options: CHO, NCHO, SNCHO (the 2025 version), SNCHO_2024 (the 2024 version of SNCHO). The results in one run folder must come from one network.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11338,7 +11339,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include condensation of every gas that the selected network can condense.",
+      "description": "Include condensation of every gas that the selected network can condense, water included. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11695,7 +11696,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry.",
+      "description": "Use photochemistry. Required with the VULCAN networks SNCHO and SNCHO_2024, which VULCAN has only with photochemistry.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14024,7 +14025,7 @@
         "module",
         "vulcan.network"
       ],
-      "doc": "Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."
+      "doc": "Refuse the sulfur networks of VULCAN without photochemistry, which VULCAN does not have."
     },
     {
       "validator": "valid_aerosols_enabled",
