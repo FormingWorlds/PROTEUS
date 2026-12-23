@@ -1105,7 +1105,12 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('FWL_DATA', str(root))
     monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', root)
     monkeypatch.setattr('mors.data.FWL_DATA_DIR', root)
-    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
+    options = (_ROOT / suite.OPTIONS).read_text()
+    assert options.count('"spada"') == 1
+    target = tmp_path / 'target' / suite.OPTIONS
+    target.parent.mkdir(parents=True)
+    target.write_text(options.replace('"spada"', '"baraffe"'))
+    monkeypatch.setenv('PROTEUS_DIR', str(tmp_path / 'target'))
     jobs = tmp_path / 'jobs'
     jobs.mkdir()
     monkeypatch.chdir(jobs)
@@ -1139,7 +1144,12 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
     assert any(f.endswith('chabrier2021_H.dat') for f in volatiles)
     assert not any(f.startswith('interior/') for k in ('00', '01', '07') for f in second[k])
     stars = {k: v - volatiles for k, v in second.items()}
-    assert stars['00'] == stars['24'] and all(len(v) == 2 for v in stars.values())
+    assert all(len(v) == 2 for v in stars.values())
+    # Case 0 takes the options of the target checkout, here with the Baraffe tracks.
+    (grid,) = stars['00'] & stars['24']
+    assert grid.endswith('FeH-0.0_alpha+0.0')
+    assert any('baraffe' in f for f in stars['00'])
+    assert any('spada' in f.lower() for f in stars['24'])
     assert any(f.endswith('/sun.txt') for f in stars['01'])
     assert any(f.endswith('/trappist-1.txt') for f in stars['07'])
     assert any('baraffe' in f for f in stars['07'])
