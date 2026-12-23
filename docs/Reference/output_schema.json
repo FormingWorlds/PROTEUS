@@ -2090,6 +2090,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "outgas",
@@ -3586,6 +3587,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
         },
@@ -3611,6 +3616,8 @@
         }
       ],
       "consumers": [
+        "accretion",
+        "escape",
         "interior_energetics",
         "outgas",
         "plot",
@@ -4214,7 +4221,7 @@
     {
       "name": "O_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees",
+      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4307,10 +4314,6 @@
         {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -4335,6 +4338,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "outgas"
       ],
       "consumers_possible": []

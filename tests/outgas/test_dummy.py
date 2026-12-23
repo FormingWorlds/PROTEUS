@@ -22,7 +22,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from proteus.outgas.common import expected_keys
+from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys
 from proteus.outgas.dummy import _ELEMENT_TO_SPECIES, calc_surface_pressures_dummy
 from proteus.utils.constants import element_list, gas_list
 from proteus.utils.helper import eval_gas_mmw
@@ -519,3 +519,19 @@ def test_dummy_outgas_phi_clamped_below():
 
     assert hf_row_clamped['P_surf'] == pytest.approx(hf_row_exact['P_surf'], rel=1e-10)
     assert hf_row_clamped['H2O_kg_atm'] == pytest.approx(hf_row_exact['H2O_kg_atm'], rel=1e-10)
+
+
+@pytest.mark.physics_invariant
+def test_an_emptied_dummy_atmosphere_keeps_its_last_composition():
+    """When escape has taken every volatile, the pressure and masses are 0 and the mixing
+    ratios and mean molar mass keep their last values, so no scale height divides by 0."""
+    hf_row = _make_hf_row(H_kg=1e15, C_kg=3e15, N_kg=1e15, S_kg=0.0, Phi_global=0.0)
+    _run(hf_row)
+    last = {k: hf_row[k] for k in EMPTY_ATMOSPHERE_KEPT_KEYS}
+    assert 0.018 < last['atm_kg_per_mol'] < 0.044
+    hf_row.update({f'{e}_kg_total': 0.0 for e in 'HCNS'})
+    _run(hf_row, initial=False)
+    assert hf_row['P_surf'] == 0.0
+    assert {hf_row[f'{s}_kg_atm'] for s in gas_list} == {0.0}
+    assert {k: hf_row[k] for k in EMPTY_ATMOSPHERE_KEPT_KEYS} == last
+    assert sum(hf_row[f'{s}_vmr'] for s in gas_list) == pytest.approx(1.0, rel=1e-12)

@@ -368,6 +368,29 @@ def test_the_trace_log_reads_the_oxygen_the_solve_sees(tmp_path, caplog):
 
 
 @pytest.mark.unit
+def test_the_trace_log_takes_the_threshold_of_the_atmosphere_before_the_solve(tmp_path, caplog):
+    """9e14 kg of O beside 1e18 kg of gas is below the threshold of the solve, 1e15 kg, also
+    when the solve leaves 1e17 kg of gas."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh = 1.0e16
+    config.params.stop.escape.p_stop = 1.0e-3
+    hf_row = _trace_row(9.0e14)
+    hf_row.update(M_atm=1.0e18, gravity=9.81, P_surf=0.0, atm_kg_per_mol=0.0)
+    with (
+        patch(
+            'proteus.outgas.wrapper._solve_chemistry',
+            side_effect=lambda d, c, row, **k: row.update(H2_kg_atm=1.0e17),
+        ),
+        caplog.at_level('INFO', logger='fwl.proteus.outgas.wrapper'),
+    ):
+        run_outgassing({'output': str(tmp_path)}, config, hf_row, initial=False)
+    assert hf_row['M_atm'] == pytest.approx(1.0e17, rel=1e-12)
+    assert '9.000e+14 kg, is at or below the mass threshold 1.0e+15 kg' in caplog.text
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('before', 'change'), [(None, 'n/a'), (math.nan, 'n/a'), (-19.0, '-1.50')]
 )
