@@ -243,6 +243,16 @@ def test_a_grid_file_that_varies_a_retired_key_is_refused(tmp_path, capsys, vers
     assert out.read_text() == head.replace(version, '3.3') + kept
 
 
+def test_a_config_with_a_quoted_retired_key_is_refused(tmp_path, capsys):
+    """The loader reads the quoted path as the retired key, so the tool must not report a
+    translated config that still holds it."""
+    src = _write(tmp_path, 'config_version = "3.3"\n"orbit.obliqua.solid.bulk_l" = 1.0\n')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert 'the quoted key orbit.obliqua.solid.bulk_l' in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     """An unknown version is refused, and neither the input nor an existing
     file is replaced."""
