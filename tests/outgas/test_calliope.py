@@ -418,6 +418,55 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
 
 
 # -----------------------------------------------------------------------
+# solubility_H2: the law in the options, the CALLIOPE version, the flag column
+# -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('law', ['none', 'basalt_chaudhari25', 'basalt_gilmore26'])
+@pytest.mark.parametrize('volatile_mode', ['elements', 'gas_prs'])
+def test_construct_options_carries_the_h2_law_in_both_volatile_modes(law, volatile_mode):
+    """The law reaches CALLIOPE from an element budget and from start pressures."""
+    config = _element_mode_config({})
+    config.planet.volatile_mode = volatile_mode
+    config.outgas.calliope.solubility_H2 = law
+    opts = construct_options({}, config, dict(_HF_ROW))
+    assert opts['solubility_H2'] == law
+    assert opts['Phi_global'] == _HF_ROW['Phi_global']  # the melt that dissolves the H2
+
+
+@pytest.mark.parametrize('laws', [None, ('none',), ('none', 'basalt_chaudhari25')])
+def test_a_calliope_without_the_h2_law_is_refused(monkeypatch, laws):
+    """An older CALLIOPE ignores the option, so a law it lacks stops the run; 'none' does not."""
+    from calliope import solubility
+
+    if laws is None:
+        monkeypatch.delattr(solubility, 'H2_LAWS', raising=False)
+    else:
+        monkeypatch.setattr(solubility, 'H2_LAWS', laws, raising=False)
+    config = _element_mode_config({})
+    config.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
+    with pytest.raises(
+        RuntimeError, match=r'basalt_gilmore26.*fwl-calliope 26\.12\.23 or newer'
+    ):
+        construct_options({}, config, dict(_HF_ROW))
+    config.outgas.calliope.solubility_H2 = 'none'
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+
+
+@pytest.mark.parametrize(
+    'result, flag', [({'H2_miscible': 1}, 1.0), ({'H2_miscible': 0}, 0.0), ({}, 0.0)]
+)
+def test_h2_miscible_follows_the_last_solve(result, flag):
+    """The flag of a solve replaces that of the step before, also where CALLIOPE gives none."""
+    for before in (0.0, 1.0):
+        hf_row = _surface_pressure_hf_row() | {'H2_miscible': before}
+        with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result):
+            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
+        assert hf_row['H2_miscible'] == flag
+        assert isinstance(hf_row['H2_miscible'], float)
+
+
+# -----------------------------------------------------------------------
 # calc_surface_pressures :: element target passed to CALLIOPE
 # -----------------------------------------------------------------------
 

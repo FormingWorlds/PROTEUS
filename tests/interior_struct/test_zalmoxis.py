@@ -4485,6 +4485,53 @@ def test_build_volatile_profile_fractions():
 
 
 @pytest.mark.unit
+def test_build_volatile_profile_without_h2_keeps_the_water_fractions():
+    """h2_in_density = False drops H2 only; a melt with H2 alone then has no profile."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    hf_row = {'M_mantle_liquid': 4.0e24, 'M_mantle_solid': 1.0e24, 'H2_kg_liquid': 4.0e21}
+    assert build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False) is None
+    hf_row['H2O_kg_liquid'] = 8.0e22
+    with_h2 = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
+    without = build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False)
+    assert set(with_h2.w_liquid) == {'PALEOS:H2O', 'Chabrier:H'}
+    assert without.w_liquid == {'PALEOS:H2O': pytest.approx(0.02, rel=1e-12)}
+    assert 'Chabrier:H' not in without.w_solid
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module, eos', [('calliope', set()), ('atmodeller', {'Chabrier:H'})])
+def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
+    tmp_path, monkeypatch, module, eos
+):
+    """The solve gets the dissolved water of both modules and the H2 of atmodeller only."""
+
+    def edit(config):
+        config.outgas.module = module
+
+    r_arr = np.linspace(3.4e6, 6.4e6, 40)
+    t_arr = np.linspace(7740.0, 3500.0, 40)
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        dry_mantle=False,
+        hf_extra={
+            'M_mantle_liquid': 4.0e24,
+            'M_mantle_solid': 1.0e24,
+            'H2O_kg_liquid': 8.0e22,
+            'H2_kg_liquid': 1.2e22,
+        },
+        config_edit=edit,
+    )
+    profile = main_mock.call_args.kwargs['volatile_profile']
+    assert set(profile.w_liquid) == {'PALEOS:H2O'} | eos
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(0.02, rel=1e-12)
+
+
+@pytest.mark.unit
 def test_build_volatile_profile_clamps_to_silicate_floor():
     """Total dissolved fraction is clamped so >=5% silicate always remains.
 

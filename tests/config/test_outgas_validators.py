@@ -8,7 +8,11 @@ physics validity.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+
+_ROOT = Path(__file__).parents[2]
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -147,6 +151,97 @@ def test_h2_binodal_enabled_is_rejected():
     assert o.h2_binodal is False
 
 
+_H2_LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
+
+
+def test_h2_law_is_off_by_default_and_must_be_able_to_act():
+    """H2 stays in the gas by default; a law is refused without solubility or without H2 gas."""
+    from proteus.config._outgas import Calliope
+
+    assert Calliope().solubility_H2 == 'none'
+    for law in _H2_LAWS[1:]:
+        assert Calliope(solubility_H2=law).solubility_H2 == law
+        for switch in ('solubility', 'include_H2'):
+            with pytest.raises(ValueError, match=rf'{law}.*calliope\.{switch} = true'):
+                Calliope(solubility_H2=law, **{switch: False})
+            assert getattr(Calliope(**{switch: False}), switch) is False
+
+
+def test_h2_law_refuses_every_other_name_and_type():
+    """Only the 3 names load: no other text, bool, number, NaN, infinity, list or None."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings, st = hypothesis.given, hypothesis.settings, hypothesis.strategies
+    from proteus.config._outgas import Calliope
+
+    near = st.sampled_from(
+        ['', 'None', 'NONE', ' none', 'basalt', 'basalt_gilmore26 ', 'Basalt_gilmore26', 'true']
+    )
+    other = st.one_of(
+        near,
+        st.text(),
+        st.booleans(),
+        st.integers(),
+        st.floats(),
+        st.none(),
+        st.lists(st.text()),
+    )
+
+    @given(value=other.filter(lambda v: v not in _H2_LAWS))
+    @settings(max_examples=200, deadline=None)
+    def check(value):
+        with pytest.raises(ValueError, match='solubility_H2'):
+            Calliope(solubility_H2=value)
+
+    check()
+    assert [Calliope(solubility_H2=law).solubility_H2 for law in _H2_LAWS] == list(_H2_LAWS)
+
+
+@pytest.mark.parametrize('text', ['true', '1', '0.5', 'nan', '"basalt"', '["none"]'])
+def test_h2_law_of_a_config_file_must_be_a_known_name(tmp_path, text):
+    """A TOML file with another type or name does not load; the same file with a law does."""
+    from proteus.config import read_config_object
+
+    path = tmp_path / 'case.toml'
+    body = (_ROOT / 'input' / 'dummy.toml').read_text()
+    assert '[outgas.calliope]' not in body
+    path.write_text(body + f'\n[outgas.calliope]\nsolubility_H2 = {text}\n')
+    with pytest.raises(Exception, match='solubility_H2'):
+        read_config_object(path)
+    path.write_text(body + '\n[outgas.calliope]\nsolubility_H2 = "basalt_gilmore26"\n')
+    assert read_config_object(path).outgas.calliope.solubility_H2 == 'basalt_gilmore26'
+
+
+@pytest.mark.parametrize(
+    'law, module, struct, dry, warns',
+    [
+        ('basalt_gilmore26', 'calliope', 'zalmoxis', False, True),
+        ('basalt_chaudhari25', 'calliope', 'zalmoxis', False, True),
+        ('none', 'calliope', 'zalmoxis', False, False),
+        ('basalt_gilmore26', 'calliope', 'zalmoxis', True, False),
+        ('basalt_gilmore26', 'calliope', 'dummy', False, False),
+        ('basalt_gilmore26', 'atmodeller', 'zalmoxis', False, False),
+    ],
+)
+def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
+    caplog, law, module, struct, dry, warns
+):
+    """1 warning where a wet Zalmoxis mantle gets H2 of a CALLIOPE law, none elsewhere."""
+    from types import SimpleNamespace
+
+    from proteus.config._config import h2_law_warns_without_h2_volume
+    from proteus.config._outgas import Calliope
+
+    inst = SimpleNamespace(
+        outgas=SimpleNamespace(module=module, calliope=Calliope(solubility_H2=law)),
+        interior_struct=SimpleNamespace(
+            module=struct, zalmoxis=SimpleNamespace(dry_mantle=dry)
+        ),
+    )
+    with caplog.at_level('WARNING'):
+        assert h2_law_warns_without_h2_volume(inst, None, None) is None
+    assert [law in r.getMessage() for r in caplog.records] == [True] * warns
+
+
 # Lid seal: each numeric field refuses a TOML bool, a string, NaN and the values
 # outside its range, and keeps the values inside it.
 _SEAL_BAD = [True, False, '1.0', float('nan')]
@@ -228,7 +323,10 @@ def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
 
     inst = SimpleNamespace(
         outgas=SimpleNamespace(
-            lid_seal=_seal(enabled=True), vapourise=False, module='calliope'
+            lid_seal=_seal(enabled=True),
+            vapourise=False,
+            module='calliope',
+            calliope=SimpleNamespace(solubility_H2='none'),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(
