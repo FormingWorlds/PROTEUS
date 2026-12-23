@@ -90,11 +90,11 @@ for name in ('', '_held'):
 ```text
 tutorial_structure_slide
  t [yr]     q  R_int [km]  P_cmb [GPa]  T_cmb [K]
-    897  0.86      6071.3       98.635     5031.0
-    922  0.94      6070.9       98.661     5029.2
+    897  0.86      6071.3       98.634     5031.0
+    922  0.94      6070.9       98.660     5029.2
     947  0.00      6067.0       98.685     5027.3  solve
-    972  0.07      6066.3       98.725     5025.6
-    997  0.17      6065.5       98.749     5023.8
+    972  0.07      6066.3       98.719     5025.6
+    997  0.17      6065.5       98.747     5023.8
 tutorial_structure_slide_held
  t [yr]     q  R_int [km]  P_cmb [GPa]  T_cmb [K]
     897  0.00      6075.0       98.333     5027.6
@@ -132,9 +132,9 @@ for key, (unit, scale) in units.items():
 ```text
                 moved    held
 P_cmb [GPa]      0.02    0.32
-T_cmb [K]        0.31    3.82
+T_cmb [K]        0.33    3.82
 R_int [km]       3.58    7.69
-T_surf [K]       1.16    4.16
+T_surf [K]       1.17    4.16
 ```
 
 At the CMB the moved grid stays within 0.02 GPa and 0.3 K of the reference; the grid that stays is up to 0.32 GPa and 3.8 K away.
