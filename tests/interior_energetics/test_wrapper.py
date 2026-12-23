@@ -2052,9 +2052,9 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
 def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
     """A solve that writes its files and is then refused (an error after the write, a missed
     mass anchor) leaves the last accepted structure in the row, in zalmoxis_output.dat and in
-    spider_mesh.dat, the file that a resume takes. The 8th failure in a row, which ends the
-    run, does the same. Only the next accepted update blends the mesh and remaps the SPIDER
-    entropy to it."""
+    spider_mesh.dat, the file that a resume takes, also at the 8th failure in a row, which ends
+    the run. Only an accepted update blends the new mesh with the one before it and remaps the
+    SPIDER entropy."""
     config, hf_row, *refs = _dtmagma_scenario()
     data = tmp_path / 'data'
     data.mkdir()
@@ -2082,14 +2082,20 @@ def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
         mesh.write_text('mesh 2')
         return (3.504e6, str(mesh))
 
+    def blend_files(old, new, *a, **k):
+        blended.append([Path(f).read_text() for f in (old, new)])
+        return 0.0
+
+    blended = []
     solver = 'proteus.interior_struct.zalmoxis.zalmoxis_solver'
     spider = 'proteus.interior_energetics.spider.'
+    end = pytest.raises(RuntimeError, match='schema' if path == 'raise' else 'mass-anchor')
     with (
         patch(spider + 'get_all_output_times', return_value=[400.0]),
-        patch(spider + 'blend_mesh_files', return_value=0.0) as blend,
+        patch(spider + 'blend_mesh_files', blend_files),
         patch(spider + 'remap_entropy_for_new_mesh') as remap,
     ):
-        for failures, ends in ((7, nullcontext()), (8, pytest.raises(RuntimeError))):
+        for failures, ends in ((7, nullcontext()), (8, end)):
             with patch(solver, refused), ends:
                 _update_from_refs(dirs, config, hf_row, interior_o, *refs)
             assert interior_o.zalmoxis_fail_count == failures
@@ -2097,11 +2103,11 @@ def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
             assert texts == ['mesh 1', 'mesh 1', 'profile 1']
             assert {k: hf_row[k] for k in before} == before
             assert dirs['spider_mesh'] == str(mesh)
-        assert not blend.called and not remap.called
+        assert not blended and not remap.called
 
         with patch(solver, accepted):
             _update_from_refs(dirs, config, hf_row, interior_o, *refs)
-    assert blend.call_args.args == (str(prev), str(mesh))
+    assert blended == [['mesh 1', 'mesh 2']]
     assert remap.call_args.kwargs['new_mesh_file'] == str(mesh)
     assert (mesh.read_text(), prev.read_text()) == ('mesh 2', 'mesh 2')
     assert interior_o.zalmoxis_fail_count == 0
