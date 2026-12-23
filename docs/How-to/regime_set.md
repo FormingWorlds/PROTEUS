@@ -98,8 +98,15 @@ installation in `manifest.json`.
 | `modules` | Commit of each module under its lower-case name | Yes |
 | `python` | Python interpreter version | Yes |
 | `packages` | First distribution of each name on the Python package search path | Yes |
-| `tables` | Data checksums, excluding generated Zalmoxis caches | Yes |
+| `tables` | Checksums of the interior tables, spectral files and stellar tracks, excluding generated Zalmoxis caches | Yes |
 | `rad_dir` | Value of `RAD_DIR` | No |
+
+In the same file, `job` holds the commit of the tool as `tool_commit`,
+with the ending `-modified` if a tracked file in its checkout differs.
+Starts can have different values if the checksum of the tool, `tool`,
+agrees. A finished job writes the checksum of the star spectrum that
+it read to `result.json` as `spectrum`. This value must agree across
+starts.
 
 The tool does not compare individual Julia packages or SOCRATES compiler
 settings. It checks the import path of PROTEUS only, so a module imported
@@ -107,11 +114,20 @@ from another directory can differ from the checkout in the manifest.
 
 ### Submit on Norma or Habrok
 
-Populate the data directory first. Each job runs offline on one CPU.
+Populate the data directory first. Before it submits a job, the tool
+checks the data of all requested cases in one call and prints the
+missing files. Fetch them and submit again. The check looks for the
+interior tables, spectral files, stellar tracks and the star spectrum.
+For a PHOENIX spectrum it needs at least one file of the grid, but does not check
+every file.
+
+Each job runs offline on one CPU.
 Choose a new ledger directory for each batch. The ledger contains each
 input, job ID and command. Keep the same host class and CPU model for
 each case. Habrok has no CPU constraint in this submission, so a different
-CPU model can give `FAIL`.
+CPU model can give `FAIL`. If a host has no free memory or scratch space,
+choose another host for all starts of the case, because CPU times
+compare only on the same CPU model.
 
 ```bash
 sha=$(git rev-parse origin/main)
@@ -119,7 +135,9 @@ python tools/regime_set.py submit --ref "$sha" --install main \
     --host norma2 --ledger output_files/week01 --case 17
 ```
 
-The Norma command needs the site's `norma` client. On Habrok, run the command
+The Norma command needs the site's `norma` client. The data check runs in
+the installation on the gateway, over SSH. Set `NORMA_GATEWAY` if the
+gateway is not `kapteyngateway`. The gateway must see the data directory. On Habrok, run the command
 in the activated installation on a shared filesystem. Use `--host habrok`
 and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
 `RAD_DIR` and `FWL_DATA` in the job environment. To select a separate data
@@ -127,14 +145,25 @@ directory, pass its absolute path on the compute node with `--data`.
 
 ### Retry a job
 
-A second submission to the same case directory fails.
-A duplicate case, incompatible options or
-an existing job folder stops the entire request before submission. Inspect the scheduler before retrying a submission
-that lost its connection. After an eviction, check that the job has
-stopped. A partial `planet/` directory can prevent a repeat on the worker.
-Submit the case again in a new ledger. Each job name has a unique suffix.
-The collector matches the worker's Slurm job ID or HTCondor cluster ID
-against the number from submission.
+A duplicate case, incompatible options, missing data or a folder of a
+different request stops the entire submission before the first job.
+
+If the scheduler refuses a job, for example at a CPU limit, the tool
+removes the folder of that case, lists the cases without a job and ends
+with exit code 1. Repeat the same command with the same ledger later.
+It skips each case that already has a job for the same commit, input,
+options and tool.
+
+After any other error, such as a lost connection, the scheduler can
+hold the job although the tool has no job number. The folder then stays
+and stops the next submission. Look for the job name in the queue. If no
+such job exists, delete the folder and repeat the command.
+
+After an eviction, check that the job has stopped. A partial `planet/`
+directory can prevent a repeat on the worker. Submit the case again in a
+new ledger. Each job name has a unique suffix. The collector matches the
+worker's Slurm job ID or HTCondor cluster ID against the number from
+submission.
 
 ### Stop at 1 Myr
 
