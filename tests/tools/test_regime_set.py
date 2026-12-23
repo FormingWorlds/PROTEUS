@@ -959,20 +959,12 @@ def test_retention_without_escape():
         suite.closure(frame, cfg)
 
 
-@pytest.mark.parametrize('field', list(INSTALLATION))
+@pytest.mark.parametrize('field', [*INSTALLATION, 'spectrum'])
 def test_scatter_installation(field):
-    """Two starts with different module revisions or data files cannot set a tolerance."""
+    """Two starts with different modules, data files or star spectra cannot set a tolerance."""
     records = {i: _cooling_record(seed=i) for i in range(2)}
     assert suite.snapshot(records, [], True)['starts'] == 2
     records[1][1][field] = 'other' if field == 'python' else {'other': '456'}
-    with pytest.raises(ValueError, match='mixed scatter'):
-        suite.snapshot(records, [], True)
-
-
-def test_scatter_spectrum():
-    """A half-written or differently scaled star spectrum cannot set a tolerance."""
-    records = {i: _cooling_record(seed=i) for i in range(2)}
-    records[1][1]['spectrum'] = 'other'
     with pytest.raises(ValueError, match='mixed scatter'):
         suite.snapshot(records, [], True)
 
