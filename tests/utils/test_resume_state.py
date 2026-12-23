@@ -1,4 +1,4 @@
-"""Every attribute that holds the state of a run has an answer to: what does a resume do with it?
+"""Every attribute with state of a run has an answer to: what does a resume do with it?
 
 A resumed run equals the uninterrupted run only when each value that outlives a pass of the
 main loop is restored, or cannot change a result. The tests read the source of ``src/proteus``
@@ -6,14 +6,15 @@ and collect the attributes that it writes on ``Proteus``, ``Interior_t`` and ``A
 
 Contract clauses:
 
-- ``SETTLED``: a complete snapshot, the config, the tables or the rows give it back, or it has no
-  effect on a result.
+- ``SETTLED``: a complete snapshot, the config, the tables or the rows give it back, or it has
+  no effect on a result.
 - ``LOST``: a resume can differ from the uninterrupted run, only in the case that is the key.
 - A name in ``<>`` is the expression of a ``setattr`` whose names the function does not spell
   out: `_frozen_core_*` takes them from the table that the snapshot is written with.
 
-The scan goes by the variable names in ``_HOLDERS``. It does not see a write through another
-name, through ``__dict__`` or through a method of the value such as ``append``.
+The scan goes by the variable names in ``_HOLDERS`` and by ``self`` inside the 3 classes. It
+does not see a write through another name, through ``self`` in a decorator of
+``Proteus.start``, through ``__dict__`` or through a method of the value such as ``append``.
 """
 
 from __future__ import annotations
@@ -53,18 +54,18 @@ SETTLED = {
 
 LOST = {
     'Proteus': {
-        'no structure update after the start-up has converged yet': '_baseline_structure_done',
+        'the forced structure solve of the start-up did not converge': '_baseline_structure_done',
         'AGNI failed at a frozen interior before the stop': 'agni_deadlock_count',
-        'a row of the initial stage reached phi_crit, or an impact added no rock': 'crystallized',
-        'more than 1 impact: the masses are added in another order (last bits)': 'config',
-        'SPIDER: dummy structure, or a mesh change over several steps goes on': 'directories',
+        'an initial row reached phi_crit, or an impact added no rock': 'crystallized',
+        '2 impacts (last bits of the mass), 1 without rock in the first year (orbit)': 'config',
+        'SPIDER: dummy structure, refused structure update, mesh change goes on': 'directories',
         'the stop came between the 2 confirmations of params.stop.strict': 'finished_prev',
         'params.out.dt_write_rel > 0': 'last_write_time',
         'star_planet_model = "sp1d", or no readable orbit snapshot': 'tides_o',
     },
     'Interior_t': {
         'a structure update waits at the stop': 'aragog_solver',
-        'core heat ledger columns of the first step after the resume': """
+        'core heat ledger columns of the first Aragog step after the resume': """
             _core_budget_end _core_heat_end _core_t_end
         """,
         'Aragog failed after a core heat booking': """
@@ -76,10 +77,8 @@ LOST = {
         'Aragog advances less than 1 % of the requested time in 20 steps around the stop': """
             aragog_step_progress
         """,
-        'a structure solve after the snapshot failed or recovered, or the flag file is lost': """
-            structure_stale
-        """,
-        'tides without an orbit snapshot: none, or 8 digits of another step': 'tides',
+        'the flag file is lost, or not from the step of the snapshot': 'structure_stale',
+        'no orbit snapshot: zeros, or 8 digits, mostly of another step': 'tides',
         'the first interior solve after the resume fails (phi: also in the case of tides)': """
             bulk bulk_liq bulk_visc bulkd density eddy_diff_b g_b mass perm phi phi_b
             porosity pres radius rho_b rho_melt_b rho_solid_b shear temp visc
@@ -105,19 +104,30 @@ _HOLDERS = {
 }
 
 
+def _bindings(target, value):
+    """Pairs (variable, value) of ``target = value``, with tuples taken apart."""
+    if not isinstance(target, ast.Tuple):
+        return [(getattr(target, 'id', None), value)]
+    values = value.elts if isinstance(value, ast.Tuple) else [value] * len(target.elts)
+    return [pair for t, v in zip(target.elts, values) for pair in _bindings(t, v)]
+
+
 def _setattr_names(name, function):
-    """Attribute names of a ``setattr`` in ``function``: the literal, or the strings that a loop
-    or an assignment binds the variable to, or else the expression in ``<>``."""
-    if isinstance(name, ast.Constant):
-        return {name.value}
-    text = ast.unparse(name).replace(' ', '')
-    bound = []
+    """Attribute names of a ``setattr`` in ``function``: the literal, or each value that a loop
+    or an assignment gives the variable. A value that is not a literal gives its text in
+    ``<>``."""
+    pairs = []
     for node in ast.walk(function):
         match node:
-            case ast.For(target=target, iter=value) | ast.Assign(targets=[target], value=value):
-                if text in ast.unparse(target).strip('()').split(', '):
-                    bound += ast.walk(value)
-    return {n.value for n in bound if isinstance(getattr(n, 'value', 0), str)} or {f'<{text}>'}
+            case ast.For(target=target, iter=iterable):
+                for value in getattr(iterable, 'elts', [iterable]):
+                    pairs += _bindings(target, value)
+            case ast.Assign(targets=targets, value=value):
+                for target in targets:
+                    pairs += _bindings(target, value)
+    values = [v for variable, v in pairs if variable == getattr(name, 'id', '')] or [name]
+    text = lambda v: f'<{ast.unparse(v).replace(" ", "")}>'  # noqa: E731
+    return {v.value if isinstance(v, ast.Constant) else text(v) for v in values}
 
 
 def _state_writes(source):
@@ -127,11 +137,11 @@ def _state_writes(source):
         cls = getattr(top, 'name', None)
         holders = {**_HOLDERS, 'self': cls if cls in SETTLED else None}
         functions = [f for f in ast.walk(top) if isinstance(f, ast.FunctionDef)]
-        scope = {id(node): f for f in functions for node in ast.walk(f)}  # the innermost one
         for node in ast.walk(top):
             match node:
                 case ast.Call(func=ast.Name(id='setattr'), args=[holder, name, _]):
-                    attrs = _setattr_names(name, scope.get(id(node), top))
+                    scope = next((f for f in reversed(functions) if node in ast.walk(f)), top)
+                    attrs = _setattr_names(name, scope)
                 case ast.Attribute(ctx=ast.Store()) | ast.Subscript(ctx=ast.Store()):
                     while isinstance(node, ast.Subscript):
                         node = node.value
@@ -141,7 +151,7 @@ def _state_writes(source):
                 case _:
                     continue
             if owner := holders.get(getattr(holder, 'id', getattr(holder, 'attr', ''))):
-                found |= {(owner, attr) for attr in attrs}
+                found.update((owner, attr) for attr in attrs)
     return found
 
 
@@ -162,9 +172,8 @@ def test_every_state_attribute_of_a_run_is_on_one_list():
 
 
 def test_the_scan_sees_each_way_to_write_an_attribute():
-    """Plain, indexed, augmented, tuple and loop targets and ``setattr`` count, through a local
-    name or an attribute path, and a ``setattr`` in a loop counts for each name of the loop. A read, a local variable, another object, ``self`` of another
-    class and a ``setattr(*args)`` do not."""
+    """Count direct and indexed writes and each name bound for setattr, with a value that is
+    not spelled out in ``<>``. Ignore reads, locals, other objects and setattr(*args)."""
     writes = """
 class Proteus:
     def step(self, handler):
@@ -177,12 +186,14 @@ def f(interior_o, handler):
         setattr(interior_o, 'f', 2)
         setattr(interior_o, f'_g_{1 + 1}', 2)
 def g(interior_o, handler):
-    name, interior_o.h = 'i', None
+    name, interior_o.h = 'i', 'unread'
     if handler.unread:
         name = 'j'
     setattr(interior_o, name, 'unread')
-    for key in ('k', 'l'):
-        setattr(handler, key, 2)
+    for key, unit in (('k', 'K'), ('l', 'm')):
+        setattr(handler, key, unit)
+    for attr in ('m', name, *more):
+        setattr(interior_o, attr, 2)
 """
     assert _state_writes(writes) == {
         ('Proteus', 'a'),
@@ -197,6 +208,11 @@ def g(interior_o, handler):
         ('Interior_t', 'j'),
         ('Proteus', 'k'),
         ('Proteus', 'l'),
+        ('Interior_t', 'm'),
+        ('Interior_t', '<name>'),
+        ('Interior_t', '<*more>'),
     }
-    others = 'class Other:\n    def f(self, *a):\n        self.x = other.y = y = 1\n        setattr(*a)'
+    others = (
+        'class Other:\n    def f(self, *a):\n        self.x = other.y = 1\n        setattr(*a)'
+    )
     assert _state_writes(others) == set()
