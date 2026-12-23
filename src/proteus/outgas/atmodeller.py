@@ -145,9 +145,9 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
     ``atm_kg_per_mol`` keep their values, as in ``run_desiccated``. In both cases the derived
     IW offset and the O residual are undefined (NaN) and ``outgas_called`` is 0.
     """
-    from proteus.utils.constants import gas_list
+    from proteus.utils.constants import gas_list, noble_gases
 
-    booked = _book_noble_rest(hf_row, [], 0.0)
+    _book_noble_rest(hf_row, [], 0.0)
     hf_row['P_surf'] = 0.0
     hf_row['fO2_shift_IW_derived'] = hf_row['O_res'] = float('nan')
     hf_row['outgas_called'] = 0.0
@@ -155,13 +155,13 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         return
     log.warning('Only noble gases are above their limits; they form the atmosphere unsolved')
-    kg = sum(hf_row[f'{g}_kg_atm'] for g in booked)
-    mol = sum(hf_row[f'{g}_mol_atm'] for g in booked)
+    kg = sum(hf_row[f'{g}_kg_atm'] for g in noble_gases)
+    mol = sum(hf_row[f'{g}_mol_atm'] for g in noble_gases)
     area = 4.0 * np.pi * float(hf_row['R_int']) ** 2  # m2
     hf_row['P_surf'] = kg * float(hf_row['gravity']) / area / 1e5
     hf_row['atm_kg_per_mol'] = kg / mol
     for s in gas_list:
-        hf_row[f'{s}_vmr'] = hf_row[f'{s}_mol_atm'] / mol if s in booked else 0.0
+        hf_row[f'{s}_vmr'] = hf_row[f'{s}_mol_atm'] / mol if s in noble_gases else 0.0
         hf_row[f'{s}_bar'] = hf_row[f'{s}_vmr'] * hf_row['P_surf']
 
 
