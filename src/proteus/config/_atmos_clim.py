@@ -463,7 +463,8 @@ class AtmosClim:
         a stellar spectrum. None disables the cache and every run builds its own.
         A file belongs to one SOCRATES build and one AGNI version: after a rebuild
         or an update the next run prepares a new one, and the old one stays in the
-        folder until you delete it.
+        folder until you delete it. A new run empties its output folder, so keep the
+        cache outside it.
     num_levels: int
         Number of vertical atmosphere levels.
     p_top: float

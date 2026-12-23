@@ -800,19 +800,23 @@ def init_agni_atmos(
                 config.atmos_clim.spectral_bands,
                 rayleigh=config.atmos_clim.rayleigh,
                 aerosols=list(aerosol_species) if config.atmos_clim.aerosols_enabled else None,
-                # AGNI keeps the folder it was compiled with when RAD_DIR changes later
+                # Julia keeps the AGNI it loaded first, with the RAD_DIR it was compiled with
                 rad_dir=jl.AGNI.paths.RAD_DIR,
-                agni_dir=dirs['agni'],
+                agni_dir=jl.AGNI.paths.ROOT_DIR,
             )
         except OSError as err:
-            log.warning(f'Not using the spectral-file cache: {err}')
+            UpdateStatusfile(dirs, 20)
+            raise FileNotFoundError(
+                f'Cannot read a file that the prepared spectral file depends on: {err}. Restore '
+                'SOCRATES with `bash tools/get_socrates.sh`, AGNI with `bash tools/get_agni.sh`, '
+                'spectral files with `proteus get spectral`.'
+            ) from err
+        if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
+            log.debug('Reusing prepared spectral file from cache')
+            input_sf = os.path.join(io_dir, 'runtime.sf')
+            input_star = ''
         else:
-            if seed_from_cache(config.atmos_clim.spectral_cache, key, io_dir):
-                log.debug('Reusing prepared spectral file from cache')
-                input_sf = os.path.join(io_dir, 'runtime.sf')
-                input_star = ''
-            else:
-                cache_store_key = key
+            cache_store_key = key
 
     # prep_spec reads io_dir/runtime.sf and io_dir/socstar.dat, the longer name, as bytes
     socstar = os.path.join(io_dir, 'socstar.dat')

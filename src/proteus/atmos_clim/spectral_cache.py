@@ -29,7 +29,7 @@ SPECTRAL_SUFFIXES = ('', '_k')
 _CHUNK = 1 << 20
 
 
-def _file_digest(path: Path) -> str:
+def _file_digest(path: Path | str) -> str:
     """Hash a file's contents."""
     digest = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -49,25 +49,24 @@ def cache_key(
     rad_dir: Path | str,
     agni_dir: Path | str,
 ) -> str:
-    """Name the cache entry for a prepared spectral file. The stellar spectrum is hashed by content.
+    """Name the cache entry for a prepared spectral file. All files are hashed by content.
 
     AGNI also writes Rayleigh scattering and aerosol blocks into the prepared
-    file, so both settings are part of the key. AGNI prepares the pair with the
-    SOCRATES program `prep_spec`, and two builds of one SOCRATES version can write
-    different `.sf_k` files, so the key holds the content of that program and not the
-    version. The keyword-only settings have no default, so a caller cannot leave them
-    out and reuse the wrong file.
+    file, so both settings are part of the key. Two builds of one SOCRATES version
+    can write different `.sf_k` files, so the key holds the content of the programs
+    that AGNI runs: `prep_spec`, and `scatter_average_90` when aerosols are on.
 
     Parameters
     ----------
-    - base_sf (Path | str): Base spectral file, from FWL_DATA.
+    - base_sf (Path | str): Base spectral file, from FWL_DATA, with its opacity
+      table `<base_sf>_k` beside it.
     - star_spectrum (Path | str): Stellar spectrum (`.sflux`) to be inserted.
     - group (str): Spectral file group.
     - bands (str): Number of wavenumber bands.
     - rayleigh (bool): Whether Rayleigh scattering is included.
     - aerosols (Sequence[str] | None): Aerosol species included, or None when
       aerosols are disabled. Order does not matter.
-    - rad_dir (Path | str): SOCRATES folder, which holds `bin/prep_spec`.
+    - rad_dir (Path | str): SOCRATES folder, which holds the programs in `bin/`.
     - agni_dir (Path | str): AGNI folder, whose `Project.toml` holds the version.
 
     Returns
@@ -78,21 +77,17 @@ def cache_key(
     ----------
     - OSError: One of the files cannot be read, so the pair has no name.
     """
-    base = Path(base_sf)
-    stat = base.stat()
+    files = [base_sf, f'{base_sf}_k', star_spectrum, Path(agni_dir) / 'Project.toml']
+    programs = ['prep_spec'] if aerosols is None else ['prep_spec', 'scatter_average_90']
+    files += [Path(rad_dir) / 'bin' / program for program in programs]
     parts = (
         group,
         bands,
-        base.name,
-        str(stat.st_size),
-        str(int(stat.st_mtime)),
-        _file_digest(Path(star_spectrum)),
         f'rayleigh={bool(rayleigh)}',
         # Disabled and enabled with no species are distinct: AGNI still sets
         # the aerosol flag when inserting blocks in the second case.
         'aerosols=off' if aerosols is None else 'aerosols=' + ','.join(sorted(aerosols)),
-        _file_digest(Path(rad_dir) / 'bin' / 'prep_spec'),
-        _file_digest(Path(agni_dir) / 'Project.toml'),
+        *map(_file_digest, files),
     )
     return hashlib.sha256('\0'.join(parts).encode()).hexdigest()[:32]
 
