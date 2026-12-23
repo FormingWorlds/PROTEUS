@@ -1150,8 +1150,12 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
     assert grid.endswith('FeH-0.0_alpha+0.0')
     assert any('baraffe' in f for f in stars['00'])
     assert any('spada' in f.lower() for f in stars['24'])
+    folders = [
+        Path(f).parent.name.lower() for k in ('01', '07') for f in stars[k] if '.txt' in f
+    ]
     assert any(f.endswith('/sun.txt') for f in stars['01'])
     assert any(f.endswith('/trappist-1.txt') for f in stars['07'])
+    assert 'solar' in folders[0] and 'muscles' in folders[1]
     assert any('baraffe' in f for f in stars['07'])
     for name in set().union(*second.values()):
         path = root / name
@@ -1160,7 +1164,11 @@ def test_missing_data(tmp_path, monkeypatch, capsys):
             path.touch()
         else:
             path.mkdir(parents=True)
-            (path / 'LTE_T05800.txt').touch()
+    # An empty folder of spectra or tracks still counts as missing.
+    assert lacking()['24'] == stars['24']
+    for name in set().union(*stars.values()):
+        if (root / name).is_dir():
+            (root / name / 'LTE_T05800.txt').touch()
     assert lacking() == dict.fromkeys(('00', '01', '07', '24'), set())
 
 
@@ -1362,6 +1370,7 @@ def test_refused_submission(tmp_path, monkeypatch, capsys, host, text):
     assert not (ledger / '24-s0').exists()
     first = (ledger / '00-s0/job.json').read_bytes()
     full[0] = False
+    monkeypatch.setattr(suite, 'tool_commit', lambda: 'b' * 40)
     if not refused:
         assert (ledger / '25-s0/submission.txt').read_text() == text
         with pytest.raises(FileExistsError, match='25-s0'):
