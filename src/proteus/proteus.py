@@ -1281,11 +1281,8 @@ class Proteus:
             # callable-representation baseline.
             self._baseline_structure_done = True
 
-            # Restore Zalmoxis mesh path for resumed SPIDER runs
-            if (
-                self.config.interior_struct.module == 'zalmoxis'
-                and self.config.interior_energetics.module == 'spider'
-            ):
+            # Restore the mesh path of SPIDER; only the Zalmoxis and dummy structures write the file
+            if self.config.interior_energetics.module == 'spider':
                 mesh_path = os.path.join(self.directories['output'], 'data', 'spider_mesh.dat')
                 if os.path.isfile(mesh_path):
                     self.directories['spider_mesh'] = mesh_path
@@ -1294,7 +1291,7 @@ class Proteus:
                         self.directories['spider_mesh_prev'] = prev_path
                     self.directories['mesh_shift_active'] = False
                     self.directories['mesh_convergence_steps'] = 0
-                    log.info('Restored Zalmoxis mesh file: %s', mesh_path)
+                    log.info('Restored the SPIDER mesh file: %s', mesh_path)
 
             # Restore spider_eos tables pointer for resumed SPIDER / Aragog
             # runs. The initial-structure path (solve_structure +
