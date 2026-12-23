@@ -6002,6 +6002,11 @@ def test_volatile_profile_of_a_row_without_a_row_before():
     assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
     solid = _paleos_profile(row | {'_Phi_global_prev': -1e-9})
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
+    # The same round-off in the melt fraction of the row itself; no rock melts in either case.
+    molten = _paleos_profile(row | {'Phi_global': 1.0 + 1e-9, '_Phi_global_prev': 1.0})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'Phi_global': -1e-9, '_Phi_global_prev': 0.0})
+    assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
 
 
 @pytest.mark.physics_invariant

@@ -288,7 +288,8 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
     """The mantle freezes to a melt fraction of 0.8 and 0.4 with outgassing on, then freezes and
     remelts with outgassing locked. The structure solve of each step, before trapping, holds the
     whole water of the mantle, less the part of the melt that froze in the step; in a step
-    without freezing or melting, melt and solid each hold their own."""
+    without freezing or melting, melt and solid each hold their own. From the lock on, the mantle
+    keeps the water it had at the lock."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
     def solve(_dirs, _config, row, *, initial):
@@ -330,6 +331,10 @@ def test_the_structure_holds_the_water_of_the_mantle_through_freezing_and_remelt
         run_trapping(config, row, pd.DataFrame(rows), interior)
         if i < 2:
             outgas(row)
+            at_lock = row['H2O_kg_liquid'] + row['H2O_kg_solid']  # kg
+        else:
+            in_mantle = row['H2O_kg_liquid'] + row['H2O_kg_solid']
+            assert in_mantle == pytest.approx(at_lock, rel=1e-12), f'step {i}'
         rows.append(row)
     trapped = [r['H2O_kg_solid'] for r in rows]
     assert (max(trapped) > 1.0e17) == (mode != 'none')
