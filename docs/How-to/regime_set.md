@@ -27,7 +27,8 @@ For a weekly check, [submit](#submit-a-run) the unperturbed run,
 | 5, 6 | Deep mantle and a small core | 12 steps, with a restart after 8 steps in 6 |
 | 7, 8 | TRAPPIST-1 b and a planet without escape | Radiative balance |
 | 9 | Energy-limited escape at 0.1 au | Pressure at or below 0.001 bar |
-| 10, 11 | TOI-561 b and a long-lived magma ocean | 12 steps around stellar ages of 10 and 1 Gyr |
+| 10 | TOI-561 b near a stellar age of 10 Gyr | 12 steps around the age of 10 Gyr |
+| 11 | A new stellar spectrum above a partly molten mantle | 12 steps around the new spectrum |
 | 12 | Low stellar flux | 1% melt or 24 h of run time |
 | 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
 | 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
@@ -200,6 +201,22 @@ It uses the first active evection zone in the orbit snapshots. An infinite
 time step cap means there is no limit and says nothing about the zone.
 For case 21, the tool checks the melt fraction on the impact step immediately
 before the impact changes the mantle.
+
+Cases 10 and 11 start 2 Myr before the event, because a run from a young star
+would need more than 24 h to reach it. Their control run ends at a model
+time of 2.1 Myr.
+
+- **Case 10** starts at a stellar age of 9.998 Gyr with a hot mantle. It tests
+  the planet under an old star with little radiogenic heat, and a restart
+  there. It does not test 10 Gyr of escape or of cooling.
+- **Case 11** starts at a stellar age of 0.998 Gyr. PROTEUS writes a new
+  spectrum when the last one is older than `params.dt.starspec`
+  (1.99 Myr here). The melt fraction must lie between 0.01 and 0.99 at that
+  step, or the case fails. It does not test 1 Gyr of melt history.
+
+No case reaches model times of 1e10 yr. The unit test
+`test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
+short steps there.
 
 ### Test the step size
 

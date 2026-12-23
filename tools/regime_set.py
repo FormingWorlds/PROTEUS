@@ -515,8 +515,11 @@ def compare(values, reference, spread):
 
 def event_index(case, frame):
     """Locate a physical event on a continuous trajectory, in accepted steps."""
-    if case in (10, 11):
-        mask = frame.age_star >= (1e10 if case == 10 else 1e9)
+    if case == 10:
+        mask = frame.age_star >= 1e10
+    elif case == 11:
+        mask = frame.star_spec_time.diff() > 0
+        mask &= (frame.Phi_global > 0.01) & (frame.Phi_global < 0.99)
     elif case == 15:
         mask = frame.H2O_bar > frame.N2_bar
         mask &= ~mask.shift(fill_value=True)
@@ -869,8 +872,7 @@ def prepare(config, case):
     stop = control['params']['stop']
     stop['iters']['enabled'] = False
     if case in (10, 11):
-        stop['time']['maximum'] = 1.1e10 if case == 10 else 1.2e9
-        config['params']['stop']['time']['maximum'] = stop['time']['maximum']
+        stop['time']['maximum'] = 2.1e6  # 0.1 Myr after the event
     if case == 21:
         control['accretion'] = {'module': 'none'}
         stop['solid'].update(enabled=True, phi_crit=0.4)

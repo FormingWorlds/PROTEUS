@@ -3,7 +3,7 @@ config_version = "3.3"
 [star]
 module = "mors"
 mass = 0.2
-age_ini = 0.01
+age_ini = 0.998
 
 [orbit]
 module = "none"
@@ -71,7 +71,7 @@ method = "adaptive"
 initial = 10.0
 minimum = 100.0
 maximum = 10000000.0
-starspec = 1000000000.0
+starspec = 1990000.0
 atol = 0.04
 rtol = 0.11
 mushy_maximum = 4000.0

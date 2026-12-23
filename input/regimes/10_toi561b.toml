@@ -3,7 +3,7 @@ config_version = "3.3"
 [star]
 module = "mors"
 mass = 0.806
-age_ini = 0.01
+age_ini = 9.998
 
 [orbit]
 module = "none"
