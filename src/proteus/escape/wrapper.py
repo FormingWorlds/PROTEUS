@@ -206,14 +206,17 @@ def limit_escape_step(
         reservoir.
     """
     requested = requested_loss(hf_row, dt, elements)
-    if not np.isfinite(requested) or requested <= 0.0:
-        clear_escape_rates(hf_row)
-        if requested != 0.0:
+    bulk = float(hf_row.get('esc_rate_total', 0.0))
+    rates = [bulk, *(float(hf_row.get(f'esc_rate_{e}', 0.0)) for e in element_list)]
+    unreadable = bulk < 0.0 or not np.all(np.isfinite([requested, *rates]))
+    if unreadable or requested <= 0.0:
+        if unreadable:
             log.warning(
-                'Escape removes nothing: the loss the rate asks for, %.3e kg, is not positive '
-                'and finite. The reported rate is 0.',
-                requested,
+                'Escape removes nothing: the bulk rate, %.3e kg s-1, is negative, or a rate or '
+                'the loss it asks for is not finite. The reported rate is 0.',
+                bulk,
             )
+        clear_escape_rates(hf_row)
         return 0.0
 
     escapable = escapable_mass(hf_row, reservoir, config, elements)
@@ -562,9 +565,10 @@ def check_reported_loss(
     clamp = float(hf_row['esc_clamp_frac'])
     allowed = asked * max_frac / clamp if clamp > max_frac else asked
     limit = allowed + 1.0 + 1e-12 * (abs(before_kg) + abs(allowed))
-    if not (np.isfinite(limit) and hf_row['esc_step_kg'] <= limit):
+    step = float(hf_row['esc_step_kg'])
+    if not (np.all(np.isfinite([limit, clamp, step])) and step <= limit):
         raise RuntimeError(
-            f'Escape removed {hf_row["esc_step_kg"]:.6e} kg on this step, above the reported '
+            f'Escape removed {step:.6e} kg on this step, above the reported '
             f'rate, which gives {allowed:.6e} kg.'
         )
 

@@ -117,7 +117,7 @@ The escape step lowers the element totals. The sections below explain the mass t
 
 $$m_\mathrm{stop} = \frac{4\pi R_\mathrm{int}^2\,p_\mathrm{stop}}{g},$$
 
-with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar on every body with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
+with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar and the default `mass_thresh` on a body of 5500 kg m$^{-3}$ with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
 
 $$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}),$$
 
@@ -229,7 +229,7 @@ The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubilit
     - Noble gases above 1000 mol are then the whole atmosphere ([When only noble gases are left](model.md#when-only-noble-gases-are-left)).
 - Each step whose solve runs with the oxygen it sees at or below the mass threshold logs one line with the derived offset and its change.
 - The escape step that takes `O_kg_total` below the mass threshold logs one warning with what escape knows on that step: whether the escape floor is on, the oxygen it deleted, and the oxygen mass that a solve would see against the stop value. It does not say whether a solve follows: the lid seal can open and the solve run, and a crystallised mantle or a desiccated planet skips the solve.
-- A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It compares the whole oxygen total of each row, not the oxygen that the solve sees, with the mass threshold of that row.
+- A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It compares the whole oxygen total of each row, not the oxygen that the solve sees, with the mass threshold of the solve on that row.
 - atmodeller 2.1.1 solves the Earth-mass state above down to 1.5 kg of oxygen. It solves a 10 Earth-mass state down to 3 kg, but not at 1.5 kg. So the stop value of 10$^6$ kg is more than 10$^5$ times the lowest oxygen mass that solves.
 
 ## From species to elements

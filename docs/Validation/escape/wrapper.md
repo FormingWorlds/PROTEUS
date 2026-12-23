@@ -14,7 +14,7 @@ $$\frac{\mathrm{d}P}{\mathrm{d}t} = -\frac{F\,g}{4\pi R^2},$$
 
 with the surface gravity $g$ and the interior radius $R$.
 
-**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap is part of the answer: escape removes at most 25 % of the reservoir in 1 step. After a capped step, the step limiter makes the next step 3/4 as long. The atmosphere is then also 3/4 as heavy, so each such step asks for 1/3 of it and takes 1/4. This sets the flux to exactly 0.75 $F$, and the time of each row has 1 right answer: the law at $F$ up to the first capped step, and the law at 0.75 $F$ from the row after it.
+**How we know the right answer.** The surface pressure of a thin atmosphere is its weight divided by the surface area. The law follows from this alone, so it needs no other code. The step cap is part of the answer: escape removes at most 25 % of the reservoir in 1 step. After a capped step, the step limiter gives the next step the length in which $F$ removes 25 % of the mass before the capped step. That is 1/3 of the mass now, and the step takes 1/4 of it, so the flux is exactly 0.75 $F$. The first capped step asks for the share `esc_clamp_frac` of the mass, so its length is this share of the time in which $F$ would remove all of it. The time of each row then has 1 right answer: the law at $F$ up to the first capped step, the length of that step, and the law at 0.75 $F$ after it.
 
 **Why it matters.** The time at which a rocky planet loses its atmosphere is a result of a run, and it sets when the surface can cool to its bare-rock temperature.
 

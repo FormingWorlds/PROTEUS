@@ -169,12 +169,12 @@ def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     """Warn once at the end of a run whose O budget fell to a trace constraint.
 
     Under :func:`proteus.outgas.common.o_is_trace_constraint` a row with an outgassing
-    solve and ``O_kg_total`` at or below the mass threshold of that row
-    (:func:`proteus.escape.common.mass_threshold`) has its fO2 set by the volatile O alone.
-    The warning gives the time of the first such row, their number and the lowest
-    ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on trace O. It reads the
-    whole ``O_kg_total``; with trapped or held condensed O the solve sees less, and its trace
-    rows start earlier than the warning says.
+    solve and ``O_kg_total`` at or below the mass threshold of that solve
+    (:func:`proteus.escape.common.mass_threshold` with the ``M_atm`` of the row before) has its
+    fO2 set by the volatile O alone. The warning gives the time of the first such row, their
+    number and the lowest ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on
+    trace O. It reads the whole ``O_kg_total``; with trapped or held condensed O the solve sees
+    less, and its trace rows start earlier than the warning says.
     """
     from proteus.outgas.common import o_is_trace_constraint
 
@@ -182,7 +182,9 @@ def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         return
     n = len(hf_all)
     o = _column(hf_all.get('O_kg_total'), n)
-    limit = np.array([mass_threshold(config, row) for row in hf_all.to_dict('records')])
+    planet = hf_all.reindex(columns=['R_int', 'gravity', 'M_atm'])
+    planet['M_atm'] = planet['M_atm'].shift(fill_value=0.0)  # the gas a solve starts from
+    limit = np.array([mass_threshold(config, row) for row in planet.to_dict('records')])
     trace = (o <= limit) & (_column(hf_all.get('outgas_called'), n) > 0)
     if not trace.any():
         return
