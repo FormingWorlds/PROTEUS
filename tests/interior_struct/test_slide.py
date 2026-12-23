@@ -294,10 +294,11 @@ def test_a_grid_that_is_no_hydrostatic_mantle_is_refused():
         RuntimeError, match=r'smallest radius step -.* misses \d\.\d+e-(0[4-9]|1\d) of'
     ):
         slid_mesh(solve, StructureSolve(puffed, 0.3, 4e11), 1.0, 3e7)
-    cold = before.mesh.copy()
-    cold[5, 4] = np.nan  # a solve without a temperature in 1 node
-    with pytest.raises(RuntimeError, match='not a hydrostatic mantle'):
-        slid_mesh(StructureSolve(cold, 0.3, 4e11), None, 0.0, 3e7)
+    for column, value in ((4, np.nan), (2, 0.0)):  # 1 node without a temperature or a density
+        hole = before.mesh.copy()
+        hole[5, column] = value
+        with pytest.raises(RuntimeError, match='not a hydrostatic mantle'):
+            slid_mesh(StructureSolve(hole, 0.3, 4e11), None, 0.0, 3e7)
     # 3 thick layers that grow unevenly: the grid is monotone and misses 0.3 % of the mass.
     coarse = _solve(1.0, 0.25, nodes=4)
     uneven = coarse.mesh.copy()
@@ -369,6 +370,7 @@ def test_the_state_at_the_end_of_the_step_continues_the_last_rows(rows, dt, expe
     assert P_surf == pytest.approx(expected[1], rel=1e-3, abs=1e-12)
     assert state_at_step_end(row, table, 0.0) == (row['Phi_global'], row['P_surf'])
     assert state_at_step_end(row, None, dt) == (row['Phi_global'], row['P_surf'])
+    assert state_at_step_end(row | {'M_atm': 0.0}, None, dt)[1] == row['P_surf']
 
 
 def test_rows_before_an_impact_and_values_that_are_not_finite_give_no_trend():
