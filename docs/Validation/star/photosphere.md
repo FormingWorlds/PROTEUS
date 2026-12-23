@@ -128,7 +128,7 @@ This page checks the spectrum that a star with an evolution track gives to the p
 ![Share of the light above 2.5 micrometres against age](../../assets/validation/star_photosphere_light_above_2500_nm.svg#only-light){ width="80%" }
 ![Share of the light above 2.5 micrometres against age](../../assets/validation/star_photosphere_light_above_2500_nm_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the age of the star in Myr and the y-axis the share of its light above 2.5 μm in %, for 1 solar mass. The line is a black body of the temperature of the track. The open circles are the spectrum files at 1 au and the crosses those at 3.16 au. A pass means that each cross sits in its circle and each circle within 1 % of all light of the line.
+**How to read the plot.** The x-axis is the age of the star in Myr and the y-axis the share of its light above 2.5 μm in %, for 1 solar mass. The line is a black body of the temperature of the track. The open circles are the spectrum files at 1 au and the crosses those at 3.16 au. A pass means that each cross lies in its circle and each circle within 1 % of all light of the line.
 
 ??? info "Test details"
     - Reference: $1 - \int S\,d\lambda / (\sigma T^4)$ of the PHOENIX spectrum below 2.5 μm; black body at the temperature of the track; 3.2 % in the observed solar spectrum `sun`.
