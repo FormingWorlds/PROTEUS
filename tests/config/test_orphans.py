@@ -599,6 +599,36 @@ def test_orphans_detected_at_top_level_in_toml_file(tmp_path):
     assert find_key_problems(raw, Config)[0] == orphans
 
 
+_RETIRED = {
+    'interior_struct.zalmoxis.lowt_extension': '100 K',
+    'orbit.obliqua.solid.bulk_l': 'interior rheology',
+    'orbit.obliqua.solid.dbulk_power': 'interior rheology',
+}
+
+
+@pytest.mark.parametrize('key', sorted(_RETIRED))
+def test_format_orphan_message_names_the_tool_for_a_retired_key(key):
+    """A key that PROTEUS read earlier is reported with its reason and the tool that removes
+    it, not as a possible typo; an unknown key in the same file keeps the typo text."""
+    msg = format_orphan_message([key], '/runs/case.toml')
+    assert f'"{key}"' in msg and _RETIRED[key] in msg
+    assert 'python tools/migrate_config_v3.py /runs/case.toml' in msg
+    assert 'typo' not in msg and 'Unrecognised' not in msg
+
+    both = format_orphan_message(['planet.mass_total', key], '/runs/case.toml')
+    unknown, retired = both.split('Retired configuration key')
+    assert '"planet.mass_total"' in unknown and 'typos' in unknown and key not in unknown
+    assert f'"{key}"' in retired and 'planet.mass_total' not in retired
+
+
+def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
+    """The tool cannot repair a misspelled key, so the message does not name it. A key that
+    only contains the name of a retired one is unknown."""
+    for key in ('planet.mass_total', 'interior_struct.zalmoxis.lowt_extension2'):
+        msg = format_orphan_message([key], 'case.toml')
+        assert 'migrate_config' not in msg and 'typos' in msg
+
+
 # ---------------------------------------------------------------------------
 # Proteus.__init__ integration
 # ---------------------------------------------------------------------------
@@ -1106,3 +1136,54 @@ def test_orphans_field_path_kind_follows_the_schema_not_the_dots(path, kind):
     case-sensitive."""
     assert field_path_kind(path) == kind
     assert field_path_kind(path.upper() or 'X') == 'unknown'
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(tmp_path, value):
+    """The config that an old run stored holds ``lowt_extension``, on or off. The runner, which
+    a resume starts from the same file, refuses it, names the tool, and loads its output."""
+    import sys
+    import tomllib
+
+    import tomlkit
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+    from proteus.config import UnknownConfigKeyError
+
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
+    raw['params']['out']['path'] = str(tmp_path / 'run')
+    raw.setdefault('interior_struct', {}).setdefault('zalmoxis', {})['lowt_extension'] = value
+    stored = tmp_path / 'init_coupler.toml'
+    stored.write_text(tomlkit.dumps(raw))
+
+    with pytest.raises(UnknownConfigKeyError, match='Retired configuration key') as err:
+        Proteus(config_path=stored)
+    assert f'python tools/migrate_config_v3.py {stored}' in str(err.value)
+
+    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
+    try:
+        import migrate_config_v3 as mig
+    finally:
+        sys.path.pop(0)
+    assert mig.main([str(stored)]) == 0
+    runner = Proteus(config_path=tmp_path / 'init_coupler.v3_3.toml')
+    assert runner.config.params.out.path == str(tmp_path / 'run')
+    assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
+
+
+def test_the_tool_and_the_loader_hold_the_same_retired_keys():
+    """Every key the loader calls retired is one that the tool removes, and the reverse; none
+    of them is a key of the schema."""
+    import sys
+
+    from helpers import PROTEUS_ROOT
+
+    sys.path.insert(0, str(PROTEUS_ROOT / 'tools'))
+    try:
+        import migrate_config_v3 as mig
+    finally:
+        sys.path.pop(0)
+    assert set(mig.RETIRED) == set(_RETIRED)
+    assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
+    assert set(getattr(orphans_module, 'RETIRED_KEYS', ())) == set(_RETIRED)
