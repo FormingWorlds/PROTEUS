@@ -158,11 +158,25 @@ def store_escape_profile(atmos_o: Atmos_t, config: Config, hf_row: dict) -> None
     atmos_o.escape_profile_current = True
 
 
+def _snapshot_heat_capacity(nc_path: str):
+    """Heat capacity of each level of an AGNI snapshot [J kg-1 K-1], or None without one to read.
+
+    Read apart from the column, so that no fault in this variable costs the column.
+    """
+    import netCDF4 as nc
+
+    try:
+        with nc.Dataset(nc_path) as ds:
+            return np.ma.filled(ds.variables['cp'][:].astype(float), np.nan)
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return None
+
+
 def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     """Column of an atmosphere snapshot, or None for a transparent AGNI column."""
     from proteus.atmos_clim.common import read_ncdf_profile
 
-    data = read_ncdf_profile(nc_path, extra_keys=['x_gas', 'cp'], combine_edges=False)
+    data = read_ncdf_profile(nc_path, extra_keys=['x_gas'], combine_edges=False)
     if data is None:
         raise ValueError(f'no snapshot at {nc_path}')
     if module == 'agni' and data['transparent']:
@@ -171,7 +185,7 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
     # cp is per kg in an AGNI snapshot and per mole in a JANUS one.
-    cp = data.get('cp') if module == 'agni' else None
+    cp = _snapshot_heat_capacity(nc_path) if module == 'agni' else None
     return column_from_arrays(data['p'], r, data['t'], vmr, cp=cp)
 
 

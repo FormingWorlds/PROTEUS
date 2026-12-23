@@ -28,7 +28,7 @@ This page checks `src/proteus/escape/energy.py`. It compares the power that a ga
 
 **How to read the plot.** The x-axis is the surface temperature, and the y-axis the ratio of the needed power to the power at hand. The solid line is the closed form, and the circles are the values of the helpfile column. A hotter surface gives the gas more heat to pay for its lift, so the ratio falls. The dashed line leaves this heat out. A pass means that the circles lie on the solid line.
 
-**Known limit.** The heat capacity is constant here, so this case does not check the integral over a real column. The test `test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation` does that. It compares 1 step of boil-off and 1 step of Roche-lobe overflow from 2 coupled runs with a separate evaluation, to a relative tolerance of 0.2%.
+**Known limit.** Both sides use the escape rate of the dispatcher, so this case does not check the rate. The heat capacity is constant here, so the integral over a real column is not checked either. The test `test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation` checks the integral. It compares 1 step of boil-off and 1 step of Roche-lobe overflow from 2 coupled runs with a separate evaluation, to a relative tolerance of 0.2%.
 
 ??? info "Test details"
     - Reference: first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007).
