@@ -156,12 +156,12 @@ def test_nitrogen_below_the_threshold_beside_trapped_nitrogen_closes(escape, rat
 @pytest.mark.physics_invariant
 def test_a_carbon_total_a_round_off_below_its_held_graphite_books_no_melt():
     """Held graphite of 4 kg more than the C total leaves a melt of 0 kg, not of -4 kg."""
-    config = _config(hold=True)
-    row = _row({'H': 1e21, 'C': 0.0}, trapped=0.0, held=2e16)
-    row['C_kg_total'] -= 4.0  # the float spacing at 2e16
+    config, held = _config(hold=True), 2e16
+    row = _row({'H': 1e21, 'C': 0.0}, trapped=0.0, held=held)
+    row['C_kg_total'] = total = held - 4.0  # the float spacing at 2e16
     _outgas(config, row, {'H': 1e21})
     assert row['C_kg_liquid'] == row['C_kg_atm'] == 0.0
-    assert row['C_kg_condensed'] == 2e16 and row['C_kg_total'] == 2e16 - 4.0
+    assert row['C_kg_condensed'] == held and row['C_kg_total'] == total
 
 
 @pytest.mark.physics_invariant
