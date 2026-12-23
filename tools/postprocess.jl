@@ -58,6 +58,8 @@ function update_atmos_from_nc!(atmos::atmosphere.Atmos_t, fpath::String)
 
     # Update the struct with new values
     atmos.instellation =  ds["instellation"][1]
+    atmos.rp = ds["planet_radius"][1]
+    atmos.grav_surf = ds["surf_gravity"][1]
 
     atmos.tmp_surf = ds["tmp_surf"][1]
     atmos.tmp_magma = ds["tmagma"][1]
