@@ -34,11 +34,14 @@ def _table_T(P, S):
     return 300.0 + 1.0e-9 * P + 2.0 * S
 
 
-def _write_eos_tables(folder: Path) -> None:
+def _write_eos_tables(folder: Path, P_first: float = 0.0) -> None:
     """Write both phase tables with T = _table_T, S from 100 to 3000 J/kg/K, P to 1 TPa."""
     for name in ('temperature_melt.dat', 'temperature_solid.dat'):
         _write_synthetic_ps_phase_table(
-            folder / name, np.linspace(0.0, 1.0e12, 11), np.linspace(100.0, S_MAX, 30), _table_T
+            folder / name,
+            np.linspace(P_first, 1.0e12, 11),
+            np.linspace(100.0, S_MAX, 30),
+            _table_T,
         )
 
 
@@ -52,6 +55,15 @@ def _pair(folder: Path, P_gpa, T_sol, T_liq) -> tuple[Path, Path]:
     return _write_pt(folder / 'solidus.dat', P, T_sol), _write_pt(
         folder / 'liquidus.dat', P, T_liq
     )
+
+
+def _derive(folder: Path, rows: dict) -> None:
+    """Derive the entropy curves of a pair in order, 1000 K apart, on the ``rows`` [GPa] by curve."""
+    paths = []
+    for name, dT in (('solidus', -1500.0), ('liquidus', -500.0)):
+        P = np.array(rows[name]) * GPA
+        paths.append(str(_write_pt(folder / f'{name}.dat', P, _table_T(P, S_MAX) + dT)))
+    wrapper._override_melting_curves_from_pt(str(folder), *paths, name='X')
 
 
 def _grid_pair(folder: Path, cross_gpa: float) -> tuple[Path, Path]:
@@ -273,6 +285,7 @@ def _write_mesh(folder: Path, P) -> None:
     np.savetxt(folder / 'data' / 'zalmoxis_output.dat', mesh)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'P_cmb, mesh, expected',
     [
@@ -318,7 +331,7 @@ def test_only_a_run_that_reads_the_entropy_curves_uses_their_range(
     config = _run_config(**fields)
     assert mg.reads_entropy_curves(config) is reads
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
-        mg.check_resumed_limits({'spider_eos_dir': str(tmp_path)}, {}, config)
+        mg.warn_resumed_limits({'spider_eos_dir': str(tmp_path)}, config)
     assert len(caplog.records) == int(reads)
 
 
@@ -361,30 +374,46 @@ def test_rows_past_the_last_table_pressure_are_left_out_of_the_entropy_curve(tmp
     """The tables end at 1000 GPa. 2 later rows of either file would share that pressure, with an
     undefined entropy gradient above the row at 500 GPa. The other curve goes to 1000 GPa."""
     _write_eos_tables(tmp_path)
-    paths = {}
-    for name, dT in (('solidus', -1500.0), ('liquidus', -500.0)):
-        P = (
-            np.array([0.0, 500.0, 1010.0, 1100.0] if name == late else [0.0, 500.0, 1000.0])
-            * GPA
-        )
-        paths[name] = str(_write_pt(tmp_path / f'{name}.dat', P, _table_T(P, S_MAX) + dT))
-    wrapper._override_melting_curves_from_pt(str(tmp_path), *paths.values(), name='X')
+    rows = {name: [0.0, 500.0, 1000.0] for name in ('solidus', 'liquidus')}
+    rows[late] = [0.0, 500.0, 1010.0, 1100.0]
+    _derive(tmp_path, rows)
     assert mg.read_limits(str(tmp_path))['valid_to'] == pytest.approx(500.0 * GPA)
-    P_out = {name: np.loadtxt(tmp_path / f'{name}_P-S.dat')[:, 0] for name in paths}
-    np.testing.assert_allclose(P_out.pop(late), [0.0, 500.0])
-    np.testing.assert_allclose(*P_out.values(), [0.0, 500.0, 1000.0])
+    rows[late] = [0.0, 500.0]
+    for name, P_gpa in rows.items():
+        np.testing.assert_allclose(np.loadtxt(tmp_path / f'{name}_P-S.dat')[:, 0], P_gpa)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('late', ['solidus', 'liquidus'])
+def test_the_range_starts_at_the_first_row_inside_the_eos_table(tmp_path, caplog, late):
+    """The tables start at 10 GPa, so the row at 0 GPa gives no entropy, and the solver holds the
+    value of the first row that is left."""
+    _write_eos_tables(tmp_path, P_first=10.0 * GPA)
+    rows = {name: [0.0, 10.0, 500.0] for name in ('solidus', 'liquidus')}
+    rows[late] = [0.0, 20.0, 500.0]
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.wrapper'):
+        _derive(tmp_path, rows)
+    assert mg.read_limits(str(tmp_path))['valid_from'] == pytest.approx(20.0 * GPA)
+    assert sum("'X' start at 20 GPa" in r.getMessage() for r in caplog.records) == 1
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('S_200', [850.0, 0.0, -50.0])
 @pytest.mark.parametrize('gap, valid_gpa', [(200.0, 100.0), (400.0, 100.0), (401.0, 300.0)])
-def test_the_range_ends_where_the_entropy_of_fusion_is_not_positive(tmp_path, gap, valid_gpa):
+def test_the_range_ends_where_the_entropy_of_fusion_is_not_positive(
+    tmp_path, gap, valid_gpa, S_200
+):
     """The melt table is 400 K hotter than the solid table at 1 entropy here, so a liquidus 400 K
-    above the solidus gets the same entropy and a closer one a lower entropy."""
-    P_eos, S_eos = np.linspace(0.0, 1.0e12, 11), np.linspace(100.0, S_MAX, 30)
-    _write_synthetic_ps_phase_table(tmp_path / 'temperature_solid.dat', P_eos, S_eos, _table_T)
-    _write_synthetic_ps_phase_table(
-        tmp_path / 'temperature_melt.dat', P_eos, S_eos, lambda P, S: _table_T(P, S) + 400.0
-    )
+    above the solidus gets the same entropy and a closer one a lower entropy, wherever the table
+    puts its zero (``S_200``: solidus entropy at 200 GPa)."""
+    P_eos, S_eos = np.linspace(0.0, 1.0e12, 11), np.linspace(100.0, S_MAX, 30) + S_200 - 850.0
+    for phase, dT in (('solid', 0.0), ('melt', 400.0)):
+        _write_synthetic_ps_phase_table(
+            tmp_path / f'temperature_{phase}.dat',
+            P_eos,
+            S_eos,
+            lambda P, S: _table_T(P, S - S_200 + 850.0) + dT,
+        )
     P = np.array([0.0, 100.0, 200.0, 300.0])
     T_sol = 2000.0 + P
     sol, liq = _pair(tmp_path, P, T_sol, T_sol + [600.0, 600.0, gap, 600.0])
@@ -394,8 +423,17 @@ def test_the_range_ends_where_the_entropy_of_fusion_is_not_positive(tmp_path, ga
     assert ('entropy of fusion' in limits['reason']) == (valid_gpa < 300.0)
 
 
-def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path):
-    """A faulty liquidus stops the derivation before it writes a new solidus."""
+@pytest.mark.parametrize(
+    'P_liq, T_liq, match',
+    [
+        ([0.0, 100.0, 200.0], [2500.0, np.nan, 2700.0], 'liquidus.dat: needs finite values'),
+        ([900.0, 1100.0], [2500.0, 2600.0], 'liquidus.dat: 1 row inside'),
+        ([1100.0, 1200.0], [2500.0, 2600.0], 'liquidus.dat: 0 rows inside'),
+    ],
+    ids=['nan', 'one_row_in_table', 'no_row_in_table'],
+)
+def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path, P_liq, T_liq, match):
+    """A liquidus that gives no entropy curve stops the derivation before a file changes."""
     _write_eos_tables(tmp_path)
     P = [0.0, 100.0, 200.0]
     paths = _pair(tmp_path, P, [2000.0, 2100.0, 2200.0], [2500.0, 2600.0, 2700.0])
@@ -403,8 +441,9 @@ def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path):
     wrapper._override_melting_curves_from_pt(*args, name='X')
     names = ('solidus_P-S.dat', 'liquidus_P-S.dat', mg.LIMITS_FILE)
     before = [(tmp_path / f).read_text() for f in names]
-    _pair(tmp_path, P, [1900.0, 2000.0, 2100.0], [2500.0, np.nan, 2700.0])
-    with pytest.raises(ValueError, match='liquidus.dat'):
+    _write_pt(paths[0], np.array(P) * GPA, [1900.0, 2000.0, 2100.0])
+    _write_pt(paths[1], np.array(P_liq) * GPA, T_liq)
+    with pytest.raises(ValueError, match=match):
         wrapper._override_melting_curves_from_pt(*args, name='X')
     assert [(tmp_path / f).read_text() for f in names] == before
 
@@ -603,24 +642,26 @@ def test_the_mesh_of_zalmoxis_stays_in_the_range_of_its_files(
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('module', ['dummy', 'spider'])
+@pytest.mark.parametrize('module', ['dummy', 'spider', 'zalmoxis'])
 @pytest.mark.parametrize(
-    'P_cmb, P_aragog, reached', [(302.0, 398.0, 398), (400.0, 300.0, None), (400.0, None, 400)]
+    'energetics, P_cmb, P_aragog, reached',
+    [
+        ('aragog', 302.0, 398.0, 398),
+        ('aragog', 400.0, 300.0, None),
+        ('spider', 400.0, None, 400),
+        ('spider', 302.0, None, None),
+    ],
 )
-def test_a_solver_that_integrates_its_own_pressure_is_checked_at_that_pressure(
-    tmp_path, module, P_cmb, P_aragog, reached
+def test_the_pressure_of_the_solver_is_checked_on_every_structure(
+    tmp_path, module, energetics, P_cmb, P_aragog, reached
 ):
     """Aragog gives its basic nodes, whatever P_cmb the row holds; SPIDER writes P_cmb."""
     limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': 397.0 * GPA, 'reason': 'r'}
     mg.write_limits(str(tmp_path), limits)
     solver = P_aragog and SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA)
-    args = (
-        {'spider_eos_dir': str(tmp_path)},
-        {'P_cmb': P_cmb * GPA},
-        _run_config(module),
-        solver,
-    )
-    message = _stop(mg.check_solver, *args)
+    dirs, row = {'spider_eos_dir': str(tmp_path)}, {'P_cmb': P_cmb * GPA}
+    config = _run_config(module, energetics=energetics)
+    message = _stop(mg.check_solver, dirs, row, config, solver)
     assert (message == '') == (reached is None), message
     assert reached is None or f'reaches {reached} GPa' in message
 

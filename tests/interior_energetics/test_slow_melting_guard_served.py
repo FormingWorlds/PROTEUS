@@ -152,6 +152,11 @@ def test_stixrude_2014_ends_where_its_entropy_of_fusion_changes_sign(tables, tmp
     limits = mg.read_limits(str(tables))
     assert limits['valid_to'] == pytest.approx(2.0 * GPA, rel=1e-3)
     assert 'entropy of fusion' in limits['reason']
+    P, S_sol = np.loadtxt(tables / 'solidus_P-S.dat').T
+    dS = np.loadtxt(tables / 'liquidus_P-S.dat')[:, 1] - S_sol
+    at = np.searchsorted(P, limits['valid_to'] / GPA * (1.0 - 1e-9))
+    assert dS[at] > 0.0 > dS[at + 1]
+    assert np.interp(10.0, P, dS) > 0.0
 
 
 @pytest.mark.physics_invariant
