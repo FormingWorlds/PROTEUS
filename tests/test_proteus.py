@@ -5871,7 +5871,7 @@ _REMELT_THRESH = 7.0e17
 _REMELT_N = 1.5e18
 
 
-def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
+def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int, esc_rate: float):
     """Run the dummy configuration through a desiccated planet's slow remelt.
 
     The real dummy interior runs every step; around it, the melt fraction is held at
@@ -5881,6 +5881,7 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     rises to 0.50 in ``n_steps`` equal steps and holds for two more before the run
     stops. Trapping is switched on after loading: the loaded config refuses
     ``'front'`` without Aragog, and the remelt path reads no interior profile.
+    ``esc_rate`` is the dummy escape rate [kg s-1].
     """
     import proteus.interior_energetics.wrapper as interior_wrapper
     from proteus import Proteus
@@ -5895,6 +5896,7 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     config = runner.config
     config.outgas.trap_mode = 'front'
     config.outgas.mass_thresh = _REMELT_THRESH
+    config.escape.dummy.rate = esc_rate
     config.atmos_chem.module = None
     config.params.stop.solid.enabled = False
     config.params.stop.time.minimum = 0.0
@@ -5931,9 +5933,11 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     return runner, runner.hf_all, element_masses_from_species({'H2O': 3.6e19})
 
 
+# A rate of 1e-6 kg s-1 removes less than 1e5 kg in the run, below the 1e-12 of the checks.
+@pytest.mark.parametrize(('esc_rate', 'n_kept'), [(0.0, 1.0), (1.0e-6, 5.0 / 7.0)])
 @pytest.mark.physics_invariant
 def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, esc_rate, n_kept
 ):
     """A desiccated planet remelts from Phi = 0.30 to 0.50 in 16 steps through
     the main loop, each releasing less than mass_thresh. The released 2/7 of
@@ -5943,10 +5947,13 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     step on which a remelt returned mass. The run ends where 4 steps of 0.05
     end: the H and O totals as trapped at the start, 5/7 of the water still
     trapped, the rest outgassed into melt and atmosphere. The released N, 2/7 of
-    1.5e18 kg, stays below mass_thresh: once the remelt stops, the floor reads
-    that reachable N as depleted, as the desiccation gate does, and empties it
-    down to what is still locked, although the N total stays above mass_thresh."""
-    runner, hf, trapped = _remelting_desiccated_run(tmp_path, monkeypatch, n_steps=16)
+    1.5e18 kg, stays below mass_thresh. With an escape rate of 0 it stays on the
+    planet. With a loss, once the remelt stops, the floor reads that reachable N
+    as depleted, as the desiccation gate does, and empties it down to what is
+    still locked, although the N total stays above mass_thresh."""
+    runner, hf, trapped = _remelting_desiccated_run(
+        tmp_path, monkeypatch, n_steps=16, esc_rate=esc_rate
+    )
     after = hf[np.isclose(hf['M_vol_initial'], 3.6e19 + _REMELT_N, rtol=1e-12)]
     # After the row that the test writes, the moles of melt and solid follow the masses.
     from proteus.utils.helper import eval_gas_mmw
@@ -5983,12 +5990,15 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     h_reach = after['H_kg_atm'] + after['H_kg_liquid']
     assert ((h_reach > 0.0) & (h_reach < _REMELT_THRESH)).sum() >= 5
 
-    # The N released by the remelt is kept while it lasts, then floored to the
-    # locked 5/7 once it stops, its reachable mass below mass_thresh.
+    # The N released by the remelt is kept while it lasts; once it stops, only a step
+    # with a loss floors it to the locked 5/7, its reachable mass below mass_thresh.
     remelting = after[after['Phi_global'] < 0.5 - 1e-9]
     np.testing.assert_allclose(remelting['N_kg_total'], _REMELT_N, rtol=1e-12)
-    assert end['N_kg_total'] == pytest.approx(_REMELT_N * 5.0 / 7.0, rel=1e-9)
-    assert end['N_kg_atm'] + end['N_kg_liquid'] == pytest.approx(0.0, abs=1.0)
+    assert end['N_kg_total'] == pytest.approx(_REMELT_N * n_kept, rel=1e-9)
+    reachable_n = _REMELT_N * (n_kept - 5.0 / 7.0)
+    assert end['N_kg_atm'] + end['N_kg_liquid'] == pytest.approx(reachable_n, rel=1e-9, abs=1.0)
+    booked = _REMELT_N * (1.0 - n_kept)
+    assert end['esc_kg_floor_deleted'] == pytest.approx(booked, rel=1e-9, abs=1.0)
     # Discrimination: the N total never falls below mass_thresh, so a floor on
     # the whole total would have kept the released 4.3e17 kg.
     assert end['N_kg_total'] > _REMELT_THRESH
