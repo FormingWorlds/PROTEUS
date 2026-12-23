@@ -1420,7 +1420,7 @@ def _solve_energy(
                 rainout=config.atmos_clim.agni.rainout,
                 oceans=config.atmos_clim.agni.oceans,
                 max_steps=int(max_steps),
-                max_runtime=900.0,
+                max_runtime=np.inf,  # max_steps ends the solve, not a clock
                 conv_atol=float(config.atmos_clim.agni.solution_atol),
                 conv_rtol=float(config.atmos_clim.agni.solution_rtol),
                 fdo=int(config.atmos_clim.agni.fdo),

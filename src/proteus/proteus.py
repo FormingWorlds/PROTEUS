@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import faulthandler
 import functools
 import logging
 import os
@@ -84,6 +85,20 @@ ATMOS_STALL_MAX = 150
 # neither side of the coupling can leave that state on its own.
 AGNI_DEADLOCK_MAX = 3
 
+# Wall time [s] after which the start-up or one step counts as hanging. The solvers have no
+# time limit that changes a result, so this one only ends the process.
+STEP_WALL_LIMIT = 86400.0
+
+
+def _restart_hang_guard() -> None:
+    """End the process with exit code 1 unless this is called again within ``STEP_WALL_LIMIT``.
+
+    The timer of `faulthandler` runs outside the interpreter, so it also ends a call into
+    Julia or C that never returns. It prints the Python stack to stderr and writes no
+    status: the run keeps status 1, and a resume starts from its last snapshot.
+    """
+    faulthandler.dump_traceback_later(STEP_WALL_LIMIT, exit=True, file=sys.__stderr__)
+
 
 def _check_resume_oxygen(start):
     """Refuse a change of oxygen law before the run can overwrite its saved status."""
@@ -110,6 +125,7 @@ def _status_on_exit(start):
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
         register_status_hook(self.directories['output'])
+        _restart_hang_guard()
         try:
             return start(self, *args, **kwargs)
         except BaseException as exc:
@@ -119,6 +135,8 @@ def _status_on_exit(start):
             if not isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 exit_if_stopped()
             raise
+        finally:
+            faulthandler.cancel_dump_traceback_later()
 
     return wrapper
 
@@ -1394,6 +1412,7 @@ class Proteus:
             log.info('[INIT_TIMING] %s', _initstr)
         while not self.finished_both:
             exit_if_stopped()
+            _restart_hang_guard()
             # Determine whether this iteration is a data-write snapshot.
             # Conditions that are individually sufficient:
             #   1. iteration count matches write_mod, or
@@ -1853,6 +1872,9 @@ class Proteus:
                 )
 
             ############### / HOUSEKEEPING AND CONVERGENCE CHECK
+
+        # Offline chemistry and the final plots have no time limit
+        faulthandler.cancel_dump_traceback_later()
 
         # Write conditions at the end of simulation
         log.info('Writing data')

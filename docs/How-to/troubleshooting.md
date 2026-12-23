@@ -28,6 +28,7 @@ step-by-step guide or the advice below,
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
+| `Timeout (24:00:00)!`, or `SPIDER did not end a step within 1800 s` | [A step does not end](#a-step-does-not-end) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
 | `Refusing to delete it` during an install | [Module checkout kept](#an-install-refuses-to-replace-a-module-checkout) |
@@ -138,6 +139,15 @@ If the run accepts a new step before the failure, PROTEUS writes the history
 through the last accepted step.
 Keep the status file, the run log and the configuration with the last snapshots.
 Report the failed interval and step count with these files so the solver call can be reproduced.
+
+### A step does not end {#a-step-does-not-end}
+
+No time limit decides a result: AGNI stops at `atmos_clim.agni.max_steps`, Zalmoxis at its iteration limits. A slow machine therefore gives the same run as a fast one, and only needs more time. Two time limits end the run:
+
+- **24 h for the start-up or for one step.** When a step does not end in this time, the process ends with exit code 1 and prints `Timeout (24:00:00)!` with the Python stack to stderr. The first lines of the stack name the call that hangs. The run keeps status 1 (running), because the hanging call leaves no time to write another status. Offline chemistry and the plots after the last step have no limit.
+- **30 min for one SPIDER call.** The run stops with status 21 and `SPIDER did not end a step within 1800 s`.
+
+In both cases `proteus start -r -c <config.toml>` goes on from the last snapshot. If the same step hangs again, keep the output folder and the stack for a bug report.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 

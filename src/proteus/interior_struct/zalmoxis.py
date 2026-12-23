@@ -3485,15 +3485,9 @@ def zalmoxis_solver(
     output_zalmoxis = get_zalmoxis_output_filepath(outdir)
     open(output_zalmoxis, 'a').close()
 
-    # JAX-path wall_timeout: Zalmoxis' default is 300 s, which is a
-    # sanity cap. The bench (``bench_performance.py``) and the JAX
-    # parity fixture override it to 3600 s because the first JAX call
-    # on a cold JIT can incur compilation time on top of the solve.
-    # Mirror that here when the caller opted into JAX, so a cold first
-    # call does not fall into the best-solution branch and trip the
-    # downstream array-write path.
-    if config_params.get('use_jax') and 'wall_timeout' not in config_params:
-        config_params['wall_timeout'] = 3600.0
+    # The iteration limits end a solve. At a time limit (300 s by default) Zalmoxis can
+    # accept its best structure so far, which depends on the speed of the machine.
+    config_params['wall_timeout'] = np.inf
 
     # Disable JAX for calls without temperature data across all outer solvers;
     # internal temperature mode converges differently. Keep Anderson as configured.
@@ -3653,10 +3647,8 @@ def zalmoxis_solver(
 
     # Adaptive retry: if the primary call did not converge, retry once with
     # relaxed tolerances. Retry fires on any non-converged result, including
-    # the case where pressure, density, and mass flags are all False (e.g. a
-    # timeout while the outer mass loop is still drifting), giving a clean
-    # second attempt from fresh initial conditions; the wall_timeout cap
-    # still bounds worst-case wall.
+    # the case where pressure, density, and mass flags are all False, giving a
+    # clean second attempt from fresh initial conditions.
     #
     # If the primary's best_mass_error already exceeds 5 % the retry is
     # skipped entirely: at the structural-Picard plateau (7-10 %) looser
@@ -3694,12 +3686,6 @@ def zalmoxis_solver(
         config_params_retry = dict(config_params)
         config_params_retry['tolerance_outer'] = retry_tol
         config_params_retry['max_iterations_outer'] = retry_iter
-        # Cap retry wall_timeout at 600 s. The JAX-path primary uses
-        # 3600 s, which is appropriate for a successful first solve, but
-        # the retry is a second-chance attempt under relaxed tolerances;
-        # if it has not converged within 10 min of fresh outer iters it
-        # is unlikely to succeed at any wall.
-        config_params_retry['wall_timeout'] = 600.0
 
         # The retry copies use_jax unchanged, so the hoisted
         # temperature-source gate (_tf_effective) applies as-is.

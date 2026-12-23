@@ -1172,16 +1172,20 @@ def _try_spider(
             env=spider_env,
         )
     except sp.TimeoutExpired:
-        log.error('SPIDER process timed-out')
-        spider_succ = False
+        # Not a RuntimeError, which run_interior turns into a skipped step
+        UpdateStatusfile(dirs, 21)
+        raise TimeoutError(
+            f'SPIDER did not end a step within {timeout:.0f} s. The run stops, because an '
+            'attempt with other settings would make the result depend on the machine.'
+        ) from None
     except Exception as e:
         log.error('SPIDER encountered an error: ' + str(type(e)))
         spider_succ = False
     else:
         spider_succ = bool(proc.returncode == 0)
-
-    if spider_print != sp.DEVNULL:
-        spider_print.close()
+    finally:
+        if spider_print != sp.DEVNULL:
+            spider_print.close()
 
     return spider_succ
 
