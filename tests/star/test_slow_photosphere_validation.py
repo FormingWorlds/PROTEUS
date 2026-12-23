@@ -190,8 +190,9 @@ def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validati
     star of 0.2 solar masses has a Baraffe track, the others have Spada tracks.
     """
     ages, curves = (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9), {}
-    for mass in (0.1, 0.2, 0.6, 1.0, 1.2):
-        run, total = make_run(mass, tracks='baraffe' if mass == 0.2 else 'spada'), []
+    masses, kinds = (0.1, 0.2, 0.6, 1.0, 1.2), ('spada', 'baraffe', 'spada', 'spada', 'spada')
+    for mass, tracks in zip(masses, kinds):
+        run, total = make_run(mass, tracks=tracks), []
         for age in ages:
             wl, fl = _spectrum(run, age)
             total.append(np.trapezoid(fl, wl))

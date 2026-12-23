@@ -119,7 +119,7 @@ function setup_atmos_from_nc!(folder, file, spectral, star)
 end
 update_atmos_from_nc!(atmos, file) = print("update $(name(file)) ")
 FUNCTION
-postproc("OUTPUT", -1, "own.sf")
+postproc("OUTPUT", SAMPLES, "own.sf")
 """
 
 
@@ -129,11 +129,17 @@ def test_each_snapshot_is_computed_with_its_star_and_its_planet(tmp_path):
     (tmp_path / 'data').mkdir()
     for year in (0, 10, 20, 30):
         (tmp_path / 'data' / f'{year}_atm.nc').touch()
-    done = _run('postproc', LOOP.replace('OUTPUT', str(tmp_path)))
-    assert done.split('run ') == [
+    code = LOOP.replace('OUTPUT', str(tmp_path))
+    assert _run('postproc', code.replace('SAMPLES', '-1')).split('run ') == [
         'setup 0_atm star0 update 0_atm ',
         'update 10_atm ',
         'setup 20_atm star10 update 20_atm ',
         'update 30_atm ',
         '',
     ]
+    first_and_last = [
+        'setup 0_atm star0 update 0_atm ',
+        'setup 30_atm star10 update 30_atm ',
+        '',
+    ]
+    assert _run('postproc', code.replace('SAMPLES', '2')).split('run ') == first_and_last
