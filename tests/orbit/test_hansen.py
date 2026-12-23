@@ -418,6 +418,23 @@ def test_coefficients_keep_their_leading_power_below_the_first_node(monkeypatch,
     assert abs(linear / (9 / 4 * e**2) - 1) > 0.05
 
 
+@pytest.mark.physics_invariant
+def test_first_node_after_a_circular_orbit_returns_its_stored_coefficients(monkeypatch):
+    """The node gives the finite table values exactly; below it the leading power sets each mode."""
+    # 1 + (stored - 1) differs from this value in the last bit.
+    stored = -0.5757887666171194
+    nodes = {m: np.array([[0.0] * 5, [stored] * 5]) for m in range(-2, 3)}
+    table = _HansenTable(np.array([0.0, 0.9]), -2, 2, 2, nodes)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', table)
+    at_node = get_all_m_hansen(0.9, 2, -2, 2)[1]
+    k, halfway = get_all_m_hansen(0.45, 2, -2, 2)
+    np.testing.assert_array_equal(k, np.arange(-2, 3))
+    for m in range(-2, 3):
+        np.testing.assert_array_equal(at_node[m], nodes[m][1])
+        expected = np.where(k == m, 1 + (stored - 1) / 4, stored / 2.0 ** abs(k - m))
+        np.testing.assert_allclose(halfway[m], expected, rtol=1e-14)
+
+
 def test_get_all_m_hansen_all_m_are_delta_functions_at_zero_eccentricity(monkeypatch):
     """``get_all_m_hansen`` must reproduce the e=0 Kronecker-delta limit
     (see the ``hansen_fft`` test above) for every m from -n to n
