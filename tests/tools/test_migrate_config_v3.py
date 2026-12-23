@@ -232,6 +232,11 @@ def test_a_grid_file_that_varies_a_retired_key_is_refused(tmp_path, capsys, vers
     err = capsys.readouterr().err
     assert key in err and 'planet.mass_tot' not in err
 
+    doc = tomlkit.parse(src.read_text())
+    with pytest.raises(ValueError, match='varies'):
+        mig.migrate(doc)
+    assert tomlkit.dumps(doc) == src.read_text()  # a refused document stays as it was
+
     src.write_text(head + kept)
     assert mig.main([str(src), '-o', str(out)]) == 0
     assert out.read_text() == head.replace(version, '3.3') + kept
