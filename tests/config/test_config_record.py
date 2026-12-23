@@ -412,11 +412,13 @@ def test_a_run_warns_in_its_own_log_after_the_log_is_open(tmp_path, monkeypatch,
     _put(raw, 'escape.zephyrus.tidal', 'none')
     path = tmp_path / 'case.toml'
     path.write_text(tomlkit.dumps(raw))
-    opened = []
-    monkeypatch.setattr('proteus.proteus.setup_logger', lambda **kw: opened.append(kw))
+    warnings_at_opening = []
+    monkeypatch.setattr(
+        'proteus.proteus.setup_logger',
+        lambda **kw: warnings_at_opening.append(_none_warnings(caplog)),
+    )
     with caplog.at_level(logging.WARNING):
         run = Proteus(config_path=path)
-        assert _none_warnings(caplog) == []
         _run_start_and_read_written_config(run.config, tmp_path, config_path=path)
-    assert len(opened) == 1
+    assert warnings_at_opening == [[]]
     assert len(_none_warnings(caplog)) == 1
