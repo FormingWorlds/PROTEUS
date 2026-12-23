@@ -39,7 +39,15 @@ PC_CM = 3.0856775814913673e18
 def make_run(request):
     """Factory of a PROTEUS object with a star of an evolution track, ready for its stellar step."""
 
-    def make(mass, source='phoenix', name=None, age_now=4.567, starspec=0.0, orbit=1.0):
+    def make(
+        mass,
+        source='phoenix',
+        name=None,
+        age_now=4.567,
+        starspec=0.0,
+        orbit=1.0,
+        tracks='spada',
+    ):
         from proteus import Proteus
         from proteus.star.wrapper import init_star
         from proteus.utils.coupler import ZeroHelpfileRow
@@ -53,7 +61,7 @@ def make_run(request):
         cfg.params.dt.starspec, cfg.params.dt.starinst = starspec, 0.0
         cfg.star.module, cfg.star.mass = 'mors', mass
         cfg.star.mors.star_name, cfg.star.mors.spectrum_source = name, source
-        cfg.star.mors.age_now = age_now
+        cfg.star.mors.age_now, cfg.star.mors.tracks = age_now, tracks
         run.init_directories()
         Path(run.directories['output/data']).mkdir(parents=True, exist_ok=True)
         run.loops = {'total': 0}
@@ -86,6 +94,8 @@ def _spectrum(run, age):
 
 def _track(run, age, key):
     """Track temperature [K] or luminosity [erg s-1] at `age` [yr]."""
+    if run.config.star.mors.tracks == 'baraffe':
+        return float(run.stellar_track.BaraffeLuminosity(age)) * 3.828e33
     return float(run.stellar_track.Value(age / 1e6, key))
 
 
@@ -167,13 +177,14 @@ def _legend(fig, ax, **options):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validation_plot):
-    """The integral of the spectrum file is L / (4 pi a^2) within 1e-6 for 4 stars at 6 ages.
+    """The integral of the spectrum file is L / (4 pi a^2) within 1e-6 for 5 stars at 6 ages.
 
-    The luminosity L comes from the track itself, and F_ins of the same row agrees with it.
+    The luminosity L comes from the track itself, and F_ins of the same row agrees with it. The
+    star of 0.2 solar masses has a Baraffe track, the others have Spada tracks.
     """
     ages, curves = (5e6, 1e7, 5e7, 1e8, 1e9, 4.567e9), {}
-    for mass in (0.1, 0.6, 1.0, 1.2):
-        run, total = make_run(mass), []
+    for mass in (0.1, 0.2, 0.6, 1.0, 1.2):
+        run, total = make_run(mass, tracks='baraffe' if mass == 0.2 else 'spada'), []
         for age in ages:
             wl, fl = _spectrum(run, age)
             total.append(np.trapezoid(fl, wl))
@@ -193,7 +204,7 @@ def test_the_light_in_the_file_is_the_luminosity_of_the_track(make_run, validati
             (line,) = ax.loglog(fine / 1e6, track)
             ax.loglog(np.array(ages) / 1e6, total, 'o', color=line.get_color(), label=f'{mass}')
         ax.set(xlabel='Age [Myr]', ylabel='Light at 1 au [W m$^{-2}$]')
-        _legend(fig, ax, ncols=4, title=r'Mass [M$_\odot$]')
+        _legend(fig, ax, ncols=5, title=r'Mass [M$_\odot$]')
         return fig
 
     validation_plot(figure, 'star_photosphere_total_light')
@@ -292,17 +303,16 @@ def test_a_star_of_100_myr_has_the_colours_of_the_pleiades(make_run, validation_
 def _plot_colour_over_age(make_run, validation_plot, pleiades):
     """Plot V-Ks from 3 Myr to today for 6 stars, with the published colours at 10 and 100 Myr;
     `pleiades` maps mass [M_sun] to V-K [mag] at 100 Myr."""
-    ages, curves = np.append(np.geomspace(3e6, 4e9, 60), 4.567e9), {}
-    for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2):
-        light = make_run(mass).star_light
-        colour = np.array([_colour(*light.spectrum(age), 'K') for age in ages])
-        curves[mass] = colour, _colour_of_young_stars(light.state(1e7).teff)
+    ages = np.append(np.geomspace(3e6, 4e9, 60), 4.567e9)
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(7.0, 5.4))
-        for mass, (colour, young) in curves.items():
+        for mass in (0.1, 0.4, 0.6, 0.8, 1.0, 1.2):
+            light = make_run(mass).star_light
+            colour = np.array([_colour(*light.spectrum(age), 'K') for age in ages])
+            young = _colour_of_young_stars(light.state(1e7).teff)
             (line,) = ax.plot(ages / 1e6, colour, label=f'{mass}')
             style = {'color': line.get_color(), 'mfc': 'none', 'ms': 8, 'ls': 'none'}
             ax.plot(ages[[0, -1]] / 1e6, [colour[-1]] * 2, ':', lw=1.2, color=line.get_color())
@@ -364,23 +374,37 @@ def test_the_young_sun_agrees_with_claire_et_al(make_run, validation_plot):
 
 
 def _share_above(wl, fl):
-    """Share of the light at and above 2500 nm."""
-    far = wl >= 2500.0
-    return np.trapezoid(fl[far], wl[far]) / np.trapezoid(fl, wl)
+    """Share of the light above 2500 nm."""
+    total = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
+    return 1 - np.interp(2500.0, wl, total) / total[-1]
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_light_above_2500_nm_is_that_of_the_star_at_every_orbit(make_run, validation_plot):
     """The share of the light above 2.5 um is the same at 0.1 and 1 Earth flux within 1e-6. For 1
-    solar mass it is 3.5 % today (3.2 % in the observed solar spectrum) and 7.5 % at 10 Myr,
-    within 0.5 % of all light; a black body of the Teff of the track gives nearly the same."""
+    solar mass it is 3.6 % today (3.2 % in the observed solar spectrum) and 7.6 % at 10 Myr,
+    within 0.5 % of all light; a black body of the Teff of the track gives nearly the same.
+
+    Cool stars of 10 Myr have there what the PHOENIX spectrum of the young star leaves of its
+    light sigma Teff^4 below 2.5 um: 14.8 % for 0.1 and 9.9 % for 0.8 solar masses.
+    """
     near, far = make_run(1.0), make_run(1.0, orbit=10**0.5)
     ages, wl = np.array([3e6, 1e7, 3e7, 1e8, 1e9, 4.567e9]), np.geomspace(100.0, 1e6, 20000)
-    shares = [[_share_above(*_spectrum(run, age)) for age in ages] for run in (near, far)]
+    files = [[_spectrum(run, age) for age in ages] for run in (near, far)]
+    light = [[np.trapezoid(fl, wl) for wl, fl in run] for run in files]
+    np.testing.assert_allclose(light[1], np.array(light[0]) / 10, rtol=1e-6)
+    shares = [[_share_above(*file) for file in run] for run in files]
     np.testing.assert_allclose(shares[1], shares[0], rtol=1e-6)
-    assert shares[0][1] == pytest.approx(0.075, abs=0.005)
-    assert shares[0][-1] == pytest.approx(0.035, abs=0.005)
+    assert shares[0][1] == pytest.approx(0.076, abs=0.005)
+    assert shares[0][-1] == pytest.approx(0.036, abs=0.005)
+    for mass, share in ((0.1, 0.148), (0.8, 0.099)):
+        run = make_run(mass)
+        star = run.star_light.state(1e7)
+        below = np.trapezoid(*run.star_light.grid.spectrum(star.teff, star.logg)[::-1])
+        rest = 1 - below / (5.670374419e-5 * star.teff**4)
+        assert rest == pytest.approx(share, abs=5e-4)
+        assert _share_above(*_spectrum(run, 1e7)) == pytest.approx(rest, abs=0.005), mass
     black = [_share_above(wl, _black_body(wl, _track(near, age, 'Teff'))) for age in ages]
     np.testing.assert_allclose(shares[0], black, atol=0.01, rtol=0)
 
@@ -449,13 +473,15 @@ def _shares(wl, fl, table):
 def _absorbed_light_error(make_run, table, mass, start):
     """Largest error of the absorbed light over the light at the top of the atmosphere, from the
     age `start` [yr] to 1 Gyr: with the update rule, and with an update each 0.1 Gyr alone."""
-    held, fresh = make_run(mass, starspec=1e8), make_run(mass)
+    held = make_run(mass, starspec=1e8)
+    light = held.star_light
     ages = np.append(np.geomspace(start, 2e8, 90), np.geomspace(2.2e8, 1e9, 12)).round()
     rule, alone, updates, age_alone = 0.0, 0.0, 0, -np.inf
     for age in ages:
-        new = table['refl'] @ _shares(*_spectrum(fresh, age), table)
+        new = table['refl'] @ _shares(*light.spectrum(age), table)
         if _step(held, age):
-            updates, last = updates + 1, table['refl'] @ _shares(*_file(held, age), table)
+            updates += 1
+            last = table['refl'] @ _shares(held.star_wl, held.star_fl, table)
         if age - age_alone >= 1e8:
             age_alone, last_alone = age, new
         rule = max(rule, np.abs(new - last).max())
@@ -505,22 +531,27 @@ def test_the_update_rule_keeps_the_absorbed_light(make_run, validation_plot):
 
 @pytest.mark.physics_invariant
 def test_a_resumed_run_writes_the_same_spectra(make_run):
-    """A run stopped after 4 rows and resumed writes the same bytes at the same rows as the run
-    in one go, for a star that needs updates between the time intervals."""
-    ages = np.geomspace(1e7, 3e7, 12).round()
+    """A run stopped between two updates of the spectrum and resumed has the same light at each
+    row as the run in one go, and writes the same bytes at the same rows, for a star that needs
+    updates between the time intervals."""
+    ages = np.geomspace(1e7, 3e7, 40).round()
     whole = make_run(1.0, starspec=1e8)
-    rows = []
+    rows, light = [], []
     for age in ages:
         _step(whole, age)
         rows.append(dict(whole.hf_row))
+        light.append(whole.star_fl)
+    spec = [row['star_spec_time'] for row in rows]
+    stop = next(i for i in range(4, 39) if spec[i - 1] == spec[i] == spec[i + 1])
     resumed = make_run(1.0, starspec=1e8)
-    resumed.hf_row, resumed.loops['total'] = dict(rows[3]), 4
-    for age, row in zip(ages[4:], rows[4:]):
-        _step(resumed, age)
-        assert resumed.hf_row['star_spec_time'] == row['star_spec_time']
+    resumed.hf_row, resumed.loops['total'] = dict(rows[stop]), stop + 1
+    for i in range(stop + 1, 40):
+        _step(resumed, ages[i])
+        assert resumed.hf_row['star_spec_time'] == spec[i]
+        np.testing.assert_array_equal(resumed.star_fl, light[i])
     folders = [Path(run.directories['output/data']) for run in (whole, resumed)]
-    late = [f.name for f in folders[0].glob('*.sflux') if int(f.stem) > ages[3]]
+    late = {f.name for f in folders[0].glob('*.sflux') if int(f.stem) > ages[stop]}
     assert len(late) >= 3
-    assert late == [f.name for f in folders[1].glob('*.sflux') if int(f.stem) > ages[3]]
+    assert late == {f.name for f in folders[1].glob('*.sflux') if int(f.stem) > ages[stop]}
     for name in late:
         assert (folders[0] / name).read_bytes() == (folders[1] / name).read_bytes()

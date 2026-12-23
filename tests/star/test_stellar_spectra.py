@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.star.conftest import TOY_WL, toy_surface
+from tests.star.conftest import TOY_WL, ToyTrack, toy_surface
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -514,7 +514,8 @@ def test_init_star_phoenix_takes_the_star_of_the_track(tmp_path, star_data, trac
         + (1 - weight) * np.log(toy_surface(wl, 5800.0, 4.0))
     )
     np.testing.assert_allclose(fl, surface * (6.957e8 / 1.495978707e11) ** 2, rtol=1e-6)
-    assert isinstance(handler.stellar_track, star_data.Star)
+    kind = {'spada': star_data.Star, 'baraffe': star_data.BaraffeTrack}[tracks]
+    assert isinstance(handler.stellar_track, kind)
     assert handler.star_light.now.teff == pytest.approx(5800.0, rel=1e-12)
     assert handler.star_light.wl_black_body == pytest.approx(wl[-1], rel=1e-8)
 
@@ -533,10 +534,52 @@ def test_two_phoenix_stars_on_one_grid_point_keep_their_own_flux(tmp_path, star_
         mors_cfg.phoenix_radius = radius
         init_star(handler)
         flux.append(np.loadtxt(tmp_path / 'out' / 'data' / '-1.sflux')[:, 1])
+        np.testing.assert_allclose(
+            handler.star_light.fl_now[: TOY_WL.size], flux[-1], rtol=1e-7
+        )
     np.testing.assert_allclose(flux[1] / flux[0], 1.44, rtol=1e-7)
     # The spectrum is the one of the file at that grid point, at 1 au
     surface = toy_surface(TOY_WL, 5800.0, 4.5)
     np.testing.assert_allclose(flux[0], surface * (6.957e8 / 1.495978707e11) ** 2, rtol=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', ['track', 'own Teff', 'own spectrum', 'metal-rich'])
+def test_only_a_solar_phoenix_star_of_the_track_must_have_its_light(
+    tmp_path, star_data, phoenix_files, caplog, case
+):
+    """With a track that is 30 % brighter than its Teff and radius give, a PHOENIX star of solar
+    composition stops the run. A star with a Teff, spectrum or composition of the user gets a
+    warning and the light of the track."""
+    from proteus.star.wrapper import init_star
+
+    class Bright(star_data.Star):
+        @staticmethod
+        def at(age):
+            teff, radius, lum = ToyTrack.at(age)
+            return teff, radius, 1.3 * lum
+
+    star_data.Star = Bright
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix', tracks='spada')
+    if case == 'own Teff':
+        handler.config.star.mors.phoenix_Teff = 5800.0
+    elif case == 'metal-rich':
+        phoenix_files(composition=('+0.5', '+0.0'))
+        handler.config.star.mors.phoenix_FeH = 0.5
+    elif case == 'own spectrum':
+        init_star(handler)
+        path = tmp_path / 'out' / 'data' / '-1.sflux'
+        own = path.rename(tmp_path / 'star.txt')
+        handler.config.star.mors.star_path = str(own)
+    init_star(handler)
+    if case == 'track':
+        with pytest.raises(ValueError, match='is 0.723 times that of the track'):
+            handler.star_light.spectrum(4.6e9)
+    else:
+        wl, fl = handler.star_light.spectrum(4.6e9)
+        assert 'is 0.723 times that of the track' in caplog.text
+        flux = 1.3 * ToyTrack.at(4.6e9)[2] / (4 * np.pi * 1.495978707e13**2)
+        assert np.trapezoid(fl, wl) == pytest.approx(flux, rel=1e-6)
 
 
 @pytest.mark.parametrize('pcntle, period, age', [(50.0, 7.0, 1.0), (None, 7.0, 4600.0)])

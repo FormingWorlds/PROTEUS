@@ -91,6 +91,26 @@ def _install_mock_plt(monkeypatch):
     return mock_plt, mock_fig, mock_ax
 
 
+def test_a_spectrum_of_today_with_other_wavelengths_gives_its_own_marks(monkeypatch, tmp_path):
+    """The spectrum of today can end before those of the run, which go on to 1 mm. Each mark has
+    its flux at the plotted wavelength, and none where it has no light."""
+    _, _, ax = _install_mock_plt(monkeypatch)
+    data = tmp_path / 'data'
+    data.mkdir()
+    wl = np.array([100.0, 200.0, 400.0, 1000.0, 2000.0, 1.0e6])
+    for time in (100, 200):
+        np.savetxt(
+            data / f'{time}.sflux', np.column_stack([wl, wl]), header='h', delimiter='\t'
+        )
+    np.savetxt(data / '-1.sflux', [[300.0, 3.0], [500.0, 5.0], [1000.0, 10.0]], delimiter='\t')
+
+    sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[400.0, 2000.0], modern_age=4.6e9)
+
+    marks = [call.args for call in ax.scatter.call_args_list]
+    assert [age for age, _ in marks] == [4.6e9, 4.6e9]
+    np.testing.assert_allclose([flux for _, flux in marks], [4.0, np.nan], rtol=1e-12)
+
+
 def test_plot_sflux_cross_returns_early_when_few_files(monkeypatch, tmp_path):
     """With <=1 .sflux file in output_dir/data, the function logs a
     warning and returns. A regression that proceeded would have called

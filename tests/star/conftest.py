@@ -9,15 +9,18 @@ import numpy as np
 import pytest
 
 from proteus.observe.common import planck_lambda
+from proteus.star.phoenix import PhoenixGrid
 
 TOY_WL = np.geomspace(300.012, 2499.776, 700)  # wavelengths of the toy files [nm]
 
 
 def toy_surface(wl, teff, logg):
     """Toy flux at the stellar surface [erg s-1 cm-2 nm-1] at `wl` [nm]: a black body with an
-    absorption at 500 nm that is deeper for a cooler star and a higher log g."""
-    depth = 0.15 * (4500.0 / teff) * (logg / 4.5)
-    return 1e-6 * np.pi * planck_lambda(wl, teff) * (1 - depth * np.exp(-((wl / 100 - 5) ** 2)))
+    absorption at 500 nm that is deeper for a cooler star and a higher log g, and a band from
+    2350 nm to the end of the file that is deeper for a cooler star."""
+    depth = 0.15 * (4500.0 / teff) * (logg / 4.5) * np.exp(-((wl / 100 - 5) ** 2))
+    band = 0.15 * (4500.0 / teff) ** 3 * np.clip((wl - 2350.0) / 150.0, 0.0, 1.0)
+    return 1e-6 * np.pi * planck_lambda(wl, teff) * (1 - depth - np.minimum(band, 0.5))
 
 
 @pytest.fixture
@@ -67,7 +70,8 @@ class ToyTrack:
         teff, radius, lum = self.at(age_Myr * 1e6)
         xuv = lum * 1e-3 * age_Myr**-0.5
         values = {'Teff': teff, 'Rstar': radius, 'Lbol': lum}
-        return (values | {'Lx': xuv, 'Leuv1': 0.5 * xuv, 'Leuv2': 0.1 * lum**0.5})[name]
+        values |= {'Lx': xuv, 'Leuv1': 0.5 * xuv * age_Myr**0.2, 'Leuv2': 0.1 * lum**0.5}
+        return values[name]
 
     def BaraffeStellarTeff(self, age):
         """Teff [K] at `age` [yr]."""
@@ -82,10 +86,29 @@ class ToyTrack:
         return self.at(age)[2] * 1e-7 / (4 * np.pi * (sep * 1.495978707e11) ** 2)
 
 
+class ToyStar(ToyTrack):
+    """The toy star with the calls of `mors.Star` alone."""
+
+    BaraffeStellarTeff = BaraffeStellarRadius = BaraffeSolarConstant = None
+
+
+class ToyBaraffeTrack(ToyTrack):
+    """The toy star with the calls of `mors.BaraffeTrack` alone."""
+
+    Value = None
+
+
+@pytest.fixture
+def grid(phoenix_files):
+    """Toy PHOENIX grid for every age of the toy star, plus the cool and the hot edge."""
+    phoenix_files(teffs=(2300, 2400, 11800, 12000), loggs=(3.0, 3.5, 4.0, 5.5, 6.0))
+    return PhoenixGrid(phoenix_files(teffs=range(3700, 5901, 100), loggs=(4.0, 4.5)), 0.0, 0.0)
+
+
 @pytest.fixture
 def star_data(monkeypatch, phoenix_files):
     """Toy MORS tracks and the PHOENIX files for the toy star today."""
-    fake = SimpleNamespace(Star=ToyTrack, BaraffeTrack=ToyTrack)
+    fake = SimpleNamespace(Star=ToyStar, BaraffeTrack=ToyBaraffeTrack)
     monkeypatch.setitem(sys.modules, 'mors', fake)
     phoenix_files()
     return fake

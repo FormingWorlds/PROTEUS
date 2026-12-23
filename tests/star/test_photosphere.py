@@ -1,4 +1,4 @@
-"""Unit tests for ``src/proteus/star/photosphere.py`` and the PHOENIX grid it reads.
+"""Unit tests for ``src/proteus/star/photosphere.py``.
 
 The spectra are toy files (``conftest.py``) whose value at every Teff and log g is known, and the
 track is a toy star that warms and contracts. Invariants: the light of the spectrum is the
@@ -19,125 +19,28 @@ from hypothesis import HealthCheck, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.observe.common import planck_lambda  # noqa: E402
-from proteus.star.phoenix import (  # noqa: E402
-    WL_BINS,
-    WL_MID,
-    PhoenixGrid,
-    ln_planck_ratio,
-    log_g,
-)
+from proteus.star.phoenix import log_g  # noqa: E402
 from proteus.star.photosphere import StarLight  # noqa: E402
-from tests.star.conftest import ToyTrack, toy_surface  # noqa: E402
+from tests.star.conftest import ToyTrack  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 NOW = 1.0e9  # age today of the toy star [yr]
-ALL_TEFF = tuple(range(3700, 5901, 100))
 
 
-@pytest.fixture
-def grid(phoenix_files):
-    """Toy PHOENIX grid for every age of the toy star, plus the cool and the hot edge."""
-    phoenix_files(teffs=(2300, 2400, 11800, 12000), loggs=(3.5, 4.0, 5.5, 6.0))
-    return PhoenixGrid(phoenix_files(teffs=ALL_TEFF, loggs=(4.0, 4.5)), 0.0, 0.0)
-
-
-def _today(grid):
-    """Spectrum today at 1 au of the toy star, with a flat part from 1 to 300 nm."""
-    teff, radius, _ = ToyTrack.at(NOW)
+def _today(grid, age=NOW):
+    """Spectrum at 1 au of the toy star at `age` [yr], with a flat part from 1 to 300 nm that has
+    a point on each edge of the bands."""
+    teff, radius, _ = ToyTrack.at(age)
     wl, fl = grid.spectrum(teff, log_g(1.0, radius))
     fl = fl * (radius * 6.957e8 / 1.495978707e11) ** 2
-    short = np.geomspace(1.0, 299.0, 60)
+    short = np.union1d(np.geomspace(1.0, 299.0, 60), [12.5, 32.0, 92.0, 300.0])
     return np.append(short, wl), np.append(np.full(short.size, 1e-3 * fl[0]), fl)
 
 
 def _light(grid, tracks='spada'):
     """Light of the toy star."""
     return StarLight(ToyTrack(), tracks, 1.0, NOW, grid, *_today(grid))
-
-
-# ---------------------------------------------------------------------------
-# PHOENIX grid
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.physics_invariant
-def test_the_spectrum_at_a_grid_point_is_the_file_and_between_them_ln_flux_is_linear(grid):
-    """At a grid point the grid returns the file; at a quarter of the way in Teff and a tenth in
-    log g it returns the weighted mean of ln(flux) of the 4 files, not that of the flux."""
-    wl, fl = grid.spectrum(5000.0, 4.5)
-    np.testing.assert_allclose(fl, toy_surface(wl, 5000.0, 4.5), rtol=1e-7)
-    corners = [
-        (0.75 * 0.9, 5000.0, 4.0),
-        (0.25 * 0.9, 5100.0, 4.0),
-        (0.75 * 0.1, 5000.0, 4.5),
-        (0.25 * 0.1, 5100.0, 4.5),
-    ]
-    _, fl = grid.spectrum(5025.0, 4.05)
-    mean = np.exp(sum(w * np.log(toy_surface(wl, t, g)) for w, t, g in corners))
-    np.testing.assert_allclose(fl, mean, rtol=1e-7)
-    linear = sum(w * toy_surface(wl, t, g) for w, t, g in corners)
-    assert np.abs(fl / linear - 1).max() > 2e-5
-
-
-@pytest.mark.physics_invariant
-def test_the_bins_hold_the_mean_flux_between_their_edges(grid):
-    """ln_bins is ln of the mean flux in each bin, which keeps the light of the file: the bins
-    add up to the light between the outer edges."""
-    wl = np.geomspace(WL_BINS[0], WL_BINS[-1], 40001)
-    light = np.trapezoid(toy_surface(wl, 5000.0, 4.5), wl)
-    bins = np.exp(grid.ln_bins(5000.0, 4.5))
-    assert (bins * np.diff(WL_BINS)).sum() == pytest.approx(light, rel=1e-5)
-    np.testing.assert_allclose(bins, toy_surface(WL_MID, 5000.0, 4.5), rtol=5e-3)
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('teff, edge', [(1200.0, 2300.0), (15000.0, 12000.0)])
-def test_outside_the_grid_the_edge_changes_as_a_black_body(grid, teff, edge):
-    """Below 2300 K and above 12000 K the spectrum is that of the edge times the ratio of two
-    black bodies, and it has no jump at the edge."""
-    wl, fl = grid.spectrum(teff, 5.5)
-    ratio = planck_lambda(wl, teff) / planck_lambda(wl, edge)
-    np.testing.assert_allclose(fl, toy_surface(wl, edge, 5.5) * ratio, rtol=1e-6)
-    outside = grid.ln_bins(edge + 1e-6 * (teff - edge), 5.5)
-    np.testing.assert_allclose(outside, grid.ln_bins(edge, 5.5), atol=1e-3)
-
-
-@pytest.mark.parametrize('logg, edge', [(2.0, 3.5), (7.5, 6.0)])
-def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
-    """A star larger or smaller than the grid covers gets the spectrum at log g 3.5 or 6."""
-    np.testing.assert_array_equal(grid.ln_bins(2350.0, logg), grid.ln_bins(2350.0, edge))
-    assert np.isfinite(grid.ln_bins(2350.0, logg)).all()
-
-
-@pytest.mark.parametrize(
-    'teff, logg', [(0.0, 4.5), (-5800.0, 4.5), (np.nan, 4.5), (np.inf, 4.5), (5800.0, np.nan)]
-)
-def test_a_star_without_a_valid_teff_or_log_g_is_refused(tmp_path, teff, logg):
-    """A Teff that is zero, negative or not finite, or a log g that is not finite, stops the run
-    before any file is read."""
-    grid = PhoenixGrid(tmp_path, 0.0, 0.0)
-    with pytest.raises(ValueError, match='Teff above 0'):
-        grid.spectrum(teff, logg)
-    assert grid._files == {}
-
-
-@pytest.mark.physics_invariant
-@given(
-    wl=st.floats(0.5, 1e6),
-    teff=st.floats(1000.0, 15000.0),
-    ref=st.floats(1000.0, 15000.0),
-)
-def test_the_ratio_of_two_black_bodies_is_finite_and_exact(wl, teff, ref):
-    """ln of the ratio of two black bodies is finite from 0.5 nm to 1 mm, where the black body
-    itself is below the smallest number, 0 for one Teff, and equal to the direct ratio where that
-    exists. A hotter star is brighter at every wavelength."""
-    ln_ratio = ln_planck_ratio(wl, teff, ref)
-    assert np.isfinite(ln_ratio) and ln_ratio * (teff - ref) >= 0
-    assert ln_planck_ratio(wl, ref, ref) == 0
-    if wl * min(teff, ref) > 1.4388e7 / 500:
-        direct = np.log(planck_lambda(wl, teff) / planck_lambda(wl, ref))
-        assert ln_ratio == pytest.approx(direct, rel=1e-9, abs=1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +85,8 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     """From 1 Gyr back to 10 Myr, before the scaling to L: X-ray, EUV1 and EUV2 follow their own
     light of a 'spada' track and all light of a 'baraffe' track, 92 to 300 nm follows all light,
     300 nm to 2.5 um the ratio of the two surface spectra times the ratio of the areas, and above
-    2.5 um the ratio of two black bodies that starts where the PHOENIX ratio ends."""
+    2.5 um the ratio of two black bodies at the median level of the PHOENIX ratio over the last
+    6 % in wavelength."""
     light = _light(grid, tracks)
     age, wl = 1e7, light.wl
     ratio = light.change(light.state(age))
@@ -194,21 +98,48 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
         assert part.sum() > 5
         np.testing.assert_allclose(ratio[part], factor, rtol=1e-12)
     if tracks == 'spada':
-        assert min(expected[0], expected[1]) > 1.5 * expected[3]  # the bands do differ
+        assert np.diff(np.sort(np.log(expected))).min() > 0.2  # the 4 factors do differ
 
     (teff, radius, _), (teff0, radius0, _) = track.at(age), track.at(NOW)
     part = (wl > 310) & (wl < 2480)
     surface = grid.spectrum(teff, log_g(1.0, radius))[1]
     surface0 = grid.spectrum(teff0, log_g(1.0, radius0))[1]
-    phoenix = (wl >= 300) & (wl <= light.wl_black_body)
+    phoenix = (wl > 300) & (wl <= light.wl_black_body)
     direct = np.interp(wl[part], wl[phoenix], surface / surface0) * (radius / radius0) ** 2
     np.testing.assert_allclose(ratio[part], direct, rtol=2e-3)
 
     far = wl > 2500
     black = planck_lambda(wl[far], teff) / planck_lambda(wl[far], teff0)
-    slope = ratio[far] / black
-    np.testing.assert_allclose(slope, slope[0], rtol=1e-10)
-    assert ratio[far][0] == pytest.approx(ratio[~far][-1], rel=5e-3)
+    level = ratio[far] / black
+    np.testing.assert_allclose(level, level[0], rtol=1e-10)
+    end = wl[phoenix] > 2500 / 1.06
+    bodies = planck_lambda(wl[phoenix][end], teff) / planck_lambda(wl[phoenix][end], teff0)
+    median = np.median((surface / surface0)[end] / bodies) * (radius / radius0) ** 2
+    assert level[0] == pytest.approx(median, rel=2e-3)
+    assert (
+        abs(
+            ratio[~far][-1]
+            / planck_lambda(2500.0, teff)
+            * planck_lambda(2500.0, teff0)
+            / median
+            - 1
+        )
+        > 0.02
+    )
+
+
+@pytest.mark.physics_invariant
+def test_the_light_above_2500_nm_does_not_depend_on_the_age_of_the_given_spectrum(grid):
+    """A PHOENIX star at 30 Myr has the same light above 2.5 um whether its known spectrum is that
+    of 1 Gyr or that of 10 Myr, although the band at the end of the files changes with Teff."""
+    old, young = (
+        StarLight(ToyTrack(), 'spada', 1.0, age, grid, *_today(grid, age)) for age in (NOW, 1e7)
+    )
+    wl, fl = old.spectrum(3e7)
+    np.testing.assert_allclose(young.wl, wl, rtol=1e-12)
+    far = wl > 2500
+    np.testing.assert_allclose(young.spectrum(3e7)[1][far], fl[far], rtol=5e-3)
+    assert np.trapezoid(fl[far], wl[far]) > 0.02 * np.trapezoid(fl, wl)
 
 
 @pytest.mark.physics_invariant
@@ -265,12 +196,23 @@ def test_a_spectrum_out_of_range_is_refused(grid, part, value):
         StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
 
 
+@pytest.mark.parametrize('flux', [0.0, -1.0, np.nan, -np.inf, None])
+def test_a_spectrum_without_light_is_refused(grid, flux):
+    """A spectrum whose flux is zero, negative or missing at every wavelength, or that has no
+    points, stops the run: the floor of the flux must not become the light of the star."""
+    wl, _ = _today(grid)
+    wl = wl if flux is not None else wl[:0]
+    with pytest.raises(ValueError, match='out of range'):
+        StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, np.full(wl.size, flux or 0.0))
+    assert _light(grid).fl_now.max() > 1.0
+
+
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('factor', [0.5, 0.88, 0.95, 1.05, 1.15, 3.0])
+@pytest.mark.parametrize('factor', [0.5, 0.895, 0.905, 1.095, 1.105, 3.0])
 def test_a_phoenix_star_must_have_the_light_of_its_track(grid, caplog, factor):
     """A PHOENIX spectrum with the Teff and radius of the track whose total differs by more than
     10 % from the track stops the run. An observed spectrum gets a warning and is scaled, and a
-    difference of 5 % passes without either."""
+    smaller difference passes without either."""
     wl, fl = _today(grid)
     level = StarLight(ToyTrack(), 'spada', 1.0, NOW, grid, wl, fl)
     fl = fl * factor * level.spectrum(NOW)[1][0] / level.fl_now[0]  # total now factor times L
@@ -278,7 +220,7 @@ def test_a_phoenix_star_must_have_the_light_of_its_track(grid, caplog, factor):
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.star.photosphere'):
         spectrum = StarLight(*args).spectrum(NOW)[1]
     np.testing.assert_allclose(spectrum, level.spectrum(NOW)[1], rtol=1e-10)
-    wrong = abs(1 / factor - 1) > 0.1
+    wrong = abs(factor - 1) > 0.1
     assert (f'is {factor:.3g} times that of the track' in caplog.text) == wrong
     calibrated = StarLight(*args, calibrated=True)
     if wrong:

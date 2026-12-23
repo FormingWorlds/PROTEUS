@@ -179,13 +179,16 @@ def test_stellar_spectrum_separate_file_sets_shape_and_run_sets_level(tmp_path, 
 
 
 @pytest.mark.physics_invariant
-def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_module(tmp_path):
+def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_module(
+    tmp_path, caplog
+):
     """A .sflux file that continues to 1 mm as a black body, as its header line says, is cut
-    where that starts, so the separate spectrum still sets the light beyond.
+    where that starts, so a separate spectrum sets the light beyond.
 
-    The separate file is 5 times brighter at 10 um than the black body of the .sflux file. The
-    joined spectrum equals that of the same .sflux file without the black body, with a separate
-    file and with the Planck extension alone.
+    The separate file is 5 times brighter at 10 um than the black body of the .sflux file, and
+    the joined spectrum equals that of the same .sflux file without the black body. Without a
+    separate file the result is the .sflux file itself, the light that the climate step uses,
+    although its black body is 20 % brighter than the end of the star's own spectrum.
     """
     wl_x = np.geomspace(1000.0, 5.0e4, 600)
     shape = planck_lambda(wl_x, T_STAR) * np.where(wl_x > 5500.0, 5.0, 1.0)
@@ -195,19 +198,22 @@ def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_modu
     data = tmp_path / 'long' / 'data'
     data.mkdir(parents=True)
     wl = np.append(short_wl, np.geomspace(short_wl[-1], 1.0e6, 300)[1:])
+    flux = 1.0e-10 * planck_lambda(wl, T_STAR) * np.where(wl > 5500.0, 1.2, 1.0)
     np.savetxt(
         data / '100.sflux',
-        np.column_stack([wl, 1.0e-10 * planck_lambda(wl, T_STAR)]),
+        np.column_stack([wl, flux]),
         header='WL(nm) Flux, t_star = 1.00e+07 yr, black body above 5.50000000e+03 nm',
     )
 
-    for extension in (str(path), None):
-        got = stellar_spectrum(str(tmp_path / 'long'), extension, T_STAR, 1.4e4, 'Test')
-        if extension is not None:
-            expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
-            assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
-        want = stellar_spectrum(str(tmp_path / 'short'), extension, T_STAR, 1.4e4, 'Test')
-        np.testing.assert_allclose(got, want, rtol=1e-7)
+    got = stellar_spectrum(str(tmp_path / 'long'), str(path), T_STAR, 1.4e4, 'Test')
+    want = stellar_spectrum(str(tmp_path / 'short'), str(path), T_STAR, 1.4e4, 'Test')
+    np.testing.assert_allclose(got, want, rtol=1e-7)
+    expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
+    assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
+        own = stellar_spectrum(str(tmp_path / 'long'), None, T_STAR, 1.4e4, 'Test')
+    np.testing.assert_allclose(own, [wl, flux], rtol=1e-7)
+    assert 'ends at 5.50 um' in caplog.text
 
 
 def test_stellar_spectrum_separate_file_too_short_then_planck(tmp_path, caplog):
