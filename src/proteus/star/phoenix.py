@@ -10,7 +10,7 @@ import numpy as np
 from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
 from proteus.utils.constants import AU, M_sun, R_sun, const_G
 from proteus.utils.data import RELOCATE_HINT, GetFWLData, download_phoenix
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.helper import UpdateStatusfile, shared_target
 from proteus.utils.phoenix_helper import phoenix_filename, phoenix_param, phoenix_to_grid
 
 log = logging.getLogger('fwl.' + __name__)
@@ -224,14 +224,15 @@ def get_phoenix_modern_spectrum(
             '# WL(nm)\tFlux(erg/cm^2/s/nm) at 1 AU'
         )
 
-        np.savetxt(
-            au_path,
-            np.column_stack([wl, fl_1au]),
-            header=header,
-            comments='',
-            fmt='%.8e',
-            delimiter='\t',
-        )
+        with shared_target(au_path) as tmp:
+            np.savetxt(
+                tmp,
+                np.column_stack([wl, fl_1au]),
+                header=header,
+                comments='',
+                fmt='%.8e',
+                delimiter='\t',
+            )
         log.info('Scaled PHOENIX spectrum to 1 AU.')
 
     return au_path

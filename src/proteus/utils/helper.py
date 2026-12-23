@@ -10,6 +10,7 @@ import math
 import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -609,6 +610,41 @@ def atomic_target(path: str):
             _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
     finally:
         safe_rm(partial)
+
+
+@contextlib.contextmanager
+def shared_target(path: str | Path):
+    """Yield a temporary path; move the file written there to ``path``, a file that runs share.
+
+    Each call has its own temporary file in the folder of ``path``, so several runs, also on
+    different nodes, can write the same ``path`` at once: a reader sees the earlier file, one
+    complete new file or none. A killed process leaves only its temporary file. The new file
+    has the mode of a plain ``open``, so other users can read it. For a file that one run
+    writes, :func:`atomic_target` also removes the leftover of an earlier crash.
+
+    Parameters
+    ----------
+    path : str or Path
+        Final file path; its folder must exist.
+
+    Yields
+    ------
+    str
+        Temporary path to write the file to.
+    """
+    folder, name = os.path.split(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=f'.{name}.', suffix='.tmp', dir=folder)
+    os.close(fd)
+    # mkstemp gives the file to its owner only
+    umask = os.umask(0)
+    os.umask(umask)
+    try:
+        os.chmod(tmp, 0o666 & ~umask)
+        yield tmp
+        _fsync(tmp)
+        os.replace(tmp, path)
+    finally:
+        safe_rm(tmp)
 
 
 STATUS_COMMENTS = {
