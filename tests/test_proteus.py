@@ -6659,7 +6659,10 @@ def _stellar_steps(p, rows, steps):
             spectrum.reset_mock()
             rows.append(dict(p.hf_row))
             p.loops['total'] += 1
-        assert write.call_count == sum(entry[0] for entry in log)
+        end = p.star_light.wl_black_body if p.star_light else None
+        assert [c.kwargs for c in write.call_args_list] == [
+            {'wl_black_body': end} for entry in log if entry[0]
+        ]
     return log
 
 
@@ -6778,8 +6781,8 @@ def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
 @pytest.mark.unit
 def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(tmp_path):
     """With an interval of 1 Gyr, a star that is outdated after 250 yr gets a new spectrum at
-    every third row of 100 yr, counted from the age of its last spectrum, and a resumed run
-    updates at the same rows. The stellar quantities are updated at these rows too, so `F_ins`
+    every third row of 100 yr, counted from the age of its last spectrum. A resumed run
+    updates at the same rows, also when its first step is such a row. The stellar quantities are updated at these rows too, so `F_ins`
     is the light of the new spectrum."""
     from types import SimpleNamespace
 
@@ -6792,11 +6795,11 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
     updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
     assert updated == [300.0, 600.0, 900.0]
     assert [entry[2] for entry in log] == [int(entry[0]) for entry in log]
-    resumed = _stellar_proteus(tmp_path / 'b', starspec=1.0e9, starinst=1.0e9)
-    resumed.star_light, resumed.loops['total'] = light, 5
-    assert [entry[0] for entry in _stellar_steps(resumed, [dict(r) for r in rows[:5]], 5)] == [
-        entry[0] for entry in log[4:]
-    ]
+    for done in (5, 6):  # the next row is at 500 or 600 yr
+        resumed = _stellar_proteus(tmp_path / f'{done}', starspec=1.0e9, starinst=1.0e9)
+        resumed.star_light, resumed.loops['total'] = light, done
+        steps = _stellar_steps(resumed, [dict(r) for r in rows[:done]], 10 - done)
+        assert [entry[0] for entry in steps] == [entry[0] for entry in log[done - 1 :]]
 
 
 @pytest.mark.unit

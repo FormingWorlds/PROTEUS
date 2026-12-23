@@ -107,6 +107,9 @@ def test_the_change_of_each_part_of_the_spectrum(grid, tracks):
     phoenix = (wl > 300) & (wl <= light.wl_black_body)
     direct = np.interp(wl[part], wl[phoenix], surface / surface0) * (radius / radius0) ** 2
     np.testing.assert_allclose(ratio[part], direct, rtol=2e-3)
+    first = (surface / surface0)[0] * (radius / radius0) ** 2
+    assert ratio[wl == 300.0] == pytest.approx(first, rel=0.02)  # the mean of the first bin
+    assert first < 0.8 * expected[3]  # the light at 300 nm fell more than all light
 
     far = wl > 2500
     black = planck_lambda(wl[far], teff) / planck_lambda(wl[far], teff0)
@@ -236,6 +239,7 @@ def test_a_phoenix_star_must_have_the_light_of_its_track(grid, caplog, factor):
     [
         (0.0, 1.0, False),
         (49.9, 1.0, False),
+        (50.0, 1.0, False),
         (50.1, 1.0, True),
         (-50.1, 1.0, True),
         (0.0, 10 ** (0.0499), False),

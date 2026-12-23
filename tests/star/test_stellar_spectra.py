@@ -543,6 +543,25 @@ def test_two_phoenix_stars_on_one_grid_point_keep_their_own_flux(tmp_path, star_
     np.testing.assert_allclose(flux[0], surface * (6.957e8 / 1.495978707e11) ** 2, rtol=1e-6)
 
 
+def test_the_composition_of_a_phoenix_star_fits_its_own_teff(
+    tmp_path, star_data, phoenix_files
+):
+    """A `phoenix_Teff` of 8500 K is outside the files with [alpha/M] = 0.4, although the track of
+    the star is inside, so the star of today and at each age has [alpha/M] = 0."""
+    from proteus.star.wrapper import init_star
+
+    phoenix_files(composition=('-0.0', '+0.4'))
+    phoenix_files(teffs=(5800, 8400, 8600))
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
+    mors_cfg = handler.config.star.mors
+    mors_cfg.phoenix_alpha = 0.4
+    init_star(handler)
+    assert handler.star_light.grid.alpha == pytest.approx(0.4)
+    mors_cfg.phoenix_Teff, mors_cfg.phoenix_log_g = 8500.0, 4.5
+    init_star(handler)
+    assert handler.star_light.grid.alpha == 0
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('case', ['track', 'own Teff', 'own spectrum', 'metal-rich'])
 def test_only_a_solar_phoenix_star_of_the_track_must_have_its_light(

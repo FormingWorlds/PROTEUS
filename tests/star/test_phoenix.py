@@ -247,6 +247,19 @@ def test_a_missing_file_of_the_grid_names_the_way_to_repair_it(phoenix_files):
         grid.spectrum(5750.0, 4.5)
 
 
+def test_the_grid_reads_each_file_once(phoenix_files):
+    """A run asks for the light of its star at many steps, so the grid keeps a file it has read:
+    the same spectrum comes back after the file is gone, and a new file is still an error."""
+    folder = phoenix_files(teffs=(5700,), loggs=(4.5,))
+    grid = PhoenixGrid(folder, 0.0, 0.0)
+    first = grid.ln_bins(5700.0, 4.5)
+    for path in folder.iterdir():
+        path.unlink()
+    np.testing.assert_array_equal(grid.ln_bins(5700.0, 4.5), first)
+    with pytest.raises(FileNotFoundError, match='LTE_T05800'):
+        grid.ln_bins(5800.0, 4.5)
+
+
 @pytest.mark.parametrize('logg, edge', [(2.0, 3.0), (7.5, 6.0)])
 def test_a_log_g_outside_the_grid_takes_the_edge(grid, logg, edge):
     """A star larger or smaller than the grid covers gets the spectrum at log g 3 or 6."""
