@@ -6498,8 +6498,8 @@ def test_cold_solid_retry_reports_the_diffusivity_floor(
         runner._solve_with_retry(row, interior)
     assert raised.value is error
     assert solver.solve.call_count == 6 and not solver.get_state.called
-    assert ('unphysical' in caplog.text and 'kappah_floor' in caplog.text) == reported
     assert ('kappah_floor' in caplog.text) == reported
+    assert not reported or 'unphysical' in caplog.text
     assert 'wider temperature' in caplog.text
 
 

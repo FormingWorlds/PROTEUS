@@ -2,15 +2,12 @@
 
 ## What this page checks
 
-This page checks how a solid mantle cools below 300 K in Aragog, the interior solver.
-Aragog reads the state of the mantle from tables with 2 axes, pressure and specific entropy.
-Zalmoxis builds these tables from the PALEOS equation of state of MgSiO$_3$[^cite-attia2026], whose solid table starts at 100 K.
-Validation here means that we run the code on a case where another source gives the right answer.
-The test then checks that the code gives that answer within a stated tolerance.
-Here the right answer comes from the conservation of energy and from the PALEOS states themselves.
-If this part of the model is wrong, the surface of a cold planet stays near 300 K while the planet loses heat.
-The case below says why the check exists, what it tests, how we know the right answer and why it matters.
-The box "Test details" at its end gives the reference, the tolerance, the test id and the command.
+Can a solid mantle keep cooling below 300 K as it loses heat?
+Aragog, the interior solver, reads the state of the mantle from tables of pressure and specific entropy.
+Zalmoxis builds these tables from the PALEOS equation of state of Attia et al. (2026)[^cite-attia2026], whose solid MgSiO$_3$ table starts at 100 K.
+The test runs Aragog on a mantle that loses a known amount of heat, and compares the result with the conservation of energy and with the PALEOS table.
+If this part of the model is wrong, a cold planet keeps a surface that is too warm, or its run stops near 300 K.
+The case below says why the check exists, what it tests, how we know the right answer and why it matters; its box "Test details" gives the tolerance and the command.
 
 **Terms of this page.**
 
@@ -21,18 +18,18 @@ The box "Test details" at its end gives the reference, the tolerance, the test i
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/interior_energetics/test_cold_solid_mantle.py::test_a_cold_solid_column_loses_the_heat_of_the_paleos_table` | Conservation of energy with $\rho C_P$ of the PALEOS solid table (Attia et al. 2026)[^cite-attia2026] | Slow tier. Aragog alone, on the tables that Zalmoxis builds to 350 GPa. A solid column of 40 nodes loses 40 W/m$^2$ for 0.7 Myr and cools from 400 K to 160-250 K. | 2026-12-23 |
+| `tests/interior_energetics/test_cold_solid_mantle.py::test_a_cold_solid_column_loses_the_heat_of_the_paleos_table` | Conservation of energy with $\rho C_P$ of the PALEOS solid table of Attia et al. (2026) | Slow tier. Aragog alone, on the tables that PROTEUS has Zalmoxis build for its default mantle and 1 Earth mass (to 350 GPa). A solid column of 40 nodes loses 40 W/m$^2$ for 0.7 Myr and cools from 400 K to 160-250 K. | 2026-12-23 |
 
 ## Heat that a solid column loses below 300 K
 
-**Why this check exists.** The entropy tables need states colder than the surface of the planet. Without them the table holds its coldest temperature at every lower entropy. The mantle then loses heat, but its temperature does not change.
+**Why this check exists.** The entropy tables need states colder than the surface of the planet. PROTEUS stops a run whose mantle leaves the tables, so without these states it cannot follow a mantle that cools below about 300 K. A fault in the cold part of the tables gives a wrong temperature for the heat that the mantle has lost.
 
-**What it tests.** A solid mantle of the size of the Earth starts at 400 K at every level. It loses a fixed 40 W/m$^2$ at the surface for 0.7 Myr. There is no heat from the core, no convection, no melt and no radioactive heat. The thermal conductivity is $10^7$ W/m/K, far above the value of rock, so that all levels cool together. The test compares 2 things:
+**What it tests.** A solid mantle of the size of the Earth starts at 400 K at every level. It loses a fixed 40 W/m$^2$ at the surface for 0.7 Myr. There is no heat from the core, no convection, no melt and no radioactive heat. The thermal conductivity is $10^7$ W/m/K, far above the value of rock, which keeps the temperatures close within each solid phase. The test compares 2 things:
 
 - the heat lost through the surface with the drop in the heat content of the column;
 - the temperature of each level with the PALEOS state of the same pressure and entropy.
 
-It makes both comparisons every 0.02 Myr. A second run uses tables from a copy of the PALEOS solid table without the states below 297 K.
+It makes both comparisons every 0.02 Myr. A second run uses tables from a copy of the PALEOS solid table without the states below 297 K. Aragog must stop this run at the edge of its tables.
 
 **How we know the right answer.** Energy is conserved: the heat lost through the surface must equal the integral of $\rho C_P\,\mathrm{d}T$ over the column. The surface flux and the area give the first number. The PALEOS states give the second one: $\rho$ and $C_P$ at each temperature, without the entropy tables.
 
@@ -41,17 +38,18 @@ It makes both comparisons every 0.02 Myr. A second run uses tables from a copy o
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column.svg#only-light){ width="80%" }
 ![Temperature of 3 levels and heat lost against time for a cooling solid column](../../assets/validation/interior_energetics_cold_solid_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa. Solid lines are the run with the states from 100 K, which the test asserts. Dots are the PALEOS states at the entropy of the level, every 0.14 Myr. Dashed lines are the run on the tables without the states below 297 K. They become flat near 300 K. This run leaves its tables and stops before 0.7 Myr, so the lines end at 0.56 Myr. The lower panel gives the lost heat: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the solid lines.
+**How to read the plot.** The x-axis is the time in Myr. The upper panel gives the temperature in K of the levels at 2, 47 and 140 GPa: the lines are the run, and the dots are the PALEOS states at the entropy of the level, every 0.14 Myr. The cross marks where the run on the tables without the states below 297 K stops: its top level is then at 309 K, the coldest state that these tables have at its pressure. The lower panel gives the lost heat: the line is the flux times the area and the time, and the dots are the drop in heat content. A pass means that the dots lie on the lines.
 
 **Known limits.**
 
-- The levels at pressures below 12 GPa cool by about 80 K in the first 0.02 Myr, while the deeper levels stay about 80 K warmer. This step is not a property of rock. Aragog finds the conductive heat flux from the entropy gradient. Where one solid phase changes to another, near 12 and 113 GPa, the entropy steps at a constant temperature, and Aragog treats this step as a temperature gradient. Heat then flows until the entropy is almost continuous. The check above does not depend on this flow, because heat that moves inside the column does not leave it.
+- The levels at pressures below 12 GPa cool by about 80 K in the first 0.02 Myr, while the deeper levels stay about 80 K warmer. This step is not a property of rock. Aragog finds the conductive heat flux from the entropy gradient. Where one solid phase changes to another, near 12 and 113 GPa, the entropy steps at a constant temperature, and Aragog treats this step as a temperature gradient. Heat then flows until the entropy is almost continuous, also from colder to warmer rock. The heat balance above does not show this error, because heat that moves inside the column does not leave it.
+- Aragog keeps the volume and the pressure of each level. The density of the PALEOS states rises by 0.2 % from the start to the end of the run, and the contraction that this means is left out.
 - The test covers the tables and the energy balance of Aragog. It does not show that $C_P$ of the PALEOS solid is right below 300 K: see [heat capacity of cold pyroxene](https://proteus-framework.org/Zalmoxis/Validation/equation_of_state.html#heat-capacity-of-cold-pyroxene) in the Zalmoxis documentation.
 
 ??? info "Test details"
-    - Reference: conservation of energy, with $\rho$ and $C_P$ of the PALEOS MgSiO$_3$ solid table (Attia et al. 2026)[^cite-attia2026].
-    - Tolerance: 0.2 % for the heat. For the temperature 0.1 K below 11.8 GPa, 1.7 K from 11.8 to 113 GPa and 7.5 K above.
-    - At the end every level must be between 160 and 260 K. On the tables without the states below 297 K, no level must cool below 297 K, and the run must stop before the end.
+    - Reference: conservation of energy, with $\rho$ and $C_P$ of the PALEOS MgSiO$_3$ solid table of Attia et al. (2026).
+    - Tolerance: 0.2 % for the heat from the PALEOS states, and 0.5 % for the heat from the temperatures that Aragog returns. For the temperature 0.1 K below 11.8 GPa, 1.7 K from 11.8 to 113 GPa and 7.5 K above.
+    - At the end every level must be between 160 and 260 K. On the tables without the states below 297 K, the run must stop with the error "cold solid" at the top level, at 309 K within 2 K.
     - Test id: `tests/interior_energetics/test_cold_solid_mantle.py::test_a_cold_solid_column_loses_the_heat_of_the_paleos_table` (slow tier)
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_cold_solid_mantle.py --validation-plots`
 

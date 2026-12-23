@@ -166,11 +166,11 @@ class Zalmoxis:
     solver_max_iter_inner: int
         Max iterations for density convergence (inner loop).
     lookup_nP: int
-        Number of pressure points in SPIDER P-S tables generated from PALEOS.
+        Number of pressure points in the P-S tables for Aragog and SPIDER generated from PALEOS.
     lookup_nS: int
-        Number of entropy points in SPIDER P-S tables generated from PALEOS. The solid table
-        has them from 300 K up, and further points of the same step below them, down to the
-        lowest temperature of the PALEOS solid table (100 K).
+        Number of entropy points in the P-S tables for Aragog and SPIDER generated from PALEOS.
+        In the solid table these points start at 300 K. Below them it holds further points of
+        the same step, as many as the PALEOS solid table allows (its v2 starts at 100 K).
     outer_solver: str
         Outer mass-radius solver: 'newton' (recommended) or 'picard'.
     use_jax: bool

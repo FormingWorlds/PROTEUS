@@ -5010,7 +5010,7 @@
           "value": 100
         }
       ],
-      "description": "Number of pressure points in SPIDER P-S tables generated from PALEOS.",
+      "description": "Number of pressure points in the P-S tables for Aragog and SPIDER generated from PALEOS.",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 0,
@@ -5031,7 +5031,7 @@
           "value": 50
         }
       ],
-      "description": "Number of entropy points in SPIDER P-S tables generated from PALEOS. The solid table has them from 300 K up, and further points of the same step below them, down to the lowest temperature of the PALEOS solid table (100 K).",
+      "description": "Number of entropy points in the P-S tables for Aragog and SPIDER generated from PALEOS. In the solid table these points start at 300 K. Below them it holds further points of the same step, as many as the PALEOS solid table allows (its v2 starts at 100 K).",
       "doc_source": "attributes",
       "group_order": 5,
       "group_position": 1,
