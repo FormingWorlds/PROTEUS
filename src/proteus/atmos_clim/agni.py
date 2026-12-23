@@ -794,7 +794,7 @@ def init_agni_atmos(
     if cache_candidate:
         try:
             key = cache_key(
-                base_sf,
+                input_sf,  # as AGNI reads it: a link at base_sf can change during the set-up
                 star_file,
                 config.atmos_clim.spectral_group,
                 config.atmos_clim.spectral_bands,

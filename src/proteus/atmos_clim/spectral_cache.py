@@ -54,11 +54,11 @@ def cache_key(
     AGNI also writes Rayleigh scattering and aerosol blocks into the prepared
     file, so both settings are part of the key. Two builds of one SOCRATES version
     can write different `.sf_k` files, so the key holds the content of the programs
-    that AGNI runs: `prep_spec`, and `scatter_average_90` when aerosols are on.
+    that AGNI runs: `prep_spec`, and `scatter_average_90` for aerosol species.
 
     Parameters
     ----------
-    - base_sf (Path | str): Base spectral file, from FWL_DATA, with its opacity
+    - base_sf (Path | str): Base spectral file as AGNI reads it, with its opacity
       table `<base_sf>_k` beside it.
     - star_spectrum (Path | str): Stellar spectrum (`.sflux`) to be inserted.
     - group (str): Spectral file group.
@@ -78,7 +78,7 @@ def cache_key(
     - OSError: One of the files cannot be read, so the pair has no name.
     """
     files = [base_sf, f'{base_sf}_k', star_spectrum, Path(agni_dir) / 'Project.toml']
-    programs = ['prep_spec'] if aerosols is None else ['prep_spec', 'scatter_average_90']
+    programs = ['prep_spec', 'scatter_average_90'] if aerosols else ['prep_spec']
     files += [Path(rad_dir) / 'bin' / program for program in programs]
     parts = (
         group,

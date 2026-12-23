@@ -464,7 +464,8 @@ class AtmosClim:
         A file belongs to one SOCRATES build and one AGNI version: after a rebuild
         or an update the next run prepares a new one, and the old one stays in the
         folder until you delete it. A new run empties its output folder, so keep the
-        cache outside it.
+        cache outside it. After you change an aerosol scattering table (`.mon`),
+        delete the cache: the name of a file does not include these tables.
     num_levels: int
         Number of vertical atmosphere levels.
     p_top: float
