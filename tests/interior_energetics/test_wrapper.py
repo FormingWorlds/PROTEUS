@@ -2048,58 +2048,63 @@ def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
     interior_o.zalmoxis_fail_count = 0  # cleanup
 
 
-@pytest.mark.parametrize('path', ['raise', 'mass_anchor', 'last_failure'])
+@pytest.mark.parametrize('path', ['raise', 'mass_anchor'])
 def test_a_refused_structure_update_leaves_no_refused_structure(tmp_path, path):
     """A solve that writes its files and is then refused (an error after the write, a missed
-    mass anchor, the failure that ends the run) leaves the last accepted structure in the row,
-    in zalmoxis_output.dat and in spider_mesh.dat, the file that a resume takes, and does not
-    remap the SPIDER state. The next update starts from it, and its accepted mesh replaces it."""
+    mass anchor) leaves the last accepted structure in the row, in zalmoxis_output.dat and in
+    spider_mesh.dat, the file that a resume takes. The 8th failure in a row, which ends the
+    run, does the same. Only the next accepted update blends the mesh and remaps the SPIDER
+    entropy to it."""
     config, hf_row, *refs = _dtmagma_scenario()
-    config.interior_energetics.module = 'spider'
     data = tmp_path / 'data'
     data.mkdir()
     mesh, prev, output = (
         data / f for f in ('spider_mesh.dat', 'spider_mesh.dat.prev', 'zalmoxis_output.dat')
     )
-    mesh.write_text('accepted')
-    prev.write_text('older')
-    output.write_text('accepted')
+    mesh.write_text('mesh 1')
+    prev.write_text('mesh 0')
+    output.write_text('profile 1')
     dirs = {**_mock_dirs(), 'output': str(tmp_path), 'spider_mesh': str(mesh)}
     dirs['spider_mesh_prev'] = str(prev)
-    before = dict(hf_row)
+    before = {k: hf_row[k] for k in ('R_int', 'M_int')}
     interior_o = _mock_interior_o()
-    limit = wrapper._ZALMOXIS_MAX_CONSECUTIVE_FAILS
-    interior_o.zalmoxis_fail_count = limit - (1 if path == 'last_failure' else 2)
-    ends = (
-        pytest.raises(RuntimeError, match='schema') if path == 'last_failure' else nullcontext()
-    )
+    interior_o.zalmoxis_fail_count = 6
 
     def refused(cfg, outdir, row, *a, **k):
         mesh.write_text('refused')
         output.write_text('refused')
         row.update(R_int=6.4e6, M_int_target=5.972e24, M_int=5.972e24 * (1 + 5e-3))
-        if path != 'mass_anchor':
+        if path == 'raise':
             raise RuntimeError('zalmoxis_output.dat schema violation')
         return (3.504e6, str(mesh))
 
     def accepted(cfg, outdir, row, *a, **k):
-        mesh.write_text('next')
+        mesh.write_text('mesh 2')
         return (3.504e6, str(mesh))
 
     solver = 'proteus.interior_struct.zalmoxis.zalmoxis_solver'
-    times = 'proteus.interior_energetics.spider.get_all_output_times'
-    with patch(solver, refused), patch(times, return_value=[]) as remap, ends:
-        _update_from_refs(dirs, config, hf_row, interior_o, *refs)
-    assert [f.read_text() for f in (mesh, prev, output)] == ['accepted'] * 3
-    assert [hf_row[k] for k in ('R_int', 'M_int')] == [before[k] for k in ('R_int', 'M_int')]
-    assert dirs['spider_mesh'] == str(mesh)
-    assert not remap.called
+    spider = 'proteus.interior_energetics.spider.'
+    with (
+        patch(spider + 'get_all_output_times', return_value=[400.0]),
+        patch(spider + 'blend_mesh_files', return_value=0.0) as blend,
+        patch(spider + 'remap_entropy_for_new_mesh') as remap,
+    ):
+        for failures, ends in ((7, nullcontext()), (8, pytest.raises(RuntimeError))):
+            with patch(solver, refused), ends:
+                _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+            assert interior_o.zalmoxis_fail_count == failures
+            texts = [f.read_text() for f in (mesh, prev, output)]
+            assert texts == ['mesh 1', 'mesh 1', 'profile 1']
+            assert {k: hf_row[k] for k in before} == before
+            assert dirs['spider_mesh'] == str(mesh)
+        assert not blend.called and not remap.called
 
-    with patch(solver, accepted), patch(times, return_value=[]) as remap:
-        _update_from_refs(dirs, config, before, interior_o, *refs)
-    assert (mesh.read_text(), prev.read_text()) == ('next', 'next')
+        with patch(solver, accepted):
+            _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    assert blend.call_args.args == (str(prev), str(mesh))
+    assert remap.call_args.kwargs['new_mesh_file'] == str(mesh)
+    assert (mesh.read_text(), prev.read_text()) == ('mesh 2', 'mesh 2')
     assert interior_o.zalmoxis_fail_count == 0
-    assert remap.called
 
 
 # ============================================================================
