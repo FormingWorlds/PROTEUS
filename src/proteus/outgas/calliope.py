@@ -387,8 +387,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     once with seed 42 and ten times the limit. Keep any first result,
     including a fallback from the fixed-offset solver.
     A conserving call writes ``fO2_shift_uncertainty`` [dex] of the CALLIOPE result.
-    The solve accepts an element mass error of about ``outgas.mass_thresh``; for an element
-    below the mass threshold, the mass it does not hold is booked in ``{e}_kg_liquid``.
+    The solve accepts an element mass error of about ``outgas.mass_thresh``; for H, C, N
+    or S below the mass threshold, the mass it does not hold is booked in ``{e}_kg_liquid``.
 
     Raises
     ------
@@ -535,7 +535,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
             hf_row[k] = solvevol_result[k]
 
     # The solve accepts a mass error of about mass_thresh, so it can drop a small element.
-    for e in ('H', 'C', 'N', 'S') + (('O',) if fO2_source == 'from_O_budget' else ()):
+    for e in ('H', 'C', 'N', 'S'):
         if target[e] < threshold:
             hf_row[f'{e}_kg_liquid'] = max(0.0, target[e] - hf_row[f'{e}_kg_atm'])
 

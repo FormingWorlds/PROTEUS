@@ -86,6 +86,7 @@ def test_an_element_below_the_threshold_closes(tmp_path, element, kg, phi):
     to just below the threshold. Without melt the solve puts it in the gas."""
     row = _step(tmp_path, element, kg, phi=phi)
     parts = row[f'{element}_kg_atm'] + row[f'{element}_kg_liquid']
+    assert row[f'{element}_kg_liquid'] >= 0.0  # also where the gas holds a round-off too much
     assert parts == pytest.approx(kg, rel=1e-4)  # outgas.solver_rtol
     if phi == 0.0:
         assert row[f'{element}_kg_atm'] == pytest.approx(kg, rel=1e-3)

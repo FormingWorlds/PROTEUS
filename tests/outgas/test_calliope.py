@@ -1040,9 +1040,12 @@ def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, include
     row.update({f'{s}_bar': 1e-4 for s in vol_list}, gravity=10.091238)
     row.update({f'{e}_kg_total': 0.0 for e in element_list})
     row.update({f'{e}_kg_total': 2e16 for e in 'HCN'}, S_kg_total=1e13, S_kg_atm=0.0)
+    row.update(H_kg_atm=1e16, H_kg_liquid=0.0, S_kg_liquid=0.0)
     with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value={}) as solve:
         calc_surface_pressures({'output': '/tmp/test'}, config, row)
     opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
     assert opts['SO2_included'] == opts['S2_included'] == included
     assert kwargs['p_guess']['S2'] == 1e-4 * included
     assert opts['CO2_included'] == 1 and kwargs['atol'] == config.outgas.mass_thresh
+    # Only mass below that threshold is booked in the melt; H keeps what the solve gives.
+    assert row['S_kg_liquid'] == (0.0 if included else 1e13) and row['H_kg_liquid'] == 0.0
