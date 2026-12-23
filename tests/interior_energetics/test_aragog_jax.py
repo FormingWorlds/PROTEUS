@@ -54,7 +54,7 @@ def _make_config(*, heat_radiogenic: bool = False, heat_tidal: bool = False):
     config.interior_energetics.trans_conduction = True
     config.interior_energetics.trans_convection = True
     config.interior_energetics.trans_grav_sep = False
-    config.interior_energetics.trans_mixing = True
+    config.interior_energetics.effective_trans_mixing = True
     config.interior_energetics.eddy_diffusivity_thermal = 0.1
     config.interior_energetics.eddy_diffusivity_chemical = 0.1
     config.interior_energetics.kappah_floor = 1e-6

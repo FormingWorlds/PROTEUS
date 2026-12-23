@@ -43,6 +43,7 @@ IN_USE = {
     'interior_energetics.aragog.lid_delta_on': lambda c: (
         c.interior_energetics.solid_cond * c.atmos_clim.surface_d / c.atmos_clim.surface_k
     ),
+    'interior_energetics.trans_mixing': lambda c: c.interior_energetics.module == 'spider',
     'outgas.lid_seal.delta_open': lambda c: c.outgas.lid_seal.delta_open_value,
     'outgas.lid_seal.phi_open': lambda c: c.outgas.lid_seal.phi_open_value,
 }
@@ -174,9 +175,11 @@ def test_every_setting_of_a_run_survives_its_record(start, tmp_path):
     ),
     clamp=st.booleans(),
     tidal=st.booleans(),
+    interior=st.sampled_from(['aragog', 'spider', 'dummy']),
+    mixing=st.booleans(),
 )
 def test_linked_settings_of_a_run_survive_its_record(
-    escape, base, skin, seal, unset, clamp, tidal
+    escape, base, skin, seal, unset, clamp, tidal, interior, mixing
 ):
     """The settings that follow the escape scheme, the skin or the lid seal have the same
     value in the run and in its record, given or left unset."""
@@ -192,6 +195,7 @@ def test_linked_settings_of_a_run_survive_its_record(
         'atmos_clim.surface_d': skin[0],
         'atmos_clim.surface_k': skin[1],
         'interior_energetics.solid_cond': skin[2],
+        'interior_energetics.module': interior,
         'outgas.lid_seal.delta_close': seal[0],
         'outgas.lid_seal.phi_close': seal[1],
     }
@@ -201,6 +205,7 @@ def test_linked_settings_of_a_run_survive_its_record(
         'escape.reservoir': 'pxuv' if escape == 'dispatcher' else 'bulk',
         'escape.zephyrus.tidal': tidal,
         'interior_energetics.aragog.lid_delta_on': 0.03,
+        'interior_energetics.trans_mixing': mixing,
         'outgas.lid_seal.delta_open': 0.7 * seal[0],
         'outgas.lid_seal.phi_open': seal[1] + 0.01,
     }
@@ -260,6 +265,14 @@ def test_linked_settings_of_a_run_survive_its_record(
             },
             {'interior_energetics.aragog.lid_delta_on': 0.04},
         ),
+        (
+            {'interior_energetics.module': 'aragog'},
+            {'interior_energetics.trans_mixing': False},
+        ),
+        (
+            {'interior_energetics.module': 'spider'},
+            {'interior_energetics.trans_mixing': True},
+        ),
     ],
     ids=[
         'dispatcher',
@@ -268,6 +281,8 @@ def test_linked_settings_of_a_run_survive_its_record(
         'no-accretion',
         'lid-seal',
         'lid-onset',
+        'aragog-mixing',
+        'spider-mixing',
     ],
 )
 def test_the_record_holds_the_value_in_use_of_an_unset_setting(changes, expected, tmp_path):

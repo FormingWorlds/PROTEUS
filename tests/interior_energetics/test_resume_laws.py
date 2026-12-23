@@ -50,12 +50,19 @@ def _user_config(folder, mixing_length=None, **aragog):
     return read_config_object(path), path
 
 
+def _write_record(config, out, overrides=None):
+    """Write the init_coupler.toml of a run, with the value in use of each unset setting."""
+    config.write(
+        out / 'init_coupler.toml', overrides={**config.linked_defaults(), **(overrides or {})}
+    )
+
+
 def _stored_run(folder, drop=(), **aragog):
     """A run directory whose init_coupler.toml records the given aragog fields; ``drop`` removes fields."""
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out, **aragog)
-    config.write(out / 'init_coupler.toml')
+    _write_record(config, out)
     if drop:
         doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
         for field in drop:
@@ -114,7 +121,7 @@ def test_a_refusal_names_the_default_for_a_nested_law_its_file_leaves_out(tmp_pa
     out.mkdir()
     record, _ = _user_config(out)
     record.interior_energetics.aragog.rheology.enabled = True
-    record.write(out / 'init_coupler.toml')
+    _write_record(record, out)
     path = tmp_path / 'user.toml'
     path.write_text(
         MINIMAL.read_text()
@@ -371,7 +378,7 @@ def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tm
     assert check_resume_separation_laws(config, path, out) == [
         ('separation_buoyancy', 'mixture', 'solid')
     ]
-    config.write(out / 'init_coupler.toml', overrides=RECORD_OVERRIDES)
+    _write_record(config, out, RECORD_OVERRIDES)
     config, path = _user_config(tmp_path, separation_buoyancy='solid')
     assert check_resume_separation_laws(config, path, out) == []
     config, path = _user_config(tmp_path)
@@ -435,7 +442,7 @@ def _rheology_run(folder, enabled):
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out)
-    config.write(out / 'init_coupler.toml')
+    _write_record(config, out)
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     if enabled is None:
         del doc['interior_energetics']['aragog']['rheology']
@@ -661,7 +668,7 @@ def _slope_case(folder, stored, new, allow=False):
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _user_config(out)
-    config.write(out / 'init_coupler.toml')
+    _write_record(config, out)
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     rheology = {'enabled': True}
     if stored is not None:
@@ -718,7 +725,7 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     out = Path(folder) / 'run'
     out.mkdir(parents=True)
     config, _ = _user_config(out)
-    config.write(out / 'init_coupler.toml')
+    _write_record(config, out)
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     doc['interior_energetics']['module'] = record_module or module
     if module == 'aragog':
@@ -859,6 +866,73 @@ def test_a_resume_keeps_or_reports_the_recorded_mixing_length(
             check_resume_separation_laws(config, path, out)
 
 
+def _mixing_flux_case(folder, module, stored, new, allow=False):
+    """A ``module`` run recording trans_mixing ``stored`` (None: no field) and its resume
+    config file, which sets ``new`` (None: the field is not set) and the mixing length."""
+    _, path, out = _mixing_case(folder, module, 'constant', 'constant', allow=allow, laws=True)
+    for file, value in ((out / 'init_coupler.toml', stored), (path, new)):
+        doc = tomlkit.parse(file.read_text())
+        doc['interior_energetics'].pop('trans_mixing', None)
+        if value is not None:
+            doc['interior_energetics']['trans_mixing'] = value
+        file.write_text(tomlkit.dumps(doc))
+    return read_config_object(path), path, out
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('allow', [False, True], ids=['refused', 'allowed'])
+@pytest.mark.parametrize('new', [None, 'none', True, False])
+@pytest.mark.parametrize('stored', [None, True, False])
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_a_resume_keeps_the_mixing_flux_of_the_run(tmp_path, module, stored, new, allow):
+    """A resume goes on silently under the recorded trans_mixing, switches it with the allow
+    switch, and is refused otherwise. A record without the field ran with the flux on, and
+    an unset field in the config file is off for Aragog and on for SPIDER."""
+    config, path, out = _mixing_flux_case(tmp_path, module, stored, new, allow=allow)
+    old = stored is not False
+    given = isinstance(new, bool)
+    now = new if given else module == 'spider'
+    if now == old:
+        assert check_resume_separation_laws(config, path, out) == []
+    elif allow:
+        assert check_resume_separation_laws(config, path, out) == [('trans_mixing', old, now)]
+    else:
+        with pytest.raises(ResumeSeparationLawError) as err:
+            check_resume_separation_laws(config, path, out)
+        where = f'in {path}' if given else f'(the default; {path} does not set it)'
+        assert f'trans_mixing is {now!r} {where}' in str(err.value)
+        assert f'written with {old!r}' in str(err.value)
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize('content', [None, b'\x00 not toml ['], ids=['no file', 'unreadable'])
+def test_a_run_without_a_record_must_name_its_mixing_flux(tmp_path, module, content):
+    """Without a record the mixing flux of the run is unknown: the resume stops until the
+    config file sets true or false; the text "none" and the allow switch do not set it."""
+    for name, new in (('a', None), ('b', 'none'), ('c', True), ('d', False)):
+        config, path, out = _mixing_flux_case(tmp_path / name, module, True, new, allow=True)
+        record = out / 'init_coupler.toml'
+        record.unlink() if content is None else record.write_bytes(content)
+        if isinstance(new, bool):
+            assert check_resume_separation_laws(config, path, out) == []
+            continue
+        with pytest.raises(ResumeSeparationLawError) as err:
+            check_resume_separation_laws(config, path, out)
+        assert 'trans_mixing is not recorded' in str(err.value)
+        assert 'mixing_length' not in str(err.value)
+
+
+@pytest.mark.parametrize('module', ['dummy', 'boundary'])
+def test_a_resume_without_a_mush_does_not_check_the_mixing_flux(tmp_path, module):
+    """A dummy or boundary interior has no mixing flux, so the field is not compared."""
+    config, path, out = _mixing_flux_case(tmp_path, 'aragog', True, False)
+    config.interior_energetics.module = module
+    assert check_resume_separation_laws(config, path, out) == []
+    config.interior_energetics.module = 'aragog'
+    with pytest.raises(ResumeSeparationLawError, match='trans_mixing'):
+        check_resume_separation_laws(config, path, out)
+
+
 def _core_config(folder, ra=None, core_bc='core_module', allow=False, name='user.toml'):
     """A config file from input/minimal.toml with the given core_bc and, when given,
     core_module.ra_crit_cmb; returns (Config, path)."""
@@ -878,7 +952,7 @@ def _core_run(folder, ra=None, core_bc='core_module', drop=False):
     out = Path(folder) / 'run'
     out.mkdir()
     config, _ = _core_config(out, ra=ra, core_bc=core_bc)
-    config.write(out / 'init_coupler.toml')
+    _write_record(config, out)
     if drop:
         doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
         del doc['interior_energetics']['aragog']['core_module']['ra_crit_cmb']

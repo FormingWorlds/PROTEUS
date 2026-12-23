@@ -80,7 +80,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.trans_conduction = True
     config.interior_energetics.trans_convection = True
     config.interior_energetics.trans_grav_sep = False
-    config.interior_energetics.trans_mixing = True
+    config.interior_energetics.effective_trans_mixing = True
     config.interior_energetics.aragog.atol_temperature_equivalent = 0.01
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.interior_energetics.aragog.phase_smoothing = 'tanh'
@@ -832,7 +832,8 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
     ie.solid_cond, ie.melt_cond = 4.3, 2.9
     ie.trans_conduction, ie.trans_convection = False, False
-    ie.trans_grav_sep, ie.trans_mixing = True, True
+    # the mixing flux is on while its setting is unset
+    ie.trans_grav_sep, ie.trans_mixing, ie.effective_trans_mixing = True, None, True
     ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
     ie.kappah_floor = 1.0e-6
     ie.aragog.phase_smoothing = 'cubic_hermite'
@@ -2266,7 +2267,7 @@ def _jax_factory_config():
     ie.trans_conduction = True
     ie.trans_convection = True
     ie.trans_grav_sep = True
-    ie.trans_mixing = True
+    ie.effective_trans_mixing = True
     ie.eddy_diffusivity_thermal = 1.0
     ie.eddy_diffusivity_chemical = 1.0
     ie.kappah_floor = 10.0

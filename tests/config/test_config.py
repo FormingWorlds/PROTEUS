@@ -1394,7 +1394,7 @@ def test_valid_aragog_requires_energy_term_and_tmagma():
         module='aragog',
         trans_conduction=False,
         trans_convection=False,
-        trans_mixing=False,
+        effective_trans_mixing=False,
         trans_grav_sep=False,
         aragog=SimpleNamespace(),
     )
@@ -1405,7 +1405,7 @@ def test_valid_aragog_requires_energy_term_and_tmagma():
         module='aragog',
         trans_conduction=True,
         trans_convection=False,
-        trans_mixing=False,
+        effective_trans_mixing=False,
         trans_grav_sep=False,
         aragog=SimpleNamespace(),
     )
@@ -1422,7 +1422,7 @@ def test_valid_spider_requires_energy_term_and_entropy():
         module='spider',
         trans_conduction=False,
         trans_convection=False,
-        trans_mixing=False,
+        effective_trans_mixing=False,
         trans_grav_sep=False,
         spider=SimpleNamespace(),
     )
@@ -1433,7 +1433,7 @@ def test_valid_spider_requires_energy_term_and_entropy():
         module='spider',
         trans_conduction=True,
         trans_convection=False,
-        trans_mixing=False,
+        effective_trans_mixing=False,
         trans_grav_sep=False,
         spider=SimpleNamespace(),
     )
@@ -1849,7 +1849,7 @@ def test_interior_spider_energy_term_required():
         module='spider',
         trans_conduction=True,
         trans_convection=False,
-        trans_mixing=False,
+        effective_trans_mixing=False,
         trans_grav_sep=False,
         spider=SimpleNamespace(),
     )

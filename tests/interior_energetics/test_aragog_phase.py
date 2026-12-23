@@ -112,7 +112,7 @@ def _make_full_config(
     ie.trans_conduction = False
     ie.trans_convection = False
     ie.trans_grav_sep = True
-    ie.trans_mixing = True
+    ie.effective_trans_mixing = True
     ie.eddy_diffusivity_thermal = 0.13
     ie.eddy_diffusivity_chemical = 0.07
     ie.kappah_floor = 1.0e-6

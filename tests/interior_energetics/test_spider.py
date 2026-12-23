@@ -979,7 +979,7 @@ def _setup_spider_env(tmp_path, *, with_mesh=False):
     config.interior_energetics.spider.solver_type = 'cv_bdf'
     config.interior_energetics.trans_conduction = True
     config.interior_energetics.trans_convection = True
-    config.interior_energetics.trans_mixing = True
+    config.interior_energetics.effective_trans_mixing = True
     config.interior_energetics.trans_grav_sep = False
     config.interior_energetics.spider.matprop_smooth_width = 0.1
     config.interior_energetics.heat_tidal = False
@@ -1092,6 +1092,41 @@ def test_try_spider_init_with_mesh(tmp_path):
     idx = call_args.index('-rho_core')
     rho_val = float(call_args[idx + 1])
     assert rho_val == pytest.approx(config.interior_struct.core_density, rel=1e-3)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('in_use', [True, False])
+def test_spider_takes_the_mixing_flux_in_use(tmp_path, in_use):
+    """The -MIXING option of SPIDER is the mixing flux in use, also while the setting that
+    the file gives is unset."""
+    from proteus.interior_energetics.spider import _try_spider
+
+    dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    config.interior_energetics.trans_mixing = None
+    config.interior_energetics.effective_trans_mixing = in_use
+    with (
+        patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
+        patch('proteus.interior_energetics.spider.MELTING_CURVES_DIR', mc_base),
+        patch('proteus.interior_energetics.spider.sp.run') as mock_run,
+        patch(
+            'proteus.interior_energetics.common.compute_initial_entropy',
+            return_value=3000.0,
+        ),
+    ):
+        mock_run.return_value = MagicMock(returncode=0)
+        assert _try_spider(
+            dirs,
+            config,
+            IC_INTERIOR=1,
+            hf_all=None,
+            hf_row=hf_row,
+            step_sf=1.0,
+            atol_sf=1.0,
+            mesh_file=None,
+        )
+    call = mock_run.call_args[0][0]
+    assert call[call.index('-MIXING') + 1] == str(int(in_use))
+    assert call[call.index('-CONVECTION') + 1] == '1'
 
 
 @pytest.mark.unit
