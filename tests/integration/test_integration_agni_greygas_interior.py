@@ -53,10 +53,12 @@ def test_agni_greygas_dummy_interior_coupling():
       silently running the dummy module instead of AGNI
     - Conservation invariants across the coupled step
 
-    Integration tier: the first AGNI solve dominates the wall time, so it
-    starts from the analytic T(p) guess with a 200 K step cap for the first
-    3 loops. The default isothermal start runs on Linux in
-    test_slow_agni_aragog.py.
+    Integration tier: Julia compilation and the first AGNI solve take most
+    of the wall time. The solve starts from the analytic T(p) guess with a
+    200 K step cap for the first 3 loops, and without rainout, which updates
+    the whole column for each condensate at each level and changes no result
+    in this hot atmosphere. The default isothermal start and rainout run on
+    Linux in test_slow_agni_aragog.py.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         config_path = PROTEUS_ROOT / 'input' / 'dummy.toml'
@@ -80,6 +82,7 @@ def test_agni_greygas_dummy_interior_coupling():
         runner.config.planet.tsurf_init = 2000.0
         runner.config.atmos_clim.agni.ini_profile = 'analytic'
         runner.config.atmos_clim.agni.dx_max_ini = 200.0
+        runner.config.atmos_clim.agni.rainout = False
 
         # The dummy interior does not advance model time, so cap the
         # iteration count to bound the number of AGNI solves (init
