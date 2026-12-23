@@ -196,6 +196,15 @@ def test_the_floor_ledger_counts_each_floor_step(elem):
     assert 0.0 < added < 1.0005e16
 
 
+@pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
+def test_oxygen_is_a_trace_constraint_only_beside_an_element_above_the_threshold(elem):
+    """A total equal to the threshold is absent from the solve, as in the atmodeller mask."""
+    from proteus.outgas.common import o_trace_others
+
+    assert o_trace_others({elem: 1.0e15 * (1.0 + 1.0e-12)}, 1.0e15) is True
+    assert o_trace_others({elem: 1.0e15, 'O': 9.0e15}, 1.0e15) is False
+
+
 def test_a_share_far_below_the_total_passes_the_split_check():
     """A share 1e-14 of the total is lost to round-off in the subtraction; the check
     scale (1e-12 of the total, at least 1 kg) accepts it, and a missing share fails."""
