@@ -55,9 +55,11 @@ def test_a_spectral_file_of_the_user_keeps_its_own_star():
 
 # Stand-ins for the AGNI struct and for a snapshot file with 1 gas and 2 levels
 SNAPSHOT = """
+module AGNI; module phys; const G_grav = 6.6743e-11; end; end
 module atmosphere
     mutable struct Atmos_t
         instellation; tmp_surf; tmp_magma; tmpl; tmp; pl; p; p_boa; gas_vmr; rp; grav_surf
+        interior_mass
     end
     calc_layer_props!(atmos) = (atmos.p_boa *= atmos.grav_surf)
 end
@@ -70,21 +72,25 @@ Dataset(path, mode) = Dict(
 )
 FUNCTION
 atmos = atmosphere.Atmos_t(
-    1.0, 1.0, 1.0, zeros(3), zeros(2), zeros(3), zeros(2), 0.0, Dict("H2" => zeros(2)), 6e6, 10.0
+    1.0, 1.0, 1.0, zeros(3), zeros(2), zeros(3), zeros(2), 0.0, Dict("H2" => zeros(2)), 6e6, 10.0,
+    5.4e24
 )
 update_atmos_from_nc!(atmos, "2.nc")
-print(join([atmos.rp, atmos.grav_surf, atmos.p_boa, atmos.gas_vmr["H2"]...], " "))
+print(join(
+    [atmos.rp, atmos.grav_surf, atmos.interior_mass, atmos.p_boa, atmos.gas_vmr["H2"]...], " "
+))
 """
 
 
 @pytest.mark.physics_invariant
-def test_each_snapshot_has_its_own_radius_and_gravity():
-    """The atmosphere of a later snapshot has the planet radius and surface gravity of its file,
-    not those of the first, before its layers are computed. The surface pressure and the gas are
-    those of the file as well."""
-    radius, gravity, p_times_g, *gas = map(
+def test_each_snapshot_has_its_own_planet():
+    """The atmosphere of a later snapshot has the planet radius, surface gravity and mass
+    M = g R^2 / G of its file, not those of the first, before its layers are computed. The surface
+    pressure and the gas are those of the file as well."""
+    radius, gravity, mass, p_times_g, *gas = map(
         float, _run('update_atmos_from_nc!', SNAPSHOT).split(' ')
     )
     assert (radius, gravity) == (pytest.approx(1.2e7), pytest.approx(5.0))
+    assert mass == pytest.approx(5.0 * 1.2e7**2 / 6.6743e-11)
     assert p_times_g == pytest.approx(7.0 * 5.0)
     assert gas == pytest.approx([0.3, 0.4])
