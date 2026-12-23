@@ -467,6 +467,8 @@ def run_escape(
     before = {e: float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list}
     locked = {e: unreachable_mass(hf_row, e, config) for e in element_list}
     parts: dict = {}
+    key = reservoir_key(reservoir)
+    held = {e: reservoir_mass(hf_row, e, key, config) for e in elements or element_list}
 
     # calculate new elemental inventories from loss over duration `dt`
     floor = esc_step_kg > 0.0 and not (atmosphere_only or trapping_returned_mass(hf_row))
@@ -538,8 +540,9 @@ def run_escape(
 
     # Keep the next step within the cap at this rate; a step without a loss sets no limit.
     if interior_o is not None:
-        asked = requested_loss(hf_row, dt, elements) if removed_kg > 0.0 else 0.0
-        left = asked / (hf_row['esc_clamp_frac'] or 1.0) - (before_kg - readable_total(hf_row))
+        taken = sum(share for share, _ in parts.values())
+        asked = requested_loss(hf_row, dt, elements) if taken > 0.0 else 0.0
+        left = sum(max(0.0, kg - sum(parts.get(e, (0.0, 0.0)))) for e, kg in held.items())
         interior_o.escape_dt_limit = escape_dt_limit(asked, left, dt, max_frac=max_frac)
 
 
