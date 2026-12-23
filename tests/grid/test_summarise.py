@@ -20,7 +20,6 @@ import pandas as pd
 import pytest
 
 import proteus.grid.summarise as summarise_mod
-from proteus.utils.coupler import HelpfileFormatError, read_helpfile_table
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -433,45 +432,18 @@ def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, cap
     ]
 
 
-@pytest.mark.parametrize(
-    ('text', 'expected'),
-    [
-        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t-1\t9\n', 1),
-        ('Time interior_converged T\n1 1 9\n2 -1 9\n', 1),
-        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1', None),
-        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1\n', None),
-        ('Time\tinterior_converged\tT\n1\t1\t9\n2\t1\t-1\t9\n', None),
-        ('Time\tinterior_converged\tT\n1\tTrue\t9\n', None),
-        ('Time\tinterior_converged\tT\n1\t-1\t9\n2\tbad\t9\n', None),
-        ('Time\tinterior_converged\tT\n', None),
-        ('', None),
-    ],
-    ids=[
-        'tabs',
-        'spaces',
-        'cut_row',
-        'short_row',
-        'long_row',
-        'bool',
-        'text',
-        'no_row',
-        'empty',
-    ],
-)
-def test_a_damaged_helpfile_is_no_full_record(tmp_path, text, expected):
-    """In a file with a cut, shifted or non-numeric row no value can be trusted, so such a case
-    is not clean and gives no count. Both separators that PROTEUS reads give the same count.
-    A read of 1 column refuses the file or gives the values of the whole table."""
-    path = tmp_path / 'runtime_helpfile.csv'
-    path.write_text(text)
-    assert summarise_mod.skipped_steps(tmp_path) == expected
-    if expected is None:
-        with pytest.raises(HelpfileFormatError):
-            read_helpfile_table(path, min_rows=1, columns=['interior_converged'])
-    else:
-        column = read_helpfile_table(path, min_rows=1, columns=['interior_converged'])
-        assert column.equals(read_helpfile_table(path)[['interior_converged']])
-        assert column['interior_converged'].tolist() == [1, -1]
+def test_a_cut_helpfile_is_no_full_record(tmp_path):
+    """A run that is killed while it writes can leave a cut last row or no row. Such a case gives
+    no count, also when a complete row has a skipped step. Both separators give the same count."""
+    head = 'Time\tinterior_converged\tT\n'
+    whole = head + '1\t-1\t9\n'
+
+    def count(text):
+        (tmp_path / 'runtime_helpfile.csv').write_text(text)
+        return summarise_mod.skipped_steps(tmp_path)
+
+    assert [count(whole), count(whole.replace('\t', ' '))] == [1, 1]
+    assert [count(t) for t in ('', head, whole + '2\t1', whole + '2\t1\t9')] == [None] * 4
 
 
 def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):

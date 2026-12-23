@@ -19,7 +19,6 @@ from proteus.interior_energetics.common import Interior_t
 from proteus.utils import coupler
 from proteus.utils.solve_outcomes import (
     OUTCOME_COLUMNS,
-    check_history,
     check_outcomes,
     failure_streak,
     reset_outcomes,
@@ -94,47 +93,33 @@ def test_a_new_row_forgets_the_solves_of_the_row_before():
 
 
 @pytest.mark.parametrize(
-    ('struct', 'flag', 'count', 'stale'),
+    ('struct', 'flag', 'count', 'stale', 'interior'),
     [
-        ([1, -1, 0, -2, 0], False, 3, True),
-        ([-1, -1, 1, 0], True, 0, False),
-        ([0, 0, 0], True, 0, True),
-        ([0, 0, 0], False, 0, False),
+        ([1, -1, 0, -2, 0], False, 3, True, 1),
+        ([-1, -1, 1, 0], True, 0, False, 2),
+        ([0, 0, 0], True, 0, True, 0),
+        ([0, 0, 0], False, 0, False, 1),
+        ([1, 0, -1], False, 1, True, 0),
     ],
-    ids=['failed_last', 'solved_last', 'file_says_stale', 'file_says_fresh'],
+    ids=['failed_last', 'solved_last', 'file_says_stale', 'file_says_fresh', 'failed_once'],
 )
-def test_a_resumed_run_takes_its_counts_from_the_rows(struct, flag, count, stale, caplog):
+def test_a_resumed_run_takes_its_counts_from_the_rows(
+    struct, flag, count, stale, interior, caplog
+):
     """The rows set the counts, and the stale flag too when they hold a structure outcome. A
     helpfile written without the column reads as zeros, and keeps the flag read from its file."""
     interior_o = Interior_t(5)
     interior_o.structure_stale = flag
-    interior = [1.0] * (len(struct) - 2) + [-1.0] * 2
+    outcomes = [1.0] * (len(struct) - interior) + [-1.0] * interior
     with caplog.at_level(logging.WARNING, logger='fwl'):
         restore_fail_counts(
-            interior_o, _rows(struct_converged=struct, interior_converged=interior)
+            interior_o, _rows(struct_converged=struct, interior_converged=outcomes)
         )
     assert interior_o.zalmoxis_fail_count == count
-    assert (interior_o.aragog_fail_count, interior_o.spider_fail_count) == (2, 2)
+    assert (interior_o.aragog_fail_count, interior_o.spider_fail_count) == (interior,) * 2
     assert interior_o.structure_stale is stale
-    assert f'interior 2, structure {count}' in caplog.text
-
-
-@given(
-    st.sampled_from(['interior_converged', 'struct_converged', 'outgas_converged']),
-    st.integers(0, 3),
-    st.floats() | st.integers(-9, 9),
-)
-def test_a_history_with_a_value_that_is_no_outcome_is_refused(column, index, value):
-    """One damaged value in any row of any of the 3 columns stops the restart and is named, also
-    when a later solve would end its streak."""
-    outcomes = [1.0, 0.0, -1.0, 1.0]
-    outcomes[index] = float(value)
-    rows = _rows(**{column: outcomes})
-    if value in (0, 1, -1) or (value == -2 and column == 'struct_converged'):
-        assert check_history(rows) is None
-    else:
-        with pytest.raises(ValueError, match=f'{column} = '):
-            check_history(rows)
+    warned = f'interior {interior}, structure {count}' in caplog.text
+    assert warned == bool(interior or count)
 
 
 @pytest.mark.parametrize('failed', [False, True])

@@ -393,15 +393,28 @@ def test_failures_before_the_time_axis_are_named_in_the_text():
     and a row in which 2 modules fail counts as 1."""
     fig, ax = plt.subplots()
     ax.set_xlim(1e3, 1e6)
-    rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3], 'interior_converged': -1.0})
+    rows = pd.DataFrame({'Time': [0.0, 0.0, 100.0, 5e3, 7e3]})
+    rows['interior_converged'] = [-1.0, -1.0, -1.0, -1.0, 1.0]
     rows['struct_converged'] = [1.0, -1.0, 1.0, 1.0, -1.0]
     global_mod.mark_failed_rows(fig, rows)
     assert fig.texts[0].get_text() == (
-        'Red lines: rows with a failed solve (interior 5, structure 2), 3 before the time axis'
+        'Red lines: rows with a failed solve (interior 4, structure 2), 3 before the time axis'
     )
+    times = [segment[0][0] for segment in ax.collections[0].get_segments()]
+    assert sorted(times) == [0.0, 100.0, 5e3, 7e3]
     ax.set_xlim(0.0, 1e6)
     global_mod.mark_failed_rows(fig, rows)
     assert fig.texts[1].get_text() == (
-        'Red lines: rows with a failed solve (interior 5, structure 2)'
+        'Red lines: rows with a failed solve (interior 4, structure 2)'
     )
+    plt.close(fig)
+
+
+def test_a_failed_row_without_a_time_is_counted_and_draws_no_line():
+    """A damaged row has no time to draw at. The figure is still made and names the failure."""
+    fig, ax = plt.subplots()
+    rows = pd.DataFrame({'Time': [1.0, float('nan')], 'interior_converged': [1.0, -1.0]})
+    global_mod.mark_failed_rows(fig, rows)
+    assert fig.texts[0].get_text() == 'Red lines: rows with a failed solve (interior 1)'
+    assert not any(len(segment) for segment in ax.collections[0].get_segments())
     plt.close(fig)

@@ -9596,18 +9596,35 @@ def test_the_row_records_whether_its_interior_step_was_solved(module, solved):
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_a_solve_after_a_failed_step_counts_as_solved():
-    """SPIDER restarts from its last saved state, so after a failed step its clock stays behind
-    the time of the run, also when it solves again and cools the mantle. Only the step that kept
-    the old mantle is marked, and the marks in a row equal the failure count of the stop rule."""
+    """SPIDER restarts from its last saved state, so a failed step of 42 yr leaves its clock behind
+    the time of the run, until a step that is longer than this delay (90 yr, not 30 yr) catches
+    up. Only the step that kept the old mantle is marked. It changes no other column, and a
+    solved step changes only the columns that SPIDER returns."""
     config = _make_run_interior_config(prevent_warming=False, module='spider')
     hf_all, hf_row = _make_run_interior_state()
-    hf_row.update(RF_depth=0.4, boundary_layer_thickness=0.0)
+    hf_row.update(boundary_layer_thickness=0.0, F_radio=0.03, F_tidal=0.01, RF_depth=0.4)
+    hf_row['T_magma_clipped'] = 0
+    wrapper.update_gravity(hf_row)
     interior_o = _mock_interior_o()
     interior_o.ic, interior_o._spider_cumulative_time = 2, 0.0
-    start, T_start, step = hf_row['Time'], hf_row['T_magma'], 42.0
-    # The solver fails once, then advances its own clock by 1 step per call.
-    reads = [(start + step * n, {'T_magma': T_start - 7.0 * n}) for n in (1, 2)]
-    seen = []
+    start, T_start = hf_row['Time'], hf_row['T_magma']
+
+    def solved(t):
+        """SPIDER time and output after ``t`` yr on its own clock: the mantle cools 0.1 K/yr."""
+        return start + t, {
+            'T_magma': T_start - 0.1 * t,
+            'Phi_global': 0.3 - 1e-4 * t,
+            'M_mantle': 4.0e24,
+            'M_mantle_liquid': 1.0e24 - 1e20 * t,
+            'M_mantle_solid': 3.0e24 + 1e20 * t,
+            'M_core': 2.0e24,
+            'RF_depth': 0.4 - 1e-4 * t,
+            'F_int': 2e4 - t,
+            'F_radio': 0.03 - 1e-6 * t,
+            'F_tidal': 0.01 + 1e-6 * t,
+        }
+
+    reads, passed = [solved(30.0), solved(120.0)], []
     with (
         patch(
             'proteus.interior_energetics.spider.RunSPIDER',
@@ -9615,15 +9632,17 @@ def test_a_solve_after_a_failed_step_counts_as_solved():
         ),
         patch('proteus.interior_energetics.spider.ReadSPIDER', side_effect=reads),
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
-        patch('proteus.interior_energetics.timestep.next_step', return_value=step),
+        patch('proteus.interior_energetics.timestep.next_step', side_effect=[42.0, 30.0]),
     ):
-        for _ in range(3):
+        for outcome, count, output in ((-1, 1, {}), (1, 0, reads[0][1]), (1, 0, reads[1][1])):
+            expected = {**hf_row, **output, 'interior_converged': outcome}
             run_interior({'spider': '/tmp/spider'}, config, hf_all, hf_row, interior_o)
+            assert hf_row == expected
+            assert interior_o.spider_fail_count == count
             hf_row['Time'] += interior_o.dt
-            cooled = T_start - hf_row['T_magma']
-            seen.append((hf_row['interior_converged'], interior_o.spider_fail_count, cooled))
-    assert seen == [(-1, 1, 0.0), (1, 0, 7.0), (1, 0, 14.0)]
-    assert hf_row['Time'] == pytest.approx(start + 3 * step, rel=1e-12)
+            passed.append((hf_row['Time'] - start, 10 * (T_start - hf_row['T_magma'])))
+    # Time of the run and time that the mantle cooled, in yr: 42 yr late twice, then in step.
+    assert passed == [pytest.approx(p) for p in [(42.0, 0.0), (72.0, 30.0), (120.0, 120.0)]]
 
 
 @pytest.mark.unit
