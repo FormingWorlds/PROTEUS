@@ -110,7 +110,7 @@ def _spectra(ax, light, empty: bool) -> dict:
         )
         columns[label] = flux
     top = np.nanmax(list(columns.values()))
-    ax.set(xlim=(1.0, 1e6), ylim=(1e-9 * top, 60 * top))
+    ax.set(xlim=(1.0, 1e6), ylim=(2e-10 * top, 60 * top))
     _shade_parts(ax, empty)
     return {'wavelength_nm': middle, **columns}
 
