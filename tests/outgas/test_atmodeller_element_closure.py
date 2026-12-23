@@ -3,7 +3,8 @@
 Module under test: ``proteus.outgas.atmodeller``, through ``run_outgassing`` and the closure
 check of the main loop (``assert_mass_conservation``), with the model replaced by a fake solve.
 Invariants: each element total equals its gas, melt, solid and condensed mass; an element that
-the solve leaves out is in the melt, at every melt fraction.
+the solve leaves out is in the melt, at every melt fraction; an unexplained loss of every
+volatile, which leaves an empty atmosphere, stops at the check.
 
 Related documentation:
 - docs/How-to/testing.md: Running, writing, and marking tests; coverage and CI
@@ -24,14 +25,14 @@ from proteus import Proteus
 from proteus.config import read_config_object
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.trapping import derived_total_elements, trapping_active
-from proteus.outgas.wrapper import run_outgassing_and_vapourisation
+from proteus.outgas.wrapper import check_desiccation, run_outgassing_and_vapourisation
 from proteus.utils.constants import noble_gases, vol_element_list
 from proteus.utils.coupler import ZeroHelpfileRow, assert_mass_conservation
 
-pytest.importorskip('atmodeller')
+atmodeller = pytest.importorskip('atmodeller')
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import _ATMODELLER_NAME, _MODEL_CACHE  # noqa: E402
@@ -41,7 +42,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 
 THRESH_KG = 1.0e16  # outgas.mass_thresh, which applies with the escape stop at 3 bar
 T_MAGMA = 2200.0  # K
-SHARES = {'gas': 0.5, 'silicate_melt': 0.3, 'C_cd': 0.2}  # of each solved element
 
 
 def _config(source='user_constant', escape='none', rate=0.0, hold=False):
@@ -78,26 +78,44 @@ def _row(seen, trapped, held=0.0, phi=0.7):
     return row
 
 
-def _split_solve(mass):
-    """A solve that divides the element masses [kg] by ``SHARES`` between its phases."""
+def _shares(element, phi):
+    """Shares of a solved element in the gas, the melt and graphite."""
+    melt, graphite = 0.3 if phi > 0.0 else 0.0, 0.2 if element == 'C' else 0.0
+    return {'gas': 1.0 - melt - graphite, 'silicate_melt': melt, 'C_cd': graphite}
+
+
+def _split_solve(mass, phi):
+    """A solve that divides the element masses [kg] by ``_shares`` between its phases."""
     log10_fO2 = OxygenFugacity(IW_BUFFER)(T_MAGMA, 0.0)
     noble = {g: mass[g] for g in noble_gases if g in mass}
     gas = {_ATMODELLER_NAME.get(s, s): (0.0, noble.get(s, 0.0)) for s in _GASES}
     gas['O2'] = (10.0**log10_fO2, 0.0)
     output = solved(gas, melt={}, cd={'C': (1.0, 0.0)})
-    for phase, share in SHARES.items():
+    for phase in ('gas', 'silicate_melt', 'C_cd'):
         output.data[phase]['elements']['mass'] = {
-            e: np.full((1, 1), share * kg) for e, kg in mass.items() if e not in noble
+            e: np.full((1, 1), _shares(e, phi)[phase] * kg)
+            for e, kg in mass.items()
+            if e not in noble
         }
     return FakeModel(output)
 
 
 def _outgas(config, row, mass):
-    """Run the outgassing step on a solve of ``mass`` [kg], then the check of the main loop."""
+    """Run the outgassing step on a solve of ``mass`` [kg], then the check of the main loop.
+
+    The wrapper must give the solve these masses, except O that the fO2 sets."""
     _MODEL_CACHE.clear()  # one model per call: a property test draws many in one test
-    model = _split_solve(mass)
-    with patch('atmodeller.EquilibriumModel', new=model):
+    model = _split_solve(mass, row['Phi_global'])
+    with (
+        patch('atmodeller.EquilibriumModel', new=model),
+        patch('atmodeller.Parameters', side_effect=atmodeller.Parameters) as spy,
+    ):
         run_outgassing_and_vapourisation({}, config, row, False)
+    if model.solves:
+        free = {'O'} if config.planet.fO2_source == 'user_constant' else set()
+        assert spy.call_args.kwargs['mass_constraints'] == pytest.approx(
+            {e: kg for e, kg in mass.items() if e not in free}, rel=1e-12
+        )
     assert_mass_conservation(
         row,
         check_element_closure=trapping_active(config),
@@ -146,6 +164,19 @@ def test_a_carbon_total_a_round_off_below_its_held_graphite_books_no_melt():
     assert row['C_kg_condensed'] == 2e16 and row['C_kg_total'] == 2e16 - 4.0
 
 
+@pytest.mark.physics_invariant
+def test_an_unexplained_loss_of_every_volatile_stops_at_the_closure_check():
+    """9e15 kg of O is left of 1e21 kg, and escape explains none of the loss: the desiccation
+    check refuses, no solve runs, and the O without a reservoir stops the run."""
+    config = _config('from_O_budget')
+    row = _row({'O': 9e15}, trapped=0.0)
+    row['M_vol_initial'] = 1e21
+    assert not check_desiccation(config, row)
+    with pytest.raises(RuntimeError, match='reservoir closure failed for O'):
+        _outgas(config, row, {})
+    assert row['outgas_called'] == row['P_surf'] == 0.0
+
+
 _SEEN = st.one_of(
     st.sampled_from([0.0, THRESH_KG * (1 - 1e-6), THRESH_KG, THRESH_KG * (1 + 1e-6)]),
     st.floats(min_value=1.0e7, max_value=1.0e21),
@@ -154,8 +185,12 @@ _SEEN = st.one_of(
 
 @pytest.mark.physics_invariant
 @settings(max_examples=150, deadline=None)
+@example(  # 3e16 kg of trapped mass rounds the H that the solve sees to the threshold itself
+    drawn=dict.fromkeys('CNSO', 0.0) | {'H': THRESH_KG + 2.0},
+    he=0.0, trapped=3.0e16, held=0.0, phi=0.4, source='user_constant',
+)  # fmt: skip
 @given(
-    seen=st.fixed_dictionaries({e: _SEEN for e in 'HCNSO'}),
+    drawn=st.fixed_dictionaries({e: _SEEN for e in 'HCNSO'}),
     he=st.sampled_from([0.0, 1.0e12]),
     trapped=st.sampled_from([0.0, 5.0e15, 3.0e16]),
     held=st.sampled_from([0.0, 2.0e16]),
@@ -163,31 +198,30 @@ _SEEN = st.one_of(
     source=st.sampled_from(['user_constant', 'from_O_budget']),
 )
 def test_every_element_closes_on_both_sides_of_the_threshold(
-    seen, he, trapped, held, phi, source
+    drawn, he, trapped, held, phi, source
 ):
     """Every total is gas plus melt plus solid plus condensed mass. An element that the solve
     sees at or below the threshold is in the melt, also at a melt fraction of 0; one above it
     is where the solve puts it. O below it is solved beside H, C, N or S."""
     budget = source == 'from_O_budget'
     config = _config(source, hold=held > 0.0)
-    row = _row(seen | {'He': he}, trapped, held, phi)
+    row = _row(drawn | {'He': he}, trapped, held, phi)
     totals = {e: row[f'{e}_kg_total'] for e in (*vol_element_list, *noble_gases)}
+    # What the solve sees of each total, with its round-off.
+    seen = {e: totals[e] - (held if e == 'C' else 0.0) - trapped for e in 'HCNSO'}
     mass = {e: kg for e, kg in seen.items() if e != 'O' and kg > THRESH_KG}
     if budget and seen['O'] > (1.0e6 if mass else THRESH_KG):
         mass['O'] = seen['O']
-    if budget and mass and 'O' not in mass:
-        return  # no oxygen for the oxygen law: the run stops with status 19
-    solves = bool(mass) or not budget
+    if budget and 'O' not in mass and (mass or not he):
+        return  # the run stops: no oxygen for the oxygen law, or an unexplained loss
     model = _outgas(config, row, mass | ({'He': he} if he else {}))
-    assert model.solves == solves
+    assert model.solves == (bool(mass) or not budget)
     for e in vol_element_list:
         if e == 'O' and not budget:
             continue  # derived from the fO2, not a budget
         assert row[f'{e}_kg_total'] == totals[e]
         parts = [row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid', 'condensed')]
         assert sum(parts) == pytest.approx(totals[e], rel=1e-9, abs=1.0)
-        gas, melt = (0.5, 0.3) if e in mass else (0.0, 1.0)
-        # 8 kg: twice the float spacing at the 2e16 kg that the solve does not see.
-        assert parts[0] == pytest.approx(gas * seen[e], rel=1e-9, abs=8.0)
-        assert parts[1] == pytest.approx(melt * seen[e], rel=1e-9, abs=8.0)
+        gas, melt, _ = _shares(e, phi).values() if e in mass else (0.0, 1.0, 0.0)
+        assert parts[:2] == pytest.approx([gas * seen[e], melt * seen[e]], rel=1e-9)
     assert row['He_kg_atm'] + row['He_kg_liquid'] == totals['He'] == he

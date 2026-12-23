@@ -5,7 +5,7 @@ Module under test: ``proteus.outgas.atmodeller``.
 Under ``user_constant`` the wrapper solves the O2-only network against the IW
 buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
 Under ``from_O_budget`` with the O budget also at or below the threshold it returns
-without a solve and writes an empty atmosphere, with the elements in the melt; after the init stage this holds for any O
+without a solve and writes an empty atmosphere; after the init stage this holds for any O
 while no H, C, N or S budget is above the threshold. Noble gases that are then left are the
 atmosphere.
 A non-finite total of a constrained element or a noble gas raises with it named.
@@ -83,9 +83,10 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg):
     assert mol == pytest.approx(
         {g: totals[g] / eval_gas_mmw(g) for g in noble_gases}, rel=1e-12
     )
-    # The mass of each element is booked in the melt.
-    assert {e: hf_row[f'{e}_kg_liquid'] for e in 'HCNOS'} == {e: totals[e] for e in 'HCNOS'}
-    assert {hf_row[f'{e}_kg_atm'] for e in 'HCNOS'} == {0.0}
+    reservoirs = {
+        f'{e}_kg_{r}': hf_row[f'{e}_kg_{r}'] for e in 'HCNOS' for r in ('atm', 'liquid')
+    }
+    assert reservoirs == dict.fromkeys(reservoirs, 0.0)
     assert hf_row['P_surf'] == 0.0
 
 
