@@ -347,8 +347,8 @@ def test_killed_writer_leaves_no_phoenix_1au_file(tmp_path, raw_phoenix):
     done = subprocess.run([sys.executable, '-c', _KILLED_WRITER, str(tmp_path)])
     assert done.returncode == -signal.SIGKILL
     folder = raw_phoenix.parents[1] / '1AU'
-    assert len(list(folder.iterdir())) == 1  # the writer reached the folder before the kill
-    assert not (folder / raw_phoenix.name).exists()
+    (left,) = folder.iterdir()  # the writer reached the folder before the kill
+    assert left.name.startswith(f'.{raw_phoenix.name}.') and left.suffix == '.tmp'
 
 
 @pytest.mark.unit
