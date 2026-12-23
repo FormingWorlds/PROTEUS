@@ -2,8 +2,9 @@
 
 Invariants checked: the ratio equals the closed form for a constant heat
 capacity and is linear in the escape rate; gas that cools on its way needs less
-power and gas that warms needs more; inside the Hill radius of the planet
-nothing is lifted; the rates with an energy limit of their own record 0.
+power and gas that warms needs more; a planet that fills its Hill sphere lifts
+nothing; the starlight at hand does not depend on the eccentricity; the rates
+with an energy limit of their own record 0.
 """
 
 from __future__ import annotations
@@ -52,13 +53,6 @@ def _dispatch(name, vmr=None, cp='stored', settings=None, **row):
     return hf_row
 
 
-def _hill_radius(name):
-    """Hill radius [m] of the whole planet of a stored step, on its circular orbit."""
-    row, star = STEPS[name]['row'], STEPS[name]['star_mass'] * M_sun
-    assert row['eccentricity'] == pytest.approx(0.0, abs=0.0)
-    return row['semimajorax'] * (row['M_planet'] / (3.0 * star)) ** (1.0 / 3.0)
-
-
 def _closed_form(row, r_h, T_out, heat):
     """Power ratio of a hydrogen stream at T_out [K] that gives off ``heat`` [J kg-1]."""
     M, R_int = row['M_planet'], row['R_int']
@@ -83,8 +77,11 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
     alone, G M (1/R_int - 1/r_H), by more than 2 percent.
     """
     cp, T_surf = 9.0e3, np.linspace(1500.0, 4500.0, 7)
-    vmr = {'H2': np.ones(len(STEPS['g8_7']['column']['p']))}
-    r_h = _hill_radius('g8_7')
+    case = STEPS['g8_7']
+    first, star_mass = case['row'], case['star_mass'] * M_sun
+    vmr = {'H2': np.ones(len(case['column']['p']))}
+    assert first['eccentricity'] == pytest.approx(0.0, abs=0.0)
+    r_h = first['semimajorax'] * (first['M_planet'] / (3.0 * star_mass)) ** (1.0 / 3.0)
     ratio, exact, no_heat, planet_only = [], [], [], []
     for T in T_surf:
         row = _dispatch('g8_7', vmr=vmr, cp=cp, T_surf=T)
@@ -94,8 +91,9 @@ def test_constant_heat_capacity_gives_the_closed_form(validation_plot):
         exact.append(_closed_form(row, r_h, T_wind, heat))
         no_heat.append(_closed_form(row, r_h, T_wind, 0.0))
         ratio.append(row['esc_energy_ratio'])
-        star = G * row['M_planet'] / r_h * (0.5 - 0.5 * (row['R_int'] / r_h) ** 2)
-        planet_only.append(_closed_form(row, r_h, T_wind, heat - star))
+        # Lift that the stellar tide saves [J kg-1].
+        tide = G * row['M_planet'] / r_h * (0.5 - 0.5 * (row['R_int'] / r_h) ** 2)
+        planet_only.append(_closed_form(row, r_h, T_wind, heat - tide))
     np.testing.assert_allclose(ratio, exact, rtol=1e-4)
     assert np.all(np.diff(ratio) < 0.0)
     assert np.all(np.array(no_heat) / ratio > 1.15)
@@ -156,12 +154,22 @@ def test_a_branch_with_its_own_energy_limit_records_zero():
     assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
-def test_the_luminosity_capped_residual_records_zero():
-    """ZEPHYRUS reports its capped residual as boil-off, and that rate has an energy limit."""
-    capped = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
-    row = _dispatch('g8_7', settings=capped, F_xuv=1e-3, F_int=1e5, esc_energy_ratio=7.0)
-    assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
-    assert {'bolometric_residual', 'luminosity_capped'} <= set(decode_flags(row['esc_flags']))
+@pytest.mark.parametrize(
+    'state, binds',
+    [({'F_xuv': 1e-3, 'F_int': 1e5}, True), ({'F_xuv': 0.0, 'F_int': 5e5}, False)],
+)
+def test_the_luminosity_capped_residual_records_zero(state, binds):
+    """ZEPHYRUS reports its residual rate as boil-off, and that rate has an energy limit.
+
+    The limit applies to the residual whether or not it lowers the rate of the step.
+    """
+    settings = {'residual_mode': 'luminosity_capped', 'lambda_crit': 1.0}
+    if not binds:
+        settings['kappa_photo'] = 1.0
+    row = _dispatch('g8_7', settings=settings, esc_energy_ratio=7.0, **state)
+    assert row['esc_rate_branch'] == REGIME_CODES['boiloff'] and row['esc_rate_total'] > 0.0
+    flags = decode_flags(row['esc_flags'])
+    assert 'bolometric_residual' in flags and ('luminosity_capped' in flags) is binds
     assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
@@ -171,16 +179,20 @@ def test_gas_heat_integrates_the_heat_capacity_along_the_column():
 
     With cp = a T the heat is a (T_surf^2 - T_out^2) / 2 as long as the levels
     are linear in T. The outflow colder or warmer than the top level keeps the
-    cp of the top level, and without cp the gas counts as diatomic.
+    cp of the nearest level, and without cp the gas counts as diatomic with the
+    particle mass of the lowest level.
     """
     T = np.linspace(3000.0, 1000.0, 41)
-    column = SimpleNamespace(T=T, mmw=np.full(T.size, M_H2 / Avogadro))
+    mmw = np.linspace(1.0, 3.0, T.size) * M_H2 / Avogadro
+    column = SimpleNamespace(T=T, mmw=mmw)
     heat = gas_heat(column, 3000.0, 1000.0, cp=5.0 * T)
     assert heat == pytest.approx(2.5 * (3000.0**2 - 1000.0**2), rel=1e-12)
     below = gas_heat(column, 3000.0, 600.0, cp=5.0 * T)
     assert below - heat == pytest.approx(5.0 * 1000.0 * 400.0, rel=1e-12)
     skin = gas_heat(column, 3100.0, 1000.0, cp=5.0 * T)
     assert skin - heat == pytest.approx(5.0 * 3000.0 * 100.0, rel=1e-12)
+    warmed = gas_heat(column, 3000.0, 3010.0, cp=5.0 * T)
+    assert warmed == pytest.approx(-5.0 * 3000.0 * 10.0, rel=1e-12)
     diatomic = gas_heat(column, 3000.0, 1000.0)
     assert diatomic == pytest.approx(3.5 * R / M_H2 * 2000.0, rel=1e-4)
 
@@ -204,10 +216,31 @@ def test_gas_heat_ends_where_the_column_reaches_the_outflow_temperature():
     assert gas_heat(rising, 900.0, 900.0, cp=5.0 * falling) == pytest.approx(0.0, abs=0.0)
 
 
-def _state(mass, radius, r_hill, rate, F_bol, F_int, T_out):
-    """Dispatcher inputs and a boil-off result, reduced to what the ratio reads."""
+@pytest.mark.physics_invariant
+def test_gas_heat_takes_the_heat_capacity_below_an_inversion():
+    """The gas reaches 1500 K below the inversion, where cp is 1000 J/kg/K, not above it.
+
+    Ending at the last level pair around 1500 K gives 1.93 MJ/kg in place of 1.5.
+    An outflow colder than every level continues from the coldest one, not from the top.
+    """
+    T = np.array([3000.0, 1600.0, 1000.0, 2000.0, 900.0])
+    cp = np.array([1000.0, 1000.0, 1000.0, 1200.0, 5000.0])
+    heat = gas_heat(SimpleNamespace(T=T), 3000.0, 1500.0, cp=cp)
+    assert heat == pytest.approx(1.5e6, rel=1e-12)
+    colder = gas_heat(SimpleNamespace(T=T[:4]), 3000.0, 800.0, cp=cp[:4])
+    assert colder == pytest.approx(2.2e6, rel=1e-12)
+
+
+def _state(mass, radius, r_hill, rate, F_bol, F_int, T_out, e=0.0):
+    """Dispatcher inputs and a boil-off result, reduced to what the ratio reads.
+
+    Mass [kg], radii [m], rate [kg s-1], fluxes [W m-2], outflow temperature [K],
+    eccentricity [1].
+    """
     profile = SimpleNamespace(T=np.linspace(2000.0, T_out, 5))
-    inputs = SimpleNamespace(M_p=mass, R_p=radius, F_bol=F_bol, F_int=F_int, profile=profile)
+    inputs = SimpleNamespace(
+        M_p=mass, R_p=radius, F_bol=F_bol, F_int=F_int, e=e, profile=profile
+    )
     diagnostics = {
         'bolometric': {'T_wind': T_out, 'c_s': np.sqrt(R * T_out / M_H2)},
         'roche': {'R_hill_periapsis': r_hill},
@@ -229,6 +262,39 @@ def test_a_planet_that_fills_its_hill_sphere_lifts_nothing(hill):
     ratio = energy_ratio(inputs, result, T_surf=3000.0, cp=np.zeros(5))
     assert ratio == pytest.approx(expected, rel=1e-12)
     assert energy_ratio(inputs, result, 3000.0, cp=np.full(5, 1e4)) == pytest.approx(0, abs=0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('e', [0.06, 0.5])
+def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
+    """r_H^2 F is the same at every point of an orbit, so its mean is that of a circle.
+
+    The Hill radius is the one at the closest approach, a (1 - e), and F_ins the
+    mean over the orbit, which grows as 1 / sqrt(1 - e^2). Their plain product
+    gives a ratio 13 percent too high at e = 0.06 and 3.5 times too high at e = 0.5.
+    """
+    radius, F_ins = 6.0e6, 1.0e5  # Hill radius [m] and flux [W m-2] of the circular orbit
+    args = {'mass': 6e24, 'radius': radius, 'rate': 1.0e14, 'F_int': 0.0, 'T_out': 1000.0}
+    ratio = [
+        energy_ratio(
+            *_state(r_hill=(1.0 - x) * radius, F_bol=F_ins / np.sqrt(1.0 - x**2), e=x, **args),
+            T_surf=3000.0,
+            cp=np.zeros(5),
+        )
+        for x in (0.0, e)
+    ]
+    assert ratio[0] > 0.0
+    assert ratio[1] == pytest.approx(ratio[0], rel=1e-12)
+
+
+def test_the_heat_of_the_gas_changes_no_other_column():
+    """Without cp, or without a surface temperature, the loss and its records stay the same."""
+    stored = _dispatch('g8_7')
+    for change in ({'cp': None}, {'T_surf': np.nan}):
+        row = _dispatch('g8_7', **change)
+        assert row['esc_energy_ratio'] != pytest.approx(stored['esc_energy_ratio'], rel=0.1)
+        for key in set(stored) - {'esc_energy_ratio', 'T_surf'}:
+            assert row[key] == stored[key] or np.isnan(row[key]) and np.isnan(stored[key]), key
 
 
 @pytest.mark.physics_invariant
@@ -282,7 +348,5 @@ def test_a_ratio_above_one_is_warned(caplog, ratio, logged):
     """The warning names the ratio and the time, and comes only above 1."""
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.escape.energy'):
         assert warn_energy_ratio({'esc_energy_ratio': ratio, 'Time': 22.0}) is logged
-    text = (
-        f'At 22 yr the gas loss needs more power than star and interior give ({ratio:.3g} times'
-    )
+    text = f'At 22 yr the gas loss needs {ratio} times the power that star and interior give'
     assert (text in caplog.text) is logged

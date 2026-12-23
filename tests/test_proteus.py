@@ -321,8 +321,6 @@ def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path
     assert calls[1:] == ['match']
 
 
-@pytest.mark.unit
-@pytest.mark.unit
 @pytest.mark.parametrize('ratios, warned', [((0, 2.0, 0.2), True), ((0, 1.0, 0.2), False)])
 def test_a_resume_knows_whether_the_run_warned_of_too_little_power(tmp_path, ratios, warned):
     """A ratio above 1 in any kept row means that the warning is already in the log."""
@@ -969,7 +967,6 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
     assert p.hf_row.get('M_volatile_change', 0.0) == pytest.approx(expected, rel=1e-12, abs=0.0)
 
 
-@pytest.mark.unit
 def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
     """Escape steps at 0.5, 2.0 and 3.0 times the power at hand give 1 warning, at 2.0."""
     from types import SimpleNamespace
@@ -977,8 +974,6 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
     p = _make_proteus_instance(tmp_path)
     p.interior_o = SimpleNamespace(dt=100.0)
     p.loops = {'total': 5, 'init_loops': 2}
-    p.desiccated, p.crystallized, p.lid_sealed = False, False, False
-    p.escape_energy_warned = False
     warned = []
     with patch('proteus.escape.wrapper.run_escape'), caplog.at_level(logging.WARNING):
         for ratio in (0.5, 2.0, 3.0):
@@ -987,8 +982,8 @@ def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
             warned.append(p.escape_energy_warned)
 
     assert warned == [False, True, True]
-    records = [text for text in caplog.messages if 'needs more power' in text]
-    assert len(records) == 1 and '(2 times' in records[0]
+    records = [text for text in caplog.messages if 'times the power' in text]
+    assert len(records) == 1 and 'needs 2 times' in records[0]
 
 
 @pytest.mark.unit
