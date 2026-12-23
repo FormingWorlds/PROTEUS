@@ -69,14 +69,24 @@ def read_curve(path: Path) -> tuple[np.ndarray, np.ndarray]:
     return tuple((np.loadtxt(path) * scales).T)
 
 
+def read_curves(folder: Path) -> dict[str, np.ndarray]:
+    """Entropy [J/kg/K] of the ``solidus`` and the ``liquidus`` in ``folder`` at the pressures
+    ``curve_P`` [Pa], which must be the same in both files."""
+    P, solidus = read_curve(folder / 'solidus_P-S.dat')
+    P_liquidus, liquidus = read_curve(folder / 'liquidus_P-S.dat')
+    if not np.array_equal(P, P_liquidus):
+        raise ValueError(f'the phase boundaries in {folder} have different pressures')
+    return {'curve_P': P, 'solidus': solidus, 'liquidus': liquidus}
+
+
 def melt_fraction(P, S, data) -> tuple[np.ndarray, np.ndarray]:
     """Melt fraction (below 0: solid, above 1: clear melt) of the cells at pressure ``P`` [Pa] and
     entropy ``S`` [J/kg/K], and their liquidus entropy, from the 2 curves in ``data``."""
     solidus, liquidus = (
         np.interp(P, data['curve_P'], data[k]) for k in ('solidus', 'liquidus')
     )
-    if not np.all(liquidus > solidus):
-        raise ValueError('the liquidus must lie above the solidus at each cell')
+    if not np.all(np.isfinite(liquidus - solidus) & (liquidus > solidus)):
+        raise ValueError('each cell needs a finite liquidus above a finite solidus')
     return (S - solidus) / (liquidus - solidus), liquidus
 
 
@@ -95,11 +105,16 @@ def steps(path, case: str) -> pd.DataFrame:
     Raises
     ------
     ValueError
-        For a value that is not finite after the first state (which has no flux), times that do
-        not rise, or a liquidus that is not above the solidus.
+        For arrays whose shapes do not fit together, a value that is not finite after the first
+        state (which has no flux), times that do not rise, or a cell without a finite liquidus
+        above a finite solidus.
     """
     with np.load(path) as data:
         time, P, S, top, flux = (data[f'{case}.{k}'] for k in ('time', 'P', 'S', 'T_top', 'J'))
+        states, cells = S.shape
+        shapes = [(states,), (states, cells), (states,), (states, cells - 1)]
+        if [v.shape for v in (time, P, top, flux)] != shapes:
+            raise ValueError(f'the arrays of {case} have shapes that do not fit together')
         if not all(np.isfinite(v).all() for v in (time, P, S, top, flux[1:])):
             raise ValueError(f'{case} holds a value that is not finite after its first state')
         if not np.all(np.diff(time) > 0.0):
@@ -107,7 +122,7 @@ def steps(path, case: str) -> pd.DataFrame:
         melt, liquidus = melt_fraction(P, S, data)
     excess = np.full(len(time), np.nan)
     for i in range(1, len(time)):
-        mush = np.flatnonzero(melt[i] < 1.0)
+        mush = np.flatnonzero((melt[i] > 0.0) & (melt[i] < 1.0))
         if melt[i, -1] >= 1.0 and mush.size:
             k = mush[-1]
             excess[i] = S[i, -1] - max(liquidus[i, k], S[i - 1, k + 1 :].max())
@@ -148,9 +163,7 @@ def main(argv=None) -> int:
             f'{a.aragog_face} (_face)'
         )
     }
-    tables = a.output / CASES[0] / 'data' / 'spider_eos'
-    for name in ('solidus', 'liquidus'):
-        arrays['curve_P'], arrays[name] = read_curve(tables / f'{name}_P-S.dat')
+    arrays |= read_curves(a.output / CASES[0] / 'data' / 'spider_eos')
     for case in CASES:
         run = read_run(a.output / case)
         melt = run.pop('melt')
