@@ -148,7 +148,8 @@ liquidus at the binding depth.
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
       with a liquidus derived from the PALEOS curve based on
       Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021], and
-      Aragog builds its phase-property tables from PALEOS too.
+      Aragog builds its phase-property tables from PALEOS too. The solid tables hold the
+      entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects.
       `interior_struct.melting_dir` is not used. A mixture (a `+` in
       `mantle_eos`) follows its MgSiO$_3$ component, so a mixture with
       `PALEOS:MgSiO3` gets the tables of a `PALEOS:MgSiO3` mantle; a PALEOS

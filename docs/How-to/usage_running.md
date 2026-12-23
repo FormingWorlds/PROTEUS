@@ -48,6 +48,12 @@ PROTEUS selects the last helpfile row with readable interior and atmosphere snap
 The dummy and boundary interiors need no interior snapshot.
 A dummy atmosphere needs no atmosphere snapshot.
 
+### Entropy tables on resume
+
+A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since. PROTEUS then logs a warning with both table keys.
+The entropy of bridgmanite follows the same rule: a run started with one value of `interior_struct.zalmoxis.brg_entropy` keeps it, and a warning says so when the configuration names the other value. A run started before this setting existed keeps the entropy of the PALEOS files (`"paleos"`). To change the entropy, start a new run.
+A giant impact needs tables for the new planet mass. They keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step.
+
 ### Time step limits on resume
 
 After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
