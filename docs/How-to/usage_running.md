@@ -73,7 +73,8 @@ PROTEUS checks the orbit model and tidal module against the configuration.
 The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
 If the eccentricity of the selected row lies outside the Hansen table, PROTEUS stops before it reads the snapshot.
 With Obliqua above an eccentricity of 0.9, the saved response must contain every harmonic of the configured orders, or PROTEUS treats the snapshot as inconsistent.
-PROTEUS [requests all of these harmonics](../Explanations/orbit.md#hansen-coefficients) in each tidal call. For example, a run that stops at eccentricity 0.92 continues with the saved heating and substep, as if it had not stopped.
+PROTEUS [requests all of these harmonics](../Explanations/orbit.md#harmonics-in-the-tidal-response) in each tidal call.
+A run that stops between eccentricity 0.9 and 0.95 can therefore use its saved response, and its first orbit step uses the same heating and substep as a run without a stop.
 A snapshot with fewer harmonics gives the approximate first step described below.
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.

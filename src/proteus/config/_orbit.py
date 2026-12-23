@@ -176,11 +176,15 @@ class Obliqua:
     m : int
         Tidal harmonic (m=2 semidiurnal, m=1 diurnal).
     k_min : int
-        Minimum Fourier index in mean anomaly (adaptive spectrum). Above eccentricity 0.9
-        it can only widen the range that ``sp1d``, ``ps1d`` and ``ps1d_evec`` need.
+        Lowest harmonic index k of the response; with "none", Obliqua selects it. Up to
+        eccentricity 0.9 an integer replaces that choice and can narrow the range, except
+        near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
+        the range that PROTEUS requests.
     k_max : int
-        Maximum Fourier index in mean anomaly (adaptive spectrum). Above eccentricity 0.9
-        it can only widen the range that ``sp1d``, ``ps1d`` and ``ps1d_evec`` need.
+        Highest harmonic index k of the response; with "none", Obliqua selects it. Up to
+        eccentricity 0.9 an integer replaces that choice and can narrow the range, except
+        near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen
+        the range that PROTEUS requests.
     evection_padding_factor : float
         Safety multiplier on the linear look-ahead eccentricity padding
         applied to Obliqua's own adaptive k-range selection.

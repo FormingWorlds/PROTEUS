@@ -198,8 +198,8 @@ for arbitrary eccentricity and tidal mode.
 | `visc_sus` | float | `500000.0` | Solidus viscosity \[Pa s\]. Must be > 0. |
 | `n` | list | `[2]` | Power of the radial factor (r/a)^n. |
 | `m` | list | `[0, 2]` | Tidal harmonic (m=2 semidiurnal, m=1 diurnal). |
-| `k_min` | int or Literal | `"none"` | Minimum Fourier index in mean anomaly (adaptive spectrum). Above eccentricity 0.9 it can only widen the range that ``sp1d``, ``ps1d`` and ``ps1d_evec`` need. |
-| `k_max` | int or Literal | `"none"` | Maximum Fourier index in mean anomaly (adaptive spectrum). Above eccentricity 0.9 it can only widen the range that ``sp1d``, ``ps1d`` and ``ps1d_evec`` need. |
+| `k_min` | int or Literal | `"none"` | Lowest harmonic index k of the response; with "none", Obliqua selects it. Up to eccentricity 0.9 an integer replaces that choice and can narrow the range, except near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen the range that PROTEUS requests. |
+| `k_max` | int or Literal | `"none"` | Highest harmonic index k of the response; with "none", Obliqua selects it. Up to eccentricity 0.9 an integer replaces that choice and can narrow the range, except near evection. Above 0.9, for ``sp1d``, ``ps1d`` and ``ps1d_evec``, it can only widen the range that PROTEUS requests. |
 | `evection_padding_factor` | float | `2.0` | Safety multiplier on the linear look-ahead eccentricity padding applied to Obliqua's own adaptive k-range selection. Must be >= 0. |
 | `material_mu` | str | `"andrade"` | Rheology model for complex shear modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
 | `material_k` | str | `"andrade"` | Rheology model for complex bulk modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |

@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal Love number of a body, and which tidal harmonics it requests for a very eccentric star orbit. The Love number $k(\sigma)$ measures how much a body deforms under a tide of forcing frequency $\sigma$ (in rad s$^{-1}$), and its imaginary part sets the tidal dissipation. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the tidal response at negative forcing frequencies has the wrong sign of dissipation, or the orbit step works with too few harmonics. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
+This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal Love number of a body, and which tidal harmonics it requests for a very eccentric star orbit. The Love number $k(\sigma)$ measures how much a body deforms under a tide of forcing frequency $\sigma$ (in rad s$^{-1}$), and its imaginary part sets the tidal dissipation. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the tidal response at negative forcing frequencies has the wrong sign of dissipation, or the response leaves out harmonics that the orbit step needs. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
 
 | Test id | Reference | Scope |
 |---|---|---|
@@ -32,11 +32,15 @@ This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal
     - Test id: `tests/orbit/test_obliqua.py::test_ln_from_lookup_enforces_love_number_reality_symmetry`
     - Command: `pytest -m reference_pinned tests/orbit/test_obliqua.py --validation-plots`
 
+## Re-derivation note
+
+A tidal Love number $k(\sigma)$ is the transfer function from a real-valued input (the tide-raising potential) to a real-valued output (the deformation of the body). This is why the symmetry $k(-\sigma) = k^*(\sigma)$ holds. A lookup that returned the node value unchanged, or flipped only its real part, gives an imaginary part of $-0.03$ and fails both the value pin and the guard `imag > 0`.
+
 ## Harmonics of a star orbit above eccentricity 0.9
 
 **Why this check exists.** On a very eccentric orbit the tide is a short pulse at each closest approach, so its power is spread over hundreds of harmonics. A range that is too narrow leaves out heat, and the orbit step cannot use the response.
 
-**What it tests.** The harmonic index $k$ counts the cycles of a tidal component per orbit. The test takes 51 eccentricities from just above 0.9 to 0.95 and reads the range of $k$ that PROTEUS requests from Obliqua for an `sp1d` orbit. It adds up the power of all harmonics outside that range, for the orders $m=0$ and $m=2$. This share must stay below one millionth of the total power. The test does the same for the range that Obliqua selects without a request.
+**What it tests.** The harmonic index $k$ counts the cycles of a tidal component per orbit. The test takes 51 eccentricities from just above 0.9 to 0.95 and reads the range of $k$ that PROTEUS requests from Obliqua for an `sp1d` orbit. The range must hold every harmonic of the orbit step. The test then adds up the power of all harmonics outside the range, for the orders $m=0$ and $m=2$. This share must stay below one millionth of the total power. The range that Obliqua selects without a request must fail both conditions.
 
 **How we know the right answer.** If the tide lags by a constant time, the power has a closed form in the eccentricity $e$. Correia & Laskar (2010)[^cite-correia2010] give the rates of change of the spin and the orbit (Eqs. 39 and 46). With their energy balance (Section 3.2.3), a planet without axial tilt releases a power proportional to $f_3 - 2 f_2 w + f_1 w^2$. Here $w$ is the spin rate divided by the mean orbital rate, and $f_1$, $f_2$ and $f_3$ are functions of $e$ (Eqs. 41, 42 and 48). The sum over all harmonics must first equal this closed form. Only then is the share outside a range meaningful.
 
@@ -48,9 +52,9 @@ This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal
 ![Lowest and highest harmonic index that PROTEUS requests and that Obliqua selects, for eccentricities from 0.9 to 0.95](../../assets/validation/orbit_obliqua_star_limits.svg#only-light){ width="80%" }
 ![Lowest and highest harmonic index that PROTEUS requests and that Obliqua selects, for eccentricities from 0.9 to 0.95](../../assets/validation/orbit_obliqua_star_limits_dark.svg#only-dark){ width="80%" }
 
-**How to read the plots.** The x-axis of both plots is the eccentricity. In the first plot, the y-axis is the share of the tidal power outside a range, on a logarithmic scale. Solid lines are for a planet that turns once per orbit (synchronous). Dotted lines are for the equilibrium spin $w = f_2/f_1$, at which the tide no longer changes the spin. A pass means that both lines for the PROTEUS request lie below the dashed line at $10^{-6}$. The lines for Obliqua's own range must lie between $10^{-6}$ and $10^{-4}$. The second plot shows the limits of the ranges, with two lines for each range. The black or white lines of the PROTEUS request must enclose all lines of Obliqua.
+**How to read the plots.** The x-axis of both plots is the eccentricity, and the lines join every fifth of the 51 eccentricities. In the first plot, the y-axis is the share of the tidal power outside a range, on a logarithmic scale. Solid lines are for a planet that turns once per orbit (synchronous). Dotted lines are for the equilibrium spin $w = f_2/f_1$, at which the tide no longer changes the spin. A pass means that both lines for the PROTEUS request lie below the dashed line at $10^{-6}$. The lines for Obliqua's own range must lie between $10^{-6}$ and $10^{-4}$. The second plot shows the limits of the ranges, with a lower and an upper line for each. For Obliqua's own range, solid lines show order 2 and dotted lines show order 0, whose lowest index is zero. The black or white lines of the PROTEUS request must enclose all lines of Obliqua.
 
-**Known limit.** The test does not run Obliqua. The limits of its own range are stored values from the pinned version. The share differs for a real interior. If a harmonic meets a free oscillation of a solid planet, its Love number can be several orders of magnitude larger, and so can the share outside either range.
+**Known limit.** The test does not run Obliqua. The limits of its own range are stored values from the pinned version. The share differs for a real interior. If a harmonic meets a free oscillation of a solid planet, its Love number can be several orders of magnitude larger, and so can the share outside either range. One example is a response of Obliqua for a solid planet with a radius of 7670 km, on a 32.7 d orbit with an eccentricity of 0.95. There, 7 consecutive harmonics of order 2 with forcing periods near 70 min carry 91% of the tidal power. All 7 lie inside both ranges.
 
 ??? info "Test details"
     - Reference: Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48, and Section 3.2.3.
@@ -59,8 +63,4 @@ This page checks two parts of `proteus.orbit.obliqua`: how it looks up the tidal
     - Test id: `tests/orbit/test_obliqua.py::test_star_range_holds_the_power_of_a_constant_time_lag`
     - Command: `pytest -m reference_pinned tests/orbit/test_obliqua.py --validation-plots`
 
-## Re-derivation note
-
-A tidal Love number $k(\sigma)$ is the transfer function from a real-valued input (the tide-raising potential) to a real-valued output (the deformation of the body). This is why the symmetry $k(-\sigma) = k^*(\sigma)$ holds. A lookup that returned the node value unchanged, or flipped only its real part, gives an imaginary part of $-0.03$ and fails both the value pin and the guard `imag > 0`.
-
-[^cite-correia2010]: A. C. M. Correia, J. Laskar, *[Tidal Evolution of Exoplanets](https://arxiv.org/abs/1009.1352)*, in Exoplanets, ed. S. Seager, University of Arizona Press, 2010. [arXiv:1009.1352](https://arxiv.org/abs/1009.1352).
+[^cite-correia2010]: A. C. M. Correia, J. Laskar, *[Tidal Evolution of Exoplanets](https://doi.org/10.48550/arXiv.1009.1352)*, in Exoplanets, ed. S. Seager, University of Arizona Press, 2010. [arXiv:1009.1352](https://arxiv.org/abs/1009.1352).

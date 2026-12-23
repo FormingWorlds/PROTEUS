@@ -2333,12 +2333,12 @@ def test_short_star_spectrum_gives_one_warning(
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validation_plot):
-    """The requested harmonics leave out less than a millionth of the tidal power.
+    """The request holds the harmonics of the step and all but a millionth of the tidal power.
 
     Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48 with the energy balance of their
     Sect. 3.2.3, give the power of a planet with a constant time lag without a sum over
     harmonics: K n**2 (f3 - 2 f2 w + f1 w**2) for the spin w in units of the mean motion n.
-    The range that Obliqua selects by itself misses the bound at every eccentricity.
+    The range that Obliqua selects by itself fails both conditions at every eccentricity.
     """
     from pathlib import Path
 
@@ -2370,6 +2370,11 @@ def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validati
             'PROTEUS': (requested[i, 1], *requested[i]),
             'Obliqua': (zonal[i, 3], *sectoral[i, 2:]),
         }
+        for name, (top, low, high) in ranges.items():
+            nmk = [(2, 0, k) for k in range(int(top) + 1)]
+            nmk += [(2, 2, k) for k in range(int(low), int(high) + 1)]
+            held = hansen.response_covers(x, np.array(nmk), [0, 2])
+            assert held is (name == 'PROTEUS')
         for spin, w in (('synchronous', 1.0), ('equilibrium', f2 / f1)):
             order0, order2 = (k0 * x0) ** 2 / 12, ((2 * w - k2) * x2) ** 2 / 4
             power = f3 - 2 * f2 * w + f1 * w**2
