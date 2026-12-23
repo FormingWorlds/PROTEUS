@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
 import pathlib
 import shutil
@@ -3239,18 +3238,14 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
     assert 'plot_jacobian' not in captured_kwargs
 
 
-def test_no_wall_clock_ends_an_agni_attempt(monkeypatch):
-    """Every attempt runs without a time limit and with the configured `max_steps`, so the
-    speed of the machine does not decide which fluxes a step takes. All 3 attempts fail
-    here, which also covers the settings of the retries."""
-    limits = []
-
-    def _fake_solve_energy_b(_atmos, **kwargs):
-        limits.append((kwargs['max_runtime'], kwargs['max_steps']))
-        return False
-
+@pytest.mark.parametrize('loops_total, max_steps', [(0, 200), (2, 200), (3, 70)])
+def test_no_wall_clock_ends_an_agni_attempt(monkeypatch, loops_total, max_steps):
+    """Every attempt runs without a time limit, so the speed of the machine does not decide
+    which fluxes a step takes. The step limit is 200 in the first 3 iterations and the
+    configured `max_steps` (70 here) after that. All 3 attempts fail, to cover the retries."""
+    solve = MagicMock(return_value=False)
     fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_fake_solve_energy_b))
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=solve))
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
@@ -3258,11 +3253,12 @@ def test_no_wall_clock_ends_an_agni_attempt(monkeypatch):
     config.atmos_clim.agni.max_steps = 70
 
     _, success = agni_mod._solve_energy(
-        _make_run_agni_atmos(), 5, {'output': '/tmp/fake_output'}, config
+        _make_run_agni_atmos(), loops_total, {'output': '/tmp/fake_output'}, config
     )
 
     assert success is False
-    assert limits == [(math.inf, 70)] * 3
+    limits = [(c.kwargs['max_runtime'], c.kwargs['max_steps']) for c in solve.call_args_list]
+    assert limits == [(np.inf, max_steps)] * 3
 
 
 def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):

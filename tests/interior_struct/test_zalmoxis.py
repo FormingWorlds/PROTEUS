@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import math
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -3868,25 +3867,25 @@ def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, mon
 @pytest.mark.unit
 @pytest.mark.parametrize('use_jax', [False, True], ids=['numpy', 'jax'])
 def test_no_wall_clock_ends_a_structure_solve(tmp_path, monkeypatch, use_jax):
-    """The primary solve and the relaxed retry both run without a time limit: Zalmoxis can
-    accept the best structure at its limit, which depends on the speed of the machine. The
-    iteration limit of the retry stays at 200."""
-    retry_results = _plausible_model_results()
-    primary_results = {**_plausible_model_results(), 'converged': False}
-    primary_results['best_mass_error'] = 0.01
+    """The primary solve and the relaxed retry both run without a time limit, on the path that
+    the config names: Zalmoxis can accept the best structure at its limit, which depends on
+    the speed of the machine. The iteration limit of the retry stays at 200."""
+    primary_results = _plausible_model_results()
+    primary_results.update(converged=False, best_mass_error=0.01)
 
     main_mock, *_ = _run_gate_solver(
         tmp_path,
         monkeypatch,
-        'Seager2007:silicate',
+        'PALEOS-2phase:MgSiO3',
+        _cooled_mantle_arrays(primary_results),  # without a temperature JAX is off
         None,
-        None,
-        main_results=[primary_results, retry_results],
+        main_results=[primary_results, _plausible_model_results()],
         use_jax=use_jax,
     )
 
     params = [call_.args[0] for call_ in main_mock.call_args_list]
-    assert [p.get('wall_timeout') for p in params] == [math.inf, math.inf]
+    assert [p['use_jax'] for p in params] == [use_jax, use_jax]
+    assert [p.get('wall_timeout') for p in params] == [np.inf, np.inf]
     assert params[1]['max_iterations_outer'] == 200
 
 

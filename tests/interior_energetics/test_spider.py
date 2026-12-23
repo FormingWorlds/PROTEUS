@@ -1701,15 +1701,19 @@ def test_try_spider_eos_uses_fetched_lookup_dataset(tmp_path):
 
 @pytest.mark.unit
 def test_a_spider_time_limit_ends_the_run(tmp_path):
-    """A SPIDER call that reaches its time limit raises an error that run_interior does not
-    turn into a skipped step (a RuntimeError is), with status 21 and without a second attempt
-    at other settings: a retry would let the speed of the machine decide the result."""
+    """A SPIDER call that reaches its limit of 1800 s stops the run with status 21. There is no
+    second attempt at other settings, and `run_interior` does not count a failure and skip
+    the step, as it does after a RuntimeError: both would let the speed of the machine decide
+    the result. The output file of SPIDER is closed."""
     import subprocess as sub
 
-    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.interior_energetics.wrapper import run_interior
     from proteus.utils.helper import ReadStatus
 
     dirs, config, hf_row, eos_base, mc_base, _ = _setup_spider_env(tmp_path)
+    config.interior_energetics.module = 'spider'
+    config.interior_energetics.spider.log_output = True
+    interior_o = MagicMock(ic=1, spider_fail_count=0)
 
     with (
         patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
@@ -1722,12 +1726,14 @@ def test_a_spider_time_limit_ends_the_run(tmp_path):
             'proteus.interior_energetics.common.compute_initial_entropy',
             return_value=3000.0,
         ),
-        pytest.raises(TimeoutError, match='1800 s') as err,
+        pytest.raises(TimeoutError, match='1800 s'),
     ):
-        RunSPIDER(dirs, config, None, hf_row, MagicMock(ic=1))
+        run_interior(dirs, config, None, hf_row, interior_o)
 
-    assert not isinstance(err.value, RuntimeError)
     assert mock_run.call_count == 1
+    assert mock_run.call_args.kwargs['timeout'] == 1800
+    assert mock_run.call_args.kwargs['stdout'].closed
+    assert interior_o.spider_fail_count == 0
     assert ReadStatus(dirs['output']) == 21
 
 
