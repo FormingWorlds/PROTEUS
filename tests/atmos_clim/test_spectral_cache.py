@@ -140,6 +140,14 @@ def test_every_setting_of_the_key_must_be_named(tmp_path):
         cache_key(base, star, 'Honeyside', '48', *named.values())
 
 
+def test_order_of_the_temperature_grid_counts(tmp_path):
+    """A grid from 5 K in steps of 25 K is another one than from 25 K in steps of 5 K."""
+    base, star = _make_inputs(tmp_path)
+    version, low, high, step = _AGNI
+    assert _key(base, star, agni=(version, step, high, low)) != _key(base, star)
+    assert _key(base, star, agni=(version, low, high, step)) == _key(base, star)
+
+
 @pytest.mark.parametrize('name', ['Honeyside.sf', 'Honeyside.sf_k'])
 def test_key_names_the_content_of_both_base_files(tmp_path, name):
     """An update of the spectral file or of its opacity table is another entry, also when size
