@@ -1732,6 +1732,7 @@ def test_a_wind_of_an_element_that_is_gone_sets_no_limit():
         interior_o = SimpleNamespace(escape_dt_limit=1.0)
         with patch('proteus.escape.wrapper.run_escape_module', _hydrogen_wind):
             run_escape(config, hf, dt=1.0, interior_o=interior_o)
+        assert hf['esc_step_kg'] == pytest.approx(min(hydrogen, 2.0e19), rel=1e-9)
         assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
 
 
