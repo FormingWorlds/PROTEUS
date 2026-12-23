@@ -1424,9 +1424,7 @@ def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
         limits = {0: (0, 391), 2: (-121, 540)}
         modes = []
         for m, (first, last) in limits.items():
-            # Obliqua returns no negative index for order 0.
-            first = first if low == 'none' or m == 0 else low
-            last = last if high == 'none' else high
+            first, last = first if low == 'none' else low, last if high == 'none' else high
             modes += [(2, m, k) for k in range(first, last + 1)]
         sigma = np.array([m * axial - k * omega for _, m, k in modes])
         return interior.phi * 1e-8 * e, 1.0, modes, sigma, -0.01 - 20.0j * sigma
