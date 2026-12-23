@@ -53,7 +53,7 @@ class Mors:
     tracks: str
         Stellar evolution track to be used. Choices: 'spada', 'baraffe'.
     age_now: float
-        Observed estimated age of the star [Gyr].
+        Observed estimated age of the star [Gyr]. The star has the spectrum of spectrum_source or star_path at this age.
     star_name: str
         Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).
     star_path: str
@@ -61,11 +61,9 @@ class Mors:
     spectrum_source: str
         Source of stellar spectra. Choices: 'solar', 'muscles', 'phoenix', 'none'.
     phoenix_FeH: float
-        Stellar metallicity [Fe/H] to be used for PHOENIX synthetic spectra,
-        if spectrum_source is 'phoenix'.
+        Stellar metallicity [Fe/H] of the PHOENIX spectra. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.
     phoenix_alpha: float
-        Alpha-element enhancement [alpha/Fe] to be used for PHOENIX synthetic spectra,
-        if spectrum_source is 'phoenix'.
+        Alpha-element enhancement [alpha/Fe] of the PHOENIX spectra, used as phoenix_FeH.
     phoenix_radius: float
         Stellar radius [R_sun]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     phoenix_log_g: float

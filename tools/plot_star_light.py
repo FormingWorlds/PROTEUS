@@ -2,17 +2,19 @@
 """Plot the light of stars of different mass and age, as a run with a `mors` star gets it.
 
 Usage:
-    python tools/plot_star_light.py --output output_files/star_light/ [--style dark]
+    python tools/plot_star_light.py --output output_files/star_light/ [--docs]
 
 Every curve comes from `proteus.star.photosphere.StarLight`, set up by `init_star` as in a run,
 so the script holds no formula of the spectrum. It needs the PHOENIX, solar, MUSCLES and named
-spectra and the evolution tracks in FWL_DATA. It writes a PDF, a PNG and a CSV with the numbers:
+spectra and the evolution tracks in FWL_DATA. It writes a CSV with the numbers, and a PDF and a
+PNG in the light and the dark style; with `--docs` it also writes the figures of
+docs/Explanations/star_light.md to docs/assets/star/. The figures:
     star_light_cool, star_light_warm  - spectra of 3 stars at 6 ages, PHOENIX spectrum today
     star_light_observed               - the same for 3 stars with an observed spectrum today
     star_light_joins                  - the steps at 300 nm and 2.5 um at an age of 10 Myr
     star_light_factor                 - the young Sun, and its flux over the flux today
 
-`tools/make_docs_figures.py` calls the `make_*` functions for the documentation pages.
+`tools/make_docs_figures.py` calls `make_run` for the tutorial docs/Tutorials/young_star.md.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import to_rgb
 
-from proteus.observe.common import planck_lambda
+from proteus.observe.common import planck_lambda, read_spectrum
 from proteus.star.photosphere import WL_PHOENIX_END, WL_PHOT, WL_XUV
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,11 +72,16 @@ def star_light(mass: float, source: str | None = 'phoenix', name: str = 'none', 
     return run.star_light
 
 
-def smooth(wl, fl, edges):
-    """Wavelength times mean flux [W m-2] between `edges` [nm], and the middle of each pair."""
+def light_between(wl, fl, edges):
+    """Light [erg s-1 cm-2] between each pair of `edges` [nm]."""
     total = np.append(0.0, np.cumsum(0.5 * (fl[1:] + fl[:-1]) * np.diff(wl)))
+    return np.diff(np.interp(edges, wl, total))
+
+
+def smooth(wl, fl, edges):
+    """Middle of each pair of `edges` [nm], and wavelength times mean flux there [W m-2]."""
     middle = np.sqrt(edges[1:] * edges[:-1])
-    return middle, middle * np.diff(np.interp(edges, wl, total)) / np.diff(edges) * 1e-3
+    return middle, middle * light_between(wl, fl, edges) / np.diff(edges) * 1e-3
 
 
 def _shade_parts(ax, empty: bool) -> None:
@@ -94,7 +101,7 @@ def _spectra(ax, light, empty: bool) -> dict:
     """Draw the spectrum of 1 star at AGES, in one hue from faint (young) to full (old)."""
     colour, surface = np.array(to_rgb('C1')), np.array(to_rgb(plt.rcParams['axes.facecolor']))
     edges, columns = np.geomspace(1.0, 1e6, 601), {}
-    for age, label, weight in zip(AGES, AGE_LABELS, np.linspace(0.3, 1.0, len(AGES))):
+    for age, label, weight in zip(AGES, AGE_LABELS, np.linspace(0.4, 1.0, len(AGES))):
         wl, fl = light.spectrum(age)
         middle, flux = smooth(wl, fl, edges)
         flux[middle < wl[0]] = np.nan
@@ -124,7 +131,7 @@ def _rows(stars: dict, empty: bool):
     return fig, table
 
 
-def make_grid(run_dirs, out_path, masses=(0.1, 0.3, 0.6)) -> dict:
+def make_grid(out_path, masses) -> dict:
     """Spectra of 3 stars of `masses` [M_sun] at 6 ages, with a PHOENIX spectrum today."""
     title = '{} M$_\\odot$: {} at 10 Myr, {} at 4.6 Gyr'
     stars = {title.format(m, *TYPES[m]): (m,) for m in masses}
@@ -133,7 +140,7 @@ def make_grid(run_dirs, out_path, masses=(0.1, 0.3, 0.6)) -> dict:
     return table
 
 
-def make_observed(run_dirs, out_path) -> dict:
+def make_observed(out_path) -> dict:
     """Spectra of 3 stars at 6 ages, with an observed spectrum today."""
     stars = {
         f'{name}, {star[0]:.2g} M$_\\odot$, today {1e3 * star[3]:.0f} Myr old': star
@@ -144,7 +151,7 @@ def make_observed(run_dirs, out_path) -> dict:
     return table
 
 
-def make_joins(run_dirs, out_path) -> dict:
+def make_joins(out_path) -> dict:
     """Steps at the 2 joins at 10 Myr: the factor at 300 nm for 2 stars with an observed spectrum,
     and the last PHOENIX value against the black body at 2.5 um for 0.1 and 1 solar mass."""
     fig, axes = plt.subplots(2, 2, figsize=(10.0, 8.0))
@@ -182,18 +189,19 @@ def make_joins(run_dirs, out_path) -> dict:
     return table
 
 
-def make_factor(run_dirs, out_path) -> dict:
+def make_factor(out_path) -> dict:
     """A star of 1 solar mass at 10 Myr: its light against that of the star of today, scaled to
     the same total, and the flux over the flux today per wavelength."""
     light, edges = star_light(1.0), np.geomspace(WL_PHOT, 1e4, 181)
     wl, young = light.spectrum(1e7)
     today = light.spectrum(4.567e9)[1]
     one = np.trapezoid(young, wl) / np.trapezoid(today, wl)
+    names = [f'{light.state(age).teff:.0f} K' for age in (4.567e9, 1e7)]
     middle, young = smooth(wl, young, edges)
     today = smooth(wl, today, edges)[1]
     fig, (left, right) = plt.subplots(1, 2, figsize=(10.0, 5.4))
-    left.plot(middle, one * today, '--', label='colour of today (5843 K)')
-    left.plot(middle, young, label='colour at 10 Myr (4433 K)')
+    left.plot(middle, one * today, '--', label=f'colour of today ({names[0]})')
+    left.plot(middle, young, label=f'colour at 10 Myr ({names[1]})')
     left.set(ylabel='Wavelength $\\times$ flux [W m$^{-2}$]')
     right.plot(middle, np.full(middle.size, one), '--')
     right.plot(middle, young / today)
@@ -215,6 +223,35 @@ def make_factor(run_dirs, out_path) -> dict:
     fig.savefig(out_path)
     return {'wavelength_nm': middle, 'one_factor_W_m2': one * today, 'star_W_m2': young,
             'factor': young / today}  # fmt: skip
+
+
+def make_run(run_dirs, out_path) -> None:
+    """Spectrum files of a run: 4 spectra, and 2 parts of the light against the age of the star."""
+    files = sorted((run_dirs[0] / 'data').glob('[0-9]*.sflux'), key=lambda f: float(f.stem))
+    rows = np.genfromtxt(run_dirs[0] / 'runtime_helpfile.csv', names=True)
+    ages = np.interp([float(f.stem) for f in files], rows['Time'], rows['age_star'])
+    spectra, fine = [read_spectrum(f) for f in files], np.geomspace(300.1, 1e4, 181)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10.0, 5.4))
+    for age in (3e6, 1e7, 2.5e7, 1e8):
+        i = np.abs(ages - age).argmin()
+        left.plot(*smooth(*spectra[i], fine), label=f'{ages[i] / 1e6:.0f} Myr')
+    light = np.array(
+        [light_between(*spectrum, [0.0, 700.0, 2500.0, 1e7]) for spectrum in spectra]
+    )
+    blue, _, infrared = 100 * light.T / light.sum(axis=1)
+    right.plot(ages / 1e6, blue, 'o-', ms=4, label='below 700 nm')
+    right.plot(ages / 1e6, infrared, 's-', ms=4, label=r'above 2.5 $\mu$m')
+    left.set(xscale='log', xlabel='Wavelength [nm]', xlim=(300, 1e4))
+    left.set(ylabel='Wavelength $\\times$ flux [W m$^{-2}$]')
+    left.set_xticks([300, 1000, 3000, 10000], ['300', '1000', '3000', '10$^4$'])
+    left.minorticks_off()
+    right.set(xscale='log', xlabel='Age of the star [Myr]', ylabel='Share of the light [%]')
+    right.set_ylim(0, None)
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    for ax, letter in ((left, 'a'), (right, 'b')):
+        ax.set_title(f'({letter})', fontsize=12, loc='left')
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.03), ncols=2, fontsize=11)
+    fig.savefig(out_path)
 
 
 FIGURES = {
@@ -241,18 +278,25 @@ def write_csv(path: Path, table: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--output', type=Path, required=True, help='folder of the figures')
-    parser.add_argument('--style', choices=('light', 'dark'), default='light')
+    parser.add_argument('--docs', action='store_true', help='also write docs/assets/star/')
     args = parser.parse_args()
     import proteus_mpl
+    from PIL import Image
 
-    proteus_mpl.use(args.style)
     args.output.mkdir(parents=True, exist_ok=True)
-    for name, (maker, options) in FIGURES.items():
-        for suffix in ('.pdf', '.png'):
-            table = maker([], args.output / f'{name}{suffix}', **options)
-            plt.close('all')
-        write_csv(args.output / f'{name}.csv', table)
-        print(args.output / name)
+    for style, end in (('light', ''), ('dark', '_dark')):
+        proteus_mpl.use(style)
+        for name, (maker, options) in FIGURES.items():
+            for suffix in ('.pdf', '.png'):
+                table = maker(args.output / f'{name}{end}{suffix}', **options)
+                plt.close('all')
+            write_csv(args.output / f'{name}.csv', table)
+            if args.docs:
+                target = ROOT / 'docs' / 'assets' / 'star' / f'{name}{end}.avif'
+                target.parent.mkdir(exist_ok=True)
+                with Image.open(args.output / f'{name}{end}.png') as image:
+                    image.convert('RGB').save(target, quality=60)
+            print(args.output / f'{name}{end}')
 
 
 if __name__ == '__main__':

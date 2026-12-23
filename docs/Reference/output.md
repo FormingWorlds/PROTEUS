@@ -21,6 +21,8 @@ output/<run_name>/
         ...
     data/                   # Module-specific output files
         <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
+        <time>.sflux        # Stellar spectrum from this time on, at the distance of the planet
+        -1.sflux            # Stellar spectrum of today at 1 au (star.module = "mors")
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
@@ -37,6 +39,20 @@ output/<run_name>/
 `<source>` is `outgas`, `profile`, or `offchem`, depending on
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
+
+## Stellar spectrum files
+
+`data/<time>.sflux` is a text file with 1 header line and 2 columns: the wavelength in nm, increasing, and the flux in erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$ at the planet.
+The distance is the flux-weighted distance of the orbit, `star_spec_dist`.
+A run writes a new file when `params.dt.starspec` years have passed, or when the star changes its effective temperature by more than 50 K or its $\log_{10} g$ by more than 0.1 (`star.module = "mors"`).
+
+For a star with an evolution track:
+
+- the sum of the flux over all wavelengths is the bolometric flux of the track at the age of the star, without `star.bol_scale`;
+- the file reaches 1 mm. Where the spectrum of today ends earlier, a black body continues it, and the header names the wavelength: `black body above 2.49977583e+03 nm`;
+- the file starts at 300 nm for `spectrum_source = "phoenix"`, and at the first wavelength of the observed spectrum otherwise.
+
+`data/-1.sflux` is the spectrum of today at 1 au, before any change with age. [The light of the star](../Explanations/star_light.md) explains how the files are made.
 
 ## Orbit snapshots
 

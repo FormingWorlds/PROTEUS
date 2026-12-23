@@ -186,3 +186,11 @@ runs = [
 ]
 maker = "tools/plot_chili_comparison.py:make_figure"
 args = { fig_id = "chili_grid_solidification", chili_repo = "{chili_repo}", grid_dir = "{runs}" }
+
+# Run of input/tutorials/tutorial_young_star.toml.
+[[figure]]
+id = "young_star_light"
+page = "young_star.md"
+asset = "docs/assets/star/young_star_light"
+runs = ["tutorial_young_star"]
+maker = "tools/plot_star_light.py:make_run"

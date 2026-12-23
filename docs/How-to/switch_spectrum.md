@@ -20,6 +20,13 @@ each option and when to use it.
 When in doubt, use `"phoenix"`. It covers the widest range of stellar
 parameters and is downloaded automatically.
 
+Each source gives the spectrum of the star **today**, at the age
+`star.mors.age_now`. At any other age PROTEUS changes the brightness and the
+colour with the evolution track, for each of the 4 sources:
+[The light of the star](../Explanations/star_light.md) explains how. This step
+uses the PHOENIX library, so every star needs the PHOENIX files of its
+composition ([download](#downloading-phoenix-spectra)).
+
 With `spectrum_source = "none"`, PROTEUS looks up `star_name` in MUSCLES, then
 solar, then the named-star spectra (for example `toi561`).
 
@@ -35,7 +42,10 @@ Use this when your host star is the Sun (modern or at a past/future age).
     star_name       = "sun"       # modern NREL solar spectrum
 ```
 
-To use a **young or future Sun**, choose one of the
+For a run that starts with a young Sun, keep the modern spectrum and set
+`star.age_ini`: PROTEUS makes the young spectrum. Set a spectrum of another age
+only together with `age_now` of the same age. To use a published
+**young or future Sun**, choose one of the
 [VPL spectra](https://live-vpl-test.pantheonsite.io/models/evolution-of-solar-flux/)
 by Claire et al. (2012)[^cite-claire2012]:
 

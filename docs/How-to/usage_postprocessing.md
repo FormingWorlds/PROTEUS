@@ -44,7 +44,7 @@ A value selects **every** row at which its column reaches it or crosses it, in e
 
 With a list or a table, the run writes an atmosphere snapshot, and the helpfile, on each step that reaches a target, besides those it writes every `params.out.write_mod` steps, so each target has a snapshot of its own. A run made before this, or a target reached during the initialisation steps, uses the latest snapshot before the target instead, with a warning.
 
-The chemistry of a snapshot uses the stellar spectrum that the climate of that snapshot used. A new spectrum is written every `params.dt.starspec` years, so set that interval short enough for the targets you choose.
+The chemistry of a snapshot uses the stellar spectrum that the climate of that snapshot used. A new spectrum is written every `params.dt.starspec` years, and earlier when a star with an evolution track changes its temperature or gravity ([when a run makes a new spectrum](../Explanations/star_light.md#when-a-run-makes-a-new-spectrum)). Set that interval short enough for the targets you choose.
 
 ### Initial composition: `atmos_chem.vulcan.ini_mix`
 

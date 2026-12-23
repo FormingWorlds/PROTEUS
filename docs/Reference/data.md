@@ -165,7 +165,10 @@ Med-resolution synthetic spectra from the PHOENIX library, stored under
 subdirectory corresponds to one metallicity-alpha combination
 (e.g. `FeH-0.5_alpha+0.0/`). The Zenodo record holds one zip archive per
 combination. PROTEUS fetches only the archive that a run needs, checks it
-against the committed checksum, and unpacks it next to the archive.
+against the committed checksum, and unpacks it next to the archive. Each star
+with `star.module = "mors"` needs the archive of its composition, also a star
+with an observed spectrum: the library sets how the spectrum
+[changes with age](../Explanations/star_light.md).
 
 Parameters defining the PHOENIX grid:
 
@@ -178,8 +181,9 @@ Parameters defining the PHOENIX grid:
 | Alpha enhancement | `phoenix_alpha` | \[α/Fe\] dex | 0.0 (solar) |
 
 Any parameter set to `"none"` in the config is derived from the MORS
-stellar evolution tracks using `star.mass`. Grid inputs are automatically
-rounded to the nearest available grid point.
+stellar evolution tracks using `star.mass`. The metallicity and the alpha
+enhancement are rounded to the nearest grid point. In effective temperature and
+surface gravity PROTEUS interpolates between the files.
 
 ### Custom stellar spectrum
 

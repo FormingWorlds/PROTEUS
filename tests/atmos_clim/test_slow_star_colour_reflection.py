@@ -25,7 +25,7 @@ ROOT = Path(__file__).parents[2]
 TOLERANCE = 0.015  # the PHOENIX file next to the star is up to 0.010 off
 
 # Volume mixing ratios, and the reflected share of the same column under the PHOENIX file next to
-# the Teff and log g of the star (4000 K, 4.5), with the light of SOCRATES above 2.5 um
+# the star (LTE_T03700_logg4.00 for 3698 K and log g 4.25), with a black body above 2.5 um
 COLUMNS = {
     'H2': ({'H2': 0.9, 'N2': 0.1}, 0.2748),
     'H2O': ({'H2O': 0.9, 'N2': 0.1}, 0.0206),
