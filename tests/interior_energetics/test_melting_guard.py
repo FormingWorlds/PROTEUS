@@ -448,6 +448,27 @@ def test_a_refused_file_leaves_the_derived_curves_as_they_are(tmp_path, P_liq, T
     assert [(tmp_path / f).read_text() for f in names] == before
 
 
+def test_a_cut_between_the_two_curves_leaves_no_range(tmp_path, monkeypatch):
+    """With a new solidus next to an old liquidus, neither the old nor the new range is right."""
+    _write_eos_tables(tmp_path)
+    _derive(tmp_path, {'solidus': [0.0, 500.0], 'liquidus': [0.0, 500.0]})
+    assert mg.read_limits(str(tmp_path))['valid_to'] == pytest.approx(500.0 * GPA)
+    replace = wrapper.os.replace
+
+    def cut(source, target):
+        if 'liquidus' in target:
+            raise OSError('cut')
+        replace(source, target)
+
+    monkeypatch.setattr(wrapper.os, 'replace', cut)
+    rows = [0.0, 300.0]
+    with pytest.raises(OSError, match='cut'):
+        _derive(tmp_path, {'solidus': rows, 'liquidus': rows})
+    ends = {c: np.loadtxt(tmp_path / f'{c}_P-S.dat')[-1, 0] for c in ('solidus', 'liquidus')}
+    assert ends == {'solidus': pytest.approx(300.0), 'liquidus': pytest.approx(500.0)}
+    assert mg.read_limits(str(tmp_path)) is None
+
+
 @pytest.mark.physics_invariant
 def test_a_descending_file_gives_the_curve_of_the_sorted_file(tmp_path):
     """The derived entropy table does not depend on the row order of the P-T file."""
@@ -658,7 +679,7 @@ def test_the_pressure_of_the_solver_is_checked_on_every_structure(
     """Aragog gives its basic nodes, whatever P_cmb the row holds; SPIDER writes P_cmb."""
     limits = {'set': 'my_set', 'valid_from': 0.0, 'valid_to': 397.0 * GPA, 'reason': 'r'}
     mg.write_limits(str(tmp_path), limits)
-    solver = P_aragog and SimpleNamespace(_P_basic_flat=np.array([P_aragog, 0.0]) * GPA)
+    solver = P_aragog and SimpleNamespace(_P_basic_flat=np.array([P_aragog, 1.0e-4]) * GPA)
     dirs, row = {'spider_eos_dir': str(tmp_path)}, {'P_cmb': P_cmb * GPA}
     config = _run_config(module, energetics=energetics)
     message = _stop(mg.check_solver, dirs, row, config, solver)

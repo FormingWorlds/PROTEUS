@@ -6933,6 +6933,39 @@ def test_the_loop_checks_the_pressure_of_the_solver_after_its_step(
     assert p.directories['spider_eos_dir'] == str(tmp_path / 'data' / 'spider_eos')
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'energetics, mesh_gpa, stops',
+    [('spider', 398.0, True), ('spider', 390.0, False), ('aragog', 398.0, False)],
+)
+def test_resume_checks_the_mesh_file_that_spider_takes(tmp_path, energetics, mesh_gpa, stops):
+    """A solve that fails keeps the row (390 GPa) of the last step, so the pressure of the mesh
+    file is known only from the file. Aragog does not read this file on the Zalmoxis structure."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+    from proteus.interior_struct.zalmoxis import write_spider_mesh_file
+
+    p = _resumed_run_with_melting_curves(tmp_path, 'my_set', energetics)
+    p.config.interior_struct.module = 'zalmoxis'
+    P = np.array([mesh_gpa, 200.0, 1.0e-4]) * 1e9
+    write_spider_mesh_file(
+        str(tmp_path), np.array([4.0e6, 5.5e6, 7.0e6]), P, np.full(3, 5e3), np.full(3, 15.0), 5
+    )
+    hf_all = _make_resume_checkpoint_df()
+    hf_all['P_cmb'] = 390.0e9
+
+    def failed_solve(dirs, config, hf_all, hf_row, interior_o, **kwargs):
+        interior_o.aragog_solver = None
+
+    step = MagicMock(side_effect=failed_solve)
+    error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
+    with (
+        patch.object(type(p), '_resync_zalmoxis_mesh'),
+        error if stops else nullcontext(),
+    ):
+        _run_resumed_loop_until_stop(p, hf_all, step, _StopAfterAtmosphereCall)
+    assert step.call_count == int(not stops)
+
+
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
     escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call (with
