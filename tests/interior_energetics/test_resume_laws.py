@@ -1051,17 +1051,21 @@ def test_a_missing_record_leaves_the_core_temperature_law_unchecked(tmp_path, ca
     assert 'adiabat_mode' not in caplog.text
 
 
-@pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize(
+    'module, lost', [('aragog', 'settings'), ('aragog', 'section'), ('spider', 'aragog table')]
+)
 def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivity(
-    tmp_path, module
+    tmp_path, module, lost
 ):
-    """An Aragog record without the 3 settings, and a SPIDER record without an Aragog table,
-    resume under 'exact' and refuse the law of pressure."""
+    """An Aragog record without the 3 settings or with a number in place of the section, and a
+    SPIDER record without an Aragog table, resume under 'exact' and refuse the law of pressure."""
     core = {'core_bc': 'energy_balance', 'module': module}
     out = _core_run(tmp_path, **core)
     record = tomlkit.parse((out / 'init_coupler.toml').read_text())
-    if module == 'spider':
+    if lost == 'aragog table':
         del record['interior_energetics']['aragog']
+    elif lost == 'section':
+        record['interior_energetics']['aragog']['core_module'] = 3
     else:
         for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
             del record['interior_energetics']['aragog']['core_module'][key]
