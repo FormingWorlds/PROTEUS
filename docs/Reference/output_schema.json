@@ -30616,7 +30616,7 @@
     {
       "name": "esc_energy_ratio",
       "unit": "1",
-      "description": "power that a boil-off or Roche-lobe loss needs over the power of star and interior, 0 for other branches and without loss",
+      "description": "power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [
@@ -30634,7 +30634,8 @@
         }
       ],
       "consumers": [
-        "escape"
+        "escape",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -31434,7 +31435,6 @@
       ],
       "consumers": [
         "atmos_clim",
-        "escape",
         "orbit"
       ],
       "consumers_possible": []

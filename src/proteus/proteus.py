@@ -1173,6 +1173,8 @@ class Proteus:
                 replay_impacts=self.config.accretion.module is not None,
             )
 
+            self.escape_energy_warned = bool((self.hf_all['esc_energy_ratio'] > 1.0).any())
+
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':
                 from proteus.interior_struct.zalmoxis import restore_dissolved_target

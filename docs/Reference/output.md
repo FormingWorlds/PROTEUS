@@ -1251,7 +1251,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_base_clamp_dex` | `1` | decades between the wind base and the level used | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_profile_source` | `1` | column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_flags` | `1` | dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
-| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior, 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape |
+| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape, main loop |
 | `esc_graphite_kg` | `kg` | carbon escape left as graphite over a frozen mantle | `outgas/fractionated_debit.py` | always | outgas |
 
 ### Climate quantities
@@ -1312,7 +1312,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `wtg_surf` | `1` | Weak temperature gradient parameter at the surface | `atmos_clim/wrapper.py` | always |   |
 | `roche_limit` | `m` | Roche limit, orbital distance | `orbit/wrapper.py` | always | orbit, utils |
 | `breakup_period` | `s` | Critical day length | `orbit/wrapper.py` | always | orbit, utils |
-| `hill_radius` | `m` | Hill radius, radial distance | `orbit/wrapper.py` | always | atmos_clim, escape, orbit |
+| `hill_radius` | `m` | Hill radius, radial distance | `orbit/wrapper.py` | always | atmos_clim, orbit |
 | `roche_limit_sat` | `m` | Roche limit, orbital distance for the satellite | `orbit/wrapper.py` | always | orbit, utils |
 | `breakup_period_sat` | `s` | Critical day length for satellite | `orbit/wrapper.py` | always | orbit, utils |
 

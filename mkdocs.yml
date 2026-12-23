@@ -86,6 +86,7 @@ nav:
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
+          - Power that a gas loss needs (energy.py): Validation/escape/energy.md
       - Interior chemistry:
               - Pressure term of the Fe3+/Fe2+ equilibria (eos_deng.py): Validation/interior_chem/eos_deng.md
               - Melt Fe3+/Fe2+ against Schaefer et al. 2024 (redox.py): Validation/interior_chem/redox.md

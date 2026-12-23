@@ -164,21 +164,25 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 ### Does a fast loss have enough energy?
 
-ZEPHYRUS sets no energy limit on 2 regimes: boil-off and Roche-lobe overflow. These rates follow from the gas alone and can ask for more power than the planet has. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand:
-
-$$
-\frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \frac{R_\mathrm{int}}{r_\mathrm{H}}
-$$
-
-$\dot M$ is the escape rate, and the bracket is the energy that 1 kg of gas needs. The first term lifts it from the surface, at the radius $R_\mathrm{int}$ of a planet of mass $M$, to the Hill radius $r_\mathrm{H}$, with the help of the tide of the star (Erkaev et al. 2007[^cite-erkaev2007]). The second brings it to its sound speed $c_s$. The third is the heat that it gives off as it cools from the surface temperature $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$. The power at hand is all starlight $F_\mathrm{ins}$ on a disc of the Hill radius, plus the interior heat flux $F_\mathrm{int}$.
+ZEPHYRUS sets no energy limit on boil-off and on the loss through the inner Lagrange point. These 2 rates follow from the gas alone and can ask for more power than there is. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand. It changes no rate.
 
 **Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.76 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.5 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
 
-- The ratio is 0 without escape, in every other regime, under the `el` scheme, and where the heat of the gas pays for the whole lift.
-- The heat capacity $c_p$ of each level comes from AGNI. JANUS and the isothermal column that replaces a missing one use the constant value of a diatomic gas, $\tfrac{7}{2} k / m$ with the mean particle mass $m$ of the lowest level.
-- Heat of condensation is not counted, and $\dot M$ is the rate before the limit on the loss of 1 step.
+$$
+\frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \min \left( \frac{R_\mathrm{int}}{r_\mathrm{H}}, 1 \right)
+$$
 
-**Where this is checked.** [The power that a fast loss needs follows from the first law](../Validation/escape/dispatcher.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law).
+$\dot M$ is the escape rate (kg s$^{-1}$), and the bracket is the energy that 1 kg of gas needs (J kg$^{-1}$):
+
+- **Lift.** The gas rises from the surface, at the radius $R_\mathrm{int}$, to the Hill radius $r_\mathrm{H}$ (m) of a planet of mass $M$ (kg). $G$ is the gravitational constant. The pull of the star helps, as in Erkaev et al. (2007)[^cite-erkaev2007].
+- **Speed.** It reaches its sound speed $c_s$ (m s$^{-1}$).
+- **Heat.** It cools from the surface temperature $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ (K) and gives off heat. $c_p$ is its heat capacity (J kg$^{-1}$ K$^{-1}$). AGNI gives $c_p$ of each level. JANUS and the isothermal stand-in column use the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$. Heat of condensation is not counted.
+
+The power at hand is all starlight $F_\mathrm{ins}$ on a disc of the Hill radius, plus the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface. An interior that takes up heat counts as 0.
+
+The ratio is 0 without escape, for every rate with an energy limit of its own, for hydrostatic escape, and where the heat pays for the lift and the speed. It takes the rate before the limit on the loss of 1 step.
+
+**Where this is checked.** [The power that a fast loss needs follows from the first law](../Validation/escape/energy.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law).
 
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 

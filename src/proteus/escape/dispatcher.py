@@ -405,6 +405,7 @@ def _no_escape(hf_row: dict) -> float:
         'esc_profile_source',
         'esc_base_clamp_dex',
         'esc_flags',
+        'esc_energy_ratio',
     ):
         hf_row[key] = 0.0
     for key in (
@@ -466,9 +467,7 @@ def run_dispatcher(
     result = dispatch(inputs)
     store_result(hf_row, result, source)
     cp = None if source == PROFILE_ISOTHERMAL else atmos_o.escape_profile.get('cp')
-    hf_row['esc_energy_ratio'] = energy_ratio(
-        inputs, result, float(hf_row['hill_radius']), float(hf_row['T_surf']), cp
-    )
+    hf_row['esc_energy_ratio'] = energy_ratio(inputs, result, float(hf_row['T_surf']), cp)
 
     raised = [
         k if result.flags[k] is True else f'{k}={result.flags[k]}'

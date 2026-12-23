@@ -34,7 +34,8 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
     vmr : dict
         Gas name to its volume mixing ratio per level.
     cp : array_like or None
-        Specific heat capacity at constant pressure [J kg-1 K-1] per level.
+        Specific heat capacity at constant pressure [J kg-1 K-1] per level. It
+        feeds a diagnostic only, so an unusable one is left out, not refused.
 
     Returns
     -------
@@ -53,9 +54,8 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
     r = np.asarray(r, dtype=float)
     T = np.asarray(T, dtype=float)
     gases = {g: np.asarray(x, dtype=float) for g, x in vmr.items()}
-    cp = np.full(len(p), np.nan) if cp is None else np.asarray(cp, dtype=float)
     n = len(p)
-    if any(len(x) != n for x in (r, T, cp, *gases.values())):
+    if len(r) != n or len(T) != n or any(len(x) != n for x in gases.values()):
         raise ValueError('atmosphere column arrays differ in length')
 
     order = np.argsort(-p, kind='stable')
@@ -81,9 +81,10 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
     if not out_vmr:
         raise ValueError('atmosphere column holds no gas')
     column = {'p': p[keep], 'r': r[keep], 'T': T[keep], 'vmr': out_vmr}
-    cp = cp[order][keep]
-    if np.all(np.isfinite(cp) & (cp > 0.0)):
-        column['cp'] = cp
+    if np.shape(cp) == p.shape:
+        cp = np.asarray(cp, dtype=float)[order][keep]
+        if np.all(np.isfinite(cp) & (cp > 0.0)):
+            column['cp'] = cp
     return column
 
 
@@ -170,7 +171,7 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
     # cp is per kg in an AGNI snapshot and per mole in a JANUS one.
-    cp = data['cp'] if module == 'agni' else None
+    cp = data.get('cp') if module == 'agni' else None
     return column_from_arrays(data['p'], r, data['t'], vmr, cp=cp)
 
 

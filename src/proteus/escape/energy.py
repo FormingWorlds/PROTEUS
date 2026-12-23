@@ -27,8 +27,9 @@ OUTFLOW_KEYS = {
 def gas_heat(profile, T_surf: float, T_out: float, cp=None) -> float:
     """Heat that the gas gives off between the surface and the outflow [J kg-1].
 
-    The integral of cp dT along the column, from the surface temperature to the
-    outflow temperature. The lowest and the top level hold cp beyond the column.
+    Minus the integral of cp dT from the surface temperature up the column, to
+    the point where the gas first reaches the outflow temperature. cp is linear
+    in T between 2 levels. The lowest and the top level hold it beyond the column.
 
     Parameters
     ----------
@@ -43,31 +44,36 @@ def gas_heat(profile, T_surf: float, T_out: float, cp=None) -> float:
     """
     if cp is None:
         return 3.5 * const_k / profile.mmw[0] * (T_surf - T_out)
+    if T_surf == T_out:
+        return 0.0
     T = np.concatenate(([T_surf], profile.T, [T_out]))
-    return -float(np.trapezoid(np.concatenate((cp[:1], cp, cp[-1:])), T))
+    cp = np.concatenate((cp[:1], cp, cp[-1:]))
+    end = np.argmax((T - T_out) * (T_surf - T_out) <= 0.0)  # first point at or beyond T_out
+    pair = slice(end - 1, end + 1)
+    cp_out = cp[end - 1] + (cp[end] - cp[end - 1]) * (T_out - T[end - 1]) / np.diff(T[pair])[0]
+    return -float(np.trapezoid(np.append(cp[:end], cp_out), np.append(T[:end], T_out)))
 
 
-def energy_ratio(inputs, result, r_hill: float, T_surf: float, cp=None) -> float:
+def energy_ratio(inputs, result, T_surf: float, cp=None) -> float:
     """Power that the loss needs over the power at hand [1].
 
     First law for 1 kg of gas in a steady stream, from rest at the surface to the
-    sound speed at the Hill radius::
+    sound speed at the Hill radius r_H of the whole planet::
 
-        need = (G M / r_H) (1/x + x^2/2 - 3/2) + c_s^2 / 2 - (heat of the gas),  x = R_int / r_H
-        ratio = rate * need / (pi r_H^2 F_ins + 4 pi R_int^2 F_int)
+        need = (G M / r_H) (1/x + x^2/2 - 3/2) + c_s^2 / 2 - (heat of the gas)
+        ratio = rate * need / (pi r_H^2 F_ins + 4 pi R_int^2 F_int),  x = min(R_int / r_H, 1)
 
     The first term is the lift in the potential of the planet with the stellar
     tide, on the line to the star (Erkaev et al. 2007). The power at hand is an
-    upper limit: it takes all starlight on the disc of the Hill radius.
+    upper limit: it takes all starlight on the disc of the Hill radius, and an
+    interior that takes up heat counts as 0.
 
     Parameters
     ----------
     inputs : zephyrus.EscapeInputs
-        Planet state that the dispatcher read.
+        Planet state that the dispatcher read, with its lower limit on both fluxes.
     result : zephyrus.EscapeResult
         Its verdict.
-    r_hill : float
-        Hill radius [m].
     T_surf : float
         Surface temperature [K].
     cp : numpy.ndarray or None
@@ -76,13 +82,16 @@ def energy_ratio(inputs, result, r_hill: float, T_surf: float, cp=None) -> float
     Returns
     -------
     ratio : float
-        0 without loss, for the branches with a limit of their own, and where the
-        heat of the gas pays for the whole lift.
+        0 without loss, for the rates with an energy limit of their own, and
+        where the heat of the gas pays for everything.
     """
-    if result.rate_branch not in OUTFLOW_KEYS or result.mdot <= 0.0:
+    limited = result.rate_branch not in OUTFLOW_KEYS or 'bolometric_residual' in result.flags
+    if limited or result.mdot <= 0.0:
         return 0.0
     block, key_T, key_c = OUTFLOW_KEYS[result.rate_branch]
-    T_out, c_s = (result.diagnostics[block][key] for key in (key_T, key_c))
+    outflow = result.diagnostics[block]
+    T_out, c_s = outflow[key_T], outflow[key_c]
+    r_hill = result.diagnostics['roche']['R_hill_periapsis']
     x = min(inputs.R_p / r_hill, 1.0)
     lift = const_G * inputs.M_p / r_hill * (1.0 / x + 0.5 * x**2 - 1.5)
     need = lift + 0.5 * c_s**2 - gas_heat(inputs.profile, T_surf, T_out, cp)
@@ -104,7 +113,7 @@ def warn_energy_ratio(hf_row: dict) -> bool:
     if not ratio > 1.0:
         return False
     log.warning(
-        'At %.4g yr the gas loss needs %.3g times the power that star and interior give. '
+        'At %.4g yr the gas loss needs more power than star and interior give (%.3g times). '
         'It is too fast, so do not read its duration as a result. '
         'See esc_energy_ratio for the later steps',
         hf_row['Time'],

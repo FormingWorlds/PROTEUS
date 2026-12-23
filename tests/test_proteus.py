@@ -2237,6 +2237,7 @@ def test_resume_walks_back_past_an_impact_step_to_its_own_structure(tmp_path):
             'F_atm': 100.0,
             'M_accreted_rock': [0.0] * 6 + [0.05 * M_earth],
             'n_impacts_applied': [0.0] * 6 + [1.0],
+            'esc_energy_ratio': 0.0,
         }
     )
     data = tmp_path / 'data'
