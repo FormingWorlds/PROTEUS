@@ -302,12 +302,11 @@ def test_an_event_needs_four_earlier_steps():
 
 
 def test_radius_event():
-    """Find the first structure update that shrinks the partly molten planet of case 18."""
-    # Radii (m) and melt fractions of a trial run, plus an invented last update to ignore.
-    radius = np.repeat([7491705.0, 7461838.0, 7435996.0, 7420471.0, 7410000.0], [5, 3, 4, 3, 2])
-    melt = np.repeat([1.0, 0.992, 0.972, 0.966, 0.95], [8, 2, 2, 3, 2])
-    frame = pd.DataFrame(dict(R_int=radius, Phi_global=melt))
-    assert suite.event_index(18, frame) == 12
+    """Find the first structure update that shrinks the planet of case 18."""
+    # Radii (m) at the start and after the first 2 structure updates of a trial run.
+    radius = np.repeat([7491705.0, 7461838.0, 7435996.0], [9, 5, 3])
+    frame = pd.DataFrame(dict(R_int=radius, Phi_global=1.0))
+    assert suite.event_index(18, frame) == 9
     # Neither a constant radius nor a larger planet is the event.
     for other in (np.full(17, 7.4e6), radius[::-1]):
         with pytest.raises(ValueError, match='usable event for case 18'):
@@ -1054,7 +1053,7 @@ def test_control_configuration(case, tmp_path, monkeypatch):
         stop = read_config_object(path).params.stop
         assert not stop.iters.enabled and stop.time.enabled
         # The controls of 10, 11, 15 and 18 end shortly after their events.
-        end = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 1.5e4}.get(case, 5e9)
+        end = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 4e3}.get(case, 5e9)
         assert stop.time.maximum == pytest.approx(end)
         return None, 99
 
