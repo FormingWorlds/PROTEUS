@@ -298,8 +298,8 @@ The first appears when no mesh file of the earlier structure is left. The second
 
 The magma temperature can change its course at the resume row although the resume gives no error.
 One cause is another version of Aragog.
-No setting selects how Aragog computes the separation flux at a face between 2 cells, so the resume does not check it, and the installed version computes it from the first resumed step on.
-Aragog takes this flux from the melt fractions of both cells ([Settling of crystals](https://proteus-framework.org/aragog/Explanations/separation_flux.html)), so a mush below clear melt gives it no heat.
+No setting selects how Aragog computes the separation flux at a face between 2 cells, so the resume does not check it. From the first resumed step on, the installed version computes it.
+Aragog takes this flux from the melt fractions of both cells ([Settling of crystals](https://proteus-framework.org/aragog/Explanations/separation_flux.html)), so a mush below clear melt gives it no heat by separation.
 A version that takes the flux at the face state moves heat into the clear melt.
 The [validation page](../Validation/interior_energetics/separation_flux.md#the-clear-magma-of-a-coupled-run) shows 2 planets with both fluxes.
 To compare a resumed run with a new run, start it again from t = 0 with the same version.

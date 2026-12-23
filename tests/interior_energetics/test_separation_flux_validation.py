@@ -24,7 +24,7 @@ CONFIG = _ROOT / 'tools' / 'verification' / 'separation_flux' / 'cold.toml'
 # the 2 cells, for the states at 39,392 and 39,655 yr [W/m^2]; and their melt fractions.
 DEPOSIT_FLUX = (1649.8816, 1582.4343)
 DEPOSIT_CELLS = ((0.7979462114, 0.9119755677), (0.7933795267, 0.9077972276))
-# Lower and upper melt fraction of cells on 1 side of the peak of the law, at about 0.855.
+# Lower and upper melt fraction of cells on 1 side of the peak of the law, at about 0.852.
 ONE_SIDE = ((0.70, 0.80), (0.80, 0.75), (0.88, 0.94), (0.95, 0.90))
 
 
