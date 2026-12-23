@@ -1198,7 +1198,7 @@ def GetHelpfileKeys():
         'struct_ref_Phi',           # Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition [1]
         'struct_ref_w_H2O_liquid',  # dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
         'struct_ref_w_H2_liquid',   # dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
-        'struct_slide_q',           # position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and in a run without slide_between_updates [1]
+        'struct_slide_q',           # position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with an accepted structure update and in a run that never used slide_between_updates [1]
 
         # Temperatures
         'T_surf',           # global surface temperature [K]

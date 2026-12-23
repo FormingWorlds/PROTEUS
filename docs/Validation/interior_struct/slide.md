@@ -11,7 +11,7 @@ If the moved grid were wrong, the pressure in the mantle and in the core would b
 
 ## Source under test
 
-`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction.
+`src/proteus/interior_struct/slide.py`: the function `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction. Both cases give the surface pressure to the code. They do not check how PROTEUS predicts it for the end of a step.
 
 ## A surface load moves the pressure at each depth by the load
 
@@ -60,7 +60,7 @@ The melt fraction falls by the same amount twice, so the position $q$ must be 1 
 ![Radius change since the last solve against mantle mass fraction](../../assets/validation/interior_struct_slide_radius.svg#only-light){ width="80%" }
 ![Radius change since the last solve against mantle mass fraction](../../assets/validation/interior_struct_slide_radius_dark.svg#only-dark){ width="80%" }
 
-**How to read the plots.** The x-axis is the mantle mass fraction: 0 is the CMB and 1 the surface. The y-axis is the change since the second solve, of the pressure in GPa and of the radius in km. The line is the exact planet at $x = 0.996$. Circles and crosses are the moved grid, with 70 and 53 nodes in the first solve. The dotted line is a grid that stays at the last solve. A pass in radius means that the circles and crosses lie on the line. In pressure they lie up to 1 % below it at the CMB, which is the known limit below.
+**How to read the plots.** The x-axis is the mantle mass fraction: 0 is the CMB and 1 the surface. The y-axis is the change since the second solve, of the pressure in GPa and of the radius in km. The line is the exact planet at $x = 0.996$. Circles and crosses are the moved grid, with 70 and 53 nodes in the first solve. The dotted line is a grid that stays at the last solve. A pass in radius means that the circles and crosses lie on the line. In pressure the first circle, at the CMB, lies 1.0 % below the line, which is the known limit below. The test compares the radius and the repeated pressure change at all nodes, and the exact pressure change at the CMB.
 
 **Known limit.** The code repeats the pressure change in a straight line, and the exact law is a power law. At the CMB the moved grid therefore misses 1.0 % of the exact pressure change, and the test allows 2 %. In a run the contraction can also slow down or speed up, which this case does not test.
 

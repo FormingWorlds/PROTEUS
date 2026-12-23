@@ -4901,7 +4901,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step of the next one. True needs the zalmoxis structure with `update_interval > 0`, and the aragog interior with `scalar_gravity_override = false`.",
+      "description": "Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step after the next one. True needs the zalmoxis structure with `update_interval > 0`, and the aragog interior with `scalar_gravity_override = false`.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 6,

@@ -237,7 +237,7 @@ class Zalmoxis:
         The surface pressure moves the pressure of all layers, and the
         contraction of the last interval goes on with the global melt
         fraction, at most twice. False keeps the grid of the last update,
-        so all of the contraction enters the energy budget in the step of
+        so all of the contraction enters the energy budget in the step after
         the next one. True needs the zalmoxis structure with
         `update_interval > 0`, and the aragog interior with
         `scalar_gravity_override = false`.

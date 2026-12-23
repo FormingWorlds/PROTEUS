@@ -10,25 +10,27 @@ The option is off by default. It needs the zalmoxis structure with `update_inter
 
 A mantle that freezes contracts, so the pressure in the planet rises. A higher pressure heats a layer that keeps its entropy, as a bicycle pump heats air. The core and the deep mantle feel this heating at all times.
 
-Without the option, the grid keeps the radii and the pressures of the last solve. The next solve brings the whole contraction of the interval in one step, and with it all of the heating. The temperature at the core-mantle boundary (CMB) then jumps in that row. The energy is right over a full interval, but it comes too late.
+Without the option, the grid keeps the radii and the pressures of the last solve. The next solve brings the whole contraction of the interval at once. The interior takes the new pressures in the step after the solve, and with them all of the heating of the interval. The temperature at the core-mantle boundary (CMB) then jumps in 1 row.
 
 The surface has a similar error. The melt at the top of the mantle follows an adiabat that starts at the surface pressure. With an old surface pressure in the grid, the surface temperature is too low while the atmosphere grows, and too high while it escapes. This error changes the heat loss of the planet.
 
 ## Which state the grid belongs to
 
-The interior needs the grid at the end of its step, but the melt fraction $\Phi$ and the surface pressure $P_s$ are known only at the start. PROTEUS continues their last change over the real step, the first-order predictor of Piperno & Farhat (2000)[^cite-pipernofarhat2000]. It reads the change over at least half of the step, so a very short last row cannot give a wild value. The predicted $\Phi$ stays between 0 and 1. A planet without an atmosphere has $P_s$ = 1 atm in the grid.
+The interior needs the grid at the end of its step, but the melt fraction $\Phi$ and the surface pressure $P_s$ are known only at the start. PROTEUS continues their last change over the real step, the first-order predictor of Piperno & Farhat (2000)[^cite-pipernofarhat2000]. It reads the change from the last row that is at least half a step old, so a very short row cannot give a wild value. Rows before the last giant impact do not count. Without such a row the present values stay. The predicted $\Phi$ stays between 0 and 1. A planet without an atmosphere has $P_s$ = 1 atm in the grid.
 
-The surface pressure is the weight of the atmosphere on 1 m², $P_s = M_\mathrm{atm}\, g / (4 \pi R^2)$, with the mass of the atmosphere $M_\mathrm{atm}$, the gravity $g$ and the planet radius $R$. The mass grows or falls smoothly, but a structure solve corrects $R$ and $g$ in one row, and $P_s$ jumps with them. PROTEUS therefore continues the mass: it continues the change of $M_\mathrm{atm}$ in the last rows, multiplies the pressure of the row by the ratio of the new mass to the old one (between 1/2 and 2), and converts the result to the radius of the moved grid. In GJ 9827 d with steps of 100,000 yr, a straight line through the pressures themselves ends 80 bar too low in the step after a solve, and the surface temperature is 0.8 K too low there; with the mass, the pressure is right to 1 bar.
+The surface pressure is the weight of the atmosphere on 1 m², $P_s = M_\mathrm{atm}\, g / (4 \pi R^2)$, with the mass of the atmosphere $M_\mathrm{atm}$, the gravity $g$ and the planet radius $R$. The mass grows or falls smoothly, but a structure solve corrects $R$ and $g$ in one row, and $P_s$ jumps with them. PROTEUS therefore continues the mass: it continues the change of $M_\mathrm{atm}$ in the last rows, and multiplies the pressure of the row by the ratio of the new mass to the old one (between 1/2 and 2). The factor $(R / R_\mathrm{end})^4$ then gives the pressure at the radius $R_\mathrm{end}$ of the moved grid, because $g$ goes with $R^{-2}$ at a fixed interior mass. In GJ 9827 d with steps of 100,000 yr, a straight line through the pressures themselves ends 80 bar too low in the step after a solve, and the surface temperature is 0.8 K too low there; with the mass, the pressure is right to 1 bar.
 
 Each step computes the grid again from the 2 solves. An error of the prediction in one step does not add to the grid of the next one.
 
 ## How the grid moves
 
-All changes are read at equal mass fraction $f$ of the mantle: $f = 0$ at the CMB and $f = 1$ at the surface. A layer thus keeps its mass. In the equations, $k$ is the last solve and $k-1$ the solve before it, $\Phi$ and $P_s$ are the predicted values, all pressures are in Pa and all radii in m.
+All changes are read at equal mass fraction $f$ of the mantle: $f = 0$ at the CMB and $f = 1$ at the surface. The change of the earlier solve is interpolated to the nodes of the last one. In the equations, $k$ is the last solve and $k-1$ the solve before it, $\Phi$ and $P_s$ are the predicted values, all pressures are in Pa and all radii in m.
 
 **The clock.** The melt fraction $\Phi$ of the whole mantle says how far the planet is in its contraction. The position $q$ is 0 at the last solve, and 1 when $\Phi$ has changed by as much as in the last interval:
 
-$$q = \frac{\Phi - \Phi_k}{\Phi_k - \Phi_{k-1}}, \qquad 0 \le q \le 2.$$
+$$q = \min\left[2,\ \max\left(0,\ \frac{\Phi - \Phi_k}{\Phi_k - \Phi_{k-1}}\right)\right].$$
+
+When $\Phi$ hardly changed between the 2 solves, it is no clock and $q = 0$ (see the limits below).
 
 **The radius** $r$ repeats the change of the last interval:
 
@@ -40,7 +42,7 @@ $$P(f) = P_k + (P_s - P_{s,k}) + q\,\left[(P_k - P_{k-1}) - (P_{s,k} - P_{s,k-1}
 
 The surface pressure adds the same amount at each depth because of the hydrostatic equation in mass coordinates, $\mathrm{d}P/\mathrm{d}m = -G m / (4 \pi r^4)$, which Zhang & Rogers (2022)[^cite-zhangrogers2022] use in their Eqs. 1 and 2. Here $m$ is the mass inside $r$, and $G$ the gravitational constant. The right side holds no pressure. A layer of fixed mass and radius therefore keeps its pressure difference when the load on top changes.
 
-**Density and gravity** follow from the mass. The density of a layer changes with the inverse of its volume, and the gravity with $r^{-2}$. The central pressure follows from a core that contracts evenly: the pressure difference from the centre to the CMB grows with $R_\mathrm{core}^{-4}$, where $R_\mathrm{core}$ is the core radius.
+**Density and gravity** follow from the mass. The density of a layer changes with the inverse of its volume, and the gravity with $r^{-2}$. A common factor on the density then keeps the total mass of the mantle. The central pressure follows from a core that contracts evenly: the pressure difference from the centre to the CMB grows with $R_\mathrm{core}^{-4}$, where $R_\mathrm{core}$ is the core radius.
 
 ## Example: GJ 9827 d
 
@@ -48,16 +50,24 @@ A run of the planet GJ 9827 d (3 Earth masses) with a melt fraction of 0.304 tak
 
 ## Limits
 
+The contraction waits or stops in 4 cases:
+
 - **Start and giant impact.** The contraction starts after 2 structure updates in the run, because the structure of the initial condition and the one right after an impact start no interval. Until then $q = 0$, and only the surface pressure moves the grid.
 - **Melt fraction that hardly changes.** The change of $\Phi$ between the 2 solves must be larger than $10^{-6}$ and larger than 1 % of $\Phi$ at the last solve. Otherwise it is no clock and $q = 0$. A fully molten or fully solid mantle is such a case.
-- **First crystals.** A molten mantle cools and contracts while $\Phi$ stays at 1. The interval in which the first crystals form holds this contraction too, so the grid runs ahead in the interval after it.
 - **Melt fraction that turns back.** $q$ is 0 for as long as $\Phi$ is on the other side of its value at the last solve. Each step checks this again.
 - **Long interval.** The last interval is repeated at most twice, so $q$ stops at 2.
+
+The grid is less exact in 4 cases:
+
+- **First crystals.** A molten mantle cools and contracts while $\Phi$ stays at 1. The interval in which the first crystals form holds this contraction too, so the grid runs ahead in the interval after it.
 - **Change of speed.** The contraction per change of $\Phi$ is not constant. The grid runs ahead of the next solve when the contraction slows down, and behind it when the contraction speeds up. The next solve corrects this in one step.
 - **Shortened step.** When the interior solver fails and tries again with a shorter step, the grid stays the one for the end of the planned step. The next step corrects this.
 - **Failed solve.** PROTEUS keeps the previous structure, and the grid goes on from the last good solve.
-- **Grid of another structure.** The run stops when `data/zalmoxis_output.dat` does not have the radii of the row, as after a failed solve that a full disk kept from being taken back.
-- **Grid that is no planet.** The run stops when the radius does not rise outwards, when the pressure does not fall outwards, when a value is not finite, when the surface pressure is below 0, when a density is not above 0, or when the mass below a node differs from that of the solve by more than 0.1 % of the mantle mass.
+
+The run stops in 2 cases:
+
+- **Grid of another structure.** `data/zalmoxis_output.dat` does not have the radii of the row, as after a failed solve that a full disk kept from being taken back.
+- **Grid that is no planet.** The radius does not rise outwards, the pressure does not fall outwards, a value is not finite, the surface pressure is below 0, a density is not above 0, or the mass below a node differs from that of the solve by more than 0.1 % of the mantle mass.
 
 ## What a run writes
 

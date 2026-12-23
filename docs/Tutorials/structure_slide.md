@@ -1,7 +1,7 @@
 # The interior grid between two structure updates
 
 This tutorial shows what `slide_between_updates` does to a planet that freezes.
-You run the same planet twice: once with an interior grid that moves between the structure updates, and once with a grid that stays as it is.
+You run the same planet 3 times: with an interior grid that moves between the structure updates, with a grid that stays as it is, and with a structure solve in each step as the reference.
 Then you compare how the radius of the planet and the pressure and temperature at the core-mantle boundary (CMB) change from row to row.
 
 Zalmoxis solves the structure of the planet only now and then. Between two solves the mantle freezes and contracts, and the pressure in it rises.
@@ -31,7 +31,7 @@ update_interval = 300.0
 slide_between_updates = true
 ```
 
-`update_interval` is the longest time between two structure updates in yr. The configuration sets the other triggers so high that only this one starts an update. PROTEUS checks it once per time step, so an update falls at the first step that ends 300 yr or more after the last one: in this run at 322, 622, 947 and 1272 yr.
+`update_interval` is the time after which a new structure update is due, in yr. The configuration sets the other triggers so high that only this one starts an update. PROTEUS checks it once per time step, so an update falls at the first step that ends 300 yr or more after the last one: in this run at 322, 622, 947 and 1272 yr.
 
 ## Step 2: run the planet
 
@@ -65,7 +65,7 @@ proteus start --offline -c input/tutorials/tutorial_structure_slide_reference.to
 ## Step 4: read the grid around a structure update
 
 `struct_slide_q` is the position $q$ of the grid: 0 at a solve, and 1 when the melt fraction has changed again by as much as in the last interval.
-`struct_ref_time` is the time of the last structure update, so a row whose `Time` is equal to it holds a solve.
+`struct_ref_time` is the time of the last structure update. No update fails in these runs, so a row whose `Time` is equal to it holds a solve.
 The block prints the rows around the third update.
 
 ```python
@@ -104,43 +104,52 @@ tutorial_structure_slide_held
     997  0.00      6067.5       98.682     5023.1
 ```
 
-With the moved grid, the CMB pressure rises by 0.02 to 0.04 GPa in each row and the CMB temperature falls by 1.7 to 1.9 K, also through the update.
+With the moved grid, the CMB pressure rises by 0.025 to 0.034 GPa in each row and the CMB temperature falls by 1.7 to 1.9 K, also through the update.
 
 With the grid that stays, the pressure does not change for 325 yr and then rises by 0.35 GPa at the solve.
 The interior takes the new grid in the step after the solve, and a layer whose pressure rises gets hotter.
-The heating of the whole interval therefore comes in 1 row: the CMB temperature rises by 1.9 K at 972 yr, while it falls by 2.1 K in the rows before and after.
+The heating of the whole interval therefore comes in 1 row: the CMB temperature rises by 1.9 K at 972 yr, while it falls by 2.1 to 2.2 K in the rows before and after.
 
 ## Step 5: compare with a solve in each step
 
-The block prints the largest distance of each run from the reference at the same time, after the second update.
+The block prints the largest difference of each run from the reference and its time, for the rows between the first two updates and for all rows after the second one.
 
 ```python
 import numpy as np
 
 reference = runs['_reference'].query('Time > 0')
 units = {'P_cmb': ('GPa', 1e9), 'T_cmb': ('K', 1.0), 'R_int': ('km', 1e3), 'T_surf': ('K', 1.0)}
-print(f'{"":13}{"moved":>8}{"held":>8}')
-for key, (unit, scale) in units.items():
-    far = []
-    for name in ('', '_held'):
-        h = runs[name].query('Time > 625')
-        expected = np.interp(h['Time'], reference['Time'], reference[key])
-        far.append(np.abs(h[key] - expected).max() / scale)
-    print(f'{key + " [" + unit + "]":13}{far[0]:8.2f}{far[1]:8.2f}')
+for start, end in ((325, 620), (625, 1501)):
+    title = f'{start} to {end} yr'
+    print(f'{title:15}{"moved":>7}{"held":>18}')
+    for key, (unit, scale) in units.items():
+        line = f'{key + " [" + unit + "]":15}'
+        for name in ('', '_held'):
+            h = runs[name].query('@start < Time < @end')
+            expected = np.interp(h['Time'], reference['Time'], reference[key])
+            far = (h[key] - expected) / scale
+            i = far.abs().idxmax()
+            line += f'{far[i]:+7.2f} at {h["Time"][i]:4.0f} yr'
+        print(line)
 ```
 
 ```text
-                moved    held
-P_cmb [GPa]      0.02    0.32
-T_cmb [K]        0.33    3.82
-R_int [km]       3.58    7.69
-T_surf [K]       1.17    4.16
+325 to 620 yr    moved              held
+P_cmb [GPa]      -0.23 at  597 yr  -0.32 at  597 yr
+T_cmb [K]        -2.36 at  597 yr  -3.45 at  597 yr
+R_int [km]       +7.50 at  597 yr  +6.53 at  597 yr
+T_surf [K]       +0.55 at  597 yr  -1.16 at  597 yr
+625 to 1501 yr   moved              held
+P_cmb [GPa]      +0.02 at 1172 yr  -0.32 at  922 yr
+T_cmb [K]        +0.33 at 1047 yr  -3.82 at  947 yr
+R_int [km]       +3.58 at  922 yr  +7.69 at  922 yr
+T_surf [K]       -1.17 at 1222 yr  -4.16 at 1500 yr
 ```
 
-At the CMB the moved grid stays within 0.02 GPa and 0.3 K of the reference; the grid that stays is up to 0.32 GPa and 3.8 K away.
-The largest difference in surface temperature of the held run is at the end: it is 4.2 K too cold. The top of the mantle starts to freeze at about 1400 yr, and its freezing temperature depends on the surface pressure, which the held grid still has from the last solve.
+After the second update, the moved grid stays within 0.02 GPa and 0.33 K of the reference at the CMB; the grid that stays is up to 0.32 GPa and 3.8 K away.
+The surface of the held run is 4.2 K too cold at the end. The top of the mantle starts to freeze at about 1400 yr, and its freezing temperature depends on the surface pressure, which the held grid still has from the last solve.
 
-The run also shows a limit of the method. Between the first and the second update (322 to 622 yr) the moved grid is little better than the one that stays: it ends 0.23 GPa and 2.4 K away from the reference, against 0.32 GPa and 3.5 K, and its radius is 7.5 km too large, against 6.5 km.
+The first table shows a limit of the method. Before the second update the moved grid is little better than the one that stays: at 597 yr it is 0.23 GPa and 2.4 K away from the reference, against 0.32 GPa and 3.5 K, and its radius is 7.5 km too large, against 6.5 km.
 The interval before the first update holds the start of the run, in which the planet still grew, and the grid repeats this growth until the next solve.
 Do not read a result from the first 2 intervals of a run.
 

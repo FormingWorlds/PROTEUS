@@ -621,7 +621,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
@@ -748,7 +748,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
@@ -847,7 +847,7 @@
       "producers": [
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
@@ -873,7 +873,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
@@ -908,7 +908,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",
@@ -1119,7 +1119,7 @@
     {
       "name": "struct_slide_q",
       "unit": "1",
-      "description": "position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with a structure update and in a run without slide_between_updates",
+      "description": "position of the interior grid in units of the last interval between 2 structure updates, at most 2; 0 in a row with an accepted structure update and in a run that never used slide_between_updates",
       "group": "Planet structure",
       "origin": "literal",
       "producers": [
@@ -1133,7 +1133,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         }
       ],
       "consumers": [],
@@ -2128,7 +2128,7 @@
         },
         {
           "file": "src/proteus/interior_struct/slide.py",
-          "condition": "always"
+          "condition": "interior_struct.zalmoxis.slide_between_updates = true"
         },
         {
           "file": "src/proteus/interior_struct/zalmoxis.py",

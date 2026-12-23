@@ -1,8 +1,8 @@
 # `proteus.interior_struct.slide`
 
-Moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`.
+This module moves the grid of the interior between two structure solves, with `interior_struct.zalmoxis.slide_between_updates = true`.
 [The interior grid between two structure updates](../../Explanations/structure_slide.md) explains the rule and its limits.
-The pressure rule follows Zhang & Rogers (2022)[^cite-zhangrogers2022] and the prediction of the state at the end of the step Piperno & Farhat (2000)[^cite-pipernofarhat2000].
+The pressure rule follows Zhang & Rogers (2022)[^cite-zhangrogers2022] and the prediction of the state at the end of the step follows Piperno & Farhat (2000)[^cite-pipernofarhat2000].
 
 ::: proteus.interior_struct.slide
     options:
