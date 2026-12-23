@@ -1060,11 +1060,11 @@ def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivit
     core = {'core_bc': 'energy_balance', 'module': module}
     out = _core_run(tmp_path, **core)
     record = tomlkit.parse((out / 'init_coupler.toml').read_text())
-    aragog = record['interior_energetics']['aragog']
-    for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
-        del aragog['core_module'][key]
     if module == 'spider':
         del record['interior_energetics']['aragog']
+    else:
+        for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
+            del record['interior_energetics']['aragog']['core_module'][key]
     (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
     config, path = _core_config(tmp_path, name='same.toml', **core)
     assert check_resume_separation_laws(config, path, out) == []

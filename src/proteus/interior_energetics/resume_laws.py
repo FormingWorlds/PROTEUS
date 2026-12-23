@@ -1,4 +1,4 @@
-"""Keep the laws of a resumed run: the Aragog laws, and the mixing length of Aragog and SPIDER.
+"""Keep the laws of a resumed run: the Aragog laws, the mixing length and the core temperature law.
 
 ``init_coupler.toml`` in the run directory records the config the run last started
 with as loaded, with ``RECORD_OVERRIDES`` applied. ``Proteus.start()`` writes it again on every
@@ -28,9 +28,9 @@ either module or of no named module holds it, one of a module without convection
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no
-Aragog law but the core temperature law, which the structure of that run read too. Any law
-the record does not hold must be set in the config file of the resume; the allow switch
-does not stand in for a missing record.
+Aragog law but the core temperature law, which a Zalmoxis structure reads for every interior module.
+Any other separation law, or a mixing length, that the record does not hold must be set in the
+config file of the resume; the allow switch does not stand in for a missing record.
 """
 
 from __future__ import annotations
@@ -183,8 +183,10 @@ def check_resume_separation_laws(
     """
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
     module, stored = _aragog_table(stored_path)
-    unknown = module is None and not stored  # no record, or one without these tables
-    recorded_core = stored.get('core_module')  # the structure of every run reads it
+    blank_record = module is None and not stored  # missing, or no module and no Aragog table
+    # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
+    core = stored.get('core_module')
+    recorded_core = core if isinstance(core, dict) else {}
     if module not in (None, 'aragog'):  # a record of another module holds no Aragog law
         stored = {}
     aragog = config.interior_energetics.aragog
@@ -217,7 +219,7 @@ def check_resume_separation_laws(
         notes.append((logging.INFO, msg))
 
     if config.interior_struct.module == 'zalmoxis':
-        if unknown:
+        if blank_record:
             note_unrecorded(f'{CORE_KEY}.adiabat_mode', aragog.core_module.adiabat_mode)
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
@@ -262,7 +264,7 @@ def check_resume_separation_laws(
             switch(field, key, old, new, f' ({source})')
     # A record without the rheology table ran with the rheology off, one without
     # lid_mush_base without the lid; with no Aragog table at all neither is known.
-    if unknown:
+    if blank_record:
         note_unrecorded(RHEOLOGY_KEY, aragog.rheology.enabled)
         note_unrecorded(LID_KEY, aragog.lid_mush_base)
     else:
@@ -282,9 +284,7 @@ def check_resume_separation_laws(
                 'rheology.mlt_bottom_slope', SLOPE_KEY, old, aragog.rheology.mlt_bottom_slope
             )
     if aragog.core_bc == 'core_module' and stored.get('core_bc') == 'core_module':
-        old = UNRECORDED_RA_CRIT
-        if isinstance(recorded_core, dict):
-            old = recorded_core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
+        old = recorded_core.get('ra_crit_cmb', UNRECORDED_RA_CRIT)
         new = aragog.core_module.ra_crit_cmb
         if old != new:
             switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
@@ -296,7 +296,6 @@ def _adiabat_changes(recorded, core) -> list[tuple[str, object, object]]:
 
     The exponent and the shift [Pa] count only when both runs use the pressure law.
     """
-    recorded = recorded if isinstance(recorded, dict) else {}
     mode = recorded.get('adiabat_mode', 'exact')
     if mode != core.adiabat_mode:
         return [('adiabat_mode', mode, core.adiabat_mode)]

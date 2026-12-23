@@ -284,7 +284,9 @@ def test_constant_expansivity_refuses_a_parameter_of_the_pressure_law(tmp_path, 
         assert getattr(core, field) == value
 
     check()
-    assert AragogCoreModule(**{field: default}) == AragogCoreModule()
+    for mode in ('exact', 'power_law'):
+        core = AragogCoreModule(adiabat_mode=mode, **{field: default})
+        assert core == AragogCoreModule(adiabat_mode=mode)
     path = tmp_path / 'core.toml'
     path.write_text(
         (Path(__file__).parents[2] / 'input/dummy.toml').read_text()

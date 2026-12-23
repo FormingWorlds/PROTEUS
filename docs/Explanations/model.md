@@ -611,7 +611,7 @@ The core table of a Zalmoxis structure solve follows the selected law with every
 
 - An exponent that is not finite or not above 0 stops config load.
 - A negative or nonfinite shift stops config load. A zero shift gives a constant exponent. The key is in Pa: with `"power_law"` a shift of 21 loads without an error, so write `2.1e10` for 21 GPa.
-- With `"exact"`, an exponent or a shift that differs from its default stops config load, because that law reads neither.
+- With `"exact"`, an exponent or a shift that differs from its default stops config load, because that law reads neither. A grid over both modes therefore cannot also set another exponent or shift.
 - Outside 15 to 2000 GPa the law extrapolates, without a warning.
 
 [At a structure update](../How-to/usage_core_evolution.md#at-a-structure-update) the Aragog core keeps its total entropy. With `"power_law"`, $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ of a liquid core then stays constant.

@@ -4,7 +4,7 @@ import math
 import numbers
 import warnings
 
-from attrs import define, field
+from attrs import define, field, fields
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
@@ -378,8 +378,9 @@ class AragogCoreModule:
         Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with
         constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n for liquid
         iron. The core temperature table of a Zalmoxis structure follows it with every core_bc
-        and interior module, the core energy budget only with core_bc = 'core_module'. A resume
-        that changes the law stops unless allow_resume_law_change is true.
+        and interior module, the core energy budget only with core_bc = 'core_module'. With the
+        Zalmoxis structure a resume that changes the law stops unless allow_resume_law_change
+        is true.
     adiabat_exponent: float
         High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
         fit of Aragog over 15 to 2000 GPa to the liquid iron of Li et al. (2022)[^cite-li2022]. Another
@@ -503,11 +504,12 @@ class AragogCoreModule:
                 f'= {product:g} must be below 1.'
             )
         # 'exact' reads neither number, so a changed one would be lost without a message.
-        for name, default in (('adiabat_exponent', 0.37), ('adiabat_pressure_shift', 21e9)):
-            value = getattr(self, name)
-            if self.adiabat_mode == 'exact' and value != default:
+        own = fields(AragogCoreModule)
+        for setting in (own.adiabat_exponent, own.adiabat_pressure_shift):
+            value = getattr(self, setting.name)
+            if self.adiabat_mode == 'exact' and value != setting.default:
                 raise ValueError(
-                    f'interior_energetics.aragog.core_module.{name} = {value} needs '
+                    f'interior_energetics.aragog.core_module.{setting.name} = {value} needs '
                     "adiabat_mode = 'power_law'."
                 )
 
@@ -653,15 +655,15 @@ class Aragog:
     stops such a resume, because the changed law would act from the resume row on. A
     resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
     every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
-    laws for Aragog. A law the record does not hold must
-    be set in the config file either way; a record that names the Aragog module and lacks
+    laws for Aragog. A separation law or a mixing length the record does not hold must be set
+    in the config file either way; a record that names the Aragog module and lacks
     separation_viscosity counts as 'melt', one that lacks the rheology or lid_mush_base counts
     as off, and one that lacks the core temperature law counts as 'exact'. A SPIDER record
     holds only the mixing length and the core temperature law, a record that names no module
-    the mixing length and the laws of its Aragog table, and a record of another interior module
-    only the core temperature law. A missing record, or one that names no module and holds no
-    Aragog table, leaves the rheology, the lid and the core temperature law unchecked.
-    init_coupler.toml records false."""
+    the mixing length and the laws of its Aragog table; from a record of another interior
+    module a resume reads only the core temperature law. A missing record, or one that names no
+    module and holds no Aragog table, leaves the rheology, the lid and the core temperature law
+    unchecked. init_coupler.toml records false."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
