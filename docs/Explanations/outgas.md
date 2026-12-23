@@ -170,16 +170,18 @@ With `outgas.module = "dummy"` a share below 0 can occur for oxygen: the [dummy 
 
 **Question.** An element can stay on the planet with a mass at or below the mass threshold, for example on a step where the escape floor is off. In which reservoir is it?
 
-**Short answer.** With atmodeller, the whole mass that the solve sees is in the melt (`{e}_kg_liquid`). So the total of each element stays the sum of its gas, melt, solid and condensed mass.
+**Short answer.** With atmodeller, the mass of an element that the solve leaves out is in the melt (`{e}_kg_liquid`). So the total of the element stays the sum of its gas, melt, solid and condensed mass.
 
-**What atmodeller does.** The wrapper leaves H, C, N or S at or below the threshold out of the solve, and oxygen in the cases that [When only oxygen is left](model.md#when-only-oxygen-is-left) gives. It then writes the mass to `{e}_kg_liquid`:
+**What atmodeller does.** The solve leaves out H, C, N or S at or below the threshold. In the initialisation stage the threshold is always `outgas.mass_thresh`. The wrapper then writes the mass that the solve would see to `{e}_kg_liquid`:
 
-- with or without a solve (no solve runs under `"from_O_budget"` when every element is at or below the threshold);
+- after a solve of the other elements, and also when [only noble gases are left](model.md#when-only-noble-gases-are-left), for H, C, N, S and O;
 - at every melt fraction. With no melt left, the column only records the mass.
 
-The mass belongs to no species. So it adds no gas, trapping does not bury it when the mantle freezes, and the planet mass that sets the gravity in atmodeller leaves it out. A noble gas below its limit of 1000 mol is booked in the atmosphere instead ([Noble gases with very small amounts](model.md#noble-gases-with-very-small-amounts)).
+The mass belongs to no species. So it adds no gas, trapping does not bury it when the mantle freezes, and the planet mass that sets the gravity in atmodeller leaves it out. With trapping on, desiccation keeps it, like all mass in the melt.
 
-**What CALLIOPE does.** CALLIOPE solves with the mass of every element, also below the threshold, and usually divides it between the gas and the melt. But its solve accepts an error of about `outgas.mass_thresh` in the element masses, so it can return less than the total. For 10$^{15}$ kg of S beside 10$^{21}$ kg of H, at 2200 K, IW+2 and a molten mantle, it returns 0 in both. With trapping on, the check of the element reservoirs then stops the run.
+**When no reservoir holds the mass.** When no solve runs and no noble gas is left, the wrapper writes an empty atmosphere and books nothing. After the initialisation stage this happens only when the [desiccation check](#escape-credit-and-the-desiccation-check) refuses a loss that escape does not explain. With trapping on, the check of the element reservoirs then stops the run.
+
+**What CALLIOPE does.** CALLIOPE solves with the mass of every element, also below the threshold, and divides it between the gas and the melt. But when no solve closes every element, it can return the closest result with a warning. The mass of an element is then wrong by up to about `outgas.mass_thresh` plus `outgas.solver_rtol` times the largest budget. For 10$^{15}$ kg of S beside 10$^{21}$ kg of H, at 2200 K, IW+2 and a molten mantle, it returns 0 in the gas and in the melt. With trapping on, such a result stops the run.
 
 **Where this is checked.** No Validation case covers this: it is mass bookkeeping. `tests/outgas/test_atmodeller_element_closure.py` checks the sum of the reservoirs for each element on both sides of the threshold, with a stand-in for the solve.
 
