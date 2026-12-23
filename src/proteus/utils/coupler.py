@@ -1137,7 +1137,7 @@ def GetHelpfileKeys():
     keys = [
         # Model tracking
         'Time',  # [yr]
-        'dt_hysteresis_remaining',  # adaptive speed-up decisions still subject to the growth limit after this step [1]
+        'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
         'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
 
         # Orbital and spin parameters of planet

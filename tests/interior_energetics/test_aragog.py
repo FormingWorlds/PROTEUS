@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import logging
+import os
 import struct
 import sys
 import tempfile
@@ -4511,6 +4512,9 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
         st.st_size,
         st.st_mtime_ns,
         st.st_ino,
+        st.st_dev,
+        st.st_ctime_ns,
+        os.getpid(),
     )
 
 

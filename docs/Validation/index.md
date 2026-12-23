@@ -45,6 +45,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Interior structure | `interior_struct/zalmoxis.py` | [Liquidus-super IC anchor](interior_struct/zalmoxis.md) | [MgSiO3 liquidus](interior_struct/zalmoxis.md#mgsio3-liquidus-at-135-gpa) |
 | Orbit | `orbit/orbit.py` | [Orbital evolution](orbit/orbit.md) | [eccentricity rate](orbit/orbit.md#eccentricity-rate-of-sp0d) |
 | Orbit | `orbit/parameterized.py` | [Prescribed migration laws](orbit/parameterized.md) | [eccentricity decay](orbit/parameterized.md#eccentricity-decay-of-high-eccentricity-migration) |
+| Orbit | `orbit/hansen.py` | [Hansen coefficients](orbit/hansen.md) | [Through 0.9](orbit/hansen.md#hansen-coefficients-at-high-eccentricity), [above 0.9](orbit/hansen.md#coefficients-above-eccentricity-09) |
 | Orbit | `orbit/satellite.py` | [Satellite angular momentum](orbit/satellite.md) | [Earth-Moon angular momentum](orbit/satellite.md#angular-momentum-of-the-earth-moon-system) |
 | Orbit | `orbit/wrapper.py` | [Orbit module wrapper](orbit/wrapper.md) | [orbital period](orbit/wrapper.md#orbital-period-of-the-earth) |
 | Orbit | `orbit/obliqua.py` | [Love numbers and tidal heat](orbit/obliqua.md) | [Love number](orbit/obliqua.md#love-number-at-a-negative-forcing-frequency), [Energy](orbit/obliqua.md#energy-lost-to-tides-in-the-planet), [Depth](orbit/obliqua.md#heat-as-a-function-of-depth) |

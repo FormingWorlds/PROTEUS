@@ -2298,3 +2298,27 @@ def test_obliqua_coupled_energy(validation_plot):
         return fig
 
     validation_plot(figure, 'orbit_tidal_energy')
+
+
+def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatch):
+    """Use the current orbit even when there is no forecast."""
+    from proteus.orbit import hansen
+    from proteus.orbit.obliqua import _padded_obliqua_k_range
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.95]))
+    config = _make_config(module='aragog', perturber='satellite')
+    config.orbit.planet_satellite_model = 'ps1d_evec'
+    interior = types.SimpleNamespace(dt=1.0)
+    tides = Tides_t(evection_zone_active=False)
+    row = {'eccentricity_sat': 0.95, '_obliqua_prev_ecc': np.nan}
+    assert _padded_obliqua_k_range(row, interior, tides, config) == (-1062, 1432)
+    assert np.isnan(row['_obliqua_prev_ecc'])
+    row['eccentricity_sat'] = np.nextafter(0.95, 1)
+    with pytest.raises(hansen.HansenEccentricityError, match='Hansen limit 0.95'):
+        _padded_obliqua_k_range(row, interior, tides, config)
+    row['eccentricity_sat'] = 0.9
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+    config.orbit.planet_satellite_model = 'ps0d'
+    row['eccentricity_sat'] = 0.95
+    assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
