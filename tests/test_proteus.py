@@ -5992,7 +5992,9 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     remelting = after[after['trap_kg_returned'] > 0.0]  # the last of them at Phi = 0.5
     assert len(remelting) == 16
     np.testing.assert_allclose(remelting['N_kg_total'], _REMELT_N, rtol=1e-12)
-    assert end['N_kg_total'] == pytest.approx(_REMELT_N * n_kept, rel=1e-9)
+    later = after.loc[remelting.index[-1] + 1 :]  # each step after the remelt, the first too
+    np.testing.assert_allclose(later['N_kg_total'], _REMELT_N * n_kept, rtol=1e-9)
+    assert len(later) == 2
     reachable_n = _REMELT_N * (n_kept - 5.0 / 7.0)
     assert end['N_kg_atm'] + end['N_kg_liquid'] == pytest.approx(reachable_n, rel=1e-9, abs=1.0)
     booked = _REMELT_N * (1.0 - n_kept)
