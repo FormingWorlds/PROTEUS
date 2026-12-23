@@ -351,3 +351,23 @@ def test_a_loss_outside_the_two_rates_stops_the_run(loss, start, end, clamp, ok)
     else:
         with pytest.raises(RuntimeError, match='outside the losses'):
             check_mean_loss(loss, start, end, clamp, 0.25)
+
+
+def test_the_escape_step_stops_when_its_loss_is_outside_the_two_rates(monkeypatch):
+    """A capped loss replaced by one below both rates stops the step; one between them passes."""
+    config, hf = _planet()
+    _step(config, hf, 2.0e6, 1.0e3)
+    before = _total(hf)
+    asked = 1.0e3 * secs_per_year
+    for rate, ok in ((1.4e6, True), (0.5e6, False)):  # the two rates are 2e6 and 1e6 kg s-1
+        monkeypatch.setattr(
+            'proteus.escape.wrapper.limit_escape_step',
+            lambda *a, _loss=rate * asked, **k: _loss,
+        )
+        row = copy.deepcopy(hf)
+        if ok:
+            assert _step(config, row, 1.0e6, 1.0e3) == pytest.approx(rate * asked, rel=1e-9)
+            assert before - _total(row) == pytest.approx(rate * asked, rel=1e-6)
+        else:
+            with pytest.raises(RuntimeError, match='outside the losses'):
+                _step(config, row, 1.0e6, 1.0e3)
