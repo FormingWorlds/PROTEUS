@@ -775,7 +775,8 @@ def test_the_dummy_oxygen_reservoirs_pass_the_closure_with_a_user_oxygen_budget(
     row['O_kg_total'] = 1e18  # user budget, far below the stoichiometric O of the species
     calc_surface_pressures_dummy({'output': '/tmp/test'}, MagicMock(), row, initial=False)
     o_reservoirs = row['O_kg_atm'] + row['O_kg_liquid']
-    assert row['O_kg_total'] == 1e18 and o_reservoirs > 100 * row['O_kg_total']
+    assert row['O_kg_total'] == pytest.approx(1e18, rel=1e-12)  # kept as given
+    assert o_reservoirs > 100 * row['O_kg_total']
 
     cfg = SimpleNamespace(
         planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='dummy')

@@ -4727,11 +4727,11 @@ def test_zalmoxis_solver_passes_mzf_derived_solidus_to_solve(tmp_path, monkeypat
     for pressure in (5e9, 50e9, 200e9):
         t_liq = float(liquidus_func(pressure))
         assert np.isfinite(t_liq)
-        if mzf == 1.0:
-            assert float(solidus_func(pressure)) == t_liq
-        else:
+        if mzf < 1.0:
             assert float(solidus_func(pressure)) == pytest.approx(mzf * t_liq)
             assert float(solidus_func(pressure)) < t_liq
+        else:
+            assert float(solidus_func(pressure)) == t_liq
 
 
 @pytest.mark.unit

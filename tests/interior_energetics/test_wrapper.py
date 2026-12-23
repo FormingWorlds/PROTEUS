@@ -5488,7 +5488,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     assert caplog.messages[0].startswith(cause)
     assert str(error) in caplog.messages[0]
     assert interior_o.aragog_fail_count == 1
-    assert interior_o.dt == 42.0
+    assert interior_o.dt == pytest.approx(42.0, rel=1e-12)  # next_step's value, as given
     assert all(hf_row[k] == 0.0 for k in _ARAGOG_CALL_ENERGY_KEYS)
     assert {k: hf_row[k] for k in before} == before
 

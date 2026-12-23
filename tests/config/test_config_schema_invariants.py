@@ -1093,6 +1093,9 @@ def test_orbit_requires_tides_passes_for_0d_models_regardless_of_module(model, m
         }
     )
     orbit_requires_tides(instance, None, None)
+    # the accepted pair is the one under test, and the validator leaves it unmodified
+    assert instance.orbit.module == 'dummy'
+    assert getattr(instance.orbit, model_field) == model
 
 
 # ---------------------------------------------------------------------------

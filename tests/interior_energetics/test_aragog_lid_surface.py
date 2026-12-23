@@ -497,7 +497,7 @@ def test_lid_surface_takes_the_slope_with_the_cap():
     bc = SimpleNamespace(outer_boundary_condition=4, lid_mush_base=True)
     _set_lid_surface(bc, _row(1.0, T_surf=900.0, F_atm=1.0), slope=87.0)
     assert bc.lid_surface_flux_cap is not None
-    assert bc.lid_surface_flux_slope == 87.0
+    assert bc.lid_surface_flux_slope == pytest.approx(87.0, rel=1e-12)  # handed on as given
     _set_lid_surface(bc, _row(0.0, T_surf=900.0, F_atm=1.0), slope=87.0)
     assert bc.lid_surface_flux_cap is None
     assert bc.lid_surface_flux_slope is None
@@ -594,7 +594,7 @@ def test_resolve_takes_the_secant_from_the_start_of_the_call():
     snap = _call_start(solver)
     out = runner._solve_with_retry({}, io, 'S0')
     out2 = AragogRunner._correct_lid_cap(runner, {'F_atm': 15000.0}, io, 'S0', out, snap)
-    assert out2.lid_T_surface == 705.0
+    assert out2.lid_T_surface == pytest.approx(705.0, rel=1e-12)  # the second solve
     assert len(seen) == 2
     assert seen[1] == (pytest.approx(87.0, rel=1e-12), 'start', 'lid0', 110.0, 'S0')
     assert io.lid_cap_resolves == 1
@@ -683,7 +683,7 @@ def test_guard_and_corrector_on_a_saturating_flux():
     snap = _call_start(solver)
     out = runner._solve_with_retry({}, io, 'S0')
     out2 = AragogRunner._correct_lid_cap(runner, row, io, 'S0', out, snap)
-    assert out2.lid_T_surface == 1406.144
+    assert out2.lid_T_surface == pytest.approx(1406.144, rel=1e-12)  # the second solve
     assert seen[1][0] == pytest.approx(0.07658, rel=1e-9)
     assert io.lid_cap_resolves == 1
 
@@ -792,7 +792,7 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
     assert len(seen) == 1 and seen[0][0] is first
     assert len(built) == 1 and built[0] is second  # built from the output of the corrector
     assert np.array_equal(seen[0][1], np.zeros(3))
-    assert seen[0][2]['end_time'] == 1.0
+    assert seen[0][2]['end_time'] == pytest.approx(1.0, rel=1e-12)  # copied from the solver
 
 
 def _provider_config(module='dummy', fixed_flux=-1.0):

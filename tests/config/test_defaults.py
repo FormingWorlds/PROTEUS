@@ -20,8 +20,6 @@ import warnings
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.config._interior import Aragog, Interior, InteriorBoundary, InteriorDummy, Spider
 from proteus.config._params import (
@@ -36,6 +34,10 @@ from proteus.config._params import (
     StopTime,
     TimeStepParams,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

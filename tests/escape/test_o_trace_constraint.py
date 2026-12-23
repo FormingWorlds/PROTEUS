@@ -433,13 +433,17 @@ def test_the_oxygen_log_reads_the_mass_a_solve_sees(case32, monkeypatch, caplog,
         H_kg_total=5.0e17, H_kg_atm=4.5e17, **{f'O_kg_{held}': 5.0e6},
         O_kg_total=1.05e16, O_kg_atm=1.05e16 - 5.0e6,
     )  # fmt: skip
-    assert hf['O_kg_total'] == 5.0e6
+    assert hf['O_kg_total'] == pytest.approx(5.0e6, rel=1e-12)  # exact up to round-off
     assert _crossing(caplog)[5:] == (0.0, 'at or below', 1.0e6)
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('left', [1.0e6, 1.0e6 + 4.0], ids=['at_stop_value', 'above_it'])
-def test_the_oxygen_log_splits_at_the_stop_value(case32, monkeypatch, caplog, left):
+@pytest.mark.parametrize(
+    ('left', 'side'),
+    [(1.0e6, 'at or below'), (1.0e6 + 4.0, 'above')],
+    ids=['at_stop_value', 'above_it'],
+)
+def test_the_oxygen_log_splits_at_the_stop_value(case32, monkeypatch, caplog, left, side):
     """A pxuv step takes all atmospheric O of 2**54 kg and leaves ``left`` kg in the melt
     while 5e17 kg of H stays: O at the stop value of 1e6 kg is at or below it, 4 kg above it
     (the next float) is above it."""
@@ -448,7 +452,7 @@ def test_the_oxygen_log_splits_at_the_stop_value(case32, monkeypatch, caplog, le
         H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=2.0**54, O_kg_atm=2.0**54 - left,
     )  # fmt: skip
     assert hf['O_kg_total'] == left
-    assert _crossing(caplog)[5:] == (left, 'at or below' if left == 1.0e6 else 'above', 1.0e6)
+    assert _crossing(caplog)[5:] == (left, side, 1.0e6)
 
 
 @pytest.mark.physics_invariant

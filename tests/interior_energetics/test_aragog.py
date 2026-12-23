@@ -38,11 +38,13 @@ import pytest
 from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
 from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.config._interior import Spider
 from proteus.interior_energetics.aragog import InteriorStalledError, RetryLadderExhaustedError
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
