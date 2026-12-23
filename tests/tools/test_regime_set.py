@@ -22,6 +22,14 @@ _spec.loader.exec_module(suite)
 CASES = sorted(suite.INPUT.glob('*.toml'))
 
 
+@pytest.fixture(autouse=True)
+def complete_data(monkeypatch):
+    """Submit without the data check at the site and return the actual check."""
+    check = getattr(suite, 'lacking_data', None)
+    monkeypatch.setattr(suite, 'lacking_data', lambda *_: {}, raising=False)
+    return check
+
+
 def test_case_numbers():
     """Keep 26 numbered cases and one control with distinct output paths."""
     assert [int(p.name[:2]) for p in CASES] == list(range(27))
@@ -477,8 +485,10 @@ def test_submit_collect(tmp_path, monkeypatch):
     suite.main(send)
     folder = ledger / '03-s0'
     assert json.loads((folder / 'scheduler.json').read_text())['id'] == '123'
-    with pytest.raises(FileExistsError):
-        suite.main(send)
+    with monkeypatch.context() as patch:
+        patch.setattr(suite, 'run', lambda *cmd, **_: 'b' * 40)
+        with pytest.raises(FileExistsError):
+            suite.main(send)
     assert suite.main(get)
     (folder / 'exit_code').write_text('124')
     assert suite.main(get)
@@ -761,6 +771,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         assert out.exists() == resume
         out.mkdir(exist_ok=resume)
         agni.write_atmos_ncdf(None, model.directories, 0)
+        (out / 'data/-1.sflux').write_bytes(b'abc')
         count = model.config.params.stop.iters.maximum + 1
         if resume and case == 4:
             count = 23
@@ -850,6 +861,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
     assert result['scheduler_id'] == '123'
     assert result['manifest'] == suite.digest(manifest_path)
     assert result['code'] == code
+    assert result['spectrum'] == '900150983cd24fb0d6963f7d28e17f72'
     assert agni.write_atmos_ncdf is save
     if case == 4:
         assert calls == [('planet', 11, False), ('planet', 23, True)]
@@ -956,6 +968,14 @@ def test_scatter_installation(field):
         suite.snapshot(records, [], True)
 
 
+def test_scatter_spectrum():
+    """A half-written or differently scaled star spectrum cannot set a tolerance."""
+    records = {i: _cooling_record(seed=i) for i in range(2)}
+    records[1][1]['spectrum'] = 'other'
+    with pytest.raises(ValueError, match='mixed scatter'):
+        suite.snapshot(records, [], True)
+
+
 def test_control_event_time(tmp_path, monkeypatch):
     """Preserve fractional years in an impact taken from a continuous trajectory."""
     from proteus.accretion.common import read_timeline
@@ -1002,8 +1022,14 @@ def test_compute_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(suite, 'run', lambda *args: 'abc' if 'rev-parse' in args else '')
     folder = tmp_path / 'r12'
     folder.mkdir()
-    monkeypatch.setattr(data, 'missing_files', lambda _: [])
+    optional = 'paleos_mgsio3_tables_pt_proteus_solid_highres.dat'
+    absent = [optional]
+    monkeypatch.setattr(data, 'missing_files', lambda _: absent)
     monkeypatch.setattr(data, 'dataset_dir', lambda _: folder)
+    tracks = tmp_path / 'r13/fs255_grid'
+    tracks.mkdir(parents=True)
+    (tracks / 'M1.track').write_bytes(b'abc')
+    monkeypatch.setattr('mors.data.spada_data_dir', lambda: tracks)
     cfg = read_config_object(CASES[3])
     job = dict(host='norma2', sha='abc')
     with pytest.raises(ValueError, match='requested commit'):
@@ -1019,6 +1045,11 @@ def test_compute_manifest(tmp_path, monkeypatch):
         monkeypatch.syspath_prepend(str(info.parent))
     monkeypatch.setenv('RAD_DIR', str(root / 'socrates'))
     (folder / 'solid').write_bytes(b'abc')
+    absent.append('paleos_mgsio3_tables_pt_proteus_solid.dat')
+    with pytest.raises(FileNotFoundError, match='proteus_solid.dat') as error:
+        suite.provenance(job, cfg)
+    assert optional not in str(error.value)
+    absent.remove('paleos_mgsio3_tables_pt_proteus_solid.dat')
     (folder / 'solid.cache.pkl').write_bytes(b'cache')
     (folder / 'solid.cache.pkl.tmp.123').write_bytes(b'partial')
     with pytest.raises(ValueError, match='unexpected host'):
@@ -1066,9 +1097,140 @@ def test_compute_manifest(tmp_path, monkeypatch):
         lambda *args: 'def' if args[2] == duplicate and 'rev-parse' in args else status(*args),
     )
     assert 'conflicting' in _outcome(suite.provenance, job, cfg)
+    grid = result['tables'].pop('star.tracks.spada')
+    assert grid == {'fs255_grid/M1.track': '900150983cd24fb0d6963f7d28e17f72'}
     assert len(result['tables']) == 4
     for files in result['tables'].values():
         assert files == {'r12/solid': '900150983cd24fb0d6963f7d28e17f72'}
+
+
+def test_missing_data(tmp_path, monkeypatch, capsys):
+    """Name the tables, tracks and spectra that PROTEUS reads but the data directory lacks."""
+    from proteus.data import _fetcher
+
+    root = tmp_path / 'fwl_data'
+    monkeypatch.setenv('FWL_DATA', str(root))
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', root)
+    monkeypatch.setattr('mors.data.FWL_DATA_DIR', root)
+    monkeypatch.setenv('PROTEUS_DIR', str(_ROOT))
+    jobs = tmp_path / 'jobs'
+    jobs.mkdir()
+    monkeypatch.chdir(jobs)
+    for case in (0, 1, 7, 24):
+        (jobs / f'{case:02}.toml').write_bytes(CASES[case].read_bytes())
+
+    def lacking():
+        """Return the paths in the report relative to the data directory."""
+        suite.main(['check'])
+        report = json.loads(capsys.readouterr().out.splitlines()[-1])
+        return {k: {str(Path(f).relative_to(root)) for f in v} for k, v in report.items()}
+
+    assert lacking() == dict.fromkeys(('00', '01', '07', '24'), {'.'})
+    root.mkdir()
+    first = lacking()
+    for key in (
+        'interior.eos.paleos_iron',
+        'interior.eos.paleos_mgsio3',
+        'interior.eos.paleos_mgsio3_unified',
+        'atmos_clim.spectral_files.proudspire.64',
+        'atmos_clim.spectral_files.dayspring.48',
+    ):
+        fetcher = _fetcher(key)
+        fetcher.target_dir.mkdir(parents=True)
+        for name in fetcher.registry:
+            if 'highres' not in name:
+                (fetcher.target_dir / name).touch()
+    second = lacking()
+    assert second['00'] < first['00'] and second['24'] < first['24']
+    volatiles = {f for f in second['24'] if f.startswith('interior/eos/')}
+    assert any(f.endswith('chabrier2021_H.dat') for f in volatiles)
+    assert not any(f.startswith('interior/') for k in ('00', '01', '07') for f in second[k])
+    stars = {k: v - volatiles for k, v in second.items()}
+    assert stars['00'] == stars['24'] and all(len(v) == 2 for v in stars.values())
+    assert any(f.endswith('/sun.txt') for f in stars['01'])
+    assert any(f.endswith('/trappist-1.txt') for f in stars['07'])
+    assert any('baraffe' in f for f in stars['07'])
+    for name in set().union(*second.values()):
+        path = root / name
+        if path.suffix:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        else:
+            path.mkdir(parents=True)
+            (path / 'LTE_T05800.txt').touch()
+    assert lacking() == dict.fromkeys(('00', '01', '07', '24'), set())
+
+
+@pytest.mark.parametrize('host', ['norma3', 'habrok'])
+def test_data_check_before_submission(tmp_path, monkeypatch, capsys, complete_data, host):
+    """Check all cases in one call at the site and submit nothing if a file is missing."""
+    import tarfile
+
+    calls = []
+    monkeypatch.setattr(suite, 'lacking_data', complete_data)
+    monkeypatch.setenv('NORMA_GATEWAY', 'door')
+    report = {'24': ['/data/chabrier2021_H.dat'], '25': []}
+
+    def command(*cmd, **kwargs):
+        """Stand in for git, the Norma client, the gateway and the check at the site."""
+        if cmd[0] == 'git':
+            return 'a' * 40
+        calls.append(cmd)
+        if cmd[:3] == ('norma', 'submit', '--dry-run'):
+            assert cmd[cmd.index('--install') + 1] == 'main'
+            return 'if ! source /site/installs/main/env.sh; then\n'
+        if cmd[0] == 'ssh':
+            assert cmd[1] == 'door'
+            assert 'source /site/installs/main/env.sh' in cmd[2]
+            assert "export FWL_DATA='/data/with space'" in cmd[2]
+            with tarfile.open(fileobj=kwargs['stdin']) as archive:
+                assert sorted(archive.getnames()) == ['24.toml', '25.toml', 'regime_set.py']
+        else:
+            assert host == 'habrok' and cmd[:3] == ('python', 'regime_set.py', 'check')
+            assert kwargs['env']['FWL_DATA'] == '/data/with space'
+            assert (kwargs['cwd'] / '25.toml').is_file()
+        return 'a note from the login shell\n' + json.dumps(report)
+
+    monkeypatch.setattr(suite, 'run', command)
+    ledger = tmp_path / 'week01'
+    args = ['submit', '--ref', 'main', '--install', 'main', '--host', host, '--ledger']
+    args += [str(ledger), '--data', '/data/with space', '--case', '24', '25']
+    assert suite.main(args)
+    text = capsys.readouterr().out
+    assert '24' in text and '/data/chabrier2021_H.dat' in text
+    assert len(calls) == (2 if host == 'norma3' else 1)
+    assert not ledger.exists()
+
+
+def test_tool_commit(tmp_path, monkeypatch):
+    """Name the commit of the tool and mark a checkout with tracked edits."""
+    import subprocess
+
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
+    monkeypatch.setenv('GIT_CONFIG_SYSTEM', '/dev/null')
+    folder = tmp_path / 'input/regimes'
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(suite, 'INPUT', folder)
+    file = folder / 'case.toml'
+    file.write_text('a')
+
+    def git(*args):
+        """Run Git in the temporary checkout."""
+        user = ('-c', 'user.name=test', '-c', 'user.email=test@localhost')
+        out = subprocess.run(
+            ['git', '-C', tmp_path, *user, *args], check=True, capture_output=True, text=True
+        )
+        return out.stdout.strip()
+
+    git('init', '-q')
+    git('add', '.')
+    git('commit', '-qm', 'Add a case')
+    git('tag', 'v1')
+    sha = git('rev-parse', 'HEAD')
+    (folder / 'untracked').write_text('b')
+    assert suite.tool_commit() == sha
+    file.write_text('b')
+    assert suite.tool_commit() == sha + '-modified'
 
 
 def test_solver_start(tmp_path, monkeypatch):
@@ -1149,6 +1311,71 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
         suite.main(args)
     assert (tmp_path / 'batch/03-s0/submission.txt').read_text() == 'unknown\n'
     assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()
+
+
+LIMIT_TEXT = 'norma: limit: proteus holds 16 CPUs; 1 more passes the bot limit of 16'
+QOS_TEXT = 'Batch job submission failed: Job violates accounting/QOS policy'
+
+
+@pytest.mark.parametrize(
+    ('host', 'text'),
+    [
+        ('norma3', LIMIT_TEXT),
+        ('habrok', QOS_TEXT),
+        ('norma3', 'norma: no connection to the scheduler: timed out'),
+    ],
+)
+def test_refused_submission(tmp_path, monkeypatch, capsys, host, text):
+    """Keep no folder for a refused job, list the rest and continue in the same ledger."""
+    import subprocess
+
+    program = 'sbatch' if host == 'habrok' else 'norma'
+    sent = []
+    full = [True]
+
+    def scheduler(*cmd, **kwargs):
+        """Accept one job and refuse the second until the queue has room."""
+        if cmd[0] == 'git':
+            return 'a' * 40
+        assert cmd[0] == program and kwargs['stderr'] == subprocess.STDOUT
+        key = kwargs['cwd'].name
+        if full[0] and sent:
+            raise subprocess.CalledProcessError(1, cmd, output=text)
+        sent.append(key)
+        number = 100 + len(sent)
+        return str(number) if host == 'habrok' else f'run x: cluster {number}, folder y'
+
+    monkeypatch.setattr(suite, 'run', scheduler)
+    ledger = tmp_path / 'week01'
+    args = ['submit', '--ref', 'main', '--install', 'main', '--host', host]
+    args += ['--ledger', str(ledger), '--case', '0', '25', '24']
+    assert suite.main(args)
+    out = capsys.readouterr().out
+    assert text in out and sent == ['00-s0']
+    refused = text in (LIMIT_TEXT, QOS_TEXT)
+    left = '25-s0 24-s0' if refused else '24-s0'
+    assert f'not submitted: {left}\n' in out
+    assert (ledger / '25-s0').exists() != refused
+    assert not (ledger / '24-s0').exists()
+    first = (ledger / '00-s0/job.json').read_bytes()
+    full[0] = False
+    if not refused:
+        assert (ledger / '25-s0/submission.txt').read_text() == text
+        with pytest.raises(FileExistsError, match='25-s0'):
+            suite.main(args)
+        assert sent == ['00-s0']
+        return
+    assert not suite.main(args)
+    assert sent == ['00-s0', '25-s0', '24-s0']
+    assert (ledger / '00-s0/job.json').read_bytes() == first
+    assert not suite.main(args) and len(sent) == 3
+    for change in (['--method', 'maximum'], ['--data', '/other']):
+        if change[0] == '--data':
+            with pytest.raises(FileExistsError, match='00-s0'):
+                suite.main([*args, *change])
+        else:
+            suite.main([*args, *change])
+            assert len(sent) == 6
 
 
 def test_depleted_inventory(capsys):
@@ -1513,6 +1740,7 @@ def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
     meta = dict(
         code=10 if frozen else 11,
         **INSTALLATION,
+        spectrum='abc',
         flags=dict(aragog_version='test'),
         machine=['norma', 'cpu', 1],
         wall_s=9000.0,
