@@ -369,6 +369,7 @@ def test_failed_rows_are_marked_behind_the_curves(draw_real, tmp_path, style, n_
         ]
         return
 
+    assert [len(m) for m in marks] == [1] * 6
     failed = rows['Time'].iloc[100 : 100 + n_failed]
     for ax, (lines,) in zip(fig.axes, marks):
         assert [seg[0][0] for seg in lines.get_segments()] == pytest.approx(list(failed))

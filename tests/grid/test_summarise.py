@@ -420,8 +420,10 @@ def test_the_summary_separates_skipped_steps_from_a_missing_record(tmp_path, cap
         'Completed: 6, of these 1 with skipped interior steps, 4 without a record'
         in caplog.messages
     )
-    start = caplog.messages.index('Completed cases with skipped interior steps:')
-    assert caplog.messages[start + 1 :] == ['  Case 1     : 2 skipped interior steps']
+    assert caplog.messages[-2:] == [
+        'Completed cases with skipped interior steps:',
+        '  Case 1     : 2 skipped interior steps',
+    ]
 
 
 def test_the_skipped_list_of_a_clean_grid_is_empty(tmp_path, caplog):
