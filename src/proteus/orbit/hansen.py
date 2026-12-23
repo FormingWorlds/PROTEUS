@@ -503,8 +503,11 @@ def _extend_table(table, low, high):
 def _near_circular(offset, w, node):
     """Scale coefficients from the first node down to a circular orbit.
 
-    A coefficient grows as e^|k-m| from zero, or as 1 + O(e^2) for k = m.
-    A straight line would make the e^2 harmonics too large by 1/w.
+    At degree 2, which PROTEUS uses, a coefficient grows as e^|k-m| from zero,
+    or as 1 + O(e^2) for k = m. A straight line would make the e^2 harmonics
+    too large by 1/w. The modes k = 0 of orders -2 and 2 vanish at every e
+    and stay at round-off. Another degree can start at a higher power: at
+    degree 3 the mode m = 2, k = 1 starts as e^3/2.
 
     Parameters
     ----------
@@ -524,7 +527,7 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
     """Interpolate dimensionless Hansen coefficients over the inclusive harmonic range.
 
     Between nodes the interpolation is linear. Below the first node after a
-    circular orbit each coefficient follows its leading power of e.
+    circular orbit each coefficient follows its leading power of e at degree 2.
 
     For tidal degree 2 (Hansen superscript n = -(2+1) = -3), the table
     contains orders -2 through 2. A high eccentricity or a wide forecast

@@ -46,7 +46,7 @@ with $n$ the mean motion, $k_2$ the Love number and $a$ the semi-major axis. The
 
 **Why it matters.** The satellite enters the evection resonance when its orbit turns once per year. The tidal part of the precession shifts the distance at which this happens.
 
-**Known limit.** Between the grid points above $e=0.002$ the code interpolates linearly. The error of the tidal precession there is largest near 0.0027, where it reaches 1.9%, and falls below 0.2% above 0.01.
+**Known limit.** Between the grid points above $e=0.002$ the code interpolates linearly. With the constant Love number of this test, the error of the tidal precession there is largest near 0.0027, where it reaches 1.9%, and falls below 0.2% above 0.01. It can be larger for a Love number that changes with frequency: the [Hansen section](../../Explanations/orbit.md#hansen-coefficients) gives an example with 20.8%.
 
 ![Relative error of the tidal precession against eccentricity](../../assets/validation/orbit_satellite_elastic_precession.svg#only-light){ width="80%" }
 ![Relative error of the tidal precession against eccentricity](../../assets/validation/orbit_satellite_elastic_precession_dark.svg#only-dark){ width="80%" }
