@@ -224,9 +224,9 @@ def get_phoenix_modern_spectrum(
             '# WL(nm)\tFlux(erg/cm^2/s/nm) at 1 AU'
         )
 
-        with shared_target(au_path) as tmp:
+        with shared_target(au_path) as file:
             np.savetxt(
-                tmp,
+                file,
                 np.column_stack([wl, fl_1au]),
                 header=header,
                 comments='',

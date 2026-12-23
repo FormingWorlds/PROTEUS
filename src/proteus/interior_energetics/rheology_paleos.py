@@ -126,7 +126,7 @@ def cache_path(table: Path, directory: Path | None = None) -> Path:
 def write_npz_atomic(path: Path, arrays: dict) -> None:
     """Write ``arrays`` to ``path`` via a temporary file; readers never see a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with shared_target(path) as tmp, open(tmp, 'wb') as fh:
+    with shared_target(path) as fh:
         np.savez_compressed(fh, **arrays)
 
 

@@ -10,7 +10,7 @@ import math
 import os
 import re
 import shutil
-import tempfile
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -614,7 +614,7 @@ def atomic_target(path: str):
 
 @contextlib.contextmanager
 def shared_target(path: str | Path):
-    """Yield a temporary path; move the file written there to ``path``, a file that runs share.
+    """Yield an open temporary file that becomes ``path``, a file that several runs share.
 
     Each call has its own temporary file in the folder of ``path``, so several runs, also on
     different nodes, can write the same ``path`` at once: a reader sees the earlier file, one
@@ -629,19 +629,16 @@ def shared_target(path: str | Path):
 
     Yields
     ------
-    str
-        Temporary path to write the file to.
+    BinaryIO
+        Temporary file, open for writing in binary mode.
     """
     folder, name = os.path.split(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(prefix=f'.{name}.', suffix='.tmp', dir=folder)
-    os.close(fd)
-    # mkstemp gives the file to its owner only
-    umask = os.umask(0)
-    os.umask(umask)
+    tmp = os.path.join(folder, f'.{name}.{uuid.uuid4().hex}.tmp')
     try:
-        os.chmod(tmp, 0o666 & ~umask)
-        yield tmp
-        _fsync(tmp)
+        with open(tmp, 'xb') as file:
+            yield file
+            file.flush()
+            os.fsync(file.fileno())
         os.replace(tmp, path)
     finally:
         safe_rm(tmp)
