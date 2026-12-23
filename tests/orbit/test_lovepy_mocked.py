@@ -332,14 +332,15 @@ def test_run_lovepy_single_layer_heat_matches_the_bulk_power(monkeypatch, module
 
     rates, power = np.array([0.0, 5.863723014783336e-4]), 1.5361011594318806e21
     fake_jl = MagicMock(name='jl')
-    fake_jl.calc_lovepy_tides = MagicMock(return_value=(rates, power, -0.0125))
+    fake_jl.calc_lovepy_tides = MagicMock(return_value=(rates, power, -1.4132918197461227e-3))
     monkeypatch.setattr(lovepy_mod, 'jl', fake_jl)
     monkeypatch.setattr(lovepy_mod, '_jlarr', lambda a: a)
     monkeypatch.setattr(lovepy_mod, '_jlsca', lambda s: s)
 
     interior_o = _make_interior_t(module=module, nlev_s=1)
     interior_o.radius = 6.371e6 * np.array([0.55, 1.0])
-    interior_o.density = np.array([4500.0])
+    for key, value in (('density', 4500), ('visc', 1e17), ('shear', 6.5e10), ('bulk', 1.8e11)):
+        setattr(interior_o, key, np.array([float(value)]))
     lovepy_mod.run_lovepy(
         {'orbital_period': 32665.897569353245, 'eccentricity': 0.05},
         dirs={},

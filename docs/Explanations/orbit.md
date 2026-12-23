@@ -66,8 +66,8 @@ Obliqua spreads that power evenly over the volume of the layer, so the heating r
 The dummy interior has one mantle layer, and so does the boundary interior under its linear melt model.
 Obliqua (dummy interior only) and LovePy divide that layer into 2 shells, and PROTEUS heats it at the mass-weighted mean of the 2 shell rates.
 
-**Where this is checked.** See [tidal work and mantle heat](../Validation/orbit/obliqua.md#energy-lost-to-tides-in-the-planet)
-and [heat as a function of depth](../Validation/orbit/obliqua.md#heat-as-a-function-of-depth).
+**Where this is checked.** [Tidal work and mantle heat](../Validation/orbit/obliqua.md#energy-lost-to-tides-in-the-planet) covers SPIDER and Aragog, and [heat as a function of depth](../Validation/orbit/obliqua.md#heat-as-a-function-of-depth) covers the profiles of 2 Obliqua models.
+The unit tests in `tests/orbit/test_obliqua.py` and `tests/orbit/test_lovepy_mocked.py` check the mean over the 2 shells of a single mantle layer.
 
 ??? note "dummy in a nutshell - van Dijk et al. (2026)[^cite-vandijk2026]"
     Grew out of a study of the Hadean Earth-Moon system, asking how long

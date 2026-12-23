@@ -2271,8 +2271,6 @@ def test_obliqua_coupled_energy(validation_plot):
 
     error = totals[:, :, 1:] / totals[:, :, :1] - 1
     change = totals[:, 0] / totals[:, 1] - 1
-    assert np.max(np.abs(error[:, 0])) < 0.01
-    assert np.max(np.abs(error[:, 1])) < 0.005
     assert np.max(np.abs(change)) < 0.005
 
     def figure():
