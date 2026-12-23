@@ -1532,7 +1532,7 @@ def test_a_constant_rate_empties_the_reservoir_in_a_straight_line(max_frac, firs
     adds to that. The later requests sit on the cap.
     """
     mass, life = 8.0e22, 200.0  # [kg], [yr]
-    late = first * (1.0 - min(1.0, max_frac * life / first))  # [yr]
+    late = max(0.0, first - max_frac * life)  # [yr]
     left, fracs = _drain(lambda _: mass / life, max_frac, 0.99 * life, mass=mass, dt=first)
     assert fracs[0] == pytest.approx(first / life, rel=1e-9)
     assert left == pytest.approx((0.01 + late / life) * mass, rel=1e-9)
@@ -1614,10 +1614,11 @@ def test_escape_dt_limit_is_positive_or_absent_for_every_input():
             assert limit == np.inf
 
     check()
-    # A float32 step must not turn the limit into a float32, in which it is 0.
+    # A float32 input must not turn the limit into a float32, in which it is 0.
     for one in (1.0, np.float32(1.0), np.float64(1.0)):
         assert float(escape_dt_limit(4.0, 0.0, one, 1.0)) == sys.float_info.min
         assert float(escape_dt_limit(4.0, -1.0, one, 1.0)) == sys.float_info.min
+        assert float(escape_dt_limit(4.0, 0.0, 1.0, one)) == sys.float_info.min
     for bad in ((np.nan, 1.0, 1.0), (np.inf, 1.0, 1.0), (1.0, np.nan, 1.0), (1.0, 1.0, np.nan)):
         assert escape_dt_limit(*bad) == np.inf
 
@@ -1685,62 +1686,44 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
 
 
 @pytest.mark.physics_invariant
-def test_the_limit_counts_the_mass_that_the_element_floor_deletes():
-    """The limit takes the cap from the mass that is left, floor-deleted gas taken off.
-
-    1 yr at 2e16 kg/yr on 9e16 kg H and 1e16 kg S leaves 7.2e16 kg H and 8e15 kg S, and the
-    mass threshold of 1e16 kg deletes the S. The cap of 0.25 of 7.2e16 kg takes 0.9 yr. The
-    mass before the deletion gives 1 yr.
-    """
-    from proteus.escape.wrapper import run_escape
-    from proteus.utils.constants import element_list, secs_per_year
-
-    config = MagicMock()
-    config.escape.module = 'dummy'
-    config.escape.effective_reservoir = 'bulk'
-    config.escape.dummy.rate = 2.0e16 / secs_per_year
-    config.escape.step_max_frac = 0.25
-    config.outgas.mass_thresh = 1.0e16
-    config.params.stop.escape.p_stop = 1.0e5
-    hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
-    hf.update(H_kg_total=9.0e16, S_kg_total=1.0e16, esc_kg_cumulative=0.0)
-    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
-    run_escape(config, hf, dt=1.0, interior_o=interior_o)
-    assert hf['S_kg_total'] == 0.0
-    assert hf['H_kg_total'] == pytest.approx(7.2e16, rel=1e-9)
-    assert interior_o.escape_dt_limit == pytest.approx(0.9, rel=1e-9)
-
-
-@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'held, dissolved, thresh, rate, limit',
+    'reservoir, rate, thresh, gas, totals, trapped, limit',
     [
-        # The floor deletes 1e15 kg of S gas and 9.1e15 kg of S in the melt: 6.4e16 kg H is left.
-        ({'H': 8.0e16, 'S': 1.0e15}, {'S': 9.1e15}, 1e16, 1.62e16, 0.25 * 6.4 / 1.62),
+        # 7.2e16 kg H is left; the floor deletes the 8e15 kg S that escape leaves.
+        ('bulk', 2.0e16, 1e16, {}, {'H': 9.0e16, 'S': 1.0e16}, {}, 0.9),
+        # 6.4e16 kg H gas is left; the floor deletes S in the gas and 9.1e15 kg in the melt.
+        ('outgas', 1.62e16, 1e16, {'H': 8.0e16, 'S': 1.0e15}, {'H': 8.0e16, 'S': 1.01e16},
+         {}, 0.25 * 6.4 / 1.62),
         # The loss is below the round-off of the 1e24 kg C in the interior.
-        ({'H': 1.0e8}, {'C': 1.0e24}, 1e6, 2.0e7, 1.0),
+        ('outgas', 2.0e7, 1e6, {'H': 1.0e8}, {'H': 1.0e8, 'C': 1.0e24}, {}, 1.0),
+        # Escape cannot reach the trapped N.
+        ('bulk', 2.0e19, 1e10, {}, {'H': 1.0e20, 'N': 1.0e20}, {'N': 1.0e20}, 1.0),
+        # The step raises the O total of 0 to the trapped 3e19 kg, which is no gain of gas.
+        ('bulk', 2.0e19, 1e10, {}, {'H': 1.0e20}, {'O': 3.0e19}, 1.0),
     ],
-    ids=['dissolved mass deleted', 'large interior'],
-)
-def test_the_limit_of_an_atmosphere_counts_only_its_gas(held, dissolved, thresh, rate, limit):
-    """With the atmosphere as the reservoir, the mass left is gas: held less taken and deleted."""
+    ids=['floor', 'floor and melt', 'large interior', 'trapped', 'total below trapped'],
+)  # fmt: skip
+def test_the_limit_counts_the_mass_that_escape_can_still_take(
+    reservoir, rate, thresh, gas, totals, trapped, limit
+):
+    """1 yr of loss takes 1/5 of H; the limit is 1/4 of the reachable mass left over the rate."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
     config = MagicMock()
     config.escape.module = 'dummy'
-    config.escape.effective_reservoir = 'outgas'
+    config.escape.effective_reservoir = reservoir
     config.escape.dummy.rate = rate / secs_per_year
     config.escape.step_max_frac = 0.25
     config.outgas.mass_thresh = thresh
+    config.outgas.prevent_desaturation = False
     config.params.stop.escape.p_stop = 1.0e5
-    hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
-    hf.update({f'{e}_kg_atm': kg for e, kg in held.items()}, esc_kg_cumulative=0.0)
-    for e in {**held, **dissolved}:
-        hf[f'{e}_kg_total'] = held.get(e, 0.0) + dissolved.get(e, 0.0)
+    kinds = {'atm': gas, 'total': totals, 'trapped': trapped, 'solid': trapped}
+    hf = {f'{e}_kg_{k}': v.get(e, 0.0) for e in element_list for k, v in kinds.items()}
+    hf['esc_kg_cumulative'] = 0.0
     interior_o = SimpleNamespace(escape_dt_limit=np.inf)
     run_escape(config, hf, dt=1.0, interior_o=interior_o)
-    assert hf['H_kg_total'] == pytest.approx(0.8 * held['H'], rel=1e-9)
+    assert hf['H_kg_total'] == pytest.approx(0.8 * totals['H'], rel=1e-9)
     assert hf['S_kg_total'] == 0.0
     assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
 
@@ -1778,11 +1761,15 @@ def test_a_wind_of_an_element_that_is_gone_sets_no_limit():
 
 @pytest.mark.physics_invariant
 def test_a_request_on_the_cap_is_capped_without_a_warning(caplog):
-    """Round-off above the cap is cut off silently; a real excess gives the warning."""
+    """Round-off above the cap is cut off silently; a real excess gives the warning.
+
+    The step length is a difference of model times: at 1e9 yr a step of 0.11 yr has a
+    relative round-off of 1e-7, and at 1e10 yr of 1e-5.
+    """
     from proteus.escape.wrapper import limit_escape_step
     from proteus.utils.constants import secs_per_year
 
-    for excess, warnings in ((3e-15, 0), (1e-6, 1)):
+    for excess, warnings in ((3e-15, 0), (1.0e-5, 0), (1.0e-3, 1)):
         caplog.clear()
         hf = {'H_kg_total': 1.0e20, 'esc_rate_total': 2.5e19 * (1.0 + excess) / secs_per_year}
         assert limit_escape_step(hf, 1.0, 'bulk', max_frac=0.25) == pytest.approx(

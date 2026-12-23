@@ -412,8 +412,9 @@ def test_rock_vapour_is_out_of_the_frozen_step_cap_and_shares():
     vapour is not eroded, so over 1e3 yr the water loses 1 and 600 kg/s worth
     of H and O, and the requested 601 kg/s is measured against the 1e16 kg the
     water holds. Over 2e5 yr the request, 0.38 of the water, is capped at a
-    quarter of it, shared 1:600.
+    quarter of it, shared 1:600. The limit of the next step counts the same way.
     """
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from proteus.escape.wrapper import run_escape
@@ -433,11 +434,17 @@ def test_rock_vapour_is_out_of_the_frozen_step_cap_and_shares():
         for e in ('Mg', 'Fe'):
             row[f'{e}_kg_atm'] = row[f'{e}_kg_total'] = 1.0e18
         before = {e: row[f'{e}_kg_total'] for e in ('H', 'O')}
+        interior_o = SimpleNamespace(escape_dt_limit=float('inf'))
         with patch('proteus.escape.dispatcher.run_dispatcher', side_effect=fake):
-            run_escape(_frozen_pxuv_config(), row, dt=dt, atmosphere_only=True)
+            run_escape(
+                _frozen_pxuv_config(), row, dt=dt, atmosphere_only=True, interior_o=interior_o
+            )
         requested = 601.0 * secs_per_year * dt
         assert row['esc_clamp_frac'] == pytest.approx(requested / 1.0e16, rel=1e-9)
         lost = 0.25 * 1.0e16 if capped else requested
+        # The next step follows the 601 kg/s on the water left, not the bulk 1901 kg/s.
+        limit = 0.25 * (1.0e16 - lost) / requested * dt
+        assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
         assert before['H'] - row['H_kg_total'] == pytest.approx(lost / 601.0, rel=1e-9)
         assert before['O'] - row['O_kg_total'] == pytest.approx(lost * 600.0 / 601.0, rel=1e-9)
         assert row['Si_kg_total'] == pytest.approx(si, rel=1e-15)
