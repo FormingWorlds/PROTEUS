@@ -342,10 +342,11 @@ After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
 
 A rejected row that [takes the flux of the last converged solve](#what-a-rejected-row-takes)
-repeats this flux by itself. The first 3 such rows in a row therefore do not count, unless a
-column since that solve was unusable. From the fourth on they count: a planet that cools at this
+repeats this flux by itself. In the first 3 rows since convergence, only an unusable
+column counts if the row carries the flux. An earlier unusable column does not make
+a physical rejection count. From the fourth row on, a planet that cools at this
 flux changes its `T_magma` or its melt fraction in each step. When both are equal to the last bit,
-the run is stuck, and it stops at its sixth rejected row.
+the detector counts the row and stops the run after 3 such rows in succession.
 
 ## When does AGNI treat the atmosphere as transparent?
 
@@ -477,7 +478,7 @@ solve too, with the surface by the rule above, for the first 3 solves in a row w
 convergence (`ATMOS_REJECTED_CARRY_MAX`; a solve with an unusable column counts too). After
 that, the state can have moved too far from the last converged one. The limit is 30 solves
 [while the planet hardly moves](#a-long-gap-on-a-planet-that-hardly-moves). A rejected column
-keeps its own fluxes and surface after this limit, and in 4 more cases:
+keeps its own fluxes and surface after this limit, and in 5 more cases:
 
 - **before the first converged solve** of a run;
 - **after a giant impact**, until a solve converges again, because the stored fluxes belong to
@@ -485,6 +486,10 @@ keeps its own fluxes and surface after this limit, and in 4 more cases:
 - **under a live lid, and when the last converged solve had one that is gone**. In 1 step, a
   lid can change the heat that reaches the surface by orders of magnitude, and the last
   converged flux is then far from what the new surface passes;
+- **when a saturation skin forms, vanishes or changes thickness or conductivity**.
+  The temperature difference across the skin depends on both thickness and conductivity.
+  The same heat flux then requires a different temperature difference between the
+  magma and the surface. This restriction applies only to `surface_d = "saturation"`;
 - **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
   belong to another starlight.
 
@@ -543,9 +548,9 @@ fluxes is treated like a converged one.
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
-  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A saturation skin whose
-  thickness changes, or a live lid, puts the carried row off that balance. The run keeps
-  the offset, so the surface stays continuous.
+  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. An unusable column still
+  takes the recorded flux if the skin changes or a lid acts. Its surface temperature
+  can then disagree with that balance.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
   $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the

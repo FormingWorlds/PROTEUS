@@ -390,17 +390,19 @@ class Proteus:
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
             # A row that carries the last converged flux repeats F_atm by itself; after a few
             # of them, a state that is equal to the last bit still shows a stuck coupling
-            carried_without_unusable_column = (
+            carried_rejection = (
                 stalled <= ATMOS_REJECTED_CARRY_MAX
                 and self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
-                and self.hf_row.get('atm_nonphysical_iters', 0.0) == 0.0
+                # Only an unusable column increments the count on this row.
+                and self.hf_row.get('atm_nonphysical_iters', 0.0)
+                == prev.get('atm_nonphysical_iters', 0.0)
             )
             interior_frozen = (
                 float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
                 and F_rel_change < 1.0e-6
-                and not carried_without_unusable_column
+                and not carried_rejection
             )
         else:
             interior_frozen = False

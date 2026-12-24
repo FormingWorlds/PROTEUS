@@ -1068,12 +1068,12 @@ def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
     after the third rejected solve. Equal finite values do not."""
     hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0] + [1.0] * 3})
     row = {'T_magma': 4000.0, 'T_surf': 3900.0}
-    record = atmos_wrapper._flux_regime({}) | row
+    record = atmos_wrapper._flux_regime({}, _config()) | row
     carries = atmos_wrapper.rejected_row_carries
-    assert carries(record, row, hf_all, 4)
+    assert carries(record, row, hf_all, 4, _config())
     for then, now in ((row[key], bad), (bad, row[key]), (bad, bad)):
         args = (record | {key: then}, row | {key: now}, hf_all)
-        assert [carries(*args, n) for n in (3, 4)] == [True, False]
+        assert [carries(*args, n, _config()) for n in (3, 4)] == [True, False]
 
 
 # ---------------------------------------------------------------------------
