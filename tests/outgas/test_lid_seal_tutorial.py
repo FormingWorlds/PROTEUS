@@ -91,7 +91,7 @@ def test_the_tutorial_prints_the_numbers_of_the_stored_runs():
     ends = [run.H2O_kg_atm for run in (seal, off, hold)] + [seal.H2O_kg_sealed, seal.H2O_kg_eq]
     columns = ['seal_atm', 'open_atm', 'hold_atm', 'seal_held', 'seal_eq']
     assert ends == water.iloc[-1][columns].tolist()
-    assert CFG.params.stop.time.maximum == seal.Time == 140e3
+    assert CFG.params.stop.time.maximum == seal.Time == 140_000
     assert (rows['fO2_shift_IW_derived'] == CFG.outgas.fO2_shift_IW).all()
     for name in ('closing_rows', 'water', 'end_rows', 'ensemble'):
         head = (DATA / f'tutorial_{name}.csv').read_text().splitlines()[0]
