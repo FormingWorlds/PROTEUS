@@ -50,10 +50,10 @@ dependencies = [
     "fwl-zephyrus>=26.11.14",
     "fwl-aragog>=26.12.21",
 
-    # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
-    # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
-    # the full-adiabat start-up check (#133), the liquid EOS table (#79) and JAX for unified PALEOS (#78).
-    "fwl-zalmoxis>=26.12.10",
+    # 26.12.24: JAX takes dissolved H2, which keeps its volume at low pressure (#148); 26.12.10: SPIDER
+    # tables hold PALEOS states at the written melting curves (#143); 26.11.22: core_temperature_arrays
+    # (#135); 26.11.14: adiabat_seed, start-up check (#133), liquid EOS table (#79), unified JAX (#78).
+    "fwl-zalmoxis>=26.12.24",
     # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
     # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds admit later patches.
     # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
