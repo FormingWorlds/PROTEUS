@@ -71,11 +71,12 @@ _REVIEWED_NEUTRAL = frozenset(
         'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
-        # the front parameters are never read and behaviour is unchanged.
+        # the front and mixing parameters are never read and behaviour is unchanged.
         'outgas.trap_phi_min',
         'outgas.trap_mush_log10visc',
         'outgas.trap_n_front_min',
         'outgas.trap_max_front_fraction',
+        'outgas.trap_mixing',
         'outgas.trap_mode',
         'outgas.D_const_CH4',
         'outgas.D_const_CO',

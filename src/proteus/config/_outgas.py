@@ -513,6 +513,11 @@ class Outgas:
         solver's does. The layer scheme compacts each node with its own value; the front
         scheme takes their harmonic mean over the front, weighted by
         thickness.
+    trap_mixing: bool
+        Mix the volatiles buried in the mush of the layer scheme with each
+        other and with the magma ocean, with the eddy diffusivity of the
+        interior solver, after the drainage of each step. Off leaves the
+        drainage alone to move them. Used with `trap_mode = 'layers'` only.
     trap_n_front_min: int
         Fewest nodes a freezing front must span before its drainage is
         integrated rather than bounded above.
@@ -597,6 +602,7 @@ class Outgas:
         default=0.01, validator=[validators.gt(0.0), validators.lt(1.0)]
     )
     trap_mush_log10visc: float = field(default=-1.0)
+    trap_mixing: bool = field(default=True)
     trap_n_front_min: int = field(default=3, validator=validators.ge(2))
     trap_max_front_fraction: float = field(
         default=1.0, validator=[validators.gt(0.0), validators.le(1.0)]
