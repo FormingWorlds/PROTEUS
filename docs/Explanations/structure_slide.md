@@ -58,7 +58,7 @@ slide_between_updates = true
 update_dw_comp_abs = 0.025
 ```
 
-A relative change of 2.5 % in the share of water or hydrogen dissolved in the mantle can then start a solve; [Structure-interior coupling](model.md#structure-interior-coupling) gives the lower limits on the share and on the time between 2 solves. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
+PROTEUS divides the dissolved mass of water, and that of hydrogen, by the mantle mass. A relative change of 2.5 % in either fraction since the last solve can then start another one; [Structure-interior coupling](model.md#structure-interior-coupling) gives the smallest fraction and the shortest time between 2 solves. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
 
 The setting was tested on 2 planets with steps of up to 100,000 yr, against [runs with a structure solve in each step](../Validation/interior_struct/slide.md#the-temperatures-of-2-coupled-runs-follow-runs-with-a-solve-in-each-step):
 

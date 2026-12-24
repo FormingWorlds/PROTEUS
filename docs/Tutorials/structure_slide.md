@@ -156,6 +156,6 @@ Do not read a result from the first 2 intervals of a run.
 ## Where to go next
 
 - [The interior grid between two structure updates](../Explanations/structure_slide.md): the rule and its limits.
-- [How often the structure must be solved](../Explanations/structure_slide.md#how-often-the-structure-must-be-solved): the value of `update_dw_comp_abs` for your own runs. This tutorial sets it to 0.999, so that in this run only the time since the last solve starts a new one.
+- [How often the structure must be solved](../Explanations/structure_slide.md#how-often-the-structure-must-be-solved): the value of `update_dw_comp_abs` for your own runs. This tutorial sets it to 0.999. With the other settings of step 1, only the time since the last solve then starts a new one.
 - [Checks of the moved grid](../Validation/interior_struct/slide.md): a surface load and an even contraction with a known answer, and coupled runs of 2 planets.
 - [Structure-interior coupling](../Explanations/model.md#structure-interior-coupling): the triggers of a structure update.
