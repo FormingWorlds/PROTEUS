@@ -583,3 +583,23 @@ def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path):
     with pytest.raises(RuntimeError, match='100p000_redox.nc'):
         restore_tracker_state(config, dirs, 100.0, interior)
     assert interior.redox_state is None
+
+
+@pytest.mark.parametrize('model', ['ps1d_evec', 'sp1d'])
+def test_an_orbit_snapshot_with_lost_values_is_refused(tmp_path, model):
+    """The arrays of an orbit file have a Fletcher checksum, which is 0 for zeros: an array that
+    became zeros together with its checksum still reads. The check refuses the file for a tail
+    of zeros from 61 places on and in the last 1, 8, 200 and 4096 bytes."""
+    from proteus.orbit.resume import save_orbit
+    from tests.orbit.test_resume import _case, _star_case
+
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    whole = next(tmp_path.glob('*_orbit.nc')).read_bytes()
+    size = len(whole)
+    places = [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]
+    damaged = {k: whole[:k].ljust(size, b'\0') for k in places}
+    damaged = {k: copy for k, copy in damaged.items() if copy != whole}
+
+    assert len(damaged) > 61
+    assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
