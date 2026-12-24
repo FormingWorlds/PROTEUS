@@ -1092,6 +1092,34 @@ def test_an_archive_damaged_before_its_end_is_refused_and_kept(tmp_path, use, da
     assert (data_dir / '9p000_int.nc').read_bytes() == b'new'
 
 
+@pytest.mark.parametrize(
+    'content, lost',
+    [(b'x' * 512, 'records'), (bytes(2**20) + b'x', 'headers')],
+    ids=['ends_with_the_file', 'data_after_1_MiB_of_zeros'],
+)
+def test_the_last_byte_of_a_damaged_archive_counts(tmp_path, content, lost):
+    """The only copy of a file is refused also when its last block is the last block of the
+    archive, and when 1 MiB of zeros stands before its first other value."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    (data_dir / '1p000_int.nc').write_bytes(content)
+    archive_mod.archive_old(str(data_dir), 1e9)
+    tar = data_dir / 'data.tar'
+    with tarfile.open(tar) as archive:
+        (member,) = archive.getmembers()
+    damaged = bytearray(tar.read_bytes())
+    if lost == 'records':
+        _changed_records(damaged, [member])
+        del damaged[member.offset_data + len(content) :]
+    else:
+        damaged[: member.offset_data] = bytes(member.offset_data)
+    tar.write_bytes(damaged)
+
+    with pytest.raises(tarfile.ReadError, match='lost data at byte 0'):
+        archive_mod.extract(str(data_dir), remove_tar=True)
+    assert tar.read_bytes() == damaged
+
+
 def test_a_stop_inside_an_archived_tar_file_is_repaired(tmp_path):
     """The file that the stopped append was writing is a tar file itself. The headers in its
     data are no later files of the archive, so the repair cuts it off and the loose copy stays.
@@ -1114,7 +1142,7 @@ def test_a_stop_inside_an_archived_tar_file_is_repaired(tmp_path):
 def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch):
     """A loose snapshot is removed only after the archive that holds it and the name of the
     archive in its folder were flushed to disk, so a crash of the machine cannot take both
-    copies."""
+    copies. A file system that cannot flush a folder does not stop the run."""
     data_dir = tmp_path / 'data'
     data_dir.mkdir()
     for name in ('1p000_int.nc', '2p000_int.nc'):
@@ -1126,6 +1154,8 @@ def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch)
         paths = [data_dir / 'data.tar', data_dir]
         names = [p.name for p in paths if os.path.samestat(os.fstat(fd), os.stat(p))]
         calls.append(('fsync', names, len(_tar_contents(paths[0]))))
+        if names == ['data']:
+            raise OSError('this file system cannot flush a folder')
         return fsync(fd)
 
     monkeypatch.setattr(archive_mod.os, 'fsync', flushed)
