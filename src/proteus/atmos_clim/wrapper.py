@@ -350,7 +350,7 @@ def carry_converged_fluxes(
             f'Atmosphere column cannot set the energy balance ({nonphysical}) and no '
             'converged solve exists to take the fluxes from; the run stops here.'
         )
-    if nonphysical and atmos_o.nonphysical_iters >= ATMOS_NONPHYSICAL_MAX:
+    if atmos_o.nonphysical_iters >= ATMOS_NONPHYSICAL_MAX:
         UpdateStatusfile(dirs, 22)
         raise RuntimeError(
             f'Atmosphere column cannot set the energy balance in '
