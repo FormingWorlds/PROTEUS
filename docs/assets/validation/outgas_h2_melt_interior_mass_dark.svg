@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_mass_of_the_h2_that_the_gas_loses; command: pytest tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_mass_of_the_h2_that_the_gas_loses --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["gas loses\n(CALLIOPE)", "melt gains\n(CALLIOPE)", "mantle gains\n(Zalmoxis)"], null], "lines": [], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 21.3, 8.520000000000001, 0.6085714285714283]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses; command: pytest tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["gas loses\n(CALLIOPE)", "melt gains\n(CALLIOPE)", "mantle gains\n(Zalmoxis)"], null], "lines": [], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 21.3, 8.520000000000001, 0.6085714285714283]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
