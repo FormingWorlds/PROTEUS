@@ -266,23 +266,26 @@ def test_a_return_step_leaves_out_the_gases_without_their_elements():
 
 
 @pytest.mark.parametrize(
-    ('gone', 'warm'),
+    ('gone', 'budget', 'warm'),
     [
-        ([], True),
-        (['H2'], True),
-        (['H2O'], False),
-        (['CO2'], False),
-        (['N2'], False),
-        (['S2'], False),
+        ([], {}, True),
+        (['H2'], {}, True),
+        (['H2O'], {}, False),
+        (['CO2'], {}, False),
+        (['N2'], {}, False),
+        (['S2'], {}, False),
+        (['N2', 'NH3'], {'N_kg_total': 0.0}, True),
     ],
 )
-def test_only_a_missing_start_gas_ends_the_warm_start(monkeypatch, tmp_path, gone, warm):
+def test_only_a_missing_start_gas_ends_the_warm_start(
+    monkeypatch, tmp_path, gone, budget, warm
+):
     """CALLIOPE starts from H2O, CO2, N2 and S2. One of them at 0 bar while
     the planet holds its element needs a cold start."""
     config = _cold_start_config()
     row = _surface_pressure_hf_row() | {'Time': 1.0e6}
     row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
-    row |= {f'{s}_bar': 0.0 if s in gone else 10.0 for s in vol_list}
+    row |= {f'{s}_bar': 0.0 if s in gone else 10.0 for s in vol_list} | budget
     guesses = []
 
     def solver(target, opts, **kwargs):

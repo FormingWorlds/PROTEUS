@@ -221,6 +221,7 @@ def test_flag_included_volatiles_o2_always_included():
         ('C', ['CO2', 'CH4']),
         ('N', ['N2', 'NH3']),
         ('S', ['S2', 'SO2', 'H2S']),
+        ('O', []),  # the solve sets the O of a fixed offset
     ],
 )
 def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
