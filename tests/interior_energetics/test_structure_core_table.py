@@ -243,13 +243,15 @@ def _without_a_core(case):
 @pytest.mark.parametrize('case', ['missing', 'none', 'empty', 'nan pressure', 'no fit'])
 def test_a_refused_structure_without_a_usable_core_is_a_failed_solve(tmp_path, case):
     """When the refused structure gives no core for a second table, the solve counts as failed:
-    the previous structure stays, one failure is counted and no other error stops the run."""
+    the previous structure stays, one failure is counted and no other error stops the run. The
+    error has a structure only when its core is complete and finite."""
     from unittest.mock import patch
 
     from proteus.interior_struct.core_temperature import CoreTableRangeError
 
     config, dirs, interior_o, row = _re_solve_case(tmp_path)
     error = CoreTableRangeError('core past the table', _without_a_core(case))
+    assert (error.structure is None) == (case != 'no fit')
     with patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=error) as solver:
         _update_from_refs(dirs, config, row, interior_o, 0.0, 2000.0, 0.8)
     assert solver.call_count == 1

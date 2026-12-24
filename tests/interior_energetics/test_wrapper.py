@@ -689,7 +689,7 @@ def test_floor_blocks_update(time, floor):
 
     with patch(
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
-        return_value=(3.504e6, None),
+        side_effect=AssertionError('the floor let a structure solve through'),
     ) as mock_solver:
         result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert result[0] == pytest.approx(0.0, abs=1e-12)  # Floor blocked
