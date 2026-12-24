@@ -14,6 +14,8 @@ The first section gives the order of the steps. The later sections explain these
 - the seal of the melt under a closed crust, in short; [Volatiles held under a closed crust](lid_seal.md) has the full account;
 - the limits of the trapping inputs.
 
+Water that condenses at the surface stays in the atmosphere reservoir `H2O_kg_atm` of the chemistry. [Ocean and high-pressure ice in condensed water](water_layer.md) explains how PROTEUS reports the ocean and the ice in it.
+
 A section whose part of the code has a Validation case ends with a link to it. For the config keys, see [Escape and outgassing configuration](../Reference/config/escape_outgas.md#outgassing-outgas). For the output columns, see [Output format](../Reference/output.md).
 
 ## Terms used on this page

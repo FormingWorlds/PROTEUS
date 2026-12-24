@@ -63,6 +63,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/layer_trapping.py` | [Layer trapping step](outgas/layer_trapping.md) | [no-drainage bound](outgas/layer_trapping.md#a-mush-that-cannot-drain-traps-the-front-schemes-no-drainage-bound), [draining mush](outgas/layer_trapping.md#a-draining-mush-traps-what-the-continuous-drainage-of-its-nodes-keeps) |
 | Outgassing | `outgas/lid_seal.py` | [Volatiles under a closed crust](outgas/lid_seal.md) | [held mass against the exponential at a constant floor](outgas/lid_seal.md#at-a-constant-floor-the-held-mass-relaxes-as-the-exponential-for-any-step-length) |
 | Outgassing | `outgas/trapping.py` | [Solid-phase volatile trapping](outgas/trapping.md) | [interstitial-melt trapping](outgas/trapping.md#trapping-through-the-interstitial-melt) |
+| Outgassing | `outgas/water_layer.py` | [Ocean and high-pressure ice](outgas/water_layer.md) | [melting line](outgas/water_layer.md#the-melting-line-is-the-line-that-built-the-table), [water for the first ice](outgas/water_layer.md#the-water-for-the-first-ice-agrees-with-nakayama-et-al-2019), [ocean depth](outgas/water_layer.md#the-depth-of-the-ocean-agrees-with-nixon-madhusudhan-2021) |
 | Star | `star/dummy.py` | [Stellar luminosity and instellation](star/dummy.md) | [solar luminosity](star/dummy.md#luminosity-of-the-sun) |
 | Star | `star/wrapper.py` | [Stellar wrapper dispatch](star/wrapper.md) | [equilibrium temperature](star/wrapper.md#equilibrium-temperature-of-an-earth-like-planet) |
 

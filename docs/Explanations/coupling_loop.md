@@ -111,7 +111,9 @@ upstream modules.
    structure of the atmosphere using the chosen backend (AGNI, JANUS, or
    dummy). Takes the interior heat flux and atmospheric composition as input;
    returns the surface temperature, outgoing longwave radiation, and Bond
-   albedo.
+   albedo. After it, `report_water_layer` splits the condensed water into
+   ocean and ice for the helpfile; see
+   [Ocean and high-pressure ice in condensed water](water_layer.md).
 
 10. **Housekeeping**: Updates iteration counters, checks convergence criteria,
    writes the helpfile row to `hf_all`, generates plots and archives if

@@ -320,7 +320,7 @@ All equation-of-state tables are fetched through fwl-io into `$FWL_DATA/<dataset
 | `interior/eos/wolf_bower_2018_1tpa` | Wolf & Bower (2018)[^cite-wolf2018] MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
 | `interior/eos/rtpress_melt_100tpa` | RTPress MgSiO3 melt tables to 100 TPa | melt density and melt adiabatic gradient |
 | `interior/eos/paleos_mgsio3` | PALEOS MgSiO3 solid and liquid tables, 150 and 600 points per decade | the 150 points-per-decade pair for `PALEOS-2phase:MgSiO3`, the 600 points-per-decade pair for `PALEOS-2phase:MgSiO3-highres` |
-| `interior/eos/paleos_iron`, `paleos_mgsio3_unified`, `paleos_h2o` | PALEOS unified tables for iron, MgSiO3 and water | the table of each selected component |
+| `interior/eos/paleos_iron`, `paleos_mgsio3_unified`, `paleos_h2o` | PALEOS unified tables for iron, MgSiO3 and water | the table of each selected component; the water table also when water first condenses in a run with AGNI and `outgas.water_layer = "report"` |
 | `interior/eos/chabrier_2021_hhe` | Chabrier et al. hydrogen and helium tables | archive extracted into `r<record-id>/EOS_Chabrier2021_HHe/` |
 
 Tables under `$FWL_DATA/zalmoxis_eos`, `$FWL_DATA/EOS_material_properties` and `$FWL_DATA/interior_struct/eos/seager_2007` are not read where they are; the Seager tables (0.2 MB) are fetched again into `interior/eos/seager_2007`; before an `--offline` run, fetch them once with `proteus get interiordata --config-path <config.toml>`. `fwl-io relocate` moves a `zalmoxis_eos` folder that holds every file of its dataset; the rest can be deleted once the run has fetched them.
