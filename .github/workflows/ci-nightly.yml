@@ -372,7 +372,7 @@ jobs:
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
               tests/atmos_clim/test_slow_star_colour_reflection.py
-              tests/star/test_slow_photosphere_validation.py
+              tests/star/test_slow_star_light.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
           # no real submodule needed; Linux-only, ~25-40 min) ----
           - shard: orbit-evection

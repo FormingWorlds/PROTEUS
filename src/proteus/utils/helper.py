@@ -446,6 +446,21 @@ def parse_subyear_time(token: str) -> float:
     return float(token.replace('p', '.'))
 
 
+def spectrum_files(data_dir: str) -> list[tuple[float, str]]:
+    """Time [yr] and path of each stellar spectrum ``<time>.sflux`` of a run, sorted by time.
+
+    A run names them with `format_subyear_time`; the names of older runs hold the whole year,
+    cut and not rounded. ``-1.sflux``, the spectrum of today, comes first with the time -1. A
+    name without a time is left out.
+    """
+    files = []
+    for path in glob.glob(os.path.join(glob.escape(data_dir), '*.sflux')):
+        with contextlib.suppress(ValueError):
+            token = os.path.basename(path).removesuffix('.sflux')
+            files.append((parse_subyear_time(token), path))
+    return sorted(files)
+
+
 def PrintSeparator():
     log.info('===================================================')
     pass

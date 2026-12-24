@@ -8,7 +8,7 @@ import os
 from typing import TYPE_CHECKING
 
 from proteus.utils.constants import R_earth
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.helper import UpdateStatusfile, format_subyear_time
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -145,7 +145,7 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     data, kept = handler.directories['output/data'], handler.hf_row['Time']
     set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
     spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
-    set_aside_after(data, spec, '.sflux', ['%d.sflux' % spec])
+    set_aside_after(data, spec, '.sflux', [format_subyear_time(spec) + '.sflux'])
     set_aside_after(data, kept, '_obliqua.nc', ['%.0f_obliqua.nc' % kept])
 
 

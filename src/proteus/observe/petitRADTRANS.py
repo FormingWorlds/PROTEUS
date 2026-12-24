@@ -19,7 +19,7 @@ from proteus.utils.constants import (
     prt_ignored_gases,
     prt_rayleigh_species,
 )
-from proteus.utils.helper import eval_gas_mmw
+from proteus.utils.helper import eval_gas_mmw, parse_subyear_time
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -406,8 +406,8 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     The star module writes a spectrum only every ``params.dt.starspec`` years, while the
     instellation ``F_ins`` [W m-2] follows the stellar luminosity and the orbit at every
     step. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
-    spectrum's time is `star_spec_time` [yr], or the file name, which is that time cut to
-    whole years, when the row has none; its instellation is that of the last helpfile row
+    spectrum's time is `star_spec_time` [yr], or that in the file name, cut to whole years in
+    an older run, when the row has none; its instellation is that of the last helpfile row
     at or before that time, or of the first row for the ``-1.sflux`` backup.
 
     ``F_ins`` carries ``star.bol_scale`` and the ``.sflux`` file does not, so only the
@@ -420,7 +420,7 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     if hf_row.get('star_spec_dist', 0.0) > 0:
         t_file = float(hf_row['star_spec_time'])
     else:
-        t_file = float(latest_sflux_path(outdir).stem)
+        t_file = parse_subyear_time(latest_sflux_path(outdir).stem)
     from proteus.utils.coupler import read_helpfile_table
 
     hf_all = read_helpfile_table(Path(outdir) / 'runtime_helpfile.csv', min_rows=1)

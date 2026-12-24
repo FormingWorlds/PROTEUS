@@ -50,7 +50,7 @@ The output goes to `output/tutorial_young_star/`. The run stops at 0.3 Gyr.
 
 ## Step 3: list the spectra
 
-Each spectrum is a file `data/<time>.sflux`, named after the time of the run in years.
+Each spectrum is a file `data/<time>.sflux`, named after the time of the run in years: `884p700.sflux` belongs to 884.7 yr.
 The file `-1.sflux` is the spectrum of today, at 1 au.
 
 ```python
@@ -60,11 +60,16 @@ import pandas as pd
 
 run = Path('output/tutorial_young_star')
 rows = pd.read_csv(run / 'runtime_helpfile.csv', sep=r'\s+')
-files = sorted(run.glob('data/[0-9]*.sflux'), key=lambda f: float(f.stem))
+
+def time(f):
+    """Time of a spectrum file [yr]."""
+    return float(f.stem.replace('p', '.'))
+
+files = sorted(run.glob('data/[0-9]*.sflux'), key=time)
 print(f'{len(rows)} rows, {len(files)} spectra')
 
 for f in files[::4]:
-    now = rows.iloc[(rows['Time'] - float(f.stem)).abs().argmin()]
+    now = rows.iloc[(rows['Time'] - time(f)).abs().argmin()]
     print(f"star {now['age_star'] / 1e6:6.1f} Myr, {now['T_star']:.0f} K, {now['R_star'] / 6.957e8:.3f} R_sun")
 ```
 
@@ -98,7 +103,7 @@ def light(f, edges=(0, 700, 2500, 1e7)):
     return np.diff(np.interp(edges, wl, total)) * 1e-3
 
 for f in (files[0], files[4], files[-1]):
-    now = rows.iloc[(rows['Time'] - float(f.stem)).abs().argmin()]
+    now = rows.iloc[(rows['Time'] - time(f)).abs().argmin()]
     part = light(f)
     share = 100 * part / part.sum()
     print(f"{now['age_star'] / 1e6:5.0f} Myr: {part.sum():6.1f} W m-2, F_ins {now['F_ins']:6.1f}; "
@@ -121,7 +126,7 @@ import matplotlib.pyplot as plt
 
 for f in (files[0], files[4], files[-1]):
     wl, fl = np.loadtxt(f, skiprows=1, unpack=True)
-    plt.loglog(wl, wl * fl * 1e-3, lw=0.5, label=f.stem + ' yr')
+    plt.loglog(wl, wl * fl * 1e-3, lw=0.5, label=f'{time(f):.3g} yr')
 plt.xlim(300, 1e4)
 plt.ylim(1, 2e3)
 plt.xlabel('Wavelength [nm]')

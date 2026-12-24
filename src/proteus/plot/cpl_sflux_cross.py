@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import glob
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -11,7 +10,7 @@ from cmcrameri import cm
 
 from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
-from proteus.utils.helper import find_nearest, natural_sort
+from proteus.utils.helper import find_nearest, spectrum_files
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -63,8 +62,7 @@ def plot_sflux_cross(
         wl_targets = [1.0, 12.0, 50.0, 121.0, 200.0, 400.0, 500.0, 2000.0]
 
     # Find and sort files
-    files = glob.glob(output_dir + '/data/*.sflux')
-    files = natural_sort(files)
+    files = [f for f in spectrum_files(output_dir + '/data') if f[0] >= 0]  # not the star today
 
     if len(files) <= 1:
         log.info('Skipping plot_sflux_cross (a single spectrum has no time evolution)')
@@ -73,14 +71,8 @@ def plot_sflux_cross(
     log.info('Plot stellar flux (crossection)')
 
     # Arrays for storing data over time
-    time_t = []
-    spectra = []
-    for f in files:
-        time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:  # the spectrum of today
-            continue
-        time_t.append(time)
-        spectra.append(read_spectrum(f))
+    time_t = [time for time, _ in files]
+    spectra = [read_spectrum(path) for _, path in files]
 
     # Create figure
     fig, ax = plt.subplots(1, 1)

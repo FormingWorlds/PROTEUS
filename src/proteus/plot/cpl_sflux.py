@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import glob
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -12,7 +11,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
-from proteus.utils.helper import natural_sort
+from proteus.utils.helper import spectrum_files
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -63,8 +62,8 @@ def plot_sflux(
     star_cmap = plt.get_cmap('Spectral')
 
     # Find and sort files
-    files_unsorted = glob.glob(output_dir + '/data/[!-]*.sflux')  # -1.sflux is the star today
-    files = natural_sort(files_unsorted)
+    files = [f for f in spectrum_files(output_dir + '/data') if f[0] >= 0]  # not the star today
+    found = len(files)
 
     if len(files) == 0:
         log.warning('Insufficient data to make plot_sflux')
@@ -80,16 +79,15 @@ def plot_sflux(
     if len(files) > 1000:
         files = files[::3]
 
-    if len(files) != len(files_unsorted):
+    if len(files) != found:
         log.debug('Downsampled data over time')
 
     # Arrays for storing data over time
     time_t = []
     wave_t = []
     flux_t = []
-    for f in files:
-        time = int(f.split('/')[-1].split('.')[0])
-        wave, flux = read_spectrum(f)
+    for time, path in files:
+        wave, flux = read_spectrum(path)
         time_t.append(time)
         wave_t.append(wave)
         flux_t.append(flux)
@@ -106,7 +104,7 @@ def plot_sflux(
         cax = divider.append_axes('right', size='3%', pad=0.05)
 
         vmin = max(time_t[0], 1.0)
-        vmax = time_t[-1]
+        vmax = max(time_t[-1], vmin + 1.0)
         norm = mpl.colors.LogNorm(vmin=vmin, vmax=vmax)
         sm = plt.cm.ScalarMappable(cmap=star_cmap, norm=norm)
         sm.set_array([])

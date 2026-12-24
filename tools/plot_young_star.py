@@ -11,6 +11,7 @@ from mors.phoenix import light_between
 
 from proteus.observe.common import read_spectrum
 from proteus.utils.coupler import read_helpfile_table
+from proteus.utils.helper import spectrum_files
 
 
 def _band_means(wl, fl, edges):
@@ -21,10 +22,10 @@ def _band_means(wl, fl, edges):
 
 def make_run(run_dirs, out_path) -> None:
     """Spectrum files of a run: 4 spectra, and 2 parts of the light against the age of the star."""
-    files = sorted((run_dirs[0] / 'data').glob('[0-9]*.sflux'), key=lambda f: float(f.stem))
+    files = [f for f in spectrum_files(str(run_dirs[0] / 'data')) if f[0] >= 0]
     rows = read_helpfile_table(run_dirs[0] / 'runtime_helpfile.csv')
-    ages = np.interp([float(f.stem) for f in files], rows['Time'], rows['age_star'])  # yr
-    spectra, fine = [read_spectrum(f) for f in files], np.geomspace(300.1, 1e4, 181)
+    ages = np.interp([time for time, _ in files], rows['Time'], rows['age_star'])  # yr
+    spectra, fine = [read_spectrum(path) for _, path in files], np.geomspace(300.1, 1e4, 181)
     fig, (left, right) = plt.subplots(1, 2, figsize=(10.0, 5.4))
     for age in (3e6, 1e7, 2.5e7, 1e8):
         i = np.abs(ages - age).argmin()

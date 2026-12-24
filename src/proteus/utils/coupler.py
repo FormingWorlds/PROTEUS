@@ -40,11 +40,13 @@ from proteus.utils.constants import (
     vol_list,
 )
 from proteus.utils.helper import (
+    SUBYEAR_TIME_RESOLUTION,
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
     parse_subyear_time,
     safe_rm,
+    spectrum_files,
 )
 from proteus.utils.plot import profile_sample_tmin, sample_times
 
@@ -2626,7 +2628,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'%.0f.json'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2674,10 +2676,10 @@ def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
     that holds no spectrum time (``star_spec_dist`` 0) counts from the time of the row.
     """
     known = row.get('star_spec_dist', 0.0) > 0
-    last = int(row['star_spec_time' if known else 'Time'])  # file names hold whole years
-    paths = glob.glob(os.path.join(glob.escape(data_dir), '*.sflux'))
-    times = [os.path.basename(path).removesuffix('.sflux') for path in paths]
-    return [p for p, time in zip(paths, times) if time.isdecimal() and int(time) > last]
+    last = row['star_spec_time' if known else 'Time']
+    # The name of the row's own spectrum can be rounded up.
+    last += 0.5 * SUBYEAR_TIME_RESOLUTION
+    return [path for time, path in spectrum_files(data_dir) if time > last]
 
 
 def _incomplete_name(path: str) -> str:

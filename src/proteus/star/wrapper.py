@@ -12,7 +12,7 @@ from proteus.observe.common import read_spectrum
 from proteus.star.phoenix import MASS_LIM, phoenix_params
 from proteus.utils.constants import AU, M_sun, R_sun, const_sigma, ergcm2stoWm2
 from proteus.utils.data import RELOCATE_HINT, GetFWLData
-from proteus.utils.helper import status_on_error
+from proteus.utils.helper import format_subyear_time, status_on_error
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -408,7 +408,9 @@ def write_spectrum(
 
     # Write to TSV file
     np.savetxt(
-        os.path.join(output_dir, 'data', '%d.sflux' % hf_row['star_spec_time']),
+        os.path.join(
+            output_dir, 'data', format_subyear_time(hf_row['star_spec_time']) + '.sflux'
+        ),
         np.array([wl_arr, fl_arr]).T,
         header=header,
         comments='',

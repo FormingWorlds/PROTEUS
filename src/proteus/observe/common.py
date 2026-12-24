@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import scipy.constants as const
 
+from proteus.utils.helper import spectrum_files
+
 log = logging.getLogger('fwl.' + __name__)
 
 OBS_SOURCES = ('outgas', 'profile', 'offchem')
@@ -35,15 +37,10 @@ def check_stellar_spectrum(path: str | None) -> None:
 def latest_sflux_path(outdir: str) -> Path:
     """Path of the stellar spectrum ``data/<time>.sflux`` with the largest numeric time."""
     data_dir = Path(outdir) / 'data'
-    numbered = []
-    for fpath in data_dir.glob('*.sflux'):
-        try:
-            numbered.append((float(fpath.stem), fpath))
-        except ValueError:
-            continue
-    if not numbered:
+    files = spectrum_files(str(data_dir))
+    if not files:
         raise FileNotFoundError(f"No stellar spectrum files (*.sflux) found in '{data_dir}'")
-    return max(numbered, key=lambda item: item[0])[1]
+    return Path(files[-1][1])
 
 
 def read_spectrum(fpath: str | Path) -> tuple[np.ndarray, np.ndarray]:

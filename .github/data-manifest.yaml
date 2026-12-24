@@ -19,7 +19,7 @@ datasets:
   stellar_spectra:
     folders: ["solar", "muscles"]
   # PHOENIX grid of solar composition; the setup step keeps only this Teff [K] / log g window. It holds
-  # the stars of input/all_options.toml, tests/star/test_slow_photosphere_validation.py and
+  # the stars of input/all_options.toml, tests/star/test_slow_star_light.py and
   # tests/atmos_clim/test_slow_star_colour_reflection.py at each age.
   stellar_spectra_phoenix:
     window: Teff3000-6600_logg3.5-5.5

@@ -69,6 +69,8 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
 
     fake_helper = types.ModuleType('proteus.utils.helper')
     fake_helper.eval_gas_mmw = lambda gas: {'H2': 2.0e-3, 'He': 4.0e-3}[gas]
+    real_helper = importlib.import_module('proteus.utils.helper')
+    fake_helper.parse_subyear_time = real_helper.parse_subyear_time
 
     fake_observe = types.ModuleType('proteus.observe')
     fake_observe.__path__ = []

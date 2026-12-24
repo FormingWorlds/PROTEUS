@@ -143,14 +143,17 @@ def test_each_snapshot_is_computed_with_its_star_and_its_planet(tmp_path):
     light is computed."""
     (tmp_path / 'data').mkdir()
     spectra = ('-1.sflux', '0.sflux', '19p500.sflux')
-    for name in ('0_atm.nc', '10_atm.nc', '20p000_atm.nc', '30_atm.nc', *spectra):
+    for name in ('0_atm.nc', '10_atm.nc', '20p000_atm.nc', '30.000_atm.nc', *spectra):
         (tmp_path / 'data' / name).touch()
     every, first_and_last, own = _run(LOOP.replace('OUTPUT', str(tmp_path))).splitlines()
     first = 'setup 0_atm star 0 Proudspire update 0_atm run '
     assert every == (
         f'{first}update 10_atm run setup 20p000_atm star 19p500 Proudspire '
-        'update 20p000_atm run update 30_atm run '
+        'update 20p000_atm run update 30.000_atm run '
     )
-    assert first_and_last == f'{first}setup 30_atm star 19p500 Proudspire update 30_atm run '
-    updates = ''.join(f'update {year}_atm run ' for year in (0, 10, '20p000', 30))
+    assert (
+        first_and_last
+        == f'{first}setup 30.000_atm star 19p500 Proudspire update 30.000_atm run '
+    )
+    updates = ''.join(f'update {year}_atm run ' for year in (0, 10, '20p000', '30.000'))
     assert own == f'setup 0_atm star  own {updates}'

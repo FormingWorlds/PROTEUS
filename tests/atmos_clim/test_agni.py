@@ -1167,9 +1167,8 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
 ):
     """The first rebuild after a resume inserts the spectrum of its own update.
 
-    A resume that falls back from the last row keeps the `.sflux` files of the rows
-    it dropped. Here the run resumes at t = 100 yr with 200p000.sflux of a dropped row
-    still in `data/`, and its next spectrum update writes 150p300.sflux. Both builds
+    The run resumes at t = 100 yr with 200p000.sflux of a dropped row still in `data/`,
+    and its next spectrum update writes 150p300.sflux. Both builds
     insert the spectrum of the row's `star_spec_time`; the newest file in `data/`
     would give the rebuild the star of the dropped row.
     """
