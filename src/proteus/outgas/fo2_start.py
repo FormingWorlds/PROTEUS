@@ -138,7 +138,13 @@ def check_resume_oxygen(
 
 
 def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
-    """Keep the seed and its outcome only if the resumed run uses the start mode."""
+    """Clear the seed and its outcome in the last row outside the start mode.
+
+    Raises
+    ------
+    RuntimeError
+        If the last row lacks a finite positive seed mass in the start mode.
+    """
     last = hf_all.index[-1]
     if seeds_o_budget(config):
         refuse_late_seed(config, hf_all.loc[last].to_dict(), initial=False)

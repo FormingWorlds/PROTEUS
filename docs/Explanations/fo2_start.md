@@ -56,12 +56,12 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
         2. The check solve takes the seed as the O budget on the same copy. It must give the start offset back, to $10^{-3}$ dex or $10\,u$ (below), whichever is larger.
         3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
-    - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
-    - Every row records `O_seed_fallback = -1` if CALLIOPE accepted the seed despite an element residual above its tolerance, or 0 if no such fallback was recorded.
+    - The output column `T_O_seed` \[K\] gives the seed temperature, either $T_\mathrm{ref}$ or the start temperature $T_0$ with a lower limit of `outgas.T_floor`.
+    - At either temperature, every row carries `O_seed_fallback = -1` if CALLIOPE accepted the seed with an element residual above tolerance, or 0 if the file records no such result.
 2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
 3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The escape floor also removes O when its reachable mass falls below `outgas.mass_thresh`; with atmodeller, only when H, C, N and S are all at or below it too ([Mass that the escape floor removes](outgas.md#mass-that-the-escape-floor-removes)). A desiccated planet loses the O of its atmosphere, and of its melt unless trapping is on. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and IW+12.
 
-A resumed run keeps the `O_kg_seed` of the last row of the output file and continues with the `O_kg_total` of that row. A resume outside this mode sets `O_kg_seed` and `T_O_seed` to 0, because the O of that run follows another rule; a later resume in this mode then stops ([Warnings and errors](#warnings-and-errors)). The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
+A resumed run keeps `O_kg_seed`, `T_O_seed` and `O_seed_fallback` from the last row of the output file and continues with the `O_kg_total` of that row. A resume outside this mode sets `O_kg_seed`, `T_O_seed` and `O_seed_fallback` to 0, because the O of that run follows another rule. A later resume in this mode then stops ([Warnings and errors](#warnings-and-errors)). The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
 
 ## Where the start offset holds
 

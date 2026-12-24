@@ -3,7 +3,6 @@
 # Import utils-specific modules
 from __future__ import annotations
 
-import csv
 import functools
 import glob
 import io
@@ -1078,7 +1077,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_int_struct',
         'M_volatile_change',
         'n_impacts_applied',
-        # fO2 start mode: zero is no seed yet
+        # A missing seed mass or temperature reads as zero. A missing outcome means unrecorded.
         'O_kg_seed',
         'O_seed_fallback',
         'T_O_seed',
@@ -1346,7 +1345,7 @@ def GetHelpfileKeys():
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
-        'O_seed_fallback',       # CALLIOPE fallback for the accepted O seed (-1), 0 if none recorded [1]
+        'O_seed_fallback',       # Accepted O seed with a CALLIOPE element residual above tolerance (-1), 0 if none recorded [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
@@ -1881,6 +1880,28 @@ class HelpfileFormatError(ValueError):
     """A helpfile that cannot be read as a table of one row per step."""
 
 
+def _check_column_names(
+    line: str, sep: str | None, path: str | os.PathLike, number: int
+) -> None:
+    """Reject repeated names before pandas can add numeric suffixes."""
+    header = line.removeprefix('\ufeff').rstrip('\r')
+    if '"' in header:
+        # Read quoted names as data so pandas preserves duplicates and literal NA strings.
+        try:
+            names = pd.read_csv(
+                io.StringIO(header), sep=sep or r'\s+', header=None, dtype=str, na_filter=False
+            ).iloc[0]
+        except (pd.errors.ParserError, pd.errors.EmptyDataError) as err:
+            raise HelpfileFormatError(f'{path}, line {number}: {err}') from err
+    else:
+        names = header.split(sep)
+    seen = set()
+    for name in names:
+        if name and name in seen:
+            raise HelpfileFormatError(f'{path}, line {number}: duplicate column {name!r}')
+        seen.add(name)
+
+
 def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.DataFrame:
     """Read a helpfile table with every float exactly as it was written.
 
@@ -1906,8 +1927,8 @@ def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.Dat
     Raises
     ------
     HelpfileFormatError
-        For a file with no header, a last line without its newline, a NUL byte or a
-        lone carriage return, fewer rows than ``min_rows``, a row whose field
+        For a file with no header, a repeated column name, a last line without its
+        newline, a NUL byte or a lone carriage return, fewer rows than ``min_rows``, a row whose field
         count differs from the header, bytes that are not UTF-8, text pandas cannot
         tokenise, a table pandas reads with other row or column counts than the
         lines hold, or a column of text. In a space-separated file an empty field,
@@ -1936,16 +1957,9 @@ def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.Dat
         if not n_columns:
             sep = '\t' if '\t' in line else None
             n_columns = len(line.split(sep))
-            # Check the names before pandas adds numeric suffixes to duplicates.
-            header = line.removeprefix('\ufeff').rstrip('\r')
-            names = next(csv.reader([header], delimiter=sep or ' ', skipinitialspace=not sep))
-            seen = set()
-            for name in names:
-                if name in seen:
-                    raise HelpfileFormatError(
-                        f'{path}, line {line_number}: duplicate column {name!r}'
-                    )
-                seen.add(name)
+            if line_number == n_lines and not data.endswith(b'\n'):
+                break
+            _check_column_names(line, sep, path, line_number)
             continue
         n_fields = len(line.split(sep))
         if n_fields != n_columns:

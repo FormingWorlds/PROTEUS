@@ -108,7 +108,7 @@ The first line holds the column names, and every line ends with a newline (LF or
 CRLF). Each float is written in the shortest form that reads back as the same double,
 and a missing value as the token `nan`. `read_helpfile_table` in `proteus.utils.coupler`
 reads the file exactly and splits a tab-separated file on tabs. It raises
-`HelpfileFormatError` for a file whose content it cannot read: no header line, a row
+`HelpfileFormatError` if the file has no header line, a repeated column name, a row
 whose field count differs from the header, a last line without its newline, a NUL byte,
 a lone carriage return, bytes that are not UTF-8, text pandas cannot tokenise, a column
 of text, or fewer data rows than the caller needs (`min_rows`, which a resume leaves at
@@ -349,7 +349,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py`<br>`proteus.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
-| `O_seed_fallback` | `1` | CALLIOPE fallback for the accepted O seed (-1), 0 if none recorded | `outgas/calliope.py`<br>`outgas/fo2_start.py` | always; outgas.module = "calliope" |   |
+| `O_seed_fallback` | `1` | Accepted O seed with a CALLIOPE element residual above tolerance (-1), 0 if none recorded | `outgas/calliope.py`<br>`outgas/fo2_start.py` | always; outgas.module = "calliope" |   |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
 | `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |

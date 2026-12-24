@@ -3969,7 +3969,7 @@
     {
       "name": "O_seed_fallback",
       "unit": "1",
-      "description": "CALLIOPE fallback for the accepted O seed (-1), 0 if none recorded",
+      "description": "Accepted O seed with a CALLIOPE element residual above tolerance (-1), 0 if none recorded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
