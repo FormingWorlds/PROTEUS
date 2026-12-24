@@ -407,18 +407,19 @@ def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
     assert same_generator or f'another table generator ({new}, before {before})' in warned[0]
 
 
-@pytest.mark.parametrize('new_generator', [True, False])
+@pytest.mark.parametrize('before', [MAIN_GEN, '', None], ids=['other', 'no_name', 'same'])
 def test_the_generator_before_an_impact_is_the_one_of_the_last_tables(
-    tmp_path, monkeypatch, caplog, overlay, new_generator
+    tmp_path, monkeypatch, caplog, overlay, before
 ):
     """After an impact that moved the run to shared tables, its folder still holds the tables of
-    the first mass. The next impact compares its generator with the one of the shared tables."""
+    the first mass. The next impact compares its generator with the one of the shared tables,
+    and names one without a record as unknown."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
     base, _, current = key.partition('_gen=')
     first, last = base + MAIN_GEN, base + '_gen=' + current
-    if new_generator:
-        first, last = last, first
+    if before is not None:
+        first, last = last, base + before
     shared, data = tmp_path / 'cache' / 'set', tmp_path / 'run' / 'data'
     _seed_tables(data / 'spider_eos', first)
     _seed_tables(shared, last.replace('3.500000e+11', '3.800000e+11'))
@@ -428,8 +429,9 @@ def test_the_generator_before_an_impact_is_the_one_of_the_last_tables(
             tmp_path, monkeypatch, resume=True, mass_tot=1.4
         )
     bounds.assert_called_once()
-    warned = f'({current}, before {MAIN_GEN.partition("=")[2]})' in caplog.text
-    assert warned is new_generator is ('another table generator' in caplog.text)
+    named = {MAIN_GEN: MAIN_GEN.partition('=')[2], '': 'unknown'}.get(before)
+    warned = 'another table generator' in caplog.text
+    assert warned is (before is not None) is (f'({current}, before {named})' in caplog.text)
 
 
 def test_kept_tables_of_the_new_mass_are_no_new_generator(
@@ -558,6 +560,26 @@ def test_an_incomplete_build_leaves_the_tables_of_the_run(
     assert [p.name for p in data.iterdir()] == [
         zmod.PS_CACHE_POINTER_NAME if shared else 'spider_eos'
     ]
+
+
+def test_old_tables_that_cannot_be_deleted_do_not_stop_the_run(tmp_path, monkeypatch, overlay):
+    """The new tables are in place before the old ones are deleted. A network file system refuses
+    to delete a folder with an open file; the run then goes on with the new tables."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    rmdir, refused = os.rmdir, []
+
+    def _refuse(path, **kwargs):
+        if Path(path).name == 'old':
+            refused.append(path)
+            raise OSError(66, 'Directory not empty')
+        rmdir(path, **kwargs)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(os, 'rmdir', _refuse)
+        out, *_, key = _generate_tables_stubbed(tmp_path, busy, resume=True, mass_tot=1.2)
+    assert len(refused) == 1 and _table_sets(tmp_path)[out['eos_dir']][0] == key
+    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None, 3.8e11) == out
 
 
 def test_new_tables_that_cannot_move_leave_the_tables_of_the_run(
