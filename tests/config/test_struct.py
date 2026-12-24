@@ -314,17 +314,18 @@ def test_the_wet_mixture_check_covers_every_mixture_and_only_the_zalmoxis_struct
     with more than 1 component under module = 'zalmoxis'; no other structure reads the pair."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
-    others = st.sampled_from(['PALEOS:H2O', 'PALEOS:iron', 'Chabrier:H', 'PALEOS:MgSiO3'])
+    others = st.sampled_from(['PALEOS:H2O', 'PALEOS:iron', 'Chabrier:H'])
     part = st.tuples(others, st.floats(1e-6, 1.0)).map(lambda c: f'{c[0]}:{c[1]:.7f}')
 
     @hypothesis.settings(max_examples=60, deadline=None)
     @hypothesis.given(
+        first=st.sampled_from(['PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3', 'PALEOS:H2O']),
         extra=st.lists(part, max_size=3),
         dry=st.booleans(),
         module=st.sampled_from(['zalmoxis', 'dummy', 'spider']),
     )
-    def check(extra, dry, module):
-        zalmoxis = Zalmoxis(mantle_eos='+'.join(['PALEOS:MgSiO3', *extra]), dry_mantle=dry)
+    def check(first, extra, dry, module):
+        zalmoxis = Zalmoxis(mantle_eos='+'.join([first, *extra]), dry_mantle=dry)
         kwargs = _spider_kwargs() if module == 'spider' else {'module': module}
         if extra and not dry and module == 'zalmoxis':
             with pytest.raises(ValueError, match='mantle_eos.*dry_mantle'):
