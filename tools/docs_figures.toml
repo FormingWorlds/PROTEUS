@@ -193,4 +193,4 @@ id = "young_star_light"
 page = "young_star.md"
 asset = "docs/assets/star/young_star_light"
 runs = ["tutorial_young_star"]
-maker = "tools/plot_star_light.py:make_run"
+maker = "tools/plot_young_star.py:make_run"
