@@ -37,6 +37,7 @@ from proteus.outgas.calliope import (
     RANDOM_SEED,
     _resolve_element,
     calc_surface_pressures,
+    calc_target_masses,
     construct_guess,
     construct_options,
     flag_included_volatiles,
@@ -703,7 +704,38 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
         pytest.raises(RuntimeError, match='stop'),
     ):
         calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
-    assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+    assert solve.call_args.args[1].get('fO2_model') == 'sastre27'
+
+
+@pytest.mark.physics_invariant
+def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
+    """The element masses [kg] from initial partial pressures do not depend on the default
+    buffer of CALLIOPE, which gets the buffer name and the configured IW offset. Guard: the
+    Fischer buffer gives 18% more S at 1800 K and IW+1.5."""
+    import calliope.solve as solve
+
+    config = _element_mode_config({})
+    config.planet.fO2_source = 'user_constant'
+    config.outgas.fO2_shift_IW = 1.5
+    config.planet.volatile_mode = 'gas_prs'
+    pressures = {'H2O': 20.0, 'CO2': 30.0, 'N2': 1.0, 'S2': 1.0}  # bar
+    config.planet.gas_prs.get_pressure = lambda s: pressures.get(s, 0.0)
+
+    def masses():
+        row = dict(_HF_ROW)
+        calc_target_masses({}, config, row)
+        return {e: row[f'{e}_kg_total'] for e in 'HCNS'}
+
+    expected = masses()
+    monkeypatch.setattr(solve, 'DEFAULT_FO2_MODEL', 'fischer')
+    target = 'proteus.outgas.calliope.get_target_from_pressures'
+    with patch(target, wraps=solve.get_target_from_pressures) as pressure_targets:
+        assert masses() == expected
+    opts = pressure_targets.call_args.args[0]
+    assert (opts['fO2_model'], opts['fO2_shift_IW']) == ('sastre27', 1.5)
+
+    fischer = solve.get_target_from_pressures(opts | {'fO2_model': 'fischer'})
+    assert fischer['S'] > 1.1 * expected['S'] > 0
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
@@ -762,8 +794,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
         with pytest.raises(RuntimeError, match='stop after the call'):
             calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
 
-    opts, kwargs = solve.call_args.args[1], solve.call_args.kwargs
-    fO2_calliope = OxygenFugacity(kwargs['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
+    opts = solve.call_args.args[1]
+    fO2_calliope = OxygenFugacity(opts['fO2_model'])(opts['T_magma'], opts['fO2_shift_IW'])
     fO2_fischer = OxygenFugacity('fischer')(opts['T_magma'], opts['fO2_shift_IW'])
 
     assert opts['T_magma'] == pytest.approx(T_magma)

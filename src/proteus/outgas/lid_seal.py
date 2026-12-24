@@ -56,6 +56,7 @@ from calliope.solubility import (
 )
 from scipy.optimize import brentq
 
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.burial_ledger import build_ledger, ledger_total
 from proteus.outgas.common import element_masses_from_species, set_element_ratios
 from proteus.utils.constants import (
@@ -91,7 +92,7 @@ _LAW = {
     'CO': SolubilityCO(),
     'CH4': SolubilityCH4(),
     'N2': SolubilityN2('dasgupta'),
-    'S2': SolubilityS2(),
+    'S2': SolubilityS2(fO2_model=IW_BUFFER),
     **{g: SolubilityNobleGas(g) for g in noble_gases},
 }
 # Leaks at which the end-state check samples the step residual of a species.
