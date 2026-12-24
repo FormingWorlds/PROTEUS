@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import netCDF4 as nc
 import numpy as np
 
 # Import PROTEUS
@@ -39,6 +40,10 @@ ESCAPE_ATOM_VMR_MIN = 1e-10
 
 # Gases outside the network that together exceed this surface mixing ratio trigger a warning
 NETWORK_DROPPED_VMR_WARN = 0.01
+
+# A gas rained out in AGNI when (top / lowest layer) of its mixing ratio is below this fraction
+# of the same ratio of a dry gas
+RAINED_OUT_FRACTION = 0.99
 
 
 def network_condensation(network_path: str) -> dict[str, str]:
@@ -117,8 +122,6 @@ def read_vulcan_netcdf(fpath: str) -> dict:
         'termination' say how the run ended (None where the file does not say).
         'atom_loss' is the relative change of the atoms of each element in the column.
     """
-    import netCDF4 as nc
-
     with nc.Dataset(fpath) as ds:
         out = {}
         for key in ('p', 'pl', 'tmp', 'zl', 'Kzz', 'x_gas'):
@@ -180,6 +183,56 @@ def _warn_dropped_gases(surface: dict, ele_arr: list, network: str) -> None:
         + ', '.join(f'{g} {dropped[g]:.2g}' for g in major)
         + f') is outside the {network} network and left out of VULCAN'
     )
+
+
+def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
+    """Gases of the network that AGNI rained out of an atmosphere snapshot.
+
+    AGNI starts with each gas well mixed. Where a gas condenses, AGNI lowers it to saturation,
+    also in the layers above (cold trap), and scales all dry gases up by 1 common factor. So
+    the top to lowest layer ratio of a rained out gas is below that of a dry gas. The top layer
+    is used because rain that evaporates changes only layers below its cloud. A gas that
+    condensed only in the lowest layer stays well mixed and can be missing. Not valid with
+    `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing ratios too.
+
+    Parameters
+    ----------
+    atmos : dict
+        Snapshot with the layer pressures 'p' [Pa] and '<gas>_vmr' [mol mol-1], in any order.
+    ele_arr : list
+        Elements of the network.
+
+    Returns
+    -------
+    list of str
+        Names of the gases, sorted.
+    """
+    top, bottom = np.argmin(atmos['p']), np.argmax(atmos['p'])
+    top_ratio = {
+        key.removesuffix('_vmr'): vmr[top] / vmr[bottom]
+        for key, vmr in atmos.items()
+        if key.endswith('_vmr') and vmr[bottom] > 0
+    }
+    dry_ratio = max([1.0, *top_ratio.values()])  # a dry gas never loses towards the top
+    return sorted(
+        gas
+        for gas, ratio in top_ratio.items()
+        if set(mol_to_ele(gas)) <= set(ele_arr) and ratio < RAINED_OUT_FRACTION * dry_ratio
+    )
+
+
+def _rain_mark(config: Config, atmos: dict, ele_arr: list, year: float) -> str:
+    """Value of the result attribute `agni_rained_out`; warns when it names a gas."""
+    if config.atmos_clim.agni.chemistry == 'eq':
+        return 'unknown'
+    gases = ', '.join(rained_out_gases(atmos, ele_arr))
+    if not gases:
+        return 'none'
+    log.warning(
+        f'AGNI rained out {gases} at t={year:.3e} yr. VULCAN can mix it up again: do not use it, '
+        'or the gases it makes, above the cold layer'
+    )
+    return gases
 
 
 def network_settings(config: Config) -> tuple[str, list, list, list] | None:
@@ -475,6 +528,8 @@ def run_vulcan(
         return False
     network_file, ele_arr, plt_arr, sct_arr = settings
 
+    rained_out = _rain_mark(config, atmos, ele_arr, year)
+
     # Escaping atoms start above zero, so that the top boundary sink has gas to remove
     atom_min = None
     if config.atmos_chem.vulcan.escape_bc:
@@ -765,6 +820,8 @@ def run_vulcan(
     if not os.path.exists(vulcan_cdf_src):
         log.warning(f'Could not find output file {vulcan_cdf_src}')
         return False
+    with nc.Dataset(vulcan_cdf_src, 'a') as ds:
+        ds.agni_rained_out = rained_out
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
     if not coupled:  # the climate of an earlier coupled result belongs to its composition

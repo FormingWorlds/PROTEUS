@@ -55,6 +55,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import netCDF4
 import numpy as np
 import pandas as pd
 import pytest
@@ -1702,3 +1703,111 @@ def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
     csv = tmp_path / 'offchem' / 'vulcan_700p000.csv'
     assert csv.is_file()
     assert not pd.read_csv(csv, sep=r'\s+').empty
+
+
+# Mixing ratios in a column with a cold region, top of the column first. AGNI leaves water at
+# saturation there, scales the dry gases up, and evaporates rain in the layer below the cloud.
+_RAINED = {
+    'H2O': [2e-3, 2e-3, 4e-3, 0.12, 0.1],
+    'CO2': [0.998, 0.998, 0.996, 0.88, 0.9],
+    'SiO': [1e-9, 1e-9, 1e-9, 1e-9, 1e-6],
+}
+_RAINED_TWICE = _RAINED | {
+    'CH4': [0.01, 0.02, 0.03, 0.05, 0.05],
+    'CO2': [0.988, 0.978, 0.966, 0.83, 0.85],
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('vmrs', 'chemistry', 'mark'),
+    [
+        (_RAINED, None, 'H2O'),
+        (_RAINED_TWICE, None, 'CH4, H2O'),
+        (_RAINED, 'eq', 'unknown'),
+        ({'H2O': [0.1] * 5, 'CO2': [0.3] * 5, 'SiO': _RAINED['SiO']}, None, 'none'),
+    ],
+    ids=['water', 'two-gases', 'equilibrium', 'outside-network'],
+)
+def test_run_vulcan_marks_a_column_that_agni_rained_out(
+    tmp_path, caplog, vmrs, chemistry, mark
+):
+    """Gases that AGNI rained out are named in 1 warning and in the result file. Gases outside
+    the network do not count; with equilibrium chemistry in AGNI the profile cannot show it."""
+    config = _make_mock_config()
+    config.atmos_clim.agni.chemistry = chemistry
+    with caplog.at_level('WARNING'):
+        result, _, _ = _run(
+            tmp_path, config, _make_mock_hf_row(year=700.0), atmos=_make_mock_atmos(vmrs=vmrs)
+        )
+    assert result is True
+    with netCDF4.Dataset(tmp_path / 'data' / '700p000_chem.nc') as ds:
+        assert getattr(ds, 'agni_rained_out', None) == mark
+    warned = [r.message.split(' at t=')[0] for r in caplog.records if 'rained out' in r.message]
+    assert warned == ([] if mark in ('none', 'unknown') else [f'AGNI rained out {mark}'])
+
+
+@pytest.mark.unit
+def test_a_failed_rain_mark_keeps_the_earlier_result(tmp_path, monkeypatch):
+    """The mark goes into the new file before it moves to the data folder, so a write error
+    leaves the earlier result of the snapshot as it was."""
+
+    class FailingAppend(netCDF4.Dataset):
+        def __init__(self, path, mode='r', **kwargs):
+            if mode == 'a':
+                raise OSError('NetCDF: HDF error')
+            super().__init__(path, mode, **kwargs)
+
+    earlier = tmp_path / 'data' / '700p000_chem.nc'
+    earlier.parent.mkdir()
+    earlier.write_bytes(b'earlier result')
+    monkeypatch.setattr(_vulcan_mod.nc, 'Dataset', FailingAppend)
+    with pytest.raises(OSError, match='HDF error'):
+        _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
+    assert earlier.read_bytes() == b'earlier result'
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
+    """For any loss of water between the lowest and the top layer, the dry gases gain 1 common
+    factor so that the mixing ratios sum to 1. Only water is named, in either order of the
+    layers, when it falls 1 % behind them; a gas that is absent at the surface has no say."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    # a trace of water, so that the dry gases keep their mixing ratio: 1.1 % and 0.9 % behind
+    @hypothesis.example(water=1e-6, kept=0.989, evaporated=1.0)
+    @hypothesis.example(water=1e-6, kept=0.991, evaporated=1.0)
+    # water keeps 99.5 %, but the dry gases gain 4.5 %
+    @hypothesis.example(water=0.9, kept=0.995, evaporated=1.0)
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
+    @hypothesis.given(
+        water=st.floats(1e-12, 0.99),
+        kept=st.floats(0.0, 1.0),
+        evaporated=st.floats(1.0, 1.01),
+    )
+    def check(water, kept, evaporated):
+        h2o = water * np.array([kept, evaporated, 1.0])  # top of the column first
+        dry = 1.0 - h2o
+        behind = kept * (1.0 - water) / dry[0]
+        hypothesis.assume(min(abs(behind - 0.99), abs(kept - 0.99)) > 1e-9)
+        for step in (1, -1):
+            atmos = {
+                'p': np.array([1.0, 1e3, 1e5])[::step],
+                'SO2_vmr': np.array([1e-12, 0.0, 0.0])[::step],
+                'H2O_vmr': h2o[::step],
+                'CO2_vmr': 0.7 * dry[::step],
+                'N2_vmr': 0.3 * dry[::step],
+            }
+            named = _vulcan_mod.rained_out_gases(atmos, ['H', 'O', 'C', 'N', 'S'])
+            assert named == (['H2O'] if behind < 0.99 else [])
+            # a network without the dry gases names the same, 1 without hydrogen names none
+            assert _vulcan_mod.rained_out_gases(atmos, ['H', 'O']) == named
+            assert _vulcan_mod.rained_out_gases(atmos, ['C', 'O']) == []
+            steam = {'p': atmos['p'], 'H2O_vmr': atmos['H2O_vmr']}
+            assert _vulcan_mod.rained_out_gases(steam, ['H', 'O']) == (
+                ['H2O'] if kept < 0.99 else []
+            )
+
+    check()
