@@ -1387,6 +1387,16 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(10.0 if n_after < 7 else floor, rel=1e-9)
         assert dt < 100.0 + 0.005 * 1.0e8
 
+    def test_steps_below_dt_initial_grow_from_dt_initial(self):
+        """Seven rows of 1 yr after an impact end before dt.initial = 10 yr has passed: the
+        step then grows from 10 yr, not from 1 yr."""
+        config = _make_config()
+        config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 1.0 * np.arange(7))]
+        assert self._next(self._history(times, [1.0e5]), config) == pytest.approx(
+            16.0, rel=1e-9
+        )
+
     def test_the_flux_jump_of_the_impact_does_not_slow_the_later_steps(self):
         """Seven rows after an impact with a steady flux the step grows by 1.6, although the
         rows before the impact have another flux and melt fraction."""
