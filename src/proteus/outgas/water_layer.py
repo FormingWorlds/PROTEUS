@@ -397,7 +397,7 @@ def _load_table(offline: bool, warned: set) -> WaterTable | None:
         if not offline:
             fetch_dataset_file(EOS_PALEOS_H2O, WATER_TABLE)
         return read_water_table(str(dataset_dir(EOS_PALEOS_H2O) / WATER_TABLE))
-    except (*_fetch_errors(), StaleTableError) as exc:
+    except (*_fetch_errors(), StaleTableError, ValueError) as exc:
         _warn_once(
             warned,
             'table',
