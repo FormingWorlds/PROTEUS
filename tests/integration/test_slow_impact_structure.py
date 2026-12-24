@@ -1,0 +1,198 @@
+"""Slow test: the structure of a planet after giant impacts, with real Aragog and Zalmoxis.
+
+Source: ``proteus.interior_energetics.impact_structure`` through
+``proteus.accretion.wrapper.apply_impact``. A planet of 1 Earth mass with a cooled mantle takes
+3 impacts that melt 10 %, 30 % and all of its mantle. After each one the structure is compared
+with an independent solution of hydrostatic balance on a mass grid
+(``tests/helpers/_mass_grid_structure.py``) with the same equation of state tables, at the
+temperature of the re-melted entropy.
+
+Contract clauses checked:
+  - R_int agrees within 0.1 % and P_cmb within 1 %, for partial and full re-melts
+  - the structure on the fully molten mantle misses R_int by more, after a partial re-melt
+  - the interior profiles are on the structure of the row, and the triggers of the next
+    structure update start from it
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from helpers import PROTEUS_ROOT
+
+from proteus import Proteus
+from proteus.accretion.common import ImpactEvent
+from proteus.accretion.wrapper import apply_impact
+from proteus.interior_energetics.wrapper import _structure_core_table
+from proteus.interior_struct import zalmoxis as zal
+from proteus.utils.constants import M_earth
+from proteus.utils.data import download_sufficient_data
+from tests.helpers._mass_grid_structure import mass_grid_structure
+
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
+
+CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
+F_MELT = (0.1, 0.3, 1.0)
+GROWTH = 0.1  # mass of each impactor [M_earth]
+S_COOLED = 3600.0  # entropy of the cooled mantle [J kg-1 K-1], a mush of low melt fraction
+
+
+def _molten_runner(output_dir):
+    """Run a molten planet through its init stage; return the runner with its live solver."""
+    text = CONFIG.read_text()
+    patched = text.replace('path = "auto"', f'path = "{output_dir}"', 1)
+    assert patched != text, 'dummy config no longer carries the auto output path'
+    config_path = output_dir.parent / 'config.toml'
+    config_path.write_text(patched)
+    runner = Proteus(config_path=config_path)
+    cfg = runner.config
+    cfg.interior_energetics.module = 'aragog'
+    cfg.planet.temperature_mode = 'liquidus_super'
+    cfg.interior_struct.module = 'zalmoxis'
+    cfg.interior_struct.core_frac = 0.325
+    cfg.interior_struct.core_frac_mode = 'mass'
+    cfg.interior_struct.zalmoxis.equilibrate_init = False
+    cfg.interior_struct.zalmoxis.update_interval = 0
+    cfg.accretion.remelt = 'computed'
+    cfg.params.stop.solid.enabled = False
+    cfg.params.stop.time.minimum = 0.0
+    cfg.params.stop.iters.minimum = 1
+    cfg.params.stop.iters.maximum = 4
+    cfg.params.out.plot_mod = None
+    cfg.params.out.archive_mod = 'none'
+    # Fetch the lookup tables here; the run itself starts offline.
+    cfg.params.offline = False
+    try:
+        download_sufficient_data(cfg)
+    finally:
+        cfg.params.offline = True
+    runner.start(resume=False, offline=True)
+    return runner
+
+
+def _impact(row, f_melt):
+    """An impactor of ``GROWTH`` Earth masses that melts the share ``f_melt`` of the mantle."""
+    m_target, m_impactor = float(row['M_planet']), GROWTH * M_earth
+    return ImpactEvent(
+        time=float(row['Time']),
+        M_target_before=m_target,
+        M_impactor=m_impactor,
+        M_merged_after=m_target + m_impactor,
+        v_impact=1.2e4,
+        v_esc=1.1e4,
+        impact_parameter=0.5,
+        R_target_before=float(row['R_int']),
+        R_impactor=3.2e6,
+        rho_target=5500.0,
+        rho_impactor=5000.0,
+        a_before=7.5e10,
+        a_after=7.5e10,
+        e_before=0.05,
+        e_after=0.05,
+        id_target=1,
+        id_impactor=2,
+        f_melt=f_melt,
+    )
+
+
+def _reference(config, row, interior_o, S):
+    """Mass-grid structure of the planet of ``row`` with the cell entropies ``S``."""
+    from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
+
+    struct = config.interior_struct.zalmoxis
+    materials = zal.load_zalmoxis_material_dictionaries()
+    curves = zal.load_zalmoxis_solidus_liquidus_functions(struct.mantle_eos, config)
+    cache = {}
+
+    def density(eos):
+        mix = parse_layer_components(eos)
+        factors = {name: struct.mushy_zone_factor for name in mix.components}
+        return lambda P, T: calculate_mixed_density_batch(
+            P, T, mix, materials, *curves, cache, mushy_zone_factors=factors
+        )
+
+    edges = np.concatenate(([0.0], np.cumsum(interior_o.mass))) / np.sum(interior_o.mass)
+    middle = 0.5 * (edges[1:] + edges[:-1])
+    P_core, T_core = _structure_core_table(config, interior_o, row)
+    table = interior_o.aragog_solver.entropy_eos
+    return mass_grid_structure(
+        m_core=float(row['M_core']),
+        m_mantle=float(row['M_int']) - float(row['M_core']),
+        core_density=density(struct.core_eos),
+        mantle_density=density(struct.mantle_eos),
+        core_temperature=lambda P: np.interp(P, P_core, T_core),
+        mantle_temperature=lambda share, P: np.asarray(
+            table.temperature(P, np.interp(share, middle, S)), dtype=float
+        ).ravel(),
+    )
+
+
+@pytest.fixture(scope='module')
+def impacts(tmp_path_factory):
+    """Apply the 3 impacts; return for each the row, the stored profiles and the references."""
+    runner = _molten_runner(tmp_path_factory.mktemp('impact_structure') / 'run')
+    interior_o, solver = runner.interior_o, runner.interior_o.aragog_solver
+    # Cool the mantle to one entropy: the solver then takes its state from _last_entropy
+    solver._solution = None
+    interior_o._last_entropy = np.full(solver._r_stag_flat.size, S_COOLED)
+    results = []
+    for f_melt in F_MELT:
+        apply_impact(runner, _impact(runner.hf_row, f_melt))
+        row = dict(runner.hf_row)
+        S = np.asarray(interior_o._last_entropy, dtype=float).copy()
+        molten = np.full(S.size, S.max())
+        results.append(
+            {
+                'f': f_melt,
+                'row': row,
+                'S': S,
+                'radius': np.asarray(interior_o.radius).copy(),
+                'pres': np.asarray(interior_o.pres).copy(),
+                'temp': np.asarray(interior_o.temp).copy(),
+                'reference': _reference(runner.config, row, interior_o, S),
+                'molten': _reference(runner.config, row, interior_o, molten),
+            }
+        )
+    return results
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, validation_plot):
+    """R_int within 0.1 % and P_cmb within 1 % of the independent solution on the re-melted
+    entropy, for melted shares of 0.1, 0.3 and 1. The structure of a fully molten mantle, which
+    the impact solve starts from, misses R_int by more than 0.4 % at 0.1 and 0.3."""
+    for case in impacts:
+        row, ref = case['row'], case['reference']
+        assert row['R_int'] == pytest.approx(ref['R_int'], rel=1e-3)
+        assert row['P_cmb'] == pytest.approx(ref['P_cmb'], rel=1e-2)
+        assert np.max(case['radius']) == pytest.approx(row['R_int'], rel=1e-9)
+        assert row['struct_ref_time'] == row['Time']
+        if case['f'] < 1.0:
+            assert case['molten']['R_int'] / row['R_int'] - 1.0 > 4e-3
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4), layout='constrained')
+        labels = [f'{c["f"]:g}' for c in impacts]
+        miss = [100 * (c['row']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
+        molten = [100 * (c['molten']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
+        left.axhspan(-0.1, 0.1, alpha=0.2, label='Tolerance')
+        left.plot(labels, miss, 'o', label='PROTEUS')
+        left.plot(labels, molten, 's', mfc='none', label='All molten')
+        left.set_xlabel('Melted share of the mantle')
+        left.set_ylabel(r'$R_\mathrm{int}$ minus reference (%)')
+        case = impacts[0]
+        for name, style in (('reference', '-'), ('molten', '--')):
+            ref = case[name]
+            right.plot(ref['T'], ref['P'] / 1e9, style, label=name)
+        right.plot(case['temp'], case['pres'] / 1e9, 'o', ms=3, label='PROTEUS')
+        right.invert_yaxis()
+        right.set_xlabel('Temperature (K)')
+        right.set_ylabel('Pressure (GPa)')
+        for ax in (left, right):
+            ax.legend()
+        return fig
+
+    validation_plot(figure, 'accretion_impact_structure')
