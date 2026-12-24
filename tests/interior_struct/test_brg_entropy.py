@@ -587,7 +587,7 @@ def test_old_tables_that_cannot_be_deleted_do_not_stop_the_run(tmp_path, monkeyp
 def test_new_tables_that_cannot_move_leave_the_tables_of_the_run(
     tmp_path, monkeypatch, overlay
 ):
-    """When the new folder cannot take the place of the old one, the old one comes back."""
+    """When the new folder cannot take the place of the old one, a resume takes the old one."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     before, rename = _table_sets(tmp_path), os.rename
@@ -600,6 +600,7 @@ def test_new_tables_that_cannot_move_leave_the_tables_of_the_run(
     monkeypatch.setattr(zmod.os, 'rename', _refuse)
     with pytest.raises(PermissionError):
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, mass_tot=1.2)
+    assert zmod.restored_ps_tables(str(tmp_path / 'run')) == first['eos_dir']
     assert _table_sets(tmp_path) == before and first['eos_dir'] in before
 
 

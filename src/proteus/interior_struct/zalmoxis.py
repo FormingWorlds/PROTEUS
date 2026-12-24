@@ -2561,26 +2561,42 @@ def holds_ps_tables(eos_dir: str) -> bool:
     return not missing_ps_tables(eos_dir)
 
 
+def _recorded_ps_folders(outdir: str) -> list[str]:
+    """Table folders of the run in ``outdir``, its own before the shared one of its pointer.
+
+    A build that a signal ended between its 2 moves left the own tables in ``spider_eos.old``;
+    they go back to ``spider_eos``. The shared folder is in the list also when it is gone.
+    """
+    local = os.path.join(outdir, 'data', 'spider_eos')
+    if os.path.isdir(local + '.old') and not os.path.isdir(local):
+        os.rename(local + '.old', local)
+    pointed = read_ps_cache_pointer(outdir)
+    return ([local] if os.path.isdir(local) else []) + ([pointed] if pointed else [])
+
+
 def restored_ps_tables(outdir: str) -> str | None:
     """Folder of the P-S tables that a resume of the run in ``outdir`` reads.
 
-    The folder of the run comes before the shared one of its pointer, and a folder that lacks
-    files, left by a stopped build, is passed over. None for a run without a table folder.
+    The first complete folder of :func:`_recorded_ps_folders`; None for a run that has none.
 
     Raises
     ------
     RuntimeError
-        When the run has table folders but none has every file.
+        When no recorded folder has every file, with the missing files of each.
     """
-    local = os.path.join(outdir, 'data', 'spider_eos')
-    folders = [d for d in (local, read_ps_cache_pointer(outdir)) if d and os.path.isdir(d)]
-    missing = {folder: missing_ps_tables(folder) for folder in folders}
-    if folders and all(missing.values()):
+    missing = {}
+    for folder in _recorded_ps_folders(outdir):
+        missing[folder] = missing_ps_tables(folder)
+        if not missing[folder]:
+            return folder
+        if not os.path.isdir(folder):
+            missing[folder] = 'no such folder'
+    if missing:
         raise RuntimeError(
             f'No complete P-S table set to resume on, missing files by folder: {missing}. '
             'Restore the tables or start a new run'
         )
-    return next((folder for folder in folders if not missing[folder]), None)
+    return None
 
 
 # Kept-table directories already reported in this process.
@@ -2633,11 +2649,7 @@ def _resumed_ps_tables(
         location holds a marker with a complete table set.
     """
 
-    candidates = [os.path.join(outdir, 'data', 'spider_eos')]
-    pointed = read_ps_cache_pointer(outdir)
-    if pointed:
-        candidates.append(pointed)
-    for eos_dir in candidates:
+    for eos_dir in _recorded_ps_folders(outdir):
         marker = os.path.join(eos_dir, '.cache_info.txt')
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -2730,36 +2742,19 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
 
 @contextmanager
 def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
-    """Give an empty folder for a table build and put the complete set in ``eos_dir``.
+    """Yield an empty folder for a table build beside ``eos_dir``, then publish the set there.
 
-    A build that stops, lacks a file or cannot write its key leaves ``eos_dir`` as it was.
-
-    Parameters
-    ----------
-    eos_dir : str
-        Folder of the table set; its parent also holds the temporary build folder.
-    cache_key : str
-        Key of the set, written to ``.cache_info.txt``.
-    shared : bool
-        Whether other runs read ``eos_dir``. Their files are then replaced one by one, so no
-        reader finds the folder absent; the folder of 1 run is replaced as a whole.
-
-    Yields
-    ------
-    str
-        The empty folder to build in.
-
-    Raises
-    ------
-    RuntimeError
-        When the build did not write all files of a set.
+    Without all files, RuntimeError, or without ``cache_key`` in ``.cache_info.txt``, the set in
+    ``eos_dir`` stays. In a ``shared`` folder the files are replaced one by one, the key last, so
+    no reader finds the folder absent. The folder of 1 run is replaced as a whole: the earlier set
+    waits in ``<eos_dir>.old``, where a resume finds it when a signal ends the job in between.
     """
     parent = os.path.dirname(eos_dir)
     os.makedirs(parent, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix='.gen-', dir=parent, ignore_cleanup_errors=True
     ) as tmp:
-        new, old = os.path.join(tmp, 'new'), os.path.join(tmp, 'old')
+        new, old = os.path.join(tmp, 'new'), eos_dir + '.old'
         os.mkdir(new)
         yield new
         missing = missing_ps_tables(new)
@@ -2774,13 +2769,12 @@ def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
             _publish_ps_tables(new, eos_dir)
             return
         if os.path.isdir(eos_dir):
+            if os.path.isdir(old):  # a signal ended the job before it deleted this set
+                os.rename(old, os.path.join(tmp, 'older'))
             os.rename(eos_dir, old)
-        try:
-            os.rename(new, eos_dir)
-        except OSError:
-            if os.path.isdir(old):
-                os.rename(old, eos_dir)
-            raise
+        os.rename(new, eos_dir)
+        if os.path.isdir(old):
+            os.rename(old, os.path.join(tmp, 'old'))  # deleted with the build folder
 
 
 def _key_part(text) -> str:
