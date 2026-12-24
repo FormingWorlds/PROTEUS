@@ -40,7 +40,20 @@ def _fresh_snapshot_check_cache():
     coupler_mod._probe_netcdf.cache_clear()
 
 
-# Lines the check child prints after its import of netCDF4 and after a clean open and close.
+# A netCDF4 module whose files open, hold no variables and close.
+_STUB_DATASET = """class Dataset:
+    variables = {}
+    def __init__(self, path):
+        pass
+    def set_auto_maskandscale(self, on):
+        pass
+    def set_auto_chartostring(self, on):
+        pass
+    def close(self):
+        pass
+"""
+
+# Lines the check child prints after its import of netCDF4 and after a clean read and close.
 _IMPORTED = "print('snapshot check: netCDF4 imported', flush=True)\n"
 _OPENED = "print('snapshot check: file opened', flush=True)\n"
 _ABORT = 'import os, signal\nos.kill(os.getpid(), signal.SIGABRT)\n'
@@ -188,9 +201,7 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
     netCDF4 in the child, so a truncated file still reads as unreadable."""
     work = tmp_path / 'work'
     work.mkdir()
-    (work / 'netCDF4.py').write_text(
-        'class Dataset:\n    def __init__(self, path):\n        pass\n    def close(self):\n        pass\n'
-    )
+    (work / 'netCDF4.py').write_text(_STUB_DATASET)
     corrupt = _write_corrupt_nc(str(tmp_path / 'bad.nc'))
     monkeypatch.chdir(work)
     assert _netcdf_readable(corrupt) is False
@@ -229,7 +240,7 @@ def test_a_cut_empty_or_zeroed_netcdf4_file_is_unreadable(tmp_path):
 
 def test_the_real_check_child_prints_its_lines_after_each_step(tmp_path):
     """The real check script prints the import line after the import of netCDF4 and the open
-    line only after a clean open and close, and exits 3 when the open raises."""
+    line only after a clean open, read and close, and exits 3 when the open raises."""
     imported, opened = coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED
     for path, code, lines in (
         (_write_valid_nc(str(tmp_path / 'ok.nc')), 0, [imported, opened]),
@@ -262,8 +273,7 @@ def test_the_real_check_child_reports_an_abort_by_where_it_happened(
     as readable. Its lines must be printed in order and flushed before the abort."""
     mods = tmp_path / 'mods'
     mods.mkdir()
-    base = 'class Dataset:\n    def __init__(self, path):\n        pass\n    def close(self):\n        pass\n'
-    (mods / 'netCDF4.py').write_text('import atexit, os\n' + base + stub)
+    (mods / 'netCDF4.py').write_text('import atexit, os\n' + _STUB_DATASET + stub)
     monkeypatch.setenv('PYTHONPATH', str(mods))
     try:
         answer = _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc')))
@@ -291,7 +301,7 @@ def test_the_real_check_child_stops_on_a_file_it_may_not_read(tmp_path):
     ids=['dropped_below_2p5_gyr', 'kept_on_its_name_above_2p5_gyr'],
 )
 def test_known_limit_a_zeroed_tail_that_holds_the_recorded_time(tmp_path, rows, kept, dropped):
-    """Known limit (see _netcdf_readable): an interior snapshot of full length whose tail, which
+    """Known limit (see _netcdf_readable): an interior snapshot without a digest whose tail, which
     holds the recorded time written after the arrays, is zeroed opens and records time 0.
     Below about 2.5 Gyr its row is dropped, its readable atmosphere half deleted and the zeroed
     file left under its name; above it the name alone decides and the row is kept."""

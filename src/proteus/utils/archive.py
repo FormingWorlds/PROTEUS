@@ -6,11 +6,12 @@ from __future__ import annotations
 import glob
 import hashlib
 import logging
+import math
 import os
 import shutil
 import tarfile
 
-from proteus.utils.helper import parse_subyear_time, safe_rm
+from proteus.utils.helper import _fsync, parse_subyear_time, safe_rm
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -37,6 +38,72 @@ def _same_content(tar: str, member: tarfile.TarInfo, path: str) -> bool:
         )
 
 
+def _header(block: bytes) -> tarfile.TarInfo | None:
+    """The tar header in a block of 512 bytes, or None if the block holds no valid one."""
+    try:
+        return tarfile.TarInfo.frombuf(block, tarfile.ENCODING, 'surrogateescape')
+    except tarfile.HeaderError:
+        return None
+
+
+def _lost_before_end(rest, size: int) -> bool:
+    """Whether an archive of `size` bytes lost data before its end.
+
+    `rest` is the open archive, placed after its last file that can be read. A stopped append
+    leaves the start of one file there, or zeros. A complete file, or data that follow a block
+    without a header, show that the damage is older than the last append.
+    """
+    if _header(rest.read(tarfile.BLOCKSIZE)) is None:
+        return any(rest.read())
+    while block := rest.read(tarfile.BLOCKSIZE):
+        info = _header(block)
+        if info and info.isreg():
+            # a file fills whole blocks, so one cut inside its last block is not complete
+            blocks = math.ceil(info.size / tarfile.BLOCKSIZE)
+            if rest.tell() + blocks * tarfile.BLOCKSIZE <= size:
+                return True
+    return False
+
+
+def _drop_cut_tail(tar: str) -> None:
+    """Cut `tar` back to its last complete file if a stopped append left it without an end.
+
+    An append writes over the two zero blocks that end the archive. A stop then leaves the
+    archive without them, with a last file that is cut and still loose in the folder. A whole
+    archive is only read.
+
+    Raises
+    ------
+    tarfile.ReadError
+        The archive lost data before its end. It can hold the only copy of the files after that
+        place, so it is not changed.
+    """
+    size, end = os.path.getsize(tar), 0
+    try:
+        with tarfile.open(tar, 'r:') as archive:
+            for _ in archive:
+                if archive.offset > size:
+                    break
+                end = archive.offset
+    except tarfile.ReadError:
+        pass  # an empty archive, or the place where an append was stopped
+
+    ending = bytes(2 * tarfile.BLOCKSIZE)
+    with open(tar, 'rb') as rest:
+        rest.seek(end)
+        if _lost_before_end(rest, size):
+            raise tarfile.ReadError(f'{tar} lost data at byte {end}, before its end')
+        rest.seek(end)
+        if rest.read(len(ending)) == ending:
+            return
+    log.warning(f'Removing the incomplete end of {tar}: {size - end} of {size} bytes')
+    with open(tar, 'r+b') as archive:
+        archive.truncate(end)
+        archive.seek(end)
+        archive.write(ending)
+    _fsync(tar)
+
+
 def _move_into_tar(dir: str, files: list[str]) -> str:
     """Add `files` to the tar file in `dir`, creating it if missing, then remove them.
 
@@ -44,9 +111,12 @@ def _move_into_tar(dir: str, files: list[str]) -> str:
     is not added again: a resume unpacks files with their archived modification time,
     so the unchanged ones go back into the tar only once. The content is compared
     because two writes within the time resolution of the file system get the same
-    modification time.
+    modification time. The tar file is flushed to disk before the loose files go, so a stop
+    or a crash at any point leaves one copy of each file (:func:`_drop_cut_tail`).
     """
     tar = _tarfile_from_dir(dir)
+    if os.path.exists(tar):
+        _drop_cut_tail(tar)
     with tarfile.open(tar, 'a') as tar_file:
         archived = {m.name: m for m in tar_file.getmembers()}
 
@@ -64,6 +134,7 @@ def _move_into_tar(dir: str, files: list[str]) -> str:
 
         for f in files:
             tar_file.add(f, arcname=os.path.basename(f), filter=changed)
+    _fsync(tar)
     for f in files:
         if f != tar:
             safe_rm(f)
@@ -265,6 +336,7 @@ def extract(dir: str, remove_tar: bool = False, ignore_warnings: bool = False) -
         return
 
     # Extract tar file
+    _drop_cut_tail(tar)
     with tarfile.open(tar, 'r') as tar_file:
         _extract_missing(tar_file, dir)
 
@@ -275,11 +347,13 @@ def extract(dir: str, remove_tar: bool = False, ignore_warnings: bool = False) -
 
 def extract_latest(dir: str, count: int = RESUME_SNAPSHOT_TIMES) -> None:
     """
-    Extract the entries a resume reads from the tar file in `dir`, leaving the tar file whole.
+    Extract the entries a resume reads from the tar file in `dir`, which keeps all its files.
 
     These are every entry that is not a snapshot (see :func:`_snapshot_time`) and
     the snapshots of the latest `count` snapshot times. A name that is already
-    loose in `dir` keeps its loose copy. The tar file is only read, so a resume
+    loose in `dir` keeps its loose copy. A last file that a stopped append left cut is
+    removed from the tar file first (:func:`_drop_cut_tail`); its loose copy is still there.
+    The rest of the tar file is only read, so a resume
     that is stopped part way loses no data, and :func:`_move_into_tar` skips the
     extracted files that are archived again unchanged.
 
@@ -295,7 +369,9 @@ def extract_latest(dir: str, count: int = RESUME_SNAPSHOT_TIMES) -> None:
     if not archive_exists(dir):
         return
 
-    with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
+    tar = _tarfile_from_dir(dir)
+    _drop_cut_tail(tar)
+    with tarfile.open(tar, 'r') as tar_file:
         times = {n: _snapshot_time(n) for n in tar_file.getnames()}
         latest = sorted({t for t in times.values() if t is not None})[-count:]
         _extract_missing(tar_file, dir, lambda n: times[n] is None or times[n] >= latest[0])

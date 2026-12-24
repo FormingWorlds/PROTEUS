@@ -25,7 +25,12 @@ from proteus.interior_energetics.aragog_phase import (
     check_solver_buoyancy,
 )
 from proteus.interior_energetics.common import Interior_t
-from proteus.utils.helper import atomic_target, format_subyear_time
+from proteus.utils.helper import (
+    NETCDF_DIGEST,
+    atomic_target,
+    format_subyear_time,
+    netcdf_digest,
+)
 
 jax.config.update('jax_enable_x64', True)
 
@@ -409,3 +414,4 @@ class AragogJAXRunner:
             vol = np.asarray(mesh.volume)
             ds.createVariable('phi_global', np.float64)
             ds['phi_global'][...] = float(np.dot(phi, vol) / vol.sum())
+            ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))

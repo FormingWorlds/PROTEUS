@@ -896,6 +896,8 @@ def write_fO2_profile_ncdf(fpath: str, state: MeltRedoxState | None) -> bool:
     """
     import netCDF4 as nc
 
+    from proteus.utils.helper import NETCDF_DIGEST, netcdf_digest
+
     if state is None or state.log10_fO2_cell is None:
         return False
     if not os.path.isfile(fpath):
@@ -912,6 +914,7 @@ def write_fO2_profile_ncdf(fpath: str, state: MeltRedoxState | None) -> bool:
             return False
         _put_fO2_profile(ds, state)
         _put_tracker_state(ds, state)
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
     return True
 
 
@@ -970,6 +973,8 @@ def write_redox_ncdf(
     """
     import netCDF4 as nc
 
+    from proteus.utils.helper import NETCDF_DIGEST, netcdf_digest
+
     if state is None or state.log10_fO2_cell is None:
         return False
     prof = np.asarray(state.log10_fO2_cell, dtype=float)
@@ -996,6 +1001,7 @@ def write_redox_ncdf(
             v = ds.createVariable(name, np.float64)
             v.assignValue(float(value))
             v.units = units
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
     return True
 
 
@@ -1162,11 +1168,21 @@ def restore_tracker_state(
     Without it the first resumed step would reseed the reservoirs from
     ``planet.interior_chem.ferric_fraction_initial`` and drop the metal inventory. A
     snapshot without stored state (written before it was stored) is logged
-    as a warning and the tracker restarts. Returns True if restored.
+    as a warning and the tracker restarts. A SPIDER snapshot ``_redox.nc``
+    with lost values raises a RuntimeError; the row selection of the resume
+    has checked ``_int.nc``. Returns True if restored.
     """
     if config.planet.fO2_source != 'from_mantle_redox':
         return False
     path = _snapshot_path(config, dirs, time)
+    if path is not None and path.endswith('_redox.nc') and os.path.isfile(path):
+        from proteus.utils.coupler import _netcdf_readable
+
+        if not _netcdf_readable(path):
+            raise RuntimeError(
+                f'Resume: the melt-redox snapshot {path} is damaged. Without the file the '
+                'tracker restarts from planet.interior_chem.ferric_fraction_initial.'
+            )
     state = read_tracker_state(path) if path is not None else None
     if state is None:
         log.warning(

@@ -7390,7 +7390,11 @@ def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(
 
 def _check_with_stub(monkeypatch, tmp_path, exc):
     """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
-    dataset = MagicMock(side_effect=exc)
+    # a file without variables and without a digest
+    empty = types.SimpleNamespace(
+        variables={}, set_auto_maskandscale=id, set_auto_chartostring=id, close=lambda: None
+    )
+    dataset = MagicMock(side_effect=exc, return_value=empty)
     monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
     (tmp_path / '30_atm.nc').write_bytes(b'x')
     return dataset
