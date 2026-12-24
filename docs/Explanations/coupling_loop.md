@@ -344,8 +344,8 @@ diagnostic message identifying the stuck state.
 A rejected row that [takes the flux of the last converged solve](#what-a-rejected-row-takes)
 repeats this flux by itself. The first 3 such rows in a row therefore do not count, unless a
 column since that solve was unusable. From the fourth on they count: a planet that cools at this
-flux changes its `T_magma` in each step, so a `T_magma` that is equal to the last bit shows a
-stuck run, which stops at its sixth rejected row.
+flux changes its `T_magma` or its melt fraction in each step. When both are equal to the last bit,
+the run is stuck, and it stops at its sixth rejected row.
 
 ## Levels from a rejected atmosphere solve
 
@@ -469,10 +469,9 @@ $T_\mathrm{magma}$, so the last converged flux is then still close, and the flux
 solve can be far off. From the fourth rejected solve in a row to the 30th
 (`ATMOS_REJECTED_NEAR_MAX`), a row takes the stored fluxes when 2 conditions hold:
 
-- $T_\mathrm{magma}$ is at most 1 K (`ATMOS_REJECTED_NEAR_DT`) from its value at the last
-  converged solve. Without a skin, this holds for $T_\mathrm{surf}$, from which AGNI starts the
-  column. It equals $T_\mathrm{magma}$, except with the `boundary` interior and a mixed ocean
-  layer, which step $T_\mathrm{surf}$ by their own equation;
+- $T_\mathrm{magma}$ and $T_\mathrm{surf}$ are both at most 1 K (`ATMOS_REJECTED_NEAR_DT`) from
+  their values at the last converged solve. The surface can move while $T_\mathrm{magma}$ stands
+  still: the `boundary` interior steps it by its own equation, and a skin can form or vanish;
 - all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
   flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 
