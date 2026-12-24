@@ -1,7 +1,6 @@
 # Tutorial: compare two chemical networks of VULCAN (docs/Tutorials/chemical_networks.md)
-# An Earth-mass planet with a reduced, sulfur-bearing atmosphere cools until 30 % of its mantle is molten.
+# An Earth-mass planet with a reduced gas cools from 70 % to 30 % melt; options not set here take their default.
 # Run: proteus start -c input/tutorials/tutorial_chemical_networks.toml
-# Every option that is not set here takes its default (see input/all_options.toml).
 
 config_version = "3.3"
 
