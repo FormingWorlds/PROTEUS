@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.escape.common import calc_unfract_fluxes, mass_threshold
+from proteus.escape.energy import clear_budget
 from proteus.utils.constants import (
     M_sun,
     element_list,
@@ -152,7 +153,8 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
 
 
 def clear_escape_rates(hf_row: dict) -> None:
-    """Record a step on which escape removes nothing: zero rates and clamp fraction."""
+    """Record a step on which escape removes nothing: zero rates, clamp fraction and budget."""
+    clear_budget(hf_row)
     hf_row['esc_clamp_frac'] = 0.0
     hf_row['esc_rate_total'] = 0.0
     for e in element_list:
@@ -387,8 +389,7 @@ def run_escape(
     from proteus.outgas.trapping import trapping_returned_mass
 
     dirs = dirs or {}
-    # Set by the dispatcher for boil-off and Roche-lobe loss.
-    hf_row['esc_energy_ratio'] = hf_row['esc_limit_interior'] = 0.0
+    clear_budget(hf_row)  # the dispatcher sets it for boil-off and Roche-lobe loss
 
     if not config.escape.module:
         # Keep a minimal, dependency-free disabled path for unit tests. The

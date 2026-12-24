@@ -164,9 +164,13 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 ### Does a fast loss have enough energy?
 
-Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.bolometric_limit` (on by default) holds both rates at the power that the star and the interior give. No other escape rate changes.
+Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.bolometric_limit` (on by default) holds both rates at the power that the star and the interior give. The core-powered wind that `residual_mode = "luminosity_capped"` admits after boil-off is held too. No other escape rate changes.
 
-**At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates its gas is gone after 1.5 and 63 years.
+**At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates the 1.21 × 10$^{22}$ kg of gas that this planet loses is gone after 1.5 and 63 years.
+
+#### How does the energy limit work?
+
+The rate is at most the power at hand over the energy that 1 kg of gas needs:
 
 $$
 \dot M \le \frac{\pi R_\mathrm{disc}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}}{\Delta\Phi + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T}
@@ -176,9 +180,9 @@ $\dot M$ is the escape rate (kg s$^{-1}$). The upper line is the power at hand (
 
 PROTEUS gives ZEPHYRUS these inputs at each escape step:
 
-- **The surface temperature** `T_surf`. A step without a finite value has no escape.
-- **The heat capacity of each level**, from AGNI. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$.
-- **The 2 fluxes** `F_ins`, the mean over the orbit, and `F_int`. An interior that takes up heat counts as 0.
+- **The surface temperature** `T_surf`. A step without a positive, finite value has no escape.
+- **The heat capacity of each level**, from AGNI. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$. PROTEUS logs a warning when an AGNI column has no usable $c_p$.
+- **The 2 fluxes** `F_ins`, the mean over the orbit, and `F_int`. An interior that takes up heat counts as 0. PROTEUS updates `F_ins` with the star, every `params.dt.starinst` years. If the orbit changes between 2 updates, for example in a giant impact, the limit uses the starlight of the old orbit until the next one.
 
 3 helpfile columns show what the limit does in each row:
 
@@ -188,7 +192,9 @@ PROTEUS gives ZEPHYRUS these inputs at each escape step:
 | `esc_energy_ratio` | The escape rate over the rate that both powers can pay. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
 | `esc_limit_interior` | The rate that the interior heat alone can pay (kg s$^{-1}$), with the setting on or off. |
 
-The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the whole lift, no limit exists: `esc_energy_ratio` is 0 and `esc_limit_interior` is -1. All 3 take the rate before the limit on the loss of 1 step.
+The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the lift and the speed, no limit exists: `esc_energy_ratio` is 0 and `esc_limit_interior` is -1. The ratio is infinite if the gas leaves although star and interior give no power, which needs the setting off. All 3 take the rate before the limit on the loss of 1 step. On an eccentric orbit the loss through the inner Lagrange point is held at each orbital phase, so its ratio can be below 1 on a marked row.
+
+#### What does the energy limit leave out?
 
 **Read a rate at the limit as an upper bound.** The limit simplifies 2 things:
 

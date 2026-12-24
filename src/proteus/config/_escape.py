@@ -131,7 +131,7 @@ class Zephyrus:
     recombination_limit: bool
         Admit the recombination-limited wind rate.
     bolometric_limit: bool
-        Cap boil-off and the loss through the inner Lagrange point at the power that the star and the interior give.
+        Hold boil-off and the loss through the inner Lagrange point at the rate that the power of the star and the interior can pay for.
     lambda_crit: float
         Restricted Jeans parameter below which boil-off applies.
     kzz: float

@@ -1250,9 +1250,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_T_wind` | `K` | wind temperature of the hydrodynamic branch, -1 if not evaluated | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_base_clamp_dex` | `1` | decades between the wind base and the level used | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_profile_source` | `1` | column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
-| `esc_flags` | `1` | dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
-| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/energy.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape, main loop |
-| `esc_limit_interior` | `kg s-1` | rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss: 0 for other branches and without loss, -1 where the gas needs no power | `escape/dispatcher.py`<br>`escape/energy.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" |   |
+| `esc_flags` | `1` | dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set | `escape/dispatcher.py`<br>`escape/energy.py` | always; escape.module = "zephyrus" | escape |
+| `esc_energy_ratio` | `1` | rate of a boil-off or Roche-lobe loss over the rate that star and interior can pay for: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power | `escape/dispatcher.py`<br>`escape/energy.py` | always; escape.module = "zephyrus" | escape, main loop |
+| `esc_limit_interior` | `kg s-1` | rate that the interior heat alone can pay for, for a boil-off or Roche-lobe loss: 0 for other branches and without loss, -1 where the gas needs no power | `escape/dispatcher.py`<br>`escape/energy.py` | always; escape.module = "zephyrus" |   |
 | `esc_graphite_kg` | `kg` | carbon escape left as graphite over a frozen mantle | `outgas/fractionated_debit.py` | always | outgas |
 
 ### Climate quantities
@@ -1330,6 +1330,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_chem/common.py::resolve_chemistry_targets`: `dynamic key key`
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
+- `src/proteus/escape/dispatcher.py::run_dispatcher`: `dynamic key k`
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)

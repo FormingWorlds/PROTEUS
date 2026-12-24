@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/escape/test_energy.py::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit; command: pytest tests/escape/test_energy.py::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[80, 0.2, 1.748093520582964, 0.974046760291482, 0.2645476269350634, -2.293557468759885, 0.0, -0.27131147410620865, 0.21090493895053763], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.6285631198308606, -0.10906676365782952, -0.7378962444344922, -0.04412038607019706], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.1972217197474402, -3.03384412457764e-10, -0.5038637938920844, 0.18761110431760136], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.628563119874359, -0.10906676319285079, -0.737896243404305, -0.04412038638162641]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/escape/test_energy.py::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit; command: pytest tests/escape/test_energy.py::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[80, 0.2, 1.748093520582964, 0.974046760291482, 0.2645476269350634, -2.293557468759885, 0.0, -0.27131147410620865, 0.21090493895053763], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.6285631198308606, -0.10906676365782952, -0.7378962444344922, -0.04412038607019706], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.1972217197474402, 0.0, -0.5038637938487437, 0.187611104360942], [7, 0.3, 1.4567446004858033, 0.6652492286408291, 0.17953494292654332, -1.6285631198743586, -0.10906676319285079, -0.7378962434043049, -0.044120386381626346]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1469,7 +1469,7 @@ L 86.065156 11.43
 " style="fill: none; stroke: #f2f5f7; stroke-width: 2.2; stroke-linecap: square"/>
    </g>
    <g id="text_13">
-    <!-- Parker wind (Mach number) -->
+    <!-- Parker wind, at most Mach 1 -->
     <g style="fill: #e9eef2" transform="translate(93.265156 14.58) scale(0.09 -0.09)">
      <defs>
       <path id="InstrumentSans-Regular-50" d="M 550 0 
@@ -1528,17 +1528,17 @@ L 1594 0
 L 1178 0 
 z
 " transform="scale(0.015625)"/>
-      <path id="InstrumentSans-Regular-28" d="M 1786 -704 
-Q 1133 -109 822 601 
-Q 512 1312 512 2048 
-Q 512 2771 825 3484 
-Q 1139 4198 1786 4800 
-L 2278 4800 
-Q 1632 4198 1309 3510 
-Q 986 2822 986 2048 
-Q 986 1267 1318 579 
-Q 1651 -109 2278 -704 
-L 1786 -704 
+      <path id="InstrumentSans-Regular-2c" d="M 493 -922 
+L 493 -659 
+Q 678 -589 761 -438 
+Q 845 -288 845 19 
+L 1043 0 
+L 493 0 
+L 493 653 
+L 1139 653 
+L 1139 134 
+Q 1139 -275 985 -544 
+Q 832 -813 493 -922 
 z
 " transform="scale(0.015625)"/>
       <path id="InstrumentSans-Regular-4d" d="M 550 0 
@@ -1587,19 +1587,6 @@ Q 2733 218 2445 77
 Q 2157 -64 1805 -64 
 z
 " transform="scale(0.015625)"/>
-      <path id="InstrumentSans-Regular-29" d="M 813 4826 
-Q 1466 4230 1776 3520 
-Q 2086 2810 2086 2074 
-Q 2086 1350 1772 636 
-Q 1459 -77 813 -678 
-L 320 -678 
-Q 966 -77 1289 611 
-Q 1613 1299 1613 2074 
-Q 1613 2854 1280 3542 
-Q 947 4230 320 4826 
-L 813 4826 
-z
-" transform="scale(0.015625)"/>
      </defs>
      <use xlink:href="#InstrumentSans-Regular-50"/>
      <use xlink:href="#InstrumentSans-Regular-61" transform="translate(65.599991 0)"/>
@@ -1612,20 +1599,22 @@ z
      <use xlink:href="#InstrumentSans-Regular-69" transform="translate(400.499893 0)"/>
      <use xlink:href="#InstrumentSans-Regular-6e" transform="translate(424.499878 0)"/>
      <use xlink:href="#InstrumentSans-Regular-64" transform="translate(484.399872 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(544.999863 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-28" transform="translate(564.999847 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-4d" transform="translate(605.599838 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-61" transform="translate(696.199829 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-63" transform="translate(749.499817 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-68" transform="translate(802.799805 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(862.699799 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-6e" transform="translate(882.699783 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-75" transform="translate(942.599777 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-6d" transform="translate(1001.499771 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-62" transform="translate(1093.699753 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-65" transform="translate(1154.299744 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-72" transform="translate(1210.699738 0)"/>
-     <use xlink:href="#InstrumentSans-Regular-29" transform="translate(1248.199722 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-2c" transform="translate(544.999863 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(570.499847 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-61" transform="translate(590.499832 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-74" transform="translate(643.79982 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(681.499817 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-6d" transform="translate(701.499802 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-6f" transform="translate(793.699783 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-73" transform="translate(852.099777 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-74" transform="translate(899.399765 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(937.099762 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-4d" transform="translate(957.099747 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-61" transform="translate(1047.699738 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-63" transform="translate(1100.999725 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-68" transform="translate(1154.299713 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-20" transform="translate(1214.199707 0)"/>
+     <use xlink:href="#InstrumentSans-Regular-31" transform="translate(1234.199692 0)"/>
     </g>
    </g>
    <g id="line2d_48">
@@ -1799,19 +1788,6 @@ L 4045 4608
 L 4045 1862 
 Q 4045 954 3577 445 
 Q 3110 -64 2272 -64 
-z
-" transform="scale(0.015625)"/>
-      <path id="InstrumentSans-Regular-2c" d="M 493 -922 
-L 493 -659 
-Q 678 -589 761 -438 
-Q 845 -288 845 19 
-L 1043 0 
-L 493 0 
-L 493 653 
-L 1139 653 
-L 1139 134 
-Q 1139 -275 985 -544 
-Q 832 -813 493 -922 
 z
 " transform="scale(0.015625)"/>
      </defs>

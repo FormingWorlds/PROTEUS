@@ -12227,7 +12227,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Cap boil-off and the loss through the inner Lagrange point at the power that the star and the interior give.",
+      "description": "Hold boil-off and the loss through the inner Lagrange point at the rate that the power of the star and the interior can pay for.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

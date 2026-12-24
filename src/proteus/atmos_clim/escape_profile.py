@@ -26,9 +26,8 @@ VMR_DROP = 1.0e-30
 def _heat_capacity(read):
     """Heat capacity per level that ``read()`` returns, NaN where masked, or None if not numeric.
 
-    Only the energy limit of the escape reads it, and that limit has a value for a gas without
-    it, so a fault here never costs the column. Text such as '1' does not count, because it
-    would convert to a number.
+    Without it the energy limit of the escape takes the value of a diatomic gas, so a fault
+    here never costs the column. Text such as '1' does not count, though it converts to a number.
     """
     try:
         cp = np.ma.asarray(read())
@@ -102,16 +101,27 @@ def column_from_arrays(p, r, T, vmr: dict, cp=None) -> dict:
     return column
 
 
+def _warn_without_cp(column: dict) -> dict:
+    """Return the AGNI column, with a warning when it has no usable heat capacity."""
+    if 'cp' not in column:
+        log.warning(
+            'AGNI column with no usable heat capacity: the energy limit of the escape takes '
+            'the value of a diatomic gas'
+        )
+    return column
+
+
 def _agni_column(atm) -> dict:
     """Column of an AGNI atmosphere, from its cell-centre arrays."""
     vmr = {str(g): np.array(atm.gas_vmr[g], dtype=float) for g in list(atm.gas_names)}
-    return column_from_arrays(
+    column = column_from_arrays(
         np.array(atm.p, dtype=float),
         np.array(atm.r, dtype=float),
         np.array(atm.tmp, dtype=float),
         vmr,
         cp=_heat_capacity(lambda: atm.layer_cp),
     )
+    return _warn_without_cp(column)
 
 
 def _janus_column(atm, r_int: float) -> dict:
@@ -192,8 +202,10 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     vmr = {k[: -len('_vmr')]: v for k, v in data.items() if k.endswith('_vmr')}
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
-    cp = _heat_capacity(lambda: _snapshot_cp(nc_path)) if module == 'agni' else None
-    return column_from_arrays(data['p'], r, data['t'], vmr, cp=cp)
+    if module == 'janus':
+        return column_from_arrays(data['p'], r, data['t'], vmr)
+    cp = _heat_capacity(lambda: _snapshot_cp(nc_path))
+    return _warn_without_cp(column_from_arrays(data['p'], r, data['t'], vmr, cp=cp))
 
 
 def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir: str) -> None:

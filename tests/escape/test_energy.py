@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from itertools import product
 from types import SimpleNamespace
 
 import numpy as np
@@ -78,23 +79,24 @@ def _dispatch(name, cp='stored', settings=None, current=True, stand_in=False, **
 
 
 def _isothermal_state(gas, x):
-    """Row and column of a 5 Earth-mass planet with 20 mbar at ``x`` Bondi radii.
+    """Row, column and particle mass [kg] of 5 Earth masses with 20 mbar at ``x`` Bondi radii.
 
     The column is hydrostatic at 1000 K, in closed form, from two thirds of that
     radius to 5 Bondi radii of the wind, with a level at 20 mbar.
     """
     T_eqm, M = 1000.0, 5.0 * M_earth
-    m = {'H2': 2.016, 'He': 4.0026}[gas] * atomic_mass
+    element, mass_amu = {'H2': ('H', 2.016), 'He': ('He', 4.0026)}[gas]
+    m = mass_amu * atomic_mass
     r_bondi = G * M * m / (2.0 * k * T_eqm / 2**0.25)
     scale = G * M * m / (k * T_eqm)
     r = np.append(np.linspace(x / 1.5, x, 30), np.geomspace(x, 5.0, 31)[1:]) * r_bondi
     p = P_PHOTO * np.exp(scale * (1.0 / r - 1.0 / (x * r_bondi)))
-    column = {'p': p, 'r': r, 'T': np.full(60, T_eqm), 'vmr': {gas: np.ones(60)}}
+    column = {'p': p, 'r': r, 'T': np.full(r.size, T_eqm), 'vmr': {gas: np.ones(r.size)}}
     row = {f'{g}_vmr': float(g == gas) for g in gas_list}
-    row |= {f'{e}_kg_atm': 1e21 * (e == gas[:2].rstrip('2')) for e in element_list}
+    row |= {f'{e}_kg_atm': 1e21 * (e == element) for e in element_list}
     row |= {'M_planet': M, 'R_int': r[0], 'semimajorax': 1.0e11, 'eccentricity': 0.0}
     row |= {'T_eqm': T_eqm, 'T_surf': T_eqm, 'F_xuv': 0.0, 'F_ins': 2.3e5, 'F_int': 1e3}
-    return row | {'age_star': 1e8, 'P_surf': p[0] * 1e-5}, column
+    return row | {'age_star': 1e8, 'P_surf': p[0] * 1e-5}, column, m
 
 
 def _mach(x):
@@ -160,14 +162,14 @@ def test_boiloff_follows_the_parker_wind_up_to_the_energy_limit(validation_plot)
     with its 20 mbar level above the Bondi radius. References: without the limit
     4 pi G M Mach / (kappa c_s) of Owen & Wu (2016) to 1e-8, with the Mach number
     from a root of the Parker equation; with the limit the smaller of that rate and
-    the first law to 1e-6, also in the 2 columns that record the budget. Discrimination: a wind at T_eqm, an opacity taken in
-    cm2 g-1, and the step of the 0.76 Earth-mass planet without the limit miss.
+    the first law to 1e-6, also in the 2 columns that record the budget.
+    Discrimination: a wind at T_eqm, an opacity taken in cm2 g-1, and the step of the
+    0.76 Earth-mass planet without the limit miss.
     """
     points = []  # radius and 3 rates in units of 4 pi G M / (kappa c_s)
-    for gas, x in ((gas, x) for gas in ('H2', 'He') for x in (0.3, 0.5, 0.8)):
-        row, column = _isothermal_state(gas, x)
+    for gas, x in product(('H2', 'He'), (0.3, 0.5, 0.8)):
+        row, column, m = _isothermal_state(gas, x)
         T_wind = row['T_eqm'] / 2**0.25
-        m = {'H2': 2.016, 'He': 4.0026}[gas] * atomic_mass
         rows = [_run(dict(row), column, 1.0, bolometric_limit=on) for on in (False, True)]
         free, held = (r['esc_rate_total'] for r in rows)
         parker = _parker(row, m, T_wind, x)
@@ -357,7 +359,9 @@ def test_an_interior_that_takes_up_heat_pays_for_no_loss():
         assert row['esc_limit_interior'] == 0.0 and row['esc_rate_total'] > 1e12
         assert row['esc_energy_ratio'] == pytest.approx(1.0, rel=1e-9)
     dark = _dispatch('g8_7', F_int=-5.0, F_ins=0.0, F_xuv=0.0)
-    assert dark['esc_rate_branch'] != REGIME_CODES['boiloff'] and dark['esc_rate_total'] < 1e-3
+    assert (
+        dark['esc_rate_total'] == dark['esc_limit_interior'] == dark['esc_energy_ratio'] == 0.0
+    )
     free = _dispatch('g8_7', F_int=0.0, F_ins=0.0, settings={'bolometric_limit': False})
     assert free['esc_energy_ratio'] == np.inf and warn_energy_ratio(free | {'Time': 1.0})
 

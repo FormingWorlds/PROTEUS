@@ -30612,15 +30612,21 @@
         {
           "file": "src/proteus/escape/dispatcher.py",
           "condition": "escape.module = \"zephyrus\""
+        },
+        {
+          "file": "src/proteus/escape/energy.py",
+          "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "escape"
+      ],
       "consumers_possible": []
     },
     {
       "name": "esc_energy_ratio",
       "unit": "1",
-      "description": "power that a boil-off or Roche-lobe loss needs over the power of star and interior: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches and without loss",
+      "description": "rate of a boil-off or Roche-lobe loss over the rate that star and interior can pay for: 1 at the energy limit, above 1 the loss is too fast; 0 for other branches, without loss, and where the gas needs no power",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [
@@ -30630,14 +30636,6 @@
         },
         {
           "file": "src/proteus/escape/energy.py",
-          "condition": "always"
-        },
-        {
-          "file": "src/proteus/escape/wrapper.py",
-          "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
           "condition": "always"
         }
       ],
@@ -30660,14 +30658,6 @@
         },
         {
           "file": "src/proteus/escape/energy.py",
-          "condition": "always"
-        },
-        {
-          "file": "src/proteus/escape/wrapper.py",
-          "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
           "condition": "always"
         }
       ],
@@ -31546,6 +31536,12 @@
       "kind": "read",
       "reason": "dynamic key e + key",
       "function": "calc_unfract_fluxes"
+    },
+    {
+      "file": "src/proteus/escape/dispatcher.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "run_dispatcher"
     },
     {
       "file": "src/proteus/escape/wrapper.py",

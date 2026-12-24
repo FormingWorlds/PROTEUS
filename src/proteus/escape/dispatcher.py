@@ -40,10 +40,6 @@ PROFILE_SOLVE = 1  # the most recent converged climate solve
 PROFILE_KEPT = 2  # an earlier converged solve, the most recent one being rejected
 PROFILE_ISOTHERMAL = 3  # an isothermal column built from the helpfile row
 
-# Smallest interior and bolometric flux passed on [W m-2]. They only cap the
-# bolometric rate past the boil-off threshold and feed the overflow diagnostic.
-F_FLOOR = 1.0e-10
-
 # Value written for a diagnostic the dispatcher did not evaluate.
 NOT_EVALUATED = -1.0
 
@@ -160,7 +156,7 @@ def dispatch_settings(zcfg: Zephyrus):
         tidal=zcfg.effective_tidal,
         photon_limit=bool(zcfg.photon_limit),
         recombination_limit=bool(zcfg.recombination_limit),
-        bolometric_limit=bool(zcfg.bolometric_limit),
+        bolometric_limit=zcfg.bolometric_limit,
         nozzle_temperature=zcfg.nozzle_temperature,
         residual_mode=zcfg.residual_mode,
         lambda_crit=float(zcfg.lambda_crit),
@@ -330,8 +326,8 @@ def escape_inputs(config: Config, hf_row: dict, profile, dt: float):
         e=float(hf_row['eccentricity']),
         T_eq=float(hf_row['T_eqm']),
         F_xuv=max(0.0, float(hf_row['F_xuv'])),
-        F_bol=max(F_FLOOR, float(hf_row['F_ins'])),
-        F_int=max(F_FLOOR, float(hf_row['F_int'])),
+        F_bol=max(0.0, float(hf_row['F_ins'])),
+        F_int=max(0.0, float(hf_row['F_int'])),
         kappa_photo=float(config.escape.zephyrus.kappa_photo),
         profile=profile,
         settings=dispatch_settings(config.escape.zephyrus),
@@ -463,10 +459,13 @@ def run_dispatcher(
 
     from proteus.escape.energy import store_budget
 
-    needed = {k: float(hf_row.get(k, np.nan)) for k in ('F_xuv', 'F_ins', 'F_int', 'T_surf')}
-    bad = sorted(k for k, v in needed.items() if not np.isfinite(v))
+    keys = ('F_xuv', 'F_ins', 'F_int', 'T_surf')
+    bad = [k for k in keys if not np.isfinite(_finite_or(hf_row.get(k), np.nan))]
+    # The helpfile holds a missing temperature as 0 K.
+    if 'T_surf' not in bad and float(hf_row['T_surf']) <= 0.0:
+        bad.append('T_surf')
     if bad:
-        log.warning('Escape skipped this step: non-finite %s', ', '.join(bad))
+        log.warning('Escape skipped this step: no valid %s', ', '.join(bad))
         return _no_escape(hf_row)
     profile, source = escape_profile(config, hf_row, atmos_o)
     if profile is None:
