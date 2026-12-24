@@ -2457,6 +2457,7 @@ def _run_gate_solver(
     config_edit=None,
     density_cache=None,
     core_table=None,
+    **solver_args,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
 
@@ -2506,6 +2507,8 @@ def _run_gate_solver(
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
+    **solver_args
+        Further arguments of ``zalmoxis_solver``.
     """
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
@@ -2581,6 +2584,7 @@ def _run_gate_solver(
             temperature_function=tf,
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_table,
+            **solver_args,
         )
 
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
@@ -3808,6 +3812,25 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
     assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
 
 
+def test_a_new_solve_for_the_booked_water_takes_the_arguments_of_the_first(
+    tmp_path, monkeypatch
+):
+    """The new solve is for the same structure: only the phases that the first one found and the
+    count of the solves differ. Without the override it would take the mode of the config."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    spy = MagicMock(wraps=zalmoxis_wrapper.zalmoxis_solver)
+    monkeypatch.setattr(zalmoxis_wrapper, 'zalmoxis_solver', spy)
+    given = {'temperature_mode_override': 'isothermal', 'seed_boundary_temperatures': False}
+    _, row = _run_wet(tmp_path, monkeypatch, [_plausible_model_results()] * 2, **given)
+    first, second = (call.kwargs for call in spy.call_args_list)
+    found = second.keys() - first.keys()
+    assert found == {'found_phases', 'n_held_solve'}
+    assert first.items() >= given.items()
+    assert all(second.get(name) is value for name, value in first.items())
+    assert 'T_surf' not in row
+
+
 @pytest.mark.parametrize(
     ('excess', 'solves'), [(0.0, 1), (0.009, 1), (-0.009, 1), (0.011, 2), (-0.011, 2)]
 )
@@ -3871,39 +3894,56 @@ def test_the_core_temperature_does_not_melt_the_mantle(tmp_path, monkeypatch):
 @pytest.mark.physics_invariant
 def test_a_padded_surface_node_has_the_melt_fraction_of_the_surface(tmp_path, monkeypatch):
     """A node past the surface stop has P = 0, where the real solidus is 0 K. Its melt fraction is
-    that of the surface pressure, so a mantle at 1200 K has no melt and the solid all water."""
+    that of the surface pressure, so a mantle at 1200 K has no melt and the solid all water. The
+    next update reads this node from the structure file and expects no melt in its first solve."""
     model = _plausible_model_results()
     model['pressure'][-1] = 0.0
-    main_mock, _ = _run_wet(
-        tmp_path, monkeypatch, [model] * 4, mantle_T=1200.0, real_melting_curves=True
-    )
+    cold = {'mantle_T': 1200.0, 'real_melting_curves': True}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
     w_melt, w_solid = _water_fractions(main_mock)
     mantle = model['mass_enclosed'][-1] - model['cmb_mass']
     assert w_melt == pytest.approx(0.0, abs=1e-15)
     assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
+    assert _water_fractions(main_mock, call=0)[0] == pytest.approx(0.0, abs=1e-15)
 
 
 @pytest.mark.physics_invariant
 def test_an_ice_layer_holds_none_of_the_dissolved_water(tmp_path, monkeypatch):
-    """The volatile fractions act in the mantle alone. With an ice layer above half of the mantle
-    mass, the water of the molten mantle is divided by that half and not by all outside the core."""
+    """The volatile fractions act in the mantle alone. Below solid ice, the half of the mass
+    outside the core that is mantle has a melt fraction of 0.5 and holds 8e22 kg of water in the
+    melt and 1e22 kg in the solid. The next update takes this half from the structure file and
+    needs 1 solve."""
     model = _plausible_model_results()
-    core, total = model['cmb_mass'], model['mass_enclosed'][-1]
-    model['core_mantle_mass'] = core + 0.5 * (total - core)
+    core, m = model['cmb_mass'], model['mass_enclosed']
+    top = model['core_mantle_mass'] = core + 0.5 * (m[-1] - core)
+    fractions = [0.325, 0.3]
 
     def _ice(config):
         config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:H2O'
-        config.interior_struct.zalmoxis.mantle_mass_fraction = 0.3
+        config.interior_struct.core_frac = fractions[0]
+        config.interior_struct.zalmoxis.mantle_mass_fraction = fractions[1]
 
     monkeypatch.setattr(
         'proteus.interior_struct.zalmoxis.check_zalmoxis_eos_files', lambda *args: None
     )
-    main_mock, _ = _run_wet(
-        tmp_path, monkeypatch, [model] * 4, mantle_T=8000.0, config_edit=_ice
-    )
-    held = _water_fractions(main_mock)[0] * 0.5 * (total - core)
-    assert held == pytest.approx(9.0e22, rel=1e-9)
+    r_arr = _cooled_mantle_arrays(model)[0]
+    r_top = np.interp(top, m, model['radii'])
+    # The solid starts 4e5 m, 2 to 4 levels, above the mantle, so no mantle shell is mixed
+    wet = {'mantle_T': np.where(r_arr < r_top + 4e5, 4500.0, 3000.0), 'config_edit': _ice}
+    main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, **wet)
+    base = len(model['core']['m']) - 1
+    temperature = np.interp(model['radii'][base:], r_arr, wet['mantle_T'])
+    phi = np.clip((temperature - 4000.0) / 1000.0, 0.0, 1.0)
+    phases = np.array([phi, 1.0 - phi]) * np.array(_water_fractions(main_mock))[:, None]
+    held = np.trapezoid(phases, x=np.minimum(m[base:], top), axis=1)
+    assert held == pytest.approx([8.0e22, 1.0e22], rel=1e-9)
     assert main_mock.call_args.args[0]['mantle_mass_fraction'] == pytest.approx(0.3)
+    # The configured layers now match the mocked structure: the core, and half of the rest
+    mantle = (top - core) / row['M_int_target']
+    fractions[:] = 1.0 - 2.0 * mantle, mantle
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **wet)
+    assert main_mock.call_count == 1
 
 
 @pytest.mark.parametrize('column', ['mass_enclosed', 'pressure'])

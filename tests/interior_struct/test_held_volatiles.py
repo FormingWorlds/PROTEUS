@@ -242,7 +242,35 @@ def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
     assert share - 0.25 * (1.0 + 2.0 * x) > 0.02  # the share of equal shells
     share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi)
     assert share == pytest.approx(0.5, rel=1e-9)
+    share = expected_melt_share(outdir, row, curves, lambda ri, Pi: 1.5e-7 * Pi, arrays)
+    assert share == pytest.approx(expected, rel=1e-9)  # the arrays go first
     assert expected_melt_share(outdir, row, curves) == pytest.approx(0.9, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_expected_share_leaves_an_ice_layer_out(tmp_path):
+    """The levels have the melt fractions 1, 0.5 and 0, and the inner shell holds 0.4 of the mass.
+    With ice above it the mantle is this shell, 0.75 molten; all shells together give 0.45."""
+    r = _write_structure(tmp_path)
+    curves = (lambda P: 2000.0, lambda P: 3000.0)
+    source = (str(tmp_path), _row(0.9), curves, None, (r, np.array([3000.0, 2500.0, 2000.0])))
+    assert expected_melt_share(*source, layer_share=0.4) == pytest.approx(0.75, rel=1e-9)
+    assert expected_melt_share(*source) == pytest.approx(0.45, rel=1e-9)
+
+
+def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(tmp_path):
+    """Melting curves of 0 K at zero pressure would make the cold outer level molten."""
+    r = _write_structure(tmp_path)
+    path = tmp_path / 'data' / 'zalmoxis_output.dat'
+    table = np.loadtxt(path)
+    table[-1, 1] = 0.0
+    np.savetxt(path, table)
+    curves = (lambda P: 2.0e-7 * P, lambda P: 3.0e-7 * P)
+    source = (str(tmp_path), _row(0.9), curves, None, (r, np.full(3, 1500.0)))
+    assert expected_melt_share(*source, surface_pressure=1.0e10) == pytest.approx(
+        0.0, abs=1e-15
+    )
+    assert expected_melt_share(*source) == pytest.approx(0.3, rel=1e-9)
 
 
 @pytest.mark.parametrize(
