@@ -3711,11 +3711,12 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path,
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('species', [(), ('H2O',), ('H2O', 'H2')], ids=['dry', 'water', 'both'])
 def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
-    tmp_path, monkeypatch, species
+    tmp_path, monkeypatch, caplog, species
 ):
     """Column 6 of the mesh file is the silicate fraction of the mixture whose density the
     solve takes, at the pressure and temperature of the row; a dry mantle gives 1. The last
-    row, a padded node with P = 0, is taken at the surface pressure."""
+    row, a padded node with P = 0, is taken at the surface pressure. The solve logs that the
+    synthetic density does not hold the silicate mass of the budget."""
     from zalmoxis.mixing import compute_melt_fraction, parse_layer_components
 
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
@@ -3726,7 +3727,10 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
     row = {'M_mantle': 4.0e24, 'Phi_global': 0.8}
     row |= {f'{s}_kg_liquid': m for s, m in zip(species, (1.6e23, 3.2e22))}
     row |= {f'{s}_kg_solid': m for s, m in zip(species, (2.0e21, 1.0e20))}
-    curves = (lambda P: 2500.0 if P > 0 else 0.0, lambda P: 5000.0 if P > 0 else 1.0)
+    curves = (
+        lambda P: 1500.0 + 5e-9 * P if P > 0 else 0.0,
+        lambda P: 4500.0 + 1e-8 * P if P > 0 else 1.0,
+    )
     monkeypatch.setattr(
         zalmoxis_wrapper, 'load_zalmoxis_solidus_liquidus_functions', lambda *a: curves
     )
@@ -3753,8 +3757,10 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
     phi = [compute_melt_fraction(max(P, 1e5), T, *curves) for P, T in data[:, [1, 4]]]
     expected = [profile.apply_to_mixture(mixture, x)[0] for x in phi]
     np.testing.assert_allclose(data[:, 5], expected, rtol=0, atol=1e-12)
-    assert 0.0 < phi[-1] < 0.5 and phi[0] > 0.999  # the rows span melt and mush
-    assert data[-1, 5] - data[0, 5] > 0.02
+    at_1_bar = [compute_melt_fraction(1e5, T, *curves) for T in data[:, 4]]
+    assert np.abs(np.subtract(phi, at_1_bar)).max() > 0.1  # the pressure of the row counts
+    assert 0.0 < min(phi) < max(phi) <= 1.0 and np.ptp(data[:, 5]) > 1e-3
+    assert 'The silicate mass of the structure is' in caplog.text
 
 
 def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, monkeypatch):

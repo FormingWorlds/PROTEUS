@@ -20,7 +20,6 @@ from hypothesis import strategies as st
 from zalmoxis.mixing import VolatileProfile, parse_layer_components
 
 from proteus.interior_struct.silicate_fraction import (
-    SILICATE_MASS_RTOL,
     check_silicate_mass,
     silicate_mass_fraction,
 )
@@ -80,12 +79,7 @@ def test_the_species_are_those_of_the_density(species):
 
     for temperature, phi in ((6000.0, 1.0), (3500.0, 0.25), (2000.0, 0.0)):
         f = silicate_mass_fraction(profile, [5e10], [temperature], CURVES)[0]
-        parts = dict(
-            zip(
-                mixture.components,
-                profile.apply_to_mixture_with_binodal(mixture, phi, 5e10, temperature),
-            )
-        )
+        parts = dict(zip(mixture.components, profile.apply_to_mixture(mixture, phi)))
         assert f == pytest.approx(parts.pop(MANTLE), abs=1e-14)
         assert 1.0 - f == pytest.approx(sum(parts.values()), abs=1e-14)
 
@@ -136,15 +130,24 @@ def test_the_column_integrates_to_the_silicate_mass(caplog):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['too little', 'too much'])
 def test_a_silicate_mass_beyond_the_tolerance_is_logged(sign, caplog):
-    """The warning starts between 0.9 and 1.1 of the tolerance, on both sides, and gives the
-    difference in percent."""
+    """The warning starts between 0.45 % and 0.55 %, on both sides, and gives the difference in
+    percent."""
     r, rho, f, mass = _shell(0.0)
     with caplog.at_level(logging.WARNING):
-        check_silicate_mass(r, rho, f, mass / (1.0 + sign * 0.9 * SILICATE_MASS_RTOL), None, {})
+        check_silicate_mass(r, rho, f, mass / (1.0 + sign * 4.5e-3), None, {})
         assert not caplog.records
-        excess = check_silicate_mass(
-            r, rho, f, mass / (1.0 + sign * 1.1 * SILICATE_MASS_RTOL), None, {}
-        )
-    assert excess == pytest.approx(sign * 1.1 * SILICATE_MASS_RTOL, rel=0.01)
+        excess = check_silicate_mass(r, rho, f, mass / (1.0 + sign * 5.5e-3), None, {})
+    assert excess == pytest.approx(sign * 5.5e-3, rel=0.01)
     assert len(caplog.records) == 1
     assert f'{100 * excess:+.2f} %' in caplog.text
+
+
+def test_a_budget_that_is_not_a_number_is_logged(caplog):
+    """A dissolved mass of NaN gives no difference to compare, which is logged as one beyond
+    the tolerance."""
+    r, rho, f, mass = _shell(0.06)
+    profile = _profile({'PALEOS:H2O': 0.06}, {'PALEOS:H2O': 0.06})
+    with caplog.at_level(logging.WARNING):
+        excess = check_silicate_mass(r, rho, f, mass, profile, {'H2O_kg_liquid': np.nan})
+    assert np.isnan(excess)
+    assert len(caplog.records) == 1

@@ -28,7 +28,8 @@ RTOL = 5e-3
 
 def _config():
     """The nightly Zalmoxis and Aragog config for the planet of the states, with a wet mantle
-    and coarse entropy tables, which the radiogenic power does not use."""
+    the star age and isotope reference time of that run, and coarse entropy tables, which the
+    radiogenic power does not use."""
     from proteus.config import read_config_object
 
     config = read_config_object(str(CONFIG))
@@ -38,6 +39,8 @@ def _config():
     z = config.interior_struct.zalmoxis
     z.mantle_eos, z.dry_mantle = 'PALEOS-2phase:MgSiO3', False
     z.lookup_nP, z.lookup_nS = 100, 50
+    config.star.age_ini = 0.01  # Gyr
+    config.interior_energetics.radio_tref = 4.55  # Gyr
     return config
 
 
@@ -80,6 +83,9 @@ def powers(tmp_path_factory):
     out = []
     for values, r, T in zip(states['rows'], states['r'], states['T']):
         row = dict(zip(states['names'].tolist(), values.tolist()))
+        assert row['age_star'] - row['Time'] == pytest.approx(
+            config.star.age_ini * 1e9, rel=1e-3
+        )
         outdir = tmp_path_factory.mktemp('state')
         (outdir / 'data').mkdir()
         Z.zalmoxis_solver(

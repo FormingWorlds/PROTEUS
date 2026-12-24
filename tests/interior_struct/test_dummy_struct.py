@@ -200,6 +200,7 @@ class TestNoackScalingLaws:
                 solve_dummy_structure(config, hf_row, tmpdir)
                 # Read back temperature profile
                 data = np.loadtxt(os.path.join(tmpdir, 'data', 'zalmoxis_output.dat'))
+                assert data.shape[1] == 5  # no silicate fraction: the dummy mantle is dry
                 T = data[:, 4]
                 assert np.all(T > 0), f'{mode}: negative temperatures'
                 assert np.all(np.isfinite(T)), f'{mode}: NaN temperatures'
