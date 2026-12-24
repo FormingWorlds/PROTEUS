@@ -3831,7 +3831,7 @@
     {
       "name": "fO2_shift_IW_derived",
       "unit": "dex",
-      "description": "offset of the fO2 from the CALLIOPE IW buffer",
+      "description": "offset of the fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3902,7 +3902,7 @@
     {
       "name": "fO2_vapourise_shift_IW_derived",
       "unit": "dex",
-      "description": "rock-vapour IW offset",
+      "description": "offset of the rock-vapour fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

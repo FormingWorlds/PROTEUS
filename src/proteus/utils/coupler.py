@@ -1335,8 +1335,8 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offsets from outgas.iw_buffer (atmodeller user_constant below 1000 K differs from
-        # the input) and O residual. Rock-vapour columns: LavAtmos; 0 without vapourisation.
+        # IW offset (from the IW buffer of the run; atmodeller user_constant below 1000 K
+        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, 0 without it.
         'fO2_shift_IW_derived',  # offset of the fO2 from outgas.iw_buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]

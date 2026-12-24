@@ -317,14 +317,25 @@ The [status 19](../Reference/output.md#status-codes) stop does not apply in this
 
 The iron-wüstite (IW) buffer is the fO$_2$ at which iron metal and FeO are in equilibrium. It is evaluated at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$.
 
-CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, `OxygenFugacity(IW_BUFFER)`. `IW_BUFFER` is `"sastre27"`, the name of a CALLIOPE buffer that gives the value of this fit at 1 bar. The wrapper adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
+The setting `outgas.iw_buffer` selects the buffer from the 4 buffers of CALLIOPE:
 
-- at every temperature under `"from_mantle_redox"`;
-- from 1000 K up under `"user_constant"`.
+| `outgas.iw_buffer` | Source | Stated range | log$_{10}$ fO$_2$ relative to `"sastre27"` at 1500, 2000 and 3000 K |
+|---|---|---|---|
+| `"sastre27"` (default), `"hirschmann"` | Hirschmann (2021)[^cite-hirschmann2021]; both names give this fit at 1 bar | 1000 to 3000 K | 0 |
+| `"fischer"` | Fischer et al. (2011)[^cite-fischer2011], solid FeO | 1000 to 2500 K | -0.73, -0.60, -0.39 |
+| `"oneill"` | O'Neill & Eggins (2002)[^cite-oneill2002] Table 6, liquid FeO | none | +0.22, -0.35, -0.95 |
 
-Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. Below 1000 K the same offset thus gives a lower fO$_2$ with atmodeller than with CALLIOPE, and the passed fO$_2$ steps up by 0.019 dex as the temperature rises through 1000 K.
+A run has one buffer. The same offset therefore means the same fO$_2$ in every module that converts between the two: CALLIOPE, atmodeller, the [lid seal](lid_seal.md), the [melt redox tracker](redox.md) and LavAtmos. With another buffer the same offset gives another fO$_2$. For example, a run at IW+2 and 3000 K has 0.95 dex less fO$_2$ with `"oneill"` than with the default, about 1/9 of the O$_2$ pressure. Use another buffer than the default to compare with a model that uses it. The run warns when the temperature leaves the stated range, and warns once with `"oneill"`, which has none.
 
-The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from CALLIOPE's buffer under every `planet.fO2_source`. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
+A [resume](../How-to/config.md#resume-a-run) keeps the buffer of the stored run. With another buffer it stops, because the offsets of one helpfile would then have 2 references.
+
+The nitrogen law of CALLIOPE, Dasgupta et al. (2022)[^cite-dasgupta2022], takes the offset itself and names no buffer. At equal fO$_2$ and 3000 K, the nitrogen that dissolves as nitride is thus 0.22 times the default with `"oneill"` and 0.53 times with `"fischer"`. The nitrogen law of atmodeller keeps atmodeller's own buffer for every `outgas.iw_buffer`.
+
+#### atmodeller below 1000 K
+
+The atmodeller wrapper takes the buffer from CALLIOPE, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. It makes one exception, under `"user_constant"` below 1000 K with `"sastre27"` or `"hirschmann"`: there the Hirschmann (2021) fit has no data, and the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. Below 1000 K the same offset thus gives a lower fO$_2$ with atmodeller than with CALLIOPE, and the passed fO$_2$ steps up by 0.019 dex as the temperature rises through 1000 K.
+
+The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from `outgas.iw_buffer` under every `planet.fO2_source`. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
 
 ### Change from atmodeller 1.0.2
 
@@ -332,9 +343,9 @@ In the 8 states of [Change from atmodeller 1.0.2](../Validation/outgas/atmodelle
 
 ### Warnings outside the calibrated range
 
-Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K and at the first below 1000 K, with either module. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With atmodeller under `"user_constant"`, the warning on the cold side says what rests on an extrapolated buffer:
+Outside the stated range of [`outgas.iw_buffer`](#the-iron-wustite-buffer-of-both-modules), PROTEUS logs a warning once per run: at the first outgassing step above the range and at the first below it, with either module. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With `"oneill"`, which has no stated range, the run logs 1 warning at its first outgassing step. With atmodeller under `"user_constant"` and the default buffer, the warning on the cold side says what rests on an extrapolated buffer:
 
-- from 833 K to 1000 K, only `fO2_shift_IW_derived`, which is relative to CALLIOPE's buffer;
+- from 833 K to 1000 K, only `fO2_shift_IW_derived`, which is relative to `outgas.iw_buffer`;
 - below 833 K, also the fO$_2$ of the solve, because the data of atmodeller's own buffer start at 833 K.
 
 ### Warning when oxygen leaves a dry mantle
@@ -412,7 +423,7 @@ Some notable consequences of step 3:
     | Column | Meaning | Units |
     |---|---|---|
     | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O$_2$ mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O$_2$. | log$_{10}$ bar |
-    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - reference(T_magma)`. The setting `outgas.lavatmos.fO2_buffer_model` selects the reference. The default, `"oneill"`, uses the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002]. Zero means that the oxygen fugacity equals the reference value. The offset can change with temperature even at fixed absolute fO2. | dex |
+    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - reference(T_magma)`. The reference is the buffer `outgas.iw_buffer` of the run. Zero means that the oxygen fugacity equals the reference value. The offset can change with temperature even at fixed absolute fO2. | dex |
 
     The absolute value is fed back to LavAtmos as the fO2 initial guess for the next iteration's LavAtmos call.
 
@@ -657,6 +668,8 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-lichtenberg2021]: T. Lichtenberg, D. J. Bower, M. Hammond, R. Boukrouche, P. Sanan, S.-M. Tsai, R. T. Pierrehumbert, *[Vertically Resolved Magma Ocean-Protoatmosphere Evolution: H<sub>2</sub>, H<sub>2</sub>O, CO<sub>2</sub>, CH<sub>4</sub>, CO, O<sub>2</sub>, and N<sub>2</sub> as Primary Absorbers](https://doi.org/10.1029/2020je006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+[^cite-fischer2011]: R. A. Fischer, A. J. Campbell, G. A. Shofner, O. T. Lord, P. Dera, V. B. Prakapenka, *[Equation of state and phase diagram of FeO](https://doi.org/10.1016/j.epsl.2011.02.025)*, Earth and Planetary Science Letters, 304, 496-502, 2011. [SciX](https://scixplorer.org/abs/2011E%26PSL.304..496F/abstract).
+[^cite-dasgupta2022]: R. Dasgupta, E. Falksen, A. Pal, C. Sun, *[The fate of nitrogen during parent body partial melting and accretion of the inner solar system bodies at reducing conditions](https://doi.org/10.1016/j.gca.2022.09.012)*, Geochimica et Cosmochimica Acta, 336, 291-307, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.336..291D/abstract).
 [^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
 [^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
 [^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A: Mathematical, Physical and Engineering Sciences, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).

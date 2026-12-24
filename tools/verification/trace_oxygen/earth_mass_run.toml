@@ -536,7 +536,6 @@ T_min = 1500.0
 melt_comp_name = "BSE_palm"
 P_melt = 0.01
 xatol = 1e-05
-fO2_buffer_model = "oneill"
 
 [outgas.lid_seal]
 enabled = false
