@@ -336,14 +336,16 @@ by tracking consecutive iterations where:
 
 - The atmosphere solver did not converge
 - The interior state has not changed (within machine precision)
-- The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$). A rejected row that
-  [takes the flux of the last converged solve](#what-a-rejected-row-takes) repeats this flux by
-  itself, so the first 3 such rows in a row do not count, unless a column since that solve was
-  unusable. From the fourth on they count: a planet that cools at this flux changes its
-  `T_magma` in each step, so a `T_magma` that is equal to the last bit shows a stuck run
+- The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$)
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
+
+A rejected row that [takes the flux of the last converged solve](#what-a-rejected-row-takes)
+repeats this flux by itself. The first 3 such rows in a row therefore do not count, unless a
+column since that solve was unusable. From the fourth on they count: a planet that cools at this
+flux changes its `T_magma` in each step, so a `T_magma` that is equal to the last bit shows a
+stuck run, which stops at its sixth rejected row.
 
 ## Levels from a rejected atmosphere solve
 
@@ -437,12 +439,12 @@ For an unusable column:
 A solve that ends at the iteration limit can miss the net flux at the top by a factor of
 2 and more, also when its column passes the check above. The interior would then lose heat at a
 wrong rate for a whole step. So a rejected column takes the fluxes of the last converged
-solve too, with the surface by the rule above. It keeps its own fluxes and surface in 5 cases:
+solve too, with the surface by the rule above, for the first 3 solves in a row without
+convergence (`ATMOS_REJECTED_CARRY_MAX`; a solve with an unusable column counts too). After
+that, the state can have moved too far from the last converged one. The limit is 30 solves
+[while the planet hardly moves](#a-long-gap-on-a-planet-that-hardly-moves). A rejected column
+keeps its own fluxes and surface after this limit, and in 4 more cases:
 
-- **after 3 solves in a row without convergence** (`ATMOS_REJECTED_CARRY_MAX`; a solve with an
-  unusable column counts too), because the state can have moved too far from the last
-  converged one. The limit is 30 solves (`ATMOS_REJECTED_NEAR_MAX`) while the planet has hardly
-  moved (see [the next section](#a-long-gap-on-a-planet-that-hardly-moves));
 - **before the first converged solve** of a run;
 - **after a giant impact**, until a solve converges again, because the stored fluxes belong to
   the colder planet before the impact;
@@ -464,20 +466,21 @@ A resume reads back the 2 counts, so each job of a chain keeps them.
 On a planet that cools slowly, AGNI can reject many solves in a row while
 $T_\mathrm{magma}$ falls by only 0.02 K per step. The flux at the top depends on
 $T_\mathrm{magma}$, so the last converged flux is then still close, and the flux of a rejected
-solve can be far off. From the fourth rejected solve in a row to the 30th, a row takes the stored
-fluxes when 2 conditions hold:
+solve can be far off. From the fourth rejected solve in a row to the 30th
+(`ATMOS_REJECTED_NEAR_MAX`), a row takes the stored fluxes when 2 conditions hold:
 
 - $T_\mathrm{magma}$ is at most 1 K (`ATMOS_REJECTED_NEAR_DT`) from its value at the last
-  converged solve;
-- the row before took the stored fluxes too. Once a row has kept its own flux, this flux has
-  changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
+  converged solve. Without a skin, this holds for $T_\mathrm{surf}$, from which AGNI starts the
+  column. It equals $T_\mathrm{magma}$, except with the `boundary` interior and a mixed ocean
+  layer, which step $T_\mathrm{surf}$ by their own equation;
+- all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
+  flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 
-The run log has 1 warning at the start of a gap, with both fluxes, and 1 at its end. The limits of
-1 K and 30 solves are choices. In 140 stored runs, we followed the converged flux from 18,596 rows
-for up to 30 rows, until $T_\mathrm{magma}$ had moved by more than 1 K. The largest change of the flux
-in such a window was 1.0 % in the median, and at most 23 % in 99 % of the windows. The flux more
-than doubled in 35 windows, all with less than 13 W m$^{-2}$ at the start: near the energy balance,
-$F_\mathrm{atm}$ is a small difference between 2 large fluxes.
+The run log has 1 warning at the start of a gap, with both fluxes, and 1 at its end. Each unusable
+column adds its own warning. The limits of 1 K and 30 solves are choices; the
+[validation page](../Validation/atmos_clim/wrapper.md#a-long-gap-on-a-slowly-cooling-planet-keeps-the-last-converged-flux)
+shows how much the flux changes within them. The carried flux does not make AGNI converge: if no
+solve converges in 30 rows, the next row keeps its own flux.
 
 ### Time step and energy-balance stop on a carried row
 
@@ -485,10 +488,10 @@ On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried`
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
-shrink. The step stays held over a long gap, so 30 rows move the planet by at most 30 steps of
-the size before the gap. If that step was small, the gap covers little time, and each rejected
-solve still costs all attempts of AGNI. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
-run. A rejected row that keeps its own fluxes is treated like a converged one.
+shrink. The step stays held over a long gap. If the step before the gap was small, the gap covers
+little model time, and each rejected solve still costs all attempts of AGNI. On a carried row, the
+energy-balance stop (`params.stop.radeqm`) does not end the run. A rejected row that keeps its own
+fluxes is treated like a converged one.
 
 ### Limits
 
