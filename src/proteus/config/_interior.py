@@ -376,11 +376,11 @@ class AragogCoreModule:
         Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.
     adiabat_mode: str
         Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with
-        constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n for liquid
-        iron. The core temperature table of a Zalmoxis structure follows it with every core_bc
-        and interior module, the core energy budget only with core_bc = 'core_module'. With the
-        Zalmoxis structure a resume that changes the law stops unless allow_resume_law_change
-        is true.
+        constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n, a fit to
+        liquid iron that is also used in a solid inner core. The core temperature table of a
+        Zalmoxis structure follows it with every core_bc and interior module, the core energy
+        budget only with core_bc = 'core_module'. With the Zalmoxis structure a resume that
+        changes the law stops unless allow_resume_law_change is true.
     adiabat_exponent: float
         High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
         fit of Aragog over 15 to 2000 GPa to the liquid iron of Li et al. (2022)[^cite-li2022]. Another
@@ -657,13 +657,14 @@ class Aragog:
     every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
     laws for Aragog. A separation law or a mixing length the record does not hold must be set
     in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', one that lacks the rheology or lid_mush_base counts
-    as off, and one that lacks the core temperature law counts as 'exact'. A SPIDER record
-    holds only the mixing length and the core temperature law, a record that names no module
-    the mixing length and the laws of its Aragog table; from a record of another interior
-    module a resume reads only the core temperature law. A missing record, or one that names no
-    module and holds no Aragog table, leaves the rheology, the lid and the core temperature law
-    unchecked. init_coupler.toml records false."""
+    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
+    counts as off. A record that names any interior module or holds an Aragog table, and lacks
+    the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length
+    and the core temperature law, a record that names no module the mixing length and the laws
+    of its Aragog table; from a record of another interior module a resume reads only the core
+    temperature law. A missing record, or one that names no module and holds no Aragog table,
+    leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml
+    records false."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),

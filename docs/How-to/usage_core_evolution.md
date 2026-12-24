@@ -170,6 +170,7 @@ curve:
   and a core of pure iron: the core freezes from the centre in
   planets of 0.5 to 10 Earth masses
   ([checked in Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html#where-pure-iron-first-freezes)).
+  The law is a fit to liquid iron, and the solid inner core follows the same law.
 
 A run ends with the same status when the structure gives no positive core
 mass or central pressure, and when the density profile cannot be fitted to the

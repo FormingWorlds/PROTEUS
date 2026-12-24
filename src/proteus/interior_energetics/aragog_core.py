@@ -397,8 +397,9 @@ def _carried_temperature(old, new, t_old: float, m_core: float) -> tuple:
     ratio of the liquid rule, T'/T of each mass parcel alone (centre first, CMB last),
     and whether the core is below its nucleation onset before or after.
 
-    With the pressure law T'/T is the same for each parcel, whatever the 2 profiles are.
-    Below the onset the entropy of fusion of the mass that freezes or melts counts too.
+    With the pressure law T'/T is the same for each parcel, because both budgets take the
+    exponent and the shift from the same settings. Below the onset the entropy of fusion of
+    the mass that freezes or melts counts too.
     """
     q = np.r_[0.0, (np.arange(_MASS_NODES) + 0.5) / _MASS_NODES, 1.0]
     profile = new.profiles

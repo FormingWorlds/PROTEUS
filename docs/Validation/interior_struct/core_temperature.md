@@ -94,7 +94,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 **Why it matters.** The structure solve uses these temperatures to determine the core density.
 
-**Known limit.** The case checks that the code evaluates the law, not that the law describes liquid iron. The [Aragog validation of the core adiabat](https://proteus-framework.org/aragog/Validation/core_adiabat.html) compares the fit with Li et al. (2022)[^cite-li2022].
+**Known limit.** The case checks that the code evaluates the law, not that the law describes liquid iron. The [Aragog validation of the core adiabat](https://proteus-framework.org/aragog/Validation/core_adiabat.html) compares the fit with Li et al. (2022)[^cite-li2022]. The fit is for liquid iron over 15 to 2000 GPa. PROTEUS also uses the law in a solid inner core, and no case compares it with solid iron.
 
 ![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift.svg#only-light){ width="80%" }
 ![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift_dark.svg#only-dark){ width="80%" }
