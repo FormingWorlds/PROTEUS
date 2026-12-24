@@ -343,8 +343,8 @@ class Proteus:
           ``F_atm`` change below 1e-6) since the previous committed
           row, increment the counter. The first
           ``ATMOS_REJECTED_CARRY_MAX`` rejected rows in a row that carry
-          the last converged ``F_atm`` do not count as unmoved, unless a
-          column since then could not set the energy balance.
+          the last converged ``F_atm`` count only if the current
+          column is unusable.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
