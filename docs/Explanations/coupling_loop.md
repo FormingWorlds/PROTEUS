@@ -178,6 +178,13 @@ and the final-time cap, shorten the step; escape and the drain cap stop at
 `params.dt.maximum` bounds. During the mushy zone (melt fraction between
 `phi_crit` and `mushy_upper`), the timestep is additionally capped at
 `params.dt.mushy_maximum` to resolve the rapid solidification transition.
+After a step with escape, the next step is at most the time in which the same rate
+removes the share `escape.step_max_frac` of the mass that is left, down to
+`minimum * step_dt_floor_frac`. A step can still ask for more than this share: the
+first step with escape, a step on which the rate jumps or the reservoir shrinks, and
+each step that the floor holds above the limit. The cap holds the excess back, so the
+loss is late by the part of the step that the cap did not allow. These delays add up
+while the floor holds, and the mass left then depends on the cap.
 When `interior_energetics.module = 'aragog'` and
 `interior_energetics.aragog.top_cell_dt_limit = true` (incompatible with
 `interior_energetics.surface_bc_mode = 'grey_body'`), the timestep is further
@@ -293,7 +300,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
 | Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
-| Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
+| Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |

@@ -30,7 +30,11 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
+<<<<<<< HEAD
 | Escape | `escape/energy.py` | [Power that a gas loss needs](escape/energy.md) | [power that a fast loss needs](escape/energy.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law) |
+=======
+| Escape | `escape/wrapper.py` | [Loss of a thin atmosphere](escape/wrapper.md) | [loss law](escape/wrapper.md#the-surface-pressure-of-a-planet-that-loses-its-atmosphere) |
+>>>>>>> origin/tl/escape-step-limit
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
 | Interior energetics | `interior_energetics/common.py` | [Radiogenic decay and solidification front](interior_energetics/common.md) | |

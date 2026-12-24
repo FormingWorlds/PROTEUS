@@ -6,7 +6,8 @@ Under ``user_constant`` the wrapper solves the O2-only network against the IW
 buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
 Under ``from_O_budget`` with the O budget also at or below the threshold it returns
 without a solve and writes an empty atmosphere; after the init stage this holds for any O
-while no H, C, N or S budget is above the threshold.
+while no H, C, N or S budget is above the threshold. Noble gases that are then left are the
+atmosphere.
 A non-finite total of a constrained element or a noble gas raises with it named.
 
 See ``docs/How-to/testing.md``.
@@ -257,20 +258,72 @@ def test_escape_keeps_trace_oxygen_while_the_solve_sees_graphite_carbon():
 
 
 @pytest.mark.parametrize('o_kg', [5e7, 5e5, 0.0])
-def test_trace_oxygen_beside_a_noble_gas_alone_is_an_error(o_kg):
-    """After the init stage with no H, C, N or S above mass_thresh but He above its mole
-    floor, O at or below mass_thresh is left out and the solve of He alone under
-    from_O_budget raises ValueError, as without trace oxygen."""
-    config = make_config('from_O_budget')
-    hf_row = make_row(2200.0)
-    totals = {'H': 0.0, 'C': 2e7, 'N': 0.0, 'S': 0.0, 'O': o_kg,
-              'He': 1e12, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
-    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+@pytest.mark.physics_invariant
+def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
+    """After the init stage with H, C, N, S and O at or below mass_thresh and He and Ar above
+    their mole floor, no solve runs: the gases are the atmosphere, with their weight as the
+    surface pressure, mole fractions as mixing ratios and no derived IW offset."""
+    kg = {'He': 1e12, 'Ar': 1e13}
+    hf_row = make_row(2200.0, C=2e7, O=o_kg, **kg)
+    hf_row.update({f'{s}_{f}': 1.0 for s in vol_list for f in _FIELDS})
+    left = {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'}
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0 and model.parameters == []
+    weight = 1.1e13 * 9.81 / (4.0 * np.pi * 6.371e6**2) / 1.0e5  # [bar]
+    assert hf_row['P_surf'] == pytest.approx(weight, rel=1e-12)
+    mol = {g: m / eval_gas_mmw(g) for g, m in kg.items()}
+    x_he = mol['He'] / sum(mol.values())
+    assert 0.4 < x_he < 0.6  # discrimination: the mass share of He is 0.09
+    assert hf_row['He_vmr'] == pytest.approx(x_he, rel=1e-12)
+    assert hf_row['He_bar'] == pytest.approx(x_he * weight, rel=1e-12)
+    assert hf_row['atm_kg_per_mol'] == pytest.approx(1.1e13 / sum(mol.values()), rel=1e-12)
+    assert sum(hf_row[f'{s}_vmr'] for s in vol_list + noble_gases) == pytest.approx(1.0)
+    assert {hf_row[f'{s}_kg_atm'] for s in vol_list} == {0.0}
+    assert {g: hf_row[f'{g}_kg_atm'] for g in kg} == kg
+    assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
+    assert {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'} == left
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    kg=st.lists(st.one_of(st.just(0.0), st.floats(1e-3, 1e21)), min_size=5, max_size=5),
+    r=st.floats(1e6, 5e7),
+    g=st.floats(1.0, 60.0),
+)
+@pytest.mark.physics_invariant
+def test_noble_gases_left_alone_close_the_pressure_for_any_budget(kg, r, g):
+    """For any noble budgets, radius and gravity, no solve runs. With a gas above its mole
+    floor, the partial pressures add up to the weight of all gases and the vmrs are mole fractions;
+    otherwise the atmosphere has no pressure. No noble mass is lost."""
+    budget = dict(zip(noble_gases, kg, strict=True))
+    hf_row = make_row(2200.0, **budget) | {'R_int': r, 'gravity': g}
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0
+    assert {e: hf_row[f'{e}_kg_atm'] for e in budget} == budget
+    mol = {e: m / eval_gas_mmw(e) for e, m in budget.items()}
+    if max(mol.values()) <= NOBLE_MOL_FLOOR:
+        assert hf_row['P_surf'] == 0.0
+        return
+    weight = sum(kg) * g / (4.0 * np.pi * r**2) / 1.0e5  # [bar]
+    assert hf_row['P_surf'] == pytest.approx(weight, rel=1e-12, abs=0.0)
+    assert sum(hf_row[f'{e}_bar'] for e in budget) == pytest.approx(weight, rel=1e-12, abs=0.0)
+    vmr = {e: hf_row[f'{e}_vmr'] for e in budget}
+    assert vmr == pytest.approx({e: n / sum(mol.values()) for e, n in mol.items()}, rel=1e-12)
+    # Bound: the mean molar mass lies between that of He and that of Xe.
+    assert 4.0e-3 < hf_row['atm_kg_per_mol'] < 0.1314
+
+
+def test_noble_gases_alone_in_the_init_stage_are_an_error():
+    """A planet that starts with an O budget at or below mass_thresh beside He is a config
+    error: the oxygen law has no oxygen to start from."""
+    hf_row = make_row(2200.0, O=5e7, He=1e12)
+    before = dict(hf_row)
     model = FakeModel()
     with pytest.raises(ValueError, match='requires hf_row\\["O_kg_total"\\] above'):
-        run(config, hf_row, model, initial=False)
-    assert model.solves == 0
-    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+        run(make_config('from_O_budget'), hf_row, model, initial=True)
+    assert model.solves == 0 and hf_row == before
 
 
 @pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
@@ -286,3 +339,51 @@ def test_any_one_other_element_keeps_trace_oxygen_in_the_solve(elem):
     _, k_spy = run(config, hf_row, model, initial=False)
     assert model.solves == 1
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {elem, 'O'}
+
+
+@pytest.mark.parametrize(
+    ('p_stop', 'initial', 'constraints'),
+    [(1e-3, False, {'H', 'S', 'O'}), (1e-3, True, None), (3.0, False, None)],
+)
+def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, initial, constraints):
+    """Beside 7e15 kg of gas and a stop at 0.001 bar the threshold is 7e12 kg: 1e13 kg of S
+    is a constraint, C with 5e12 kg is not, and trace O stays one. The init stage and the
+    default stop keep mass_thresh, 1e16 kg, so no solve runs."""
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh, config.params.stop.escape.p_stop = 1e16, p_stop
+    hf_row = make_row(2200.0, H=5e15, S=1e13, C=5e12, O=1e10) | {'M_atm': 7e15}
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=initial)
+    assert model.solves == (1 if constraints else 0)
+    if constraints:
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == constraints
+
+
+@pytest.mark.parametrize('phi', [0.0, 0.4])
+@pytest.mark.physics_invariant
+def test_elements_below_the_threshold_stay_in_the_melt_beside_noble_gases(phi):
+    """Trapping returns 2e6 kg of C and 5e5 kg of O to a planet with He alone above its limit.
+    No solve runs, and each element total still equals the sum of its reservoirs."""
+    hf_row = make_row(2200.0, phi=phi, C=2e6, O=5e5, He=1e12)
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0 and hf_row['P_surf'] > 0.0
+    for e, kg in {'H': 0.0, 'C': 2e6, 'N': 0.0, 'S': 0.0, 'O': 5e5}.items():
+        assert hf_row[f'{e}_kg_total'] == hf_row[f'{e}_kg_liquid'] == kg
+        assert hf_row[f'{e}_kg_atm'] == hf_row[f'{e}_kg_solid'] == 0.0
+
+
+@pytest.mark.parametrize(
+    'planet',
+    [{'R_int': v} for v in (0.0, -6.4e6, np.nan, np.inf)]
+    + [{'gravity': v} for v in (0.0, -1.0, np.nan, np.inf)],
+    ids=str,
+)
+def test_noble_gases_alone_need_a_readable_planet(planet):
+    """The pressure of the noble gases divides by the surface: a radius or gravity that is not
+    positive and finite raises by name and leaves the row unchanged."""
+    hf_row = make_row(2200.0, He=1e12) | planet
+    before = dict(hf_row)
+    with pytest.raises(ValueError, match=f'{next(iter(planet))} = .* not positive and finite'):
+        run(make_config('from_O_budget'), hf_row, FakeModel(), initial=False)
+    assert str(hf_row) == str(before)
