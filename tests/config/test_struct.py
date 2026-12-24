@@ -14,7 +14,6 @@ Testing standards:
 from __future__ import annotations
 
 import logging
-import traceback
 
 import pytest
 import tomlkit
@@ -377,11 +376,11 @@ def test_a_config_file_with_an_ice_layer_does_not_load(tmp_path, module):
     doc['interior_struct']['module'] = module
     doc['interior_struct']['zalmoxis']['mantle_mass_fraction'] = 0.4
     path.write_text(tomlkit.dumps(doc))
-    with pytest.raises(Exception) as err:
+    with pytest.raises(
+        ValueError, match="ice_layer_eos = 'PALEOS:H2O'` is not supported"
+    ) as err:
         read_config_object(path)
-    message = ''.join(traceback.format_exception(err.value))
-    assert "`interior_struct.zalmoxis.ice_layer_eos = 'PALEOS:H2O'` is not supported" in message
-    assert 'Set `ice_layer_eos = "none"` and `mantle_mass_fraction = 0`' in message
+    assert 'Set `ice_layer_eos = "none"` and `mantle_mass_fraction = 0`' in str(err.value)
 
 
 def test_only_none_passes_as_ice_layer():
