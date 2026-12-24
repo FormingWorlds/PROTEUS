@@ -3282,14 +3282,12 @@ class AragogRunner:
             'F_cmb': out.F_cmb,
             'Q_radio_W': out.Q_radio_total,
             'Q_tidal_W': out.Q_tidal_total,
-            # Per-call energy increments [J] integrated over the CVODE trajectory
-            # in the live-density frame shared with state-side entropy heat.
+            # Per-call energy increments [J] integrated over the CVODE trajectory.
             'step_dE_F_int_J': out.step_dE_F_int_J,
             'step_dE_F_cmb_J': out.step_dE_F_cmb_J,
             'step_dE_Q_radio_J': out.step_dE_Q_radio_J,
             'step_dE_Q_tidal_J': out.step_dE_Q_tidal_J,
-            # Frozen-mass source integrals retained as Lagrangian diagnostic.
-            # Not summed into conservation residual; solver_residual_J tracks residual.
+            # Equal to the 2 columns above; not summed into the conservation residual.
             'step_dE_Q_radio_cons_J': out.step_dE_Q_radio_cons_J,
             'step_dE_Q_tidal_cons_J': out.step_dE_Q_tidal_cons_J,
             # Per-call entropy-equation residual [J]. Telescoping discrete flux

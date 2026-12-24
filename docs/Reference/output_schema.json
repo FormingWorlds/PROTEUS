@@ -2691,7 +2691,7 @@
     {
       "name": "E_state_J",
       "unit": "J",
-      "description": "state-mass integrated mantle enthalpy (diagnostic only)",
+      "description": "mantle enthalpy, the sum of cell mass times specific enthalpy (diagnostic only)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -2706,7 +2706,7 @@
     {
       "name": "E_state_cons_J",
       "unit": "J",
-      "description": "frozen-mass integrated mantle enthalpy (diagnostic only)",
+      "description": "equal to E_state_J (diagnostic only)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -2811,7 +2811,7 @@
     {
       "name": "step_dE_Q_radio_J",
       "unit": "J",
-      "description": "per-call ∫ +Q_radio dt (live-density, predicted side)",
+      "description": "per-call ∫ +Q_radio dt (predicted side)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -2832,7 +2832,7 @@
     {
       "name": "step_dE_Q_tidal_J",
       "unit": "J",
-      "description": "per-call ∫ +Q_tidal dt (live-density, predicted side)",
+      "description": "per-call ∫ +Q_tidal dt (predicted side)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -2853,7 +2853,7 @@
     {
       "name": "step_dE_Q_radio_cons_J",
       "unit": "J",
-      "description": "per-call ∫ +Q_radio dt (frozen-mass, diagnostic)",
+      "description": "equal to step_dE_Q_radio_J (diagnostic)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -2872,7 +2872,7 @@
     {
       "name": "step_dE_Q_tidal_cons_J",
       "unit": "J",
-      "description": "per-call ∫ +Q_tidal dt (frozen-mass, diagnostic)",
+      "description": "equal to step_dE_Q_tidal_J (diagnostic)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
@@ -3064,7 +3064,7 @@
     {
       "name": "dE_predicted_cons_J",
       "unit": "J",
-      "description": "cumulative sum of boundary fluxes + live-density step_dE_Q_*_J",
+      "description": "cumulative sum of boundary fluxes + step_dE_Q_*_J",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [

@@ -1278,16 +1278,16 @@ def GetHelpfileKeys():
         # heat against boundary-flux and source predictions in the live EOS frame.
         # Booked impact heat is symmetric on both sides, not closed by residual.
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
-        'E_state_J',         # state-mass integrated mantle enthalpy [J] (diagnostic only)
-        'E_state_cons_J',    # frozen-mass integrated mantle enthalpy [J] (diagnostic only)
+        'E_state_J',         # mantle enthalpy, the sum of cell mass times specific enthalpy [J] (diagnostic only)
+        'E_state_cons_J',    # equal to E_state_J [J] (diagnostic only)
         'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
         'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
-        'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
-        'step_dE_Q_tidal_J', # per-call ∫ +Q_tidal dt [J] (live-density, predicted side)
-        'step_dE_Q_radio_cons_J',  # per-call ∫ +Q_radio dt [J] (frozen-mass, diagnostic)
-        'step_dE_Q_tidal_cons_J',  # per-call ∫ +Q_tidal dt [J] (frozen-mass, diagnostic)
+        'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (predicted side)
+        'step_dE_Q_tidal_J', # per-call ∫ +Q_tidal dt [J] (predicted side)
+        'step_dE_Q_radio_cons_J',  # equal to step_dE_Q_radio_J [J] (diagnostic)
+        'step_dE_Q_tidal_cons_J',  # equal to step_dE_Q_tidal_J [J] (diagnostic)
         'step_solver_residual_J',  # per-call entropy-ODE LHS-RHS [J]
         'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
@@ -1296,7 +1296,7 @@ def GetHelpfileKeys():
         'step_dE_impact_core_refit_J',  # giant-impact core refit content change at the pre-impact T_core (the added iron's heat from the profile reference), on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
         'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node, except at the update after an impact (step_dE_impact_core_J); 0 otherwise [J]
         'E_state_heat_cons_J',  # cumulative sum of step_dE_state_heat_J across rows [J]
-        'dE_predicted_cons_J',  # cumulative sum of boundary fluxes + live-density step_dE_Q_*_J [J]
+        'dE_predicted_cons_J',  # cumulative sum of boundary fluxes + step_dE_Q_*_J [J]
         'E_residual_cons_J',    # E_state_heat_cons_J - dE_predicted_cons_J [J]
         'E_residual_cons_frac', # E_residual_cons_J / max(|E_state_heat_cons_J|, 1 J) [1]
         'solver_residual_J',    # cumulative entropy-ODE LHS-RHS residual [J]
@@ -1616,15 +1616,15 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
 
         step_dE_F_int_J        = -∫ F_int * A_int dt   [J]
         step_dE_F_cmb_J        = +∫ F_cmb * A_cmb dt   [J]
-        step_dE_Q_radio_J      = +∫ Q_radio dt         [J] (live-density)
-        step_dE_Q_tidal_J      = +∫ Q_tidal dt         [J] (live-density)
+        step_dE_Q_radio_J      = +∫ Q_radio dt         [J]
+        step_dE_Q_tidal_J      = +∫ Q_tidal dt         [J]
 
     and the state side is the entropy-transported heat content change
 
-        step_dE_state_heat_J   = ∫ Σ rho T dS over the call [J].
+        step_dE_state_heat_J   = Σ m ∫ T dS over the call [J], m the cell mass.
 
     A giant-impact mantle re-melt contributes ``step_dE_impact_J``, the
-    heat the re-melt injects evaluated in the same ``rho T dS`` frame
+    heat the re-melt injects evaluated in the same ``m T dS`` frame
     over the entropy jump from the end-of-step to the re-melted profile, on the
     pre-impact solver mesh (the impactor's own heat content arrives as
     part of the new initial condition and is not booked). It is added to
@@ -1638,33 +1638,25 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
     injection nearly cancels the cumulative state heat in its
     denominator; the absolute residual is the diagnostic there.
 
-    The heating sources use the live-density (state-mass) Q variants so
-    they share the ``rho(P,S)`` frame the state side integrates; the
-    frozen-mass ``step_dE_Q_*_cons_J`` variants are not summed here.
+    The ``step_dE_Q_*_cons_J`` columns repeat ``step_dE_Q_*_J`` and are not summed here.
     ``dE_predicted_cons_J`` and ``E_state_heat_cons_J`` are the running
     sums of the predicted and state increments across rows, and
 
         E_residual_cons_J = E_state_heat_cons_J - dE_predicted_cons_J.
 
-    The ``_cons`` suffix on ``dE_predicted_cons_J`` is a naming convention
-    that pairs it with the residual columns; it does not mean the sum uses
-    the frozen-mass ``_cons`` heating variants.
+    The ``_cons`` suffix on ``dE_predicted_cons_J`` pairs it with the
+    residual columns; the sum does not read the ``_cons`` heating columns.
 
     ``E_residual_cons_frac`` normalises by ``max(|E_state_heat_cons_J|, 1 J)``
     so it stays bounded when both numerator and denominator are tiny
-    (quiescent steady state). This is a frame-consistency conservation
-    diagnostic: it closes to roughly a percent of the cumulative cooling for
-    cooling-dominated evolution (largest near full melt, where the lever-rule
-    density has the most curvature), NOT to machine precision. The residual
-    state side weights by the live EOS density rho(P,S) used in the cell
-    capacitance, the heating sources use the matching live-density variants,
-    and the boundary fluxes are area-weighted; the small remaining floor is
-    the difference between that lever-rule density and the tanh-blended phase
-    density the entropy ODE integrates. Machine-precision conservation is
-    carried by ``solver_residual_J``, not by this column.
+    (quiescent steady state). The state side comes from the start and end
+    state of each call, the predicted side from the integrals over its
+    sub-steps, both with the cell masses of the solver mesh. The column
+    therefore shows the errors of the time integration and does not close to
+    machine precision; ``solver_residual_J`` does.
 
-    The state side uses ``Σ rho T dS`` (the heat the entropy ODE
-    transports, capacitance rho*T), not an enthalpy change. The two-phase
+    The state side uses ``Σ m T dS``, the heat the entropy ODE transports,
+    not an enthalpy change. The two-phase
     EOS specific enthalpy does not satisfy ``dh = T dS`` across the mushy
     zone, so an enthalpy snapshot difference carries a flow-work term the
     boundary-flux budget never sees and cannot close against it.
@@ -1704,7 +1696,7 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
         + float(new_row.get('step_dE_Q_tidal_J', 0.0))
         + dE_impact_inc
     )
-    # State increment [J]: entropy-transported heat (Σ rho T dS) plus impact heat.
+    # State increment [J]: entropy-transported heat (Σ m T dS) plus impact heat.
     dE_state_heat_inc = float(new_row.get('step_dE_state_heat_J', 0.0)) + dE_impact_inc
     solver_inc = float(new_row.get('step_solver_residual_J', 0.0))
 

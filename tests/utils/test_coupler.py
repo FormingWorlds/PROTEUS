@@ -2421,16 +2421,9 @@ def test_helpfile_handles_negative_fluxes():
 # =============================================================================
 # Test: Energy-conservation bookkeeping (_populate_energy_residual)
 # =============================================================================
-#
-# The conservation primitive is the per-call energy integral set computed by
-# Aragog over its CVODE sub-step trajectory and exposed in helpfile columns
-# step_dE_F_int_J / step_dE_F_cmb_J / step_dE_Q_radio_cons_J /
-# step_dE_Q_tidal_cons_J / step_solver_residual_J. PROTEUS just cumulatively
-# sums these; no helpfile-side trapezoidal interpolation between
-# possibly-transient F_cmb snapshots. The cons (frozen-mass) variants of the
-# Q sources pair with the frozen-mass E_state_cons_J state variable; the
-# legacy state-mass step_dE_Q_radio_J / step_dE_Q_tidal_J columns are kept
-# in the schema as instrumentation only and are NOT read by the residual.
+
+# Aragog integrates the step_dE_* columns over the steps of each call; PROTEUS only sums them.
+# The step_dE_Q_*_cons_J columns repeat step_dE_Q_*_J and are not read by the residual.
 
 
 def _aragog_row(
@@ -2485,7 +2478,7 @@ def test_helpfile_keys_include_energy_conservation_columns():
     be reconstructed downstream."""
     keys = GetHelpfileKeys()
     expected = {
-        # Predicted-side primitives (boundary + source, frozen-mass).
+        # Predicted-side primitives (boundary + source).
         'step_dE_F_int_J',
         'step_dE_F_cmb_J',
         'step_dE_Q_radio_cons_J',
@@ -2802,16 +2795,10 @@ def test_populate_energy_residual_excludes_compression_from_predicted():
 
 @pytest.mark.unit
 def test_populate_energy_residual_predicted_uses_live_mass_heating():
-    """The predicted side uses the live-density heating variants, matching the
-    live-density state side.
+    """The predicted side sums step_dE_Q_radio_J, not step_dE_Q_radio_cons_J.
 
-    The state side integrates rho(P,S) (live EOS density), so the heating
-    sources on the predicted side must use the same mass frame: the live
-    step_dE_Q_radio_J / step_dE_Q_tidal_J, not the frozen-mass *_cons
-    variants. We give the live and frozen radiogenic increments different
-    values and assert the predicted side tracks the live one. If the residual
-    reverted to the frozen-mass variant the predicted increment would differ
-    by the live-minus-frozen gap, which the discrimination guard rejects.
+    Aragog writes the same value in both columns. The test gives them different
+    values and asserts that the predicted side follows the first one.
     """
     E0 = 1.0e31
     row0 = _aragog_row(time_yr=0.0, E_state_cons_J=E0)
@@ -2829,7 +2816,7 @@ def test_populate_energy_residual_predicted_uses_live_mass_heating():
     _populate_energy_residual(hf, row1)
 
     assert row1['dE_predicted_cons_J'] == pytest.approx(live_radio, rel=1e-12)
-    # Frozen-mass variant would have given +4e29; guard the gap.
+    # The other column would have given +4e29; guard the gap.
     assert abs(row1['dE_predicted_cons_J'] - frozen_radio) > 1e29
     assert abs(row1['E_residual_cons_J']) < 1e-3 * abs(live_radio)
 

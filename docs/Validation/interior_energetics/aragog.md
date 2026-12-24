@@ -42,7 +42,7 @@ The 4 mixing-length tests read this file.
 When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
 The radiogenic power test starts from `input/dummy.toml` and uses Aragog with PALEOS v2, a set of equation-of-state tables of the mantle rock.
 It takes the structure from Zalmoxis and runs PROTEUS 5 times for 150 years, each time from another age of the star.
-Each run starts from a molten mantle at 4000 K, with tidal heating off.
+Each run starts from a molten mantle with 4000 K at the surface and about 7060 K at its base, with tidal heating off.
 The table lists the 5 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
@@ -273,7 +273,7 @@ The sum runs over 4 nuclides: $^{40}$K, $^{232}$Th, $^{235}$U and $^{238}$U. The
 The power is $H$ times the silicate mass.
 
 - The **published budget** takes all numbers from Table 3 of McDonough et al. (2020)[^cite-mcdonough2020]: amounts, decay data and the silicate mass of the Earth, $4.042 \times 10^{24}$ kg. They give 19.8 TW today for K, Th and U (1 TW is $10^{12}$ W). The paper prints 19.9 ± 3.0 TW, which includes a small part from Rb and Sm. This answer uses other decay data than PROTEUS and another mass, so its limit is 2 %.
-- The **hand calculation** takes the decay data from Table 2 of Ruedas (2017)[^cite-ruedas2017], which PROTEUS uses too. Its silicate mass is the planet mass, $5.972 \times 10^{24}$ kg, times 1 less the core mass fraction of 0.325. With the same decay data it finds smaller errors, so its limit is 0.3 %. This is more than the error of the mantle mass in these runs, 0.02 %. It is less than the change from any of the 4 wrong formulas in the test. The smallest of them, 0.4 %, comes from the atom fraction of $^{40}$K in place of its mass fraction.
+- The **hand calculation** takes the decay data from Table 2 of Ruedas (2017)[^cite-ruedas2017], which PROTEUS uses too. Its silicate mass is the planet mass, $5.972 \times 10^{24}$ kg, times 1 less the core mass fraction of 0.325. With the same decay data it finds smaller errors, so its limit is 0.3 %. This is more than the error of the mantle mass in these runs, 0.02 %. It is less than the change from any of the 4 wrong formulas in the test. These count the neutrinos as heat, take the planet mass for the silicate mass, use the amounts of today at every age, or read the atom fraction $X_i$ of $^{40}$K as a mass fraction. The last one gives the smallest change, 0.4 %.
 
 **Why it matters.** Radiogenic heat slows the cooling of the mantle. The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) also compares the heat that the planet loses with the heat that decay supplies. A wrong power changes the cooling rate and the time at which this balance is reached.
 
@@ -284,7 +284,7 @@ The power is $H$ times the silicate mass.
 The lower panel shows by how many per cent PROTEUS differs from each answer, on the row of each run with the largest difference. Circles compare with the published budget and must lie between the 2 outer lines. Squares compare with the hand calculation and must lie between the 2 inner lines.
 The circles fall from 1.6 % at 0.1 Gyr to 0.3 % at 4.5 Gyr. The squares lie on 0, because the largest difference is only 0.02 %.
 
-**Known limit.** The papers use different half-lives of $^{40}$K: 1.248 Gyr in Ruedas (2017) and 1.262 Gyr in McDonough et al. (2020). With the shorter half-life, more of the $^{40}$K decays per year, and more of it was there in the past. This is the main reason why PROTEUS lies above the published budget at early ages: it gives +1.8 % at 0.1 Gyr. At 4.5 Gyr it gives only +0.2 %. The half-life of $^{232}$Th then gives +0.3 %, and the smaller silicate mass gives -0.3 % at every age.
+**Known limit.** The papers use different half-lives of $^{40}$K: 1.248 Gyr in Ruedas (2017) and 1.262 Gyr in McDonough et al. (2020). With the shorter half-life, more of the $^{40}$K decays per year, and more of it was there in the past. This is the main reason why PROTEUS lies above the published budget at early ages. Alone, the half-life of $^{40}$K changes the power by +1.8 % at 0.1 Gyr and by +0.2 % at 4.5 Gyr. The half-life of $^{232}$Th changes it by +0.1 % and +0.3 % at these ages, that of $^{235}$U by -0.1 % and 0. The smaller silicate mass changes it by -0.3 % at every age.
 The test cannot find an error in a number that both papers share. It compares the total power, not where in the mantle the heat is released. In 150 years the power hardly changes, so another test checks the decay within a run. The mantle of these runs holds almost no water, so the test does not cover a wet mantle.
 
 ??? info "Test details"
@@ -292,7 +292,7 @@ The test cannot find an error in a number that both papers share. It compares th
     - Tolerance: 2 % to McDonough et al. (2020) and 0.3 % to the hand calculation, on each row of each run.
     - Test id: `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth`
     - Command: `pytest tests/integration/test_slow_radiogenic_power.py --validation-plots`
-    - Related checks: `F_radio` times $4\pi R^2$ gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
+    - Related checks: `F_radio` times $4\pi R^2$, with $R$ the radius of the top of the Aragog mesh in m, gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

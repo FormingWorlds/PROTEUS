@@ -2207,7 +2207,7 @@ def _remelt_aragog(
     The heat the re-melt injects is booked into ``hf_row['step_dE_impact_J']``
     using the solver's own entropy-transported heat quadrature over the jump
     from the end-of-step profile to the re-melted one, the same
-    ``rho(P,S) T dS`` frame the conservation residual integrates. The quadrature runs on the solver's
+    ``m T dS`` frame the conservation residual integrates. The quadrature runs on the solver's
     current, pre-impact mesh (the solver is rebuilt for the grown planet only
     at its next solve), so the booked value is the heat that re-melts the
     mantle the planet had when the impact struck; the impactor's own heat
