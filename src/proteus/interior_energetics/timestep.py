@@ -501,9 +501,9 @@ def _since_last_impact(
     if hf_all is None or 'n_impacts_applied' not in hf_all.columns:
         return hf_all, time
     count = hf_all['n_impacts_applied']
-    if len(count) == 0 or not count.iloc[-1] > 0:
+    if not count.max() > 0:
         return hf_all, time
-    rows = hf_all[count == count.iloc[-1]]
+    rows = hf_all[count == count.max()]
     return rows, time - float(rows['Time'].iloc[0])
 
 
