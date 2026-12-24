@@ -416,6 +416,28 @@ def test_a_stopped_build_leaves_the_pointer_on_the_tables_of_the_run(
     assert zmod.read_ps_cache_pointer(run) == second['eos_dir'] != first['eos_dir']
 
 
+@pytest.mark.parametrize('shared', [True, False])
+@pytest.mark.parametrize('curves', [(), ('solidus_P-S.dat',), ('liquidus_P-S.dat',)])
+def test_a_build_without_both_phase_boundaries_is_not_kept(
+    tmp_path, monkeypatch, overlay, shared, curves
+):
+    """Zalmoxis writes no curve where the PALEOS tables give too few entropies. The run stops
+    then, and no folder has a key or a pointer that offers these tables to another run."""
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    else:
+        monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+        (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
+    with pytest.raises(RuntimeError, match='no solidus or no liquidus'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, curves=curves)
+    assert not list(tmp_path.rglob('.cache_info.txt'))
+    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
+    assert not list((tmp_path / 'cache').rglob('*_P-S.dat'))
+    out, bounds, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_called_once()
+    assert zmod.holds_ps_tables(out['eos_dir'])
+
+
 def test_tables_whose_key_cannot_be_written_are_an_error(tmp_path, monkeypatch, overlay):
     """The key names the entropy of the tables; when it cannot be written, the build stops and
     names the folder."""

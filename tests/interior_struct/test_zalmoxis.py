@@ -4778,6 +4778,8 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
     (0.8 vs 0.95) moves the written solidus. Dropping the mzf scaling, or
     hardcoding a factor, breaks one of the two assertions.
     """
+    from pathlib import Path
+
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
     mantle_eos = 'PALEOS-2phase:MgSiO3'
@@ -4819,7 +4821,11 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
             'zalmoxis.melting_curves.get_solidus_liquidus_functions',
             lambda solidus_id, liquidus_id: (None, liquidus),
         )
-        phase_writer = MagicMock()
+
+        def write_curves(output_dir, **kwargs):
+            _seed_tables(Path(output_dir), '')
+
+        phase_writer = MagicMock(side_effect=write_curves)
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
@@ -4975,14 +4981,15 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
+    curves=('solidus_P-S.dat', 'liquidus_P-S.dat'),
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
     current code builds (the result is None when ``run`` is False).
 
     ``entry`` replaces the registry entry at run time (None removes it),
-    ``melt_calls`` records melting-curve setup calls, and ``on_build`` is
-    called when the phase-boundary build starts."""
+    ``melt_calls`` records melting-curve setup calls, ``on_build`` is
+    called when the phase-boundary build starts, and ``curves`` are the files that it writes."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -5016,7 +5023,7 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+        for name in curves:
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     bounds = MagicMock(side_effect=_write_bounds)
