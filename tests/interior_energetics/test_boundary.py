@@ -2948,7 +2948,8 @@ def test_a_cooling_surface_over_a_solid_mantle_is_not_a_stuck_coupling(
     mock_config.interior_energetics.module = 'boundary'
     mock_config.interior_energetics.const_log10visc = 22.0
     mock_interior.ic = 2
-    row = mock_hf_row | {'T_magma': 1400.0, 'T_surf': 1400.0, 'Phi_global': 0.0}
+    T_start = 1400.0  # K, below the solidus
+    row = mock_hf_row | {'T_magma': T_start, 'T_surf': T_start, 'Phi_global': 0.0}
     row |= {'F_atm': F_atm, 'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': 0.0}
     run = SimpleNamespace(
         config=mock_config,
@@ -2975,7 +2976,7 @@ def test_a_cooling_surface_over_a_solid_mantle_is_not_a_stuck_coupling(
             surface.append(row['T_surf'])
             Proteus._check_atmosphere_deadlock(run)
 
-    assert row['T_magma'] == 1400.0
+    assert row['T_magma'] == T_start  # to the last bit
     assert len(surface) == n_rows + 1
     assert status.called == stops
     assert run.agni_deadlock_count == (AGNI_DEADLOCK_MAX if stops else 0)

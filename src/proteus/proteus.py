@@ -400,11 +400,14 @@ class Proteus:
                 and self.hf_row.get('atm_nonphysical_iters', 0.0)
                 == prev.get('atm_nonphysical_iters', 0.0)
             )
-            state = ['T_magma', 'Phi_global']
-            if self.config.interior_energetics.module == 'boundary':
-                state.append('T_surf')
             interior_frozen = (
-                all(float(prev.get(k, 0.0)) == float(self.hf_row.get(k, 0.0)) for k in state)
+                float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
+                and float(prev.get('Phi_global', 0.0))
+                == float(self.hf_row.get('Phi_global', 0.0))
+                and (
+                    self.config.interior_energetics.module != 'boundary'
+                    or float(prev.get('T_surf', 0.0)) == float(self.hf_row.get('T_surf', 0.0))
+                )
                 and F_rel_change < 1.0e-6
                 and not carried_rejection
             )
