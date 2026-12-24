@@ -138,7 +138,8 @@ def booked_masses(hf_row: dict) -> dict:
     ValueError
         If ``M_mantle`` is positive and one of the melt fractions is not finite.
     """
-    stays, remelted = 1.0, 0.0  # shares of the melt and of the solid of the row before [1]
+    # Shares [1] of the melt and of the solid of the row before
+    stays, remelted, unmelted = 1.0, 0.0, 1.0
     if float(hf_row.get('M_mantle', 0.0)) > 0.0 and 'Phi_global' in hf_row:
         phi = float(hf_row['Phi_global'])
         before = float(hf_row.get('_Phi_global_prev', phi))
@@ -146,6 +147,8 @@ def booked_masses(hf_row: dict) -> dict:
             raise ValueError(f'melt fraction not finite: {phi!r}, row before {before!r}')
         phi, before = min(max(phi, 0.0), 1.0), min(max(before, 0.0), 1.0)
         remelted = remelted_fraction(before, phi)
+        # 1 - remelted loses its digits when little solid is left
+        unmelted = (1.0 - phi) / (1.0 - before) if phi > before else 1.0
         if phi > hf_row.get('_Phi_frozen_below', -1.0):
             stays = phi / max(phi, before) if phi > 0.0 else 0.0
 
@@ -154,7 +157,7 @@ def booked_masses(hf_row: dict) -> dict:
         melt = float(hf_row.get(f'{species}_kg_liquid', 0.0))
         solid = float(hf_row.get(f'{species}_kg_solid', 0.0))
         if melt + solid > 0.0:
-            booked[name] = (stays * melt + remelted * solid, (1.0 - remelted) * solid)
+            booked[name] = (stays * melt + remelted * solid, unmelted * solid)
     return booked
 
 
