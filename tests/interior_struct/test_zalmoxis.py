@@ -2119,7 +2119,8 @@ def test_jax_structure_viability_predicate(tmp_path):
         is True
     )
     assert (
-        _zalmoxis_jax_structure_viable(registry, 'PALEOS:iron', 'PALEOS:MgSiO3:0.9800') is True
+        _zalmoxis_jax_structure_viable(registry, 'PALEOS:iron:1', 'PALEOS:MgSiO3:0.9800')
+        is True
     )
 
 
@@ -2261,8 +2262,9 @@ def test_volatile_profile_jax_viable_rejects_out_of_envelope_profiles():
 
     # Malformed input: conservative False, not an exception.
     assert _volatile_profile_jax_viable(object(), reg, mantle) is False
-    array = _make_profile(w_liquid={'PALEOS:H2O': np.array([0.01, 0.02])})
-    assert _volatile_profile_jax_viable(array, reg, mantle) is False
+    for fraction in (np.array([0.01, 0.02]), '0.02'):
+        malformed = _make_profile(w_liquid={'PALEOS:H2O': fraction})
+        assert _volatile_profile_jax_viable(malformed, reg, mantle) is False
 
 
 def _zalmoxis_solves_on_jax(layers, registry, profile):
