@@ -133,7 +133,8 @@ def test_an_atmosphere_reflects_the_light_of_a_young_star(
         legend = ax.legend(loc='lower center', bbox_to_anchor=(0.45, 1.01), ncols=3)
         fig.tight_layout()
         fig.canvas.draw()
-        assert legend.get_window_extent().y0 > ax.title.get_window_extent().y0
+        boxes = [ax.get_window_extent(), ax.xaxis.get_tightbbox(), ax.yaxis.get_tightbbox()]
+        assert not legend.get_window_extent().count_overlaps(boxes)
         return fig
 
     validation_plot(figure, 'atmos_clim_star_colour_reflection')

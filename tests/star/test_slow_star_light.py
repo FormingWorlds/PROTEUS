@@ -109,14 +109,16 @@ def _black_body(wl, teff):
 
 
 def _legend(fig, ax, **options):
-    """Put the legend of `ax` above it, and check that it covers no axis, line or label."""
+    """Put the legend of `ax` above it, and check that it covers no line, tick or axis label.
+
+    The ticks and the label of each axis are measured on their own, because `ax.get_tightbbox`
+    leaves out a label that is longer than its axis in some versions of matplotlib."""
     fig.tight_layout()
     legend = ax.legend(loc='lower center', bbox_to_anchor=(0.45, 1.01), **options)
     fig.tight_layout()
     fig.canvas.draw()
-    legend.set_in_layout(False)
-    assert not legend.get_window_extent().overlaps(ax.get_tightbbox())
-    legend.set_in_layout(True)
+    boxes = [ax.get_window_extent(), ax.xaxis.get_tightbbox(), ax.yaxis.get_tightbbox()]
+    assert not legend.get_window_extent().count_overlaps(boxes)
 
 
 # ---------------------------------------------------------------------------
