@@ -708,7 +708,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
     log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
     remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
-    settle_structure_after_impact(handler.directories, config, hf_row, handler.interior_o)
+    settled = settle_structure_after_impact(
+        handler.directories, config, hf_row, handler.interior_o
+    )
+    if settled and not getattr(handler, 'init_stage', False):
+        # The first step solves the structure on the interior temperature once: this was it.
+        handler._baseline_structure_done = True
     phi = float(hf_row.get('Phi_global', 1.0))
     if f_remelt < 1.0:
         _warn_solid_after_partial_remelt(config, phi)

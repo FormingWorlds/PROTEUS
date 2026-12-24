@@ -1384,19 +1384,29 @@ def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, 
 
     A large change of the mantle temperature, as at a giant impact, moves the core to pressures
     that the structure of the row does not reach. The second table is the Gaussian core fitted
-    to the refused structure, through the same temperature at the CMB. ``solve`` holds the
-    other arguments of :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`.
+    to the refused structure, through the same temperature at the CMB; a refused structure that
+    gives no such core is a failed solve. ``solve`` holds the other arguments of
+    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. The core temperature [K] at the
+    CMB of the solved structure goes to ``interior_o.structure_T_core``.
     """
+    from zalmoxis.structure_model import core_temperature
+
     from proteus.interior_struct.core_temperature import CoreTableRangeError
     from proteus.interior_struct.zalmoxis import zalmoxis_solver
 
     try:
-        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+        solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
     except CoreTableRangeError as past:
+        if past.structure is None:
+            raise
         log.info('%s. Solving again on the core table of the refused structure.', past)
-        row = {**hf_row, **past.structure}
-        table = _structure_core_table(config, interior_o, row, t_anchor=table[1][0])
-        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+        try:
+            table = _structure_core_table(config, None, past.structure, t_anchor=table[1][0])
+        except ValueError as unfit:
+            raise past from unfit
+        solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+    interior_o.structure_T_core = float(core_temperature(hf_row['P_cmb'], table))
+    return solved
 
 
 def _sample_adiabat_temperature_arrays(outdir: str, temperature_function):
@@ -2128,6 +2138,62 @@ def evaluate_molten_state(solver, hf_row: dict):
         solver._solution = prev_solution
 
 
+def write_melt_state(config: Config, hf_row: dict, interior_o, out) -> None:
+    """Write the melt-state columns of an Aragog state without a time step to the row.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    hf_row : dict
+        Current helpfile row with ``M_mantle`` [kg]; the temperature, melt-fraction and lid
+        columns and the phase masses change in place.
+    interior_o : Interior_t
+        Interior state whose solver gave ``out``.
+    out : aragog.solver.entropy_solver.SolverOutput
+        State from :func:`evaluate_molten_state`.
+    """
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    output = AragogRunner._build_helpfile_output(
+        out,
+        hf_row,
+        interior_o=interior_o,
+        surface_d=hf_row['boundary_layer_thickness'],
+        surface_bc_mode=config.interior_energetics.surface_bc_mode,
+    )
+    # T_cmb and T_cmb_node keep the impact row consistent; the T_core jump guard
+    # reads T_cmb only on an Aragog that reports no intra-solve tcore_change_max.
+    for key in (
+        'T_magma',
+        'T_cmb',
+        'T_cmb_node',
+        'Phi_global',
+        'Phi_global_vol',
+        'T_pot',
+        'RF_depth',
+    ):
+        hf_row[key] = output[key]
+    # The lid columns of the re-melted state, so that the atmosphere of the impact
+    # iteration sees the molten surface, not the lid of the cooled mantle.
+    for key in LID_COLUMNS:
+        if key in output:
+            hf_row[key] = output[key]
+    # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
+    if config.interior_energetics.aragog.core_bc == 'core_module':
+        hf_row['core_T_top'] = output['T_cmb']
+    _split_mantle_mass(hf_row)
+
+
+def _split_mantle_mass(hf_row: dict) -> None:
+    """Divide ``M_mantle`` [kg] of the row into melt and solid by its ``Phi_global`` [1]."""
+    if 'Phi_global' in hf_row and 'M_mantle' in hf_row:
+        phi_g = min(max(float(hf_row['Phi_global']), 0.0), 1.0)
+        m_mantle = float(hf_row['M_mantle'])
+        hf_row['M_mantle_liquid'] = phi_g * m_mantle
+        hf_row['M_mantle_solid'] = (1.0 - phi_g) * m_mantle
+
+
 def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: float):
     """Re-melted entropy profile of a partial re-melt on the solver's pre-impact mesh.
 
@@ -2366,39 +2432,9 @@ def _remelt_aragog(
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
         AragogRunner._store_profiles(interior_o, molten_out)
-        output = AragogRunner._build_helpfile_output(
-            molten_out,
-            hf_row,
-            interior_o=interior_o,
-            surface_d=hf_row['boundary_layer_thickness'],
-            surface_bc_mode=config.interior_energetics.surface_bc_mode,
-        )
-        # T_cmb and T_cmb_node keep the impact row consistent; the T_core jump guard
-        # reads T_cmb only on an Aragog that reports no intra-solve tcore_change_max.
-        for key in (
-            'T_magma',
-            'T_cmb',
-            'T_cmb_node',
-            'Phi_global',
-            'Phi_global_vol',
-            'T_pot',
-            'RF_depth',
-        ):
-            hf_row[key] = output[key]
-        # The lid columns of the re-melted state, so that the atmosphere of the impact
-        # iteration sees the molten surface, not the lid of the cooled mantle.
-        for key in LID_COLUMNS:
-            if key in output:
-                hf_row[key] = output[key]
-        # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
-        if core_module:
-            hf_row['core_T_top'] = output['T_cmb']
-
-    if 'Phi_global' in hf_row and 'M_mantle' in hf_row:
-        phi_g = min(max(float(hf_row['Phi_global']), 0.0), 1.0)
-        m_mantle = float(hf_row['M_mantle'])
-        hf_row['M_mantle_liquid'] = phi_g * m_mantle
-        hf_row['M_mantle_solid'] = (1.0 - phi_g) * m_mantle
+        write_melt_state(config, hf_row, interior_o, molten_out)
+    else:
+        _split_mantle_mass(hf_row)
 
 
 def _aragog_failure_cause(error: RuntimeError) -> str:
@@ -3278,7 +3314,8 @@ def update_structure_from_interior(
     hf_row : dict
         Current runtime variables. Its ``struct_ref_*`` keys hold the state of the last
         structure update, which the triggers compare with; an update sets them to the
-        current state. A T_magma reference of 0 means that there is none.
+        current state. A T_magma reference of 0 means that there is none; it stays 0 after a
+        failed solve, and the next time step then solves again.
     interior_o : Interior_t
         Interior state with current T(r) on staggered nodes.
     force : bool, optional
@@ -3286,14 +3323,17 @@ def update_structure_from_interior(
         change-based trigger and solve the structure on the interior
         temperature. Used at the init/evolution boundary and after a giant
         impact, so dynamic and static runs share the same, self-consistent
-        structures there. Default False.
+        structures there. An impact without an accepted structure sets it. Default False.
     """
     last_struct_time = hf_row['struct_ref_time']
     last_Tmagma = hf_row['struct_ref_T_magma']
     last_Phi = hf_row['struct_ref_Phi']
 
-    # Dynamic updates disabled. The one-time init baseline and the solves after an impact pass
-    # force=True, so dynamic and static runs share the same structures there.
+    # An impact whose solve failed has no reference: solve again at the next time.
+    no_reference = interior_o.structure_stale is True and last_Tmagma == 0.0
+    if no_reference and hf_row['Time'] > last_struct_time:
+        force = True
+
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
         return
 
@@ -3386,7 +3426,7 @@ def update_structure_from_interior(
     if config.interior_energetics.module == 'aragog':
         from proteus.interior_energetics.impact_structure import follow_structure
 
-        follow_structure(dirs, config, hf_row, interior_o)
+        follow_structure(config, hf_row, interior_o)
 
     _r_asc, _T_asc, temperature_function = interior_temperature_handoff(config, interior_o)
     _T_cmb = float(_T_asc[0])
@@ -3542,11 +3582,15 @@ def update_structure_from_interior(
             1.0 + _MONOTONIC_RINT_REL_TOL
         )
         # A re-solve can also leave R_int in place and write a mesh beyond it, which Aragog
-        # refuses. A forced solve follows no cooling step: it has no earlier radius to compare with.
-        _superliq = not force and _use_superliquidus_adiabat_ic(config)
+        # refuses. A forced solve follows no cooling step: such a mesh is a failed solve, and it
+        # has no earlier radius to compare with.
+        _superliq = _use_superliquidus_adiabat_ic(config)
         _grid_extent_up_step = _superliq and _eos_grid_extent_up_step(
             _output_zalmoxis_path, hf_row
         )
+        if force and _grid_extent_up_step:
+            raise RuntimeError('Zalmoxis wrote a mesh that ends above R_int')
+        _superliq = _superliq and not force
         _is_up_step = _scalar_radius_up_step or _grid_extent_up_step
         # Runtime cooling discriminator. An up-step is a representation artifact
         # only while the interior is cooling. If active heating is re-inflating
@@ -3933,6 +3977,8 @@ def update_structure_from_interior(
                 )
 
     _commit_structure_refs(hf_row)
+    if interior_o.structure_stale and last_Tmagma == 0.0:
+        hf_row['struct_ref_T_magma'] = 0.0
 
     log.info(
         'Structure updated: R_int=%.3e m, gravity=%.3f m/s^2',
