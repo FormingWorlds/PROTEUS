@@ -11548,7 +11548,7 @@
           "value": 2.5
         }
       ],
-      "description": "Relative tolerance of the solver step size at the start. VULCAN adapts it to the change of the element totals, between 0.02 and 2.5. A larger value takes longer steps and lets the element ratios of the column drift.",
+      "description": "Relative tolerance of the solver step size at the start. During the run VULCAN lowers it, to 0.02 at the lowest, while the element totals change by more than 0.05 %, and raises it, to 2.5 at most, while they stay fixed. A larger value takes longer steps and lets the element ratios of the column drift.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
