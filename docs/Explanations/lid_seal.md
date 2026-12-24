@@ -6,7 +6,7 @@ The short answer: with `outgas.lid_seal.enabled = true`, a crust that is thick e
 
 The seal opens again in 3 cases: the crust thins, the top cell of the mesh holds a set share of melt again (35 % by default), or a giant impact happens. With the default, `false`, the seal never closes.
 
-**Why it matters.** Without the seal, the chemistry keeps the melt in equilibrium with the atmosphere at every step, so a crust does not change where the volatiles go. With the seal, the atmosphere gets the gas of the melt only through the leak. This changes the atmospheric mass, the surface pressure and the mass that escape can take. In each of the 6 [stored PALEOS v1 pairs](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-above-the-held-run-and-crosses-the-open-run), the seal run holds 1.730 % more atmospheric water than the open run at 140 kyr. The largest term of this difference is the frozen chemistry of the held gas ([Limits of the leak](#limits-of-the-leak)).
+**Why it matters.** Without the seal, the chemistry keeps the melt in equilibrium with the atmosphere at every step, so a crust does not change where the volatiles go. With the seal, the atmosphere gets the gas of the melt only through the leak. This changes the atmospheric mass, the surface pressure and the mass that escape can take. In each of the 6 [stored pairs of tutorial runs](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-above-the-held-run-and-the-open-run), the seal run holds 3.00 % more atmospheric water than the open run at 140 kyr. The 2 runs also end with different gases, because the seal freezes the chemistry of the held gas ([Limits of the leak](#limits-of-the-leak)).
 
 The seal is one path of the outgassing step; [Outgassing, rock vapour and volatile trapping](outgas.md) gives the order of the steps around it.
 
@@ -37,9 +37,9 @@ Where $\delta$ comes from depends on the state of the crust. The Aragog sub-grid
 
 The seal closes when $\delta \ge$ `delta_close` and $\phi_\mathrm{top} <$ `phi_close`. It closes after the chemistry solve of that step, so it holds the melt inventory of the state where the rule fires. A thin crust over a molten top cell does not close the seal.
 
-The numerical examples here use the stored runs in `tests/data/lid_seal/` with PALEOS v1 and `lowt_extension = true`. The [tutorial](../Tutorials/lid_seal.md) uses PALEOS v2 with `lowt_extension = false`.
+The numerical examples here use the runs of the [tutorial](../Tutorials/lid_seal.md); rows of these runs are stored in `tests/data/lid_seal/`.
 
-The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of the stored run the top cell is 65.8 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.8 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
+The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of these runs the top cell is 65.6 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.6 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
 
 The seal covers the whole surface at once. A planet with a molten dayside and a frozen nightside, without heat transport between them, is outside this rule.
 
@@ -105,7 +105,7 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
-**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.19873$. The held water is the dissolved water of the melt and equals its floor. When $\Phi$ falls, the floor falls with it, so water, CO$_2$, CO and CH$_4$ leak from the first held step.
+**Example.** Without front trapping (the default), in the tutorial run the seal closes at $\Phi_c = 0.22003$. The held water is the dissolved water of the melt and equals its floor. When $\Phi$ falls, the floor falls with it, so water, CO$_2$, CO and CH$_4$ leak from the first held step.
 
 ### The reservoir with front trapping
 
@@ -124,7 +124,7 @@ so each step adds $[(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}]\,\Delta M$, the eff
 
 ## One step of the leak
 
-The floor rises with the gas the leak puts into the atmosphere: for water at closure in the stored PALEOS v1 run, 1 kg more in the atmosphere raises the floor by about 3200 kg. A floor taken at the start of a step would therefore let a step leak far past the end state. The code takes the floor at the end of the step instead. Over a step of length $\Delta t$ it solves for the leak $L_i$ \[kg\]:
+The floor rises with the gas the leak puts into the atmosphere: for water at closure in the tutorial run, 1 kg more in the atmosphere raises the floor by about 5200 kg. A floor taken at the start of a step would therefore let a step leak far past the end state. The code takes the floor at the end of the step instead. Over a step of length $\Delta t$ it solves for the leak $L_i$ \[kg\]:
 
 $$
 L_i = \left(1 - e^{-\lambda_i \Delta t}\right) \max\left(M_i - M_{\mathrm{eq},i}(L),\ 0\right),
@@ -143,7 +143,7 @@ After each step the code checks that every species that leaked ends at or above 
 - **First order in the step.** Within a step the floor moves for 3 reasons: the melt fraction falls, the leak fills the atmosphere, and escape thins it. The step takes the floor of its end state, so its error falls in proportion to $\Delta t$ where the step is short against the leak ($\lambda_i \Delta t < 0.1$). [Validation](../Validation/outgas/lid_seal.md#the-step-converges-to-the-continuous-law) gives the size of the error.
 - **Crystals.** Without trapping the floor counts no crystals, as the CALLIOPE solve, so closure is a fixed point of the leak. With front trapping it counts the solid formed since closure at $(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}$ at [one melt concentration](../Validation/outgas/lid_seal.md#with-front-trapping-the-floor-counts-the-solid-formed-since-closure). At opening all held mass returns to the melt.
 - **Erupted melt.** Of the volatile in the melt that reaches the crust, only the degassed share leaves the held mass; the rest stays counted as held.
-- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run keeps its atmosphere in equilibrium with the redox buffer of the melt, which gives oxygen to the gas as the magma cools and turns CO into CO$_2$. In the PALEOS v1 comparison the sealed atmosphere therefore holds more CO and less CO$_2$ at 140 kyr than the open run. A gas that re-speciates at fixed atmospheric elements does not close this gap, because the oxygen comes from the melt ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-above-the-held-run-and-crosses-the-open-run)).
+- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run keeps its atmosphere in equilibrium with the redox buffer of the melt, which gives oxygen to the gas as the magma cools and turns CO into CO$_2$. In the tutorial runs the sealed atmosphere holds 1.74 times the CO and 0.87 times the CO$_2$ of the open run at 140 kyr. New chemistry in the atmosphere alone cannot give this oxygen, because it comes from the melt ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-above-the-held-run-and-the-open-run)).
 
 ## Laws that fall with pressure
 

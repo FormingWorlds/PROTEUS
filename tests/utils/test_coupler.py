@@ -4242,7 +4242,7 @@ def test_set_directories_errors_without_fwl_data(monkeypatch):
     monkeypatch.setattr('proteus.utils.coupler.get_proteus_dir', lambda: '/tmp/proteus')
     monkeypatch.delenv('FWL_DATA', raising=False)
 
-    with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
+    with patch('proteus.utils.coupler.UpdateStatusUnlessEnded') as mock_update:
         with pytest.raises(EnvironmentError, match='FWL_DATA'):
             set_directories(cfg)
         mock_update.assert_called_once()
@@ -4278,7 +4278,7 @@ def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
     monkeypatch.setenv('FWL_DATA', '/tmp/fwl_data')
     monkeypatch.delenv('RAD_DIR', raising=False)
 
-    with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
+    with patch('proteus.utils.coupler.UpdateStatusUnlessEnded') as mock_update:
         with pytest.raises(EnvironmentError, match='RAD_DIR'):
             set_directories(cfg)
         mock_update.assert_called_once()

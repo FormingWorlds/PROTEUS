@@ -25,6 +25,7 @@ config_version = "3.4"
 [planet]
     mass_tot      = 1.0              # [M_earth]
     volatile_mode = "elements"
+    fO2_source    = "user_constant"  # hold the offset fO2_shift_IW of [outgas]
     [planet.elements]
         O_mode   = "ic_chemistry"
         O_budget = 0.0
@@ -34,7 +35,6 @@ config_version = "3.4"
         C_budget = 2.73e18           # [kg]
 
 [interior_struct.zalmoxis]
-    lowt_extension = false
     update_interval = 0.0            # [yr]; 0 keeps the structure of the initial state
 
 [interior_energetics]

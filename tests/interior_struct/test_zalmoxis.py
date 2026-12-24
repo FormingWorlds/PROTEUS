@@ -1067,52 +1067,6 @@ def test_ps_table_inputs_needs_paleos_for_a_paleos_api_mantle(monkeypatch):
     hang.resolve_registry_entry.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    'mantle', ['PALEOS-API:MgSiO3', 'PALEOS-API-2phase:MgSiO3', 'PALEOS-2phase:MgSiO3-highres']
-)
-def test_lowt_extension_refuses_an_unsupported_mantle_before_building_its_tables(
-    tmp_path, monkeypatch, mantle
-):
-    """generate_spider_tables with the switch on refuses a PALEOS-API or -highres mantle by name
-    before any PALEOS-API table is resolved or built; with the switch off the API tables are
-    resolved."""
-    from types import SimpleNamespace
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    built = MagicMock(side_effect=AssertionError('resolver called'))
-    monkeypatch.setattr(zmod, 'resolve_paleos_api', built)
-    api = {'format': 'paleos_api', 'material': 'mgsio3'}
-    pair = {r: {'format': 'paleos_api_2phase'} for r in ('solid_mantle', 'melted_mantle')}
-    missing = {
-        r: {'eos_file': str(tmp_path / f'{r}.dat')} for r in ('solid_mantle', 'melted_mantle')
-    }
-    registry = {
-        'PALEOS-API:MgSiO3': api,
-        'PALEOS-API-2phase:MgSiO3': pair,
-        'PALEOS-2phase:MgSiO3-highres': missing,
-    }
-    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lambda: registry)
-
-    def config(lowt):
-        zal = SimpleNamespace(mantle_eos=mantle, lowt_extension=lowt)
-        return SimpleNamespace(
-            params=SimpleNamespace(resume=False), interior_struct=SimpleNamespace(zalmoxis=zal)
-        )
-
-    with pytest.raises(Exception) as excinfo:
-        zmod.generate_spider_tables(config(True), str(tmp_path))
-    assert isinstance(excinfo.value, ValueError), repr(excinfo.value)
-    assert f'does not support the mantle EOS {mantle}' in str(excinfo.value)
-    built.assert_not_called()
-    off = 'resolver called' if mantle.startswith('PALEOS-API') else 'not found'
-    with pytest.raises(Exception, match=off) as excinfo:
-        zmod.generate_spider_tables(config(False), str(tmp_path))
-    assert 'does not support' not in str(excinfo.value)
-    assert built.call_count >= 1 if mantle.startswith('PALEOS-API') else built.call_count == 0
-
-
 def test_a_removed_paleos_api_table_is_built_again(tmp_path, monkeypatch):
     """A PALEOS-API table removed after its entry was resolved is built again by the next
     check; a build that leaves no table is reported as not built, never as a download."""
@@ -1150,102 +1104,6 @@ def test_a_removed_paleos_api_table_is_built_again(tmp_path, monkeypatch):
         zmod.check_zalmoxis_eos_files(layers, fresh())
     assert str(excinfo.value).startswith('PALEOS-API tables not built:')
     assert 'proteus get' not in str(excinfo.value)
-
-
-@pytest.mark.parametrize('case', ['missing_file', 'old_zalmoxis', 'ready'])
-def test_require_paleos_tables_checks_the_lowt_extension_at_start_up(
-    tmp_path, monkeypatch, case
-):
-    """With the switch on, a missing extension file or an installed Zalmoxis whose table
-    generator has no solid_lowt_file stops the run before any solve, naming the file or the
-    Zalmoxis; with both present the check passes."""
-    import zalmoxis.eos_export
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    monkeypatch.setattr(
-        zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path)
-    )
-    config = _require_config('PALEOS:MgSiO3')
-    config.interior_struct.zalmoxis.lowt_extension = True
-    if case != 'missing_file':
-        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text('extension')
-
-    def new_api(eos_file, n_P=150, solid_lowt_file=None):
-        raise AssertionError('must not be called')
-
-    def old_api(eos_file, n_P=150):
-        raise AssertionError('must not be called')
-
-    api = old_api if case == 'old_zalmoxis' else new_api
-    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', api)
-    if case == 'ready':
-        assert zmod.require_paleos_tables(config, str(tmp_path)) is None
-        assert (tmp_path / zmod.LOWT_EXTENSION_FILE).is_file()
-        return
-    exc = zmod.ZalmoxisMissingEOSFilesError if case == 'missing_file' else RuntimeError
-    with pytest.raises(exc) as err:
-        zmod.require_paleos_tables(config, str(tmp_path))
-    want = zmod.LOWT_EXTENSION_FILE if case == 'missing_file' else 'installed Zalmoxis'
-    assert want in str(err.value) and 'solid' in str(err.value)
-
-
-def _lowt_on(tmp_path, monkeypatch, registry, mantle, resume=False):
-    """Config with the switch on and a table generator that must not be called."""
-    import zalmoxis.eos_export
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    def new_api(eos_file, n_P=150, solid_lowt_file=None):
-        raise AssertionError('must not be called')
-
-    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', new_api)
-    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lambda: registry)
-    config = _require_config(mantle, resume=resume)
-    config.interior_struct.zalmoxis.lowt_extension = True
-    return zmod, config
-
-
-def _passes_start_up(zmod, config, outdir):
-    try:
-        result = zmod.require_paleos_tables(config, str(outdir))
-    except Exception as err:  # the check must pass, not stop the run
-        pytest.fail(f'the start-up check stopped the run: {err!r}')
-    assert result is None
-
-
-def test_require_paleos_tables_lets_a_resume_with_kept_tables_skip_the_extension(
-    tmp_path, monkeypatch
-):
-    """A resumed run that keeps its P-S tables needs no extension file; without kept tables
-    the same resume stops on the missing file."""
-    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    zmod, config = _lowt_on(
-        tmp_path, monkeypatch, _paleos_registry(tmp_path), 'PALEOS:MgSiO3', resume=True
-    )
-    kept = tmp_path / 'kept'
-    _seed_tables(kept / 'data' / 'spider_eos', 'P_max=3.500000e+11_nP=8')
-    assert not (tmp_path / zmod.LOWT_EXTENSION_FILE).exists()
-    _passes_start_up(zmod, config, kept)
-    with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=zmod.LOWT_EXTENSION_FILE):
-        zmod.require_paleos_tables(config, str(tmp_path / 'bare'))
-
-
-def test_require_paleos_tables_ignores_the_switch_for_a_mantle_without_paleos_tables(
-    tmp_path, monkeypatch
-):
-    """A Wolf and Bower 2018 mantle builds no PALEOS tables, so the switch asks for no
-    extension file at start-up; a PALEOS mantle with the same registry stops."""
-    registry = _paleos_registry(tmp_path)
-    registry['WolfBower2018:MgSiO3'] = {'eos_file': str(tmp_path / 'mgsio3.dat')}
-    zmod, config = _lowt_on(tmp_path, monkeypatch, registry, 'WolfBower2018:MgSiO3')
-    _passes_start_up(zmod, config, tmp_path)
-    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
-    with pytest.raises(
-        zmod.ZalmoxisMissingEOSFilesError, match=zmod.LOWT_EXTENSION_FILE
-    ) as err:
-        zmod.require_paleos_tables(config, str(tmp_path))
-    assert 'lowt_extension is on' in str(err.value)
 
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
@@ -4823,7 +4681,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
-        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', MagicMock())
+        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', _write_masks)
 
         result = zalmoxis_wrapper.generate_spider_tables(config, str(outdir))
         assert result is not None
@@ -4965,6 +4823,16 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 _UNIFIED = object()
 
 
+def _write_masks(**kw):
+    """Write both phase masks with the EOS properties."""
+    from pathlib import Path
+
+    directory = Path(kw['output_dir'])
+    directory.mkdir(parents=True, exist_ok=True)
+    for phase in ('solid', 'melt'):
+        (directory / f'valid_mask_{phase}.dat').write_text('NEW')
+
+
 def _generate_tables_stubbed(
     tmp_path,
     monkeypatch,
@@ -4975,14 +4843,16 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
+    write_masks=True,
+    phases=(None, None),
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
     current code builds (the result is None when ``run`` is False).
 
-    ``entry`` replaces the registry entry at run time (None removes it),
-    ``melt_calls`` records melting-curve setup calls, and ``on_build`` is
-    called when the phase-boundary build starts."""
+    ``entry`` replaces the registry entry at run time (None removes it), ``phases`` gives the
+    paths of the solid and liquid tables, ``melt_calls`` records melting-curve setup calls,
+    and ``on_build`` is called when the phase-boundary build starts."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -4999,7 +4869,7 @@ def _generate_tables_stubbed(
         'load_zalmoxis_material_dictionaries',
         lambda: {} if current is None else {'PALEOS:MgSiO3': current},
     )
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: (None, None))
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: phases)
     calls = [] if melt_calls is None else melt_calls
 
     def _curves(**kw):
@@ -5016,11 +4886,12 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
+        Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
         for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     bounds = MagicMock(side_effect=_write_bounds)
-    tables = MagicMock()
+    tables = MagicMock(side_effect=_write_masks if write_masks else None)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', bounds)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
 
@@ -5028,19 +4899,19 @@ def _generate_tables_stubbed(
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.lookup_nP = 8
-    config.interior_struct.zalmoxis.lookup_nS = 8
+    config.interior_struct.zalmoxis.lookup_nS = 6
     config.planet.mass_tot = mass_tot
     config.params.resume = resume
     key = zmod._ps_cache_key(
         P_max=150e9 * mass_tot + 200e9,
         nP=8,
-        nS=8,
+        nS=6,
         mzf=0.8,
         layout='unified',
         mantle_eos='PALEOS:MgSiO3',
         eos_file=str(eos),
-        solid_eos=None,
-        liquid_eos=None,
+        solid_eos=phases[0],
+        liquid_eos=phases[1],
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -5049,7 +4920,12 @@ def _generate_tables_stubbed(
 def _seed_tables(eos_dir, marker):
     eos_dir.mkdir(parents=True, exist_ok=True)
     (eos_dir / '.cache_info.txt').write_text(marker)
-    for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+    for name in (
+        'solidus_P-S.dat',
+        'liquidus_P-S.dat',
+        'valid_mask_solid.dat',
+        'valid_mask_melt.dat',
+    ):
         (eos_dir / name).write_text('OLD')
 
 
@@ -5128,7 +5004,7 @@ def test_resume_keeps_run_tables_after_a_settings_change(tmp_path, monkeypatch, 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
-    stored = key.replace('_nS=8_', '_nS=16_')
+    stored = key.replace('_nS=6_', '_nS=16_')
     assert stored != key
     _seed_tables(run_eos, stored)
 
@@ -5417,317 +5293,30 @@ def test_dissolved_h2_excludes_the_share_trapped_in_the_solid_mantle():
     assert dissolved_h2_mass({}) == pytest.approx(0.0, abs=0.0)
 
 
-_PS_COMMON = dict(
-    P_max=3.5e11,
-    nP=8,
-    nS=8,
-    mzf=0.8,
-    layout='unified',
-    mantle_eos='PALEOS:MgSiO3',
-    eos_file='/d/u.dat',
-    solid_eos='/d/s.dat',
-    liquid_eos='/d/l.dat',
-)
-
-
-def _ps_lowt_common(tmp_path):
-    """_PS_COMMON with a solid table on disk, as the extension requires."""
-    solid = tmp_path / 's.dat'
-    solid.write_text('# PALEOS solid\n1e5 300 1 2\n')
-    return {**_PS_COMMON, 'solid_eos': str(solid)}
-
-
-def test_ps_cache_key_without_lowt_extension_is_unchanged():
-    """No extension file gives the key of a call without the argument, so caches stay valid."""
-    from proteus.interior_struct.zalmoxis import _ps_cache_key
-
-    base = _ps_cache_key(**_PS_COMMON, generator='g')
-    assert _ps_cache_key(**_PS_COMMON, generator='g', lowt_file=None) == base
-    assert base.startswith('P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=')
-
-
-def test_ps_cache_key_follows_lowt_extension_path_and_content(tmp_path):
-    """The extension adds its path and a digest of its content to the key."""
-    from proteus.interior_struct.zalmoxis import _ps_cache_key
-
-    common = _ps_lowt_common(tmp_path)
-    a, b = tmp_path / 'a.dat', tmp_path / 'b.dat'
-    a.write_text('# ext 1\n1 2 3\n')
-    b.write_text('# ext 1\n1 2 3\n')
-    base = _ps_cache_key(**common, generator='g')
-    key_a = _ps_cache_key(**common, generator='g', lowt_file=str(a))
-    assert key_a != base
-    assert key_a == _ps_cache_key(**common, generator='g', lowt_file=str(a))
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(b)) != key_a
-    a.write_text('# ext 1\n1 2 4\n')
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) != key_a
-
-
-def test_ps_cache_key_with_the_extension_follows_the_solid_table_data(tmp_path):
-    """With the extension the key changes with the data of the PALEOS solid table at the same
-    path, not with its header; without the extension only the path enters the key."""
-    from proteus.interior_struct.zalmoxis import _ps_cache_key
-
-    common = _ps_lowt_common(tmp_path)
-    solid = tmp_path / 's.dat'
-    ext = tmp_path / 'a.dat'
-    ext.write_text('# ext\n1 2 3\n')
-    on = _ps_cache_key(**common, generator='g', lowt_file=str(ext))
-    off = _ps_cache_key(**common, generator='g')
-    solid.write_text('# PALEOS solid, new header\n1e5 300 1 2\n')
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(ext)) == on
-    solid.write_text('# PALEOS solid\n1e5 300 1 3\n')
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(ext)) != on
-    assert _ps_cache_key(**common, generator='g') == off
-
-
-def _zalmoxis_ps_tables(
-    eos_file,
-    solidus_func,
-    liquidus_func,
-    P_range=(1e5, 200e9),
-    n_P=150,
-    n_S=150,
-    output_dir=None,
-    solid_eos_file=None,
-    liquid_eos_file=None,
-    solid_lowt_file=None,
-):
-    """Signature of zalmoxis.eos_export.generate_spider_eos_tables with the extension."""
-
-
-def _lowt_stubbed_run(
-    tmp_path,
-    monkeypatch,
-    *,
-    lowt,
-    write_ext=True,
-    tables=None,
-    twophase=True,
-    registry=True,
-    inputs=None,
-):
-    """generate_spider_tables on a unified PALEOS entry with stubbed generators."""
-    from unittest.mock import create_autospec
-
-    import zalmoxis.eos_export
-    import zalmoxis.melting_curves
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    solid, liquid = tmp_path / 'solid.dat', tmp_path / 'liquid.dat'
-    solid.write_text('solid')
-    liquid.write_text('liquid')
-    if write_ext:
-        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text('extension')
-    entry = {
-        'format': 'paleos_unified',
-        'eos_file': str(solid),
-    }
-    monkeypatch.setattr(
-        zmod,
-        'load_zalmoxis_material_dictionaries',
-        lambda: {'PALEOS:MgSiO3': entry} if registry else {},
-    )
-    pair = (str(solid), str(liquid)) if twophase else (None, None)
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: pair)
-    monkeypatch.setattr(
-        zalmoxis.melting_curves,
-        'get_solidus_liquidus_functions',
-        lambda **kw: (None, lambda P: 3000.0),
-    )
-    monkeypatch.setattr(zalmoxis.melting_curves, 'derive_solidus_from_liquidus', lambda f, m: f)
-
-    def _bounds(**kw):
-        from pathlib import Path
-
-        Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
-            (Path(kw['output_dir']) / name).write_text('NEW')
-
-    tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables
-    if inputs is not None:
-        monkeypatch.setattr(zmod, '_ps_table_inputs', inputs)
-    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', _bounds)
-    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
-    config = MagicMock()
-    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
-    config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
-    config.interior_struct.zalmoxis.lookup_nP = 8
-    config.interior_struct.zalmoxis.lookup_nS = 8
-    config.interior_struct.zalmoxis.lowt_extension = lowt
-    config.planet.mass_tot = 1.0
-    config.params.resume = False
-    out = zmod.generate_spider_tables(config, str(tmp_path / 'run'))
-    return out, tables, zmod
-
-
-def test_generate_spider_tables_passes_the_extension_only_when_on(tmp_path, monkeypatch):
-    """With the switch on, the solid extension next to the solid table reaches the generator."""
-    out, tables, zmod = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True)
-    kw = tables.call_args.kwargs
-    assert kw['solid_lowt_file'] == str(tmp_path / zmod.LOWT_EXTENSION_FILE)
-    assert out is not None
-
-
-def test_generate_spider_tables_without_the_extension_passes_no_argument(tmp_path, monkeypatch):
-    """With the switch off, the generator call is the one an older Zalmoxis accepts."""
-    _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False)
-    assert 'solid_lowt_file' not in tables.call_args.kwargs
-    assert tables.call_count == 1
-
-
-def test_lowt_extension_without_its_file_is_an_error(tmp_path, monkeypatch):
-    """The switch on and no extension file stops the table build instead of ignoring the switch."""
-    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
-
-    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
-        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, write_ext=False)
-    assert not (tmp_path / 'run' / 'data' / 'spider_eos' / 'temperature_solid.dat').exists()
-
-
-def test_ps_cache_key_ignores_the_header_of_the_extension(tmp_path):
-    """A new header line (a generation time) on the same data keeps the key; new data changes it."""
-    from proteus.interior_struct.zalmoxis import _ps_cache_key
-
-    common = _ps_lowt_common(tmp_path)
-    a = tmp_path / 'a.dat'
-    # Vary the size on each write because both file timestamps can stay the same.
-    a.write_text('# Generated: 1\n1 2 3\n')
-    key = _ps_cache_key(**common, generator='g', lowt_file=str(a))
-    a.write_text('# Generated: 22\n1 2 3\n')
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) == key
-    a.write_text('# Generated: 22\n1 2 44\n')
-    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) != key
-
-
-def test_cache_marker_of_the_run_follows_the_switch(tmp_path, monkeypatch):
-    """In one run folder the switch sequence off, on, on, off builds, rebuilds, reuses and
-    rebuilds the tables, and the off key returns to its first value."""
-    calls, keys = [], []
-    for lowt in (False, True, True, False):
-        _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=lowt)
-        calls.append(tables.call_count)
-        keys.append((tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt').read_text())
-    assert calls == [1, 1, 0, 1]
-    assert keys[0] != keys[1] == keys[2] and keys[3] == keys[0]
-    assert keys[0].split('_eos=')[0] == keys[1].split('_eos=')[0]
-
-
-def test_lowt_extension_without_the_two_phase_tables_is_an_error(tmp_path, monkeypatch):
-    """The extension needs the PALEOS solid and liquid tables next to it."""
-    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
-
-    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
-        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, twophase=False)
-    out, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False, twophase=False)
-    assert tables.call_count == 1 and out is not None
-
-
-def test_lowt_extension_with_a_zalmoxis_without_the_argument_is_an_error(tmp_path, monkeypatch):
-    """A Zalmoxis whose table generator has no solid_lowt_file stops the build with its name."""
-
-    def old_api(
-        eos_file,
-        solidus_func,
-        liquidus_func,
-        P_range=None,
-        n_P=150,
-        n_S=150,
-        output_dir=None,
-        solid_eos_file=None,
-        liquid_eos_file=None,
-    ):
-        raise AssertionError('must not be called')
-
-    with pytest.raises(Exception) as exc:
-        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, tables=old_api)
-    assert exc.type is RuntimeError, f'{exc.type.__name__}: {exc.value}'
-    assert 'whose generate_spider_eos_tables takes solid_lowt_file' in str(exc.value)
-    out, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False)
-    assert tables.call_count == 1
-
-
-@pytest.mark.parametrize('path', ['registry', 'inputs'])
-def test_lowt_extension_that_cannot_act_warns(tmp_path, monkeypatch, caplog, path):
-    """The switch on with a mantle EOS that has no PALEOS P-S tables is reported on both early
-    returns (no registry entry; _ps_table_inputs refuses); with the switch off nothing is."""
-    from proteus.interior_struct import zalmoxis as zmod
-
-    def refuse(*a):
-        raise zmod._NoPSTables('neither unified nor 2phase')
-
-    kw = {'registry': False} if path == 'registry' else {'inputs': refuse}
-    for lowt in (True, False):
-        caplog.clear()
-        root = tmp_path / str(lowt)
-        root.mkdir()
-        with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
-            out, tables, _ = _lowt_stubbed_run(root, monkeypatch, lowt=lowt, **kw)
-        assert out is None and tables.call_count == 0
-        warned = any(
-            'lowt_extension = true has no effect' in r.getMessage() for r in caplog.records
-        )
-        assert warned is lowt
-
-
-def test_missing_extension_file_stops_before_the_cache_key(tmp_path, monkeypatch):
-    """The file check comes before the cache key, which would read the missing file."""
-    from proteus.interior_struct import zalmoxis as zmod
-    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
-
-    def key_built(**kw):
-        raise ZalmoxisMissingEOSFilesError('key built')
-
-    monkeypatch.setattr(zmod, '_ps_cache_key', key_built)
-    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
-        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, write_ext=False)
-    assert not (tmp_path / zmod.LOWT_EXTENSION_FILE).exists()
-
-
-def test_default_pressure_columns_skip_the_clinoenstatite_band():
-    """For 1 Earth mass and the default table size, no P-S column lies between 6.746 and 7.0 GPa.
-
-    The documented interpolation bound of the low-temperature extension (2.65 % between the two
-    lowest entropy nodes) holds on these columns only: inside that band the extension row at
-    6.918 GPa crosses the clinoenstatite boundary and the error reaches 19 %. A change of the
-    default P_max or lookup_nP that moves a column into the band fails here.
-    """
-    from types import SimpleNamespace
-
-    from proteus.config._struct import Zalmoxis
-    from proteus.interior_struct.zalmoxis import _ps_p_max
-
-    p_max = _ps_p_max(SimpleNamespace(planet=SimpleNamespace(mass_tot=1.0)))
-    cols = np.linspace(1e5, p_max, Zalmoxis().lookup_nP)
-    assert p_max == pytest.approx(3.5e11)
-    assert not np.any((cols > 6.746e9) & (cols < 7.0e9))
-    assert np.any(np.isclose(cols, 6.7458e9, rtol=1e-4))
-
-
 def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, monkeypatch):
-    """Contract with the installed zalmoxis.eos_export.generate_spider_eos_tables: when it has
-    solid_lowt_file, every keyword PROTEUS passes with the switch on is one of its parameters;
-    when it lacks it, PROTEUS stops the build with the RuntimeError that names solid_lowt_file."""
-    real = pytest.importorskip('zalmoxis.eos_export').generate_spider_eos_tables
-    params = inspect.signature(real).parameters
-    if 'solid_lowt_file' in params:
-        _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True)
-        passed = set(tables.call_args.kwargs)
-        assert 'solid_lowt_file' in passed
-        assert passed <= set(params), passed - set(params)
-        assert len(tables.call_args.args) <= len(params)
-    else:
-        with pytest.raises(Exception) as exc:
-            _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, tables=real)
-        assert exc.type is RuntimeError, repr(exc.value)
-        assert 'whose generate_spider_eos_tables takes solid_lowt_file' in str(exc.value)
+    """Both table generators of the installed zalmoxis.eos_export can take the call that PROTEUS
+    makes, and get the solid and the liquid PALEOS table and the resolution of the config."""
+    export = pytest.importorskip('zalmoxis.eos_export')
+    bounds_signature = inspect.signature(export.generate_spider_phase_boundaries)
+    tables_signature = inspect.signature(export.generate_spider_eos_tables)
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    phases = tuple(str(tmp_path / f'{phase}.dat') for phase in ('solid', 'liquid'))
+    for path in phases:
+        open(path, 'w').close()
+    _, bounds, tables, _ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, phases=phases
+    )
+    for mock, signature in ((bounds, bounds_signature), (tables, tables_signature)):
+        call = mock.call_args
+        passed = signature.bind(*call.args, **call.kwargs).arguments
+        assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
+        assert passed['n_P'] == 8
+        if mock is tables:
+            assert passed['n_S'] == 6
 
 
-def test_ps_cache_key_golden_digest_without_extension():
-    """Without the extension the key is the golden string, and another EOS path changes only
-    its digest."""
+def test_ps_cache_key_golden_digest():
+    """The key is the golden string, and another EOS path changes only its digest."""
     from proteus.interior_struct.zalmoxis import _ps_cache_key
 
     common = dict(
@@ -5742,138 +5331,11 @@ def test_ps_cache_key_golden_digest_without_extension():
         liquid_eos='/d/l.dat',
     )
     expected_key = 'P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=PALEOS-MgSiO3-077d71466450_gen=g'
-    computed_key = _ps_cache_key(**common, generator='g', lowt_file=None)
+    computed_key = _ps_cache_key(**common, generator='g')
     assert computed_key == expected_key
     other = _ps_cache_key(**{**common, 'eos_file': '/d/v.dat'}, generator='g')
     prefix = expected_key.split('077d71466450')[0]
     assert other != expected_key and other.startswith(prefix) and other.endswith('_gen=g')
-
-
-def test_resumed_run_with_switch_changed_keeps_old_tables_and_resume_key_has_extension(
-    tmp_path, monkeypatch, caplog
-):
-    """A resumed run with lowt_extension toggled keeps existing tables while resume key tracks extension."""
-    from proteus.interior_struct.zalmoxis import _ps_resume_key, generate_spider_tables
-
-    # First, run with switch off to generate tables and cache marker.
-    out, tables, zmod = _lowt_stubbed_run(
-        tmp_path,
-        monkeypatch,
-        lowt=False,
-    )
-    assert out is not None
-    run_dir = tmp_path / 'run'
-    eos_dir = run_dir / 'data' / 'spider_eos'
-    assert (eos_dir / 'solidus_P-S.dat').exists()
-    old_marker = (eos_dir / '.cache_info.txt').read_text().strip()
-
-    # Now configure a resumed run with the switch turned on.
-    config = MagicMock()
-    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
-    config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
-    config.interior_struct.zalmoxis.lookup_nP = 8
-    config.interior_struct.zalmoxis.lookup_nS = 8
-    config.interior_struct.zalmoxis.lowt_extension = True
-    config.planet.mass_tot = 1.0
-    config.params.resume = True
-
-    # A resumed run keeps the existing tables, does not call the generator, and warns.
-    tables.reset_mock()
-    with caplog.at_level(logging.WARNING):
-        resumed_out = generate_spider_tables(config, str(run_dir))
-    assert any('ignores the changed settings' in r.getMessage() for r in caplog.records)
-    assert resumed_out is not None
-    assert resumed_out['eos_dir'] == str(eos_dir)
-    assert tables.call_count == 0
-
-    # The resume key includes the extension and differs from the old marker.
-    entry = {'format': 'paleos_unified', 'eos_file': str(tmp_path / 'solid.dat')}
-    mat_dicts = {'PALEOS:MgSiO3': entry}
-    resume_k = _ps_resume_key(config, 'PALEOS:MgSiO3', entry, mat_dicts)
-    assert resume_k != old_marker
-    assert resume_k.startswith('P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=')
-    # Because lowt_extension=True, the cache key digest reflects the extension file.
-    assert old_marker.split('_eos=')[1] != resume_k.split('_eos=')[1]
-
-
-def test_data_digest_reads_a_table_once_until_it_changes(tmp_path, monkeypatch):
-    """The digest of an unchanged table file is read once; new content, also at the same size,
-    gives the new digest."""
-    import os
-    from pathlib import Path
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    f = tmp_path / 't.dat'
-    f.write_text('# header\n1 2 3\n')
-    reads, read_bytes = [], Path.read_bytes
-    monkeypatch.setattr(Path, 'read_bytes', lambda self: reads.append(1) or read_bytes(self))
-    first = zmod._data_digest(str(f))
-    assert zmod._data_digest(str(f)) == first and len(reads) == 1
-    mtime = f.stat().st_mtime_ns
-    f.write_text('# header\n1 2 4\n')
-    os.utime(f, ns=(mtime + 10**9, mtime + 10**9))
-    assert zmod._data_digest(str(f)) != first and len(reads) == 2
-
-
-@pytest.mark.parametrize('swap', ['replace', 'rewrite'])
-def test_data_digest_follows_new_content_with_the_old_size_and_mtime(tmp_path, swap):
-    """A table replaced with os.replace, or rewritten in place, by content of the same size
-    with the old modification time gives the new digest."""
-    import os
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    f = tmp_path / 't.dat'
-    f.write_text('# header\n1 2 3\n')
-    first, st = zmod._data_digest(str(f)), f.stat()
-    new = tmp_path / 'new.dat' if swap == 'replace' else f
-    new.write_text('# header\n1 2 4\n')
-    os.utime(new, ns=(st.st_atime_ns, st.st_mtime_ns))
-    if swap == 'replace':
-        os.replace(new, f)
-    assert (f.stat().st_size, f.stat().st_mtime_ns) == (st.st_size, st.st_mtime_ns)
-    assert zmod._data_digest(str(f)) != first
-
-
-def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
-    """Over any two data contents of one size, the second written in place or with os.replace
-    under the old modification time, the memo gives the SHA-1 of the current data lines."""
-    hypothesis = pytest.importorskip('hypothesis')
-    given, settings = hypothesis.given, hypothesis.settings
-    st = pytest.importorskip('hypothesis.strategies')
-    import hashlib
-    import os
-    import tempfile
-    from pathlib import Path
-
-    from proteus.interior_struct import zalmoxis as zmod
-
-    chars = '0123456789 .e+-'
-    lines = st.lists(st.text(alphabet=chars, min_size=1, max_size=12), min_size=1, max_size=6)
-
-    def want(rows):
-        return hashlib.sha1('\n'.join(rows).encode()).hexdigest()
-
-    @settings(max_examples=200, deadline=None)
-    @given(lines, st.data(), st.booleans())
-    def _check(first, data, replace):
-        same = [st.text(alphabet=chars, min_size=len(x), max_size=len(x)) for x in first]
-        second = data.draw(st.tuples(*same).map(list))
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / 't.dat'
-            f.write_text('# header\n' + '\n'.join(first) + '\n')
-            assert zmod._data_digest(str(f)) == want(first)
-            old = f.stat()
-            new = Path(d) / 'new.dat' if replace else f
-            new.write_text('# header\n' + '\n'.join(second) + '\n')
-            os.utime(new, ns=(old.st_atime_ns, old.st_mtime_ns))
-            if replace:
-                os.replace(new, f)
-            assert (f.stat().st_size, f.stat().st_mtime_ns) == (old.st_size, old.st_mtime_ns)
-            assert zmod._data_digest(str(f)) == want(second)
-
-    _check()
 
 
 @pytest.mark.parametrize(
@@ -5902,3 +5364,303 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert isinstance(hf_row['T_magma'], float)
     # Edge case: the structure array itself is left as it was.
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
+
+
+@pytest.mark.parametrize('resume', [False, True])
+@pytest.mark.parametrize('missing', [('solid',), ('melt',), ('solid', 'melt')])
+def test_incomplete_paleos_masks_require_regeneration(
+    tmp_path, monkeypatch, resume, missing, caplog
+):
+    """An exact cache key cannot replace either phase mask, even on resume."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume, run=False)
+    _seed_tables(directory, key)
+    for phase in missing:
+        (directory / f'valid_mask_{phase}.dat').unlink(missing_ok=True)
+    out, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+    bounds.assert_called_once()
+    tables.assert_called_once()
+    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert out['solidus_path'] == str(directory / 'solidus_P-S.dat')
+    assert out['liquidus_path'] == str(directory / 'liquidus_P-S.dat')
+    assert not (directory / '.publish.lock').exists()  # only a shared grid takes the lock
+    assert 'missing validity mask' in caplog.text
+    if resume:
+        assert 'change the entropy' in caplog.text
+        assert 'no kept P-S entropy tables' not in caplog.text
+
+
+def test_resume_requires_both_masks_in_the_selected_directory(tmp_path, caplog):
+    """A cache pointer cannot supply one missing mask to a run directory. A read without a key
+    gives no warning: it only looks up the folder of the tables."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    local = tmp_path / 'data' / 'spider_eos'
+    shared = tmp_path / 'shared'
+    _seed_tables(local, 'local')
+    _seed_tables(shared, 'shared')
+    zmod._write_ps_cache_pointer(str(tmp_path), str(shared))
+
+    @hypothesis.given(st.integers(0, 15))
+    def check(bits):
+        """Check each combination of absent and present phase masks."""
+        for index, directory in enumerate((local, shared)):
+            for phase, name in enumerate(('solid', 'melt')):
+                mask = directory / f'valid_mask_{name}.dat'
+                if bits & (1 << (2 * index + phase)):
+                    mask.touch()
+                else:
+                    mask.unlink(missing_ok=True)
+        result = zmod._resumed_ps_tables(str(tmp_path), None)
+        expected = local if bits & 3 == 3 else shared if bits & 12 == 12 else None
+        assert (result is None) == (expected is None)
+        if expected is not None:
+            assert result['eos_dir'] == str(expected)
+
+    check()
+    assert 'validity mask' not in caplog.text
+
+
+@pytest.mark.parametrize('existing', [False, True])
+def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeypatch, existing):
+    """A writer without masks cannot publish an apparently complete cache."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    if existing:
+        _seed_tables(directory, 'other grid')
+    with pytest.raises(RuntimeError, match='validity masks'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, write_masks=False)
+    if existing:
+        assert (directory / '.cache_info.txt').read_text() == 'other grid'
+        assert (directory / 'solidus_P-S.dat').read_text() == 'OLD'
+    else:
+        assert not (directory / '.cache_info.txt').exists()
+
+
+@pytest.mark.parametrize('missing', ['solid', 'melt'])
+def test_partial_masks_leave_shared_cache_empty(tmp_path, monkeypatch, missing):
+    """A writer that omits one mask must leave no tables, marker or temporary directory."""
+    from pathlib import Path
+
+    def write_one_mask(**kw):
+        """Write only the other phase mask."""
+        phase = 'melt' if missing == 'solid' else 'solid'
+        (Path(kw['output_dir']) / f'valid_mask_{phase}.dat').write_text('NEW')
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    monkeypatch.setattr(__name__ + '._write_masks', write_one_mask)
+    with pytest.raises(RuntimeError, match='validity masks'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    assert directory.is_dir() and not directory.name.startswith('.gen-')
+    assert not list(directory.iterdir())
+
+
+def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypatch):
+    """A partial replacement must not leave the old grid available for resume."""
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def interrupt(src, dest):
+        """Stop after the first boundary file reaches the run directory."""
+        (Path(src) / 'solidus_P-S.dat').replace(Path(dest) / 'solidus_P-S.dat')
+        raise OSError('interrupted publication')
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(directory, 'other grid')
+    monkeypatch.setattr(zmod, '_publish_ps_tables', interrupt)
+    with pytest.raises(OSError, match='interrupted publication'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert (directory / 'liquidus_P-S.dat').read_text() == 'OLD'
+    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None) is None
+
+
+@pytest.mark.parametrize(
+    'defect',
+    [
+        None,
+        'other key',
+        'solidus_P-S.dat',
+        'liquidus_P-S.dat',
+        'valid_mask_solid.dat',
+        'valid_mask_melt.dat',
+        '.cache_info.txt',
+    ],
+)
+def test_shared_grid_published_during_generation(tmp_path, monkeypatch, defect):
+    """Keep the other writer's grid only if it is complete and has the requested key."""
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)
+
+    def publish():
+        """Supply a competing grid after the initial cache miss."""
+        (directory,) = (path for path in cache.iterdir() if not path.name.startswith('.gen-'))
+        _seed_tables(directory, 'other' if defect == 'other key' else key)
+        if defect and defect != 'other key':
+            (directory / defect).unlink()
+
+    result, bounds, _, _ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, on_build=publish
+    )
+    bounds.assert_called_once()
+    (directory,) = cache.iterdir()
+    assert result['eos_dir'] == str(directory)
+    assert (directory / '.cache_info.txt').read_text() == key
+    assert (directory / 'solidus_P-S.dat').read_text() == ('NEW' if defect else 'OLD')
+    assert (directory / 'liquidus_P-S.dat').is_file()
+    assert (directory / 'valid_mask_solid.dat').is_file()
+    assert (directory / 'valid_mask_melt.dat').is_file()
+
+
+@pytest.mark.parametrize('pointer', [False, True])
+def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog, pointer):
+    """A missing pointer must not hide the reason for a rebuild of the shared grid."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    mask = directory / 'valid_mask_melt.dat'
+    mask.unlink()
+    if not pointer:
+        (tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME).unlink()
+    caplog.clear()
+    _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
+    tables.assert_called_once()
+    assert mask.is_file()
+    assert caplog.text.count('missing validity mask') == 1
+    assert mask.name in caplog.text
+
+
+def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeypatch, caplog):
+    """A failed marker write prevents reuse but the current run can read the tables."""
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def refuse(path, text):
+        """Reject only the marker write."""
+        assert Path(path).name == '.cache_info.txt'
+        raise OSError('disk full')
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    monkeypatch.setattr(zmod, '_atomic_write_text', refuse)
+    result, _, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert Path(result['solidus_path']).read_text() == 'NEW'
+    assert not (Path(result['eos_dir']) / '.cache_info.txt').exists()
+    assert caplog.text.count('disk full') == 1
+    assert '.cache_info.txt' in caplog.text
+
+
+def test_shared_grid_keeps_a_directory_per_generator(tmp_path, monkeypatch):
+    """Changing the generator must leave the first grid available for reuse."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+
+    def generate(identity):
+        """Return the directory recorded for resume and the table generator."""
+        monkeypatch.setattr(zmod, '_ps_generator_identity', lambda: identity)
+        result, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        directory = result['eos_dir']
+        assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) == directory
+        return directory, tables
+
+    first, _ = generate('a')
+    second, _ = generate('b')
+    assert first != second
+    reused, tables = generate('a')
+    assert reused == first
+    tables.assert_not_called()
+
+
+def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
+    """No other writer can publish between the marker check and the new marker write."""
+    import fcntl
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    (directory / 'valid_mask_melt.dat').unlink()
+    marker = directory / '.cache_info.txt'
+    read = Path.read_text
+    write = zmod._atomic_write_text
+    checks = []
+
+    def locked():
+        """A shared probe succeeds unless the publisher holds an exclusive lock."""
+        with (directory / '.publish.lock').open('a') as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def check_read(path, *args, **kwargs):
+        """Check the last marker read before replacement."""
+        if path == marker and locked():
+            checks.append('read')
+        return read(path, *args, **kwargs)
+
+    def check_write(path, text):
+        """Check that the marker still belongs to this writer."""
+        assert locked()
+        checks.append('write')
+        write(path, text)
+
+    monkeypatch.setattr(Path, 'read_text', check_read)
+    monkeypatch.setattr(zmod, '_atomic_write_text', check_write)
+    _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, on_build=lambda: checks.append(locked())
+    )
+    assert checks == [False, 'read', 'write']
+    assert not locked()
+    assert marker.is_file()
+
+
+def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
+    """Warn once and publish the shared grid when the filesystem has no locks."""
+    import errno
+    import fcntl
+    import logging
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    lock = MagicMock(side_effect=OSError(errno.ENOLCK, 'No locks available'))
+    monkeypatch.setattr(fcntl, 'flock', lock)
+    with caplog.at_level(logging.WARNING):
+        result, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+
+    lock.assert_called_once()
+    (directory,) = cache.iterdir()
+    assert result['eos_dir'] == str(directory)
+    marker = directory / '.cache_info.txt'
+    assert marker.is_file()
+    assert marker.read_text() == key
+    for name in (
+        'solidus_P-S.dat',
+        'liquidus_P-S.dat',
+        'valid_mask_solid.dat',
+        'valid_mask_melt.dat',
+    ):
+        assert (directory / name).is_file()
+        assert (directory / name).read_text() == 'NEW'
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    warning = warnings[0]
+    assert str(directory) in warning
+    assert 'without a lock' in warning
+    assert 'No locks available' in warning
