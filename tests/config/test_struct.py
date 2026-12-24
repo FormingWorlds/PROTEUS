@@ -14,9 +14,13 @@ Testing standards:
 from __future__ import annotations
 
 import logging
+import traceback
 
 import pytest
+import tomlkit
+from helpers import PROTEUS_ROOT
 
+from proteus.config import read_config_object
 from proteus.config._struct import Struct, Zalmoxis
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -189,7 +193,7 @@ class TestZalmoxisMushyZoneWarning:
     """
 
     @staticmethod
-    def _warns(caplog, mantle_eos, mzf=0.8, core_eos='Seager2007:iron', ice_layer_eos=None):
+    def _warns(caplog, mantle_eos, mzf=0.8, core_eos='Seager2007:iron'):
         """Construct a zalmoxis Struct and report whether the no-effect
         warning fired for the given layer EOS at the given factor.
 
@@ -202,7 +206,6 @@ class TestZalmoxisMushyZoneWarning:
                 zalmoxis=Zalmoxis(
                     core_eos=core_eos,
                     mantle_eos=mantle_eos,
-                    ice_layer_eos=ice_layer_eos,
                     mushy_zone_factor=mzf,
                 ),
             )
@@ -230,22 +233,11 @@ class TestZalmoxisMushyZoneWarning:
         WolfBower2018 mantle above it does not make the setting inert."""
         assert not self._warns(caplog, 'WolfBower2018:MgSiO3', core_eos='PALEOS:iron')
 
-    def test_warning_silent_when_only_the_ice_layer_is_paleos(self, caplog):
-        """A PALEOS ice layer also honors the factor."""
-        assert not self._warns(
-            caplog,
-            'WolfBower2018:MgSiO3',
-            ice_layer_eos='PALEOS:H2O',
-        )
-
     def test_warning_fires_when_no_layer_is_paleos(self, caplog):
-        """Paired negative: with no PALEOS layer anywhere, the warning fires."""
-        assert self._warns(
-            caplog,
-            'WolfBower2018:MgSiO3',
-            core_eos='Seager2007:iron',
-            ice_layer_eos='Seager2007:H2O',
-        )
+        """Paired negative: with no PALEOS layer anywhere, the warning fires and names the
+        EOS of both layers."""
+        assert self._warns(caplog, 'WolfBower2018:MgSiO3', core_eos='Seager2007:iron')
+        assert 'core EOS Seager2007:iron and mantle EOS WolfBower2018:MgSiO3' in caplog.text
 
     def test_warning_tracks_the_factor_not_only_the_eos(self, caplog):
         """The warning depends on mushy_zone_factor < 1: at the sharp-boundary
@@ -362,11 +354,124 @@ def test_an_eos_component_with_a_space_or_a_non_finite_fraction_is_rejected(mant
         assert Struct(**kwargs).zalmoxis.mantle_eos == mantle
 
 
-@pytest.mark.parametrize('layer', ['core_eos', 'ice_layer_eos'])
-def test_a_core_or_ice_component_is_checked_like_a_mantle_component(layer):
-    """The core and ice layer EOS components follow the same format rule as the mantle."""
-    with pytest.raises(ValueError, match=f'`interior_struct.zalmoxis.{layer}` component'):
-        Struct(module='zalmoxis', zalmoxis=Zalmoxis(**{layer: 'PALEOS:H2O:foo'}))
+def test_a_core_component_is_checked_like_a_mantle_component():
+    """The core EOS components follow the same format rule as the mantle."""
+    with pytest.raises(ValueError, match='`interior_struct.zalmoxis.core_eos` component'):
+        Struct(module='zalmoxis', zalmoxis=Zalmoxis(core_eos='PALEOS:iron:foo'))
+    loaded = Struct(module='zalmoxis', zalmoxis=Zalmoxis(core_eos='PALEOS:iron:0.5'))
+    assert loaded.zalmoxis.core_eos == 'PALEOS:iron:0.5'
+
+
+@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
+def test_a_config_file_with_an_ice_layer_does_not_load(tmp_path, module):
+    """A config file that names an ice layer stops at load for each structure module, and
+    the message names the key and the setting that loads; the same file with "none" loads."""
+    text = (PROTEUS_ROOT / 'input' / 'all_options.toml').read_text()
+    line = 'ice_layer_eos         = "none"'
+    assert text.count(line) == 1
+    path = tmp_path / 'init_coupler.toml'
+    path.write_text(text)
+    assert read_config_object(path).interior_struct.zalmoxis.ice_layer_eos is None
+
+    doc = tomlkit.parse(text.replace(line, 'ice_layer_eos = "PALEOS:H2O"'))
+    doc['interior_struct']['module'] = module
+    doc['interior_struct']['zalmoxis']['mantle_mass_fraction'] = 0.4
+    path.write_text(tomlkit.dumps(doc))
+    with pytest.raises(Exception) as err:
+        read_config_object(path)
+    message = ''.join(traceback.format_exception(err.value))
+    assert "`interior_struct.zalmoxis.ice_layer_eos = 'PALEOS:H2O'` is not supported" in message
+    assert 'Set `ice_layer_eos = "none"` and `mantle_mass_fraction = 0`' in message
+
+
+def test_only_none_passes_as_ice_layer():
+    """Every TOML value of ``ice_layer_eos`` except the word "none" is refused, the empty
+    string, ``false`` and 0 included, also when it is set on a loaded config."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    loaded = Zalmoxis(ice_layer_eos='none')
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(
+        st.one_of(
+            st.sampled_from(['', 'None', 'NONE', 'PALEOS:H2O', 'Seager2007:H2O', 'H2O']),
+            st.booleans(),
+            st.integers(),
+            st.floats(allow_nan=True, allow_infinity=True),
+            st.text().filter(lambda t: t != 'none'),
+            st.lists(st.text()),
+        )
+    )
+    def _check(value):
+        with pytest.raises(ValueError, match='ice_layer_eos'):
+            Zalmoxis(ice_layer_eos=value)
+        with pytest.raises(ValueError, match='ice_layer_eos'):
+            loaded.ice_layer_eos = value
+
+    _check()
+    assert loaded.ice_layer_eos is None
+    assert Zalmoxis().ice_layer_eos is None
+
+
+_MGSIO3_MANTLES = [
+    'PALEOS:MgSiO3',
+    'PALEOS-2phase:MgSiO3',
+    'PALEOS-2phase:MgSiO3-highres',
+    'PALEOS-API:MgSiO3',
+    'Seager2007:MgSiO3',
+    'WolfBower2018:MgSiO3',
+    'RTPress100TPa:MgSiO3',
+    'Analytic:MgSiO3',
+]
+_OTHER_MANTLES = [
+    'PALEOS:H2O',
+    'PALEOS:iron',
+    'PALEOS-API:H2O',
+    'Seager2007:H2O',
+    'Chabrier:H',
+    'Analytic:MgFeSiO3',
+]
+
+
+@pytest.mark.parametrize('mantle', [*_OTHER_MANTLES, 'PALEOS:MgSiO3:0.9 + PALEOS:H2O:0.1'])
+def test_a_wet_mantle_that_is_not_mgsio3_is_refused(mantle):
+    """With ``dry_mantle = false`` the outgassing dissolves volatiles in molten silicate, so
+    water, hydrogen, iron, another silicate and a mixture with one of them do not load. The
+    same mantle loads dry, and wet where another structure module ignores the switch."""
+    with pytest.raises(ValueError, match='needs an MgSiO3 mantle') as err:
+        Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
+    assert f'`interior_struct.zalmoxis.mantle_eos = "{mantle}"`' in str(err.value)
+    dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=True))
+    assert dry.zalmoxis.mantle_eos == mantle
+    other = Struct(module='dummy', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
+    assert other.zalmoxis.dry_mantle is False
+
+
+def test_a_wet_mantle_loads_exactly_when_it_is_mgsio3():
+    """Over all mantle materials and all positive finite mass fractions, a wet mantle of one
+    component loads if and only if the material is MgSiO3."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    fraction = st.one_of(
+        st.none(), st.floats(min_value=0, exclude_min=True, allow_infinity=False)
+    )
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(st.sampled_from(_MGSIO3_MANTLES + _OTHER_MANTLES), fraction)
+    @hypothesis.example('PALEOS:H2O', 1.0)
+    @hypothesis.example('PALEOS:iron', 1.0)
+    @hypothesis.example('PALEOS:MgSiO3', 1.0)
+    def _check(material, x):
+        mantle = material if x is None else f'{material}:{x!r}'
+        zalmoxis = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
+        if material in _MGSIO3_MANTLES:
+            assert Struct(module='zalmoxis', zalmoxis=zalmoxis).zalmoxis.dry_mantle is False
+        else:
+            with pytest.raises(ValueError, match='needs an MgSiO3 mantle'):
+                Struct(module='zalmoxis', zalmoxis=zalmoxis)
+
+    _check()
+    assert Zalmoxis().dry_mantle is True
 
 
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():
