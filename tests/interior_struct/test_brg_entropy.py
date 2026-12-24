@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import signal
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from proteus.config._struct import Struct, Zalmoxis
 from proteus.interior_energetics.common import _SPIDER_EOS_PHASE_FILES
 from proteus.interior_struct import brg_entropy as brg
 from proteus.interior_struct import zalmoxis as zmod
+from proteus.utils import julia_env
 from tests import test_proteus as harness
 from tests.interior_struct.test_zalmoxis import (
     _PS_FILES,
@@ -601,6 +603,61 @@ def test_new_tables_that_cannot_move_leave_the_tables_of_the_run(
     assert _table_sets(tmp_path) == before and first['eos_dir'] in before
 
 
+def _in_a_job_that_gets(signum, action):
+    """Run ``action`` in a child process with the stop handlers of ``proteus start``; return the
+    exit code, negative for a process that the signal itself ended."""
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signum})
+            if signum in julia_env._HANDLERS:
+                signal.signal(signum, julia_env._HANDLERS[signum])
+            action()
+        except SystemExit as stop:
+            code = stop.code
+        finally:
+            os._exit(code)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+@pytest.mark.filterwarnings('ignore:This process.*fork:DeprecationWarning')
+@pytest.mark.parametrize('moved', [False, True], ids=['before', 'after'])
+@pytest.mark.parametrize(
+    'signum, code', [(signal.SIGTERM, 143), (signal.SIGKILL, -9)], ids=['sigterm', 'sigkill']
+)
+def test_a_job_that_a_signal_ends_between_the_moves_keeps_its_tables(
+    tmp_path, monkeypatch, overlay, signum, code, moved
+):
+    """A cluster ends a job by SIGTERM, then SIGKILL. When the signal comes just before or after
+    the new tables take the place of the old ones, the resume finds a complete set with its key:
+    the old one, or the new one. The next build replaces it and leaves no other folder."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    run, data, rename = str(tmp_path / 'run'), tmp_path / 'run' / 'data', os.rename
+    before = _table_sets(data / 'spider_eos')
+
+    def _stop(source, target):
+        if Path(source).name != 'new':
+            return rename(source, target)
+        if moved:
+            rename(source, target)
+        signal.raise_signal(signum)
+
+    def _build():
+        monkeypatch.setattr(zmod.os, 'rename', _stop)
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, mass_tot=1.2)
+
+    assert _in_a_job_that_gets(signum, _build) == code
+    assert (data / 'spider_eos').is_dir() is moved
+    assert zmod._resumed_ps_tables(run, None, 3.8e11 if moved else 3.5e11) == first
+    assert zmod.restored_ps_tables(run) == first['eos_dir']
+    assert (_table_sets(data / 'spider_eos') == before) is not moved
+    out, *_, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, mass_tot=1.4)
+    assert _table_sets(data / 'spider_eos')[out['eos_dir']][0] == key
+    assert [p.name for p in data.iterdir() if p.name[:5] != '.gen-'] == ['spider_eos']
+
+
 def test_shared_tables_get_their_key_last(tmp_path, monkeypatch, overlay):
     """Another run trusts a shared folder as soon as it has a key, so the key moves last."""
     monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
@@ -859,9 +916,9 @@ def test_a_resume_reads_the_first_complete_folder_of_the_run(tmp_path):
     """The folder of the run comes before the shared one, for the tables and for the entropy that
     their key names; one that lacks a file is passed over. A run without a folder has none."""
     run, shared = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
+    assert zmod.restored_ps_tables(str(tmp_path)) is None
     run.parent.mkdir()
     (run.parent / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
-    assert zmod.restored_ps_tables(str(tmp_path)) is None
     _seed_tables(run, _key('paleos'))
     _seed_tables(shared, _key('debye893'))
     assert zmod.restored_ps_tables(str(tmp_path)) == str(run)
@@ -891,6 +948,27 @@ def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared
     else:
         assert isinstance(raised, RuntimeError) and folders == []
         assert str(folder) in str(raised) and missing[0] in str(raised)
+
+
+@pytest.mark.parametrize('incomplete', [False, True])
+def test_a_resume_without_its_shared_folder_stops_with_the_path(tmp_path, overlay, incomplete):
+    """A run in a shared cache records the path of its tables. When that folder is gone, because
+    the run moved or the cache was emptied, the resume names the path and builds nothing. A
+    complete folder of the run itself is enough."""
+    cache, folder = tmp_path / 'emptied' / 'set', tmp_path / 'data' / 'spider_eos'
+    _write_record(tmp_path, 'brg_entropy = "paleos"')
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
+    if incomplete:
+        _seed_tables(folder, _key('paleos'))
+        (folder / 'density_melt.dat').unlink()
+    raised, folders = _resume_with(tmp_path, overlay, 'paleos')
+    assert isinstance(raised, RuntimeError) and folders == []
+    assert f"'{cache}': 'no such folder'" in str(raised)
+    assert ('density_melt.dat' in str(raised)) is incomplete
+    assert not cache.exists()
+    _seed_tables(folder, _key('paleos'))
+    assert _resume_with(tmp_path, overlay, 'paleos') == (None, [str(folder)])
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
