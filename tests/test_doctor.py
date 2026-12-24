@@ -1248,8 +1248,9 @@ class TestReleaseTagNote:
     def test_git_calls_of_the_check_are_read_only_with_a_timeout(self, tmp_path):
         """Every git call of the check of an editable clone behind its tag, the note's
         included, has the timeout of the note and is on the read-only list of the test git
-        guard, and the note costs at most 4 calls more than the check without a floor, which
-        gives no note: the top level, the branch, the tags and the ancestry of HEAD."""
+        guard, and the note costs at most 4 calls on the clone more than the check without a
+        floor, which gives no note: the top level, the branch, the tags and the ancestry of
+        HEAD. The branch of PROTEUS, which can pair the clone, costs at most 1 call."""
         checkout = tmp_path / 'MORS'
         commits = _tagged_module(checkout)
         git(checkout, 'reset', '-q', '--hard', commits[0])
@@ -1259,7 +1260,9 @@ class TestReleaseTagNote:
         assert all(argv[0] == 'git' for argv, _ in calls)
         assert [timeout for _, timeout in calls] == [_GIT_NOTE_TIMEOUT_S] * len(calls)
         assert [argv for argv, _ in calls if not git_call_is_read_only(argv[1:])] == []
-        assert 0 < len(calls) - len(plain) <= 4
+        on_clone = [argv for argv, _ in calls if str(checkout) in argv]
+        assert 0 < len(on_clone) - len(plain) <= 4
+        assert len(calls) - len(on_clone) <= 1
         assert 0 < _GIT_NOTE_TIMEOUT_S <= 30
 
     def test_check_keeps_the_index_of_a_clone_with_stale_stat_data(self, tmp_path):
