@@ -151,7 +151,7 @@ _JAX_NONVIABLE_LOGGED: bool = False
 
 
 def _clear_superliquidus_cache() -> None:
-    """Drop the cached super-liquidus solves (used by tests to avoid leakage).
+    """Drop the state of earlier runs in this process: super-liquidus solves and density seed.
 
     Also clears ``common._ANCHOR_CAP_WARNED``, the anchor-cap warnings that
     share the lifetime of these solves.
@@ -167,6 +167,7 @@ def _clear_superliquidus_cache() -> None:
     _SUPERLIQ_LAST_ANCHOR_FOR = None
     _SUPERLIQ_LAST_SURFACE = None
     _JAX_NONVIABLE_LOGGED = False
+    _density_cache['key'] = None  # no planet owns the seed
 
 
 def _log_jax_nonviable_once(
@@ -226,19 +227,15 @@ def _structure_cache_key(config):
     -------
     tuple
         Structural determinants of the interior solve. Built from the
-        total planet mass, the core/mantle fractions and the EOS of each
-        layer, fixed for a given planet across a trajectory, so the seed is
+        total planet mass and core/mantle fractions, all of which are
+        fixed for a given planet across a trajectory, so the seed is
         reused within one planet's evolution but never shared between
         two different planets solved in the same process.
     """
-    zc = config.interior_struct.zalmoxis
     return (
         config.planet.mass_tot,
         config.interior_struct.core_frac,
-        zc.mantle_mass_fraction,
-        zc.core_eos,
-        zc.mantle_eos,
-        zc.ice_layer_eos,
+        config.interior_struct.zalmoxis.mantle_mass_fraction,
     )
 
 
@@ -1599,6 +1596,12 @@ def load_zalmoxis_configuration(
             else {}
         ),
     }
+
+
+def _component_name(eos: str) -> str:
+    """Registry name of a layer with 1 component: ``PALEOS:iron`` for `` PALEOS:iron:1``. A
+    mixture (``+``) stays as it is, because its mass fractions are part of the layer."""
+    return eos if '+' in eos else _strip_fraction_tokens(eos.strip())
 
 
 def _zalmoxis_jax_structure_viable(
@@ -3388,8 +3391,9 @@ def zalmoxis_solver(
     # This enables phi(r)-weighted volatile blending inside the Zalmoxis ODE.
     # Skipped when dry_mantle=True: the structure solver then uses only
     # the canonical mantle EOS tables.
-    mantle_eos = config.interior_struct.zalmoxis.mantle_eos
-    if config.interior_struct.zalmoxis.dry_mantle:
+    zc = config.interior_struct.zalmoxis
+    core_eos, mantle_eos = _component_name(zc.core_eos), _component_name(zc.mantle_eos)
+    if zc.dry_mantle:
         volatile_profile = None
         log.debug(
             'Structure solver: dry_mantle=True, skipping VolatileProfile '
@@ -3426,7 +3430,7 @@ def zalmoxis_solver(
     # from the dry EOS string load_zalmoxis_configuration saw.
     if volatile_profile is not None:
         config_params['layer_eos_config']['mantle'] = extend_mantle_eos_with_volatiles(
-            config_params['layer_eos_config']['mantle'], volatile_profile
+            mantle_eos, volatile_profile
         )
         config_params['mushy_zone_factors'] = _build_mushy_zone_factors(
             config_params['layer_eos_config'],
@@ -3465,8 +3469,7 @@ def zalmoxis_solver(
     # A solve that JAX takes with temperature_arrays gets no callable and, below, no density
     # seed: the seed is in process memory, so a restarted run would solve from another start.
     _use_jax_active = bool(config_params.get('use_jax'))
-    zc = config.interior_struct.zalmoxis
-    _layers = (zc.core_eos, mantle_eos, zc.ice_layer_eos)
+    _layers = (core_eos, mantle_eos, zc.ice_layer_eos)
     _jax_viable = _zalmoxis_jax_structure_viable(mat_dicts, *_layers)
     # Surface a JAX->numpy fallback once from the PROTEUS side (see helper).
     if _use_jax_active and not _jax_viable:
@@ -3477,7 +3480,7 @@ def zalmoxis_solver(
     if _use_jax_active and _jax_viable and volatile_profile is not None and not _wet_jax_viable:
         log.debug(
             'The Zalmoxis JAX path does not take this VolatileProfile; '
-            'the structure is solved on numpy, from the density seed.'
+            'the solve is expected on numpy.'
         )
     _drop_callable = (
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable
@@ -3488,7 +3491,7 @@ def zalmoxis_solver(
     elif temperature_function is not None:
         _source = 'external temperature_function'
     else:
-        _source = f'internal {config_params.get("temperature_mode")!r} mode dispatch'
+        _source = f'internal {config_params["temperature_mode"]!r} mode dispatch'
     log.debug('Structure-solve T source: %s.', _source)
 
     if config.interior_struct.zalmoxis.global_miscibility:
@@ -3764,7 +3767,6 @@ def zalmoxis_solver(
 
         _r_ref, _T_ref = temperature_arrays
         _T_ref_cmb = float(_T_ref[0])
-        _core_eos, _mantle_eos = map(_strip_fraction_tokens, _layers[:2])
         _mzf = config.interior_struct.zalmoxis.mushy_zone_factor
         _sol_f, _liq_f = (
             melt_funcs
@@ -3815,7 +3817,7 @@ def zalmoxis_solver(
                 if _rho is not None and not np.isfinite(_rho):
                     _rho = None
             else:
-                _eos_here = _core_eos if _core[_i] else _mantle_eos
+                _eos_here = core_eos if _core[_i] else mantle_eos
                 _rho = _calc_rho(
                     _P,
                     mat_dicts,
