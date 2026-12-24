@@ -2,7 +2,8 @@
 
 A resumed run equals the uninterrupted run only when each value that outlives a pass of the
 main loop is restored, or cannot change a result. The tests read the source of ``src/proteus``
-and collect the attributes that it writes on ``Proteus``, ``Interior_t`` and ``Atmos_t``.
+and collect the attributes that it writes on ``Proteus``, ``Interior_t`` and ``Atmos_t``, with
+the defaults in the 3 class bodies.
 
 Contract clauses:
 
@@ -136,6 +137,10 @@ def _state_writes(source):
     for top in ast.parse(source).body:
         cls = getattr(top, 'name', None)
         holders = {**_HOLDERS, 'self': cls if cls in SETTLED else None}
+        body = top.body if cls in SETTLED else []
+        defaults = [d for d in body if isinstance(d, (ast.Assign, ast.AnnAssign))]
+        for target in (t for d in defaults for t in getattr(d, 'targets', None) or [d.target]):
+            found.update((cls, n.id) for n in ast.walk(target) if isinstance(n, ast.Name))
         functions = [f for f in ast.walk(top) if isinstance(f, ast.FunctionDef)]
         for node in ast.walk(top):
             match node:
@@ -217,7 +222,5 @@ def g(interior_o, handler):
         ('Proteus', 'o'),
         ('Proteus', 'p'),
     }
-    others = (
-        'class Other:\n    y = 1\n    def f(self, *a):\n        self.x = other.y = 1\n        setattr(*a)'
-    )
+    others = 'class Other:\n    y = 1\n    def f(self, *a):\n        self.x = other.y = 1\n        setattr(*a)'
     assert _state_writes(others) == set()
