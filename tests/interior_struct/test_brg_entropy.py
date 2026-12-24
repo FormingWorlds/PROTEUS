@@ -645,11 +645,11 @@ def test_a_pointer_that_cannot_be_written_is_reported(tmp_path, monkeypatch, ove
     assert second['eos_dir'] in caplog.text and 'No space left on device' in caplog.text
 
 
-def _write_table(path, phases, cp_0=1100.0, gradient=None):
+def _write_table(path, phases, cp_0=1100.0, gradient=None, heat=None):
     """Write a synthetic PALEOS table on 12 nodes, with the entropies of PALEOS v2 at 4 of them.
 
     On node (i, j) in pressure and temperature, cp is ``cp_0`` + 40 i + 25 j [J/kg/K] and nabla_ad
-    is 0.2 + 0.01 i + 0.004 j + 0.003 i j, or the value of ``gradient`` for that node.
+    is 0.2 + 0.01 i + 0.004 j + 0.003 i j, or the value of ``heat`` or ``gradient`` for that node.
     """
     entropy = np.array(
         [[1930.3, 2700.0, 2900.0], [1527.3, 2280.0, 2480.0], [1380.0, 2136.6, 2360.0], [1300.0, 2040.0, 2205.9]]
@@ -660,7 +660,7 @@ def _write_table(path, phases, cp_0=1100.0, gradient=None):
     for i, (log_p, phase) in enumerate(zip((9.5, 10.5, 11.0, 11.3), phases)):
         for j, log_t in enumerate((3.0, 3.3, 3.4)):
             cp, nabla = cp_0 + 40 * i + 25 * j, 0.2 + 0.01 * i + 0.004 * j + 0.003 * i * j
-            nabla = (gradient or {}).get((i, j), nabla)
+            nabla, cp = (gradient or {}).get((i, j), nabla), (heat or {}).get((i, j), cp)
             state = (10**log_p, 10**log_t, 4500.0, 1.0e6, entropy[i, j], cp, 1050.0, 2.0e-5)
             lines.append(' '.join(map(str, (*state, nabla, phase))))
     path.write_text('\n'.join(lines) + '\n')
@@ -673,9 +673,10 @@ def _debye_cv(theta, T):
     return 9 * 5 * 8.314462618 / 0.100387 * (T / theta) ** 3 * integral
 
 
-def _accretion_functions(tmp_path, monkeypatch, gradient=None):
+def _accretion_functions(tmp_path, monkeypatch, gradient=None, heat=None):
     """The gradient and the 2 heat capacities, functions of P [Pa] and T [K], that the solver
-    passes to the accretion start. ``gradient`` replaces nabla_ad at nodes of the mantle table."""
+    passes to the accretion start. ``gradient`` replaces nabla_ad at nodes of the mantle table, and
+    ``heat`` cp at nodes of the iron table."""
     keys = ('T_cmb', 'T_surf_accr', 'U_differentiated', 'U_undifferentiated', 'Delta_T_accretion',
             'Delta_T_differentiation', 'Delta_T_adiabat')  # fmt: skip
     thermal = dict.fromkeys(keys, 3000.0) | {'core_state': 'liquid'}
@@ -690,7 +691,8 @@ def _accretion_functions(tmp_path, monkeypatch, gradient=None):
             ['solid-en'] + 2 * ['solid-brg'] + ['solid-ppv'],
             gradient=gradient,
         )
-        _write_table(tmp_path / 'paleos_iron.dat', 4 * ['solid-epsilon'], cp_0=800.0)
+        iron = tmp_path / 'paleos_iron.dat'
+        _write_table(iron, 4 * ['solid-epsilon'], cp_0=800.0, heat=heat)
 
     with patch('zalmoxis.energetics.initial_thermal_state', return_value=thermal) as state:
         _run_gate_solver(
@@ -714,6 +716,19 @@ def test_the_accretion_gradient_falls_back_where_the_table_has_no_positive_value
     edge = 0.2 + 0.01 + 0.004 * 2 + 0.003 * 2  # node (1, 2)
     assert nabla_ad(10**10.5, 1e4) == pytest.approx(edge, rel=1e-9)
     assert nabla_ad(10**8.0, 10**3.4) == pytest.approx(0.2 + 0.004 * 2, rel=1e-9)
+
+
+def test_the_accretion_heat_capacity_leaves_out_0_and_5000(tmp_path, monkeypatch):
+    """A node with cp = 0 or 5000 J/kg/K is not in the table, and a state next to it gets the
+    450 J/kg/K of iron. A small positive value stays, and the 10 nodes that remain are enough."""
+    heat = {(0, 0): 0.0, (3, 2): 5000.0, (0, 2): 0.5}
+    *_, cp_iron = _accretion_functions(tmp_path, monkeypatch, heat=heat)
+    assert cp_iron is not None, '10 nodes with a valid cp make no table'
+    assert cp_iron(10**9.5, 10**3.4) == pytest.approx(0.5, rel=1e-6)
+    assert cp_iron(10**10.5, 10**3.3) == pytest.approx(865.0, rel=1e-6)
+    # The next 2 states give 420 and 2965 J/kg/K when the nodes at 0 and 5000 stay in the table.
+    assert cp_iron(10**10.0, 10**3.0) == pytest.approx(450.0, rel=1e-12)
+    assert cp_iron(10**11.15, 10**3.4) == pytest.approx(450.0, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
