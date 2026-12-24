@@ -4,6 +4,7 @@ This module selects the entropy of bridgmanite and post-perovskite that Zalmoxis
 
 - A new run takes `interior_struct.zalmoxis.brg_entropy`.
 - A resumed run with PALEOS tables keeps [the entropy it was started with](../../How-to/usage_running.md#entropy-tables-on-resume), because the entropies in its snapshots match only these tables.
+- A resumed run that needs the PALEOS MgSiO$_3$ tables but has no pressure-entropy tables reads the value from its `init_coupler.toml`.
 - A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration, also on a resume.
 
 Zalmoxis explains [why it corrects the entropy](https://proteus-framework.org/Zalmoxis/Explanations/bridgmanite_entropy.html).
