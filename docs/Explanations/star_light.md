@@ -35,7 +35,7 @@ The figure shows 2 runs of one planet: 0.5 Earth masses at 1 au from a star of 1
 
 The gas scatters less of the redder light back to space, so the planet absorbs more of it and its magma ocean lives longer. The effect grows with time, because the heat from the interior falls and the light of the star becomes a larger part of the energy budget:
 
-| Melt in the mantle | Time with the colour of today [Myr] | Time with the colour at its age [Myr] | Ratio |
+| Melt in the mantle | Time with the colour of today (Myr) | Time with the colour at its age (Myr) | Ratio |
 |---|---|---|---|
 | 50 % | 0.482 | 0.488 | 1.01 |
 | 25 % | 2.143 | 2.384 | 1.11 |
