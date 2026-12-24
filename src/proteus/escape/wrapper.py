@@ -159,6 +159,14 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
     return rate * secs_per_year * float(dt)
 
 
+def has_air(hf_row: dict, min_thresh: float) -> bool:
+    """Whether the atmosphere holds at least ``min_thresh`` [kg], above 0, and every element
+    mass in it is finite and not negative."""
+    air = np.array([float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list])
+    valid = np.all(np.isfinite(air) & (air >= 0.0))
+    return bool(valid and air.sum() > 0.0 and air.sum() >= min_thresh)
+
+
 def clear_escape_rates(hf_row: dict) -> None:
     """Record a step on which escape removes nothing: zero rates and clamp fraction."""
     hf_row['esc_clamp_frac'] = 0.0
@@ -452,9 +460,8 @@ def run_escape(
     hf_row['esc_rate_state'] = state  # a module without a rate sets it to NO_RATE
     run_escape_module(config, hf_row, dirs, dt, stellar_track, atmosphere_only, atmos_o)
     threshold = mass_threshold(config, hf_row)
-    air_kg = escapable_mass(hf_row, 'outgas')
-    if not air_kg > 0.0 or air_kg < threshold:
-        hf_row['esc_rate_state'] = NO_RATE  # no air: the next step cannot start from this rate
+    if not has_air(hf_row, threshold):
+        hf_row['esc_rate_state'] = NO_RATE
     mean = mean_rates(hf_row, start)
 
     log.info(f'Bulk escape rate = {hf_row["esc_rate_total"]:.2e} kg s-1')
@@ -477,8 +484,8 @@ def run_escape(
     # escaping fractions see the elements it can remove.
     frozen_pxuv = atmosphere_only and reservoir == 'pxuv'
     elements = [e for e in element_list if e not in vap_element_list] if frozen_pxuv else None
-    if mean is not None and reservoir == 'pxuv':
-        elements = elements or element_list  # the request is the sum of the mean element rates
+    if config.escape.step_rate == 'mean' and reservoir == 'pxuv':
+        elements = elements or element_list  # the request is the sum of the positive rates
 
     max_frac = float(config.escape.step_max_frac)
 
@@ -494,7 +501,7 @@ def run_escape(
         rates=mean,
     )
     if hf_row['esc_rate_state'] == NO_RATE:
-        mean = None  # the step is refused
+        mean = None  # refused, or no valid air
 
     from proteus.outgas.trapping import unreachable_mass
 
@@ -574,14 +581,12 @@ def run_escape(
     if mean is None:
         check_reported_loss(hf_row, dt, max_frac, before_kg, elements)
     else:
-        reach = {e: min(kg, max(0.0, before[e] - locked[e])) for e, kg in held.items()}
-        if frozen_pxuv:
-            reach = {e: min(kg, plan['held_kg'].get(e, 0.0)) for e, kg in reach.items()}
+        gas_kg = plan['held_kg'] if frozen_pxuv else None
+        reach, size = loss_limits(before, locked, held, gas_kg)
         lost_kg = {e: share for e, (share, _) in parts.items()}
-        asked_kg = element_losses(mean, dt, reservoir, held)
-        asked_kg = {e: kg for e, kg in asked_kg.items() if np.isfinite(before[e])}
-        kept = max_frac / max(max_frac, hf_row['esc_clamp_frac'])
-        check_mean_loss(removed_kg, lost_kg, asked_kg, reach, before, kept)
+        ends = tuple(element_losses(r, dt, reservoir, held) for r in (start, hf_row))
+        cap = max_frac * sum(held.values())
+        check_mean_loss(removed_kg, lost_kg, ends, reach, size, cap)
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
 
@@ -919,6 +924,29 @@ def element_losses(rates: dict, dt: float, reservoir: str, held: dict) -> dict:
     return {e: kg * per_kg for e, kg in held.items()}
 
 
+def loss_limits(
+    before: dict, locked: dict, held: dict, gas_kg: dict | None = None
+) -> tuple[dict, dict]:
+    """``reach`` and ``size`` [kg] of :func:`proteus.escape.step_rate.check_mean_loss`.
+
+    Parameters
+    ----------
+    before, locked : dict
+        Total and unreachable mass of each element before the step [kg]. An element whose
+        total is not finite is left out, as escape does not change it.
+    held : dict
+        Mass of each element in the reservoir of the loss [kg].
+    gas_kg : dict or None
+        With the ``pxuv`` debit of a frozen atmosphere, the mass of each element in the gases
+        [kg]; this debit takes no more than they hold and never raises a total.
+    """
+    size = {e: max(kg, held.get(e, 0.0)) for e, kg in before.items() if np.isfinite(kg)}
+    reach = {e: min(kg, before[e] - locked[e]) for e, kg in held.items() if e in size}
+    if gas_kg is not None:
+        reach = {e: max(0.0, min(kg, gas_kg.get(e, 0.0))) for e, kg in reach.items()}
+    return reach, size
+
+
 def calc_new_elements(
     hf_row: dict,
     dt: float,
@@ -979,8 +1007,8 @@ def calc_new_elements(
             (:func:`proteus.outgas.common.o_trace_others` on the totals after the step),
             so O drops by its escape share only.
         rates : dict or None
-            Escape rates that set the escaping composition under ``pxuv``, and the loss
-            without ``esc_mass`` [kg s-1]; None means those of ``hf_row``.
+            Escape rates that set the escaping composition under ``pxuv`` [kg s-1]; None
+            means those of ``hf_row``. The mass that they ask for goes in ``esc_mass``.
 
     Returns
     -------
@@ -1028,12 +1056,11 @@ def calc_new_elements(
     # With `outgas.vapourise=True` the rock-forming elements can take a share of
     # the outflow, diluting what is available to H/C/N/O/S. This depends on the
     # selected reservoir (outgas vs bulk).
-    rates = hf_row if rates is None else rates
-    emr = escaping_fractions(rates, reservoir, res, M_vols)
+    emr = escaping_fractions(hf_row if rates is None else rates, reservoir, res, M_vols)
 
     # total escaped mass over dt [kg]
     if esc_mass is None:
-        esc_mass = float(rates.get('esc_rate_total', 0.0)) * secs_per_year * float(dt)
+        esc_mass = float(hf_row.get('esc_rate_total', 0.0)) * secs_per_year * float(dt)
     esc_mass = float(esc_mass)
 
     # compute new TOTAL inventories; O last, since its exemption reads the others

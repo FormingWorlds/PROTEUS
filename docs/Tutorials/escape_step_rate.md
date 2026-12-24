@@ -36,7 +36,7 @@ The parts that matter here are:
         scheme = "el"            # energy-limited escape
 ```
 
-The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and the star causes almost the whole change of the escape rate: from 40 to 200 Myr the XUV flux falls by 28 %, and the planet and its atmosphere change the rate by 0.6 %. On a planet that cools, the atmosphere changes too, and the mean rate can be the worse choice ([the delay of the atmosphere](../Explanations/outgas.md#the-delay-of-the-atmosphere)).
+The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and the star causes almost the whole change of the escape rate (step 3 checks this). On a planet that cools, the atmosphere changes too, and the mean rate can be the worse choice ([the delay of the atmosphere](../Explanations/outgas.md#the-delay-of-the-atmosphere)).
 
 ## Step 2: run the planet 3 times
 
@@ -96,6 +96,18 @@ The first line is the reference with steps of 1 Myr. Steps this short make the c
 With steps of 20 Myr, the end rate loses 1.8 % too little and the mean rate 0.3 % too much.
 The mean loses too much because the rate falls on a curve that lies below the straight line between the 2 rates.
 
+The energy-limited rate is proportional to the XUV flux of the star. The rate divided by this flux therefore shows what the planet and its atmosphere change:
+
+```python
+run = runs['mean'][runs['mean']['Time'].between(4.0e7, 2.05e8)]
+flux, planet = run['F_xuv'], run['esc_rate_total'] / run['F_xuv']
+print(f"star {100 * (flux.min() / flux.max() - 1):.0f} %, planet {100 * (planet.max() / planet.min() - 1):.1f} %")
+```
+
+```text
+star -28 %, planet 0.6 %
+```
+
 ## Step 4: check one step by hand
 
 The column `esc_rate_total` holds the rate at the end of each step, and `esc_step_kg` the mass that the step lost.
@@ -140,7 +152,7 @@ The error of the mean rate comes mostly from the first step, from 40 to 60 Myr: 
 
 ## Step 6: try it yourself
 
-- Check the reference: add `variant('tutorial_escape_fine_end', 'end', 1.0e6)`, run it and compare it with `fine`. The end rate loses 0.11 % less.
+- Check the reference: write a 4th configuration with `variant('tutorial_escape_fine_end', 'end', 1.0e6)`, run it, add `'fine_end'` to the names in `runs` and repeat step 3. The end rate loses 0.11 % less.
 - Set the step to 1.0e7 yr with both rules. The error of the end rate falls to 1.0 %, about half. The error of the mean rate falls to 0.08 %, about a quarter.
 - Set `scheme = "dispatcher"` in `[escape.zephyrus]`, together with `reservoir = "pxuv"` in `[escape]`. The other escape scheme, `"el"`, does not accept this reservoir. Each element then has its own mean rate. The dispatcher is another escape model, so make its own reference with short steps.
 - Add a giant impact (see [Giant impacts with a partial re-melt](giant_impact_remelt.md)). The step that ends with the impact uses the end rate alone.

@@ -2252,7 +2252,7 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
         fill = {k: -1.0 if k in ESCAPE_NOT_EVALUATED_KEYS else 0.0 for k in fillable}
         filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
         hf_all = pd.concat([hf_all, filled], axis=1)
-        if not set(fillable).isdisjoint(RATE_KEYS):
+        if any(key in fill for key in RATE_KEYS):
             hf_all['esc_rate_state'] = NO_RATE  # no step starts from a filled escape rate
 
     backfill = [k for k in GetHelpfileDiagnosticKeys() if k not in hf_all.columns]

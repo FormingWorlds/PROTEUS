@@ -106,7 +106,7 @@ def _escaped(step_rate, rate, times):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_a_rate_that_falls_linearly_to_zero_is_booked_exactly():
+def test_a_rate_that_falls_linearly_to_zero_is_booked_exactly(validation_plot):
     """A rate r0 (1 - t/T) over uneven steps loses r0 T / 2 (analytical) to 1e-12.
 
     The last step ends at a rate of 0 and still books half of its first rate. The end rate
@@ -121,6 +121,31 @@ def test_a_rate_that_falls_linearly_to_zero_is_booked_exactly():
 
     assert _escaped('mean', rate, times) == pytest.approx(exact, rel=1e-12)
     assert _escaped('end', rate, times) < 0.9 * exact
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 3.8))
+        ax.plot(times / 1e6, rate(times) / 1e6, '-', label='prescribed rate')
+        for step_rate, style in (('mean', '--'), ('end', ':')):
+            mass = [_escaped(step_rate, rate, times[: i + 1]) for i in range(1, len(times))]
+            used = np.diff(mass, prepend=0.0) / (np.diff(times) * secs_per_year)
+            ax.stairs(
+                used / 1e6,
+                times / 1e6,
+                baseline=None,
+                ls=style,
+                lw=2,
+                label=f'{step_rate} rate',
+            )
+        ax.set_xlabel('Time [Myr]')
+        ax.set_ylabel(r'Escape rate [$10^6$ kg s$^{-1}$]')
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'escape_step_rate_linear')
 
 
 @pytest.mark.reference_pinned
@@ -697,41 +722,52 @@ def test_the_default_gives_the_stored_values_bit_for_bit(reservoir, frozen):
     assert ('esc_rate_total' in stored[-1]) == (reservoir == 'bulk' and not frozen)  # refused
 
 
-def _check(lost, booked=None, kept=1.0):
+RIGHT_LOSS = {'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}
+
+
+def _check(lost, booked=None, cap=1.0e13, reach_n=0.0):
     """The check for elements that ask for 3e9, 1e9, 9e9 and 0 kg, with 7e9 kg of C in reach."""
-    asked = {'H': 3.0e9, 'O': 1.0e9, 'C': 9.0e9, 'N': 0.0}
-    reach = {'H': 1.0e12, 'O': 1.0e12, 'C': 7.0e9, 'N': 0.0}
+    start = {'H': 2.0e9, 'O': 1.0e9, 'C': 10.0e9, 'N': 0.0}
+    end = {'H': 4.0e9, 'O': 1.0e9, 'C': 8.0e9, 'N': 0.0}
+    reach = {'H': 1.0e12, 'O': 1.0e12, 'C': 7.0e9, 'N': reach_n}
     booked = sum(lost.values()) if booked is None else booked
-    return check_mean_loss(booked, lost, asked, reach, dict.fromkeys(asked, 1.0e12), kept)
+    size = dict.fromkeys([*start, 'Si'], 1.0e12)
+    return check_mean_loss(booked, lost, (start, end), reach, size, cap)
 
 
 @pytest.mark.physics_invariant
 def test_the_mean_loss_passes_with_the_cap_the_reach_and_a_raised_total():
     """The loss of each element is the capped mean request or all it can reach; a total that
-    rose to its trapped mass counts as no loss of that element and lowers the booked mass."""
-    assert _check({'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}) is None
-    assert _check({'H': 1.5e9, 'O': 0.5e9, 'C': 4.5e9, 'N': 0.0}, kept=0.5) is None
-    assert _check({'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9, 'N': -2.0e9}) is None
+    rises to its trapped mass counts as a negative loss and lowers the booked mass."""
+    assert _check(RIGHT_LOSS) is None
+    assert _check({'H': 1.5e9, 'O': 0.5e9, 'C': 4.5e9, 'N': 0.0}, cap=6.5e9) is None
+    assert _check(RIGHT_LOSS | {'N': -2.0e9}, reach_n=-2.0e9) is None
     assert _check({'H': 3.0e9 + 4.0, 'O': 1.0e9 - 1.0, 'C': 7.0e9}) is None  # round-off
 
 
 @pytest.mark.parametrize(
     'wrong',
-    [{'H': 2.9e9}, {'H': 3.1e9}, {'H': 1.0e9, 'O': 3.0e9}, {'H': np.nan}, {'C': 9.0e9}]
-    + [{'N': 10.0}, {'O': 1.0e9 - 10.0}],
-    ids=['too_small', 'too_large', 'swapped', 'nan', 'beyond_reach', 'no_request', 'small'],
+    [{'H': 2.9e9}, {'H': 3.1e9}, {'H': 1.0e9, 'O': 3.0e9}, {'C': 9.0e9}, {'O': 1.0e9 - 10.0}]
+    + [{'N': n} for n in (10.0, -2.0e9, np.nan, -np.inf)],
 )
 @pytest.mark.physics_invariant
 def test_a_loss_other_than_the_mean_stops_the_run(wrong):
-    """1 element with a wrong loss stops the run, also when the booked mass follows it."""
-    right = {'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}
+    """1 element with a wrong loss, a gain or a loss that is not a number stops the run, also
+    when the booked mass follows it."""
     with pytest.raises(RuntimeError, match='but the mean of'):
-        _check(right | wrong)
+        _check(RIGHT_LOSS | wrong)
     with pytest.raises(RuntimeError, match='but the mean of'):
-        _check({e: kg for e, kg in right.items() if e != 'O'})  # an element left out
+        _check(RIGHT_LOSS | wrong, booked=1.1e10)
+
+
+@pytest.mark.physics_invariant
+def test_a_missing_element_or_a_wrong_booked_mass_stops_the_run():
+    """The check wants a loss for each element that asks for one, and their sum in the ledger."""
+    with pytest.raises(RuntimeError, match='but the mean of'):
+        _check({'H': 3.0e9, 'C': 7.0e9})
     for booked in (0.0, 1.0e10, 1.2e10, np.nan):
         with pytest.raises(RuntimeError, match='but the elements lost'):
-            _check(right, booked)
+            _check(RIGHT_LOSS, booked)
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])

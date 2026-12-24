@@ -71,48 +71,48 @@ def mean_rates(hf_row: dict, start: dict | None) -> dict | None:
 
 
 def check_mean_loss(
-    booked_kg: float, lost: dict, asked: dict, reach: dict, before: dict, kept: float
+    booked_kg: float, lost: dict, ends: tuple[dict, dict], reach: dict, size: dict, cap: float
 ) -> None:
     """Check that a step took the mean of the losses at its start and end rates.
 
-    Each element must lose the share ``kept`` of the mass that its mean rate asks for, or all
-    that escape can reach of it. An element whose total rose to its trapped mass lost nothing.
-    The slack for round-off is 1 kg plus 1e-12 of the element total before the step plus 1e-9
-    of the loss. The booked mass must equal the sum of the changes within the sum of the slacks.
+    Each element must lose the mean of its two losses in ``ends``, scaled down where their sum
+    exceeds ``cap``, or all that escape can reach of it. The booked mass must equal the sum of
+    the element losses. The slack for round-off is 1 kg plus 1e-12 of the mass that the loss
+    was subtracted from plus 1e-9 of the loss.
 
     Parameters
     ----------
     booked_kg : float
         Mass that the step books as escaped [kg].
     lost : dict
-        Mass that each element lost [kg]; negative where a total rose to its trapped mass.
-    asked : dict
-        Mass of each element that its mean rate asks for [kg].
+        Mass that each element lost [kg].
+    ends : tuple of dict
+        Mass of each element that the start rate and the end rate ask for over the step [kg].
     reach : dict
-        Mass of each element that escape can take on the step [kg].
-    before : dict
-        Total of each element before the step [kg].
-    kept : float
-        Share of the request that the cap lets through, in (0, 1] [1].
+        Mass of each element that escape can take [kg]; negative by the mass that the total
+        must rise to reach its trapped mass. An element with an unreadable total is absent.
+    size : dict
+        Largest inventory of each element that takes part in the step [kg], rock included.
+    cap : float
+        Largest mass that the step may remove [kg].
 
     Raises
     ------
     RuntimeError
         If an element or the booked mass misses its value, or one of them is not finite.
     """
-    slacks = 0.0
-    for e, kg in asked.items():
-        due = max(0.0, min(kept * kg, reach[e]))
+    asked = {e: 0.5 * (kg + ends[1][e]) for e, kg in ends[0].items()}
+    kept = min(1.0, cap / max(sum(asked.values()), 1e-300))
+    for e, most in reach.items():
+        due = min(kept * asked[e], most)
         gone = lost.get(e, 0.0)
-        slack = 1.0 + 1e-12 * abs(before[e]) + 1e-9 * due
-        slacks += slack
-        if not abs(max(0.0, gone) - due) <= slack:
+        if not abs(gone - due) <= 1.0 + 1e-12 * size[e] + 1e-9 * abs(due):
             raise RuntimeError(
                 f'Escape took {gone:.6e} kg of {e} on this step, but the mean of its start '
                 f'and end rates gives {due:.6e} kg.'
             )
-    total = max(0.0, sum(lost.values()))
-    if not abs(booked_kg - total) <= slacks:
+    total = max(sum(lost.values()), 0.0)
+    if not abs(booked_kg - total) <= 1.0 + 1e-12 * sum(size.values()) + 1e-9 * total:
         raise RuntimeError(
             f'Escape booked {booked_kg:.6e} kg on this step, but the elements lost '
             f'{total:.6e} kg at the mean of the start and end rates.'

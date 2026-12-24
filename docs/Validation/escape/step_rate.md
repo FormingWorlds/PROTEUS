@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the mass that escape takes in one step of a PROTEUS run (`src/proteus/escape/step_rate.py`). The escape rate changes while a step runs, for example because the star fades. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part is wrong, the mass of the atmosphere depends on the length of the steps. The rule itself is in [The escape rate over a step](../../Explanations/outgas.md#the-escape-rate-over-a-step).
+This page checks the mass that escape takes in the steps of a PROTEUS run (`src/proteus/escape/step_rate.py`) when the escape rate changes while a step runs, for example because the star fades. The tests prescribe 2 rates with a known integral: one falls exponentially, the other falls on a straight line until escape stops. They compare the escaped mass of the code with this integral. If this part is wrong, the mass of the atmosphere depends on the length of the steps. The rule itself is in [The escape rate over a step](../../Explanations/outgas.md#the-escape-rate-over-a-step).
 
 ## The error of the escaped mass falls with the square of the step
 
@@ -10,7 +10,7 @@ This page checks the mass that escape takes in one step of a PROTEUS run (`src/p
 
 **What it tests.** The planet loses mass at a rate $r_0\,e^{-t/\tau}$, with $r_0$ = 10$^6$ kg s$^{-1}$ and $\tau$ = 1 Myr. The test runs the escape step once over a length $\Delta t$ from 0.01 to 1 $\tau$ and reads the escaped mass. It repeats this for 1 step of 5 $\tau$, which does not resolve the rate. The test prescribes the bulk rate and checks the total mass. The share of each element has its own unit tests.
 
-**How we know the right answer.** Both rates have an exact integral over time. The mean of 2 rates is the trapezoid rule. Its relative error for the exponential rate is $\Delta t^2/(12\tau^2)$ for a short step, and that of the end rate is $\Delta t/(2\tau)$. For the step of 5 $\tau$, the exact integral gives an error of +153.4 % for the mean and -96.6 % for the end rate, so neither setting replaces a short step.
+**How we know the right answer.** The rate has an exact integral over time. The mean of 2 rates is the trapezoid rule. For a short step it takes a fraction $\Delta t^2/(12\tau^2)$ too much, and the end rate takes a fraction $\Delta t/(2\tau)$ too little. For the step of 5 $\tau$, the exact integral gives an error of +153.4 % for the mean and -96.6 % for the end rate, so neither setting replaces a short step.
 
 **Why it matters.** Old planets evolve slowly, so a run takes steps of 0.1 to 1 Myr. An error in the loss of each step adds up over the run and changes when the planet loses its atmosphere.
 
@@ -34,13 +34,18 @@ This page checks the mass that escape takes in one step of a PROTEUS run (`src/p
 
 **How we know the right answer.** The area under the line is $r_0\,T/2$. The mean of 2 rates gives this area exactly, whatever the lengths of the steps are.
 
-**Why it matters.** The last step before escape stops can be long, because the rate is small. This case has no plot, because the result is 1 number.
+**Why it matters.** The last step before escape stops can be long, because the rate is small.
+
+![Escape rate that falls on a straight line to zero, with the mass that each step takes at its end rate and at the mean rate](../../assets/validation/escape_step_rate_linear.svg#only-light){ width="80%" }
+![Escape rate that falls on a straight line to zero, with the mass that each step takes at its end rate and at the mean rate](../../assets/validation/escape_step_rate_linear_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the time and the y-axis the escape rate. The solid line is the prescribed rate, so the area under it is the exact mass. Each horizontal line is the rate that the code used for one step: the mass of the step divided by its length. The mean rates cross the solid line in the middle of each step, so the areas above and below the line cancel. The end rates lie below the line, and the last one is 0. The test passes when the sum over the 5 steps equals the exact mass.
 
 ??? info "Test details"
     - Reference: integral of a straight line (analytical).
-    - Tolerance: relative 1e-12 for the mean; the end rate must miss the mass by more than 10 %.
+    - Tolerance: relative 1e-12 for the mass with the mean; the end rate must miss it by more than 10 %.
     - Test id: `tests/escape/test_step_rate.py::test_a_rate_that_falls_linearly_to_zero_is_booked_exactly`
-    - Command: `pytest -m reference_pinned tests/escape/test_step_rate.py`
+    - Command: `pytest -m reference_pinned tests/escape/test_step_rate.py --validation-plots`
     - Last compared: 24 December 2026.
 
 ## What this page does not check yet
