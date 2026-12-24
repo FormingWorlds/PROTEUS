@@ -116,10 +116,8 @@ def read_mantle_mesh(config: Config, outdir: str, hf_row: dict) -> MantleProfile
 
     The structure module writes `<outdir>/data/zalmoxis_output.dat` with the
     columns `r [m]`, `P [Pa]`, `rho [kg m-3]`, `g [m s-2]`, `T [K]`, covering
-    the mantle only and ascending in radius. Zalmoxis adds a sixth column, the
-    silicate mass fraction, which is not read here. It is the same mesh the
-    Aragog backend reads, so the melt state computed here is anchored on the
-    structure the rest of the model sees.
+    the mantle only and ascending in radius. A sixth column (silicate mass
+    fraction) is ignored. Aragog reads the same file.
 
     The temperature column is deliberately dropped. It holds the structure
     solve's own temperature, whereas the adiabat integrated here is anchored at

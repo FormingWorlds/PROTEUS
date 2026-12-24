@@ -41,7 +41,7 @@ pair of files per available source.
 ## Structure profile
 
 Zalmoxis writes the mantle profile that Aragog reads to `data/zalmoxis_output.dat`.
-The file is plain text without a header, with 1 row for each node from the core-mantle boundary to the surface.
+The file is plain text with 1 row for each node from the core-mantle boundary to the surface, and without a header.
 
 | Column | Unit | Range | Meaning |
 |---|---|---|---|
@@ -52,10 +52,10 @@ The file is plain text without a header, with 1 row for each node from the core-
 | 5 | K | above 0 | Temperature of the structure solve |
 | 6 | 1 | above 0, at most 1 | [Silicate mass fraction](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of the density; 1 in a dry mantle |
 
-A file with columns 1 to 5 only is valid too: the dummy structure writes one, and a run stored with one still resumes.
+A file with columns 1 to 5 only is valid too: the dummy structure writes one, with a comment line at the top, and a run stored with one still resumes.
 Aragog then takes a silicate mass fraction of 1, until the next structure solve writes column 6.
 PROTEUS refuses a file with another number of columns or with a value of column 6 outside its range.
-A structure solve that writes such a file fails, and the run keeps the last valid structure.
+A structure solve that writes such a file fails, and the run keeps the last valid structure if it has one.
 
 ## Orbit snapshots
 
@@ -1371,7 +1371,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
 Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
 The heated mass of a full shell is its density times its volume.
-With `interior_struct.zalmoxis.dry_mantle = false`, the radiogenic power of Aragog uses the [silicate share](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of that mass.
+With `interior_struct.zalmoxis.dry_mantle = false`, the radiogenic power of the standard Aragog solver uses the [silicate share](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of that mass.
 With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
 

@@ -143,7 +143,7 @@ A run that resumes from a helpfile without `M_dissolved_target`, or with 0 in it
 
 With `dry_mantle = false` each solve also gives the silicate mass fraction of every mantle node, column 6 of the [structure profile](../output.md#structure-profile).
 Aragog heats only this part of the mass with the decay of the radioactive isotopes (see [The radiogenic heat of a wet mantle](../../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle)).
-The solve logs a warning when the silicate mass of the profile differs by more than 0.5 % from the mantle mass less its dissolved volatiles.
+The solve logs a warning when the silicate mass of the profile differs by more than 0.5 % from the mantle mass less the dissolved volatiles that the density holds.
 
 **The core mass that Zalmoxis returns**
 

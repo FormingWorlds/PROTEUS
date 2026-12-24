@@ -283,7 +283,7 @@ $$f = 1 - \sum_i \left(\phi\, w_{i,\mathrm{melt}} + (1-\phi)\, w_{i,\mathrm{soli
 
 with $\phi$ the melt fraction of the node from the melting curves, and $w_{i,\mathrm{melt}}$ and $w_{i,\mathrm{solid}}$ the mass fractions of volatile $i$ in the melt and in the solid. The density starts from the same mass fractions, so both hold the same volatiles. With `dry_mantle = true` the fraction is 1 at every node.
 
-**How large the effect is.** A molten mantle with 4.1 % of dissolved water gets 4.3 % more radiogenic heat without the fraction. This matters for the energy balance and hardly for the time at which the mantle freezes: radiogenic heat is a small part of the heat that the planet loses. Until 5 % of the mantle is melt it was 0.02 % of the heat lost in coupled runs of a planet of 1 Earth mass, and 0.16 % in runs of a planet of 3 Earth masses with 4.2 % of water.
+**How large the effect is.** A molten mantle with 4.1 % of dissolved water gets 4.3 % more radiogenic heat without the fraction. This matters for the energy balance and hardly for the time at which the mantle freezes: radiogenic heat is a small part of the heat that the planet loses. It was at most 0.16 % in the [coupled runs that were compared](../Validation/interior_struct/silicate_fraction.md#the-effect-in-coupled-runs).
 
 **Known limits.**
 
