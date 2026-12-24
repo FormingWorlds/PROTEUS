@@ -231,6 +231,7 @@ def test_second_tidal_call_within_a_step_keeps_the_energy(monkeypatch, loss, spi
     that spin and orbit lose, with the shape of the last call. The trial of the step leaves the
     Love numbers of that call in place."""
     run = Run(monkeypatch, loss, spin, 0.1)
+    run.row['M_planet'] = (1 + 1e-4) * MASS  # the orbit moves the mass M_int, without the air
     love = 3 * run.tides.get('planet', 'star').LNk
     calls = second_call(monkeypatch, run, np.vstack([MODES, (2, 2, 17)]), np.append(love, 1.0))
     if not table:
@@ -252,6 +253,33 @@ def test_second_tidal_call_within_a_step_keeps_the_energy(monkeypatch, loss, spi
     if not table or loss is cold:
         # The power of the last call is wrong by a factor of 2 or more
         assert taken > 2 * tidal_power(call, LAYERS) * dt * secs_per_year
+
+
+@pytest.mark.physics_invariant
+def test_energy_after_a_second_tidal_call_leaves_out_the_contraction(monkeypatch):
+    """The moment of inertia rises by 5 % in the step, which takes 50 times the tidal loss from
+    the spin at constant spin momentum S. The tidal loss is the integral of -spin dS less the
+    gain of the orbit, here with the mean spin of 40 equal substeps."""
+    run = Run(monkeypatch, cold, 1.7, 0.1)
+    second_call(monkeypatch, run, MODES, 3 * run.tides.get('planet', 'star').LNk)
+    entry = run.tides.get('planet', 'star')
+    entry.nmk, entry.LNk = entry.nmk[1:], entry.LNk[1:]
+    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: None)
+    monkeypatch.setattr(
+        'proteus.orbit.common.get_C_planet', lambda row, *_: row.update(C_int=1.05 * INERTIA)
+    )
+    run.config.orbit.solver.dt_max_yr = run.tides.dt_yr = 0.1
+    run.interior.dt = 4.0
+    row = run.row
+    spin, sma = 2 * np.pi / row['axial_period'], row['semimajorax']
+    momentum = INERTIA * spin
+    lost, _ = orbit_mod.follow_response(row, run.config, {}, run.tides, run.interior)
+    assert row['C_int'] == pytest.approx(1.05 * INERTIA, rel=1e-12)
+    spin_end = 2 * np.pi / row['axial_period']
+    from_spin = (momentum - row['C_int'] * spin_end) * (spin + spin_end) / 2
+    to_orbit = const_G * MSTAR * MASS * (row['semimajorax'] - sma) / (2 * sma**2)
+    assert lost == pytest.approx(from_spin - to_orbit, rel=5e-3)
+    assert INERTIA * spin**2 / 2 * (1 - 1 / 1.05) > 50 * lost
 
 
 @pytest.mark.physics_invariant

@@ -182,7 +182,8 @@ def follow_response(
 
     The step first runs with the Love numbers of the last tidal call. When a forcing
     frequency moves too far for them (``response_outdated``), the whole step runs again
-    with the loss of the planet as a function of frequency. The first run leaves no trace.
+    with the loss of the planet as a function of frequency. The first run leaves the orbit
+    unchanged; a second tidal call in it leaves its Love numbers.
     See "Response at the present rotation" in docs/Explanations/orbit.md. The parameters
     are those of ``evolve_orbit_star``.
 
@@ -194,8 +195,8 @@ def follow_response(
             replaces them (``advance_with_response``).
         response : ResponseTable or None
             Loss of the planet, ``tides_o.response`` where it exists and no impact came after
-            it; None for a step that kept the Love numbers, so a later step samples the
-            interior that it follows
+            it; None for a step that did not run again, so a later step samples the interior
+            that it follows, or if no loss could be sampled
     """
     interaction = tides_o.get(primary='planet', perturber='star')
     love, lost = interaction.LNk, []
