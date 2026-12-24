@@ -42,13 +42,15 @@ def tables(tmp_path_factory):
     found, before = {}, overlay.get_brg_entropy()
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-        for option in _OPTIONS:
-            overlay.set_brg_entropy(option)
-            outdir = tmp_path_factory.mktemp(option)
-            (outdir / 'data').mkdir()
-            written = zmod.generate_spider_tables(config, str(outdir))
-            found[option] = EntropyEOS(Path(written['eos_dir']))
-    overlay.set_brg_entropy(before)
+        try:
+            for option in _OPTIONS:
+                overlay.set_brg_entropy(option)
+                outdir = tmp_path_factory.mktemp(option)
+                (outdir / 'data').mkdir()
+                written = zmod.generate_spider_tables(config, str(outdir))
+                found[option] = EntropyEOS(Path(written['eos_dir']))
+        finally:
+            overlay.set_brg_entropy(before)
     return found
 
 
@@ -110,11 +112,10 @@ def test_a_mantle_of_uniform_temperature_conducts_almost_no_heat(tables, validat
             ax.axhline(y, color=ink, alpha=0.5, lw=0.8, label='limit' if y > 0 else None)
         ax.set_xlabel('Pressure [GPa]')
         ax.set_ylabel(r'Conductive flux [mW m$^{-2}$]')
-        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
+        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
         fig.tight_layout()
         fig.canvas.draw()  # places the legend
-        label, legend = ax.xaxis.label, ax.get_legend()
-        assert legend.get_window_extent().y1 < label.get_window_extent().y0
+        assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0
         return fig
 
     validation_plot(figure, 'interior_struct_brg_entropy_conduction')
@@ -146,16 +147,17 @@ def test_aragog_reads_the_solidus_at_the_written_solidus(tables, validation_plot
 
         fig, ax = plt.subplots(figsize=(6.5, 4.2))
         for name, e in error.items():
-            ax.plot(P[::100] / 1e9, e.reshape(200, 100).max(axis=1), label=name)
+            # The largest error of each 100 pressures, at the pressure where it occurs.
+            largest = e.reshape(-1, 100).argmax(axis=1) + np.arange(0, P.size, 100)
+            ax.plot(P[largest] / 1e9, e[largest], label=name)
         ax.axhline(5.0, color=plt.rcParams['text.color'], alpha=0.5, lw=0.8, label='limit')
         ax.set_xscale('log')
         ax.set_xlabel('Pressure [GPa]')
         ax.set_ylabel('Solidus error [K]')
-        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
+        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
         fig.tight_layout()
         fig.canvas.draw()  # places the legend
-        label, legend = ax.xaxis.label, ax.get_legend()
-        assert legend.get_window_extent().y1 < label.get_window_extent().y0
+        assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0
         return fig
 
     validation_plot(figure, 'interior_struct_brg_entropy_solidus')

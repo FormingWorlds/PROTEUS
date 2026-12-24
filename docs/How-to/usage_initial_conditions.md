@@ -147,11 +147,13 @@ liquidus at the binding depth.
     - `"zalmoxis"` or `"dummy"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
       with a liquidus derived from the PALEOS curve based on
-      Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021], and
-      Aragog builds its phase-property tables from PALEOS too. The solid tables hold the
+      Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021].
+      The solid tables hold the
       entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects.
-      `interior_struct.melting_dir` does not change the solve; Aragog with the
-      `"dummy"` structure still needs a value for it. A mixture (a `+` in
+      With `"zalmoxis"`, Aragog builds its phase-property files from PALEOS too. With
+      `"dummy"`, it takes them from the fetched Wolf & Bower (2018) set or
+      `interior_struct.eos_dir`, and `interior_struct.melting_dir` must have a value, which
+      does not change the solve. A mixture (a `+` in
       `mantle_eos`) follows its MgSiO$_3$ component, so a mixture with
       `PALEOS:MgSiO3` gets the tables of a `PALEOS:MgSiO3` mantle; a PALEOS
       mixture without an MgSiO$_3$ component gets the MgSiO$_3$ two-phase
@@ -161,8 +163,8 @@ liquidus at the binding depth.
       PALEOS (for example `"WolfBower2018:MgSiO3:0.9+PALEOS:H2O:0.1"`): the
       tables come from FWL_DATA (SPIDER also falls back to its own lookup
       data), Aragog also takes its phase-property files from that Wolf & Bower (2018) set or `interior_struct.eos_dir`, `interior_struct.melting_dir`
-      must be set (the run stops when it is unset, except for
-      `interior_energetics.module = "spider"` with `const_properties = true`),
+      must be set (the run stops when it is unset, except for `"zalmoxis"` or `"dummy"` with
+      `interior_energetics.module = "spider"` and `const_properties = true`),
       and PROTEUS derives `liquidus_P-S.dat` from that P-T curve.
 
     Aragog takes its thermodynamics and melt fraction from the P-S tables. With

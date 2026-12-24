@@ -50,9 +50,19 @@ A dummy atmosphere needs no atmosphere snapshot.
 
 ### Entropy tables on resume
 
-A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since. At its next structure solve PROTEUS compares the key of the tables with the key that the present settings give, and logs a warning with both when they differ. A run without a structure solve after the resume logs none.
-The entropy of bridgmanite follows the same rule: a run started with one value of `interior_struct.zalmoxis.brg_entropy` keeps it, and a warning says so when the configuration names the other value. PROTEUS reads the value from the key of the tables or, in a run without these tables, from `init_coupler.toml`. A run that names no value keeps the entropy of the PALEOS files (`"paleos"`). To change the entropy, start a new run.
-When a giant impact raises the upper pressure of the tables, PROTEUS makes new tables. They keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step.
+A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since.
+
+**Which bridgmanite entropy does the run use?** A run with PALEOS MgSiO$_3$ tables keeps the value of `interior_struct.zalmoxis.brg_entropy` it was started with. PROTEUS reads this value from the key of the tables or, in a run without these tables, from `init_coupler.toml`. A run that names no value keeps the entropy of the PALEOS files (`"paleos"`). A warning says so when the configuration names the other value. To change the entropy, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
+
+**When does this choice stop a resume?**
+
+- The tables that the run restores hold another bridgmanite entropy than the run uses, for example when the run folder and the shared cache (`PROTEUS_PS_CACHE_DIR`) hold tables of 2 entropies. PALEOS tables without a key count as `"paleos"`.
+- The run has no tables, and `init_coupler.toml` does not parse or holds an unknown value of `brg_entropy`. The error names the file.
+- The run needs `"debye893"` and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
+
+**When does PROTEUS compare the other settings?** The first time the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give. A warning gives both when they differ. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
+
+**What happens at a giant impact?** The impact raises the planet mass and with it the upper pressure of the tables, so PROTEUS makes new tables. They keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step.
 
 ### Time step limits on resume
 

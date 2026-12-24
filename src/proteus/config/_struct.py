@@ -179,11 +179,11 @@ class Zalmoxis:
         Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the
         run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which
         agrees with the measured entropy and with the Clausius-Clapeyron heat of melting
-        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). SPIDER energetics on
-        these tables needs ``'debye893'``: with ``'paleos'`` it can form a stable layer at
-        12 GPa that heats the mantle above. A resumed run keeps the entropy it was started
-        with, and logs a warning when this field differs. The default stops a run
-        that reads these tables when the installed Zalmoxis has no
+        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'``
+        for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at
+        12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy
+        it was started with, and logs a warning when this field differs. A run that needs
+        ``'debye893'`` stops when the installed Zalmoxis has no
         ``zalmoxis.eos.paleos_overlay``.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
