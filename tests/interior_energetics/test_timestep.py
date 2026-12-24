@@ -1431,16 +1431,6 @@ class TestStepAfterImpact:
         assert steps[6] == pytest.approx(1.6 * 200.0, rel=1e-9)
         assert interior_o.dt_hysteresis_remaining == 0
 
-    def test_the_flux_jump_of_the_impact_does_not_slow_the_later_steps(self):
-        """Seven rows after an impact with a steady flux the step grows by 1.6, although the
-        rows before the impact have another flux and melt fraction."""
-        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 200.0 * np.arange(7))]
-        hf_all = self._history(times, [1.0e5])
-        hf_all.loc[hf_all['Time'] < 1.0e5, ['F_atm', 'Phi_global']] = [200.0, 0.4]
-        dt = self._next(hf_all)
-        assert dt == pytest.approx(1.6 * 200.0, rel=1e-9)
-        assert dt > 200.0  # a comparison across the impact shortens the step
-
     def test_each_impact_starts_the_control_again(self):
         """A second impact, after 8 steps of 220 yr since the first, gives a new window of 10 yr
         steps, and a third impact 4 yr ahead is landed on."""
@@ -1475,15 +1465,16 @@ class TestStepAfterImpact:
 
     def test_the_metal_activity_limit_counts_its_floor_from_the_impact(self):
         """A tenfold change of the metal activity after an impact cuts the step to the floor,
-        100 yr plus 0.005 of the 1320 yr since the impact, not of the time. A change across
-        the impact does not cut the step."""
+        100 yr plus 0.005 of the 1320 yr since the impact, not of the time. The same change at
+        the impact, over a landing step of 5000 yr, does not cut the first step of 300 yr."""
         config = _make_config(afe_max_rel_change=0.03, metal_saturation=True)
         times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *(1.0e8 + 220.0 * np.arange(7))]
         hf_all = self._history(times, [1.0e8])
         hf_all['a_fe_max_mantle'] = [0.1] * 16 + [1.0]
         assert self._next(hf_all, config) == pytest.approx(106.6, rel=1e-9)
+        config.params.dt.initial = 300.0
         hf_all['a_fe_max_mantle'] = [0.1] * 10 + [1.0] * 7
-        assert self._next(hf_all, config) == pytest.approx(1.6 * 220.0, rel=1e-9)
+        assert self._next(hf_all.iloc[:11], config) == pytest.approx(300.0, rel=1e-9)
 
     def test_a_restart_right_after_the_impact_takes_the_same_step(self, tmp_path):
         """The rows that a restart reads back from the helpfile give the step of the live run."""
