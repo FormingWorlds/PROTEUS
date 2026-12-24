@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -3629,9 +3630,11 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path,
     # through the bare EOS dispatch.
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
-    assert rho_mock.call_count == cmb_index
-    for call in mixed_mock.call_args_list:
+    # The mocked mantle has another mass than the target, so a second solve spreads the water.
+    assert main_mock.call_count == 2
+    assert mixed_mock.call_count == 2 * (n - cmb_index)
+    assert rho_mock.call_count == 2 * cmb_index
+    for call in mixed_mock.call_args_list[n - cmb_index :]:
         assert call.kwargs['volatile_profile'] is kwargs['volatile_profile']
         # The blend evaluates the extended mantle mixture, so the
         # dissolved species is available to the per-shell fractions.
@@ -3685,11 +3688,11 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
             return float(t_arr[0])
         return float(np.interp(r, r_arr, t_arr))
 
-    calls = {'n': 0}
+    base = {}
 
     def _nan_first_blend(P, T, mixture, mats, sol, liq, interp, **kwargs):
-        calls['n'] += 1
-        if calls['n'] == 1:
+        # The first node blended is the base of the mantle, in each solve
+        if P == base.setdefault('P', P):
             return float('nan')
         return 3300.0 + 2.0e-8 * float(P) - 0.1 * (float(T) - 3000.0) + _MIXED_DENSITY_OFFSET
 
@@ -3711,7 +3714,7 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
 
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
+    assert mixed_mock.call_count == main_mock.call_count * (n - cmb_index)
 
     data = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
     rho_column = data[:, 2]
@@ -3728,6 +3731,96 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
     # Discrimination: the solver density and the blended fake differ by
     # far more than the tolerances above at the poisoned node.
     assert abs(solver_rho_cmb - rho_blend_next) > 0.5 * _MIXED_DENSITY_OFFSET
+
+
+def _mantle_scaled(factor: float) -> dict:
+    """``_plausible_model_results`` with the mantle mass scaled by ``factor``."""
+    model = _plausible_model_results()
+    core, m = model['cmb_mass'], model['mass_enclosed']
+    model['mass_enclosed'] = np.where(m > core, core + factor * (m - core), m)
+    return model
+
+
+def _run_wet(tmp_path, monkeypatch, main_results, water, **kwargs):
+    """Wet solve on the mocked structures with ``water`` [kg] in the melt; returns the main mock."""
+    r_arr, t_arr = _cooled_mantle_arrays(main_results[0])
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=main_results,
+        dry_mantle=False,
+        hf_extra={
+            'M_mantle_liquid': 4.0e24,
+            'M_mantle_solid': 1.0e24,
+            'H2O_kg_liquid': water,
+        },
+        **kwargs,
+    )
+    return main_mock
+
+
+@pytest.mark.physics_invariant
+def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
+    tmp_path, monkeypatch, caplog
+):
+    """The mocked mantle differs from the target mass, so the first solve misses the booked water
+    of 8e22 kg by more than 1 %. The second takes the mantle mass and the melt share that the
+    first found, and its fractions integrate to the booked mass on the same shells."""
+    from zalmoxis.mixing import compute_melt_fraction
+
+    model = _plausible_model_results()
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.zalmoxis'):
+        main_mock = _run_wet(tmp_path, monkeypatch, [model, model], 8.0e22)
+    profile = main_mock.call_args.kwargs['volatile_profile']
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    base = int(np.argmin(np.abs(model['mass_enclosed'] - model['cmb_mass'])))
+    phi = np.array(
+        [
+            compute_melt_fraction(P, np.interp(r, r_arr, t_arr), lambda P: 4e3, lambda P: 5e3)
+            for r, P in zip(model['radii'][base:], model['pressure'][base:])
+        ]
+    )
+    w = phi * profile.w_liquid['PALEOS:H2O'] + (1.0 - phi) * profile.w_solid['PALEOS:H2O']
+    held = np.sum(np.diff(model['mass_enclosed'][base:]) * 0.5 * (w[1:] + w[:-1]))
+    assert held == pytest.approx(8.0e22, rel=1e-6)
+
+    misses = [
+        float(re.search(r'structure: (\S+) off', r.getMessage()).group(1))
+        for r in caplog.records
+        if 'Dissolved volatiles in the structure' in r.getMessage()
+    ]
+    assert main_mock.call_count == len(misses) == 2
+    assert misses[0] > 0.01
+    assert misses[1] < 1e-6
+
+
+@pytest.mark.physics_invariant
+def test_a_structure_that_never_holds_the_booked_water_is_refused(tmp_path, monkeypatch):
+    """Structures whose mantle mass alternates by a factor of 1.5 miss the booked water in each
+    solve; after 1 solve and 3 new ones the solver raises and writes no structure file."""
+    results = [_mantle_scaled(f) for f in (1.0, 1.5, 1.0, 1.5, 1.0)]
+    with pytest.raises(RuntimeError, match='booked volatile mass after 4 solves'):
+        _run_wet(tmp_path, monkeypatch, results, 8.0e22)
+    assert (tmp_path / 'data' / 'zalmoxis_output.dat').stat().st_size == 0
+
+
+def test_global_miscibility_keeps_its_own_volatile_masses(tmp_path, monkeypatch):
+    """With global_miscibility the binodal solve sets the masses, so there is 1 solve and the
+    fractions stay those of the row, 8e22 / 4e24 = 0.02 of the melt."""
+
+    def _miscible(config):
+        config.interior_struct.zalmoxis.global_miscibility = True
+
+    model = _plausible_model_results()
+    miscible = MagicMock(return_value=model)
+    monkeypatch.setattr('zalmoxis.solver.solve_miscible_interior', miscible)
+    _run_wet(tmp_path, monkeypatch, [model], 8.0e22, config_edit=_miscible)
+    assert miscible.call_count == 1
+    profile = miscible.call_args.kwargs['volatile_profile']
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(0.02, rel=1e-12)
 
 
 def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path, monkeypatch):
