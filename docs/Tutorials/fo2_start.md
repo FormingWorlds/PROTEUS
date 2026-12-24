@@ -17,7 +17,8 @@ The first output row can differ from the set offset, because the default seed is
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Each run takes about 50 minutes on a workstation, on 1 thread.
+The numbers on this page come from runs with the PALEOS v2 tables and CALLIOPE 26.12.23.
+The two runs took 1.9 hours and 56 minutes on 2 different machines, each on 1 thread. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
 
 ## Step 1: the configuration
 
@@ -87,12 +88,12 @@ print(f"uncertainty of the derived offset: {s0['fO2_shift_uncertainty']:.1e} dex
 The run printed:
 
 ```text
-seed: 1.1315e+21 kg O, 1.3% of it in the atmosphere
-first row: IW-2.027 (start mode), IW-2.000 (fixed offset)
-uncertainty of the derived offset: 1.4e-03 dex
+seed: 1.1511e+21 kg O, 1.1% of it in the atmosphere
+first row: IW-2.054 (start mode), IW-2.000 (fixed offset)
+uncertainty of the derived offset: 1.7e-03 dex
 ```
 
-The fixed-offset run starts at IW$-$2. The start mode starts 0.027 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 4227 K.
+The fixed-offset run starts at IW$-$2. The start mode starts 0.054 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 3712 K.
 Almost all of this O is dissolved in the melt, mostly as water.
 `fO2_shift_uncertainty` says how far the derived offset can move while the budgets stay inside the solver tolerance; here it is small, so the O budget fixes the offset well.
 
@@ -113,11 +114,11 @@ The run printed:
 
 ```text
  melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
-          0.90       13077        -1.93          -2.00          4.0 / 4.3
-          0.50       54984        -1.10          -2.00          6.3 / 9.8
-          0.20       95704        +0.20          -2.00         15.7 / 19.4
-          0.05      344136        +2.20          -2.00         63.2 / 22.6
-end: t = 593412 yr, melt fraction 0.010; IW+3.03 against IW-2.00
+          0.90        3938        -1.92          -2.00          4.2 / 4.5
+          0.50       16515        -1.05          -2.00          6.6 / 10.9
+          0.20       33313        +0.43          -2.00         16.5 / 22.4
+          0.05      140455        +2.37          -2.00         72.0 / 27.7
+end: t = 266602 yr, melt fraction 0.010; IW+3.20 against IW-2.00
 ```
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
@@ -137,14 +138,14 @@ print(f"fixed offset: O_kg_total from {fixed['O_kg_total'].iloc[0]:.4e} kg to {f
 The run printed:
 
 ```text
-start mode: O budget / seed from 1.000000 to 0.999013
-start mode: largest |O_res| / O_kg_seed = 9.7e-08
-fixed offset: O_kg_total from 1.1357e+21 kg to 5.1840e+19 kg
+start mode: O budget / seed from 1.000000 to 0.999632
+start mode: largest |O_res| / O_kg_seed = 4.3e-10
+fixed offset: O_kg_total from 1.1579e+21 kg to 5.4924e+19 kg
 ```
 
-In the start mode the O budget falls by 0.1 %, the O that escapes.
-`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 10 000 times the largest residual.
-At the fixed offset the O total falls to 4.6 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
+In the start mode the O budget falls by 0.04 %, the O that escapes.
+`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 1 million times the largest residual.
+At the fixed offset the O total falls to 4.7 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
 
 The block plots the offset and the O total of both runs against the melt fraction:
 
@@ -167,18 +168,18 @@ fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 
 ## Step 7: other start offsets and modules
 
-The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.939. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
+The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.664. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
 
 | Module | Start offset | Offset in row 0 | Offset after $10^4$ yr | O total change, fixed offset |
 |---|---|---|---|---|
-| CALLIOPE | IW$-$4 | IW$-$4.02 | IW$-$3.97 | $-$1.90 % |
-| CALLIOPE | IW+0 | IW$-$0.57 | IW+0.06 | $-$0.84 % |
-| CALLIOPE | IW+2 | IW$-$0.30 | IW+1.46 | $-$36.3 % |
-| atmodeller | IW$-$4 | IW$-$4.01 | IW$-$4.03 | +0.82 % |
-| atmodeller | IW+0 | IW$-$0.09 | IW$-$0.06 | $-$0.37 % |
-| atmodeller | IW+2 | IW+0.86 | IW+1.88 | $-$37.2 % |
+| CALLIOPE | IW$-$4 | IW$-$4.05 | IW$-$3.36 | $-$26.08 % |
+| CALLIOPE | IW+0 | IW$-$0.22 | IW+0.57 | $-$0.48 % |
+| CALLIOPE | IW+2 | IW+0.39 | IW+2.19 | $-$6.49 % |
+| atmodeller | IW$-$4 | IW$-$4.05 | IW$-$3.74 | $-$12.84 % |
+| atmodeller | IW+0 | IW$-$0.06 | IW+0.05 | $-$0.95 % |
+| atmodeller | IW+2 | IW+1.40 | IW+2.04 | $-$6.95 % |
 
-The third and fourth columns are from the start-mode run. Row 0 differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 4227 K. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.013 dex at the start, for an O tolerance of $10^{-4}$ of the budget. With atmodeller the same planet moves by 0.03 dex, because its melt also dissolves H$_2$. [Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling) explains this for the same planets with `O_seed_at = "start"`, so its offsets differ from this table.
+The third and fourth columns are from the start-mode run. Row 0 differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 3712 K. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.002 % here), so its offset moves instead. A small O change can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.036 dex at the start, for an O tolerance of $10^{-4}$ of the budget. With atmodeller the same planet moves by 0.11 dex, because its melt also dissolves H$_2$. [Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling) explains this for the same planets with `O_seed_at = "start"` and the PALEOS v1 tables, so its offsets differ from this table.
 
 ## Step 8: try it yourself
 
