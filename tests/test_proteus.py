@@ -7121,6 +7121,37 @@ def _stellar_proteus(tmp_path, starspec, starinst):
     return p
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('ratio', [0.5, 1.0])
+def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(tmp_path, ratio):
+    """The spectrum read by chemistry scales with the inverse square of distance [m]."""
+    from proteus.atmos_chem.common import snapshot_star_file
+    from proteus.utils.constants import AU
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    p = _stellar_proteus(tmp_path, starspec=1e8, starinst=100.0)
+    p.directories['output'] = str(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    p.hf_row = ZeroHelpfileRow()
+    p.hf_row.update(Time=10.0, age_star=_AGE_INI_YR, semimajorax=AU, eccentricity=0.0)
+    wl, flux = _toy_spectrum(_AGE_INI_YR, p.config)
+    with (
+        patch('proteus.star.wrapper.get_new_spectrum', return_value=(wl, flux)),
+        patch('proteus.star.wrapper.update_stellar_quantities'),
+    ):
+        assert p._run_stellar_step()
+        p.loops['total'] = 1
+        p.hf_row.update(Time=20.0, semimajorax=ratio * AU)
+        changed = p._run_stellar_step(impact_applied=True)
+
+    saved = np.loadtxt(snapshot_star_file(str(tmp_path), 20.0))
+    np.testing.assert_allclose(saved[:, 1], flux / ratio**2, rtol=1e-8)
+    assert changed == (ratio != 1.0)
+    assert p.hf_row['star_spec_dist'] == pytest.approx(ratio * AU)
+    assert p.hf_row['star_spec_time'] == (20.0 if changed else 10.0)
+
+
 def _stellar_steps(p, rows, steps):
     """Run the stellar step for `steps` rows after `rows`, as the main loop does.
 
