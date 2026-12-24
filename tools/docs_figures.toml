@@ -43,6 +43,14 @@ asset = "docs/assets/tutorials/grid/grid_outputs"
 runs = ["tutorial_grid"]
 maker = "tools/plot_grid_tutorial.py:make_outputs"
 
+# Run of input/tutorials/tutorial_chemical_networks.toml and its copy with the network of 2024.
+[[figure]]
+id = "networks_profiles"
+page = "chemical_networks.md"
+asset = "docs/assets/tutorials/networks_profiles"
+runs = ["tutorial_networks_2024", "tutorial_chemical_networks"]
+maker = "tools/plot_networks_tutorial.py:make_profiles"
+
 # Run of input/tutorials/tutorial_earth_moon.toml, which ends at 8e5 yr.
 [[figure]]
 id = "orbit_tides_orbit"

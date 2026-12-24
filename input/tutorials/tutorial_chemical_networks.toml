@@ -25,7 +25,8 @@ config_version = "3.3"
 [planet]
     mass_tot      = 1.0              # [M_earth]
     fO2_source    = "user_constant"  # hold the oxygen fugacity at outgas.fO2_shift_IW
-    temperature_mode = "adiabatic_from_cmb"
+    temperature_mode = "isothermal"
+    tsurf_init    = 2400             # [K]; 70 % of the mantle is molten at the start
     volatile_mode = "elements"
     [planet.elements]
         H_mode   = "oceans"
@@ -47,10 +48,13 @@ config_version = "3.3"
 
 [outgas]
     module       = "calliope"
-    fO2_shift_IW = -4                # [log10 units]; reduced gas, in which CS2 matters
+    fO2_shift_IW = -4                # [log10 units]; reduced gas, rich in H2 and CO
 
 [atmos_clim]
     module = "agni"                  # VULCAN needs an AGNI atmosphere
+    spectral_group = "Dayspring"     # 48 bands and 40 levels keep the run short
+    spectral_bands = "48"
+    num_levels     = 40
 
 [atmos_chem]
     module = "vulcan"
