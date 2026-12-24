@@ -593,7 +593,9 @@ def next_step(
             dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
             # A row that took its fluxes from the last converged solve cannot show that
             # the flux settled, so the step starts from the last one and does not grow.
-            carried = hf_all.iloc[-1].get('atm_fluxes_carried', 0.0) == 1.0
+            carried = (
+                'atm_fluxes_carried' in hf_all and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0
+            )
             # Try to maintain a minimum step size of dt_initial at first
             if t_since_impact <= config.params.dt.initial and not carried:
                 dtprev = config.params.dt.initial
