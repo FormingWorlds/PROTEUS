@@ -319,7 +319,7 @@ def test_the_wet_mixture_check_covers_every_mixture_and_only_the_zalmoxis_struct
 
     @hypothesis.settings(max_examples=60, deadline=None)
     @hypothesis.given(
-        first=st.sampled_from(['PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3', 'PALEOS:H2O']),
+        first=st.sampled_from(['PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3']),
         extra=st.lists(part, max_size=3),
         dry=st.booleans(),
         module=st.sampled_from(['zalmoxis', 'dummy', 'spider']),

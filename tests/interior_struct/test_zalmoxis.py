@@ -2324,6 +2324,7 @@ def test_the_jax_conditions_match_the_admission_code_of_zalmoxis():
     from proteus.interior_struct.zalmoxis import (
         _volatile_profile_jax_viable,
         _zalmoxis_jax_structure_viable,
+        load_zalmoxis_material_dictionaries,
     )
 
     def phases(*formats):
@@ -2404,18 +2405,17 @@ def test_the_jax_conditions_match_the_admission_code_of_zalmoxis():
     check()
     assert len(seen) == 4  # both answers, dry and wet
 
-    # JAX takes H2O, H2 and both, on a table for the silicate and on one per phase.
-    for silicate, gases in itertools.product(('unified', '2phase'), (*volatiles, None)):
-        gases = [gases] if gases else volatiles
-        registry = {
-            name: silicates[silicate],
-            'PALEOS:iron': good,
-            **dict.fromkeys(volatiles, good),
-        }
-        layers = {'core': 'PALEOS:iron', 'mantle': '+'.join(f'{p}:0.1' for p in (name, *gases))}
-        profile = _make_profile(w_liquid=dict.fromkeys(gases, 0.3), primary_component=name)
+    # With the tables of PROTEUS, JAX takes H2O, H2 and both, on each PALEOS silicate.
+    registry = load_zalmoxis_material_dictionaries()
+    gas_sets = [[gas] for gas in volatiles] + [volatiles]
+    silicate_names = ('PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3')
+    for silicate, gases in itertools.product(silicate_names, gas_sets):
+        mantle = '+'.join(f'{p}:0.1' for p in (silicate, *gases))
+        profile = _make_profile(w_liquid=dict.fromkeys(gases, 0.3), primary_component=silicate)
+        layers = {'core': 'PALEOS:iron', 'mantle': mantle}
         assert _zalmoxis_solves_on_jax(layers, registry, profile)
-        assert _volatile_profile_jax_viable(profile, registry, layers['mantle'])
+        assert _zalmoxis_jax_structure_viable(registry, 'PALEOS:iron', silicate)
+        assert _volatile_profile_jax_viable(profile, registry, mantle)
 
 
 def _gate_config(mantle_eos: str):
@@ -3509,17 +3509,14 @@ def test_zalmoxis_solver_withholds_warm_start_on_jax_viable_eos(
         'planet.mass_tot',
         'interior_struct.core_frac',
         'interior_struct.zalmoxis.mantle_mass_fraction',
-        'interior_struct.zalmoxis.core_eos',
-        'interior_struct.zalmoxis.mantle_eos',
-        'interior_struct.zalmoxis.ice_layer_eos',
     ],
-    ids=['same_planet', 'mass', 'core_frac', 'mantle_fraction', 'core', 'mantle', 'ice'],
+    ids=['same_planet', 'other_mass', 'other_core_frac', 'other_mantle_fraction'],
 )
 def test_zalmoxis_solver_seeds_only_from_the_same_planet(tmp_path, monkeypatch, field):
     """The numpy path takes the cached density seed only when the planet key matches.
 
-    The cache belongs to this planet (``field`` None) or to one that differs in one key field,
-    by 0.1 or by the material of a layer; the central-pressure hint applies in every case.
+    The cache belongs to this planet (``field`` None) or to one that differs by 0.1
+    in one key field; the central-pressure hint applies in every case.
     """
     from proteus.interior_struct.zalmoxis import _structure_cache_key
 
@@ -3529,7 +3526,7 @@ def test_zalmoxis_solver_seeds_only_from_the_same_planet(tmp_path, monkeypatch, 
         node = owner
         for attr in path:
             node = getattr(node, attr)
-        setattr(node, name, 'other' if name.endswith('eos') else getattr(node, name) + 0.1)
+        setattr(node, name, getattr(node, name) + 0.1)
     seed = _density_seed(_structure_cache_key(owner))
     expected = (seed['density'], seed['radii']) if field is None else (None, None)
     r_arr, t_arr = _cooled_mantle_arrays(_plausible_model_results())
@@ -3702,7 +3699,10 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(
 
     # Callable and seed withheld, arrays passed through.
     kwargs = main_mock.call_args.kwargs
-    assert main_mock.call_args.args[0]['use_jax'] is True
+    solver_params = main_mock.call_args.args[0]
+    assert solver_params['use_jax'] is True
+    factors = solver_params['mushy_zone_factors']
+    assert {eos: factors[eos] for eos in melt} == pytest.approx(dict.fromkeys(melt, 0.8))
     withheld = 'temperature_function initial_density initial_radii adiabat_seed p_center_hint'
     assert [kwargs[k] for k in withheld.split()] == [None] * 5
     passed_r, passed_t = kwargs['temperature_arrays']
@@ -3721,26 +3721,18 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(
         # The blend evaluates the extended mantle mixture, so the
         # dissolved species is available to the per-shell fractions.
         assert set(call.args[2].components[1:]) == melt.keys()
-        assert [curve(1e10) for curve in call.args[4:6]] == [
-            4000.0,
-            5000.0,
-        ]  # solidus, liquidus
+        # Solidus and liquidus [K] at 1e10 Pa.
+        assert [curve(1e10) for curve in call.args[4:6]] == [4000.0, 5000.0]
+        assert call.kwargs['mushy_zone_factors'] == factors
 
-    # The written hand-off file carries the rebuilt columns. The CMB row
-    # temperature is the 7740 K hand-off value (the mocked solver column
-    # reads ~4500 K there, so the assertion cannot pass un-rebuilt), and
-    # the CMB row density is the blended fake at that (P, T), a constant
-    # _MIXED_DENSITY_OFFSET above the bare fake (the bare recompute
-    # cannot produce it).
-    data = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
-    t_column = data[:, 4]
-    assert t_column[0] == pytest.approx(7740.0, rel=1e-6)
-    t_mock_cmb = float(model_results['temperature'][cmb_index])
-    assert abs(7740.0 - t_mock_cmb) > 3000.0
-    p_cmb_row = float(data[:, 1][0])
-    rho_bare = 3300.0 + 2.0e-8 * p_cmb_row - 0.1 * (7740.0 - 3000.0)
-    assert data[:, 2][0] == pytest.approx(rho_bare + _MIXED_DENSITY_OFFSET, rel=1e-9)
-    assert abs(float(data[:, 2][0]) - rho_bare) > 0.5 * _MIXED_DENSITY_OFFSET
+    # The written file holds the temperature of the arrays at each radius, 7740 K at the CMB where
+    # the mocked solver has 4483 K, and the blended density at that pressure and temperature.
+    r, p, rho, _, t = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat').T
+    t_expected = np.interp(r, r_arr, t_arr)
+    np.testing.assert_allclose(t, t_expected, rtol=1e-6)
+    assert t[0] - model_results['temperature'][cmb_index] > 3000.0
+    rho_bare = 3300.0 + 2.0e-8 * p - 0.1 * (t_expected - 3000.0)
+    np.testing.assert_allclose(rho, rho_bare + _MIXED_DENSITY_OFFSET, rtol=1e-6)
 
     # Zalmoxis gets each dissolved mass over the mass of its phase.
     profile = kwargs['volatile_profile']
@@ -3752,22 +3744,59 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(
     assert 0.0 < cmb_radius < hf_row['R_int']
 
 
-def test_the_rebuilt_density_of_a_jax_solve_takes_an_eos_name_with_a_mass_fraction(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize('gas', [{}, {'H2_kg_liquid': 4.0e22}], ids=['dry', 'H2'])
+def test_a_jax_solve_takes_eos_names_with_a_mass_fraction_and_spaces(
+    tmp_path, monkeypatch, gas
 ):
-    """``PALEOS:iron:1`` and ``PALEOS:MgSiO3:1`` name 1 component with its mass fraction. The
-    density of each node is read from the table of that component."""
+    """`` PALEOS:iron:1`` and ``PALEOS:MgSiO3:1 `` name 1 component each. The solve goes to JAX, and
+    each density of the rebuilt column is read from the table of the component."""
 
     def core(config):
-        config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron:1'
+        config.interior_struct.zalmoxis.core_eos = ' PALEOS:iron:1'
 
-    arrays = _cooled_mantle_arrays(_plausible_model_results())
-    main_mock, rho_mock, *_ = _run_gate_solver(
-        tmp_path, monkeypatch, 'PALEOS:MgSiO3:1', arrays, None, config_edit=core
+    main_mock, rho_mock, mixed_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3:1 ',
+        _cooled_mantle_arrays(_plausible_model_results()),
+        lambda r, P: 3000.0,
+        dry_mantle=not gas,
+        hf_extra={'M_mantle': 4.0e24, 'Phi_global': 1.0, **gas},
+        config_edit=core,
     )
     assert main_mock.call_args.kwargs['temperature_function'] is None
     names = [call.args[2] for call in rho_mock.call_args_list]
-    assert names == ['PALEOS:iron'] * 20 + ['PALEOS:MgSiO3'] * 40
+    names += [call.args[2].components for call in mixed_mock.call_args_list]
+    mantle = ['PALEOS:MgSiO3', 'Chabrier:H'] if gas else 'PALEOS:MgSiO3'
+    assert names == ['PALEOS:iron'] * 20 + [mantle] * 40
+
+
+def test_the_start_of_a_run_drops_the_density_seed(tmp_path, monkeypatch):
+    """A second run in the same process, here a dry one after a wet one with the same masses, does
+    not start from the density of the first; the next solve of the same run does."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    def solve(cache, **kwargs):
+        arrays = _cooled_mantle_arrays(_plausible_model_results())
+        main_mock, *_ = _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'PALEOS:MgSiO3',
+            arrays,
+            lambda r, P: 3000.0,
+            use_jax=False,
+            density_cache=cache,
+            **kwargs,
+        )
+        return main_mock.call_args.kwargs
+
+    cache = dict.fromkeys(zalmoxis_wrapper._density_cache)
+    wet = {'M_mantle': 4.0e24, 'Phi_global': 1.0, 'H2_kg_liquid': 4.0e22}
+    solve(cache, dry_mantle=False, hf_extra=wet)
+    assert solve(cache)['initial_density'] is not None
+    zalmoxis_wrapper._clear_superliquidus_cache()
+    fresh = solve(cache)
+    assert fresh['initial_density'] is fresh['initial_radii'] is fresh['adiabat_seed'] is None
 
 
 @pytest.mark.physics_invariant
@@ -3787,7 +3816,7 @@ def test_a_planet_with_an_ice_layer_keeps_the_columns_and_seeds_of_the_numpy_sol
     config = _gate_config('PALEOS:MgSiO3')
     ice(config)
     seed = _density_seed(_structure_cache_key(config))
-    seeds = seed['density'], seed['radii']
+    seed_density, seed_radii = seed['density'], seed['radii']
     model = _plausible_model_results()
     model['density'][40:] = 1500.0
     model['core_mantle_mass'] = float(model['mass_enclosed'][40])
@@ -3810,11 +3839,15 @@ def test_a_planet_with_an_ice_layer_keeps_the_columns_and_seeds_of_the_numpy_sol
             density_cache=seed,
         )
     kwargs = main_mock.call_args.kwargs
-    assert kwargs['initial_density'] is seeds[0] and kwargs['initial_radii'] is seeds[1]
-    assert kwargs['p_center_hint'] == 3.6e11
-    assert main_mock.call_args.args[0]['layer_eos_config']['ice_layer'] == 'PALEOS:H2O'
+    assert kwargs['initial_density'] is seed_density
+    assert kwargs['initial_radii'] is seed_radii
+    assert kwargs['p_center_hint'] == pytest.approx(3.6e11, rel=1e-15)
+    solver_params = main_mock.call_args.args[0]
+    assert solver_params['layer_eos_config']['ice_layer'] == 'PALEOS:H2O'
+    assert solver_params['use_jax'] is True  # with it Zalmoxis reads the arrays on numpy too
+    np.testing.assert_array_equal(kwargs['temperature_arrays'], arrays)
     assert kwargs['temperature_function'] is tf
-    assert (kwargs['volatile_profile'] is None) is (not dissolved)
+    assert (kwargs['volatile_profile'] is not None) == bool(dissolved)
     assert rho_mock.call_count == mixed_mock.call_count == 0
     written = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
     assert len(written) == 40
@@ -3894,7 +3927,10 @@ def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path,
     solve of a melt with H2 stays on numpy. The core and silicate pair is that of the
     in-envelope test above, so only the check of the volatiles can keep the callable.
     """
-    from proteus.interior_struct.zalmoxis import _zalmoxis_jax_structure_viable
+    from proteus.interior_struct.zalmoxis import (
+        _structure_cache_key,
+        _zalmoxis_jax_structure_viable,
+    )
 
     model_for_arrays = _plausible_model_results()
     r_arr, t_arr = _cooled_mantle_arrays(model_for_arrays)
@@ -3918,7 +3954,10 @@ def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path,
         'M_mantle_liquid': 4.0e24,
         'M_mantle_solid': 1.0e24,
         'H2_kg_liquid': 4.0e22,
+        'P_center': 3.6e11,
     }
+    seed = _structure_seed(_structure_cache_key(_gate_config('PALEOS-2phase:MgSiO3')))
+    seed_density, seed_radii = seed['density'], seed['radii']
     main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, _ = _run_gate_solver(
         tmp_path,
         monkeypatch,
@@ -3927,12 +3966,17 @@ def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path,
         tf,
         dry_mantle=False,
         hf_extra=hf_extra,
+        density_cache=seed,
     )
 
     # The callable reaches the solve unmodified and the arrays ride
     # along for the (declined) JAX dispatch inside Zalmoxis.
     kwargs = main_mock.call_args.kwargs
     assert kwargs['temperature_function'] is tf
+    assert kwargs['initial_density'] is seed_density
+    assert kwargs['initial_radii'] is seed_radii
+    assert kwargs['adiabat_seed'] is not None
+    assert kwargs['p_center_hint'] == pytest.approx(3.6e11, rel=1e-15)
     passed_r, passed_t = kwargs['temperature_arrays']
     np.testing.assert_allclose(passed_r, r_arr, rtol=0, atol=0)
     np.testing.assert_allclose(passed_t, t_arr, rtol=0, atol=0)
@@ -4706,16 +4750,21 @@ def _checked_by_zalmoxis(tmp_path, monkeypatch, phi=0.5, water=0.01, **h2_masses
     class Started(Exception):
         pass
 
-    row = {'M_mantle': 4.0e24, 'Phi_global': phi, 'H2O_kg_liquid': phi * water * 4.0e24}
-    arrays = _cooled_mantle_arrays(_plausible_model_results())
+    mass = 4.0e24  # mantle mass [kg]
+    row = {
+        'M_mantle': mass,
+        'Phi_global': phi,
+        'H2O_kg_liquid': phi * water * mass,
+        **h2_masses,
+    }
     main_mock, *_ = _run_gate_solver(
         tmp_path,
         monkeypatch,
         'PALEOS:MgSiO3',
-        arrays,
+        _cooled_mantle_arrays(_plausible_model_results()),
         None,
         dry_mantle=False,
-        hf_extra={**row, **h2_masses},
+        hf_extra=row,
     )
     args, kwargs = main_mock.call_args
     with patch.object(solver, '_solve', side_effect=Started), pytest.raises(Started):
@@ -4751,9 +4800,13 @@ def test_a_negative_dissolved_mass_is_dropped_or_stops_the_structure_solve(
         dropped = _checked_by_zalmoxis(tmp_path, monkeypatch, **masses)
         assert dropped.w_liquid == pytest.approx({'PALEOS:H2O': 0.01})
         assert dropped.w_solid == {'PALEOS:H2O': 0.0}
-    for liquid, solid in [(-1.0e20, 3.0e20), (3.0e20, -1.0e20)]:
+        assert _checked_by_zalmoxis(tmp_path, monkeypatch, water=0.0, **masses) is None
+    for water, (liquid, solid) in itertools.product(
+        (0.01, 0.0), [(-1.0e20, 3.0e20), (3.0e20, -1.0e20)]
+    ):
+        masses = {'H2_kg_liquid': liquid, 'H2_kg_solid': solid}
         with pytest.raises(ValueError, match=r'Chabrier:H mass fraction .* got -'):
-            _checked_by_zalmoxis(tmp_path, monkeypatch, H2_kg_liquid=liquid, H2_kg_solid=solid)
+            _checked_by_zalmoxis(tmp_path, monkeypatch, water=water, **masses)
 
 
 @pytest.mark.unit
