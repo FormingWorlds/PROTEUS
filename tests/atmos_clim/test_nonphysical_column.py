@@ -603,7 +603,7 @@ def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_vanishes(
 @pytest.mark.parametrize(
     'steps, written',
     [
-        ([(1671.9, 'r')] * 4 + [(1668.5, 'r'), (1671.9, 'r')], 'ccccoo'),
+        ([(1671.9, 'r')] * 4 + [(1668.5, 'r'), (1671.9, 'r'), (1671.9, 'r')], 'ccccooo'),
         ([(1671.9, 'r')] * 3 + [(1670.9, 'r'), (1671.9, 'u'), (1671.9, 'r')], 'cccoco'),
         ([(1671.9, 'dim'), (1671.9, 'r'), (1671.9, 'r'), (1671.9, 'r')], 'occo'),
         ([(1671.9, 'r'), (1671.9, 'r'), (1671.9, 'dim'), (1671.9, 'r')], 'ccoo'),
@@ -617,7 +617,8 @@ def test_run_atmosphere_does_not_carry_again_after_a_row_with_its_own_flux(
     """Once a rejected row has kept its own flux (o), that flux has changed the mantle. From the
     fourth rejected solve on, neither a T_magma back within 1 K, nor a carried row (c) of an
     unusable column, nor the star back at its scaling brings the recorded flux back, live and
-    after a resume at any row. An unusable column alone does not end the carry."""
+    after a resume at any row. An unusable column alone does not end the carry. The own flux of
+    60 W m-2 moves the surface by 0.3 K, so the limit of 1 K does not hide a missing history."""
     atmos_o, hf_row = _atmos(), _row(T_magma=1672.0) | {'bol_scale': 1.0}
     _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
     marks = ''
@@ -628,10 +629,10 @@ def test_run_atmosphere_does_not_carry_again_after_a_row_with_its_own_flux(
             atmos_o.committed = rows
             atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
         hf_row |= {'T_magma': T_magma, 'bol_scale': 0.65 if kind == 'dim' else 1.0}
-        out = _solve(214.0, False, FILLED if kind == 'u' else '', T_magma=T_magma)
+        out = _solve(60.0, False, FILLED if kind == 'u' else '', T_magma=T_magma)
         _run(atmos_o, hf_row, out, tmp_path)
         marks += 'c' if hf_row['atm_fluxes_carried'] else 'o'
-        assert hf_row['F_atm'] == pytest.approx({'c': 13.66, 'o': 214.0}[marks[-1]])
+        assert hf_row['F_atm'] == pytest.approx({'c': 13.66, 'o': 60.0}[marks[-1]])
     assert marks == written
 
     _run(atmos_o, hf_row, _solve(13.60, T_magma=1671.9), tmp_path)
