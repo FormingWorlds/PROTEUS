@@ -6,6 +6,7 @@ started with, because the entropies in its snapshots match only the tables of th
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 from contextlib import ExitStack
 from pathlib import Path
@@ -96,7 +97,11 @@ def test_config_option_refuses_every_other_value():
 
 def test_config_options_are_the_ones_of_zalmoxis():
     """The config accepts the same names and default as the installed Zalmoxis."""
-    module = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    # A new instance of the module holds the default, also after a run in this process.
+    spec = importlib.util.find_spec('zalmoxis.eos.paleos_overlay')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     field = attrs.fields(Zalmoxis).brg_entropy
     assert set(module.BRG_ENTROPY_OPTIONS) == set(field.validator.options)
     assert module.get_brg_entropy() == field.default
@@ -171,13 +176,12 @@ def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, 
         ('brg_entropy = "paleos"', 'paleos'),
         ('lowt_extension = false', 'paleos'),
         (None, 'paleos'),
-        ('brg_entropy = [', 'paleos'),
     ],
-    ids=['shift', 'file', 'record_without_the_field', 'no_record', 'broken_record'],
+    ids=['shift', 'file', 'record_without_the_field', 'no_record'],
 )
 def test_resume_without_tables_reads_the_run_record(tmp_path, overlay, line, expected):
     """A resumed run without P-S tables (dummy energetics) follows ``init_coupler.toml``; no
-    record, a broken one or one without the field means the PALEOS entropy."""
+    record or one without the field means the PALEOS entropy."""
     if line is not None:
         _write_record(tmp_path, line)
     assert brg.recorded_brg_entropy(str(tmp_path)) == expected
@@ -185,6 +189,15 @@ def test_resume_without_tables_reads_the_run_record(tmp_path, overlay, line, exp
     assert (
         brg.select_brg_entropy(config, str(tmp_path)) == expected == overlay.get_brg_entropy()
     )
+
+
+def test_a_broken_run_record_stops_the_resume(tmp_path, overlay):
+    """A record that does not parse gives no entropy: the resume stops and names the file."""
+    _write_record(tmp_path, 'brg_entropy = [')
+    config = _config('debye893', resume=True, module='dummy')
+    with pytest.raises(RuntimeError, match='init_coupler.toml does not parse'):
+        brg.select_brg_entropy(config, str(tmp_path))
+    assert overlay.calls == []
 
 
 def test_the_tables_win_over_the_run_record(tmp_path):
@@ -403,6 +416,30 @@ def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
     )
     harness._resume_with_patches(p, harness._make_hf_df(), _record_order(p, order), unpack)
     assert order == ['unpack', ('select', str(tmp_path)), 'require']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('local', [None, MAIN_KEY + MAIN_GEN], ids=['no_marker', 'file_key'])
+def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, local):
+    """The resume reads the table folder of the run. When this folder names another entropy
+    than the one that the run chose (here from a shared folder), it stops before a solve."""
+    p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
+    folder = tmp_path / 'data' / 'spider_eos'
+    folder.mkdir(parents=True, exist_ok=True)
+    if local is not None:
+        (folder / '.cache_info.txt').write_text(local)
+
+    def _choose(entropy):
+        def _select(config, output_dir):
+            overlay.set_brg_entropy(entropy)
+            return entropy
+
+        return patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select)
+
+    with _choose('debye893'), pytest.raises(RuntimeError, match='must read one entropy'):
+        harness._resume_through_first_interior_step(p, lambda *a, **k: None)
+    with _choose('paleos'):
+        assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path):

@@ -5174,6 +5174,8 @@ def test_resume_rebuilds_run_tables_after_a_planet_mass_change(
 def test_resume_keeps_run_tables_whose_marker_names_no_p_max(tmp_path, monkeypatch):
     """A marker without a P_max field gives no mass to compare, so its tables are kept."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    # Such a marker names no bridgmanite entropy, so its run uses the one of the files.
+    monkeypatch.setattr('proteus.interior_struct.brg_entropy.paleos_overlay', lambda: None)
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _seed_tables(run_eos, 'old-key')
 
