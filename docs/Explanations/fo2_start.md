@@ -76,10 +76,10 @@ Row 0 holds this O at $T_0$, so its offset can differ. How much depends on where
 | Start offset | Row-0 offset \[dex\] | Reference seed divided by start-state seed \[1\] | $P_\mathrm{surf}$ at row 0 \[bar\] |
 |---|---|---|---|
 | IW$-$4 | -4.02 | 0.993 | 10.6 |
-| IW+0 | -0.57 | 0.992 | 1.8 |
-| IW+2 | -0.30 | 0.636 | 1.9 |
+| IW+0 | -0.58 | 0.992 | 1.77 |
+| IW+2 | -0.31 | 0.636 | 1.85 |
 
-The offset moves by $-$0.02, $-$0.57 and $-$2.30 dex. At IW+2, a start-state seed would hold 1.57 times this O, with a surface pressure of 86.2 bar.
+The offset moves by $-$0.02, $-$0.58 and $-$2.31 dex. At IW+2, a start-state seed would hold 1.57 times this O, with a surface pressure of 86.2 bar.
 
 A cooler or part-frozen start also gets the molten O budget at $T_\mathrm{ref}$.
 
@@ -91,13 +91,13 @@ At full melt, most of the free O sits in the dissolved volatiles. As the melt fr
 
 The fixed-offset mode does the opposite. It keeps fO$_2$ at the set offset, and the solver adds or removes O at each solve to do that. The O it adds or removes is not taken from any reservoir.
 
-**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, seeded at that state, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 7.85 $\times 10^{20}$ kg O. The solves at the same temperature give:
+**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, seeded at that state, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 7.84 $\times 10^{20}$ kg O. The solves at the same temperature give:
 
 | Melt fraction $\Phi$ | IW offset | Seed O in the atmosphere | Surface pressure |
 |---|---|---|---|
 | 1 (the seed call) | $-$4 | 3 % | 18 bar |
-| 0.1 | $-$0.97 | 19 % | 51 bar |
-| 0 | $+$1.67 | 100 % | 338 bar, of which 200 bar H$_2$O |
+| 0.1 | $-$0.98 | 19 % | 51 bar |
+| 0 | $+$1.66 | 100 % | 338 bar, of which 200 bar H$_2$O |
 
 The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere) shows the full curve.
 

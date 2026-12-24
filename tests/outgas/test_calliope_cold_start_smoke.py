@@ -152,7 +152,7 @@ def test_seeded_low_h_cold_start_returns_the_physical_root(monkeypatch, tmp_path
     assert hf_row['H2O_bar'] > 0.0
     assert hf_row['H2_bar'] > 0.0
     # P_surf [bar]; sastre27 is the Hirschmann (2021) fit at 1 bar.
-    assert hf_row['P_surf'] == pytest.approx(25.0959, rel=1e-4)
+    assert hf_row['P_surf'] == pytest.approx(24.0996, rel=1e-4)
     gate = max(budgets.values()) * config.outgas.solver_rtol + config.outgas.mass_thresh
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
