@@ -140,16 +140,16 @@ def spread(profile, booked: dict, mantle: float, share: float) -> dict:
             f'mantle at a melt share of {share:.4g}'
         )
     phases = (share, 1.0 - share)
-    spill = [max(0.0, 1.0 - room * x / m) if m > 0.0 else 0.0 for x, m in zip(phases, totals)]
-    if max(spill) > 0.0:
+    keep = [min(1.0, room * x / m) if m > 0.0 else 1.0 for x, m in zip(phases, totals)]
+    if min(keep) < 1.0:
         log.warning(
             'The melt of the structure has no room for %.2g of its booked volatiles, the solid '
             'for %.2g: the other phase takes them',
-            *spill,
+            *(1.0 - part for part in keep),
         )
     for i, fractions in enumerate((profile.w_liquid, profile.w_solid)):
         for name, masses in booked.items():
-            kg = masses[i] * (1.0 - spill[i]) + masses[1 - i] * spill[1 - i]
+            kg = masses[i] * keep[i] + masses[1 - i] * (1.0 - keep[1 - i])
             fractions[name] = kg / (phases[i] * mantle) if phases[i] > 0.0 else 0.0
     return {name: sum(masses) for name, masses in booked.items()}
 
