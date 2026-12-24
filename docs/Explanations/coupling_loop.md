@@ -464,8 +464,8 @@ run. A rejected row that keeps its own fluxes is treated like a converged one.
 - For an unusable column, the record of the last converged solve has no age limit. After a
   long run of rejected solves with their own fluxes, it takes the fluxes of a converged solve
   from many rows back, although the planet has changed since then.
-- Nothing clears the record at a giant impact. If the first solves after an impact are
-  rejected or unusable, up to 3 rows take the fluxes from before it.
+- Nothing clears the record at a giant impact. The first unusable column after an impact
+  can take the fluxes of a solve from before it.
 - Where the solve missed only the convergence limit, its own flux can be closer than the
   carried one. In 90 rejected solves of stored runs, this held for 34 of the 79 carried
   rows. The largest error was 12 % for a carried flux and 590 % for an own flux.
