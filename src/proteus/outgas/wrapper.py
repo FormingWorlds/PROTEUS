@@ -744,8 +744,9 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
 
     # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay.
     for s in gas_list:
-        for column in ('kg_atm', 'mol_atm', 'bar'):
-            hf_row[f'{s}_{column}'] = hf_row.get(f'{s}_{column}', 0.0) * retained
+        hf_row[f'{s}_kg_atm'] = hf_row.get(f'{s}_kg_atm', 0.0) * retained
+        hf_row[f'{s}_mol_atm'] = hf_row.get(f'{s}_mol_atm', 0.0) * retained
+        hf_row[f'{s}_bar'] = hf_row.get(f'{s}_bar', 0.0) * retained
     set_species_totals(hf_row)
     # Element reservoirs whose symbol is not also a species name. The loop above
     # already scales the rock formers and noble gases through the species they
