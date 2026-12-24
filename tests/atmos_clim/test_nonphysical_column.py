@@ -583,6 +583,8 @@ def test_a_rejected_solve_needs_the_same_saturation_skin(
     _run(atmos_o, row, initial, tmp_path, surface_d='saturation')
     if resumed:
         rows, atmos_o = atmos_o.committed, _atmos()
+        if old_d == 0.0:
+            del rows[0]['boundary_layer_conductivity']
         atmos_o.committed = rows
     row.update(T_magma=1999.0, boundary_layer_thickness=d, boundary_layer_conductivity=k)
     rejected = _solve(40.0, False, T_magma=1999.0)
