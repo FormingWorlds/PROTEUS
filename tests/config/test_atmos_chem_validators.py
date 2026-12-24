@@ -3,13 +3,21 @@
 Covers `proteus.config._atmos_chem`: each VULCAN solver option, the
 scheduling keys `mode` and `times` (including its table of helpfile keys), and the
 initial composition `ini_mix` and the upper boundary `escape_bc`
-accept a valid value and refuse an invalid one at construction.
+accept a valid value and refuse an invalid one at construction. Settling of particles
+needs molecular diffusion, at construction and through the reader of config files.
 """
 
 from __future__ import annotations
 
-import pytest
+import copy
+import importlib
+import itertools
 
+import pytest
+import tomlkit
+from helpers import PROTEUS_ROOT
+
+from proteus.config import read_config, read_config_object
 from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -257,3 +265,58 @@ def test_vulcan_escape_bc_requires_a_fixed_surface():
         Vulcan(escape_bc=True)
     for fix_surf in (True, False):
         assert Vulcan(escape_bc=False, fix_surf=fix_surf).escape_bc is False
+
+
+@pytest.fixture
+def without_module_imports(monkeypatch):
+    """Let the reader accept module = 'vulcan' where the VULCAN package is not installed."""
+    real = importlib.import_module
+    monkeypatch.setattr(
+        importlib,
+        'import_module',
+        lambda name, *a: None if name == 'vulcan' else real(name, *a),
+    )
+
+
+@pytest.mark.parametrize('module', ['vulcan', 'dummy', 'none'])
+def test_a_config_file_with_settling_needs_molecular_diffusion(
+    tmp_path, without_module_imports, module
+):
+    """VULCAN moves particles only together with molecular diffusion. Of the 8 combinations
+    of condensation, settling and diffusion in a config file, the reader refuses the one with
+    particles that cannot fall, with one message that names both keys; without VULCAN, or
+    without condensation, the settings go unused and the file loads as written."""
+    raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    refused = []
+    for condense, settling, diffusion in itertools.product((True, False), repeat=3):
+        case = copy.deepcopy(raw)
+        case['atmos_chem'] = {
+            'module': module,
+            'moldiff_on': diffusion,
+            'vulcan': {'use_condense': condense, 'use_settling': settling},
+        }
+        path = tmp_path / 'case.toml'
+        path.write_text(tomlkit.dumps(case))
+        try:
+            chem = read_config_object(path).atmos_chem
+        except ValueError as err:
+            refused.append((condense, settling, diffusion))
+            text = str(err)
+            assert text.count('atmos_chem.vulcan.use_settling = true') == 1
+            assert text.count('atmos_chem.moldiff_on = true') == 1
+        else:
+            read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
+            assert read == (condense, settling, diffusion)
+    assert refused == ([(True, True, False)] if module == 'vulcan' else [])
+
+
+def test_switching_molecular_diffusion_off_is_refused_while_particles_settle():
+    """The rule also holds when moldiff_on is set on an existing section: the assignment is
+    refused and the value stays true; with settling off the same assignment is accepted."""
+    chem = AtmosChem(module='vulcan', vulcan=Vulcan(use_condense=True, use_settling=True))
+    with pytest.raises(ValueError, match='use_settling = true needs'):
+        chem.moldiff_on = False
+    assert chem.moldiff_on is True
+    chem.vulcan.use_settling = False
+    chem.moldiff_on = False
+    assert chem.moldiff_on is False
