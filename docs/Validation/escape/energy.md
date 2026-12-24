@@ -15,7 +15,7 @@ This page checks `src/proteus/escape/energy.py` and the escape rates that it rec
 
 ## Boil-off stops at the power at hand
 
-**Why this check exists.** PROTEUS passes the mass, the radii, the fluxes, the heat capacity and the whole atmosphere column to ZEPHYRUS. A wrong unit of the opacity or the wrong temperature of the wind changes the boil-off rate. A limit that is not applied lets the gas leave 42 times too fast in 1 of these cases.
+**Why this check exists.** PROTEUS passes the mass, the radii, the fluxes, the heat capacity and the whole atmosphere column to ZEPHYRUS. A wrong unit of the opacity or the wrong temperature of the wind changes the boil-off rate. A limit that is not applied lets the gas leave 43 times too fast in 1 of these cases.
 
 **What it tests.** The test runs the dispatcher through PROTEUS on 7 atmosphere columns, each with the limit off and on. 6 columns are isothermal, of pure hydrogen or helium, on a planet of 5 Earth masses. Their level at 20 mbar, where the wind starts, is at 0.3, 0.5 and 0.8 Bondi radii. The Bondi radius is the radius where the wind reaches its sound speed. The last column is the first loss step of a coupled run, for a planet of 0.76 Earth masses. Its 20 mbar level is above the Bondi radius.
 
