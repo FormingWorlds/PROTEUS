@@ -198,15 +198,14 @@ def test_write_spider_mesh_file(tmp_path):
 
 
 @pytest.mark.unit
-def test_zalmoxis_config_with_ice_layer():
-    """Config dict includes ice_layer when ice_layer_eos is set."""
+def test_zalmoxis_config_holds_the_core_and_the_mantle():
+    """The EOS dict that Zalmoxis gets holds the configured core and mantle and no other layer."""
     from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
 
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:water'
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'isothermal'
@@ -219,39 +218,11 @@ def test_zalmoxis_config_with_ice_layer():
     }
 
     result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' in result['layer_eos_config']
-    assert result['layer_eos_config']['ice_layer'] == 'Seager2007:water'
-
-
-@pytest.mark.unit
-def test_zalmoxis_config_no_ice_layer():
-    """Config dict omits ice_layer when ice_layer_eos is empty."""
-    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
-
-    config = MagicMock()
-    config.planet.mass_tot = 1.0
-    config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
-    config.interior_struct.core_frac = 0.325
-    config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
-    config.planet.temperature_mode = 'isothermal'
-    config.planet.tsurf_init = 300
-    config.planet.tcenter_init = 5000
-    config.interior_struct.zalmoxis.num_levels = 200
-
-    hf_row = {
-        f'{e}_kg_total': 0 for e in ('H', 'O', 'C', 'N', 'S', 'Si', 'Mg', 'Fe', 'Na', 'He')
+    assert result['layer_eos_config'] == {
+        'core': 'Seager2007:iron',
+        'mantle': 'Seager2007:silicate',
     }
-
-    result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' not in result['layer_eos_config']
-    # Discrimination: the core + mantle layers must still be present. A
-    # regression that dropped ALL layers when ice_layer_eos was None would
-    # still satisfy the absence check above but break the downstream EOS
-    # dispatch.
-    assert 'core' in result['layer_eos_config']
-    assert 'mantle' in result['layer_eos_config']
+    assert result['core_mass_fraction'] == pytest.approx(0.325, rel=1e-12)
 
 
 def _liquidus_super_config():
@@ -260,7 +231,6 @@ def _liquidus_super_config():
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'liquidus_super'
@@ -883,13 +853,13 @@ def _paleos_registry(tmp_path, missing: str = '') -> dict:
     }
 
 
-def _require_config(mantle_eos, *, resume=False, ice=None):
+def _require_config(mantle_eos, *, resume=False):
     """Mock config for require_paleos_tables with a PALEOS iron core."""
     config = MagicMock()
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.melting_dir = 'Monteux-600'
     zc = config.interior_struct.zalmoxis
-    zc.core_eos, zc.mantle_eos, zc.ice_layer_eos = 'PALEOS:iron', mantle_eos, ice
+    zc.core_eos, zc.mantle_eos = 'PALEOS:iron', mantle_eos
     zc.mushy_zone_factor, zc.dry_mantle = 0.8, True
     config.interior_energetics.module = 'aragog'
     config.planet.temperature_mode = 'adiabatic'
@@ -1250,14 +1220,15 @@ def test_require_paleos_tables_ignores_the_switch_for_a_mantle_without_paleos_ta
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
 def test_require_paleos_tables_stops_an_offline_run(tmp_path, monkeypatch, missing):
-    """An offline fresh run stops before any solve on an absent core, ice-layer or pair
-    table and names it; with every table present it passes."""
+    """An offline fresh run stops before any solve on an absent core, dissolved-volatile or
+    pair table and names it; with every table present it passes."""
     from proteus.interior_struct import zalmoxis as zmod
 
     monkeypatch.setattr(
         zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path, missing)
     )
-    config = _require_config('PALEOS:MgSiO3', ice='PALEOS:H2O')
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.dry_mantle = False
     with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=f'{missing}.dat'):
         zmod.require_paleos_tables(config, str(tmp_path))
     (tmp_path / f'{missing}.dat').write_text('eos table stub')
@@ -1731,7 +1702,7 @@ def test_check_eos_files_single_key_core_checked_for_non_core_role(tmp_path):
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
         check_zalmoxis_eos_files({'mantle': 'Seager2007:iron'}, registry)
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
-        check_zalmoxis_eos_files({'ice_layer': 'Seager2007:iron'}, registry)
+        check_zalmoxis_eos_files({'volatiles': 'Seager2007:iron'}, registry)
 
 
 def _volatile_config(dry_mantle: bool):
@@ -1745,7 +1716,6 @@ def _volatile_config(dry_mantle: bool):
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = dry_mantle
@@ -2355,7 +2325,6 @@ def _gate_config(mantle_eos: str):
     config.interior_struct.core_heatcap = 450.0
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = True
     config.interior_struct.zalmoxis.global_miscibility = False

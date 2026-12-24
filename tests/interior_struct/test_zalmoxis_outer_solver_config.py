@@ -147,7 +147,6 @@ def _make_mock_config(
     config.planet.temperature_mode = 'isothermal'
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.num_levels = 100
@@ -332,8 +331,6 @@ def _structure_target(
     config.outgas.module, config.planet.fO2_source = outgas, fO2_source
     config.planet.mass_tot = cfg.get('mass_tot', 1.0)
     config.interior_struct.zalmoxis.dry_mantle = cfg.get('dry_mantle', True)
-    config.interior_struct.zalmoxis.ice_layer_eos = cfg.get('ice')
-    config.interior_struct.zalmoxis.mantle_mass_fraction = cfg.get('mmf', 0.0)
     _stub_get_target_surface_pressure(monkeypatch)
     params = load_zalmoxis_configuration(config, {**_make_hf_row(), **hf_extra})
     return params['planet_mass'], params['core_mass_fraction'] * params['planet_mass'], params
@@ -636,34 +633,3 @@ def test_a_raised_core_target_is_read_with_the_grown_planet(monkeypatch):
     assert core == pytest.approx(stored + 0.325 * rock, rel=1e-14)
     assert 0.325 * (1.05 * M_earth - 6.43e20) - core == pytest.approx(3.25e19, rel=1e-3)
     assert planet - planet_base == pytest.approx(rock, rel=1e-9)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_core_and_mantle_fractions_that_sum_to_one_leave_no_ice_layer(monkeypatch):
-    """The bound of the ice-layer refusal. With oxygen as an input every inventory is kept,
-    so the core is 0.325 of the structure target, bit for bit. A mantle fraction of 0.675
-    then leaves an ice layer of exactly 0, which is refused like a negative one; 0.6749
-    leaves 1e-4 of the target and is accepted."""
-    ice = {'ice': 'Seager2007:H2O', 'fO2_source': 'from_O_budget'}
-    assert 0.325 + 0.675 == pytest.approx(1.0, rel=0.0, abs=0.0)
-    with pytest.raises(ValueError, match=r'leaves no ice layer: the core is 0\.3250 of it'):
-        _structure_target(monkeypatch, _BUFFERED, mmf=0.675, **ice)
-    _, _, params = _structure_target(monkeypatch, _BUFFERED, mmf=0.6749, **ice)
-    assert 1.0 - params['core_mass_fraction'] - 0.6749 == pytest.approx(1.0e-4, rel=1e-9)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_a_target_that_leaves_no_ice_layer_is_refused(monkeypatch):
-    """With an ice layer and mantle_mass_fraction = 0.45, an oxygen inventory of 2.5e24 kg
-    makes the core 0.5591 of the structure target: core and mantle take 1.009 of it and the
-    builder refuses. With 2.0e24 kg the core is 0.4887 and the ice layer keeps 0.0613.
-    Without an ice layer the fraction is not a layer boundary and 2.5e24 kg are accepted."""
-    ice = {'ice': 'Seager2007:H2O', 'mmf': 0.45}
-    with pytest.raises(ValueError, match=r'leaves no ice layer: the core is 0\.5591 of it'):
-        _structure_target(monkeypatch, {**_BUFFERED, 'O_kg_total': 2.5e24}, **ice)
-    _, _, params = _structure_target(monkeypatch, {**_BUFFERED, 'O_kg_total': 2.0e24}, **ice)
-    assert 1.0 - params['core_mass_fraction'] - 0.45 == pytest.approx(0.0613, rel=1e-2)
-    planet, _, _ = _structure_target(monkeypatch, {**_BUFFERED, 'O_kg_total': 2.5e24}, mmf=0.45)
-    assert planet == pytest.approx(M_earth - 7.43e20 - 2.5e24, rel=1e-12)

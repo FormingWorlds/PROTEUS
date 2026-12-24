@@ -826,8 +826,7 @@ def download_zalmoxis_eos_for_config(config) -> None:
     """Download the structure EOS tables that a config's Zalmoxis setup needs.
 
     Single extraction point for the per-layer EOS identifiers, shared by
-    the start-of-run data check and ``proteus get interiordata``. The
-    ``'none'`` ice-layer sentinel maps to ``''`` (no ice EOS). With
+    the start-of-run data check and ``proteus get interiordata``. With
     ``dry_mantle = false`` it also fetches the tables of the dissolved
     volatiles that the structure solve adds to the mantle EOS. When the dummy
     structure builds a PALEOS P-S set it fetches the tables of every mantle
@@ -861,11 +860,9 @@ def download_zalmoxis_eos_for_config(config) -> None:
             download_zalmoxis_eos(mantle_eos='', with_core=False, rheology_pair=True)
         return
     zconf = struct_cfg.zalmoxis
-    ice = getattr(zconf, 'ice_layer_eos', None)
     download_zalmoxis_eos(
         mantle_eos=getattr(zconf, 'mantle_eos', ''),
         core_eos=getattr(zconf, 'core_eos', ''),
-        ice_layer_eos='' if ice in (None, 'none') else ice,
         volatile_eos=''
         if getattr(zconf, 'dry_mantle', True)
         else '+'.join(VOLATILE_EOS_MAP.values()),
@@ -1112,7 +1109,6 @@ _PALEOS_2PHASE_HIGHRES_FILES = (
 def download_zalmoxis_eos(
     mantle_eos: str,
     core_eos: str = '',
-    ice_layer_eos: str = '',
     volatile_eos: str = '',
     anchor_pair: bool = False,
     with_core: bool = True,
@@ -1120,9 +1116,8 @@ def download_zalmoxis_eos(
 ):
     """Download Zalmoxis EOS data required for the given EOS configuration.
 
-    Inspects the mantle, core, and ice layer EOS identifiers and downloads
-    only the files needed. Every dataset is declared in the fwl-io shared
-    manifest and lands under ``FWL_DATA/interior/eos/``.
+    Inspects the EOS identifiers and downloads only the files needed. Every
+    dataset is declared in the fwl-io shared manifest and lands under ``FWL_DATA/interior/eos/``.
 
     Parameters
     ----------
@@ -1130,8 +1125,6 @@ def download_zalmoxis_eos(
         Mantle EOS identifier (e.g. ``'PALEOS:MgSiO3'``, ``'WolfBower2018:MgSiO3'``).
     core_eos : str
         Core EOS identifier (e.g. ``'Seager2007:iron'``, ``'PALEOS:iron'``).
-    ice_layer_eos : str
-        Ice layer EOS identifier (e.g. ``'Seager2007:H2O'``, ``'PALEOS:H2O'``, or empty).
     volatile_eos : str
         ``+``-joined EOS components of dissolved volatiles, or empty.
     anchor_pair : bool
@@ -1170,7 +1163,7 @@ def download_zalmoxis_eos(
         for name in names:
             attempt(f'{name} from {key}', fetch_dataset_file, key, name, data_root=FWL_DATA_DIR)
 
-    all_eos = [e for e in (mantle_eos, core_eos, ice_layer_eos, volatile_eos) if e]
+    all_eos = [e for e in (mantle_eos, core_eos, volatile_eos) if e]
 
     # Multi-component EOS strings: "PALEOS:MgSiO3:0.98+Chabrier:H:0.01"
     components = {c for eos_str in all_eos for c in eos_components(eos_str)}

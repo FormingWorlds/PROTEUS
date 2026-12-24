@@ -33,8 +33,8 @@ with an equation of state (EOS).
 ### Zalmoxis `[interior_struct.zalmoxis]`
 
 Zalmoxis solves the full hydrostatic structure with tabulated EOS (PALEOS,
-Chabrier, or Seager et al. (2007)[^cite-seager2007]). It supports 2-layer (core + mantle) and 3-layer
-(core + mantle + ice/water) models. The `newton_*` parameters apply when
+Chabrier, or Seager et al. (2007)[^cite-seager2007]). The planet has 2 layers, a core and a mantle:
+a configuration with an ice layer (`ice_layer_eos` other than `"none"`) does not load. The `newton_*` parameters apply when
 `outer_solver = "newton"`; the `update_*` and `mesh_*` parameters control
 the structure update triggers (Zalmoxis structure updates are expensive and
 decoupled from the main coupling loop); the `miscibility_*` parameters
@@ -47,11 +47,11 @@ belong to the experimental binodal-aware mode.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `core_eos` | str | `"PALEOS:iron"` | EOS for the core layer. Format: "<source>:<material>". Tabulated: "PALEOS:iron" (default), "Seager2007:iron". Analytic: "Analytic:iron", "Analytic:MgFeSiO3", etc. |
-| `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. |
-| `ice_layer_eos` | str or none | `none` | EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O". |
+| `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. With dry_mantle = false every component must be MgSiO3, because the outgassing dissolves the volatiles in molten silicate. |
+| `ice_layer_eos` | str or none | `none` | Must be 'none': PROTEUS has no model for an ice or water layer. A run starts with a molten planet, and the energetics and the outgassing would treat the ice as rock. |
 | `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
 | `lowt_extension` | bool | `false` | Extend the solid P-S entropy tables below 300 K, where the Zalmoxis generator starts them, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration. |
-| `mantle_mass_fraction` | float | `0` | Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers. Must be >= 0 and < 1. |
+| `mantle_mass_fraction` | float | `0` | Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where a value above 0 loads but changes nothing: the mantle is always the rest of the interior mass above the core (core_frac). Must be >= 0 and < 1. |
 | `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. |
 
 **Grid and solver**
@@ -123,7 +123,6 @@ With `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, CALLIOPE an
 Each structure solve at `Time = 0` computes the core mass from the inventories of its row, and the core mass is set when the init stage ends, from the inventories of that row.
 From then on the core mass is kept, and the mantle is the rest of the target: mass that escapes, that an impact strips, that desiccation removes or that leaves the mantle moves nothing across the core-mantle boundary.
 A giant impact adds `core_frac` of the impactor rock to the core mass: the impactor is taken to have the core fraction `core_frac`, and its core to merge with the core of the planet in full.
-With an ice layer the mantle is `zalmoxis.mantle_mass_fraction` of the target and the ice layer is the rest; the run stops with an error when the core and mantle fractions leave no ice layer.
 
 The helpfile column `M_core_target` holds this mass.
 The structure takes a changed core mass at its next solve, so a run with no structure update after the init stage keeps the core of its last solve.
@@ -185,6 +184,7 @@ With `dry_mantle = false` it also requires the tables of the dissolved volatiles
 A resumed SPIDER run that keeps its pressure-entropy tables needs only the tables of its layers. With `temperature_mode = "liquidus_super"` it also needs the two-phase pair that its anchor reads. An Aragog resume always needs the two-phase pair, which it reads when the mesh changes.
 A mixture mantle (a `+` in `mantle_eos`) takes its melting curves, in the structure and in the energetics, and its SPIDER or Aragog tables from its MgSiO$_3$ component: with `PALEOS:MgSiO3` it gets exactly the curves and tables of a `PALEOS:MgSiO3` mantle, and with `WolfBower2018:MgSiO3` the `eos_dir` P-S tables (by default those of Wolf & Bower (2018)[^cite-wolf2018]) and the `melting_dir` curves. The other components enter only the structure density.
 A PALEOS mantle with no MgSiO$_3$ component (for example `mantle_eos = "PALEOS:H2O"`, `"PALEOS:iron"`, or a mixture of the two) uses the density of its own material in the structure, while the PALEOS MgSiO$_3$ melting curves and the two-phase MgSiO$_3$ tables of its PALEOS family stand in for the energetics.
+Such a mantle must be dry: with `dry_mantle = false` a configuration loads only when each component of `mantle_eos` is MgSiO$_3$, because the outgassing dissolves the volatiles in molten silicate.
 With SPIDER or Aragog, the energetics must follow a PALEOS, `WolfBower2018` or `RTPress100TPa` EOS; a mantle whose energetics would follow a Seager2007, Chabrier or analytic EOS is rejected when the configuration loads.
 `temperature_mode = "liquidus_super"` solves the initial adiabat on the MgSiO$_3$ two-phase tables for every mantle, so those tables are required at the start of the run.
 The run logs one warning that names the cases that apply at the start of each run segment, so a resumed run logs it again.

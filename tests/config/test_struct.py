@@ -448,13 +448,12 @@ def test_a_wet_mantle_that_is_not_mgsio3_is_refused(mantle):
 
 
 def test_a_wet_mantle_loads_exactly_when_it_is_mgsio3():
-    """Over all mantle materials and all positive finite mass fractions, a wet mantle of one
+    """Over all mantle materials and mass fractions from 1e-6 to 1e6, a wet mantle of one
     component loads if and only if the material is MgSiO3."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
-    fraction = st.one_of(
-        st.none(), st.floats(min_value=0, exclude_min=True, allow_infinity=False)
-    )
+    # Plain decimals: a '+' in an exponent such as 1e+16 separates 2 components
+    fraction = st.one_of(st.none(), st.floats(min_value=1e-6, max_value=1e6))
 
     @hypothesis.settings(max_examples=200, deadline=None)
     @hypothesis.given(st.sampled_from(_MGSIO3_MANTLES + _OTHER_MANTLES), fraction)
@@ -462,7 +461,7 @@ def test_a_wet_mantle_loads_exactly_when_it_is_mgsio3():
     @hypothesis.example('PALEOS:iron', 1.0)
     @hypothesis.example('PALEOS:MgSiO3', 1.0)
     def _check(material, x):
-        mantle = material if x is None else f'{material}:{x!r}'
+        mantle = material if x is None else f'{material}:{x:.6f}'
         zalmoxis = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
         if material in _MGSIO3_MANTLES:
             assert Struct(module='zalmoxis', zalmoxis=zalmoxis).zalmoxis.dry_mantle is False

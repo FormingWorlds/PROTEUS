@@ -1487,7 +1487,6 @@ def test_get_sufficient_zalmoxis_wolf_bower(
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.ice_layer_eos = ''
 
     _get_sufficient(config)
 
@@ -1495,7 +1494,6 @@ def test_get_sufficient_zalmoxis_wolf_bower(
     mock_zalmoxis_eos.assert_called_once_with(
         mantle_eos='WolfBower2018:MgSiO3',
         core_eos='Seager2007:iron',
-        ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
         rheology_pair=False,
@@ -1616,14 +1614,12 @@ def test_get_sufficient_zalmoxis_seager_only(
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:MgSiO3'
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.ice_layer_eos = ''
 
     _get_sufficient(config)
 
     mock_zalmoxis_eos.assert_called_once_with(
         mantle_eos='Seager2007:MgSiO3',
         core_eos='Seager2007:iron',
-        ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
         rheology_pair=False,
@@ -1664,14 +1660,12 @@ def test_get_sufficient_zalmoxis_paleos(
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
-    config.interior_struct.zalmoxis.ice_layer_eos = 'PALEOS:H2O'
 
     _get_sufficient(config)
 
     mock_zalmoxis_eos.assert_called_once_with(
         mantle_eos='PALEOS:MgSiO3',
         core_eos='PALEOS:iron',
-        ice_layer_eos='PALEOS:H2O',
         volatile_eos='',
         anchor_pair=False,
         rheology_pair=False,
@@ -1845,7 +1839,7 @@ def test_download_zalmoxis_eos_paleos_unified(mock_static, mock_fetch, mock_file
     )
     from proteus.utils.data import download_zalmoxis_eos
 
-    download_zalmoxis_eos('PALEOS:MgSiO3', core_eos='PALEOS:iron', ice_layer_eos='PALEOS:H2O')
+    download_zalmoxis_eos('PALEOS:MgSiO3', core_eos='PALEOS:iron', volatile_eos='PALEOS:H2O')
 
     # Seager not needed (no Seager component, core_eos is set)
     mock_static.assert_not_called()
@@ -2002,9 +1996,7 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
 
     calls = []
     monkeypatch.setattr(dmod, 'download_zalmoxis_eos', lambda **kw: calls.append(kw))
-    zconf = SimpleNamespace(
-        mantle_eos='PALEOS:MgSiO3', core_eos='PALEOS:iron', ice_layer_eos=None, dry_mantle=dry
-    )
+    zconf = SimpleNamespace(mantle_eos='PALEOS:MgSiO3', core_eos='PALEOS:iron', dry_mantle=dry)
     dmod.download_zalmoxis_eos_for_config(
         SimpleNamespace(
             interior_struct=SimpleNamespace(module='zalmoxis', zalmoxis=zconf),
@@ -2015,7 +2007,6 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
         dict(
             mantle_eos='PALEOS:MgSiO3',
             core_eos='PALEOS:iron',
-            ice_layer_eos='',
             volatile_eos=volatiles,
             anchor_pair=pair,
             rheology_pair=False,
@@ -2050,9 +2041,7 @@ def test_nur_rheology_fetches_the_standard_two_phase_pair(
     from proteus.utils.data import _PALEOS_2PHASE_FILES, download_zalmoxis_eos_for_config
 
     def _cfg(prf):
-        zconf = SimpleNamespace(
-            mantle_eos=mantle, core_eos='PALEOS:iron', ice_layer_eos=None, dry_mantle=True
-        )
+        zconf = SimpleNamespace(mantle_eos=mantle, core_eos='PALEOS:iron', dry_mantle=True)
         return SimpleNamespace(
             interior_struct=SimpleNamespace(module=struct, zalmoxis=zconf),
             interior_energetics=SimpleNamespace(module='aragog', rheology_elastic_prf=prf),
