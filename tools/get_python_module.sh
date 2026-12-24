@@ -1,8 +1,7 @@
 #!/bin/bash
-# Usage: get_python_module.sh <RepoName> [--force]. Clones FormingWorlds/<RepoName> into ./<RepoName>/
-# on the branch named like the PROTEUS feature branch, if any, else at the release tag of its
-# fwl-<lowercase name> floor, and installs it editable; an existing folder is installed as it is.
-# --force replaces it; PROTEUS_MODULE_GIT_BASE sets the URL prefix.
+# Usage: get_python_module.sh <RepoName> [--force]. Clones FormingWorlds/<RepoName> into ./<RepoName>/ on the
+# branch named like the PROTEUS feature branch, else at the release tag of its floor, and installs it editable;
+# an existing folder is installed as it is. --force replaces it; PROTEUS_MODULE_GIT_BASE sets the URL prefix.
 
 set -euo pipefail
 
