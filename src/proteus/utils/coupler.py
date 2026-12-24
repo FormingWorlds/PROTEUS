@@ -2279,8 +2279,7 @@ _NETCDF_PROBE = (
     '    ds = Dataset(sys.argv[1])\n'
     # netCDF4 raises AttributeError for an attribute that is in the file but cannot be read
     '    try:\n'
-    f'        names = [n for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
-    '        stored = [ds.getncattr(n) for n in names]\n'
+    f'        stored = [ds.getncattr(n) for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
     '    except AttributeError as exc:\n'
     '        raise ValueError(str(exc)) from exc\n'
     '    if stored not in ([], [netcdf_digest(ds)]):\n'

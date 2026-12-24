@@ -1168,8 +1168,8 @@ def restore_tracker_state(
     Without it the first resumed step would reseed the reservoirs from
     ``planet.interior_chem.ferric_fraction_initial`` and drop the metal inventory. A
     snapshot without stored state (written before it was stored) is logged
-    as a warning and the tracker restarts. A snapshot with
-    lost values raises a RuntimeError. Returns True if restored.
+    as a warning and the tracker restarts. A snapshot with lost values
+    raises a RuntimeError. Returns True if restored.
     """
     if config.planet.fO2_source != 'from_mantle_redox':
         return False
@@ -1179,8 +1179,8 @@ def restore_tracker_state(
 
         if not _netcdf_readable(path):
             raise RuntimeError(
-                f'Resume: the melt-redox snapshot {path} is damaged. Without the file the '
-                'tracker restarts from planet.interior_chem.ferric_fraction_initial.'
+                f'Resume: {path}, which holds the melt-redox state, is damaged. Without a stored '
+                'state the tracker restarts from planet.interior_chem.ferric_fraction_initial.'
             )
     state = read_tracker_state(path) if path is not None else None
     if state is None:

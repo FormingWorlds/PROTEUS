@@ -571,16 +571,18 @@ def test_a_resume_leaves_a_row_whose_interior_values_were_lost(tmp_path):
     assert (data / f'{path.name}.incomplete').read_bytes() == damaged
 
 
-def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path):
-    """SPIDER runs keep the melt redox state in their own file. A resume restores it from the
-    whole file and stops at one whose iron amounts became zeros, naming the file."""
+@pytest.mark.parametrize('module, name', [('spider', '_redox.nc'), ('aragog', '_int.nc')])
+def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path, module, name):
+    """SPIDER runs keep the melt redox state in their own file, Aragog runs in the interior
+    file. A resume restores it from the whole file and stops at one whose iron amounts became
+    zeros, naming the file."""
     from netCDF4 import Dataset
 
     from proteus.interior_chem.redox import restore_tracker_state
     from tests.interior_chem.test_redox import _make_interior, _resume_config
 
-    path = _interior_snapshot(tmp_path, 'spider_redox')
-    config, dirs = _resume_config('spider'), {'output': str(tmp_path)}
+    path = _interior_snapshot(tmp_path, f'{module}_redox')
+    config, dirs = _resume_config(module), {'output': str(tmp_path)}
     interior = _make_interior()
     assert restore_tracker_state(config, dirs, 100.0, interior) is True
     assert interior.redox_state.n_fe2_melt > 0
@@ -590,7 +592,7 @@ def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path):
     path.write_bytes(path.read_bytes().replace(iron, bytes(len(iron))))
     interior = _make_interior()
 
-    with pytest.raises(RuntimeError, match='100p000_redox.nc'):
+    with pytest.raises(RuntimeError, match=f'100p000{name}'):
         restore_tracker_state(config, dirs, 100.0, interior)
     assert interior.redox_state is None
 

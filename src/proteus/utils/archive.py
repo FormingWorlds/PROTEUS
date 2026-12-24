@@ -51,7 +51,8 @@ def _lost_before_end(rest, size: int) -> bool:
 
     `rest` is the open archive, placed after its last file that can be read. A stopped append
     leaves the start of one file there, or zeros. A complete file, or data that follow a block
-    without a header, show that the damage is older than the last append.
+    without a header, are taken as damage older than the last append. A crash of the machine
+    during an append can leave the same, with all files after that place still loose.
     """
     while info := _header(rest.read(tarfile.BLOCKSIZE)):
         # a file fills whole blocks, so one cut inside its last block is not complete
@@ -61,7 +62,7 @@ def _lost_before_end(rest, size: int) -> bool:
         if info.type != tarfile.XHDTYPE:
             return True
         rest.seek(end)  # the records before the header with the name of the file
-    return any(map(any, iter(lambda: rest.read(2**20), b'')))
+    return any(chunk.strip(b'\0') for chunk in iter(lambda: rest.read(2**20), b''))
 
 
 def _drop_cut_tail(tar: str) -> None:
@@ -91,7 +92,10 @@ def _drop_cut_tail(tar: str) -> None:
     with open(tar, 'rb') as rest:
         rest.seek(end)
         if _lost_before_end(rest, size):
-            raise tarfile.ReadError(f'{tar} lost data at byte {end}, before its end')
+            raise tarfile.ReadError(
+                f'{tar} lost data at byte {end}, before its end. It is not changed; the '
+                'troubleshooting page of the documentation gives the way to unpack it'
+            )
         rest.seek(end)
         if rest.read(len(ending)) == ending:
             return
