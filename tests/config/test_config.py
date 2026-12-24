@@ -2663,10 +2663,7 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
     with pytest.raises(ValueError, match='mantle_mass_fraction.*must be 0'):
         valid_zalmoxis(instance, SimpleNamespace(), None)
 
-    # Discrimination: dropping mantle_mass_fraction to 0 takes the 2-layer
-    # path to the silent-accept branch. A regression that always raised on a
-    # Seager mantle (ignoring the actual fraction)
-    # would fail this second invocation.
+    # The same mantle with a fraction of 0 loads, so the fraction causes the refusal.
     instance.zalmoxis.mantle_mass_fraction = 0
     assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
 
