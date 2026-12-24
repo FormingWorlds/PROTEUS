@@ -3077,7 +3077,7 @@ def generate_spider_tables(config: Config, outdir: str):
             dropped,
         )
         if resumed is not None:
-            check_table_brg_entropy(resumed['eos_dir'])
+            check_table_brg_entropy(config, resumed['eos_dir'])
             return resumed
 
     lowt_on = config.interior_struct.zalmoxis.lowt_extension is True

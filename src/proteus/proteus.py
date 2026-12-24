@@ -788,7 +788,10 @@ class Proteus:
             solve_structure,
             update_planet_mass,
         )
-        from proteus.interior_struct.brg_entropy import select_brg_entropy
+        from proteus.interior_struct.brg_entropy import (
+            check_table_brg_entropy,
+            select_brg_entropy,
+        )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
 
         #    synthetic observations
@@ -1322,6 +1325,7 @@ class Proteus:
                 if pointed and os.path.isdir(pointed):
                     eos_dir_restored = pointed
             if os.path.isdir(eos_dir_restored):
+                check_table_brg_entropy(self.config, eos_dir_restored)
                 self.directories['spider_eos_dir'] = eos_dir_restored
                 solidus_ps = os.path.join(eos_dir_restored, 'solidus_P-S.dat')
                 liquidus_ps = os.path.join(eos_dir_restored, 'liquidus_P-S.dat')

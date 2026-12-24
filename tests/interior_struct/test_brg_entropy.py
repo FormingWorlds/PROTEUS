@@ -428,6 +428,8 @@ def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, local)
     folder.mkdir(parents=True, exist_ok=True)
     if local is not None:
         (folder / '.cache_info.txt').write_text(local)
+    struct = p.config.interior_struct
+    struct.module, struct.zalmoxis.mantle_eos = 'zalmoxis', 'PALEOS:MgSiO3'
 
     def _choose(entropy):
         def _select(config, output_dir):
@@ -436,10 +438,16 @@ def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, local)
 
         return patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select)
 
-    with _choose('debye893'), pytest.raises(RuntimeError, match='must read one entropy'):
-        harness._resume_through_first_interior_step(p, lambda *a, **k: None)
-    with _choose('paleos'):
-        assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
+    def _refused(entropy):
+        with _choose(entropy):
+            found = harness._resume_through_first_interior_step(p, lambda *a, **k: None)
+        return isinstance(found, RuntimeError) and 'must read one entropy' in str(found)
+
+    assert _refused('debye893')
+    assert not _refused('paleos')
+    # The static tables of another mantle EOS lie in the same folder, without a key.
+    struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    assert not _refused('debye893')
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path):
