@@ -569,9 +569,16 @@ class Proteus:
             )
             self.star_wl, self.star_fl = self._stellar_spectrum()
 
-        if self.star_wl is not None and (
-            abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
-            <= self.config.params.dt.starspec
+        new_distance = impact_applied and (
+            flux_weighted_distance(self.hf_row) != self.hf_row['star_spec_dist']
+        )
+        if (
+            self.star_wl is not None
+            and not new_distance
+            and (
+                abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+                <= self.config.params.dt.starspec
+            )
         ):
             log.info('Updated spectrum not required')
             return False

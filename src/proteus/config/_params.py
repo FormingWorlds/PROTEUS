@@ -97,7 +97,8 @@ class TimeStepParams:
         last giant impact. This includes rows with carried fluxes. Steps in the
         first 2 yr of model time are 1 yr.
     starspec: float
-        Maximum interval at which to recalculate the stellar spectrum [yr].
+        Interval between stellar spectrum updates [yr]. An impact also triggers
+        an update if the distance used to scale the spectrum changes.
     starinst: float
         Interval between instellation updates [yr]. A giant impact also triggers
         an update on the impact row.

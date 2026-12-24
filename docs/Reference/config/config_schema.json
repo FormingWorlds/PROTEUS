@@ -160,7 +160,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum interval at which to recalculate the stellar spectrum [yr].",
+      "description": "Interval between stellar spectrum updates [yr]. An impact also triggers an update if the distance used to scale the spectrum changes.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
