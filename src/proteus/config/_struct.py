@@ -22,8 +22,9 @@ def no_ice_layer(instance, attribute, value):
     if value is not None:
         raise ValueError(
             f'`interior_struct.zalmoxis.ice_layer_eos = {value!r}` is not supported: a run '
-            'starts with a molten planet, and the energetics and the outgassing would treat '
-            'the ice as rock. Set `ice_layer_eos = "none"` and `mantle_mass_fraction = 0`.'
+            'normally starts with a molten planet, and the energetics and the outgassing would '
+            'treat the ice as rock. Start a new run with `ice_layer_eos = "none"` and '
+            '`mantle_mass_fraction = 0`.'
         )
 
 
@@ -47,8 +48,9 @@ def valid_zalmoxis(instance, attribute, value):
     mantle_eos = instance.zalmoxis.mantle_eos
     mantle_mass_fraction = instance.zalmoxis.mantle_mass_fraction
 
+    layers = (('core_eos', core_eos), ('mantle_eos', mantle_eos))
     # EOS format validation: must be "<source>:<material>"
-    for name, eos_val in [('core_eos', core_eos), ('mantle_eos', mantle_eos)]:
+    for name, eos_val in layers:
         if ':' not in eos_val:
             raise ValueError(
                 f"`interior_struct.zalmoxis.{name}` must be in '<source>:<material>' format, "
@@ -63,7 +65,7 @@ def valid_zalmoxis(instance, attribute, value):
         except ValueError:
             return None
 
-    for name, eos_val in [('core_eos', core_eos), ('mantle_eos', mantle_eos)]:
+    for name, eos_val in layers:
         for comp in (c.strip() for c in eos_val.split('+')):
             tokens = comp.split(':')
             fraction = _number(tokens[2]) if len(tokens) == 3 else 1.0
@@ -100,19 +102,18 @@ def valid_zalmoxis(instance, attribute, value):
         )
 
     # The mantle is the rest of the planet above the core: mantle_mass_fraction must be 0
-    if not mantle_eos.startswith(TDEP_EOS_PREFIXES):
-        if mantle_mass_fraction != 0:
-            raise ValueError(
-                '`interior_struct.zalmoxis.mantle_mass_fraction` must be 0 for a 2-layer model '
-                'without T-dependent mantle EOS (only core + mantle are modeled).'
-            )
+    if mantle_mass_fraction != 0 and not mantle_eos.startswith(TDEP_EOS_PREFIXES):
+        raise ValueError(
+            '`interior_struct.zalmoxis.mantle_mass_fraction` must be 0 for a 2-layer model '
+            'without T-dependent mantle EOS (only core + mantle are modeled).'
+        )
 
     wet = instance.module == 'zalmoxis' and not instance.zalmoxis.dry_mantle
     if wet and not all(is_mgsio3(c) for c in eos_components(mantle_eos)):
         raise ValueError(
             f'`interior_struct.zalmoxis.mantle_eos = "{mantle_eos}"` cannot be combined with '
-            '`interior_struct.zalmoxis.dry_mantle = false`: the outgassing dissolves the '
-            'volatiles in molten silicate, so a wet mantle needs an MgSiO3 mantle. Set '
+            '`interior_struct.zalmoxis.dry_mantle = false`: the volatiles dissolve in '
+            'molten silicate, and PROTEUS supports a wet mantle only for MgSiO3. Set '
             '`dry_mantle = true`, or for example `mantle_eos = "PALEOS:MgSiO3"`.'
         )
 
@@ -132,12 +133,13 @@ class Zalmoxis:
         Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3",
         "Seager2007:MgSiO3", "WolfBower2018:MgSiO3".
         Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc.
-        With dry_mantle = false every component must be MgSiO3, because
-        the outgassing dissolves the volatiles in molten silicate.
+        With dry_mantle = false every component must be MgSiO3: the
+        volatiles dissolve in molten silicate, and PROTEUS supports a wet
+        mantle for no other silicate.
     ice_layer_eos: str or None
         Must be 'none': PROTEUS has no model for an ice or water layer. A run
-        starts with a molten planet, and the energetics and the outgassing
-        would treat the ice as rock.
+        normally starts with a molten planet, and the energetics and the
+        outgassing would treat the ice as rock.
     mushy_zone_factor: float
         Cryoscopic depression factor controlling the width of the mushy
         zone (partially molten region) in the PALEOS EOS family.

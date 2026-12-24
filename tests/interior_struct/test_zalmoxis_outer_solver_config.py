@@ -331,6 +331,7 @@ def _structure_target(
     config.outgas.module, config.planet.fO2_source = outgas, fO2_source
     config.planet.mass_tot = cfg.get('mass_tot', 1.0)
     config.interior_struct.zalmoxis.dry_mantle = cfg.get('dry_mantle', True)
+    config.interior_struct.zalmoxis.mantle_mass_fraction = cfg.get('mmf', 0.0)
     _stub_get_target_surface_pressure(monkeypatch)
     params = load_zalmoxis_configuration(config, {**_make_hf_row(), **hf_extra})
     return params['planet_mass'], params['core_mass_fraction'] * params['planet_mass'], params
@@ -633,3 +634,17 @@ def test_a_raised_core_target_is_read_with_the_grown_planet(monkeypatch):
     assert core == pytest.approx(stored + 0.325 * rock, rel=1e-14)
     assert 0.325 * (1.05 * M_earth - 6.43e20) - core == pytest.approx(3.25e19, rel=1e-3)
     assert planet - planet_base == pytest.approx(rock, rel=1e-9)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_mantle_mass_fraction_is_no_layer_boundary(monkeypatch):
+    """An oxygen inventory of 2.5e24 kg makes the core 0.5591 of the structure target. With
+    mantle_mass_fraction = 0.45, which loads with a WolfBower2018 mantle, core and mantle
+    fraction add up to 1.009; the target and the core mass stay those of a fraction of 0."""
+    row = {**_BUFFERED, 'O_kg_total': 2.5e24}
+    planet, core, params = _structure_target(monkeypatch, row, mmf=0.45)
+    assert params['core_mass_fraction'] + params['mantle_mass_fraction'] > 1.0
+    assert core / planet == pytest.approx(0.5591, rel=1e-4)
+    assert planet == pytest.approx(M_earth - 7.43e20 - 2.5e24, rel=1e-12)
+    assert _structure_target(monkeypatch, row)[:2] == (planet, core)

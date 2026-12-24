@@ -2683,7 +2683,7 @@ def test_struct_zalmoxis_valid_configuration():
     )
     result = valid_zalmoxis(instance, SimpleNamespace(), None)
     assert result is None  # contract: validator returns None silently on the pass path
-    # With a Seager mantle mantle_mass_fraction=0 is the only valid value.
+    # A Seager mantle needs mantle_mass_fraction = 0.
     assert instance.zalmoxis.mantle_mass_fraction == 0
 
 

@@ -361,26 +361,34 @@ def test_a_core_component_is_checked_like_a_mantle_component():
     assert loaded.zalmoxis.core_eos == 'PALEOS:iron:0.5'
 
 
-@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
-def test_a_config_file_with_an_ice_layer_does_not_load(tmp_path, module):
+@pytest.mark.parametrize(
+    'struct',
+    [
+        {'module': 'zalmoxis'},
+        {'module': 'dummy', 'melting_dir': 'Monteux-600'},
+        _spider_kwargs(),
+    ],
+    ids=['zalmoxis', 'dummy', 'spider'],
+)
+def test_a_config_file_with_an_ice_layer_does_not_load(tmp_path, struct):
     """A config file that names an ice layer stops at load for each structure module, and
-    the message names the key and the setting that loads; the same file with "none" loads."""
-    text = (PROTEUS_ROOT / 'input' / 'all_options.toml').read_text()
-    line = 'ice_layer_eos         = "none"'
-    assert text.count(line) == 1
+    the same file loads after the 2 changes that the message asks for."""
+    doc = tomlkit.parse((PROTEUS_ROOT / 'input' / 'all_options.toml').read_text())
+    doc['interior_struct'].update(struct)
+    zalmoxis = doc['interior_struct']['zalmoxis']
+    zalmoxis.update(ice_layer_eos='PALEOS:H2O', mantle_mass_fraction=0.4)
     path = tmp_path / 'init_coupler.toml'
-    path.write_text(text)
-    assert read_config_object(path).interior_struct.zalmoxis.ice_layer_eos is None
-
-    doc = tomlkit.parse(text.replace(line, 'ice_layer_eos = "PALEOS:H2O"'))
-    doc['interior_struct']['module'] = module
-    doc['interior_struct']['zalmoxis']['mantle_mass_fraction'] = 0.4
     path.write_text(tomlkit.dumps(doc))
     with pytest.raises(
         ValueError, match="ice_layer_eos = 'PALEOS:H2O'` is not supported"
     ) as err:
         read_config_object(path)
-    assert 'Set `ice_layer_eos = "none"` and `mantle_mass_fraction = 0`' in str(err.value)
+    assert '`ice_layer_eos = "none"` and `mantle_mass_fraction = 0`' in str(err.value)
+
+    zalmoxis.update(ice_layer_eos='none', mantle_mass_fraction=0)
+    path.write_text(tomlkit.dumps(doc))
+    loaded = read_config_object(path).interior_struct
+    assert (loaded.module, loaded.zalmoxis.ice_layer_eos) == (struct['module'], None)
 
 
 def test_only_none_passes_as_ice_layer():
@@ -434,42 +442,47 @@ _OTHER_MANTLES = [
 
 @pytest.mark.parametrize('mantle', [*_OTHER_MANTLES, 'PALEOS:MgSiO3:0.9 + PALEOS:H2O:0.1'])
 def test_a_wet_mantle_that_is_not_mgsio3_is_refused(mantle):
-    """With ``dry_mantle = false`` the outgassing dissolves volatiles in molten silicate, so
-    water, hydrogen, iron, another silicate and a mixture with one of them do not load. The
-    same mantle loads dry, and wet where another structure module ignores the switch."""
-    with pytest.raises(ValueError, match='needs an MgSiO3 mantle') as err:
+    """With ``dry_mantle = false`` water, hydrogen, iron, another silicate and a mixture with
+    one of them do not load. The same mantle loads dry, and wet where another structure
+    module ignores the switch."""
+    with pytest.raises(ValueError, match='supports a wet mantle only for MgSiO3') as err:
         Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
     assert f'`interior_struct.zalmoxis.mantle_eos = "{mantle}"`' in str(err.value)
     dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=True))
     assert dry.zalmoxis.mantle_eos == mantle
-    other = Struct(module='dummy', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
-    assert other.zalmoxis.dry_mantle is False
+    for kwargs in ({'module': 'dummy'}, _spider_kwargs()):
+        wet = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
+        assert Struct(**kwargs, zalmoxis=wet).zalmoxis.dry_mantle is False
 
 
-def test_a_wet_mantle_loads_exactly_when_it_is_mgsio3():
-    """Over all mantle materials and mass fractions from 1e-6 to 1e6, a wet mantle of one
-    component loads if and only if the material is MgSiO3."""
+@pytest.mark.parametrize('mantle', _MGSIO3_MANTLES)
+def test_a_wet_mgsio3_mantle_loads(mantle):
+    """Each MgSiO3 material loads with ``dry_mantle = false``, which is not the default."""
+    loaded = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
+    assert (loaded.zalmoxis.mantle_eos, loaded.zalmoxis.dry_mantle) == (mantle, False)
+    assert Zalmoxis().dry_mantle is True
+
+
+def test_a_mass_fraction_does_not_hide_the_material_of_a_wet_mantle():
+    """A wet mantle that is not MgSiO3 is refused with each mass fraction from 1e-6 to 1e6,
+    and the same mantle loads dry."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
-    # Plain decimals: a '+' in an exponent such as 1e+16 separates 2 components
-    fraction = st.one_of(st.none(), st.floats(min_value=1e-6, max_value=1e6))
 
+    # Plain decimals: a '+' in an exponent such as 1e+16 separates 2 components
     @hypothesis.settings(max_examples=200, deadline=None)
-    @hypothesis.given(st.sampled_from(_MGSIO3_MANTLES + _OTHER_MANTLES), fraction)
+    @hypothesis.given(st.sampled_from(_OTHER_MANTLES), st.floats(min_value=1e-6, max_value=1e6))
     @hypothesis.example('PALEOS:H2O', 1.0)
     @hypothesis.example('PALEOS:iron', 1.0)
-    @hypothesis.example('PALEOS:MgSiO3', 1.0)
     def _check(material, x):
-        mantle = material if x is None else f'{material}:{x:.6f}'
-        zalmoxis = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
-        if material in _MGSIO3_MANTLES:
-            assert Struct(module='zalmoxis', zalmoxis=zalmoxis).zalmoxis.dry_mantle is False
-        else:
-            with pytest.raises(ValueError, match='needs an MgSiO3 mantle'):
-                Struct(module='zalmoxis', zalmoxis=zalmoxis)
+        mantle = f'{material}:{x:.6f}'
+        wet = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
+        with pytest.raises(ValueError, match='supports a wet mantle only for MgSiO3'):
+            Struct(module='zalmoxis', zalmoxis=wet)
+        dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle))
+        assert dry.zalmoxis.mantle_eos == mantle
 
     _check()
-    assert Zalmoxis().dry_mantle is True
 
 
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():
