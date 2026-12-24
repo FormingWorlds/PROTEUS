@@ -106,6 +106,9 @@ The default for `escape.hill_clamp` is off and the default for `escape.zephyrus.
 Version 3.0 uses `outgas`, with the clamp on and the tidal correction off.
 The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column.
 
+The format version does not cover the VULCAN network: `atmos_chem.vulcan.network = "SNCHO"` selects the [2025 network](usage_postprocessing.md#chemical-network-atmos_chemvulcannetwork) in every file.
+To repeat a result of the 2024 network, set `"SNCHO_2024"`. The migration tools do not change this key.
+
 ### Translate a configuration file
 
 Use this command for versions 3.0 through 3.2.
