@@ -20,7 +20,7 @@ A law needs CALLIOPE 26.12.23 or newer. An older version would ignore the settin
 
 ## What happens to the pressure
 
-Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H. Its oxygen budget is set 2 log units below the iron-wüstite buffer (IW$-$2) at 2173 K. The surface pressure is 5205 bar without H$_2$ in the melt and 1947 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 59 % of all H.
+Take the mantle of an Earth-mass planet at 4000 K, fully molten, with 5000 ppmw of H. Its oxygen budget is set 2 log units below the iron-wüstite buffer (IW$-$2) at 2173 K. The surface pressure is 5204 bar without H$_2$ in the melt and 1945 bar with `"basalt_gilmore26"`. The dissolved H$_2$ then holds 59 % of all H.
 
 On a planet with 1 Earth ocean of H, carbon gases carry the pressure. There the law changes it by about 1 %.
 
