@@ -488,16 +488,25 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(16.053, rel=1e-12)
 
 
-@pytest.mark.parametrize('case', ['no-record', 'live-lid'])
+@pytest.mark.parametrize('case', ['no-record', 'live-lid', 'impact', 'impact-after-resume'])
 def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, case):
     """A rejected column keeps its own fluxes, and the run goes on, before the first converged
-    solve of a run and under a live lid, whose conductance sets the flux it can carry."""
+    solve of a run, under a live lid, whose conductance sets the flux it can carry, and after a
+    giant impact until a solve of the hot planet converges, also on a resume."""
     atmos_o, hf_row = _atmos(), _row()
+    hf_all = None
     if case == 'live-lid':
         _run(atmos_o, hf_row, _solve(123.1), tmp_path)
         hf_row |= {'lid_weight': 1.0, 'lid_conductance': 0.2}
         hf_row |= {'lid_T_base': 1600.0, 'lid_T_node': 1700.0}
-    _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path)
+    if case == 'impact':
+        _run(atmos_o, hf_row, _solve(123.1), tmp_path)
+    if case == 'impact-after-resume':
+        hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1, 'n_impacts_applied': 1}])
+        hf_row['n_impacts_applied'] = 1
+    if case.startswith('impact'):
+        hf_row['n_impacts_applied'] = hf_row.get('n_impacts_applied', 0) + 1
+    _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
     assert hf_row['F_atm'] == pytest.approx(1.7, rel=1e-12)
     assert (hf_row['atm_converged'], hf_row['atm_fluxes_carried']) == (-1, 0)
     assert atmos_o.nonphysical_iters == 0
