@@ -3139,23 +3139,29 @@ def test_a_result_without_the_core_table_flags_stops_a_solve_with_a_table(
 
 
 @pytest.mark.unit
-def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch):
-    """The accepted retry result gets the same core table check as a converged primary: a core
-    0.2 of the table range beyond it raises at the final check."""
-    first = _table_model()
+@pytest.mark.parametrize('converged', [True, False])
+def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch, converged):
+    """The relaxed retry gets the same core table check as the primary: a core 0.2 of the table
+    range beyond it raises the error that allows a second core table, also when Zalmoxis refused
+    the result for this excess and reports it as not converged."""
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+
+    first, retry = _table_model(), _table_model(0.2)
     first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    retry.update(converged=converged)
     seen = _spy_excess(monkeypatch)
-    with pytest.raises(RuntimeError, match='core temperature table range'):
+    with pytest.raises(CoreTableRangeError, match='core temperature table range') as exc:
         _run_gate_solver(
             tmp_path,
             monkeypatch,
             'Seager2007:silicate',
             None,
             None,
-            main_results=[first, _table_model(0.2)],
+            main_results=[first, retry],
             core_table=_CORE_TABLE,
         )
     assert [r['core_T_max_excess'] for r in seen] == [0.0, 0.2]
+    assert exc.value.structure['P_cmb'] == pytest.approx(retry['core']['P'][-1], rel=1e-15)
 
 
 @pytest.mark.unit

@@ -9,7 +9,8 @@ pressure, at the temperature of the re-melted entropy and with the core at ``T_c
 
 Contract clauses checked:
   - R_int and R_core agree within 0.1 % and P_cmb within 1 %, for partial and full re-melts
-  - T_cmb of the row is the temperature of the lowest cells at the CMB pressure of the row
+  - T_cmb_node of the row is the temperature of the lowest entropy at the CMB pressure, T_cmb
+    that at the middle of the lowest cell
   - the structure on the fully molten mantle misses R_int by more, after a partial re-melt
   - pressure and temperature of the interior profiles are those of the reference at the same
     share of the mantle mass, and the triggers of the next structure update start from the row
@@ -153,13 +154,15 @@ def impacts(tmp_path_factory):
             {
                 'f': f_melt,
                 'row': row,
-                'S': S,
                 'radius': np.asarray(interior_o.radius).copy(),
                 'middle': _middle_shares(np.asarray(interior_o.mass)),
                 'mass': np.asarray(interior_o.mass).copy(),
                 'pres': np.asarray(interior_o.pres).copy(),
                 'temp': np.asarray(interior_o.temp).copy(),
-                'T_base': float(solver.entropy_eos.temperature(row['P_cmb'], S[0])),
+                'T_base': [
+                    float(solver.entropy_eos.temperature(P, S[0]))
+                    for P in (row['P_cmb'], interior_o.pres[0])
+                ],
                 'reference': _reference(runner.config, row, interior_o, middle, S),
                 'molten': _reference(runner.config, row, interior_o, middle, molten),
             }
@@ -211,7 +214,8 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, v
         assert row['R_int'] == pytest.approx(ref['R_int'], rel=1e-3)
         assert row['R_core'] == pytest.approx(ref['R_core'], rel=1e-3)
         assert row['P_cmb'] == pytest.approx(ref['P_cmb'], rel=1e-2)
-        assert row['T_cmb'] == pytest.approx(case['T_base'], rel=5e-3)
+        base = row['T_cmb_node'], row['T_cmb']
+        assert base == pytest.approx(case['T_base'], rel=1e-3)
         assert np.max(case['radius']) == pytest.approx(row['R_int'], rel=1e-9)
         assert np.sum(case['mass']) == pytest.approx(row['M_mantle'], rel=2e-3)
         assert row['M_mantle'] == pytest.approx(row['M_int'] - row['M_core'], rel=1e-12)

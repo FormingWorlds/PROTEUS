@@ -2051,7 +2051,11 @@ def _first_resumed_step_resolves(hf_row):
     no_core_table = patch(
         'proteus.interior_energetics.wrapper._structure_core_table', return_value=None
     )
-    with s, ns, cp, no_core_table:
+    settle = patch(
+        'proteus.interior_energetics.impact_structure.settle_structure_after_impact',
+        side_effect=_Resolved,
+    )
+    with s, ns, cp, no_core_table, settle:
         try:
             update_structure_from_interior(
                 _mock_dirs(), _mock_config(), row, _mock_interior_o()
@@ -2086,26 +2090,32 @@ def test_resume_of_a_helpfile_without_trigger_references_starts_from_the_row(tmp
 
 
 @pytest.mark.unit
-def test_resume_keeps_the_repeat_of_a_structure_solve_that_failed_after_an_impact(tmp_path):
+@pytest.mark.parametrize(
+    'T_earlier, Phi',
+    [(3000.0, 0.6), (0.0, 0.6)],
+    ids=['later impact', 'impact in the first row'],
+)
+def test_resume_keeps_the_repeat_of_a_structure_solve_that_failed_after_an_impact(
+    tmp_path, T_earlier, Phi
+):
     """A last row that waits for the repeat of a failed solve after an impact holds a
-    ``struct_ref_T_magma`` of 0. The resume keeps that 0, so its first step solves the
-    structure as the uninterrupted run does; the state of the row (T_magma 2200 K at 400 yr)
-    as the reference would drop the repeat. The mantle was solid at the last solve, so only
-    the earlier rows tell this helpfile from one without references."""
+    ``struct_ref_T_magma`` of 0, with the time and Phi of that solve. The resume keeps it, also
+    when no earlier row has a T_magma reference, so its first step settles the structure as the
+    uninterrupted run does. With T_magma of the row as the reference this step starts no solve:
+    the 0 alone asks for it."""
     p = _make_proteus_instance(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_hf_df()
-    hf['struct_ref_time'] = [0.0] * 5
-    hf['struct_ref_T_magma'] = [3000.0, 3000.0, 3000.0, 3000.0, 0.0]
-    hf['struct_ref_Phi'] = [0.0] * 5
+    hf['struct_ref_time'] = [0.0] * 4 + [400.0]
+    hf['struct_ref_T_magma'] = [T_earlier] * 4 + [0.0]
+    hf['struct_ref_Phi'] = [0.0] * 4 + [Phi]
 
     _resume_with_patches(p, hf)
 
     next_row = p.hf_all.iloc[-1].to_dict()
-    assert tuple(next_row[k] for k in _STRUCT_REF_KEYS) == (0.0, 0.0, 0.0)
+    assert tuple(next_row[k] for k in _STRUCT_REF_KEYS) == (400.0, 0.0, Phi)
     assert _first_resumed_step_resolves(next_row)
-    settled = {**next_row, 'struct_ref_T_magma': 2200.0, 'struct_ref_Phi': 0.6}
-    assert not _first_resumed_step_resolves(settled)
+    assert not _first_resumed_step_resolves({**next_row, 'struct_ref_T_magma': 2200.0})
 
 
 class _StopAtRunningStatus(Exception):

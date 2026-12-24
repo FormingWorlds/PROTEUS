@@ -29,7 +29,6 @@ from tests.accretion.test_wrapper_impact_structure import (
     N_CELL,
     S_MOLTEN,
     ToyRun,
-    remelted,
     write_structure,
 )
 
@@ -47,22 +46,25 @@ def flat_table(r_core=3.5e6, r_int=7.0e6, T=3000.0, n=150):
 def test_the_state_on_a_structure_leaves_the_live_solver_alone(monkeypatch, tmp_path):
     """The profiles go to the structure file of the row, the row and the live solver keep every
     value: the copied solver takes the mesh, the parameters and the entropy."""
-    run = ToyRun(monkeypatch, tmp_path, remelted(0.3))
+    run = ToyRun(monkeypatch, tmp_path, 0.3)
     solver = run.interior.aragog_solver
     before, row = dict(vars(solver)), dict(run.row)
     write_structure(run.out, flat_table())
+
+    copies = []
 
     def update(config, hf_row, interior_o, dt, hf_all=None):
         run.follow_file(config, hf_row, interior_o, dt)
         interior_o.aragog_solver.parameters.outer_radius = hf_row['R_int']
         hf_row['lid_slope_guard'] = 7.0
+        copies.append(interior_o.aragog_solver)
 
     monkeypatch.setattr(AragogRunner, '_apply_structure_update', staticmethod(update))
-    trial, out = im.state_on_structure(run.handler.config, run.row, run.interior)
+    out = im.state_on_structure(run.handler.config, run.row, run.interior)
     assert run.row == row
     assert vars(solver) == before and vars(solver.parameters) == {}
-    assert run.interior.aragog_solver is solver and trial.aragog_solver is not solver
-    assert trial.aragog_solver.parameters.outer_radius == run.row['R_int']
+    assert run.interior.aragog_solver is solver and copies[0] is not solver
+    assert copies[0].parameters.outer_radius == run.row['R_int']
     assert run.interior.radius is out.r_basic
     assert (out.r_basic[0], out.r_basic[-1]) == (3.5e6, 7.0e6)
 
@@ -83,7 +85,7 @@ def test_only_profiles_off_the_structure_of_the_row_move(
 ):
     """Profiles move when the core radius or the outer radius of the row is not that of their
     mesh. A change of 1 radius alone is enough; one of 5e-7 is not another structure."""
-    run = ToyRun(monkeypatch, tmp_path, remelted(1.0))
+    run = ToyRun(monkeypatch, tmp_path, 1.0)
     run.set_state(flat_table(), np.full(N_CELL, S_MOLTEN))
     stored = run.interior.temp
     write_structure(run.out, flat_table(r_core, r_int))
@@ -146,23 +148,26 @@ def test_other_modules_keep_the_structure_of_the_impact_solve(energetics, struct
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('part', ['mantle', 'core'])
+@pytest.mark.parametrize('part', ['mantle', 'core', 'core off its first level'])
 @pytest.mark.parametrize('miss, solves', [(0.0049, 1), (-0.0051, 3), (np.nan, 3)])
 def test_a_structure_off_the_interior_temperature_stops_the_run(
     monkeypatch, tmp_path, part, miss, solves
 ):
     """A structure within 0.5 % of the interior temperature, in the mantle and at the top of the
     core, is accepted. When 3 solves do not reach this in one of them, or give no temperature,
-    the run stops with interior status 21 instead of going on with a wrong radius."""
+    the run stops with interior status 21 instead of going on with a wrong radius. The core
+    counts at the CMB pressure of the solve, not at the first level of its table."""
     status = []
     monkeypatch.setattr(helper, 'UpdateStatusfile', lambda dirs, code: status.append(code))
-    run = ToyRun(monkeypatch, tmp_path, remelted(1.0))
+    run = ToyRun(monkeypatch, tmp_path, 1.0)
     write = wrapper.write_melt_state
 
     def core_miss(config, hf_row, *args):
         write(config, hf_row, *args)
-        T_core = (1.0 + (miss if part == 'core' else 0.0)) * hf_row['T_cmb']
-        run.interior.structure_core_table = np.array([[0.0, 1.0e13], [T_core, T_core]])
+        P, T = hf_row['P_cmb'], hf_row['T_cmb']
+        T_core = (1.0 if part == 'mantle' else 1.0 + miss) * T
+        T_first = T if part == 'core off its first level' else T_core
+        run.interior.structure_core_table = np.array([[0.5 * P, P], [T_first, T_core]])
 
     monkeypatch.setattr(wrapper, 'write_melt_state', core_miss)
     mantle_miss = abs(miss) if part == 'mantle' else 0.0

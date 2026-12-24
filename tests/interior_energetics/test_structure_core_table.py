@@ -189,6 +189,39 @@ def test_a_core_past_its_table_gets_one_solve_on_the_table_of_its_own_structure(
     assert row['R_core'] == pytest.approx(ROW['R_core'], rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', ['accepted', 'mass off', 'radius rise'])
+def test_the_stored_core_table_is_that_of_the_structure_of_the_row(tmp_path, monkeypatch, case):
+    """A solve that misses the mass target by 1 %, or whose radius rises while the mantle cools
+    on a super-liquidus start, is not taken over: the row keeps its structure, and the stored
+    core table stays that of this structure. An accepted solve stores its own table."""
+    from unittest.mock import patch
+
+    config, dirs, interior_o, row = _re_solve_case(tmp_path)
+    interior_o.structure_core_table = kept = np.array([[1.36e11, 3.6e11], [4000.0, 5000.0]])
+    radius = 6.40e6 if case == 'radius rise' else 6.36e6
+    mass = 5.972e24 * (0.99 if case == 'mass off' else 1.0)
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper._use_superliquidus_adiabat_ic', lambda c: True
+    )
+
+    def solve(config, outdir, hf_row, **kwargs):
+        hf_row.update(M_int=mass, M_int_target=5.972e24, R_int=radius)
+        return (3.504e6, 'mesh.dat')
+
+    with (
+        patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=solve) as solver,
+        patch('proteus.interior_energetics.wrapper.shutil.copy2'),
+        patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
+    ):
+        _update_from_refs(dirs, config, row, interior_o, 0.0, 2000.0, 0.9)
+    solved_on = solver.call_args.kwargs['core_temperature_arrays']
+    assert solved_on[1][0] == 4300.0  # T_cmb of the row, not the 4000 K of the stored table
+    accepted = case == 'accepted'
+    assert interior_o.structure_core_table is (solved_on if accepted else kept)
+    assert row['R_int'] == (6.36e6 if accepted else 6.371e6)
+
+
 def _without_a_core(case):
     """Refused result that gives no core for a second table."""
     result = _refused_result()
