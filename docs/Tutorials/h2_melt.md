@@ -63,32 +63,38 @@ proteus start --offline -c output/tutorial_h2_gas.toml
 ## Step 4: check the hydrogen budget
 
 ```python
-import numpy as np
 import pandas as pd
 
 melt = pd.read_csv('output/tutorial_h2_melt/runtime_helpfile.csv', sep=r'\s+')
 gas = pd.read_csv('output/tutorial_h2_gas/runtime_helpfile.csv', sep=r'\s+')
 for name, run in (('with the law', melt), ('without it', gas)):
     held = run['H_kg_atm'] + run['H_kg_liquid'] + run['H_kg_solid']
-    print(f"{name}: largest H error {np.max(np.abs(held / run['H_kg_total'] - 1)):.1e} of the budget")
+    error = (held / run['H_kg_total'] - 1).abs().max(skipna=False)
+    lost = 1 - run['H_kg_total'].iloc[-1] / run['H_kg_total'].iloc[0]
+    print(f"{name}: largest H error of a row {error:.1e}, H lost to space {lost:.1e} of the budget")
 print('rows in which H2 and melt are 1 fluid:', int(melt['H2_miscible'].sum()))
 ```
 
 The run printed:
 
 ```text
-with the law: largest H error 8.1e-09 of the budget
-without it: largest H error 9.7e-09 of the budget
+with the law: largest H error of a row 8.1e-09, H lost to space 9.5e-06 of the budget
+without it: largest H error of a row 9.7e-09, H lost to space 9.0e-06 of the budget
 rows in which H2 and melt are 1 fluid: 0
 ```
 
-Gas, melt and solid together hold the whole budget in both runs. `H2_miscible` stays 0, because the surface pressure never reaches the 20 000 bar (2 GPa) from which H$_2$ and melt can mix in any proportion.
+In each row gas, melt and solid together hold the H that the planet has. The planet loses about 10 ppm of its H to space. `H2_miscible` stays 0, because the surface pressure never reaches the 20 000 bar (2 GPa) from which H$_2$ and melt can mix in any proportion.
 
 ## Step 5: follow the dissolved H$_2$
 
-Compare the first saved state at or below each melt fraction. The 2 runs reach a melt fraction at different temperatures, so the block prints both states:
+The IW offset compares the oxygen fugacity of the gas with the iron-wüstite (IW) buffer, in powers of 10 (dex). A higher offset is a more oxidised gas. The column of H in dissolved H$_2$ leaves out the H that is dissolved as water.
+
+First check that both runs reached the melt fraction of 0.01 at which the configuration stops them. Then compare the first saved state at or below each melt fraction. The 2 runs reach a melt fraction at different temperatures, so the block prints both states:
 
 ```python
+for name, run in (('with', melt), ('none', gas)):
+    end = run.iloc[-1]
+    print(f"{name:>5}: melt fraction {end['Phi_global']:.4f} after {end['Time']:.0f} yr")
 print('  law  melt fraction  T_magma [K]  H in dissolved H2  P_surf [bar]  IW offset')
 for phi in (1.0, 0.9, 0.5, 0.2, 0.05):
     for name, run in (('with', melt), ('none', gas)):
@@ -96,13 +102,13 @@ for phi in (1.0, 0.9, 0.5, 0.2, 0.05):
         print(f"{name:>5} {row['Phi_global']:14.3f} {row['T_magma']:12.0f}"
               f" {row['H2_kg_liquid'] / row['H_kg_total']:18.1%} {row['P_surf']:13.0f}"
               f" {row['fO2_shift_IW_derived']:+10.2f}")
-for name, run in (('with', melt), ('none', gas)):
-    print(f"{name:>5}: the mantle is solid after {run['Time'].iloc[-1]:.0f} yr")
 ```
 
 The run printed:
 
 ```text
+ with: melt fraction 0.0100 after 263672 yr
+ none: melt fraction 0.0099 after 263641 yr
   law  melt fraction  T_magma [K]  H in dissolved H2  P_surf [bar]  IW offset
  with          1.000         3722              51.7%          2041      -1.34
  none          1.000         3732               0.0%          4167      -2.05
@@ -114,15 +120,13 @@ The run printed:
  none          0.200         1140               0.0%          7846      -0.59
  with          0.050          840               0.0%          9103      -0.04
  none          0.050          842               0.0%          9702      +0.08
- with: the mantle is solid after 263672 yr
- none: the mantle is solid after 263641 yr
 ```
 
 At the start the melt holds half of all H as dissolved H$_2$. The surface pressure is half of the pressure without the law, and the gas is 0.7 dex more oxidised, because the H$_2$ that dissolves takes H out of the gas and no O.
 
-As the planet cools, the melt releases the H$_2$. At a melt fraction of 0.5 only 4 % of the H is still dissolved H$_2$, and the gas is now a little more reduced than without the law. The oxygen budget explains this: PROTEUS makes it at 2173 K with the law, and [the effect changes its sign there](../Explanations/h2_melt.md).
+As the planet cools, the melt releases the H$_2$. At a melt fraction of 0.5 only 4 % of the H is still dissolved H$_2$, and the gas is now a little more reduced than without the law. The oxygen budget explains this. PROTEUS makes it once, for a fully molten mantle at 2173 K, and the melt now holds [less H$_2$ than in that state](../Explanations/h2_melt.md#what-happens-to-the-oxygen).
 
-Both mantles are solid at almost the same time. The dummy atmosphere has a fixed opacity, so this run does not show the effect of the thinner atmosphere on cooling.
+Both mantles freeze in almost the same time. The dummy atmosphere has a fixed opacity, so this run does not show the effect of the thinner atmosphere on cooling.
 
 ## Step 6: plot both runs
 
@@ -144,8 +148,14 @@ fig.savefig('output/tutorial_h2_melt/h2_melt.png', dpi=150)
 
 ## Step 7: try it yourself
 
-Start each experiment from the original configuration, change the values in `input/tutorials/tutorial_h2_melt.toml`, and repeat Steps 2 to 6. Step 3 then makes the run without the law for the same planet.
+Start each experiment from the original configuration, change the values in `input/tutorials/tutorial_h2_melt.toml`, and repeat Steps 2 to 6. Step 3 then makes the run without the law for the same planet. A new run empties its output folder, so rename `output/tutorial_h2_melt` and `output/tutorial_h2_gas` first if you want to keep them.
 
 - **Another law.** Set `outgas.calliope.solubility_H2 = "basalt_chaudhari25"`. This law rests on basalt melt at 1673 K and does not change with temperature, so the hot melt holds much less H$_2$.
 - **Less hydrogen.** Set `planet.elements.H_mode = "oceans"` and `H_budget = 1.0`. Carbon gases then carry the pressure, and the law changes mainly the IW offset.
 - **More hydrogen.** Set `planet.elements.H_budget = 50000`, still in ppmw. If the surface pressure passes 20 000 bar while the melt is above the critical temperature, `H2_miscible` is 1 and the split into gas and melt is a convention.
+
+## How to add another law
+
+1. Add the law to CALLIOPE: its equation in `SolubilityH2` and its name in `H2_LAWS`, both in `calliope/solubility.py`, with a test against data.
+2. Add the name to the choices of `solubility_H2` in `src/proteus/config/_outgas.py`, and describe the law there.
+3. Add the name to `LAWS` in `tests/outgas/test_h2_law_validation.py`, and make the plots again with `pytest tests/outgas/test_h2_law_validation.py --validation-plots`. [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md) shows what the test checks.

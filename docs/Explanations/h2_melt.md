@@ -11,8 +11,8 @@ Contents are in ppmw, parts per million by weight.
 | `solubility_H2` | H$_2$ in the melt | Rests on |
 |---|---|---|
 | `"none"` (default) | none | an assumption |
-| `"basalt_chaudhari25"` | 0.0515 ppmw per bar of H$_2$, at every temperature | Chaudhari et al. (2025)[^cite-chaudhari2025], who measured basalt melt at 1673 K and 0.5 to 2 GPa |
-| `"basalt_gilmore26"` | depends on the temperature, the H$_2$ pressure and the total pressure; below about 1000 bar, melt at 4000 K holds about 40 times as much as basalt at 1673 K | the same measurements, and simulations of H$_2$ in MgSiO$_3$ melt at 2 to 10 GPa by Gilmore & Stixrude (2026)[^cite-gilmore2026] |
+| `"basalt_chaudhari25"` | 0.0515 ppmw per bar of H$_2$, at every temperature | basalt melt at 1673 K and 0.5 to 2 GPa, measured by Chaudhari et al. (2025)[^cite-chaudhari2025]; the coefficient is their estimate for pure H$_2$ |
+| `"basalt_gilmore26"` | depends on the temperature, the H$_2$ pressure and the total pressure; below about 1000 bar, melt at 4000 K holds about 40 times as much as basalt at 1673 K | basalt measurements, and simulations of H$_2$ in MgSiO$_3$ melt at 2 to 10 GPa by Gilmore & Stixrude (2026)[^cite-gilmore2026], whose mixing model CALLIOPE fits to the basalt data |
 
 The CALLIOPE page [Hydrogen in the melt](https://proteus-framework.org/CALLIOPE/Explanations/h2_melt.html) derives the laws and gives their limits. A magma ocean is often outside the range of the data, and CALLIOPE logs 1 warning when it is.
 
@@ -28,14 +28,14 @@ On a planet with 1 Earth ocean of H, carbon gases carry the pressure. There the 
 
 H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. For both planets above, the oxygen fugacity (fO$_2$) at 4000 K is 10 times higher with `"basalt_gilmore26"`.
 
-The oxygen budget itself comes from a first solve with the same law at the reference temperature of 2173 K. So each law starts from a slightly different budget, and the effect changes its sign there. Below 2173 K the melt holds less H$_2$ than at the start, and the gas is a little more reduced than without the law.
+The oxygen budget itself comes from a first solve with the same law in a [reference state](fo2_start.md): a fully molten mantle at 2173 K. In that state each law gives the same fO$_2$, IW$-$2 here. Later in a run the melt holds less H$_2$ than in the reference state, because it is colder and less of it is left. The gas is then a little more reduced than without the law. The temperature at which the sign changes depends on the melt fraction and on the element budgets. In the [tutorial](../Tutorials/h2_melt.md) it is 2275 K, where 72 % of the mantle is molten.
 
 ## Where the dissolved hydrogen counts
 
 The mass of the dissolved H$_2$ is in the output column `H2_kg_liquid`, and its H is part of `H_kg_liquid`.
 
 - **Element budgets.** H, C, N, S and O close at each solve with the dissolved H$_2$ included.
-- **Escape.** It depends on `escape.reservoir`. With `"outgas"` and `"pxuv"`, escape takes atmospheric H only, and dissolved H$_2$ is out of its reach until it returns to the gas. With `"bulk"`, the H that escape can take includes the dissolved H$_2$.
+- **Escape.** It depends on `escape.reservoir`. With `"outgas"` and `"pxuv"`, escape takes atmospheric H only, and dissolved H$_2$ is out of its reach until it returns to the gas. With `"bulk"`, the H that escape can take includes the dissolved H$_2$, until the frozen mantle stops exchanging gas with the atmosphere.
 - **Structure.** By default (`interior_struct.zalmoxis.dry_mantle = true`) the structure solve leaves out all dissolved volatiles, H$_2$ included. With `dry_mantle = false` the dissolved H$_2$ is part of the interior mass, but at the density of the silicate. The planet is then too small, by about 1 % of the radius for 0.3 wt% of H$_2$ in the melt of an Earth-mass planet. The config logs a warning about this.
 - **Melt mass.** The laws give the H$_2$ per mass of dry melt, and the chemistry multiplies by the mantle mass times the melt fraction. With `dry_mantle = false` that mass includes the dissolved volatiles, so the melt gets too much H$_2$: 1.5 % too much where volatiles are 1.5 wt% of the melt, as on the planet above.
 - **Trapping.** `outgas.D_const_H2` sets how much H$_2$ enters the crystals, 0 by default. The pore melt that freezes in keeps its H$_2$.

@@ -2370,9 +2370,7 @@ def test_run_crystallized_clears_the_h2_flag_of_the_last_solve(reservoir):
     from proteus.outgas.wrapper import run_crystallized
 
     row = {'M_atm': 50.0, 'esc_rate_total': 0.0, 'H2O_kg_atm': 50.0, 'H2_miscible': 1.0}
-    config = _cryst_cfg()
-    config.escape.effective_reservoir = reservoir
-    run_crystallized(config, row, dt=1.0)
+    run_crystallized(_cryst_cfg(reservoir), row, dt=1.0)
     assert row['H2_miscible'] == 0.0
     assert row['M_atm'] == pytest.approx(50.0)
 

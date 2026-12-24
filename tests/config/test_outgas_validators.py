@@ -242,20 +242,23 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
     assert [law in r.getMessage() for r in caplog.records] == [True] * warns
 
 
-@pytest.mark.parametrize('dry, warns', [('false', 1), ('true', 0)])
+@pytest.mark.parametrize('dry, warns', [(False, 1), (True, 0)])
 def test_h2_law_of_a_config_file_with_a_wet_structure_warns(tmp_path, caplog, dry, warns):
-    """The config load itself gives the warning, once."""
+    """The config load itself gives the warning, once, and keeps the law and the wet mantle."""
+    import tomlkit
+
     from proteus.config import read_config_object
 
-    body = (_ROOT / 'input' / 'tutorials' / 'tutorial_h2_melt.toml').read_text()
-    table = '[interior_struct.zalmoxis]\n'
-    assert table in body and 'dry_mantle' not in body
+    body = tomlkit.parse((_ROOT / 'input' / 'tutorials' / 'tutorial_h2_melt.toml').read_text())
+    body['interior_struct']['zalmoxis']['dry_mantle'] = dry
+    body['outgas']['calliope']['solubility_H2'] = 'basalt_chaudhari25'
     path = tmp_path / 'case.toml'
-    path.write_text(body.replace(table, f'{table}dry_mantle = {dry}\n'))
+    path.write_text(tomlkit.dumps(body))
     with caplog.at_level('WARNING'):
-        read_config_object(path)
-    told = [r for r in caplog.records if 'density of the silicate' in r.getMessage()]
-    assert len(told) == warns
+        config = read_config_object(path)
+    assert sum('density of the silicate' in told for told in caplog.messages) == warns
+    assert config.interior_struct.zalmoxis.dry_mantle is dry
+    assert config.outgas.calliope.solubility_H2 == 'basalt_chaudhari25'
 
 
 # Lid seal: each numeric field refuses a TOML bool, a string, NaN and the values

@@ -130,8 +130,8 @@ class Calliope:
     solubility_H2: str
         Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25'
         rests on basalt melt at about 1673 K and does not change with temperature.
-        'basalt_gilmore26' joins the same data below 2 GPa with simulations of H2 in MgSiO3 melt
-        from 2 to 10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer,
+        'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to
+        10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer,
         solubility = true and include_H2 = true, and is refused with
         outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.
     nguess: int

@@ -10,8 +10,6 @@ Testing standards:
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 pytest.importorskip('calliope')
@@ -25,7 +23,6 @@ from tests.outgas._calliope_helpers import (  # noqa: F401
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
-ROOT = Path(__file__).resolve().parents[2]
 LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
 
 
@@ -79,22 +76,22 @@ def test_the_oxygen_budget_path_gets_the_law_and_marks_a_miscible_state(tmp_path
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
-def test_the_law_changes_the_start_budget_of_a_calliope_run_only(tmp_path, module):
+def test_the_law_changes_the_start_budget_of_a_calliope_run_only(
+    tmp_path, module, proteus_root
+):
     """CALLIOPE turns start pressures into element budgets for every outgassing module. Its H2
     law adds dissolved H to the budget of a CALLIOPE run and leaves the others as they are."""
     from proteus.config import read_config_object
     from proteus.outgas.wrapper import calc_target_elemental_inventories
-    from proteus.utils.coupler import ZeroHelpfileRow
 
-    config = read_config_object(ROOT / 'input' / 'dummy.toml')
+    config = read_config_object(proteus_root / 'input' / 'dummy.toml')
     config.outgas.module, config.planet.volatile_mode = module, 'gas_prs'
     config.planet.gas_prs.H2O, config.outgas.fO2_shift_IW = 20.0, -2.0
-    state = {'M_mantle': 4.03e24, 'M_int': 5.97e24, 'M_planet': 5.97e24, 'R_int': 6.37e6}
-    state |= {'gravity': 9.81, 'T_magma': 4000.0, 'Phi_global': 1.0}
+    state = dict(M_mantle=4.03e24, R_int=6.37e6, gravity=9.81, T_magma=4000.0, Phi_global=1.0)
     budget = {}
     for law in LAWS:
         config.outgas.calliope.solubility_H2 = law
-        row = ZeroHelpfileRow() | state
+        row = state.copy()
         calc_target_elemental_inventories({'output': str(tmp_path)}, config, row)
         budget[law] = row['H_kg_total']
     assert budget['none'] > 1e20
