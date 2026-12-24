@@ -680,3 +680,100 @@ def test_an_update_that_melts_the_inner_core_counts_its_entropy_of_fusion():
     assert m_old > 1.0e21 and t_liquid > new.t_onset
     assert aragog_core._inner_core_mass(new, t_liquid) == 0.0
     assert 0.01 < t_liquid - t_new < 5.0
+
+
+LIMIT_CONTRACTION = 1e-4  # [K] on a rise of 9.955 K in 10 updates
+
+
+def _contract(steps=10, x_end=0.998, t_start=5315.0):
+    """Radius ratio, core temperature [K] of the code and exact core temperature [K] of a core
+    that contracts evenly to the radius ratio ``x_end`` in ``steps`` structure updates.
+
+    At fixed layer mass the density goes with x^-3 and the pressure with x^-4, so the integral
+    of dP / rho of a layer is 4 (P / rho)(1/x - 1). The logarithm of the adiabat from the core-mantle
+    boundary inwards goes with 1/x. Constant entropy then gives ln(T'/T) = K (1/x - 1), with K
+    the mean of 4 alpha P / (rho c_p) - ln(shape) over the mass of the core."""
+    from proteus.interior_energetics.aragog_core import carry_core_across_update
+
+    solver, interior_o = _core_solver()
+    start = solver._core_module_budget.profiles
+    r_cmb, p_cmb, _ = GEOMETRY[0]
+    p_cen = float(start.pressure(0.0))
+    r = np.linspace(0.0, start.r_cmb, 200_001)
+    mass = np.asarray(start.enclosed_mass(r))
+    compression = 4 * np.asarray(start.pressure(r)) / np.asarray(start.density(r))
+    K = np.trapezoid(
+        ALPHA / C_P * compression - np.log(np.asarray(start.adiabat(r, 1.0))), mass
+    )
+    x = np.linspace(1.0, x_end, steps + 1)
+    T = [t_start]
+    for ratio in x[1:]:
+        before = solver._core_module_budget, T[-1]
+        solver._r_basic_flat = np.array([r_cmb * ratio, 3.5e6])
+        solver._P_basic_flat = np.array([p_cmb * ratio**-4, 1.0e11])
+        solver._cache_bc_constants()
+        row = {'P_center': p_cen * ratio**-4, 'M_core': M_CORE}
+        carry_core_across_update(row, interior_o, solver, before)
+        T.append(solver._T_core_init)
+    return x, np.array(T), t_start * np.exp(K / mass[-1] * (1 / x - 1))
+
+
+def _finer_parcels(monkeypatch, parcels, radii):
+    """Give the carry ``parcels`` mass parcels and ``radii`` points in its table of radii."""
+    import inspect
+
+    from proteus.interior_energetics import aragog_core
+
+    source = inspect.getsource(aragog_core._parcels)
+    assert source.count('513') == 1
+    space = {}
+    exec(source.replace('513', str(radii)), vars(aragog_core), space)
+    monkeypatch.setattr(aragog_core, '_parcels', space['_parcels'])
+    monkeypatch.setattr(aragog_core, '_MASS_NODES', parcels)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.timeout(120)
+def test_a_core_that_contracts_evenly_heats_with_the_exact_law(monkeypatch, validation_plot):
+    """10 updates to a radius ratio of 0.998 heat the core by 9.955 K. The code misses the exact
+    law by less than 1e-4 K. With 4 times the mass parcels and 16 times the radii the miss falls
+    at least 5 times, so it comes from the grid of the code and not from its law. Without the
+    change of the adiabat shape the core is more than 0.1 K off."""
+    from proteus.interior_energetics import aragog_core
+
+    x, T, exact = _contract()
+    assert exact[-1] - exact[0] == pytest.approx(9.955, abs=1e-3)
+    assert np.abs(T - exact).max() < LIMIT_CONTRACTION
+    with monkeypatch.context() as patched:
+        _finer_parcels(patched, 1024, 8193)
+        fine = _contract()[1]
+    assert np.abs(fine - exact)[-1] < np.abs(T - exact)[-1] / 5
+    parcels = aragog_core._parcels
+    with monkeypatch.context() as patched:
+        patched.setattr(aragog_core, '_parcels', lambda *a: (*parcels(*a)[:2], np.zeros(258)))
+        no_shape = _contract()[1]
+    assert abs(no_shape[-1] - exact[-1]) > 1000 * LIMIT_CONTRACTION
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 1, sharex=True, figsize=(6.4, 5.4), layout='constrained')
+        shrink = 100 * (1 - x)
+        axes[0].plot(shrink, exact - T[0], '-', color='C0', label='exact law')
+        axes[0].plot(shrink, T - T[0], 'o', color='C1', label='code')
+        axes[0].plot(shrink, no_shape - T[0], ':', color='C2', label='adiabat shape kept')
+        axes[1].plot(shrink, 1e5 * (T - exact), 'o', color='C1')
+        axes[1].plot(shrink, 1e5 * (fine - exact), 'x', color='C3', label='code, finer grid')
+        for limit in (-1e5 * LIMIT_CONTRACTION, 1e5 * LIMIT_CONTRACTION):
+            axes[1].axhline(limit, ls='--', lw=1, color='C4', label='limit')
+        axes[0].set_ylabel('rise of $T$ [K]')
+        axes[1].set(
+            xlabel='contraction of the radius [%]', ylabel='miss [$10^{-5}$ K]', ylim=(-14, 14)
+        )
+        shown = {l: h for ax in axes for h, l in zip(*ax.get_legend_handles_labels())}
+        fig.legend(shown.values(), shown, loc='outside upper center', ncols=3, frameon=False)
+        return fig
+
+    validation_plot(figure, 'interior_struct_slide_core_contraction')
