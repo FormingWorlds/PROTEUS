@@ -1003,10 +1003,6 @@
       "origin": "literal",
       "producers": [
         {
-          "file": "src/proteus/interior_energetics/impact_structure.py",
-          "condition": "giant impact, interior_energetics.module = \"aragog\""
-        },
-        {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
         },
@@ -1024,14 +1020,10 @@
     {
       "name": "struct_ref_T_magma",
       "unit": "K",
-      "description": "T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition; 0 while a failed solve after an impact is not yet repeated",
+      "description": "T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition",
       "group": "Planet structure",
       "origin": "literal",
       "producers": [
-        {
-          "file": "src/proteus/interior_energetics/impact_structure.py",
-          "condition": "giant impact, interior_energetics.module = \"aragog\""
-        },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
@@ -4725,11 +4717,16 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/interior_struct/common.py",
           "condition": "interior_struct.module = \"zalmoxis\" or \"dummy\""
         }
       ],
       "consumers": [
+        "accretion",
         "interior_struct"
       ],
       "consumers_possible": []

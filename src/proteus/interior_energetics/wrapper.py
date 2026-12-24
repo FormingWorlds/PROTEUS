@@ -3312,8 +3312,7 @@ def update_structure_from_interior(
     hf_row : dict
         Current runtime variables. Its ``struct_ref_*`` keys hold the state of the last
         structure update, which the triggers compare with; an update sets them to the
-        current state. A T_magma reference of 0 means that a structure solve after an impact
-        failed; the first update at a later time settles this structure.
+        current state. A T_magma reference of 0 means that there is none.
     interior_o : Interior_t
         Interior state with current T(r) on staggered nodes.
     force : bool, optional
@@ -3326,12 +3325,6 @@ def update_structure_from_interior(
     last_struct_time = hf_row['struct_ref_time']
     last_Tmagma = hf_row['struct_ref_T_magma']
     last_Phi = hf_row['struct_ref_Phi']
-
-    if last_Tmagma == 0.0 and hf_row['Time'] > last_struct_time:
-        from proteus.interior_energetics.impact_structure import settle_structure_after_impact
-
-        if settle_structure_after_impact(dirs, config, hf_row, interior_o):
-            return
 
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
         return
@@ -3357,10 +3350,8 @@ def update_structure_from_interior(
             f'>= {config.interior_struct.zalmoxis.mesh_convergence_interval:.1f} yr)'
         )
 
-    # Floor: not twice at one time, and not too frequently (only for non-convergence triggers)
-    if not triggered and (
-        elapsed <= 0.0 or elapsed < config.interior_struct.zalmoxis.update_min_interval
-    ):
+    # Floor: don't update too frequently (only for non-convergence triggers)
+    if not triggered and elapsed < config.interior_struct.zalmoxis.update_min_interval:
         return
 
     # Ceiling: guaranteed update after max interval
@@ -3425,7 +3416,7 @@ def update_structure_from_interior(
     if config.interior_energetics.module == 'aragog':
         from proteus.interior_energetics.impact_structure import follow_structure
 
-        follow_structure(config, hf_row, interior_o)
+        follow_structure(dirs, config, hf_row, interior_o)
 
     _r_asc, _T_asc, temperature_function = interior_temperature_handoff(config, interior_o)
     _T_cmb = float(_T_asc[0])
