@@ -55,6 +55,8 @@ upstream modules.
    [how much of the mantle an impact melts](model.md#how-much-of-the-mantle-an-impact-melts),
    and the tutorial [giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md)).
    The orbit takes the impact's change in semi-major axis and eccentricity.
+   PROTEUS recalculates the incident stellar flux on this row before escape and
+   the atmosphere use it, even within the usual `params.dt.starinst` interval.
    How molten a full re-melt leaves the mantle follows that initial condition:
    only `planet.temperature_mode = "liquidus_super"` is fully molten for any
    planet mass and melting curve. Runs only when an accretion module is
@@ -167,12 +169,14 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
 
-- **`maximum`**: The timestep is always `params.dt.maximum`. Useful for
-  steady-state runs.
+- **`maximum`** requests `params.dt.maximum` for steady-state runs.
 
-A giant impact starts the step control again. The first
-`params.dt.window` + 3 steps after the impact take `params.dt.initial`, the
-controller compares no row from before the impact, and the `params.dt.minimum_rel`
+Before any of these methods applies, the first 2 model years use a step of
+1 yr (`static`). After that, while the history has at most `params.dt.window` + 3
+rows, the step is `params.dt.initial`, even on a row that carries the flux of an
+earlier solve. A giant impact starts this count again at the impact row.
+
+The controller compares no row from before the impact. The `params.dt.minimum_rel`
 part of the smallest step, like the step of the `proportional` method, counts the
 time from the impact. The reason is the flux: the interior keeps the atmospheric
 flux of a row over the whole next step, and a freshly melted surface radiates about
@@ -188,7 +192,8 @@ $100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
 [validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
 gives the error of this rule.
 
-All methods enforce `params.dt.minimum` (which holds except where atmospheric
+After the static and initial steps, all methods apply `params.dt.minimum`
+(which holds except where atmospheric
 escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
 landing steps, and other caps, among them growth, evection, bolometric clamp,
 and the final-time cap, shorten the step; escape and the drain cap stop at

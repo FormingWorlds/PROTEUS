@@ -80,7 +80,8 @@ class TimeStepParams:
     Attributes
     ----------
     minimum: float
-        Minimum absolute time-step size [yr]; escape and the drain cap stop at
+        Minimum absolute time-step size [yr] after the static and initial steps.
+        Escape and the drain cap stop at
         ``minimum * escape.step_dt_floor_frac``, and other caps, among them
         growth, evection, bolometric clamp, the final-time cap, solver retries,
         mushy-zone limiting, and impact landing steps, can go lower.
@@ -93,11 +94,13 @@ class TimeStepParams:
     initial: float
         Time-step size [yr] while there are at most ``window + 3`` rows, counted
         from the start of the run (initialisation included) or from the row of the
-        last giant impact. Steps in the first 2 yr of model time are 1 yr.
+        last giant impact. This includes rows with carried fluxes. Steps in the
+        first 2 yr of model time are 1 yr.
     starspec: float
         Maximum interval at which to recalculate the stellar spectrum [yr].
     starinst: float
-        Maximum interval at which to recalculate instellation flux [yr].
+        Interval between instellation updates [yr]. A giant impact also triggers
+        an update on the impact row.
     method: str
         Time-stepping method. Choices: 'proportional', 'adaptive', 'maximum'.
     propconst: float

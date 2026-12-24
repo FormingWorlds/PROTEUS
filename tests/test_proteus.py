@@ -4781,7 +4781,8 @@ def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tm
     AGNI builds a new spectral file exactly when the spectrum changed."""
     changed = []
 
-    def _stellar_step():
+    def _stellar_step(*, impact_applied):
+        assert not impact_applied
         changed.append(len(changed) % 3 == 1)  # changes at the 2nd and 5th iteration
         return changed[-1]
 

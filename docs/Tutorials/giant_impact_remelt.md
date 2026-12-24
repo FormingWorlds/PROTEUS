@@ -316,7 +316,8 @@ The re-melt heats a cell, so its density falls and it counts for less.
 In this planet the re-melted outer 30 % of the mantle mass is already fully molten before the impact, so the re-melt adds heat there but no melt: the re-melt acts on 17 cells (the log of the run gives this number), and at 952 yr the outer 20 cells have $\phi = 1$.
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
-No melt is lost: 10 yr after the impact, the density of the re-melted cells is up to 5 % lower at $f = 0.3$ than at $f = 0$, and that of the deeper cells is the same within 0.03 %.
+These mass fractions alone do not tell us how the liquid mass changes.
+At 10 yr after the impact, the density of the re-melted cells is up to 5 % lower at $f = 0.3$ than at $f = 0$, and that of the deeper cells is the same within 0.03 %.
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
 This tutorial does not run that case.
 This mantle is 97 % molten before the impact (`Phi_global` 0.974 at 952 yr), so the effect of a partial re-melt shows in the heat and in `T_magma`, not in `Phi_global`.
