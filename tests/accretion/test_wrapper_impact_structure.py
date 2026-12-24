@@ -513,6 +513,20 @@ def test_the_solves_of_an_impact_replace_the_first_solve_on_the_interior(
     assert run.interior.structure_stale is (good_solves == 0)
 
 
+def test_an_impact_without_new_solves_leaves_the_first_solve_to_the_next_step(
+    monkeypatch, tmp_path
+):
+    """An interior without the solves after the impact, such as the dummy, still needs the one
+    structure solve on its temperature in the first step after the initial stage."""
+    run = ToyRun(monkeypatch, tmp_path, 1.0)
+    run.handler._baseline_structure_done = False
+    monkeypatch.setattr(im, 'settle_structure_after_impact', lambda *args: False)
+    monkeypatch.setattr(run, 'update', lambda: None)  # the impact alone
+    run.impact()
+    assert run.handler._baseline_structure_done is False
+    assert run.solves == [] and run.row['R_int'] == run.first['R_int']
+
+
 @pytest.mark.physics_invariant
 def test_the_core_is_lifted_again_at_the_pressure_of_each_structure(monkeypatch, tmp_path):
     """A core with its own temperature takes that of the mantle base at the CMB pressure of the
