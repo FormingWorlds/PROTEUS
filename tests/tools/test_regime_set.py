@@ -60,12 +60,16 @@ def test_regime_input(path):
     assert (atm.spectral_group, atm.spectral_bands) == (
         ('Dayspring', '48') if chili else ('Proudspire', '64')
     )
-    # The CHILI columns start at 1e-4 bar, so AGNI needs their protocol limit of 0.1 bar.
     assert atm.agni.psurf_thresh == pytest.approx(0.1 if chili else 1e-4)
+    assert atm.p_top == pytest.approx(1e-4 if chili else 1e-10)
+    stated = 'psurf_thresh' in tomllib.loads(path.read_text())['atmos_clim']['agni']
+    assert stated == chili
     assert cfg.orbit.module == ('obliqua' if case in (19, 20) else None)
     if case == 19:
         tides = cfg.orbit.obliqua
         assert (tides.module_solid, tides.module_fluid) == ('solid1d-relax', 'none')
+        assert cfg.orbit.perturber == 'star' and cfg.interior_energetics.heat_tidal
+        assert cfg.orbit.eccentricity == pytest.approx(0.098)
     stop = cfg.params.stop
     assert stop.radeqm.enabled == (case in (1, 7, 8, 13, 14))
     if case == 1:
@@ -73,8 +77,9 @@ def test_regime_input(path):
     if stop.radeqm.enabled:
         assert stop.strict
         assert (stop.radeqm.atol, stop.radeqm.rtol) == pytest.approx((1, 0.001))
-    if case in (3, 4, 12, 17):
+    if case in (3, 4, 12, 17, 19):
         assert stop.solid.enabled and stop.solid.phi_crit == pytest.approx(0.01)
+    if case in (3, 4, 12, 17):
         assert not stop.time.enabled and not stop.escape.enabled and not stop.strict
     if case and not chili:
         assert cfg.star.age_ini == pytest.approx({10: 9.998, 11: 0.998}.get(case, 0.01))

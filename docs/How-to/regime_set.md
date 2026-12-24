@@ -51,8 +51,9 @@ for the IW+6 variant of case 22. Its usual value is IW-6.
 
 CHILI cases 1, 2 and 7 have columns that start at 0.0001 bar. They set the
 [transparent limit](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent)
-`atmos_clim.agni.psurf_thresh` to 0.1 bar, because AGNI refuses the default
-of 0.0001 bar for such a column. The other numbered cases use the default.
+`atmos_clim.agni.psurf_thresh` to 0.1 bar, the value of the CHILI protocol.
+PROTEUS refuses the default of 0.0001 bar for them, because it leaves no room for
+the pressure grid. The other numbered cases use the default.
 
 Case 19 solves the tides raised by the star with the `solid1d-relax` solver of
 [Obliqua](../Reference/config/star_orbit.md#obliqua-tides-orbitobliqua). It has no separate fluid tide.
@@ -395,6 +396,9 @@ saturation pressure at each level below the critical temperature.
 An unsaturated snapshot cannot exclude saturation at another age.
 
 ### Select the input directories
+
+After a change of any setting in an input file, `config_version` included,
+measure the reference of that case again. The collector refuses the old one.
 
 A reference needs 2 or 4 starts. For the weekly check, use a separate
 ledger and only seed 0. The collector rejects either input folder as
