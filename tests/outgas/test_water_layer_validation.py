@@ -66,12 +66,23 @@ def test_iapws_function_gives_the_check_values_of_the_release():
     assert abs(ice_VI / 1e3 / P[0] - 1.0) > 0.01
 
 
+def _line_through_single_nodes():
+    """Melting line [K, Pa] with 1 point for each temperature node of the excerpt."""
+    data = excerpt()
+    wet = np.isin(data['phase'], ('liquid', 'supercritical'))[:-1]
+    frozen = np.char.startswith(data['phase'], 'solid')[1:]
+    edge = wet & frozen & (data['P'][:-1, None] > wl.P_DEEP)
+    j = np.flatnonzero(edge.any(axis=0))
+    i = np.argmax(edge[:, j], axis=0)
+    return data['T'][j], np.sqrt(data['P'][i] * data['P'][i + 1])
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
     """Above 360 K the line read from the nodes is Eq. 23 of Haldemann et al. (2020) to 2.5 %
-    at each temperature and 1.2 % rms; the line through single nodes misses by over 4 %. Below
-    350 K it is IAPWS R14-08 to 2.5 %. For ice VII IAPWS is up to 11 % higher to 600 K and
+    at each temperature and 1.2 % rms. Below 350 K it is IAPWS R14-08 to 2.5 %. The line
+    through single nodes misses both by over 4 %. For ice VII IAPWS is up to 11 % higher to 600 K and
     45 to 52 % higher at 700 K, outside the tolerance; 2 laboratory fits lie on both sides."""
     line = water().melting_pressure
     cold, hot = np.linspace(258.0, 350.0, 185), np.linspace(360.0, 860.0, 501)
@@ -79,6 +90,10 @@ def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
     assert np.abs(aqua).max() < 0.025
     assert np.sqrt(np.mean(aqua**2)) < 0.012
     assert np.abs(iapws_melting_pressure(cold) / line(cold) - 1.0).max() < 0.025
+    steps_T, steps_P = _line_through_single_nodes()
+    for T, law in ((hot, _aqua_ice_VII), (cold, iapws_melting_pressure)):
+        steps = np.exp(np.interp(np.log(T), np.log(steps_T), np.log(steps_P)))
+        assert np.abs(law(T) / steps - 1.0).max() > 0.04
     warm = np.linspace(360.0, 600.0, 241)
     assert 0.08 < (iapws_melting_pressure(warm) / line(warm) - 1.0).max() < 0.11
     assert 0.45 < iapws_melting_pressure(700.0) / line(700.0) - 1.0 < 0.52
@@ -205,9 +220,9 @@ def _first_ice(table, P_gas, T_surf, gravity):
     return above[-1], depth[-1]
 
 
-def _nakayama_line(table):
-    """``table`` with the melting line of ice VI and VII that Nakayama et al. (2019) use, their
-    Eq. 5 and Table 1 (p. 4) from Dunaeva et al. (2010), 0.64 to 12 GPa."""
+def _dunaeva_line(table):
+    """``table`` with the melting line of ice VI and VII by Dunaeva et al. (2010), 0.64 to
+    12 GPa, in the form of Nakayama et al. (2019), Eq. 5 and Table 1 (p. 4)."""
     P = np.geomspace(6.4e3, 1.2e5, 600)  # [bar]
     VI = 4.2804 - 0.0013 * P + 21.8756 * np.log(P) + 1.0018 / P + 1.0785 * np.sqrt(P)
     VII = -1355.42 + 0.0018 * P + 167.0609 * np.log(P) - 0.6633 / P
@@ -227,7 +242,7 @@ def test_water_for_ice_matches_nakayama_2019(validation_plot):
     # an entropy equal to the temperature turns the isentrope into an isotherm
     table = water()
     cold = dataclasses.replace(table, s_liquid=np.broadcast_to(table.T, table.s_liquid.shape))
-    runs = {'table': cold, 'paper line': _nakayama_line(cold), 'adiabat': table}
+    runs = {'table': cold, 'paper line': _dunaeva_line(cold), 'adiabat': table}
     code = {
         key: np.array(
             [
@@ -265,8 +280,10 @@ def test_water_for_ice_matches_nakayama_2019(validation_plot):
 @pytest.mark.physics_invariant
 def test_ocean_depth_matches_nixon_2021(validation_plot):
     """Nixon & Madhusudhan (2021), Fig. 10 right: depth of an adiabatic ocean below 100 bar
-    down to the ice, for log g 3.0, 3.4 and 3.8 (cgs), to 10 % from 276 to 350 K. An ocean of
-    constant temperature is over 30 % too shallow above 290 K."""
+    down to the ice, for log g 3.0, 3.4 and 3.8 (cgs). With the melting line that the paper
+    cites the depth agrees to 2 % from 276 to 380 K. With the line of the table it agrees to
+    10 % up to 350 K and is 45 to 60 % larger at 380 K. An ocean of constant temperature is
+    over 30 % too shallow above 290 K."""
     paper = pd.read_csv(DATA / 'nixon2021_fig10.csv', comment='#')
     np.testing.assert_allclose(paper['depth_km_pixels'], paper['depth_km_vector'], rtol=0.045)
     table = water()
@@ -274,24 +291,28 @@ def test_ocean_depth_matches_nixon_2021(validation_plot):
     curves = {}
     for log_g, part in paper.groupby('curve'):
         T, D = part['T_K'].to_numpy(float), part['depth_km_vector'].to_numpy()
-        code, flat = (
+        code, cited, flat = (
             np.array([_first_ice(tab, 1.0e7, t, 10.0 ** (log_g - 2))[1] / 1e3 for t in T])
-            for tab in (table, cold)
+            for tab in (table, _dunaeva_line(table), cold)
         )
-        np.testing.assert_allclose(code, D, rtol=0.10)
+        np.testing.assert_allclose(cited, D, rtol=0.02)
+        np.testing.assert_allclose(code[T <= 350], D[T <= 350], rtol=0.10)
+        assert T[-1] == 380 and 0.45 < code[-1] / D[-1] - 1.0 < 0.60
         assert np.all(flat[T >= 290] < 0.7 * D[T >= 290])
-        curves[log_g] = (T, D, code)
+        curves[log_g] = (T, D, code, cited)
     assert list(curves) == [3.0, 3.4, 3.8]
 
     def figure():
         fig, (ax, low) = _axes()
-        for (log_g, (T, D, code)), mark in zip(curves.items(), ('o', 's', '^')):
-            (h,) = ax.semilogy(T, D, label=f'paper, log g = {log_g}')
-            style = {'mfc': 'none', 'color': h.get_color()}
-            ax.semilogy(T, code, mark, label=f'code, log g = {log_g}', **style)
-            low.plot(T, 100 * (code / D - 1), mark, **style)
+        for k, (log_g, (T, D, *_)) in enumerate(curves.items()):
+            ax.semilogy(T, D, color=f'C{k}', label=f'paper, log g = {log_g}')
+        for n, (mark, name) in enumerate((('o', 'code'), ('^', 'code, line of the paper'))):
+            for k, (T, D, *depths) in enumerate(curves.values()):
+                style = {'mfc': 'none', 'color': f'C{k}'}
+                ax.semilogy(T, depths[n], mark, label=None if k else name, **style)
+                low.plot(T, 100 * (depths[n] / D - 1), mark, **style)
         low.axhspan(-10, 10, alpha=0.2, lw=0)
-        low.set_ylim(-18, 18)
+        low.set_ylim(-15, 60)
         ax.set_yticks([20, 50, 100, 200, 400], ['20', '50', '100', '200', '400'])
         ax.minorticks_off()
         ax.set_ylabel('Ocean depth [km]')

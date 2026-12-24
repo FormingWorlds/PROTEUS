@@ -60,6 +60,18 @@ The line starts at 257 K and 0.35 GPa, where the liquid meets ice V. It differs 
 
 Two laboratory fits of ice VII, by Frank et al. (2004)[^cite-frank2004] and Lin et al. (2004)[^cite-lin2004], lie about 20 % above and 20 % below the line of the table at 700 K. The standard lies above both. The measurements therefore do not favour the standard over the table, and the model uses the line of the table without a correction.
 
+This table gives the water for the first ice, in Earth oceans, for the planet of the table above when each of these laws replaces the line of the table for ice VII. The law of Dunaeva et al. (2010)[^cite-dunaeva2010], which other models of ocean planets use, replaces it for ice VI too:
+
+| Sea surface \[K\] | PALEOS table | Lin et al. | Dunaeva et al. | Frank et al. | IAPWS |
+|---|---|---|---|---|---|
+| 300 | 87 | 85 | 88 | 86 | 89 |
+| 325 | 102 | 104 | 111 | 110 | 118 |
+| 350 | 153 | 134 | 144 | 164 | 164 |
+| 380 | 335 | 202 | 200 | 459 | no ice |
+| 400 | 578 | 288 | 251 | no ice | no ice |
+
+"No ice" means that the ocean stays liquid to 715 K, where the standard ends, or to 40 GPa. Up to 350 K the laws agree to 16 % with the table. For a warmer sea surface the isentrope and the melting line cross at a small angle, and a small change of the line moves the crossing far. The start of the ice is then uncertain by a factor of about 2.
+
 ## Limits
 
 - **Report only.** No other module reads the columns. The option changes no other result of a run.
@@ -67,6 +79,7 @@ Two laboratory fits of ice VII, by Frank et al. (2004)[^cite-frank2004] and Lin 
 - **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does.
 - **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock. Heat from the rock can melt the base of the ice, and this melt is not in the model.
 - **Well-mixed ocean.** The whole ocean has the entropy of the mean sea surface. On a planet with cold poles the deep water can be colder, and then ice starts with less water.
+- **Warm sea surface.** Above 350 K the pressure and the mass at which the ice starts depend strongly on the melting line of ice VII, which laboratory data do not fix. See [the melting line](#the-melting-line).
 - **Cold sea surface.** Below about 273 K the sea surface is ice, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
 - **Dissolved gas and salt** do not change the density or the melting line. Other condensates, such as a CO$_2$ ocean, count in the weight on the gas side only.
 - **Pressure of the gas.** `P_gas` is the weight of the gas that stays above the ocean. `P_surf_clim`, the surface pressure of the AGNI column, can be lower or higher: when water condenses, AGNI keeps the partial pressure of the other gases and not their mass.
@@ -100,4 +113,5 @@ The masses in these columns are part of `H_kg_atm` and `O_kg_atm`, so they must 
 [^cite-haldemann2020]: J. Haldemann, Y. Alibert, C. Mordasini, W. Benz, *[AQUA: a collection of H$_2$O equations of state for planetary models](https://doi.org/10.1051/0004-6361/202038367)*, Astronomy & Astrophysics, 643, A105, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...643A.105H/abstract).
 [^cite-iapws2011]: International Association for the Properties of Water and Steam, *[Revised Release on the Pressure along the Melting and Sublimation Curves of Ordinary Water Substance](https://iapws.org/documents/release/MeltSub)*, IAPWS R14-08(2011), 2011.
 [^cite-frank2004]: M. R. Frank, Y. Fei, J. Hu, *[Constraining the equation of state of fluid H$_2$O to 80 GPa using the melting curve, bulk modulus, and thermal expansivity of Ice VII](https://doi.org/10.1016/j.gca.2003.12.007)*, Geochimica et Cosmochimica Acta, 68, 2781-2790, 2004. [SciX](https://scixplorer.org/abs/2004GeCoA..68.2781F/abstract).
+[^cite-dunaeva2010]: A. N. Dunaeva, D. V. Antsyshkin, O. L. Kuskov, *[Phase diagram of H$_2$O: Thermodynamic functions of the phase transitions of high-pressure ices](https://doi.org/10.1134/S0038094610030044)*, Solar System Research, 44, 202-222, 2010. [SciX](https://scixplorer.org/abs/2010SoSyR..44..202D/abstract).
 [^cite-lin2004]: J.-F. Lin, B. Militzer, V. V. Struzhkin, E. Gregoryanz, R. J. Hemley, H.-K. Mao, *[High pressure-temperature Raman measurements of H$_2$O melting to 22 GPa and 900 K](https://doi.org/10.1063/1.1784438)*, The Journal of Chemical Physics, 121, 8423-8427, 2004. [SciX](https://scixplorer.org/abs/2004JChPh.121.8423L/abstract).

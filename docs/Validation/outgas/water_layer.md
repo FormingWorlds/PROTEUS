@@ -46,7 +46,7 @@ The 3 values are the open circles in the plot of the next case.
 
 ## The melting line is the line that built the table
 
-**Why this check exists.** The code finds the melting line from the phases of the table nodes. A line drawn through single nodes has steps of up to 4 %. A line on the wrong phase boundary, for example between 2 ices, puts the top of the ice at a wrong depth.
+**Why this check exists.** The code finds the melting line from the phases of the table nodes. A line drawn through single nodes has steps: it misses the reference by up to 4.3 % for ice VII and by up to 9.5 % for the ices V and VI. A line on the wrong phase boundary, for example between 2 ices, puts the top of the ice at a wrong depth.
 
 **What it tests.** The melting pressure of the code from 258 to 860 K. Above 360 K, where the ice is ice VII, it must be Eq. 23 of Haldemann et al. (2020). From 258 to 350 K, for the ices V and VI, it must agree with IAPWS R14-08.
 
@@ -65,7 +65,7 @@ The 3 values are the open circles in the plot of the next case.
 
 ??? info "Test details"
     - Reference: Haldemann et al. (2020), Eq. 23 (p. 4); IAPWS R14-08(2011), Eqs. 3 to 5; context: Frank et al. (2004), Eq. 6, and Lin et al. (2004), Eq. 1.
-    - Tolerance: 2.5 % at each temperature against Eq. 23 and 1.2 % root mean square, 360 to 860 K; 2.5 % against IAPWS, 258 to 350 K. Neighbouring pressures of the table differ by 1.5 %.
+    - Tolerance: 2.5 % at each temperature against Eq. 23 and 1.2 % root mean square, 360 to 860 K; 2.5 % against IAPWS, 258 to 350 K. Neighbouring pressures of the table differ by 1.5 %. The line through single nodes misses by more than 4 % in both ranges.
     - Test id: `tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it`
     - Command: `pytest tests/outgas/test_water_layer_validation.py -k that_built_it`
 
@@ -146,7 +146,7 @@ The 3 values are the open circles in the plot of the next case.
 
 **What it tests.** Nakayama et al. (2019) give the water mass at which ice appears below an ocean of constant temperature on an Earth-mass planet. The test gives the code an ocean of constant temperature too, and compares 22 temperatures from 276 to 398 K.
 
-**How we know the right answer.** The curve is the solid line in Fig. 1 of the paper. It was read twice, from the vector path of the figure and from its pixels; the 2 reads differ by 0.3 % or less.
+**How we know the right answer.** The curve is the solid line in Fig. 1 of the paper. It was read twice, from the vector path of the figure and from its pixels; the 2 reads differ by 0.4 % or less.
 
 **Why it matters.** This mass decides if a planet gets the warning. The code does not use a constant temperature in a run; the next case tests the ocean that warms with depth.
 
@@ -169,24 +169,24 @@ The 3 values are the open circles in the plot of the next case.
 
 **Why this check exists.** This is the ocean of a run: it warms along the isentrope, and its depth ends at the ice. An ocean of constant temperature is more than 30 % too shallow above 290 K.
 
-**What it tests.** The depth of the ocean below 100 bar of gas, for 3 gravities ($\log g$ of 3.0, 3.4 and 3.8) and 16 temperatures from 276 to 350 K.
+**What it tests.** The depth of the ocean below 100 bar of gas, for 3 gravities ($\log g$ of 3.0, 3.4 and 3.8) and 19 temperatures from 276 to 380 K. The test runs the code 2 times: with the melting line of the PALEOS table, as in a run, and with the melting line that the paper cites, by Dunaeva et al. (2010).
 
 **How we know the right answer.** Nixon & Madhusudhan (2021) computed these depths with their own compilation of the equation of state of water. The 3 curves are in the right panel of their Fig. 10. They were read twice, from the vector path and from the pixels; the 2 reads differ by 4.1 % or less.
 
-**Why it matters.** The depth, the mass of the ocean and the start of the ice in the helpfile come from the same calculation.
+**Why it matters.** The depth, the mass of the ocean and the start of the ice in the helpfile come from the same calculation. The run with the line of the paper tests the isentrope, the density and the shell. The run with the line of the table shows how much the melting line changes the result.
 
-![Depth of the ocean above high-pressure ice against the temperature at 100 bar for 3 gravities from Nixon and Madhusudhan 2021 and from the code, with the relative difference below](../../assets/validation/outgas_water_layer_nixon.svg#only-light){ width="80%" }
-![Depth of the ocean above high-pressure ice against the temperature at 100 bar for 3 gravities from Nixon and Madhusudhan 2021 and from the code, with the relative difference below](../../assets/validation/outgas_water_layer_nixon_dark.svg#only-dark){ width="80%" }
+![Depth of the ocean above high-pressure ice against the temperature at 100 bar for 3 gravities from Nixon and Madhusudhan 2021 and from the code with 2 melting lines, with the relative difference below](../../assets/validation/outgas_water_layer_nixon.svg#only-light){ width="80%" }
+![Depth of the ocean above high-pressure ice against the temperature at 100 bar for 3 gravities from Nixon and Madhusudhan 2021 and from the code with 2 melting lines, with the relative difference below](../../assets/validation/outgas_water_layer_nixon_dark.svg#only-dark){ width="80%" }
 
 *Depth of an ocean above high-pressure ice for 3 gravities.*
 
-**How to read the plot.** The upper panel shows the depth in km against the temperature at 100 bar in K. Lines are the paper; marks are the code, with 1 colour for each gravity. The lower panel shows the difference in %. The marks must lie in the grey band of 10 %.
+**How to read the plot.** The upper panel shows the depth in km against the temperature at 100 bar in K. Lines are the paper, with 1 colour for each gravity. Circles are the code. Triangles are the code with the melting line of the paper. The lower panel shows the difference in %. The triangles must lie within 2 % of 0. The circles must lie in the grey band of 10 % up to 350 K.
 
-**Known limit.** Above 350 K the paper gives shallower oceans than the code, and the difference grows to more than 10 %. The cause is not known, so the case stops at 350 K.
+**Known limit.** Above 350 K the code gives deeper oceans than the paper: 15 % at 360 K, 34 % at 370 K and 52 % at 380 K. The triangles show that this difference comes from the melting line of ice VII alone. The isentrope and the melting line cross at a small angle there, so a small change of the line moves the crossing far. The test asserts the difference at 380 K, so a change of the line shows. The [Explanation](../../Explanations/water_layer.md#the-melting-line) gives the effect on the water for the first ice.
 
 ??? info "Test details"
     - Reference: Nixon & Madhusudhan (2021), Fig. 10 right (p. 11); `tests/validation/data/water_layer/nixon2021_fig10.csv`.
-    - Tolerance: 10 %, the difference between published melting lines of ice VII near 400 K.
+    - Tolerance: 2 % from 276 to 380 K with the melting line of Dunaeva et al. (2010), which the paper cites in the caption of its Fig. 3 (p. 5). With the line of the table 10 % up to 350 K, and 45 to 60 % at 380 K. An ocean of constant temperature is more than 30 % too shallow above 290 K.
     - Test id: `tests/outgas/test_water_layer_validation.py::test_ocean_depth_matches_nixon_2021`
     - Command: `pytest tests/outgas/test_water_layer_validation.py -k nixon`
 
