@@ -1038,3 +1038,39 @@ def test_positive_temperature_below_one_kelvin_seeds_at_the_floor():
     solve.assert_called_once_with(row)
     assert row['T_O_seed'] == config.outgas.T_floor
     assert row['O_kg_seed'] == O_SEED
+
+
+@pytest.mark.physics_invariant
+@given(failed_step=st.sampled_from([2, 3]), reference=st.booleans(), start=st.booleans())
+def test_rejected_reference_discards_its_seed_fallback(failed_step, reference, start):
+    """An inverse or start-row failure leaves only the replacement seed and its mark."""
+    config = _config(seed_at='reference')
+    row = _start_row(O_seed_fallback=0)
+    chem = _RefChemistry(fail=[failed_step])
+
+    def solve(state):
+        """Set a separate outcome for each buffered solve."""
+        if fo2_start.seed_due(config, state):
+            assert state['O_seed_fallback'] == 0
+            state['O_seed_fallback'] = -int(start if chem.calls else reference)
+        chem({}, config, state, initial=True)
+
+    fo2_start.seed_call(config, row, solve)
+    assert len(chem.calls) == failed_step + 1
+    assert row['T_O_seed'] == T0
+    assert row['O_kg_seed'] == _o_at(T0)
+    assert row['O_seed_fallback'] == -int(start)
+
+
+@given(marks=st.lists(st.sampled_from([-1, 0]), min_size=1, max_size=12))
+def test_restore_seed_clears_only_the_discarded_seed_fallback(marks):
+    """A change of oxygen law clears the last mark and preserves the earlier rows."""
+    import pandas as pd
+
+    history = pd.DataFrame({'O_kg_seed': O_SEED, 'T_O_seed': T_REF, 'O_seed_fallback': marks})
+    saved = history.copy()
+    fo2_start.restore_seed(_config(), history)
+    pd.testing.assert_frame_equal(history, saved)
+    fo2_start.restore_seed(_config(source='user_constant'), history)
+    assert history.iloc[-1].eq(0).all()
+    assert history['O_seed_fallback'].tolist() == [*marks[:-1], 0]

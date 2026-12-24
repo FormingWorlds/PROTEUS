@@ -1005,3 +1005,40 @@ def test_reference_oxygen_start_retries_each_search():
     ]
     assert row['T_O_seed'] == 2173
     assert row['O_kg_total'] == row['O_kg_seed'] == seed_kg
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed_at', ['reference', 'start'])
+@pytest.mark.parametrize('retry', [False, True])
+@pytest.mark.parametrize('fallback', [False, True])
+def test_oxygen_seed_fallback_survives_conserving_solves(seed_at, retry, fallback):
+    """Only the buffered result that supplies the oxygen mass can mark that budget."""
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    cfg = _cold_start_config()
+    cfg.params.resume = False
+    cfg.outgas.module = 'calliope'
+    cfg.outgas.h2_binodal = False
+    cfg.planet.fO2_source = 'from_O_budget'
+    cfg.planet.elements.O_mode = 'ic_chemistry'
+    cfg.planet.elements.O_seed_at = seed_at
+    cfg.planet.elements.O_seed_T = 2173.0
+    row = ZeroHelpfileRow() | _surface_pressure_hf_row()
+    row['O_seed_fallback'] = 0 if fallback else -1
+    seed = {'O_kg_total': 7e21, 'P_surf': 85.25, 'fallback': fallback}
+    attempts = [_exhaustion('user_constant', 100), seed] if retry else [seed]
+    conserved = {'O_res': 0.0, 'fO2_shift_derived': cfg.outgas.fO2_shift_IW}
+    with (
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', side_effect=attempts) as solve,
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O',
+            return_value=conserved,
+        ) as inverse,
+    ):
+        run_outgassing({}, cfg, row, initial=True)
+        assert row['O_seed_fallback'] == (-1 if fallback else 0)
+        run_outgassing({}, cfg, row, initial=False)
+    assert solve.call_count == len(attempts)
+    assert inverse.call_args.args[0]['O'] == row['O_kg_seed'] == seed['O_kg_total']
+    assert row['O_seed_fallback'] == (-1 if fallback else 0)

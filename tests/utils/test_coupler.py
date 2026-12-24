@@ -687,6 +687,37 @@ def test_helpfile_cut_at_any_byte_reads_whole_rows_or_refuses(tmp_path, line_end
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'header, line, name',
+    [
+        ('Time  R_int R_int', 1, 'R_int'),
+        ('\nTime\tR_int\tR_int', 2, 'R_int'),
+        ('\ufeffTime\tR_int\t"Time"', 1, 'Time'),
+        ('"Time" Time Time.1', 1, 'Time'),
+    ],
+)
+def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, name):
+    """Report the original duplicate before a reader can give it a numeric suffix."""
+    path = tmp_path / 'runtime_helpfile.csv'
+    sep = '\t' if '\t' in header else ' '
+    path.write_text(header + '\n' + sep.join(['1', '2', '3']) + '\n')
+    with pytest.raises(HelpfileFormatError, match='duplicate') as error:
+        read_helpfile_table(path)
+    assert f'{path}, line {line}:' in str(error.value)
+    assert name in str(error.value)
+
+
+@pytest.mark.unit
+def test_literal_helpfile_suffix_is_a_distinct_column(tmp_path):
+    """A literal .1 suffix does not imply a duplicate name."""
+    path = tmp_path / 'runtime_helpfile.csv'
+    path.write_text('Time R_int R_int.1\n1 2 3\n')
+    table = read_helpfile_table(path)
+    assert list(table) == ['Time', 'R_int', 'R_int.1']
+    assert table.iloc[0].tolist() == [1, 2, 3]
+
+
+@pytest.mark.unit
 def test_header_only_helpfile_reads_as_an_empty_table(tmp_path):
     """A header with no rows is an empty table when the caller needs no row."""
     path = tmp_path / 'runtime_helpfile.csv'
@@ -1117,9 +1148,9 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
 
 @pytest.mark.unit
 def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
-    """A helpfile without the fO2 start-mode seed columns resumes with both at zero, which
+    """A helpfile without the fO2 start-mode seed columns resumes with all at zero, which
     reads as no seed, so the start mode refuses that resume instead of seeding a later state."""
-    seed_cols = ['O_kg_seed', 'T_O_seed']
+    seed_cols = ['O_kg_seed', 'T_O_seed', 'O_seed_fallback']
     assert set(seed_cols) <= set(GetHelpfileKeys())
     with tempfile.TemporaryDirectory() as tmpdir:
         _write_drifted_helpfile(tmpdir, seed_cols, n_rows=2)

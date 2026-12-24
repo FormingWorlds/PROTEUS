@@ -7132,12 +7132,14 @@ def test_resume_restores_oxygen_for_the_requested_law(
     (tmp_path / 'init_coupler.toml').write_text(saved + laws)
     hf = _seeded_helpfile(tmp_path, 0.6)
     last_mass = hf['O_kg_total'].iloc[-1]
+    hf['O_seed_fallback'] = -1.0
 
     error = _resume_to_init_star(p, hf_df=hf)
 
     assert error is None, repr(error)
     assert p.hf_row['O_kg_total'] == last_mass < 4.2e20
     assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == expected_seed
+    assert p.hf_row['O_seed_fallback'] == (-1 if mode == 'start' else 0)
 
 
 @pytest.mark.unit
