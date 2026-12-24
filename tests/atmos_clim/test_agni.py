@@ -787,14 +787,14 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path, c
 def test_gas_data_line_names_folder_dates_and_loaded_t_crit(caplog, tmp_path):
     """The line gives the folder, the date of every gas file that exists and the critical
     temperature of S2 that AGNI holds, which can differ from the one in the file."""
-    for gas, created in (('S2', 20261016), ('H2O', 20260201)):
+    for gas, created in (('S2', 20261016), ('H2O', 20260201), ('CO2', 20260301)):
         with Dataset(tmp_path / f'{gas}.nc', 'w') as ds:
             ds.createVariable('created', 'i8')[...] = created
             ds.createVariable('T_crit', 'f8')[...] = 717.15
     atmos = _FakeAtmosphere()
     atmos.THERMO_DIR = str(tmp_path)
-    atmos.gas_names = ['H2O', 'S2', 'Xe']  # no file for Xe
-    atmos.gas_dat = {'S2': SimpleNamespace(T_crit=1313.0)}
+    atmos.gas_names = ['H2O', 'S2', 'CO2', 'Xe']  # no file for Xe
+    atmos.gas_dat = {'S2': SimpleNamespace(T_crit=1313.0), 'H2O': SimpleNamespace(T_crit=647.1)}
 
     with caplog.at_level(logging.INFO, logger=agni_mod.log.name):
         agni_mod._log_gas_data(atmos)
@@ -802,7 +802,7 @@ def test_gas_data_line_names_folder_dates_and_loaded_t_crit(caplog, tmp_path):
     lines = [r.getMessage() for r in caplog.records]
     assert len(lines) == 1
     assert str(tmp_path) in lines[0]
-    assert '20260201, 20261016' in lines[0]
+    assert '20260201, 20260301, 20261016' in lines[0]
     assert '1313.00 K' in lines[0]
     assert '717.15' not in lines[0]
 
