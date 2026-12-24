@@ -1311,6 +1311,9 @@ def _solve_energy(
 ):
     """Use AGNI to solve for energy-conserving solution.
 
+    AGNI gets no time limit, so a row does not depend on the speed of the machine. The step
+    limit ends an attempt that does not converge: `max_steps`, or 200 in the first 3 loops.
+
     Parameters
     ----------
         atmos : AGNI.atmosphere.Atmos_t
@@ -1420,7 +1423,7 @@ def _solve_energy(
                 rainout=config.atmos_clim.agni.rainout,
                 oceans=config.atmos_clim.agni.oceans,
                 max_steps=int(max_steps),
-                max_runtime=900.0,
+                max_runtime=np.inf,  # max_steps ends the solve, not a clock
                 conv_atol=float(config.atmos_clim.agni.solution_atol),
                 conv_rtol=float(config.atmos_clim.agni.solution_rtol),
                 fdo=int(config.atmos_clim.agni.fdo),
