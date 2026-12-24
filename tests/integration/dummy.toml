@@ -3,7 +3,7 @@
 # ----------------------------------------------------
 # Metadata
 # Config file format version
-config_version = "3.3"
+config_version = "3.4"
 
 # ----------------------------------------------------
 # Parameters

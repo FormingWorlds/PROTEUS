@@ -22,7 +22,7 @@
 # recorded again in the same commit. Running the golden-run test with
 # --record-golden does that, and the comparison refuses a reference recorded
 # against different text.
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.out]
