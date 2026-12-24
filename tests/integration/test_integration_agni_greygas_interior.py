@@ -195,8 +195,8 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
         ends = []  # what each call of the real solver returns, None after an exception
 
         def _jumping(atmos, **kwargs):
-            kwargs['max_runtime'] = (limit or kwargs['max_runtime']) - jump
             ends.append(None)
+            kwargs['max_runtime'] = (limit or kwargs['max_runtime']) - jump
             ends[-1] = bool(real_solve(atmos, **kwargs))
             return ends[-1]
 
