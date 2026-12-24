@@ -4731,6 +4731,42 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_int(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'spectrum_time, distance, stay',
+    [
+        pytest.param(10.7, 1.5e11, ['-1', '0', '10'], id='spectrum_of_an_earlier_row'),
+        pytest.param(20.0, 1.5e11, ['-1', '0', '10', '20'], id='spectrum_of_the_kept_row'),
+        pytest.param(0.0, 0.0, ['-1', '0', '10', '20'], id='helpfile_without_its_time'),
+    ],
+)
+@pytest.mark.parametrize('row_dropped', [False, True])
+def test_a_resume_deletes_the_stellar_spectra_after_that_of_the_kept_row(
+    tmp_path, spectrum_time, distance, stay, row_dropped
+):
+    """The observation step reads the `.sflux` file with the latest time, so one that no kept
+    row used goes: of a dropped row, or of a step that stopped before its row. The star today
+    (`-1.sflux`) and a name without a time stay."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20, 30):
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    helpfile = _hf_times([10, 20])
+    if row_dropped:
+        _write_corrupt_nc(str(data / '30_atm.nc'))
+        helpfile = _hf_times([10, 20, 30])
+    helpfile['star_spec_time'] = [0.0, spectrum_time, 30.0][: len(helpfile)]
+    helpfile['star_spec_dist'] = distance
+    for name in ('-1', '0', '10', '20', '30', '40', 'notes'):
+        (data / f'{name}.sflux').write_text(name)
+
+    out, _ = select_resumable_snapshot(str(tmp_path), helpfile)
+
+    assert int(out.iloc[-1]['Time']) == 20
+    assert sorted(path.stem for path in data.glob('*.sflux')) == [*stay, 'notes']
+
+
+@pytest.mark.unit
 def test_dropped_row_sharing_the_kept_rows_name_keeps_the_structure_copy(tmp_path):
     """Two rows under 1e-3 yr apart share one copy name. Without an atmosphere
     half, dropping the later row leaves the copy of the earlier, kept row, while a
