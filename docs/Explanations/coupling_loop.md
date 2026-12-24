@@ -455,7 +455,8 @@ A resume reads back the 2 counts, so each job of a chain keeps them.
 On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time) if that is larger. The step can still
+`params.dt.minimum_rel` times the model time, or the time since the last giant impact) if that
+is larger. The step can still
 shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
 run. A rejected row with its own fluxes is checked like a converged one.
 
