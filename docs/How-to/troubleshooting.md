@@ -240,7 +240,7 @@ The AGNI and JANUS atmosphere writers and the Aragog interior writers write each
 
 A run with `params.out.archive_mod` set that is stopped while it adds files to `data/data.tar` leaves an archive with a last file that is cut. The files it was adding are still in the `data/` folder, because the run deletes them only after the archive is on disk. The next use of the archive (a resume, an append or `proteus extract-archives`) removes the cut end with the warning `Removing the incomplete end of ...`, and no file is lost.
 
-When a complete file or other data follow the damaged place, the use stops with `tarfile.ReadError: ... lost data at byte N, before its end`. The archive can then hold the only copy of a file, so PROTEUS does not change it. Copy the run folder first. `tar --ignore-zeros -xf data.tar` in an empty folder unpacks what can still be read when a header became zeros. Move the unpacked files to `data/`, but keep each file that is already there. Then move the damaged archive out of `data/`, and resume again.
+When a complete file or other data follow the damaged place, the use stops with `tarfile.ReadError: ... lost data at byte N, before its end`. The archive can then hold the only copy of a file, so PROTEUS does not change it. Copy the run folder first. In an empty folder, `tar --ignore-zeros -xf <run folder>/data/data.tar` unpacks what can still be read when a header became zeros. Move the unpacked files to `data/`, but keep each file that is already there. Then move the damaged archive out of `data/`, and resume again.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
