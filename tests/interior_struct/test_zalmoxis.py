@@ -4770,30 +4770,20 @@ def test_build_volatile_profile_fractions():
 
 
 @pytest.mark.unit
-def test_build_volatile_profile_clamps_to_silicate_floor():
-    """Total dissolved fraction is clamped so >=5% silicate always remains.
-
-    An over-saturated inventory (sum of volatile fractions > 0.95) is scaled
-    down proportionally rather than pushing the silicate fraction negative.
-    """
+def test_build_volatile_profile_keeps_a_silicate_floor():
+    """A phase holds at most 0.95 of its mass as volatiles, in their booked ratio; the other phase
+    takes the rest. Without room in both the profile is refused."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-    M_liq = 1.0e24
-    hf_row = {
-        'M_mantle_liquid': M_liq,
-        'M_mantle_solid': 0.0,
-        # 0.8 + 0.5 = 1.3 of liquid mass before clamping.
-        'H2O_kg_liquid': 8.0e23,
-        'H2_kg_liquid': 5.0e23,
-    }
-    profile = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
-
-    assert profile is not None
-    total = profile.w_liquid['PALEOS:H2O'] + profile.w_liquid['Chabrier:H']
-    assert total == pytest.approx(0.95)
-    # Proportional clamp preserves the H2O:H2 ratio (0.8:0.5).
-    ratio = profile.w_liquid['PALEOS:H2O'] / profile.w_liquid['Chabrier:H']
-    assert ratio == pytest.approx(0.8 / 0.5)
+    # 0.8 + 0.5 = 1.3 of the melt mass
+    row = {'M_mantle_liquid': 1.0e24, 'H2O_kg_liquid': 8.0e23, 'H2_kg_liquid': 5.0e23}
+    profile = build_volatile_profile(row | {'M_mantle_solid': 4.0e24}, 'PALEOS:MgSiO3')
+    water, hydrogen = profile.w_liquid['PALEOS:H2O'], profile.w_liquid['Chabrier:H']
+    assert water + hydrogen == pytest.approx(0.95, rel=1e-12)
+    assert water / hydrogen == pytest.approx(0.8 / 0.5, rel=1e-12)
+    assert sum(profile.w_solid.values()) * 4.0e24 == pytest.approx(3.5e23, rel=1e-12)
+    with pytest.raises(RuntimeError, match='do not fit'):
+        build_volatile_profile(row | {'M_mantle_solid': 0.0}, 'PALEOS:MgSiO3')
 
 
 @pytest.mark.unit
@@ -6276,7 +6266,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
 def test_volatile_profile_of_a_row_without_a_row_before():
     """A row without the melt fraction of the row before, or with an equal one, divides by the
     phase masses of the row to the last bit; round-off below 0 or above 1 is a solid or a molten
-    mantle."""
+    mantle. The melt takes the volatiles of a solid that the row no longer has."""
     row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22, 'Phi_global': 0.4}
     for phi in (0.27, 0.4):
         for extra in ({}, {'_Phi_global_prev': phi}):
@@ -6289,7 +6279,7 @@ def test_volatile_profile_of_a_row_without_a_row_before():
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
     # The same round-off in the melt fraction of the row itself; no rock melts in either case.
     molten = _paleos_profile(row | {'Phi_global': 1.0 + 1e-9, '_Phi_global_prev': 1.0})
-    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(10.1e22 / 4.0e24, rel=1e-14)
     solid = _paleos_profile(row | {'Phi_global': -1e-9, '_Phi_global_prev': 0.0})
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
 

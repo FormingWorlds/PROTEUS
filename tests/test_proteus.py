@@ -5752,6 +5752,7 @@ def test_each_step_knows_where_the_volatile_exchange_stops(
 
     def _fake_run_interior(*args, **kwargs):
         seen.append(args[3].get('_Phi_frozen_below'))
+        args[4].impact_reset = False
         args[3]['Phi_global'] = next(phis)
 
     def _stop_on_third(*args, **kwargs):

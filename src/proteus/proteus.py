@@ -729,6 +729,17 @@ class Proteus:
             + f' {rerun}'
         )
 
+    def _frozen_below(self) -> float:
+        """Melt fraction [1] at or below which the step keeps the volatiles in the mantle.
+
+        1 once the volatile exchange has stopped, ``phi_crit`` where this step can stop it, and
+        -1 without ``freeze_volatiles`` or at start-up, where each step solves the outgassing.
+        """
+        solid = self.config.params.stop.solid
+        if self.crystallized:
+            return 1.0
+        return solid.phi_crit if solid.freeze_volatiles and not self.init_stage else -1.0
+
     def _check_crystallization(self) -> None:
         """Check mantle crystallization and lock outgassing when threshold is crossed."""
         log = logging.getLogger('fwl.' + __name__)
@@ -1448,6 +1459,7 @@ class Proteus:
 
             # The dissolved masses belong to this melt fraction until the outgassing of the step
             self.hf_row['_Phi_global_prev'] = self.hf_row['Phi_global']
+            self.hf_row['_Phi_frozen_below'] = self._frozen_below()
 
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0

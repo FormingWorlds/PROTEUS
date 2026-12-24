@@ -69,7 +69,7 @@ def test_a_grown_mantle_holds_the_booked_water(phi, share, growth, w_melt, w_sol
     booked = row['H2O_kg_liquid'] + row['H2O_kg_solid']
     assert _held(profile, grown, phi) / booked - 1.0 == pytest.approx(growth, rel=1e-6)
 
-    masses = booked_masses(profile, row)
+    masses = booked_masses(row)
     spread(profile, masses, grown, share)
     assert _held(profile, grown, share) == pytest.approx(booked, rel=1e-9)
     assert held_error(profile, masses, grown, share) < 1e-9
@@ -81,7 +81,7 @@ def test_an_unchanged_structure_keeps_the_mass_fractions():
     """With the mantle mass and melt share of the row the fractions stay those of the row."""
     row = _row(0.4)
     profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
-    spread(profile, booked_masses(profile, row), M_MANTLE, 0.4)
+    spread(profile, booked_masses(row), M_MANTLE, 0.4)
     assert profile.w_liquid[WATER] == pytest.approx(0.02, rel=1e-12)
     assert profile.w_solid[WATER] == pytest.approx(0.001, rel=1e-12)
 
@@ -90,8 +90,7 @@ def test_melt_that_shrinks_in_the_step_keeps_its_mass_fraction():
     """The melt share falls from 0.5 to 0.4 in the step: the booked mass is the fraction of the
     melt before times the melt now, 20 % below the mass that the row still lists."""
     row = _row(0.5, w_solid=0.0) | {'Phi_global': 0.4, '_Phi_global_prev': 0.5}
-    profile = build_volatile_profile(row, 'PALEOS:MgSiO3')
-    melt, solid = booked_masses(profile, row)[WATER]
+    melt, solid = booked_masses(row)[WATER]
     assert melt == pytest.approx(0.02 * 0.4 * M_MANTLE, rel=1e-12)
     assert melt == pytest.approx(0.8 * row['H2O_kg_liquid'], rel=1e-12)
     assert solid == pytest.approx(0.0, abs=1.0)

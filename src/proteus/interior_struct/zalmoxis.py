@@ -41,13 +41,15 @@ from proteus.interior_struct.core_temperature import (
 from proteus.interior_struct.held_volatiles import (
     HELD_MAX_SOLVES,
     HELD_RTOL,
+    allot,
     booked_masses,
     expected_melt_share,
     held_error,
+    mass_fractions,
     melt_share,
+    row_phases,
     spread,
 )
-from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -474,9 +476,8 @@ def save_zalmoxis_output_snapshot(outdir: str, time: float) -> None:
 def build_volatile_profile(hf_row: dict, mantle_eos: str):
     """Build a VolatileProfile from helpfile volatile masses.
 
-    Computes per-phase (liquid/solid) mass fractions for dissolved volatiles
-    that have Zalmoxis EOS tables. Returns None if no volatiles are dissolved
-    or if the mantle liquid/solid masses are unavailable.
+    The mass fractions hold the ``booked_masses`` of the row in the melt and the solid of the
+    row; the structure solve sets them again for its own phases with ``spread``.
 
     Ownership of the liquid/solid split: the coupled PROTEUS path takes
     the per-phase masses from the outgassing chemistry (CALLIOPE/Aragog
@@ -484,16 +485,6 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     Zalmoxis's own ``partition_rule`` hook is a structure-side
     idealization for standalone Zalmoxis runs with no chemistry coupled;
     it is deliberately not used here.
-
-    In a time step the structure solve runs after the interior and before the outgassing, so
-    the masses of melt and solid belong to the melt fraction of the row before,
-    ``_Phi_global_prev``. The volatile mass of each phase is divided by ``M_mantle`` times the
-    larger of the share of that phase then and now, so a phase that shrank keeps its mass
-    fraction, and an absent phase holds nothing. Rock that melted in the step gives the melt its
-    volatiles in proportion to its mass, so a remelt (e.g. a giant impact) keeps the inventory,
-    up to the cap of 0.95 on the volatile fraction of a phase; the trapping of the step releases
-    from the burial history instead. Melt that froze gives nothing to the solid: the trapping of
-    the step does that.
 
     Parameters
     ----------
@@ -509,81 +500,28 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     Returns
     -------
     VolatileProfile or None
-        Profile with per-phase fractions, or None if not applicable.
+        Profile with per-phase fractions, or None without dissolved volatiles or mantle mass.
 
     Raises
     ------
     ValueError
         If ``M_mantle`` is positive and one of the melt fractions is not finite.
+    RuntimeError
+        If the volatiles do not fit in the mantle of the row.
     """
     from zalmoxis.mixing import VolatileProfile
 
-    # CALLIOPE dissolves into M_mantle * Phi_global. The per-phase masses of Aragog use its own
-    # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
-    M_mantle = float(hf_row.get('M_mantle', 0.0))
-    remelted = 0.0  # share of the solid of the row before that melted in this step [1]
-    if M_mantle > 0 and 'Phi_global' in hf_row:
-        phi_now = float(hf_row['Phi_global'])
-        phi_prev = float(hf_row.get('_Phi_global_prev', phi_now))
-        if not (np.isfinite(phi_now) and np.isfinite(phi_prev)):
-            raise ValueError(f'melt fraction not finite: {phi_now!r}, row before {phi_prev!r}')
-        phi_now, phi_prev = min(max(phi_now, 0.0), 1.0), min(max(phi_prev, 0.0), 1.0)
-        M_liq = max(phi_prev, phi_now) * M_mantle if phi_now > 0 else 0.0
-        M_sol = (1.0 - min(phi_prev, phi_now)) * M_mantle if phi_now < 1 else 0.0
-        remelted = remelted_fraction(phi_prev, phi_now)
-    else:
-        M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
-        M_sol = float(hf_row.get('M_mantle_solid', 0.0))
-
-    # Need mantle mass data to compute fractions
-    if M_liq + M_sol <= 0:
+    booked = booked_masses(hf_row)
+    mantle, share = row_phases(hf_row)
+    if not booked or mantle <= 0.0:
         return None
-
-    w_liquid = {}
-    w_solid = {}
-    has_nonzero = False
-
-    for species, eos_name in VOLATILE_EOS_MAP.items():
-        kg_liq = float(hf_row.get(f'{species}_kg_liquid', 0.0))
-        kg_sol = float(hf_row.get(f'{species}_kg_solid', 0.0))
-
-        # Only include species with meaningful dissolved mass
-        if kg_liq + kg_sol <= 0:
-            continue
-
-        # Mass fraction in liquid phase
-        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
-        # Mass fraction in solid phase
-        w_s = kg_sol / M_sol if M_sol > 0 else 0.0
-
-        w_liquid[eos_name] = w_l
-        w_solid[eos_name] = w_s
-        has_nonzero = True
-
-    if not has_nonzero:
-        return None
-
-    # Normalize: total volatile fraction in each phase must not exceed 0.95
-    # (at least 5% silicate). Clamp proportionally if sum exceeds the limit.
-    for w_dict in (w_liquid, w_solid):
-        total = sum(w_dict.values())
-        max_volatile_frac = 0.95
-        if total > max_volatile_frac:
-            scale = max_volatile_frac / total
-            for k in w_dict:
-                w_dict[k] *= scale
-
+    w_liquid, w_solid = mass_fractions(allot(booked, mantle, share), mantle, share)
     log.info(
         'Built VolatileProfile: liquid=%s, solid=%s',
         {k: f'{v:.4f}' for k, v in w_liquid.items()},
         {k: f'{v:.4f}' for k, v in w_solid.items()},
     )
-
-    return VolatileProfile(
-        w_liquid=w_liquid,
-        w_solid=w_solid,
-        primary_component=mantle_eos,
-    )
+    return VolatileProfile(w_liquid=w_liquid, w_solid=w_solid, primary_component=mantle_eos)
 
 
 def extend_mantle_eos_with_volatiles(mantle_eos: str, volatile_profile) -> str:
@@ -3593,7 +3531,7 @@ def zalmoxis_solver(
     # The mass fractions of the volatiles follow from the phase masses of this structure
     booked = None
     if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
-        booked = booked_masses(volatile_profile, hf_row)
+        booked = booked_masses(hf_row)
         if found_phases is None:
             source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
             mantle = config_params['planet_mass'] - config_params['core_mass_target']

@@ -15,6 +15,9 @@ import os
 
 import numpy as np
 
+from proteus.outgas.trapping import remelted_fraction
+from proteus.utils.constants import VOLATILE_EOS_MAP
+
 log = logging.getLogger('fwl.' + __name__)
 
 # Largest ``held_error`` of an accepted solve.
@@ -59,13 +62,17 @@ def melt_share(mass, pressure, temperature, melting_curves) -> float:
 
 
 def row_phases(hf_row: dict) -> tuple[float, float]:
-    """Mantle mass [kg] and melt share [1] of the row, from the fields of ``build_volatile_profile``."""
+    """Mantle mass [kg] and melt share [1] of the row; without mantle mass both are 0.
+
+    The phase masses of Aragog use its own EOS (about 7 % denser than the wet mantle), so they
+    serve only where ``M_mantle`` or ``Phi_global`` is missing.
+    """
     mantle = float(hf_row.get('M_mantle', 0.0))
     if mantle > 0.0 and 'Phi_global' in hf_row:
         return mantle, min(max(float(hf_row['Phi_global']), 0.0), 1.0)
     melt = float(hf_row.get('M_mantle_liquid', 0.0))
     mantle = melt + float(hf_row.get('M_mantle_solid', 0.0))
-    return mantle, melt / mantle
+    return (mantle, melt / mantle) if mantle > 0.0 else (0.0, 0.0)
 
 
 def expected_melt_share(
@@ -115,17 +122,40 @@ def expected_melt_share(
     return melt_share(mass, P, T, melting_curves)
 
 
-def booked_masses(profile, hf_row) -> dict:
+def booked_masses(hf_row: dict) -> dict:
     """Mass [kg] that the melt and the solid must hold, as ``{component: (melt, solid)}``.
 
-    The mass fractions of ``build_volatile_profile`` belong to the melt fraction of the row, so
-    a phase that shrinks in the step keeps its mass fraction and not its mass.
+    The masses are those of the row, which belong to the melt fraction of the row before,
+    ``_Phi_global_prev``. Rock that melted in the step gives the melt its volatiles in
+    proportion to its mass. Melt that froze leaves its volatiles to the outgassing of the same
+    step, so the rest keeps its mass fraction. At a melt fraction at or below
+    ``_Phi_frozen_below`` the step has no volatile exchange, and the whole mass stays.
+
+    Species without dissolved mass are left out.
+
+    Raises
+    ------
+    ValueError
+        If ``M_mantle`` is positive and one of the melt fractions is not finite.
     """
-    mantle, phi = row_phases(hf_row)
-    return {
-        name: (w * phi * mantle, profile.w_solid.get(name, 0.0) * (1.0 - phi) * mantle)
-        for name, w in profile.w_liquid.items()
-    }
+    stays, remelted = 1.0, 0.0  # shares of the melt and of the solid of the row before [1]
+    if float(hf_row.get('M_mantle', 0.0)) > 0.0 and 'Phi_global' in hf_row:
+        phi = float(hf_row['Phi_global'])
+        before = float(hf_row.get('_Phi_global_prev', phi))
+        if not (np.isfinite(phi) and np.isfinite(before)):
+            raise ValueError(f'melt fraction not finite: {phi!r}, row before {before!r}')
+        phi, before = min(max(phi, 0.0), 1.0), min(max(before, 0.0), 1.0)
+        remelted = remelted_fraction(before, phi)
+        if phi > hf_row.get('_Phi_frozen_below', -1.0):
+            stays = phi / max(phi, before) if phi > 0.0 else 0.0
+
+    booked = {}
+    for species, name in VOLATILE_EOS_MAP.items():
+        melt = float(hf_row.get(f'{species}_kg_liquid', 0.0))
+        solid = float(hf_row.get(f'{species}_kg_solid', 0.0))
+        if melt + solid > 0.0:
+            booked[name] = (stays * melt + remelted * solid, (1.0 - remelted) * solid)
+    return booked
 
 
 def allot(booked: dict, mantle: float, share: float) -> dict:
@@ -170,6 +200,23 @@ def allot(booked: dict, mantle: float, share: float) -> dict:
     }
 
 
+def mass_fractions(masses: dict, mantle: float, share: float) -> tuple[dict, dict]:
+    """Volatile mass fractions [1] of the melt and of the solid that hold ``masses``.
+
+    Parameters
+    ----------
+    masses : dict
+        ``{component: (melt, solid)}`` in kg, from ``allot``.
+    mantle, share : float
+        Mantle mass [kg] and melt share [1]; an absent phase gets 0.
+    """
+    phases = (share * mantle, (1.0 - share) * mantle)
+    return tuple(
+        {name: kg[i] / phase if phase > 0.0 else 0.0 for name, kg in masses.items()}
+        for i, phase in enumerate(phases)
+    )
+
+
 def spread(profile, booked: dict, mantle: float, share: float) -> None:
     """Set the mass fractions of ``profile`` so that the structure holds the ``booked`` masses.
 
@@ -186,14 +233,13 @@ def spread(profile, booked: dict, mantle: float, share: float) -> None:
             moved / total,
             share,
         )
-    phases = (share * mantle, (1.0 - share) * mantle)
-    for i, fractions in enumerate((profile.w_liquid, profile.w_solid)):
-        for name, kg in allotted.items():
-            fractions[name] = kg[i] / phases[i] if phases[i] > 0.0 else 0.0
+    melt, solid = mass_fractions(allotted, mantle, share)
+    profile.w_liquid.update(melt)
+    profile.w_solid.update(solid)
 
 
 def held_error(profile, booked: dict, mantle: float, share: float) -> float:
-    """Largest error [1] of the mass that a phase of the structure holds of a species.
+    """Largest error [1] of the mass of a species that the melt, the solid or both hold.
 
     The held mass is the mass fraction of ``profile`` times the phase mass of the solved
     structure, and the right mass that of ``allot`` for this structure. The error is relative to
@@ -204,5 +250,6 @@ def held_error(profile, booked: dict, mantle: float, share: float) -> float:
     for name, right in allot(booked, mantle, share).items():
         held = (phases[0] * profile.w_liquid[name], phases[1] * profile.w_solid[name])
         if sum(right) > 0.0:
-            errors += [abs(h - m) / sum(right) for h, m in zip(held, right)]
+            pairs = [*zip(held, right), (sum(held), sum(right))]
+            errors += [abs(h - m) / sum(right) for h, m in pairs]
     return max(errors)

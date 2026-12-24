@@ -414,7 +414,11 @@ Uses the temperature- and pressure-dependent solid viscosity and the stagnant-li
 
 ### Core evolution `[interior_energetics.aragog.core_module]`
 
-Active when `core_bc = "core_module"`. The core carries its own state: an
+The core energy budget reads this section only with `core_bc = "core_module"`. The core
+temperature table of a Zalmoxis structure also reads `alpha`, `c_p` and the `adiabat_*`
+keys, with every `core_bc` and interior module.
+
+With `core_bc = "core_module"` the core carries its own state: an
 energy budget with inner-core nucleation, latent heat, and
 light-element gravitational energy, integrated as an extra ODE state inside
 Aragog, so the reported core temperature (`T_cmb`) is that solver state, not the
@@ -632,6 +636,8 @@ Cross-field constraints enforced when the config file loads:
 [^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A: Mathematical, Physical and Engineering Sciences, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
 
 [^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).
+
+[^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
 
 [^cite-anzellini2013]: S. Anzellini, A. Dewaele, M. Mezouar, P. Loubeyre, G. Morard, *[Melting of iron at Earth's inner core boundary based on fast X-ray diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
 

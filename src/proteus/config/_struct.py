@@ -301,17 +301,8 @@ class Zalmoxis:
     equilibrate_max_iter: int = field(default=15, validator=ge(1))
     equilibrate_tol: float = field(default=0.01, validator=gt(0))
 
-    # Structure solver assumes a dry mantle (no dissolved volatile
-    # components mixed into the mantle EOS via VolatileProfile) by default.
-    # The structure surface then depends only on the canonical solid +
-    # liquid mantle tables and the core EOS. Volatile partitioning still
-    # happens in the outgassing module; this flag only controls whether
-    # dissolved volatile mass shifts the structure-side EOS density /
-    # mixing. Set to False to enable phi-aware volatile mixing in the
-    # mantle density. When False, the dry-mass target excludes only the
-    # atmospheric inventory (the dissolved mass stays inside the interior);
-    # the structure is solved again until it holds the dissolved mass of the
-    # outgassing within 1 % (interior_struct/held_volatiles.py).
+    # A wet structure is solved again until it holds the dissolved mass of the outgassing within
+    # 1 % (interior_struct/held_volatiles.py); a dry one uses the solid and liquid tables alone.
     dry_mantle: bool = field(default=True)
 
     # SPIDER P-S table resolution (generated from PALEOS)

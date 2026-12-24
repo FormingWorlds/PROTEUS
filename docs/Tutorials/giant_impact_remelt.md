@@ -441,7 +441,7 @@ The next row has the same radius: PROTEUS solves the structure again when the ma
 
 In Steps 1 to 7 the dissolved water does not change the density of the mantle.
 With `interior_struct.zalmoxis.dry_mantle = false` it does: Zalmoxis then puts the dissolved water into the mantle and solves the structure with it ([the dissolved mass in the structure](../Explanations/model.md#the-dissolved-mass-in-the-structure)).
-An impact is a hard case for this step, because the mantle grows and its melt fraction changes in one row, while the mass of the dissolved water stays that of the output table.
+An impact is a hard case for this step, because the mantle grows and its melt fraction changes in one row, while the structure solve itself brings no water into the mantle and takes none out.
 
 The block below takes the configuration of Step 7 and changes 3 settings.
 CALLIOPE computes how much of each volatile dissolves in the melt, and the planet starts with 1000 ppm of its mantle mass as hydrogen.
@@ -460,7 +460,9 @@ proteus start --offline -c output/tutorial_remelt/zalmoxis_wet.toml > output/tut
 ```
 
 The run took 42 minutes on one core of a cluster node.
-Every structure solve writes one line that compares the dissolved mass in the solved mantle with that of the output table; `0.01` means 1 %.
+Every structure solve writes one line that compares the dissolved mass in the solved mantle with the booked mass; `0.01` means 1 %.
+The booked mass is what the last outgassing solve dissolved, adjusted to the melt fraction of the present step.
+The solve runs before the outgassing of its step, so the booked mass can differ from the `H2O_kg_liquid` that the output table lists for that step.
 Read these lines from the impact on:
 
 ```python
@@ -499,8 +501,10 @@ Dissolved volatiles in the structure: 0.0019 off the booked mass at a melt share
 ```
 
 The first 3 lines belong to the impact itself, whose solves take a fully molten mantle.
-Before a solve, PROTEUS estimates the molten share of the mantle from the last structure: here 0.9433.
-The solve had a molten share of 1, so its mantle held 1/0.9433 = 1.06 times the dissolved mass of the output table, and the limit is 1 %.
+Before a solve, PROTEUS estimates the molten share of the mantle.
+Where it hands a temperature to the solve, the estimate comes from this temperature and the last structure.
+The first solve of the impact computes its own temperature, so the estimate is the melt fraction of the planet just before the impact: 0.9433.
+The solve had a molten share of 1, so its mantle held 1/0.9433 = 1.06 times the booked mass, and the limit is 1 %.
 PROTEUS then solved again with the molten share of that solve, and the difference is only a rounding error.
 All later solves, with the temperature of the re-melted mantle, agree within 1 % at once: the 2 after the impact and the 4 updates while the planet cools.
 
@@ -513,7 +517,7 @@ The planet of this step has another mass of volatiles and another outgassing mod
 - A partial re-melt can lower `Phi_global` when the re-melted top was already molten; read the temperature and the heat as well.
 - Accretion runs need the Aragog or the dummy interior, and a structure module other than SPIDER.
 - With the Zalmoxis structure and Aragog, the radius after an impact is that of the re-melted mantle.
-- With `dry_mantle = false`, the dissolved mass in the solved mantle agrees with the output table within 1 %, also after an impact.
+- With `dry_mantle = false`, the solved mantle holds the booked mass of the dissolved volatiles within 1 %, also after an impact.
 
 The validation cases are on the pages [partial giant-impact re-melt](../Validation/interior_energetics/remelt.md) and [structure after a giant impact](../Validation/interior_energetics/impact_structure.md).
 
