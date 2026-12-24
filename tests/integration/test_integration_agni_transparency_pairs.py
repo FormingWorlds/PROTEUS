@@ -14,7 +14,7 @@ from proteus.config._atmos_clim import Agni
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
-# Hoelder bound of the energy balance at the accepted residual: 51**0.75 * 5.0 [W/m2]
+# Largest accepted mismatch of top and skin flux: 51**0.75 * 5.0 [W/m2] (Hoelder bound)
 FLUX_ATOL = 96.0
 PAIRS = Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'agni_transparency.csv'
 SOLVER = Path(__file__).parents[2] / 'tools/verification/agni_transparency/solve_pairs.py'
