@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses; command: pytest tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["gas loses\n(CALLIOPE)", "melt gains\n(CALLIOPE)", "mantle gains\n(Zalmoxis)"], null], "lines": [], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 21.3, 8.520000000000001, 0.6085714285714283]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses; command: pytest tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["gas loses\n(CALLIOPE)", "melt gains\n(CALLIOPE)", "mantle gains\n(Zalmoxis)"], null], "lines": [], "collections": [], "values": [], "value_scales": [], "patches": [[15, -0.25, 2.25, 0.95, 0.4619047619047618, 0.0, 21.0, 8.4, 0.5999999999999998]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -705,18 +705,18 @@ z
     </g>
     <g id="ytick_2">
      <g id="line2d_9">
-      <path d="M 56.098594 164.615895 
-L 404.39952 164.615895 
+      <path d="M 56.098594 163.968386 
+L 404.39952 163.968386 
 " clip-path="url(#p39564b14e0)" style="fill: none; stroke: #d2dae1; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_10">
       <g>
-       <use xlink:href="#me776a80f98" x="56.098594" y="164.615895" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
+       <use xlink:href="#me776a80f98" x="56.098594" y="163.968386" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_5">
       <!-- 5 -->
-      <g style="fill: #3e4a55" transform="translate(40.774688 169.835895) scale(0.145 -0.145)">
+      <g style="fill: #3e4a55" transform="translate(40.774688 169.188386) scale(0.145 -0.145)">
        <defs>
         <path id="InstrumentSans-Regular-35" d="M 1869 -64 
 Q 1184 -64 774 304 
@@ -755,18 +755,18 @@ z
     </g>
     <g id="ytick_3">
      <g id="line2d_11">
-      <path d="M 56.098594 119.29027 
-L 404.39952 119.29027 
+      <path d="M 56.098594 117.995252 
+L 404.39952 117.995252 
 " clip-path="url(#p39564b14e0)" style="fill: none; stroke: #d2dae1; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_12">
       <g>
-       <use xlink:href="#me776a80f98" x="56.098594" y="119.29027" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
+       <use xlink:href="#me776a80f98" x="56.098594" y="117.995252" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_6">
       <!-- 10 -->
-      <g style="fill: #3e4a55" transform="translate(33.773906 124.51027) scale(0.145 -0.145)">
+      <g style="fill: #3e4a55" transform="translate(33.773906 123.215252) scale(0.145 -0.145)">
        <defs>
         <path id="InstrumentSans-Regular-31" d="M 1440 0 
 L 1440 4083 
@@ -791,18 +791,18 @@ z
     </g>
     <g id="ytick_4">
      <g id="line2d_13">
-      <path d="M 56.098594 73.964645 
-L 404.39952 73.964645 
+      <path d="M 56.098594 72.022119 
+L 404.39952 72.022119 
 " clip-path="url(#p39564b14e0)" style="fill: none; stroke: #d2dae1; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_14">
       <g>
-       <use xlink:href="#me776a80f98" x="56.098594" y="73.964645" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
+       <use xlink:href="#me776a80f98" x="56.098594" y="72.022119" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_7">
       <!-- 15 -->
-      <g style="fill: #3e4a55" transform="translate(35.106094 79.184645) scale(0.145 -0.145)">
+      <g style="fill: #3e4a55" transform="translate(35.106094 77.242119) scale(0.145 -0.145)">
        <use xlink:href="#InstrumentSans-Regular-31"/>
        <use xlink:href="#InstrumentSans-Regular-35" transform="translate(39.099991 0)"/>
       </g>
@@ -810,18 +810,18 @@ L 404.39952 73.964645
     </g>
     <g id="ytick_5">
      <g id="line2d_15">
-      <path d="M 56.098594 28.639021 
-L 404.39952 28.639021 
+      <path d="M 56.098594 26.048985 
+L 404.39952 26.048985 
 " clip-path="url(#p39564b14e0)" style="fill: none; stroke: #d2dae1; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_16">
       <g>
-       <use xlink:href="#me776a80f98" x="56.098594" y="28.639021" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
+       <use xlink:href="#me776a80f98" x="56.098594" y="26.048985" style="fill: #3e4a55; stroke: #3e4a55; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_8">
       <!-- 20 -->
-      <g style="fill: #3e4a55" transform="translate(31.54 33.859021) scale(0.145 -0.145)">
+      <g style="fill: #3e4a55" transform="translate(31.54 31.268985) scale(0.145 -0.145)">
        <defs>
         <path id="InstrumentSans-Regular-32" d="M 256 0 
 L 256 448 
