@@ -31511,6 +31511,36 @@
       "function": "_get_mix"
     },
     {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "_coordinate_error"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "save_orbit"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "_read"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key spec.eccentricity",
+      "function": "_read"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key spec.eccentricity",
+      "function": "restore_orbit"
+    },
+    {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
       "reason": "dynamic key k",

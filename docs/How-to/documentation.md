@@ -1,6 +1,6 @@
 # Documentation development
 
-This page explains how to build, preview, and extend the PROTEUS documentation locally.
+This page explains how to build, preview, and extend the PROTEUS documentation locally. [Writing docs](../Community/writing_docs.md) explains how to choose a page, write it and cite papers.
 
 ## Overview
 

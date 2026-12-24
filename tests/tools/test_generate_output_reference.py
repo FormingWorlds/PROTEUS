@@ -125,6 +125,12 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         # the saved core values that a resumed dummy structure must match
         'src/proteus/interior_struct/dummy.py::rewrite_structure_profile:dynamic key key',
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
+        # each orbit model lists the columns that identify its orbit snapshot
+        'src/proteus/orbit/resume.py::_coordinate_error:dynamic key key',
+        'src/proteus/orbit/resume.py::_read:dynamic key k',
+        'src/proteus/orbit/resume.py::_read:dynamic key spec.eccentricity',
+        'src/proteus/orbit/resume.py::restore_orbit:dynamic key spec.eccentricity',
+        'src/proteus/orbit/resume.py::save_orbit:dynamic key key',
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
