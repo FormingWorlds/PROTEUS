@@ -27,7 +27,7 @@ In oxidised gas the choice hardly matters for the stable gases. The test case is
 - With the default star, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of about 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
 - With the solar spectrum of the tutorial, all of them act. The same gases agree within 4 % up to 1 microbar. The radicals CH$_2$ and CH$_3$ differ more: at 0.1 mbar, CH$_3$ falls 500 times, from a mixing ratio of 10$^{-15}$.
 
-This comparison uses the default step tolerance, `atmos_chem.vulcan.rtol = 0.1`. With 0.9, VULCAN takes longer steps and lets the element ratios of this column drift by about 5 %, more than the effect of the network. With 0.1 the drift is 3 % or less.
+This comparison uses the default step tolerance, `atmos_chem.vulcan.rtol = 0.1`. No gas enters or leaves this column, so each change of its element ratios is an error of the solver. With 0.1 this drift is 3 % or less. With 0.9, VULCAN takes longer steps, and the drift was between 2 and 14 % in 5 runs that differed only by round-off. That is more than the effect of the network. The hot atmosphere of the table above and the water column of the next section used 0.9.
 
 ## What happens to water in a cold layer?
 
