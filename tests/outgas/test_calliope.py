@@ -449,7 +449,9 @@ def test_a_calliope_without_the_h2_law_is_refused(monkeypatch, laws):
         RuntimeError, match=r'basalt_gilmore26.*fwl-calliope 26\.12\.23 or newer'
     ):
         construct_options({}, config, dict(_HF_ROW))
-    config.outgas.calliope.solubility_H2 = 'none'
+    config.outgas.module = 'atmodeller'  # the law of a CALLIOPE run does not act there
+    assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
+    config.outgas.module, config.outgas.calliope.solubility_H2 = 'calliope', 'none'
     assert construct_options({}, config, dict(_HF_ROW))['solubility_H2'] == 'none'
 
 

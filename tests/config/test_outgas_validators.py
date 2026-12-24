@@ -242,6 +242,22 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
     assert [law in r.getMessage() for r in caplog.records] == [True] * warns
 
 
+@pytest.mark.parametrize('dry, warns', [('false', 1), ('true', 0)])
+def test_h2_law_of_a_config_file_with_a_wet_structure_warns(tmp_path, caplog, dry, warns):
+    """The config load itself gives the warning, once."""
+    from proteus.config import read_config_object
+
+    body = (_ROOT / 'input' / 'tutorials' / 'tutorial_h2_melt.toml').read_text()
+    table = '[interior_struct.zalmoxis]\n'
+    assert table in body and 'dry_mantle' not in body
+    path = tmp_path / 'case.toml'
+    path.write_text(body.replace(table, f'{table}dry_mantle = {dry}\n'))
+    with caplog.at_level('WARNING'):
+        read_config_object(path)
+    told = [r for r in caplog.records if 'density of the silicate' in r.getMessage()]
+    assert len(told) == warns
+
+
 # Lid seal: each numeric field refuses a TOML bool, a string, NaN and the values
 # outside its range, and keeps the values inside it.
 _SEAL_BAD = [True, False, '1.0', float('nan')]

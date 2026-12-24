@@ -1,8 +1,7 @@
 """Smoke tests: the H2 laws of the real CALLIOPE solve through the PROTEUS wrapper.
 
-Each solve closes H, C, N, S and O over gas and melt. The melt H2 of the law is checked
-against the published equation at the pressure of the solved atmosphere, so that a law that
-does not reach CALLIOPE fails.
+Each solve closes H, C, N, S and O over gas and melt. ``test_h2_law_validation.py`` checks the
+melt H2 against the published laws.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -10,6 +9,8 @@ Testing standards:
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +25,7 @@ from tests.outgas._calliope_helpers import (  # noqa: F401
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
+ROOT = Path(__file__).resolve().parents[2]
 LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
 
 
@@ -75,3 +77,31 @@ def test_the_oxygen_budget_path_gets_the_law_and_marks_a_miscible_state(tmp_path
     cold = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3300.0, -3.0)
     assert min(row['P_surf'] for row in (hot, back, cold)) > 2.0e4
     assert [row['H2_miscible'] for row in (hot, back, cold)] == [1.0, 1.0, 0.0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+def test_the_law_changes_the_start_budget_of_a_calliope_run_only(tmp_path, module):
+    """CALLIOPE turns start pressures into element budgets for every outgassing module. Its H2
+    law adds dissolved H to the budget of a CALLIOPE run and leaves the others as they are."""
+    from proteus.config import read_config_object
+    from proteus.outgas.wrapper import calc_target_elemental_inventories
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    config = read_config_object(ROOT / 'input' / 'dummy.toml')
+    config.outgas.module, config.planet.volatile_mode = module, 'gas_prs'
+    config.planet.gas_prs.H2O, config.outgas.fO2_shift_IW = 20.0, -2.0
+    state = {'M_mantle': 4.03e24, 'M_int': 5.97e24, 'M_planet': 5.97e24, 'R_int': 6.37e6}
+    state |= {'gravity': 9.81, 'T_magma': 4000.0, 'Phi_global': 1.0}
+    budget = {}
+    for law in LAWS:
+        config.outgas.calliope.solubility_H2 = law
+        row = ZeroHelpfileRow() | state
+        calc_target_elemental_inventories({'output': str(tmp_path)}, config, row)
+        budget[law] = row['H_kg_total']
+    assert budget['none'] > 1e20
+    if module == 'calliope':
+        assert budget['basalt_gilmore26'] > 1.5 * budget['none']
+        assert budget['basalt_gilmore26'] > budget['basalt_chaudhari25'] > budget['none']
+    else:
+        assert budget['none'] == budget['basalt_chaudhari25'] == budget['basalt_gilmore26']
