@@ -13,6 +13,7 @@ from scipy.integrate import cumulative_trapezoid, trapezoid
 
 from proteus.interior_energetics.aragog_core_impact import (
     core_call_heat,
+    lift_core_again,
     refit_core_at_reset,
     remelt_core_module,
 )
@@ -115,6 +116,39 @@ def test_a_chain_of_remelts_keeps_the_first_start_and_the_last_lift():
     assert (pending['t_pre'], pending['t_new']) == (5091.0, pytest.approx(t2))
     assert t2 == pytest.approx(6300.0)
     assert pending['budget'] is first_budget
+
+
+@pytest.mark.physics_invariant
+def test_a_repeated_lift_starts_from_the_core_before_the_last_impact():
+    """The lift at the CMB pressure of a later structure solve replaces the first one: a core
+    that a too high pressure had lifted to 6300 K goes back to the 6089 K of the bottom cell at
+    the new one, never below its 5091 K before the impact. The solver starts from this value."""
+    solver, _, seen = _solver(6300.0)
+    calls = []
+    solver.set_initial_core_temperature = lambda t: calls.append(('T_core', t))
+    solver.set_initial_entropy = lambda s: calls.append(('S', s))
+    entropy = np.array([3123.4, 3200.0])
+    interior_o = SimpleNamespace(aragog_solver=solver, _last_entropy=entropy)
+    remelt_core_module(dict(STRUCT), interior_o, solver, 5091.0, 3123.4)
+    budget = interior_o._core_refit_pending['budget']
+    for t_basal, t_core in ((6089.0, 6089.0), (4900.0, 5091.0)):
+        solver.entropy_eos.temperature = lambda p, s, t=t_basal: (
+            seen.append((p, s)) or np.array([t])
+        )
+        lift_core_again(dict(STRUCT, P_cmb=1.2e11), interior_o)
+        assert calls == [('T_core', t_core), ('S', entropy)]
+        assert seen[-1] == (1.2e11, 3123.4)
+        pending = interior_o._core_refit_pending
+        assert (pending['t_pre'], pending['t_new']) == (5091.0, t_core)
+        assert pending['budget'] is budget
+        calls.clear()
+
+
+def test_no_lift_is_repeated_without_a_pending_refit():
+    """A core without its own temperature, or one that is refitted already, stays as it is."""
+    interior_o = SimpleNamespace(aragog_solver=None, _core_refit_pending=None)
+    lift_core_again(dict(STRUCT), interior_o)
+    assert vars(interior_o) == {'aragog_solver': None, '_core_refit_pending': None}
 
 
 @pytest.mark.parametrize('bad', ['core', 'basal'])
