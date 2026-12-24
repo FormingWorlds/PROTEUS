@@ -2,7 +2,7 @@
 # A hydrogen-rich Earth-mass planet at 1 AU cools from a magma ocean; the melt takes up H2.
 # Every option that is not set here takes its default (see all_options.toml).
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.out]

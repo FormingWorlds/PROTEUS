@@ -10,7 +10,7 @@
 #   [orbit]    planetary orbital parameters
 #
 # Config file format version
-config_version = "3.3"
+config_version = "3.4"
 
 [planet]
     mass_tot = 1.0       # M_earth
