@@ -535,22 +535,25 @@ def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['cooler', 'warmer'])
+@pytest.mark.parametrize('moving', ['T_surf', 'T_magma'])
 @pytest.mark.parametrize('moved, n_carried', [(1.0, 30), (1.0001, 3)])
 def test_run_atmosphere_carries_near_a_surface_that_moves_on_its_own(
-    tmp_path, moved, n_carried, sign, resumed
+    tmp_path, moved, n_carried, moving, sign, resumed
 ):
     """The boundary interior steps T_surf by its own equation, far below T_magma, and AGNI starts
-    from it. A T_surf more than 1 K from the converged solve ends the carry after 3 solves
-    although T_magma stands still, live and after a resume."""
+    from it. Either temperature more than 1 K from the converged solve ends the carry after 3
+    solves although the other stands still, live and after a resume."""
     atmos_o, hf_row = _atmos(), _row(T_magma=1672.0) | {'T_surf': 1550.0}
     kw = {'surf_state': 'fixed', 'interior': 'boundary'}
     _run(atmos_o, hf_row, _solve(13.66) | {'T_surf': 1550.0}, tmp_path, **kw)
     if resumed:
         rows, atmos_o = atmos_o.committed, _atmos()
         atmos_o.committed = rows
-    T_surf, F_atm, surface = 1550.0 + sign * moved, [], []
+    state = {'T_magma': 1672.0, 'T_surf': 1550.0}
+    state[moving] += sign * moved
+    T_surf, F_atm, surface = state['T_surf'], [], []
     for _ in range(n_carried + 1):
-        hf_row['T_surf'] = T_surf
+        hf_row.update(state)
         _run(atmos_o, hf_row, _solve(214.0, False) | {'T_surf': T_surf}, tmp_path, **kw)
         F_atm.append(hf_row['F_atm'])
         surface.append(hf_row['T_surf'])

@@ -340,8 +340,11 @@ class Proteus:
           ``agni_deadlock_count`` to 0.
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
-          ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter. The first
+          ``F_atm`` change below 1e-6, as AGNI can return slightly
+          different fluxes on each retry) since the previous committed
+          row, increment the counter. The boundary interior steps
+          ``T_surf`` itself, so there it must be bit-exact too; with
+          the others it can be AGNI's unconverged surface. The first
           ``ATMOS_REJECTED_CARRY_MAX`` rejected rows in a row that carry
           the last converged ``F_atm`` count only if the current
           column is unusable.
@@ -397,10 +400,11 @@ class Proteus:
                 and self.hf_row.get('atm_nonphysical_iters', 0.0)
                 == prev.get('atm_nonphysical_iters', 0.0)
             )
+            state = ['T_magma', 'Phi_global']
+            if self.config.interior_energetics.module == 'boundary':
+                state.append('T_surf')
             interior_frozen = (
-                float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
-                and float(prev.get('Phi_global', 0.0))
-                == float(self.hf_row.get('Phi_global', 0.0))
+                all(float(prev.get(k, 0.0)) == float(self.hf_row.get(k, 0.0)) for k in state)
                 and F_rel_change < 1.0e-6
                 and not carried_rejection
             )
@@ -425,7 +429,7 @@ class Proteus:
         log.error(
             'Atmosphere-interior coupling deadlock detected: '
             'AGNI failed to converge for %d consecutive iterations '
-            'with no change in (T_magma, Phi_global, F_atm). '
+            'with no change in the interior state or F_atm. '
             'Aborting to prevent an indefinite stuck-loop. Try '
             '(a) reducing the interior dt, (b) switching AGNI to '
             'a more robust solver mode, or (c) checking that the '
@@ -1387,14 +1391,7 @@ class Proteus:
         # Initialised to -inf so the first eligible iteration always writes.
         self.last_write_time = -np.inf
 
-        # Deadlock detector for the atmosphere-interior coupling.
-        # Counts consecutive iterations in which the atmosphere solver did
-        # NOT converge AND the interior state (T_magma, Phi_global, F_atm)
-        # is bit-exactly identical to the previous iteration. When the
-        # counter reaches `agni_deadlock_max`, the run aborts with status 22.
-        # This catches the failure mode where AGNI returns "Maximum attempts"
-        # and PROTEUS would otherwise silently accept a frozen state and
-        # advance Time indefinitely.
+        # Rejected solves in a row on a frozen interior (`_check_atmosphere_deadlock`)
         self.agni_deadlock_count = 0
 
         pending_record = record if self.config.params.resume else None
@@ -1744,28 +1741,6 @@ class Proteus:
                     for key, val in _saved_atm_bc.items():
                         self.hf_row[key] = val
 
-            # Atmosphere-interior coupling deadlock detection.
-            # If the atmosphere solver failed AND the interior state has
-            # not moved since the previous committed row, increment the
-            # deadlock counter. After `agni_deadlock_max` consecutive such
-            # iterations, abort the run with status 22 ("Atmosphere model
-            # error"). This catches the case where AGNI returns "Maximum
-            # attempts" with no converged solution and the coupling layer
-            # would otherwise silently freeze indefinitely.
-            #
-            # The "frozen" criterion uses bit-exact equality for T_magma and
-            # Phi_global (which truly do not move in a deadlocked interior)
-            # but a small relative tolerance for F_atm (1e-6) so that jittery
-            # AGNI non-convergence noise on the same physical state still
-            # registers as frozen. Without the F_atm tolerance, the detector
-            # would silently miss deadlocks where AGNI returns slightly
-            # different non-converged values on each retry.
-            #
-            # Guard: hf_all is None until the first row is appended at the
-            # bottom of the loop body. On a fresh run's first iteration
-            # there is no "previous" row to compare against, so the
-            # deadlock detector cannot fire yet, so count the failure but do
-            # not abort.
             self._check_atmosphere_deadlock()
 
             if _IT_TIMING_ENABLED:
