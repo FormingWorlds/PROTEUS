@@ -9,6 +9,8 @@ The setting `interior_struct.zalmoxis.brg_entropy` chooses the entropy of bridgm
 - `debye893` corrects it to agree with laboratory data.
 - `paleos` takes it from the PALEOS files.
 
+The choice changes how fast a magma ocean freezes. A coupled run of 1 Earth mass with Aragog and AGNI (80 levels) reaches a melt fraction of 0.10 after 0.77 Myr with `debye893` and after 0.91 Myr with `paleos`, and a melt fraction of 0.01 after 2.44 and 2.13 Myr.
+
 Zalmoxis makes the correction, and [its own page](https://proteus-framework.org/Zalmoxis/Validation/bridgmanite_entropy.html) compares the entropy with laboratory data. The cases below check what Aragog computes from the tables.
 
 ## Source under test
