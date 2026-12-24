@@ -170,6 +170,11 @@ with `star.module = "mors"` needs the archive of its composition, also a star
 with an observed spectrum: the library sets how the spectrum
 [changes with age](../Explanations/star_light.md).
 
+PROTEUS does not fetch a folder again that already holds some files of the
+composition. When a file is missing there, the run stops with status 23 and names
+the file and the command that fetches the whole folder again, for example
+`mors download phoenix --feh 0.0 --alpha 0.0 --force`.
+
 Parameters defining the PHOENIX grid:
 
 | Parameter | Config key | Unit | Default |

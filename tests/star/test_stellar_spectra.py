@@ -566,13 +566,16 @@ def test_init_star_reports_a_track_that_mors_refuses(tmp_path, star_data, tracks
 @pytest.mark.parametrize('case', ['a file is missing', 'the spectrum has no light'])
 def test_init_star_reports_a_star_without_a_spectrum(tmp_path, star_data, case):
     """A PHOENIX folder without the file of the star, or a spectrum file of the user without
-    light, stops the run with status 23."""
+    light, stops the run with status 23. Online too, a folder with some of its files is not
+    fetched again, so the message names the file and the command that does it."""
     from proteus.star.wrapper import init_star
 
     handler = _make_handler_for_init_star(tmp_path, spectrum_source='phoenix')
     if case == 'a file is missing':
         next(tmp_path.rglob('LTE_T05800_logg4.50*')).unlink()
-        error, text = FileNotFoundError, 'LTE_T05800'
+        handler.config.params.offline = False
+        command = 'mors download phoenix --feh 0.0 --alpha 0.0 --force'
+        error, text = FileNotFoundError, f'LTE_T05800_logg4.50.* is missing .*{command}'
     else:
         _write_spectrum_file(tmp_path / 'star.txt', fl=(0.0, 0.0))
         handler.config.star.mors.star_path = str(tmp_path / 'star.txt')
