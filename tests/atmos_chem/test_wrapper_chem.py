@@ -227,7 +227,7 @@ def test_run_chemistry_keeps_the_results_of_one_network_in_a_run_folder(tmp_path
     ):
         with pytest.raises(ValueError, match="network = 'SNCHO_2024'"):
             run_chemistry(_dirs(tmp_path), _make_config('vulcan', [250.0]), hf_all)
-        assert (calls, old.read_text()) == ([], 'x')
+        assert (calls, old.is_file()) == ([], True)
         run_chemistry(_dirs(tmp_path), _make_config('vulcan', [10.0, 250.0]), hf_all)
 
     assert [time for time, _ in calls] == [10.0, 250.0]

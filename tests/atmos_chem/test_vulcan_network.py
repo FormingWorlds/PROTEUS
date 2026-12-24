@@ -157,6 +157,7 @@ def test_the_check_stops_exactly_for_a_kept_result_of_another_network():
             except ValueError as exc:
                 message = str(exc)
             assert (message is not None) is bool(other)
+            assert not other or f'move the {len(other)} _chem.nc file(s)' in message
             named = message and re.search(r"network = '(\w+)' and \S+ = (true|false)", message)
             if named:
                 first = re.search(r'data/(\S+_chem.nc)', message)[1]
