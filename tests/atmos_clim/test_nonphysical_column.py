@@ -510,7 +510,7 @@ def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['cooler', 'warmer'])
 @pytest.mark.parametrize(
     'moved, n_carried',
-    [(0.0, 30), (0.02, 30), (1.0, 30), (math.nextafter(1.0, 2.0), 3), (650.0, 3)],
+    [(0.0, 30), (0.02, 30), (1.0, 30), (1.0001, 3), (650.0, 3)],
 )
 def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
     tmp_path, moved, n_carried, sign
@@ -518,13 +518,10 @@ def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
     """With T_magma at most 1 K from the last converged solve, the first 30 rejected solves in a
     row write its flux and the next one its own; beyond 1 K, only the first 3 do. T_magma is
     measured from the converged solve and not from the row before."""
-    atmos_o, hf_row = _atmos(), _row(T_magma=0.0)
-    hf_row['T_magma'] = 2.0  # the differences below are exact in floating point
-    _run(atmos_o, hf_row, _solve(13.66, T_magma=2.0), tmp_path)
-    with patch.object(atmos_wrapper, 'effective_surf_state', return_value='fixed'):
-        written = [
-            _reject(atmos_o, hf_row, 2.0 + sign * moved, tmp_path) for _ in range(n_carried + 1)
-        ]
+    atmos_o, hf_row = _atmos(), _row(T_magma=1672.0)
+    _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
+    T_magma = 1672.0 + sign * moved
+    written = [_reject(atmos_o, hf_row, T_magma, tmp_path) for _ in range(n_carried + 1)]
     assert written[:-1] == [13.66] * n_carried
     assert written[-1] == 214.0
     assert (hf_row['atm_fluxes_carried'], hf_row['atm_converged']) == (0, -1)

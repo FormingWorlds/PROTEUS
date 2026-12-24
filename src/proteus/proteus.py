@@ -341,9 +341,10 @@ class Proteus:
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
           ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter. A row that carries the last
-          converged ``F_atm`` does not count as unmoved, unless a column
-          since then could not set the energy balance.
+          row, increment the counter. The first
+          ``ATMOS_REJECTED_CARRY_MAX`` rejected rows in a row that carry
+          the last converged ``F_atm`` do not count as unmoved, unless a
+          column since then could not set the energy balance.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
@@ -359,6 +360,8 @@ class Proteus:
         On the first iteration ``hf_all`` is None: no previous row
         exists, so the deadlock cannot fire. The counter stays at 0.
         """
+        from proteus.atmos_clim.wrapper import ATMOS_REJECTED_CARRY_MAX
+
         log = logging.getLogger('fwl.' + __name__)
         if self.atmos_o.converged:
             self.agni_deadlock_count = 0
@@ -385,9 +388,11 @@ class Proteus:
             cur_F = float(self.hf_row.get('F_atm', 0.0))
             prev_F = float(prev.get('F_atm', 0.0))
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
-            # A row that carries the last converged flux repeats F_atm by itself
+            # A row that carries the last converged flux repeats F_atm by itself; after a few
+            # of them, a state that is equal to the last bit still shows a stuck coupling
             carried_without_unusable_column = (
-                self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
+                stalled <= ATMOS_REJECTED_CARRY_MAX
+                and self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
                 and self.hf_row.get('atm_nonphysical_iters', 0.0) == 0.0
             )
             interior_frozen = (
