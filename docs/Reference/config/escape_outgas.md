@@ -57,6 +57,7 @@ efficiency.
 | `residual_mode` | str | `"off"` | "off" keeps the interior-luminosity-capped bolometric rate out of the comparison past the boil-off threshold; "luminosity_capped" admits it. Choices: `"off"`, `"luminosity_capped"`. |
 | `photon_limit` | bool | `true` | Cap the XUV wind at one escaping ion per absorbed photon. |
 | `recombination_limit` | bool | `true` | Admit the recombination-limited wind rate. |
+| `bolometric_limit` | bool | `true` | Cap boil-off and the loss through the inner Lagrange point at the power that the star and the interior give. |
 | `lambda_crit` | float | `20.0` | Restricted Jeans parameter below which boil-off applies. Must be > 0. |
 | `kzz` | float | `300.0` | Eddy diffusion coefficient \[m2 s-1\] of the hydrostatic branch. Must be > 0. |
 | `T_anchor_decades` | float | `3.0` | Pressure decades at the top of the atmosphere column over which the temperature the hydrostatic thermosphere starts from is averaged. The optically thin top layers have a poorly constrained temperature. 0 takes the topmost level. Must be >= 0. |

@@ -880,6 +880,7 @@ config_version = "3.3"
         residual_mode         = "off"        # bolometric rate past the boil-off threshold: off | luminosity_capped
         photon_limit          = true         # cap the wind at one ion per absorbed photon
         recombination_limit   = true         # admit the recombination-limited wind rate
+        bolometric_limit      = true         # cap boil-off and L1 overflow at the power of star and interior
         lambda_crit           = 20.0         # restricted Jeans parameter below which boil-off applies
         kzz                   = 300.0        # eddy diffusion coefficient [m2 s-1]
         T_anchor_decades      = 3.0          # top decades of the column the thermosphere temperature averages over

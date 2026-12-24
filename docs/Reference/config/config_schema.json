@@ -12219,6 +12219,22 @@
       "group_qualifier": null
     },
     {
+      "path": "escape.zephyrus.bolometric_limit",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Cap boil-off and the loss through the inner Lagrange point at the power that the star and the interior give.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "escape.zephyrus.lambda_crit",
       "toml_section": "escape.zephyrus",
       "class": "Zephyrus",

@@ -621,7 +621,7 @@ class Proteus:
             self.interior_o.escape_dt_limit = np.inf
             clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
-            self.hf_row['esc_energy_ratio'] = 0.0
+            self.hf_row['esc_energy_ratio'] = self.hf_row['esc_limit_interior'] = 0.0
             return False
         PrintHalfSeparator()
         stop = self.config.params.stop.solid
@@ -1173,7 +1173,11 @@ class Proteus:
                 replay_impacts=self.config.accretion.module is not None,
             )
 
-            self.escape_energy_warned = bool((self.hf_all['esc_energy_ratio'] > 1.0).any())
+            from proteus.escape.energy import RATIO_WARN
+
+            self.escape_energy_warned = bool(
+                (self.hf_all['esc_energy_ratio'] > RATIO_WARN).any()
+            )
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':

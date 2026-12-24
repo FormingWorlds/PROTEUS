@@ -130,6 +130,8 @@ class Zephyrus:
         Cap the XUV wind at one escaping ion per absorbed photon.
     recombination_limit: bool
         Admit the recombination-limited wind rate.
+    bolometric_limit: bool
+        Cap boil-off and the loss through the inner Lagrange point at the power that the star and the interior give.
     lambda_crit: float
         Restricted Jeans parameter below which boil-off applies.
     kzz: float
@@ -173,6 +175,7 @@ class Zephyrus:
     residual_mode: str = field(default='off', validator=in_(('off', 'luminosity_capped')))
     photon_limit: bool = field(default=True)
     recombination_limit: bool = field(default=True)
+    bolometric_limit: bool = field(default=True)
     lambda_crit: float = field(default=20.0, validator=gt(0))
     kzz: float = field(default=3.0e2, validator=gt(0))
     T_anchor_decades: float = field(default=3.0, validator=ge(0))

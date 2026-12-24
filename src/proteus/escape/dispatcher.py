@@ -86,6 +86,7 @@ FLAG_NAMES = (
     'substituted_bij',
     'closure_trace_resolve_failed',
     'stale_input',
+    'energy_limited',
 )
 FLAG_BITS = {name: 1 << i for i, name in enumerate(FLAG_NAMES)}
 FLAG_UNKNOWN_BIT = 1 << 52
@@ -159,6 +160,7 @@ def dispatch_settings(zcfg: Zephyrus):
         tidal=zcfg.effective_tidal,
         photon_limit=bool(zcfg.photon_limit),
         recombination_limit=bool(zcfg.recombination_limit),
+        bolometric_limit=bool(zcfg.bolometric_limit),
         nozzle_temperature=zcfg.nozzle_temperature,
         residual_mode=zcfg.residual_mode,
         lambda_crit=float(zcfg.lambda_crit),
@@ -275,7 +277,14 @@ def escape_profile(config: Config, hf_row: dict, atmos_o: Atmos_t | None):
     else:
         source = PROFILE_KEPT
     mmw = _mean_particle_mass(column['vmr'], len(column['p']))
-    profile = Profile(p=column['p'], r=column['r'], T=column['T'], vmr=column['vmr'], mmw=mmw)
+    profile = Profile(
+        p=column['p'],
+        r=column['r'],
+        T=column['T'],
+        vmr=column['vmr'],
+        mmw=mmw,
+        cp=column.get('cp'),
+    )
     profile.validate()
     return profile, source
 
@@ -331,6 +340,7 @@ def escape_inputs(config: Config, hf_row: dict, profile, dt: float):
         age=float(hf_row['age_star']) * secs_per_year,
         reservoirs={e: m for e, m in reservoirs.items() if m > 0.0},
         dt=float(dt) * secs_per_year,
+        T_surf=float(hf_row['T_surf']),
     )
 
 
@@ -406,6 +416,7 @@ def _no_escape(hf_row: dict) -> float:
         'esc_base_clamp_dex',
         'esc_flags',
         'esc_energy_ratio',
+        'esc_limit_interior',
     ):
         hf_row[key] = 0.0
     for key in (
@@ -450,10 +461,10 @@ def run_dispatcher(
     """
     from zephyrus import dispatch
 
-    from proteus.escape.energy import energy_ratio
+    from proteus.escape.energy import store_budget
 
-    fluxes = {k: float(hf_row.get(k, np.nan)) for k in ('F_xuv', 'F_ins', 'F_int')}
-    bad = sorted(k for k, v in fluxes.items() if not np.isfinite(v))
+    needed = {k: float(hf_row.get(k, np.nan)) for k in ('F_xuv', 'F_ins', 'F_int', 'T_surf')}
+    bad = sorted(k for k, v in needed.items() if not np.isfinite(v))
     if bad:
         log.warning('Escape skipped this step: non-finite %s', ', '.join(bad))
         return _no_escape(hf_row)
@@ -466,8 +477,7 @@ def run_dispatcher(
         inputs.atm_converged = source == PROFILE_SOLVE
     result = dispatch(inputs)
     store_result(hf_row, result, source)
-    cp = None if source == PROFILE_ISOTHERMAL else atmos_o.escape_profile.get('cp')
-    hf_row['esc_energy_ratio'] = energy_ratio(inputs, result, float(hf_row['T_surf']), cp)
+    store_budget(hf_row, result)
 
     raised = [
         k if result.flags[k] is True else f'{k}={result.flags[k]}'
