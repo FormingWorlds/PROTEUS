@@ -3812,6 +3812,29 @@ def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
     assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
 
 
+@pytest.mark.physics_invariant
+def test_the_next_update_starts_with_the_melt_share_of_the_whole_mantle(tmp_path, monkeypatch):
+    """The levels of the structure file, at their pressure and the new temperature, give the melt
+    share that the first solve of the next update takes. The melt fraction varies with depth, so
+    another mantle mass or surface pressure gives another water fraction."""
+    from zalmoxis.mixing import compute_melt_fraction
+
+    model = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    r, P, rho = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat', usecols=(0, 1, 2)).T
+    main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    solidus, liquidus = main_mock.call_args_list[0].kwargs['melting_curves_functions']
+    T = np.interp(r, *_cooled_mantle_arrays(model))
+    phi = [compute_melt_fraction(p, t, solidus, liquidus) for p, t in zip(P, T)]
+    shells = np.diff(r**3) * (rho[1:] + rho[:-1])
+    share = np.average(np.add(phi[1:], phi[:-1]) / 2.0, weights=shells)
+    assert 0.1 < share < 0.9 and phi[-1] > 0.0
+    w_melt, w_solid = _water_fractions(main_mock, call=0)
+    mantle = row['M_int_target'] - row['M_core_target']
+    assert w_melt * share * mantle == pytest.approx(8.0e22, rel=1e-6)
+    assert w_solid * (1.0 - share) * mantle == pytest.approx(1.0e22, rel=1e-6)
+
+
 def test_a_new_solve_for_the_booked_water_takes_the_arguments_of_the_first(
     tmp_path, monkeypatch
 ):
