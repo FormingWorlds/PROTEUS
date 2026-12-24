@@ -86,7 +86,7 @@ def _agni_setup():
         os.makedirs(dirs['output/data'])
         if not os.path.isfile(get_spfile_path(dirs['fwl'], cfg)):
             download_spectral_file(cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands)
-        agni_mod.activate_julia(dirs, 0)
+        agni_mod.activate_julia(dirs, 1)  # level 1 logs why an attempt failed
         yield cfg, dirs
 
 
