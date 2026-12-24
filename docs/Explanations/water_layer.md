@@ -65,11 +65,12 @@ Two laboratory fits of ice VII, by Frank et al. (2004)[^cite-frank2004] and Lin 
 - **Report only.** No other module reads the columns. The option changes no other result of a run.
 - **AGNI only.** JANUS and the dummy atmosphere return no condensed water. The columns stay 0, and `water_state` is 0.
 - **Rejected atmosphere solve.** On a row with `atm_converged` = -1 the split uses the condensed water and the sea-surface temperature of that row, as the rest of the run does.
-- **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock.
+- **Contact with the rock.** The report gives the thickness and the state of the ice. It does not say if the ice separates the ocean from the rock. Heat from the rock can melt the base of the ice, and this melt is not in the model.
+- **Well-mixed ocean.** The whole ocean has the entropy of the mean sea surface. On a planet with cold poles the deep water can be colder, and then ice starts with less water.
 - **Cold sea surface.** Below about 273 K the sea surface is ice, and all condensed water counts as ice. This is an upper limit, because an ocean can lie under a lid of ice Ih. The heat flow that sets the thickness of this lid is not in the model.
 - **Dissolved gas and salt** do not change the density or the melting line. Other condensates, such as a CO$_2$ ocean, count in the weight on the gas side only.
 - **Pressure of the gas.** `P_gas` is the weight of the gas that stays above the ocean. `P_surf_clim`, the surface pressure of the AGNI column, can be lower or higher: when water condenses, AGNI keeps the partial pressure of the other gases and not their mass.
-- **Constant gravity** over the layer. For a layer much thinner than the planet the error is small; at 100 km the change of gravity is about 3 %.
+- **Constant gravity** over the layer. The real gravity falls with height above the rock. The first ice then needs 1 to 3 % more water for a sea surface of 275 to 350 K and 8 % more at 400 K, and the ice layer of the example above has 29 Earth oceans and not 32.
 - **Deep water.** The table is used up to 40 GPa. For water that goes deeper the columns are 0, and the run warns once.
 - **Trace of water.** Less than 1 kg on the planet counts as no water.
 
