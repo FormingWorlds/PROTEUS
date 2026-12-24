@@ -570,6 +570,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         The impact to apply.
     """
     from proteus.accretion.common import MASS_CLOSURE_RTOL
+    from proteus.interior_energetics.impact_structure import settle_structure_after_impact
     from proteus.interior_energetics.wrapper import remelt_mantle, solve_structure
     from proteus.interior_struct.common import (
         record_volatile_change,
@@ -707,6 +708,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
     log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
     remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
+    settle_structure_after_impact(handler.directories, config, hf_row, handler.interior_o)
     phi = float(hf_row.get('Phi_global', 1.0))
     if f_remelt < 1.0:
         _warn_solid_after_partial_remelt(config, phi)

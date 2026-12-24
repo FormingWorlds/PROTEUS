@@ -3297,8 +3297,10 @@ def update_structure_from_interior(
             f'>= {config.interior_struct.zalmoxis.mesh_convergence_interval:.1f} yr)'
         )
 
-    # Floor: don't update too frequently (only for non-convergence triggers)
-    if not triggered and elapsed < config.interior_struct.zalmoxis.update_min_interval:
+    # Floor: not twice at one time, and not too frequently (only for non-convergence triggers)
+    if not triggered and (
+        elapsed <= 0.0 or elapsed < config.interior_struct.zalmoxis.update_min_interval
+    ):
         return
 
     # Ceiling: guaranteed update after max interval
@@ -3359,6 +3361,13 @@ def update_structure_from_interior(
     log.info('Updating structure from interior T(r) via Zalmoxis (trigger: %s)', reason)
 
     outdir = dirs['output']
+
+    if config.interior_energetics.module == 'aragog':
+        from proteus.interior_energetics.impact_structure import carry_to_structure
+
+        # After a skipped interior step the stored profiles are on an earlier structure.
+        if not np.isclose(np.max(interior_o.radius), hf_row['R_int'], rtol=1.0e-6, atol=0.0):
+            carry_to_structure(dirs, config, hf_row, interior_o)
 
     _r_asc, _T_asc, temperature_function = interior_temperature_handoff(config, interior_o)
     _T_cmb = float(_T_asc[0])
@@ -3524,7 +3533,8 @@ def update_structure_from_interior(
         # _superliq is evaluated first so non-superliquidus runs, for which both
         # guard branches below are unreachable, skip the zalmoxis_output.dat
         # table read entirely.
-        _superliq = _use_superliquidus_adiabat_ic(config)
+        # A forced solve follows no cooling step, so there is no earlier radius to compare with.
+        _superliq = not force and _use_superliquidus_adiabat_ic(config)
         _grid_extent_up_step = _superliq and _eos_grid_extent_up_step(
             _output_zalmoxis_path, hf_row
         )

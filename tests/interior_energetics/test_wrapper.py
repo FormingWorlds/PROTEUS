@@ -2375,6 +2375,7 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
         refs = (0.0, 3000.0, 0.8)
         for step in range(updates):
             hf_row['Time'] = 7e4 + step * 2e3
+            interior_o.radius = np.linspace(hf_row['R_int'], 3.504e6, 50)
             refs = _update_from_refs(dirs, config, hf_row, interior_o, *refs)
     return interior_o, hf_row
 

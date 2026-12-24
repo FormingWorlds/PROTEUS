@@ -1352,6 +1352,8 @@ def _run_monotonic_resolve(config, dirs, hf_row, interior_o, R_int_returned, M_t
         row['P_cmb'] = 1.5e12
         return 3.504e6, dirs['spider_mesh']
 
+    # The interior mesh ends at the radius of the row, as after every interior step
+    interior_o.radius = interior_o.radius * hf_row['R_int'] / np.max(interior_o.radius)
     with (
         patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=_solver),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
