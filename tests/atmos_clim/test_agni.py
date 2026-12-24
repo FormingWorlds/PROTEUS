@@ -596,6 +596,9 @@ class _FakeAtmosphere:
         self.transspec_r = 6.371e6
         self.transspec_tmp = 295.0
         self.transspec_grav = 9.8
+        # Gas data: folder of the files (none here) and the loaded structs
+        self.THERMO_DIR = '/nonexistent/thermodynamics'
+        self.gas_dat = {'S2': SimpleNamespace(T_crit=1313.0)}
         # Chemistry workspace
         self.fastchem_work = ''
         # Column geometry relative to substellar point
@@ -712,7 +715,7 @@ def _build_greygas_config():
 
 
 @pytest.mark.unit
-def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
+def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path, caplog):
     """Greygas path should not call require_spfile_path or pass a stellar spectrum.
 
     When spectral_file='greygas' is set, AGNI uses the grey-gas RT scheme and
@@ -758,7 +761,8 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
         ),
     )
 
-    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
+    with caplog.at_level(logging.INFO, logger=agni_mod.log.name):
+        atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
 
     assert atmos is not None
 
@@ -771,6 +775,50 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
     # grey_opacity_lw/sw should be forwarded as the Greek-named AGNI kwargs.
     assert fake_agni.last_setup_kwargs['κ_grey_lw'] == pytest.approx(0.1)
     assert fake_agni.last_setup_kwargs['κ_grey_sw'] == pytest.approx(0.2)
+
+    # A new struct reports its gas data once.
+    assert [r.getMessage() for r in caplog.records].count(
+        'AGNI gas data: /nonexistent/thermodynamics, created: no files, '
+        'critical temperature of S2: 1313.00 K'
+    ) == 1
+
+
+@pytest.mark.unit
+def test_gas_data_line_names_folder_dates_and_loaded_t_crit(caplog, tmp_path):
+    """The line gives the folder, the date of every gas file that exists and the critical
+    temperature of S2 that AGNI holds, which can differ from the one in the file."""
+    for gas, created in (('S2', 20261016), ('H2O', 20260201)):
+        with Dataset(tmp_path / f'{gas}.nc', 'w') as ds:
+            ds.createVariable('created', 'i8')[...] = created
+            ds.createVariable('T_crit', 'f8')[...] = 717.15
+    atmos = _FakeAtmosphere()
+    atmos.THERMO_DIR = str(tmp_path)
+    atmos.gas_names = ['H2O', 'S2', 'Xe']  # no file for Xe
+    atmos.gas_dat = {'S2': SimpleNamespace(T_crit=1313.0)}
+
+    with caplog.at_level(logging.INFO, logger=agni_mod.log.name):
+        agni_mod._log_gas_data(atmos)
+
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 1
+    assert str(tmp_path) in lines[0]
+    assert '20260201, 20261016' in lines[0]
+    assert '1313.00 K' in lines[0]
+    assert '717.15' not in lines[0]
+
+
+@pytest.mark.unit
+def test_gas_data_line_without_any_file(caplog, tmp_path):
+    """An empty folder gives a line that says so, and no exception."""
+    atmos = _FakeAtmosphere()
+    atmos.THERMO_DIR = str(tmp_path)
+    atmos.gas_dat = {'S2': SimpleNamespace(T_crit=0.0)}
+    with caplog.at_level(logging.INFO, logger=agni_mod.log.name):
+        agni_mod._log_gas_data(atmos)
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 1
+    assert 'no files' in lines[0]
+    assert '0.00 K' in lines[0]
 
 
 @pytest.mark.unit
