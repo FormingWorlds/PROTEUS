@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -2021,8 +2022,6 @@ def _gate_registry(tmp_path) -> dict:
         'PALEOS:iron': {'eos_file': str(iron), 'format': 'paleos_unified'},
         'PALEOS:MgSiO3': {'eos_file': str(unified), 'format': 'paleos_unified'},
         'PALEOS:H2O': {'eos_file': str(water), 'format': 'paleos_unified'},
-        # Same shape as the production registry entry: unified format, but
-        # the JAX wet path rejects it by name (binodal suppression).
         'Chabrier:H': {'eos_file': str(hydrogen), 'format': 'paleos_unified'},
         'PALEOS-2phase:MgSiO3': {
             'core': {'eos_file': str(iron)},
@@ -3737,14 +3736,11 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
 
 
 def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path, monkeypatch):
-    """Out-of-envelope wet solves keep the evolved T(r) callable.
+    """A wet solve that JAX declines keeps the evolved T(r) callable.
 
-    A dissolved H2 inventory builds a ``VolatileProfile`` carrying
-    ``Chabrier:H``, which the Zalmoxis JAX wet path rejects (the binodal
-    suppression factor is not ported), so the solve must consume the
-    callable on the numpy path. The EOS pair is identical to the
-    in-envelope test above, so the retained callable discriminates
-    exactly the wet-envelope conjunct of the dispatch.
+    The registry entry of ``Chabrier:H`` has a format that the JAX path does not read, so the
+    solve of a melt with H2 stays on numpy. The core and silicate pair is that of the
+    in-envelope test above, so only the check of the volatiles can keep the callable.
     """
     from proteus.interior_struct.zalmoxis import _zalmoxis_jax_structure_viable
 
@@ -3759,12 +3755,13 @@ def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path,
     # Discrimination guard: this EOS pair is JAX-viable, so only the
     # wet-envelope conjunct can keep the callable in play below.
     registry = _gate_registry(tmp_path)
+    registry['Chabrier:H'] = {**registry['Chabrier:H'], 'format': 'paleos'}
+    monkeypatch.setattr(sys.modules[__name__], '_gate_registry', lambda path: registry)
     assert (
         _zalmoxis_jax_structure_viable(registry, 'PALEOS:iron', 'PALEOS-2phase:MgSiO3') is True
     )
 
-    # Dissolved inventory: H2 only, so the profile's single active
-    # volatile is Chabrier:H and the wet envelope rejects it.
+    # Dissolved inventory: H2 only.
     hf_extra = {
         'M_mantle_liquid': 4.0e24,
         'M_mantle_solid': 1.0e24,

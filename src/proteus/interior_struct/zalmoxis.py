@@ -1655,90 +1655,57 @@ def _zalmoxis_jax_structure_viable(mat_dicts: dict, core_eos: str, mantle_eos: s
 def _volatile_profile_jax_viable(
     volatile_profile, mat_dicts: dict, mantle_eos_extended
 ) -> bool:
-    """Report whether a ``VolatileProfile`` fits the Zalmoxis JAX wet envelope.
+    """Report whether the Zalmoxis JAX structure path takes a ``VolatileProfile``.
 
-    Mirrors, on static profile and registry properties, the checks that
-    ``zalmoxis.jax_eos.wrapper._validate_wet_mantle`` and the volatile
-    cache load in ``zalmoxis.jax_eos.wrapper.solve_structure_via_jax``
-    enforce before integrating a wet mantle: no ``global_miscibility``,
-    no ``x_interior`` entries, zero (or absent) weight on the primary
-    silicate component, the primary present in the mantle mixture,
-    exactly one active volatile in the mixture, no mixture components
-    outside the profile, the volatile not ``Chabrier:H`` (its binodal
-    suppression factor is not ported to the JAX RHS), and a volatile
-    registry entry that resolves to the ``paleos_unified`` format with
-    an ``eos_file`` (``paleos_api`` entries materialise to that in
-    place).
+    Mirrors the checks of ``_validate_wet_mantle`` and ``_volatile_args`` in
+    ``zalmoxis.jax_eos.wrapper``:
 
-    When any check fails, the Zalmoxis dispatch raises inside the JAX
-    wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    - no ``global_miscibility`` and no ``x_interior`` entries;
+    - the silicate ``primary_component`` is in the mantle mixture; it fills the rest of each
+      phase, so a fraction that the profile lists for it is not read;
+    - at least one volatile, H2 (``Chabrier:H``) included, has a mass fraction above 0 in the
+      melt or the solid, and each such volatile is in the mixture;
+    - every other component of the mixture is listed in the profile;
+    - the table of each such volatile has the ``paleos_unified`` format with an ``eos_file``, or
+      is a ``paleos_api`` entry, which Zalmoxis turns into one.
+
+    No table range enters: outside its range Zalmoxis reads a table at its edge. The core and
+    the silicate are checked by :func:`_zalmoxis_jax_structure_viable`; a 2-phase silicate also
+    needs both melting curves. A JAX solve that ends below the surface is repeated on numpy.
 
     Parameters
     ----------
     volatile_profile : VolatileProfile or None
-        Profile built by :func:`build_volatile_profile`. None reads as
-        not viable; callers gate the dry case separately.
+        Profile built by :func:`build_volatile_profile`, mass fractions [kg/kg]. None gives
+        False; callers handle the dry case separately.
     mat_dicts : dict
         EOS registry from :func:`load_zalmoxis_material_dictionaries`.
     mantle_eos_extended : str
-        Mantle EOS string after
-        :func:`extend_mantle_eos_with_volatiles`, whose components (with
-        fraction tokens stripped) are the mantle mixture Zalmoxis
-        parses.
+        Mantle EOS string after :func:`extend_mantle_eos_with_volatiles`.
 
     Returns
     -------
     bool
-        True when the profile matches the JAX wet envelope. False
-        otherwise, including malformed or unrecognised input: the
-        conservative answer routes the solve to the numpy path with the
-        callable attached.
+        True when Zalmoxis solves the profile on JAX. False otherwise, malformed input
+        included: Zalmoxis then solves on numpy, and the solve gets the density seed.
     """
     try:
-        if volatile_profile is None:
+        if volatile_profile.global_miscibility or volatile_profile.x_interior:
             return False
-        if getattr(volatile_profile, 'global_miscibility', False):
+        primary = volatile_profile.primary_component
+        phases = (volatile_profile.w_liquid, volatile_profile.w_solid)
+        listed = {eos for phase in phases for eos in phase} - {primary}
+        active = {eos for eos in listed if any(phase.get(eos, 0.0) > 0.0 for phase in phases)}
+        mixture = {_strip_fraction_tokens(c) for c in str(mantle_eos_extended).split('+')}
+        if not active or not active | {primary} <= mixture <= listed | {primary}:
             return False
-        if getattr(volatile_profile, 'x_interior', None):
-            return False
-        primary = str(volatile_profile.primary_component)
-        w_liquid = dict(volatile_profile.w_liquid)
-        w_solid = dict(volatile_profile.w_solid)
-        # A nonzero weight on the primary silicate is degenerate input
-        # the wrapper rejects (numpy's blend() double-counts it).
-        if float(w_liquid.get(primary, 0.0)) > 0.0 or float(w_solid.get(primary, 0.0)) > 0.0:
-            return False
-        components = [
-            _strip_fraction_tokens(token) for token in str(mantle_eos_extended).split('+')
-        ]
-        if primary not in components:
-            return False
-        managed = (set(w_liquid) | set(w_solid)) - {primary}
-        active = [
-            key
-            for key in managed
-            if (float(w_liquid.get(key, 0.0)) > 0.0 or float(w_solid.get(key, 0.0)) > 0.0)
-            and key in components
-        ]
-        if len(active) != 1:
-            return False
-        # Unmanaged extra mixture components keep their fraction only on
-        # the numpy path; the wrapper rejects them.
-        if any(c != primary and c not in managed for c in components):
-            return False
-        (vol_eos,) = active
-        if vol_eos == 'Chabrier:H':
-            return False
-        vol_entry = mat_dicts.get(vol_eos)
-        if not isinstance(vol_entry, dict):
-            return False
-        vol_format = vol_entry.get('format')
-        if vol_format == 'paleos_api':
-            return True
-        return vol_format == 'paleos_unified' and bool(vol_entry.get('eos_file'))
-    except (AttributeError, TypeError, ValueError):
+        tables = [mat_dicts[eos] for eos in active]
+        return all(
+            table['format'] == 'paleos_api'
+            or (table['format'] == 'paleos_unified' and bool(table.get('eos_file')))
+            for table in tables
+        )
+    except (AttributeError, KeyError, TypeError):
         return False
 
 
@@ -3377,21 +3344,13 @@ def zalmoxis_solver(
         When provided, bypasses Zalmoxis's internal temperature mode
         dispatch. Used to pass SPIDER/Aragog T(r) profiles in memory.
     temperature_arrays : tuple[ndarray, ndarray] or None, optional
-        Explicit r-indexed ``(r_arr, T_arr)`` for the Zalmoxis JAX path.
-        Consumed only when ``use_jax=True``, the configured EOS pair
-        can take the Zalmoxis JAX dispatch (a unified or 2-phase PALEOS
-        mantle plus a unified PALEOS core; see
-        :func:`_zalmoxis_jax_structure_viable`), and the solve is either
-        dry (no ``VolatileProfile`` in play) or wet with a profile
-        inside the Zalmoxis JAX wet envelope (see
-        :func:`_volatile_profile_jax_viable`). In that case the
-        external callable is withheld so the inner Picard converges on
-        Zalmoxis' internal linear-T profile while the JAX RHS integrates
-        against the arrays. For any other configuration the solve
-        runs on the numpy path, which consumes ``temperature_function``,
-        and the callable is therefore passed through. See Zalmoxis'
-        ``solve_structure_via_jax`` docstring for why both kwargs can be
-        passed together.
+        Radii ``r_arr`` [m], ascending, and temperatures ``T_arr`` [K]. With ``use_jax = true``
+        they give the mantle temperature in place of ``temperature_function``, on the JAX path
+        of Zalmoxis and on its numpy fallback; with ``use_jax = false`` only the callable is
+        read. When JAX takes the solve (:func:`_zalmoxis_jax_structure_viable` for the core
+        and the silicate, :func:`_volatile_profile_jax_viable` for a mantle with dissolved
+        volatiles), Zalmoxis gets neither the callable nor the density seed and the central
+        pressure of the last solve, so a restarted run repeats the solve bit for bit.
     temperature_mode_override : str or None, optional
         Local override for ``config.planet.temperature_mode``. Lets callers
         force a different structure-solve mode without mutating the shared
@@ -3510,23 +3469,9 @@ def zalmoxis_solver(
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
 
-    # Temperature-source dispatch for this call. temperature_arrays can be
-    # consumed only by the Zalmoxis JAX inner path, which requires a
-    # JAX-capable EOS layout (a unified or 2-phase PALEOS mantle plus a
-    # unified PALEOS core) and, on wet solves, a VolatileProfile inside
-    # the Zalmoxis JAX wet envelope (exactly one paleos_unified volatile
-    # blended into the mantle; see _volatile_profile_jax_viable). Only in
-    # that case is the external callable withheld: the JAX RHS integrates
-    # against the arrays while the numpy Picard helper converges quickly
-    # on Zalmoxis' internal linear-T profile (passing the callable there
-    # lands Picard near PALEOS phase-boundary clamps and costs roughly
-    # two orders of magnitude more wall time at the same JAX arrays). For
-    # every other EOS configuration, and for wet solves whose profile
-    # falls outside the envelope, the JAX dispatch declines and the numpy
-    # ODE runs; that path consumes only the callable, so it must pass
-    # through for the solve to follow the evolved T(r) instead of
-    # rebuilding the internal temperature_mode profile from the hot
-    # initial anchor.
+    # With use_jax the temperature_arrays give Zalmoxis its T on JAX and on its numpy fallback
+    # alike. A solve that JAX takes gets no callable and, below, no density seed: the seed is in
+    # process memory, so a restarted run would solve from another start.
     _use_jax_active = bool(config_params.get('use_jax'))
     _jax_viable = _zalmoxis_jax_structure_viable(
         mat_dicts, config.interior_struct.zalmoxis.core_eos, mantle_eos
@@ -3539,8 +3484,8 @@ def zalmoxis_solver(
     )
     if _use_jax_active and _jax_viable and volatile_profile is not None and not _wet_jax_viable:
         log.debug(
-            'VolatileProfile falls outside the Zalmoxis JAX wet envelope; '
-            'the structure solve stays on the numpy path with the callable.'
+            'The Zalmoxis JAX path does not take this VolatileProfile; '
+            'the structure is solved on numpy, from the density seed.'
         )
     _drop_callable = (
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable

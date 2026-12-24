@@ -26,7 +26,7 @@ def valid_zalmoxis(instance, attribute, value):
             '`interior_struct.zalmoxis.global_miscibility = true` is not yet usable: '
             'it requires the H2-silicate binodal handoff on the Zalmoxis side '
             '(Zalmoxis tracker #64), which the pinned release does not implement. '
-            'Use `dry_mantle = false` for phase-aware H2O mixing without miscibility.'
+            'Use `dry_mantle = false` for the density of the dissolved H2O and H2.'
         )
 
     if instance.module == 'spider':
@@ -80,6 +80,15 @@ def valid_zalmoxis(instance, attribute, value):
                     "'<source>:<material>[:<fraction>]' with a positive finite fraction "
                     'and no spaces'
                 )
+
+    # The dissolved volatiles join 1 silicate, which fills the rest of each mantle phase
+    if instance.module == 'zalmoxis' and '+' in mantle_eos and not instance.zalmoxis.dry_mantle:
+        raise ValueError(
+            f'`interior_struct.zalmoxis.mantle_eos = "{mantle_eos}"` is a mixture and cannot be '
+            'combined with `interior_struct.zalmoxis.dry_mantle = false`: the dissolved '
+            'volatiles need a mantle of 1 silicate. Set `dry_mantle = true` to keep the '
+            'mixture, or name 1 silicate, for example `mantle_eos = "PALEOS:MgSiO3"`.'
+        )
 
     # WolfBower2018 EOS is limited to 1 TPa. For planets > 2 M_earth,
     # CMB pressure exceeds this and Zalmoxis will fail to converge.
@@ -247,7 +256,8 @@ class Zalmoxis:
         melt-fraction-aware dissolved-volatile mixing in the mantle
         density (per-shell volatile profile); the dissolved mass then
         stays inside the interior mass target and inside the mass that
-        core_frac refers to.
+        core_frac refers to. False needs a mantle_eos with one component:
+        a mixture (a "+" in mantle_eos) is refused when the config loads.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the
