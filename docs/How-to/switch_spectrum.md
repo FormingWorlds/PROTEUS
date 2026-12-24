@@ -195,5 +195,6 @@ Your spectrum file must be:
 - A **two-column ASCII** file (comments with `#`)
 - Column 1: wavelength in **nm**
 - Column 2: flux in **erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$**, **scaled to 1 AU**
+- With light up to **1,000 nm** at least. MORS continues the spectrum above its last point with a black body, and a file that ends in the visible does not give the level of the infrared light. The run stops with an error for such a file.
 
 [^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The evolution of solar flux from 0.1 nm to 160 μm: Quantitative estimates for planetary studies](https://doi.org/10.1088/0004-637x/757/1/95)*, The Astrophysical Journal, 757, 95, 2012. [SciX](https://scixplorer.org/abs/2012ApJ...757...95C/abstract).

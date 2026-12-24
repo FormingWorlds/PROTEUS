@@ -1,7 +1,7 @@
 """Slow-tier validation: the light that an atmosphere reflects follows the colour of a young star.
 
 Rayleigh scattering reflects blue light more than red light, so the reflected share tests that
-SOCRATES receives the spectrum of ``proteus.star.photosphere``, with the light above 2.5 um. The
+SOCRATES receives the spectrum of ``mors.StarLight``, with the light above 2.5 um. The
 test runs the stellar step, sets a fixed temperature profile in the real AGNI (Proudspire, 64
 bands) and makes 1 radiative transfer call for each of 4 gas mixtures. A missing AGNI data fetch
 fails the test: the slow CI shard fetches it.

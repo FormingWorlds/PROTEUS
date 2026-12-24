@@ -130,8 +130,8 @@ nav:
           - fO2 start mode (fo2_start.py): Validation/outgas/fo2_start.md
       - Star:
           - Stellar luminosity and instellation (dummy.py): Validation/star/dummy.md
-          - Light of a star at any age (photosphere.py): Validation/star/photosphere.md
           - Stellar wrapper dispatch (wrapper.py): Validation/star/wrapper.md
+          - Light of a star in a run (wrapper.py): Validation/star/star_light.md
 
   - Reference:
       - Configuration:
@@ -173,7 +173,7 @@ nav:
               - Layer trapping: Reference/api/outgas_layer_trapping.md
               - Lid seal: Reference/api/outgas_lid_seal.md
               - fO2 start mode: Reference/api/outgas_fo2_start.md
-          - Stellar spectrum: Reference/api/star_photosphere.md
+          - Stellar spectrum: Reference/api/star_wrapper.md
 
   - Community:
       - Contact: Community/contact.md

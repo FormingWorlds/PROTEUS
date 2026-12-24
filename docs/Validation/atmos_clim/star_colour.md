@@ -4,11 +4,11 @@
 
 This page checks that the light of a young star reaches the radiative transfer of AGNI with the right colour. Validation means that a test compares the result of the code with a known right answer. Here the test compares the light that 4 atmospheres reflect under the spectrum of PROTEUS with the light that they reflect under a library spectrum of the young star itself. The reflected share is a good probe: gas molecules scatter blue light much more than red light, so a wrong colour of the star changes the share at once. If this step is wrong, an atmosphere of a young planet absorbs too little or too much light, and the planet cools at the wrong rate.
 
-[The light of the star](../../Explanations/star_light.md) explains the spectrum, and [Light of a star at any age](../star/photosphere.md) checks the spectrum itself.
+[The light of the star](../../Explanations/star_light.md) explains the spectrum, and [Light of a star in a run](../star/star_light.md) checks the spectrum files.
 
 ## Source under test
 
-`StarLight` in `src/proteus/star/photosphere.py`, through the spectrum file of the stellar step and `src/proteus/atmos_clim/agni.py`
+The path of the spectrum from `mors.StarLight` through the file of the stellar step (`src/proteus/star/wrapper.py`) to `src/proteus/atmos_clim/agni.py`
 
 ## Tests
 

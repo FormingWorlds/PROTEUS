@@ -150,7 +150,7 @@ and does two things with it:
   still loads on a machine without it.
 
 !!! warning "Eclipse depths need a stellar spectrum that reaches the observed wavelengths"
-    The star's own spectrum ends at 5.5 μm (MUSCLES) or 2.5 μm (PHOENIX). Past that, eclipse depths divide by a black body, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:
+    The star's own spectrum ends at 2.5 μm (PHOENIX) or, for most MUSCLES stars, at 5.5 μm; some MUSCLES files, such as `trappist-1`, `gj1132` and `gj699`, go on to 999.5 μm. Past that, eclipse depths divide by a black body, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:
 
     1. Convert it to wavelength in nm and flux in erg s-1 cm-2 nm-1 (the flux scale does not matter, only its shape). For SPHINX, in μm and W m-2 m-1:
 
@@ -168,7 +168,7 @@ and does two things with it:
         stellar_spectrum = "$FWL_DATA/stellar_spectra/SPHINX/l-98-59_nm.txt"
         ```
 
-    3. Plot it once against the run's `.sflux` file. It must overlap the reddest factor of 2 of that spectrum (2.75 to 5.5 μm for MUSCLES), where it is scaled to it. Remove stray points: the SPHINX L 98-59 file, for example, starts with one row whose flux is about 1e17 times too high.
+    3. Plot it once against the run's `.sflux` file. It must overlap the reddest factor of 2 of that spectrum (2.75 to 5.5 μm for a MUSCLES file that ends at 5.5 μm), where it is scaled to it. Remove stray points: the SPHINX L 98-59 file, for example, starts with one row whose flux is about 1e17 times too high.
 
 ## JWST noise with PandExo
 

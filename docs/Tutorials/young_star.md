@@ -144,4 +144,4 @@ The figure below is made from the same run by `tools/make_docs_figures.py`. It s
 - Give the star an observed spectrum, for example `spectrum_source = "solar"` with `star_name = "sun"`. The files then also hold the light below 300 nm. [Switch and choose a stellar spectrum](../How-to/switch_spectrum.md) lists the sources.
 - See the effect on a planet. The dummy atmosphere of this run only reads the total light. An atmosphere with `atmos_clim.module = "agni"` and `rayleigh = true` also reads the colour.
 
-**Where this is checked.** [Light of a star at any age](../Validation/star/photosphere.md) compares these spectra with tracks and with observed stars.
+**Where this is checked.** [Light of a star in a run](../Validation/star/star_light.md) checks these files, and [Light of a star at any age](https://proteus-framework.org/MORS/Validation/photosphere.html) in MORS compares the spectra with tracks and with observed stars.

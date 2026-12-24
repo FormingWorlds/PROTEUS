@@ -64,8 +64,8 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/lid_seal.py` | [Volatiles under a closed crust](outgas/lid_seal.md) | [held mass against the exponential at a constant floor](outgas/lid_seal.md#at-a-constant-floor-the-held-mass-relaxes-as-the-exponential-for-any-step-length) |
 | Outgassing | `outgas/trapping.py` | [Solid-phase volatile trapping](outgas/trapping.md) | [interstitial-melt trapping](outgas/trapping.md#trapping-through-the-interstitial-melt) |
 | Star | `star/dummy.py` | [Stellar luminosity and instellation](star/dummy.md) | [solar luminosity](star/dummy.md#luminosity-of-the-sun) |
-| Star | `star/photosphere.py` | [Light of a star at any age](star/photosphere.md) | [total light](star/photosphere.md#the-file-holds-the-light-of-the-track), [colour at 10 Myr](star/photosphere.md#colour-of-stars-of-10-myr), [Pleiades and Sun](star/photosphere.md#colours-of-the-pleiades-and-of-the-sun), [young Sun](star/photosphere.md#the-young-sun-against-published-spectra), [light above 2.5 μm](star/photosphere.md#light-above-25-m), [Sun today](star/photosphere.md#an-observed-star-keeps-its-observed-colours-today), [update rule](star/photosphere.md#the-update-rule-keeps-the-absorbed-light) |
 | Star | `star/wrapper.py` | [Stellar wrapper dispatch](star/wrapper.md) | [equilibrium temperature](star/wrapper.md#equilibrium-temperature-of-an-earth-like-planet) |
+| Star | `star/wrapper.py` | [Light of a star in a run](star/star_light.md) | [light above 2.5 μm](star/star_light.md#light-above-25-m), [update rule](star/star_light.md#the-update-rule-keeps-the-absorbed-light) |
 
 ## Adding a page
 

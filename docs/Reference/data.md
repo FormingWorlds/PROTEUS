@@ -183,7 +183,7 @@ Parameters defining the PHOENIX grid:
 Set `phoenix_Teff`, `phoenix_log_g` or `phoenix_radius` to `"none"` to derive it
 from the MORS stellar evolution tracks and `star.mass`. The metallicity and the
 alpha enhancement need a number, which is rounded to the nearest grid point. In
-effective temperature and surface gravity PROTEUS interpolates between the files.
+effective temperature and surface gravity MORS interpolates between the files.
 
 An alpha enhancement other than 0 needs all of these; without one of them the star
 uses the archive with 0 at all ages:

@@ -50,7 +50,7 @@ config_version = "3.4"
         initial               = 3e1          # initial step size [yr]
         maximum_rel           = 1.0          # time-fraction allowance added to the maximum step; 0 disables
         impact_maximum        = 0.0          # max dt [yr] for the step landing on a scheduled giant impact; 0 = disabled
-        starspec              = 1e8          # longest interval between 2 stellar spectra [yr]
+        starspec              = 1e8          # a new stellar spectrum at the first step after this interval [yr]
         starinst              = 1e2          # recalculate instellation interval [yr]
         method                = "adaptive"   # proportional | adaptive | maximum
         propconst             = 52.0         # proportionality constant (proportional method)

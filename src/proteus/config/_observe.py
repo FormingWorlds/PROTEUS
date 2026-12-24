@@ -169,7 +169,7 @@ class Observe:
     remove_one_gas: bool
         If True, generate additional leave-one-out spectra with each gas removed.
     stellar_spectrum: str
-        Spectrum that continues the star's own spectrum past its end (2.5 um for PHOENIX, 5.5 um for MUSCLES) for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
+        Spectrum that continues the star's own spectrum past its end (2.5 um for PHOENIX, 5.5 um for most MUSCLES stars) for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
     noise: str
         Telescope noise model applied to the synthetic spectra: 'none' or 'pandexo'.
     """

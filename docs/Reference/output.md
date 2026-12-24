@@ -153,7 +153,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
+| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, utils |
 | `dt_hysteresis_remaining` | `1` | accepted speed-up requests still limited by hysteresis_sfinc after this step | `proteus.py` | always | main loop |
 | `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero if inactive | `proteus.py` | always | main loop |
 
@@ -344,9 +344,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
 | `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
-| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, utils |
-| `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop |
-| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop, observe |
+| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, star, utils |
+| `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop, star |
+| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop, observe, utils |
 
 ### Planet observational properties
 
@@ -1372,6 +1372,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
+- `src/proteus/utils/coupler.py::_later_spectra`: `dynamic key 'star_spec_time' if known else 'Time'`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)

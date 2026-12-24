@@ -13,7 +13,7 @@ config_version = "3.3"
         propconst  = 12.0
         minimum    = 1.0e5           # [yr]
         maximum    = 5.0e7           # [yr]
-        starspec   = 1.0e8           # [yr]; longest time between 2 stellar spectra
+        starspec   = 1.0e8           # [yr]; a new spectrum at the first step after this time
     [params.stop.time]
         maximum = 3.0e8              # [yr]
     [params.stop.solid]
