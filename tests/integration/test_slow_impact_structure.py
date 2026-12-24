@@ -167,6 +167,38 @@ def impacts(tmp_path_factory):
     return results
 
 
+def _figure(impacts):
+    """Radius against the reference for each impact; temperature profile of the first one."""
+    import matplotlib.pyplot as plt
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(8, 4), layout='constrained')
+    offset = {
+        key: [100 * (c[key]['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
+        for key in ('row', 'molten')
+    }
+    labels, case = [f'{c["f"]:g}' for c in impacts], impacts[0]
+    band = left.axhspan(-0.1, 0.1, alpha=0.3)
+    (code,) = left.plot(labels, offset['row'], 'o', color='C0')
+    (molten,) = left.plot(labels, offset['molten'], 's--', color='C1', mfc='none')
+    share = np.linspace(0, 1, 81)
+    curves = {}
+    for key, style in (('reference', {'color': 'C2'}), ('molten', {'color': 'C1', 'ls': '--'})):
+        T, P = (np.interp(share, case[key]['share'], case[key][name]) for name in 'TP')
+        (curves[key],) = right.plot(T, P / 1e9, **style)
+    right.plot(case['temp'][::2], case['pres'][::2] / 1e9, 'o', ms=3, color='C0')
+    right.invert_yaxis()
+    left.set(xlabel='Melted share of the mantle', ylabel='Radius offset (%)')
+    right.set(xlabel='Temperature (K)', ylabel='Pressure (GPa)')
+    fig.legend(
+        [code, curves['reference'], molten, band],
+        ['PROTEUS', 'Reference', 'Molten mantle', 'Tolerance'],
+        loc='outside upper center',
+        ncols=4,
+        frameon=False,
+    )
+    return fig
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, validation_plot):
@@ -191,28 +223,4 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, v
         if case['f'] < 1.0:
             assert case['molten']['R_int'] / row['R_int'] - 1.0 > 4e-3
 
-    def figure():
-        import matplotlib.pyplot as plt
-
-        fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4), layout='constrained')
-        labels = [f'{c["f"]:g}' for c in impacts]
-        miss = [100 * (c['row']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
-        molten = [100 * (c['molten']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
-        left.axhspan(-0.1, 0.1, alpha=0.2, label='Tolerance')
-        left.plot(labels, miss, 'o', label='PROTEUS')
-        left.plot(labels, molten, 's', mfc='none', label='All molten')
-        left.set_xlabel('Melted share of the mantle')
-        left.set_ylabel(r'$R_\mathrm{int}$ minus reference (%)')
-        case = impacts[0]
-        for name, style in (('reference', '-'), ('molten', '--')):
-            ref = case[name]
-            right.plot(ref['T'], ref['P'] / 1e9, style, label=name)
-        right.plot(case['temp'], case['pres'] / 1e9, 'o', ms=3, label='PROTEUS')
-        right.invert_yaxis()
-        right.set_xlabel('Temperature (K)')
-        right.set_ylabel('Pressure (GPa)')
-        for ax in (left, right):
-            ax.legend()
-        return fig
-
-    validation_plot(figure, 'accretion_impact_structure')
+    validation_plot(lambda: _figure(impacts), 'accretion_impact_structure')
