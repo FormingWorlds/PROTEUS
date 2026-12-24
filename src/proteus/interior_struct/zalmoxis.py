@@ -33,7 +33,11 @@ from proteus.data import (
     dataset_dir,
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
-from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.interior_struct.core_temperature import (
+    MAX_CORE_T_EXCESS,
+    CoreTableRangeError,
+    check_core_arrays,
+)
 from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
@@ -3345,8 +3349,10 @@ def _core_table_excess(model_results, table):
     ------
     RuntimeError
         When a solve given a core temperature ``table`` has no ``core_T_used`` or
-        ``core_T_max_excess`` in its result, or when the core nodes lie beyond the table by more
-        than ``MAX_CORE_T_EXCESS`` of its pressure range, or by NaN.
+        ``core_T_max_excess`` in its result.
+    CoreTableRangeError
+        When the core nodes lie beyond the table by more than ``MAX_CORE_T_EXCESS`` of its
+        pressure range, or by NaN.
     """
     if table is not None:
         for key in ('core_T_used', 'core_T_max_excess'):
@@ -3356,9 +3362,10 @@ def _core_table_excess(model_results, table):
                 )
     excess = float(model_results.get('core_T_max_excess', 0.0))
     if not excess <= MAX_CORE_T_EXCESS:  # NaN refused too
-        raise RuntimeError(
+        raise CoreTableRangeError(
             f'Zalmoxis: core nodes lie {excess:.3g} of the core temperature table range '
-            f'beyond it (limit {MAX_CORE_T_EXCESS})'
+            f'beyond it (limit {MAX_CORE_T_EXCESS})',
+            model_results,
         )
     return excess
 

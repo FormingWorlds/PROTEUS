@@ -1359,13 +1359,16 @@ def _structure_core_table(
     also with a live core. Without it: the adiabat of the live Aragog core through its
     temperature (``core_bc = "core_module"``), else the Gaussian fit through the row ``T_cmb``,
     or through ``t_fallback`` [K] when the row has no positive ``T_cmb`` (a dummy interior
-    writes none).
+    writes none). A live core that waits for its refit to a grown planet has the pressures
+    from before the impact, so the Gaussian fit replaces it.
     """
     from proteus.interior_energetics.aragog_core import core_temperature_state
     from proteus.interior_struct.core_temperature import structure_core_table
 
     solver = getattr(interior_o, 'aragog_solver', None)
     budget = getattr(solver, '_core_module_budget', None)
+    if getattr(interior_o, '_core_refit_pending', None) is not None:
+        budget = None
     if budget is not None and t_anchor is None:
         t_core = core_temperature_state(solver, config.interior_energetics.aragog.core_bc)
         if t_core is not None:
@@ -1374,6 +1377,26 @@ def _structure_core_table(
         return structure_core_table(config, hf_row, float(t_anchor))
     t_row = float(hf_row.get('T_cmb', 0.0))
     return structure_core_table(config, hf_row, t_row if t_row > 0 else t_fallback)
+
+
+def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, table, **solve):
+    """Zalmoxis solve on the core ``table``, repeated once where the new core lies past it.
+
+    A large change of the mantle temperature, as at a giant impact, moves the core to pressures
+    that the structure of the row does not reach. The second table is the Gaussian core fitted
+    to the refused structure, through the same temperature at the CMB. ``solve`` holds the
+    other arguments of :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`.
+    """
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+    from proteus.interior_struct.zalmoxis import zalmoxis_solver
+
+    try:
+        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+    except CoreTableRangeError as past:
+        log.info('%s. Solving again on the core table of the refused structure.', past)
+        row = {**hf_row, **past.structure}
+        table = _structure_core_table(config, interior_o, row, t_anchor=table[1][0])
+        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
 
 
 def _sample_adiabat_temperature_arrays(outdir: str, temperature_function):
@@ -3260,19 +3283,17 @@ def update_structure_from_interior(
         Interior state with current T(r) on staggered nodes.
     force : bool, optional
         When True, bypass the dynamic-update interval guard and every
-        change-based trigger and perform exactly one structure solve in
-        the interior-fed callable representation. Used once at the
-        init/evolution boundary so dynamic and static runs share an
-        identical, self-consistent starting structure. Default False.
+        change-based trigger and solve the structure on the interior
+        temperature. Used at the init/evolution boundary and after a giant
+        impact, so dynamic and static runs share the same, self-consistent
+        structures there. Default False.
     """
     last_struct_time = hf_row['struct_ref_time']
     last_Tmagma = hf_row['struct_ref_T_magma']
     last_Phi = hf_row['struct_ref_Phi']
 
-    # Dynamic updates disabled. The one-time init baseline solve passes
-    # force=True to bypass this guard and the change-based triggers below,
-    # so dynamic and static runs share an identical callable-representation
-    # starting structure (set at the proteus.py init/evolution boundary).
+    # Dynamic updates disabled. The one-time init baseline and the solves after an impact pass
+    # force=True, so dynamic and static runs share the same structures there.
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
         return
 
@@ -3281,7 +3302,7 @@ def update_structure_from_interior(
     # Evaluate triggers. A forced baseline counts as an unconditional
     # trigger, so every change-based test below self-skips on `not triggered`.
     triggered = force
-    reason = 'init baseline (interior-fed callable representation)' if force else ''
+    reason = 'forced, on the interior temperature' if force else ''
 
     # Mesh convergence trigger: bypasses normal floor when mesh is still
     # converging toward the true Zalmoxis solution after blending
@@ -3297,8 +3318,10 @@ def update_structure_from_interior(
             f'>= {config.interior_struct.zalmoxis.mesh_convergence_interval:.1f} yr)'
         )
 
-    # Floor: don't update too frequently (only for non-convergence triggers)
-    if not triggered and elapsed < config.interior_struct.zalmoxis.update_min_interval:
+    # Floor: not twice at one time, and not too frequently (only for non-convergence triggers)
+    if not triggered and (
+        elapsed <= 0.0 or elapsed < config.interior_struct.zalmoxis.update_min_interval
+    ):
         return
 
     # Ceiling: guaranteed update after max interval
@@ -3360,6 +3383,11 @@ def update_structure_from_interior(
 
     outdir = dirs['output']
 
+    if config.interior_energetics.module == 'aragog':
+        from proteus.interior_energetics.impact_structure import follow_structure
+
+        follow_structure(dirs, config, hf_row, interior_o)
+
     _r_asc, _T_asc, temperature_function = interior_temperature_handoff(config, interior_o)
     _T_cmb = float(_T_asc[0])
 
@@ -3379,8 +3407,6 @@ def update_structure_from_interior(
         float(hf_row.get('Phi_global', 0.0)),
         float(hf_row.get('R_int', 0.0)),
     )
-
-    from proteus.interior_struct.zalmoxis import zalmoxis_solver
 
     # Save current mesh as baseline for blending
     prev_path = dirs.get('spider_mesh_prev')
@@ -3467,15 +3493,16 @@ def update_structure_from_interior(
         import time as _zalmoxis_time
 
         _zalmoxis_wall_t0 = _zalmoxis_time.monotonic()
-        _cmb_radius, spider_mesh_file = zalmoxis_solver(
+        _cmb_radius, spider_mesh_file = _solve_on_core_table(
             config,
             outdir,
             hf_row,
+            interior_o,
+            core_table,
             num_spider_nodes=num_spider_nodes,
             temperature_function=temperature_function,
             temperature_arrays=(_r_asc, _T_asc),
             seed_boundary_temperatures=False,
-            core_temperature_arrays=core_table,
         )
         _zalmoxis_wall = _zalmoxis_time.monotonic() - _zalmoxis_wall_t0
         # Mass-anchor check: enforce |M_int / M_int_target - 1| <
@@ -3514,17 +3541,9 @@ def update_structure_from_interior(
         _scalar_radius_up_step = R_int_prev > 0.0 and _R_int_new > R_int_prev * (
             1.0 + _MONOTONIC_RINT_REL_TOL
         )
-        # The scalar guard above compares only hf_row['R_int']. A re-solve can
-        # leave that at the running minimum yet write a zalmoxis_output.dat whose
-        # radial grid extends km beyond it (the extreme high-redox oxauth cases);
-        # the scalar check stays silent and the inconsistent mesh reaches Aragog,
-        # whose _validate_eos_radius_range then crashes on er[-1] > outer + atol.
-        # Reject that grid-extent up-step here through the identical restore path,
-        # so a single release closes both the scalar and the grid-extent artifact.
-        # _superliq is evaluated first so non-superliquidus runs, for which both
-        # guard branches below are unreachable, skip the zalmoxis_output.dat
-        # table read entirely.
-        _superliq = _use_superliquidus_adiabat_ic(config)
+        # A re-solve can also leave R_int in place and write a mesh beyond it, which Aragog
+        # refuses. A forced solve follows no cooling step: it has no earlier radius to compare with.
+        _superliq = not force and _use_superliquidus_adiabat_ic(config)
         _grid_extent_up_step = _superliq and _eos_grid_extent_up_step(
             _output_zalmoxis_path, hf_row
         )

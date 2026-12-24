@@ -125,6 +125,67 @@ def test_the_row_fit_is_used_with_an_anchor_or_without_core_module(case):
     assert t[0] == pytest.approx(anchor, rel=1e-12)  # the table starts at its anchor
 
 
+def test_a_live_core_from_before_an_impact_does_not_set_the_table():
+    """After an impact the live core keeps the pressures of the smaller planet until its refit.
+    The table is then the Gaussian core of the grown planet through the row T_cmb."""
+    live = _live(5100.0, _gaussian(P_center=2.4e11, P_cmb=0.8e11, M_core=1.2e24, R_core=3.0e6))
+    live._core_refit_pending = {'t_pre': 5000.0}
+    p, t = _structure_core_table(_config('core_module'), live, dict(ROW))
+    pr, tr = core_temperature_table(_gaussian(), 4300.0)
+    assert np.array_equal(p, pr) and np.array_equal(t, tr)
+    live._core_refit_pending = None
+    p, t = _structure_core_table(_config('core_module'), live, dict(ROW))
+    assert (p[0], t[0]) == pytest.approx((0.8e11, 5100.0), rel=1e-12)
+
+
+REFUSED = {'M_core': 1.94e24, 'R_core': 3.38e6, 'P_cmb': 1.42e11, 'P_center': 4.0e11}
+
+
+def _refused_result():
+    """Zalmoxis result with a denser core than the row: its centre lies past the row table."""
+    core = {'r': np.array([0.0, REFUSED['R_core']]), 'P': np.array([4.0e11, REFUSED['P_cmb']])}
+    return {'cmb_mass': REFUSED['M_core'], 'core': core, 'pressure': np.array([4.0e11, 1.0e7])}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('refusals', [1, 2])
+def test_a_core_past_its_table_gets_one_solve_on_the_table_of_its_own_structure(
+    tmp_path, refusals
+):
+    """A solve whose core lies past the core table is repeated once, on the table fitted to the
+    refused structure through the same T_cmb; this table reaches its central pressure. When the
+    second solve is refused too, the previous structure stays and one failure is counted."""
+    from unittest.mock import patch
+
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+
+    config, dirs, interior_o, row = _re_solve_case(tmp_path)
+    tables = []
+
+    def solve(config, outdir, hf_row, core_temperature_arrays, **kwargs):
+        tables.append(core_temperature_arrays)
+        if len(tables) <= refusals:
+            raise CoreTableRangeError('core past the table', _refused_result())
+        hf_row.update(M_int=5.972e24, M_int_target=5.972e24, R_int=6.36e6)
+        return (3.504e6, 'mesh.dat')
+
+    with (
+        patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=solve),
+        patch('proteus.interior_energetics.wrapper.np.savetxt'),
+        patch('proteus.interior_energetics.wrapper.shutil.copy2'),
+        patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
+    ):
+        _update_from_refs(dirs, config, row, interior_o, 0.0, 2000.0, 0.8)
+    assert len(tables) == 2
+    want = structure_core_table(_config(), {**ROW, **REFUSED}, 4300.0)
+    np.testing.assert_array_equal(tables[1], want)
+    assert tables[0][0][-1] < 0.95 * REFUSED['P_center'] < tables[1][0][-1]
+    assert interior_o.zalmoxis_fail_count == refusals - 1
+    assert interior_o.structure_stale is (refusals == 2)
+    assert row['R_int'] == pytest.approx(6.36e6 if refusals == 1 else 6.371e6, rel=1e-12)
+    assert row['R_core'] == pytest.approx(ROW['R_core'], rel=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('row_t_cmb', 'anchor'), [(0.0, 'deepest'), (None, 'deepest'), (4300.0, 4300.0)]
