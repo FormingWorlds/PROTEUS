@@ -120,7 +120,7 @@ PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
 The configuration check requires `interior_struct.melting_dir` for Aragog unless the structure module generates a PALEOS table set, and the dummy structure generates none.
 Aragog then reads the melting curves from the PALEOS EOS table and not from this folder, and the run prints a warning that you can ignore.
-Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; the known limit at the end of Step 3 says why.
+Aragog runs on the uniform mesh here (`interior_energetics.aragog.cmb_cell_thickness = 0`), not on the default mesh with its 3000 m cell at the core-mantle boundary; the end of Step 3 compares the 2 meshes.
 The block writes 4 configuration files: `full`, `f03` (`computed` with $f = 0.3$), `f00` (`computed` with $f = 0$) and `dummy_f03` (the dummy interior with $f = 0.3$).
 The `full` run reads the $f = 0.3$ timeline but ignores its `f_melt` value.
 
@@ -193,9 +193,9 @@ Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the
 Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.974 at 952 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
-**Known limit.** On the uniform mesh the slowest solve takes 876 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 668 steps in the run with $f = 0$.
-On the default mesh, with its 3000 m cell at the core-mantle boundary, the run with $f = 0.3$ can be much slower or stall: in one of our runs one solve took 86,045 steps, and in 2 other runs one solve did not end, after 50 minutes in a run with `mixing_length = "constant"`, the default, and after 9 minutes in a run with `mixing_length = "nearest"`.
-So this page runs Aragog on the uniform mesh.
+**The mesh.** On the uniform mesh the slowest solve takes 876 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 668 steps in the run with $f = 0$.
+On the default mesh, with its 3000 m cell at the core-mantle boundary, the run with $f = 0.3$ ends as well, and its slowest solve takes 411 steps.
+At 1500 yr the 2 meshes give the same `T_magma` within 3 K and the same `Phi_global` within 0.001.
 
 ## Step 4: read the impact row
 
@@ -262,7 +262,7 @@ In both, `T_cmb` rises in the step after the impact, also without a re-melt: fro
 The partial re-melt adds 0.23 of the heat of the full re-melt, not 0.30.
 The heat that a kilogram takes is about its temperature times its rise in entropy, and the outer 30 % of the mantle is cooler: about 4100 K against 5500 K for the deeper mantle, as the mean between the state at 952 yr and the initial state.
 The first step after the impact is 10 yr long, the value of `params.dt.initial`, and it removes 8 % of the heat of the partial re-melt.
-With `params.dt.initial` = 100 yr, this step removes 80 % of it, and `T_magma` falls by 618 K in 1 step.
+With `params.dt.initial` = 100 yr (set `initial=100.0` in `write_config` to repeat this), the step removes 80 % of it, and `T_magma` falls by 618 K in 1 step.
 
 ```python
 import matplotlib
