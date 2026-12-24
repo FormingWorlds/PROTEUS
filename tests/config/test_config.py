@@ -3536,6 +3536,18 @@ PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
 
 
 @pytest.mark.unit
+def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
+    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
+    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+    paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
+    assert 'tutorial_fo2_start' in {path.stem for path in paths}
+    zalmoxis = {
+        p.stem: read_config(p).get('interior_struct', {}).get('zalmoxis') for p in paths
+    }
+    assert [n for n, z in zalmoxis.items() if (z or {}).get('lowt_extension')] == []
+
+
+@pytest.mark.unit
 def test_planet_config_directory_is_populated():
     """Guard for the parametrized check below: an empty glob would make
     it pass without examining anything, the same failure mode the
