@@ -2806,7 +2806,7 @@
       "default": "\"none\"",
       "choices": null,
       "bounds": null,
-      "description": "Minimum Fourier index in mean anomaly (adaptive spectrum).",
+      "description": "Lowest harmonic index k of the response. With \"none\", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2822,7 +2822,7 @@
       "default": "\"none\"",
       "choices": null,
       "bounds": null,
-      "description": "Maximum Fourier index in mean anomaly (adaptive spectrum).",
+      "description": "Highest harmonic index k of the response. With \"none\", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7819,7 +7819,7 @@
       "default": "1.0",
       "choices": null,
       "bounds": null,
-      "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
+      "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. It does not act on the trapped volatiles yet: outgas.trap_mixing mixes them with the thermal eddy diffusivity. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 5,
@@ -8278,6 +8278,22 @@
       "choices": null,
       "bounds": null,
       "description": "Log10 viscosity of the mush matrix [log10(Pa s)], entering the matrix deformation time. A value above zero sets it for every node. Zero or below, the default, takes the viscosity Aragog gives each node, its log-linear blend of the solid and melt viscosities over the rheological transition, so the matrix weakens with melt as the solver's does. The layer scheme compacts each node with its own value; the front scheme takes their harmonic mean over the front, weighted by thickness.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.trap_mixing",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Mix the volatiles buried in the mush of the layer scheme with each other and with the magma ocean, with the eddy diffusivity of the interior solver, after the drainage of each step. Off leaves the drainage alone to move them. Used with `trap_mode = 'layers'` only.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -9939,7 +9955,7 @@
       "class": "Agni",
       "type": "float",
       "accepts_none": false,
-      "default": "0.1",
+      "default": "0.0001",
       "choices": null,
       "bounds": [
         {
@@ -9947,7 +9963,7 @@
           "value": 0
         }
       ],
-      "description": "Use the transparent-atmosphere solver when P_surf is less than this value [bar].",
+      "description": "Use the transparent solver below this surface pressure [bar]. At the limit AGNI solves the full column. With AGNI the grid must fit above p_top at this pressure, so 0 is refused. The other modules do not read it. Keep it below params.stop.escape.p_stop, or the run goes on without gas opacity before it ends.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,
@@ -13913,7 +13929,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.3\"",
+      "default": "\"3.4\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -14053,6 +14069,7 @@
         "agni.solve_energy",
         "agni.spectral_file.lower",
         "module",
+        "num_levels",
         "p_obs",
         "p_top",
         "spectral_bands",
@@ -14576,6 +14593,17 @@
         "star.mors.tracks"
       ],
       "doc": "ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks."
+    },
+    {
+      "validator": "spectrum_matches_perturber",
+      "module": "_config.py",
+      "attached_to": [
+        "orbit"
+      ],
+      "touches": [
+        "orbit"
+      ],
+      "doc": "The planet's tidal spectrum must be forced by the body whose orbit it evolves."
     },
     {
       "validator": "spider_struct_needs_mass_from_interior",
