@@ -418,6 +418,30 @@ def test_a_melt_that_feeds_escape_gives_no_start_rate_without_an_atmosphere(bare
     assert _step(config, hf, 3.0e6, 1.0e4) == pytest.approx(2.0e6 * span, rel=1e-9)
 
 
+@pytest.mark.parametrize(
+    ('air_kg', 'state'),
+    [((6000000000000000, 3099999999999997, 100000000000001, 100000000000000), RATE_EXCHANGING)]
+    + [((9999999999999994, 1, 1, 1, 1), NO_RATE), ((1e308, 1e308), NO_RATE)],
+    ids=['at_the_threshold', 'below_it', 'sum_overflows'],
+)
+@pytest.mark.physics_invariant
+def test_the_atmosphere_has_the_mass_that_escape_draws_on(air_kg, state):
+    """An atmosphere of 1e16 kg, the threshold, keeps its start rate, and one 2 kg lighter has
+    none: the state follows the same sum as the reservoir, to the last digit."""
+    config, hf = _planet()
+    config.escape.reservoir = 'bulk'
+    if state == RATE_EXCHANGING:
+        air_kg = (*air_kg, 700000000000002)
+        assert sum(air_kg) == 10**16
+    _seed(hf, 1.0e3)
+    hf.update({f'{e}_kg_atm': float(kg) for e, kg in zip(('H', 'O', 'C', 'N', 'S'), air_kg)})
+    mean = 2.0e3 if state == RATE_EXCHANGING else 3.0e3
+    assert _step(config, hf, 3.0e3, 1.0e3) == pytest.approx(
+        mean * 1e3 * secs_per_year, rel=1e-6
+    )
+    assert hf['esc_rate_state'] == state
+
+
 @pytest.mark.physics_invariant
 def test_a_step_of_length_zero_gives_no_start_rate():
     """Such a step books nothing and reports no rate; the next step uses its end rate alone."""
@@ -522,12 +546,18 @@ def test_a_negative_element_rate_counts_as_zero_in_the_mean(
     hf['esc_rate_total'] = sum(start.values())
     before = {e: hf[f'{e}_kg_total'] for e in SHARES}
     _set_module_rates(monkeypatch, end)
-    run_escape(config, hf, dt=1.0e5, atmosphere_only=frozen)
+    held = sum(hf[f'{e}_kg_atm'] for e in SHARES)
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
+    run_escape(config, hf, dt=1.0e5, atmosphere_only=frozen, interior_o=interior_o)
     lost = {e: before[e] - hf[f'{e}_kg_total'] for e in SHARES}
     first = start if start_state == 'same' else end
     span = 0.5e5 * secs_per_year
     due = {e: span * (max(0.0, first.get(e, 0.0)) + max(0.0, end.get(e, 0.0))) for e in SHARES}
     assert lost == pytest.approx(due, abs=1e10)
+    taken, end_rate = sum(due.values()), sum(max(0.0, r) for r in end.values())
+    assert hf['esc_clamp_frac'] == pytest.approx(taken / held, rel=1e-9)
+    limit = 0.25 * (held - taken) / (end_rate * secs_per_year)
+    assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
     assert hf['esc_rate_N'] == n_end
     assert hf['esc_rate_total'] == sum(end.values())
 
@@ -557,21 +587,40 @@ def test_the_round_off_of_a_large_inventory_does_not_stop_a_small_loss(
     monkeypatch, case, frozen
 ):
     """A loss of 3e11 kg of O passes from an air of 1e17 kg beside 2e24 kg of iron, and from an
-    air that holds 4e4 times more O than the O total, as the dummy outgassing can give."""
+    air that holds 4e4 times more O than the O total, as the dummy outgassing can give. The
+    run stops if the ledger misses this loss, or the O total a loss of 3e8 kg."""
+    from proteus.escape import wrapper
+
     config, hf = _gas_planet()
+    state = RATE_FROZEN if frozen else RATE_EXCHANGING
     if case == 'rock':
         hf.update({k: 1.0e-4 * kg for k, kg in hf.items() if k.endswith(('_atm', '_total'))})
         hf['Fe_kg_total'] = 2.0e24
     else:
         hf['O_kg_total'] = 2.0e16
-    _seed(hf, 100.0, RATE_FROZEN if frozen else RATE_EXCHANGING, {'O': 1.0})
+    _seed(hf, 100.0, state, {'O': 1.0})
     before = hf['O_kg_total']
     _set_module_rates(monkeypatch, {'O': 100.0})
     run_escape(config, hf, dt=100.0, atmosphere_only=frozen)
     asked = 1.0e4 * secs_per_year
     assert before - hf['O_kg_total'] == pytest.approx(asked, rel=1e-5)
     assert hf['esc_step_kg'] == pytest.approx(asked, rel=2e-3)  # 2e24 kg has steps of 3e8 kg
-    assert hf['esc_rate_state'] == (RATE_FROZEN if frozen else RATE_EXCHANGING)
+    assert hf['esc_rate_state'] == state
+
+    calc = wrapper.calc_new_elements
+
+    def nothing(row, *args, parts, **kwargs):
+        calc(row, *args, parts=parts, **kwargs)
+        parts['O'] = (0.0, 0.0)
+        return {e: row[f'{e}_kg_total'] for e in parts}
+
+    if case == 'rock':  # the planet total stays as it was, so the ledger books nothing
+        monkeypatch.setattr(wrapper, 'readable_total', lambda row: 2.0e24)
+    else:
+        monkeypatch.setattr(wrapper, 'calc_new_elements', nothing)
+    message = 'but the elements lost' if case == 'rock' else 'but the mean of'
+    with pytest.raises(RuntimeError, match=message):
+        run_escape(config, hf, dt=100.0 if case == 'rock' else 0.1, atmosphere_only=frozen)
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
@@ -748,16 +797,42 @@ def test_the_mean_loss_passes_with_the_cap_the_reach_and_a_raised_total():
 @pytest.mark.parametrize(
     'wrong',
     [{'H': 2.9e9}, {'H': 3.1e9}, {'H': 1.0e9, 'O': 3.0e9}, {'C': 9.0e9}, {'O': 1.0e9 - 10.0}]
-    + [{'N': n} for n in (10.0, -2.0e9, np.nan, -np.inf)],
+    + [{'N': n} for n in (10.0, -2.0e9, np.nan, -np.inf)]
+    + [{'Si': kg} for kg in (2.0e9, -2.0e9, np.inf, np.nan)],
 )
 @pytest.mark.physics_invariant
 def test_a_loss_other_than_the_mean_stops_the_run(wrong):
     """1 element with a wrong loss, a gain or a loss that is not a number stops the run, also
-    when the booked mass follows it."""
+    when the booked mass follows it, and also for Si, which escape cannot take."""
     with pytest.raises(RuntimeError, match='but the mean of'):
         _check(RIGHT_LOSS | wrong)
     with pytest.raises(RuntimeError, match='but the mean of'):
-        _check(RIGHT_LOSS | wrong, booked=1.1e10)
+        _check(RIGHT_LOSS | wrong, booked=sum(RIGHT_LOSS.values()))
+
+
+@pytest.mark.parametrize('reservoir', ['outgas', 'bulk', 'pxuv'])
+@pytest.mark.physics_invariant
+def test_a_mean_that_drops_the_end_rate_stops_the_run(monkeypatch, reservoir):
+    """After a true rate of 0, a mean that holds the start rate alone asks for no mass and clears
+    the rates of the row; the check still knows the end rate and stops the step."""
+    config, hf = _gas_planet(reservoir)
+    _seed(hf, 0.0)
+    _set_module_rates(monkeypatch, {'H': 1.0e6})
+    row = copy.deepcopy(hf)
+    run_escape(config, row, dt=1.0e3)
+    assert row['esc_step_kg'] == pytest.approx(0.5e9 * secs_per_year, rel=1e-6)
+    monkeypatch.setattr('proteus.escape.wrapper.mean_rates', lambda row, start: start)
+    with pytest.raises(RuntimeError, match='but the mean of'):
+        run_escape(config, hf, dt=1.0e3)
+
+
+@pytest.mark.physics_invariant
+def test_the_mean_of_2_requests_near_the_largest_float_is_finite():
+    """2 finite requests whose sum overflows give the capped loss."""
+    ends = ({'H': 1.5e308}, {'H': 1.5e308})
+    assert check_mean_loss(1e13, {'H': 1e13}, ends, {'H': 1e20}, {'H': 1e20}, 1e13) is None
+    with pytest.raises(RuntimeError, match='but the mean of'):
+        check_mean_loss(9e12, {'H': 9e12}, ends, {'H': 1e20}, {'H': 1e20}, 1e13)
 
 
 @pytest.mark.physics_invariant
