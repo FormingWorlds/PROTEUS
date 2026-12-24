@@ -3164,18 +3164,49 @@ def test_an_impact_strips_a_thin_atmosphere_when_the_stop_pressure_is_low(p_stop
     and left alone with the default stop at 3 bar."""
     from proteus.accretion.wrapper import _target_strip_amounts
 
-    stop = SimpleNamespace(escape=SimpleNamespace(enabled=True, p_stop=p_stop))
-    cfg = SimpleNamespace(
-        outgas=SimpleNamespace(mass_thresh=1.0e16), params=SimpleNamespace(stop=stop)
-    )
+    cfg = _impact_handler().config
+    cfg.outgas.mass_thresh = 1.0e16
+    cfg.params.stop.escape.p_stop = p_stop
     row = {'H_kg_atm': 6.0e15, 'C_kg_atm': 1.0e15, 'H_kg_total': 6.0e16, 'C_kg_total': 1.0e16}
     row.update(M_atm=7.0e15, R_int=6.284777e6, gravity=10.091238)
     amounts = _target_strip_amounts(cfg, row, 0.4)
-    if not strips:
-        assert amounts == {}
-        return
-    assert amounts['H'] == pytest.approx(2.4e15, rel=1e-12)
-    assert sum(amounts.values()) == pytest.approx(0.4 * 7.0e15, rel=1e-12)
+    assert set(amounts) == ({'H', 'C'} if strips else set())
+    # 40 % of each element of the atmosphere
+    assert amounts == pytest.approx({'H': 2.4e15, 'C': 4.0e14} if strips else {}, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_what_an_impact_leaves_above_the_stop_pressure_is_kept():
+    """An impact takes 99.93 % of 9e18 kg of N2. The 6.3e15 kg left, 0.0013 bar, are above the
+    stop at 0.001 bar: M_atm follows the strip, so the planet is not desiccated, a second
+    impact strips it again, and escape removes rate x dt."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus.accretion.wrapper import _apply_volatile_consequences, _target_strip_amounts
+    from proteus.config import read_config_object
+    from proteus.escape.wrapper import run_escape
+    from proteus.outgas.wrapper import check_desiccation
+    from proteus.utils.constants import element_list, secs_per_year
+
+    config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    config.params.stop.escape.enabled, config.params.stop.escape.p_stop = True, 1.0e-3
+    config.escape.dummy.rate = 1.0e4
+    row = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total', 'solid')}
+    row.update(N_kg_atm=9.0e18, N_kg_total=9.0e18, M_atm=9.0e18)
+    row.update(R_int=6.284777e6, gravity=10.091238, M_int=5.97e24)
+    strip = _target_strip_amounts(config, row, 0.9993)
+    _apply_volatile_consequences(row, strip, {}, {}, 0.9993)
+    left = 6.3e15
+    assert row['M_atm'] == pytest.approx(left, rel=1e-9)
+    assert row['N_kg_total'] == pytest.approx(left, rel=1e-9)
+    assert check_desiccation(config, row) is False
+    second = _target_strip_amounts(config, row, 0.5)
+    assert second == pytest.approx({'N': left / 2}, rel=1e-9)
+    run_escape(config, row, dt=100.0)
+    asked = 1.0e4 * 100.0 * secs_per_year
+    assert row['N_kg_total'] == pytest.approx(left - asked, rel=1e-9)
+    assert row['esc_kg_floor_deleted'] == 0.0
 
 
 @pytest.mark.unit

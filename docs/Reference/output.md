@@ -125,7 +125,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
 | `dt_hysteresis_remaining` | `1` | accepted speed-up requests still limited by hysteresis_sfinc after this step | `proteus.py` | always | main loop |
-| `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero if inactive | `proteus.py` | always | main loop |
+| `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero after a step without a loss | `proteus.py` | always | main loop |
 
 ### Orbital and spin parameters of planet
 
@@ -337,7 +337,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `M_ele` | `kg` | total mass of volatile and noble elements; rock vapour excluded | `interior_energetics/wrapper.py`<br>`outgas/wrapper.py` | always | interior_energetics, outgas |
-| `M_atm` | `kg` | total mass of atmosphere | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | escape, interior_energetics, outgas, plot, utils |
+| `M_atm` | `kg` | total mass of atmosphere | `accretion/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_energetics, outgas, plot, utils |
 | `P_surf` | `bar` | total surface pressure | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `P_vap` | `bar` | rock vapour surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `P_vol` | `bar` | volatiles surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
@@ -363,12 +363,12 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_kg_cumulative` | `kg` | cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
 | `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees | `escape/wrapper.py` | always | escape |
 | `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') | `escape/wrapper.py` | always | escape, outgas |
-| `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
+| `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py` | always | escape |
 | `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | escape, outgas |
 
 ### Solid-phase volatile trapping
@@ -1238,7 +1238,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_rate_Ar` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
 | `esc_rate_Kr` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
 | `esc_rate_Xe` | `kg s-1` | escape rate of each element | `escape/boreas.py`<br>`escape/common.py`<br>`escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "boreas"; escape enabled; escape.module = "zephyrus"; escape.module = "dummy" | escape, plot |
-| `esc_rate_state` | `1` | atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen | `accretion/wrapper.py`<br>`escape/dispatcher.py`<br>`escape/step_rate.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape |
+| `esc_rate_state` | `1` | atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen | `accretion/wrapper.py`<br>`escape/dispatcher.py`<br>`escape/step_rate.py`<br>`escape/wrapper.py` | always; escape.module = "zephyrus" | escape |
 | `esc_regime` | `1` | dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_rate_branch` | `1` | code of the branch that set the rate, 0 if not set | `escape/dispatcher.py` | escape.module = "zephyrus" | escape |
 | `esc_kn_sonic` | `1` | Knudsen number at the sonic point, -1 if not evaluated | `escape/dispatcher.py` | escape.module = "zephyrus" | escape |

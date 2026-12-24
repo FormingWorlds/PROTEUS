@@ -339,3 +339,51 @@ def test_any_one_other_element_keeps_trace_oxygen_in_the_solve(elem):
     _, k_spy = run(config, hf_row, model, initial=False)
     assert model.solves == 1
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {elem, 'O'}
+
+
+@pytest.mark.parametrize(
+    ('p_stop', 'initial', 'constraints'),
+    [(1e-3, False, {'H', 'S', 'O'}), (1e-3, True, None), (3.0, False, None)],
+)
+def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, initial, constraints):
+    """Beside 7e15 kg of gas and a stop at 0.001 bar the threshold is 7e12 kg: 1e13 kg of S
+    is a constraint, C with 5e12 kg is not, and trace O stays one. The init stage and the
+    default stop keep mass_thresh, 1e16 kg, so no solve runs."""
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh, config.params.stop.escape.p_stop = 1e16, p_stop
+    hf_row = make_row(2200.0, H=5e15, S=1e13, C=5e12, O=1e10) | {'M_atm': 7e15}
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=initial)
+    assert model.solves == (1 if constraints else 0)
+    if constraints:
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == constraints
+
+
+@pytest.mark.parametrize('phi', [0.0, 0.4])
+@pytest.mark.physics_invariant
+def test_elements_below_the_threshold_stay_in_the_melt_beside_noble_gases(phi):
+    """Trapping returns 2e6 kg of C and 5e5 kg of O to a planet with He alone above its limit.
+    No solve runs, and each element total still equals the sum of its reservoirs."""
+    hf_row = make_row(2200.0, phi=phi, C=2e6, O=5e5, He=1e12)
+    model = FakeModel()
+    run(make_config('from_O_budget'), hf_row, model, initial=False)
+    assert model.solves == 0 and hf_row['P_surf'] > 0.0
+    for e, kg in {'H': 0.0, 'C': 2e6, 'N': 0.0, 'S': 0.0, 'O': 5e5}.items():
+        assert hf_row[f'{e}_kg_total'] == hf_row[f'{e}_kg_liquid'] == kg
+        assert hf_row[f'{e}_kg_atm'] == hf_row[f'{e}_kg_solid'] == 0.0
+
+
+@pytest.mark.parametrize(
+    'planet',
+    [{'R_int': v} for v in (0.0, -6.4e6, np.nan, np.inf)]
+    + [{'gravity': v} for v in (0.0, -1.0, np.nan, np.inf)],
+    ids=str,
+)
+def test_noble_gases_alone_need_a_readable_planet(planet):
+    """The pressure of the noble gases divides by the surface: a radius or gravity that is not
+    positive and finite raises by name and leaves the row unchanged."""
+    hf_row = make_row(2200.0, He=1e12) | planet
+    before = dict(hf_row)
+    with pytest.raises(ValueError, match=f'{next(iter(planet))} = .* not positive and finite'):
+        run(make_config('from_O_budget'), hf_row, FakeModel(), initial=False)
+    assert str(hf_row) == str(before)

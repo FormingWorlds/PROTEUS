@@ -39,7 +39,7 @@ A section whose part of the code has a Validation case ends with a link to it. F
 - **Trapped mass**: volatile mass that moved from the melt into the mantle that froze, recorded in `_kg_trapped`. It is the sum of the buried and the locked mass. See [Volatile trapping](#volatile-trapping-in-the-freezing-mantle).
 - **Buried**: volatiles held at mush nodes, in the pore melt and crystals of nodes below the rheological transition $\Phi_c$. Only the layer scheme has buried mass.
 - **Locked**: volatiles held at solid nodes, whose porosity is at or below `outgas.trap_phi_min`, including the melt pockets frozen in them. The front scheme puts its trapped mass straight into the frozen mantle, so all of it is locked.
-- **Desiccated**: the state of a planet that has lost its volatiles. For each volatile and noble gas, the mass that can still escape or outgas is below the mass threshold. Trapped mass, and condensed mass kept with `outgas.prevent_desaturation = true`, do not count. Mass held under a closed lid seal (`_kg_sealed`) does count.
+- **Desiccated**: the state of a planet that has lost its volatiles. For each volatile and noble gas, the mass that can still escape or outgas is at or below the mass threshold. Trapped mass, and condensed mass kept with `outgas.prevent_desaturation = true`, do not count. Mass held under a closed lid seal (`_kg_sealed`) does count.
 - **Rock vapour**: gas of rock-forming elements and their compounds, such as SiO, Na, Mg and Fe, above a hot melt surface.
 - **Giant impact**: a collision of the planet with another large body, which adds mass and can melt the mantle again. See [Accretion](model.md#accretion-morrigan).
 - **Initialisation stage**: the first 4 iterations of a run. They set up the starting state, and the mantle does not evolve in them. The time is set back to 0 after each of them except the last, which ends the stage and keeps its time.
@@ -148,20 +148,24 @@ The mean needs 2 rates of the same atmosphere. The column `esc_rate_state` says 
 
 $$m_\mathrm{stop} = \frac{4\pi R_\mathrm{int}^2\,p_\mathrm{stop}}{g},$$
 
-with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
+with the interior radius $R_\mathrm{int}$ \[m\], the surface gravity $g$ \[m s$^{-2}$\] and the stop pressure $p_\mathrm{stop}$ (`params.stop.escape.p_stop`, here in Pa). The threshold is `outgas.mass_thresh` where $m_\mathrm{stop}$ is at least 100 times larger, as with the default stop at 3 bar and the default `mass_thresh` on a body of 5500 kg m$^{-3}$ with a radius above about 400 km, or where `params.stop.escape.enabled = false`. Otherwise it is the smaller of `outgas.mass_thresh` and
 
-$$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}).$$
+$$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}),$$
+
+with the atmosphere mass $M_\mathrm{atm}$ \[kg\] before the escape step.
 
 **Example.** For 1 Earth mass and a stop at 0.001 bar, $m_\mathrm{stop}$ is 4.9 $\times$ 10$^{15}$ kg. An atmosphere of 10$^{17}$ kg (0.02 bar) then has a threshold of 10$^{14}$ kg, and the threshold never falls below 4.9 $\times$ 10$^{12}$ kg.
 
 **What follows.**
 
-- The escape floor removes at most 0.5 % of the atmosphere in 1 step (5 elements, 0.1 % each) while the pressure is above the stop.
+- Below the factor of 100, and while the pressure is above the stop, the escape floor removes at most 0.1 % of the atmosphere per element in 1 step: 0.5 % for the 5 elements H, C, N, S and O together.
+- From the factor of 100 on, `outgas.mass_thresh` applies as it is. It is then at most 1 % of the atmosphere per element, 5 % for the 5 elements together. So the threshold jumps at this factor: this keeps runs with the default stop at 3 bar as they are.
 - A step on which the reservoir of escape is below the threshold removes nothing. The row then gives an escape rate of 0, and the log gives a warning.
 
 **Limits.**
 
 - `params.stop.time.minimum` (1000 yr by default) holds back every stop. A planet that reaches $p_\mathrm{stop}$ earlier goes on in short steps. Set it to 0 to stop at the pressure.
+- The threshold follows the atmosphere before the step. With `escape.step_max_frac` close to 1 (the default is 0.25), a capped step can leave less gas than the threshold, and the escape floor then deletes the rest.
 - CALLIOPE keeps `outgas.mass_thresh` as the absolute mass tolerance of its solve. With `planet.fO2_source = "user_constant"`, this tolerance is no check of an atmosphere lighter than it.
 
 **Where this is checked.** [The surface pressure of a planet that loses its atmosphere](../Validation/escape/wrapper.md#the-surface-pressure-of-a-planet-that-loses-its-atmosphere).
@@ -172,7 +176,7 @@ $$10^{-3}\,\max(M_\mathrm{atm},\, m_\mathrm{stop}).$$
 
 **Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). `esc_kg_floor_deleted` sums the floor-deleted mass of every element. It leaves out oxygen only where CALLIOPE or atmodeller derive the oxygen total from the fO$_2$ (`"user_constant"`, `"from_mantle_redox"`), so with the dummy outgassing it holds the oxygen that `O_kg_floor_deleted` leaves out.
 
-**When the floor acts.** The floor is off on a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, and on a step in which trapping returned mass to the melt. Oxygen is exempt in one case: with atmodeller under `"from_O_budget"`, while H, C, N or S stays above the mass threshold in the mass that the next solve sees ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)). The rock-forming elements, such as Si, Mg and Fe, have a total of 0 at the escape step, because the outgassing step sets their totals to 0 before each solve; so the floor removes none of their mass.
+**When the floor acts.** The floor is off on a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, on a step in which trapping returned mass to the melt, and on a step whose capped escape loss is 0 (an escape rate of 0, or a step that escape refuses). Oxygen is exempt in one case: with atmodeller under `"from_O_budget"`, while H, C, N or S stays above the mass threshold in the mass that the next solve sees ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)). The rock-forming elements, such as Si, Mg and Fe, have a total of 0 at the escape step, because the outgassing step sets their totals to 0 before each solve; so the floor removes none of their mass.
 
 `O_kg_floor_deleted` stays 0 in 3 cases:
 
@@ -199,7 +203,7 @@ With `outgas.module = "dummy"` a share below 0 can occur for oxygen: the [dummy 
 
 **Short answer.** The escape credit (`esc_step_kg` for a step, `esc_kg_cumulative` for the run) is the mass that escape took: the drop of the element totals less the floor-deleted mass, held between 0 and the capped loss. A step in which that mass is above the capped loss stops with an error.
 
-The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
+The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass at or below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
 
 **Why the check counts the floor.** Where the floor removes a large share of the lost mass, a check without it refuses desiccation and the run goes on.
 
@@ -256,7 +260,7 @@ The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubilit
     - Noble gases above 1000 mol are then the whole atmosphere ([When only noble gases are left](model.md#when-only-noble-gases-are-left)).
 - Each step whose solve runs with the oxygen it sees at or below the mass threshold logs one line with the derived offset and its change.
 - The escape step that takes `O_kg_total` below the mass threshold logs one warning with what escape knows on that step: whether the escape floor is on, the oxygen it deleted, and the oxygen mass that a solve would see against the stop value. It does not say whether a solve follows: the lid seal can open and the solve run, and a crystallised mantle or a desiccated planet skips the solve.
-- A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It reads the whole oxygen total, not the oxygen that the solve sees.
+- A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It compares the whole oxygen total of each row, not the oxygen that the solve sees, with the mass threshold of the solve on that row.
 - atmodeller 2.1.1 solves the Earth-mass state above down to 1.5 kg of oxygen. It solves a 10 Earth-mass state down to 3 kg, but not at 1.5 kg. So the stop value of 10$^6$ kg is more than 10$^5$ times the lowest oxygen mass that solves.
 
 ## From species to elements

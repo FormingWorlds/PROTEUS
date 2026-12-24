@@ -25,7 +25,7 @@ def mass_threshold(config, hf_row: dict) -> float:
     lighter than ``THIN_STOP_FACTOR`` times ``mass_thresh``. Then it is
     ``min(mass_thresh, THIN_THRESHOLD_FRAC * max(M_atm, m_stop))``, so that it cannot halt
     escape above ``p_stop`` and 5 elements deleted together are at most 0.5 % of the
-    atmosphere.
+    atmosphere (5 % where ``mass_thresh`` applies as it is).
 
     ``m_stop = 4 pi R_int^2 p_stop / gravity`` is the hydrostatic mass of a thin atmosphere:
     4.9e15 kg at 0.001 bar for 1 Earth mass.
@@ -36,7 +36,7 @@ def mass_threshold(config, hf_row: dict) -> float:
         Read for ``outgas.mass_thresh`` [kg] and ``params.stop.escape`` (``p_stop`` in bar).
     hf_row : dict
         Read for ``M_atm`` [kg], ``R_int`` [m] and ``gravity`` [m s-2]. A row where one of
-        them is not positive and finite gives ``mass_thresh``; ``M_atm`` can be 0.
+        them is missing, or not positive and finite, gives ``mass_thresh``; ``M_atm`` can be 0.
 
     Returns
     -------
@@ -44,14 +44,14 @@ def mass_threshold(config, hf_row: dict) -> float:
         The threshold [kg], in (0, ``outgas.mass_thresh``].
     """
     thresh = config.outgas.mass_thresh
-    gravity = float(hf_row.get('gravity', 0.0))
-    if not gravity > 0.0 or not config.params.stop.escape.enabled:
+    gravity, r = float(hf_row.get('gravity', 0.0)), float(hf_row.get('R_int', 0.0))
+    if not (gravity > 0.0 and r > 0.0 and config.params.stop.escape.enabled):
         return thresh
     p_stop = config.params.stop.escape.p_stop * 1.0e5  # Pa
-    m_stop = 4.0 * math.pi * float(hf_row['R_int']) ** 2 * p_stop / gravity
+    m_stop = 4.0 * math.pi * r * r * p_stop / gravity
     if not 0.0 < m_stop < THIN_STOP_FACTOR * thresh:
         return thresh
-    m_atm = float(hf_row['M_atm'])
+    m_atm = float(hf_row.get('M_atm', math.nan))
     if not 0.0 <= m_atm < math.inf:
         return thresh
     return min(thresh, THIN_THRESHOLD_FRAC * max(m_atm, m_stop))

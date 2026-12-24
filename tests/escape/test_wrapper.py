@@ -24,6 +24,7 @@ Related documentation:
 from __future__ import annotations
 
 import math
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -1207,7 +1208,7 @@ def test_run_escape_zephyrus_zeroes_elemental_rates_when_unfract_raises():
         patch('proteus.escape.wrapper.calc_unfract_fluxes') as mock_unfract,
     ):
         mock_unfract.side_effect = ValueError('unfractionated path broken')
-        run_escape(config, hf_row, dt=0.0, stellar_track=None)
+        run_escape(config, hf_row, dt=1.0, stellar_track=None)
 
     # esc_rate_total picks up the mocked EL_escape return value, NOT 0.0.
     # Discrimination guard: separating the bulk-rate assignment from the
@@ -1496,155 +1497,140 @@ def test_run_escape_cumulative_matches_the_mass_actually_removed():
     assert hf['esc_step_kg'] < 0.2 * 2.0e23
 
 
-@pytest.mark.physics_invariant
-def test_escape_dt_limit_puts_an_unchanged_rate_exactly_at_the_cap():
-    """The limit must be the step length that places the same escape rate on the
-    cap, measured against the reservoir the overshooting step drew on.
+def _drain(rate_of, max_frac, t_end, mass, dt):
+    """Mass [kg] left in the reservoir after ``t_end`` [yr], and the requests of all steps.
 
-    This is a round trip: cap a deliberate overshoot, shorten the step by the
-    returned limit, then re-run the same rate over the shorter step and require
-    the requested fraction to land on the cap. Pinning the round trip rather
-    than the formula means an inverted ratio, which would lengthen the step, is
-    caught by the invariant itself. The reservoir is held fixed here so the
-    round trip isolates the formula; what an unchanged rate does once the loss
-    has drawn the reservoir down is pinned separately.
+    ``rate_of`` maps the reservoir mass [kg] to the escape rate [kg yr-1]. The first step is
+    ``dt`` [yr], and every later one 100 yr or the escape limit, whichever is shorter.
     """
-    from proteus.escape.wrapper import (
-        ESCAPE_STEP_MAX_FRAC,
-        escape_dt_limit,
-        limit_escape_step,
-    )
+    from proteus.escape.wrapper import escape_dt_limit, limit_escape_step
     from proteus.utils.constants import element_list, secs_per_year
 
-    dt = 1.0e4  # yr
-    escapable = 8.0e22  # kg
-    rate = 2.0e23 / (secs_per_year * dt)  # asks for 2.5x the reservoir
-
-    hf = {f'{e}_kg_atm': 0.0 for e in element_list}
-    hf['H_kg_atm'] = escapable
-    hf['esc_rate_total'] = rate
-
-    limit_escape_step(hf, dt, 'outgas')
-    frac = float(hf['esc_clamp_frac'])
-    assert frac > ESCAPE_STEP_MAX_FRAC  # the step really did overshoot
-
-    dt_next = escape_dt_limit(frac, dt)
-    # The limit shortens the step; an inverted ratio would return 1.0e5 yr.
-    assert 0.0 < dt_next < dt
-
-    # Same rate, same reservoir, shorter step: now exactly at the cap.
-    hf_next = {f'{e}_kg_atm': 0.0 for e in element_list}
-    hf_next['H_kg_atm'] = escapable
-    hf_next['esc_rate_total'] = rate
-    applied = limit_escape_step(hf_next, dt_next, 'outgas')
-
-    assert hf_next['esc_clamp_frac'] == pytest.approx(ESCAPE_STEP_MAX_FRAC, rel=1e-9)
-    # Boundedness holds at the limit: the loss still cannot exceed the reservoir.
-    assert applied == pytest.approx(ESCAPE_STEP_MAX_FRAC * escapable, rel=1e-9)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_shortened_steps_run_a_reservoir_down_rather_than_emptying_it():
-    """Under an unchanged rate the shortened step must keep the loss bounded by
-    the cap on every step, so an escape rate far larger than the reservoir
-    drains it over many steps instead of removing it in one.
-
-    The capped step takes ``max_frac`` of the reservoir it was sized against, so
-    the next request, measured against what is left, settles at the fixed point
-    ``max_frac / (1 - max_frac)``. That is above the cap, which is why the cap
-    keeps binding and the step keeps shortening. Edge case: a rate asking for
-    2.5 times the whole reservoir on the first step.
-    """
-    from proteus.escape.wrapper import (
-        ESCAPE_STEP_MAX_FRAC,
-        escape_dt_limit,
-        limit_escape_step,
-    )
-    from proteus.utils.constants import element_list, secs_per_year
-
-    cap = ESCAPE_STEP_MAX_FRAC
-    fixed_point = cap / (1.0 - cap)
-
-    dt = 1.0e4  # yr
-    escapable = 8.0e22  # kg
-    rate = 2.5 * escapable / (secs_per_year * dt)  # asks for 2.5x the reservoir
-
-    fracs, steps = [], []
-    for _ in range(6):
+    time, fracs = 0.0, []
+    while time < t_end:
+        dt = min(dt, t_end - time)
         hf = {f'{e}_kg_total': 0.0 for e in element_list}
-        hf['H_kg_total'] = escapable
-        hf['esc_rate_total'] = rate
-        applied = limit_escape_step(hf, dt, 'bulk')
-        fracs.append(float(hf['esc_clamp_frac']))
-        steps.append(dt)
-        # Boundedness on every step, which is the property the cap exists for.
-        assert applied == pytest.approx(cap * escapable, rel=1e-9)
-        dt = min(dt, escape_dt_limit(fracs[-1], dt))
-        escapable -= applied
-
-    # The first step overshoots hugely; from the second on the request sits at
-    # the fixed point, above the cap, so the limiter never stops working.
-    assert fracs[0] == pytest.approx(2.5, rel=1e-9)
-    for frac in fracs[1:]:
-        assert frac == pytest.approx(fixed_point, rel=1e-9)
-        assert frac > cap
-    # Discrimination: holding the reservoir fixed would land every later request
-    # on the cap itself, and 1/3 differs from 1/4 by a third of the cap.
-    assert abs(fixed_point - cap) > 0.3 * cap
-    # The step shortens monotonically rather than recovering and overshooting.
-    assert all(b < a for a, b in zip(steps, steps[1:]))
-    assert 0.0 < applied <= escapable
+        hf['H_kg_total'], hf['esc_rate_total'] = mass, rate_of(mass) / secs_per_year
+        asked = rate_of(mass) * dt
+        mass -= limit_escape_step(hf, dt, 'bulk', max_frac=max_frac)
+        fracs.append(hf['esc_clamp_frac'])
+        time += dt
+        dt = min(100.0, escape_dt_limit(asked, mass, dt, max_frac))
+        assert len(fracs) < 2000
+    return mass, np.array(fracs)
 
 
-@pytest.mark.unit
-def test_escape_dt_limit_is_inert_within_the_cap_and_on_bad_input():
-    """A step that stayed within the cap must impose no limit, and neither must
-    a degenerate request, so the controller is never pinned short by a value it
-    cannot interpret.
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('first', [5.0, 100.0])
+@pytest.mark.parametrize('max_frac', [0.25, 0.10, 0.05])
+def test_a_constant_rate_empties_the_reservoir_in_a_straight_line(max_frac, first):
+    """Analytical limit: a constant rate R lowers the reservoir by R t, for every cap.
 
-    Covers the boundary (a request sitting exactly at the cap is not an
-    overshoot), a zero-loss step, and the non-finite and non-positive inputs a
-    failed solve can produce.
+    The reservoir lasts 200 yr. A first step of 5 yr is within the cap. One of 100 yr asks for
+    f = 0.5 and removes the cap c: the loss is late by 100 (1 - c / f) yr, and no later step
+    adds to that. The later requests sit on the cap.
     """
-    import math
+    mass, life = 8.0e22, 200.0  # [kg], [yr]
+    late = max(0.0, first - max_frac * life)  # [yr]
+    left, fracs = _drain(lambda _: mass / life, max_frac, 0.99 * life, mass=mass, dt=first)
+    assert fracs[0] == pytest.approx(first / life, rel=1e-9)
+    assert left == pytest.approx((0.01 + late / life) * mass, rel=1e-9)
+    np.testing.assert_allclose(fracs[1:-1], max_frac, rtol=1e-9)
 
-    from proteus.escape.wrapper import ESCAPE_STEP_MAX_FRAC, escape_dt_limit
 
-    dt = 1.0e3
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_rate_that_falls_with_the_reservoir_decays_exponentially_for_every_cap():
+    """Analytical limit: a rate M / tau leaves M0 exp(-t / tau), up to the error of a step.
 
-    assert math.isinf(escape_dt_limit(0.0, dt))
-    assert math.isinf(escape_dt_limit(1.9e-05, dt))
-    # Boundary is inclusive: exactly at the cap is not an overshoot.
-    assert math.isinf(escape_dt_limit(ESCAPE_STEP_MAX_FRAC, dt))
-    assert math.isinf(escape_dt_limit(float('nan'), dt))
+    A step that removes the share f multiplies the mass by 1 - f in the time f tau, so
+    ln(M / M0) = (t / tau) ln(1 - f) / f. No f is above the cap c, so ln(M / M0) lies between
+    -t / tau and (t / tau) ln(1 - c) / c: at 3 tau and c = 0.25, -3 and -3.45. The limit takes
+    the rate before the step, so f follows c (1 - f) and settles at c / (1 + c).
+    """
+    mass, tau, n_tau = 8.0e22, 0.05, 3.0  # [kg], [yr], [1]
+    decay = {}
+    for cap in (0.25, 0.10, 0.05):
+        left, fracs = _drain(lambda m: m / tau, cap, n_tau * tau, mass=mass, dt=0.9 * cap * tau)
+        decay[cap] = np.log(left / mass)
+        assert n_tau * np.log1p(-cap) / cap <= decay[cap] <= -n_tau
+        assert fracs.max() <= cap
+        assert fracs[-2] == pytest.approx(cap / (1.0 + cap), rel=1e-4)
+    # The error falls with the cap.
+    assert decay[0.25] < decay[0.10] < decay[0.05]
 
-    # A real overshoot with a degenerate step imposes nothing, because there is
-    # no step length to scale down from.
-    assert math.isinf(escape_dt_limit(4.0, 0.0))
-    assert math.isinf(escape_dt_limit(4.0, -1.0))
-    assert math.isinf(escape_dt_limit(4.0, float('inf')))
 
-    # Just past the cap it engages, and mildly: a 1% overshoot must not collapse
-    # the step, which a naive "halve it" rule would.
-    mild = escape_dt_limit(ESCAPE_STEP_MAX_FRAC * 1.01, dt)
-    assert mild == pytest.approx(dt / 1.01, rel=1e-9)
-    assert mild > 0.9 * dt
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('max_frac', [0.25, 0.10, 0.05])
+def test_a_rate_that_jumps_is_above_the_cap_for_one_step(max_frac):
+    """The limit comes from the last rate, so a rate that rises 200 times is cut on 1 step."""
+    mass, slow = 8.0e22, 4.0e18  # [kg], [kg yr-1]
+    left, fracs = _drain(
+        lambda m: slow if m == mass else 200.0 * slow, max_frac, 150.0, mass=mass, dt=20.0
+    )
+    assert fracs[0] == pytest.approx(0.001, rel=1e-9) and fracs[1] > 1.0
+    np.testing.assert_allclose(fracs[2:-1], max_frac, rtol=1e-9)
+    # 20 yr at the slow rate, 100 yr that lose the cap, and 30 yr at the fast rate.
+    assert left == pytest.approx(
+        0.999 * mass * (1.0 - max_frac) - 30.0 * 200.0 * slow, rel=1e-9
+    )
+
+
+@pytest.mark.physics_invariant
+def test_the_limit_is_the_time_to_remove_the_cap_from_the_mass_left():
+    """cap x mass left / rate: it falls as the rate rises and with the mass left."""
+    from proteus.escape.wrapper import escape_dt_limit
+
+    # A step of 10 yr on 100 kg that asked for 5, 25 and 250 kg and left 95, 75 and 75 kg.
+    for asked, left, expected in ((5.0, 95.0, 47.5), (25.0, 75.0, 7.5), (250.0, 75.0, 0.75)):
+        assert escape_dt_limit(asked, left, 10.0) == pytest.approx(expected, rel=1e-12)
+    limits = np.array([escape_dt_limit(a, 75.0, 10.0) for a in np.geomspace(1e-12, 1e4, 60)])
+    assert np.all(np.isfinite(limits)) and np.all(np.diff(limits) < 0.0)
+    assert escape_dt_limit(0.0, 100.0, 10.0) == np.inf
+
+
+@pytest.mark.physics_invariant
+def test_escape_dt_limit_is_positive_or_absent_for_every_input():
+    """The limit is above 0, or infinite without a readable request, reservoir or step.
+
+    The helpfile stores 0 for no limit, so a limit of 0 would be lost on a restart. An empty
+    reservoir, which a cap of 1 can leave, still gives a limit above 0.
+    """
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.escape.wrapper import escape_dt_limit
+
+    caps = st.floats(0.0, 1.0, exclude_min=True)
+
+    @settings(max_examples=300, deadline=None)
+    @given(asked=st.floats(), left=st.floats(), dt=st.floats(), cap=caps)
+    def check(asked, left, dt, cap):
+        limit = escape_dt_limit(asked, left, dt, cap)
+        assert limit > 0.0
+        if not (0.0 < asked < np.inf and abs(left) < np.inf and 0.0 < dt < np.inf):
+            assert limit == np.inf
+
+    check()
+    # A float32 input must not turn the limit into a float32, in which it is 0.
+    for one in (1.0, np.float32(1.0), np.float64(1.0)):
+        assert float(escape_dt_limit(4.0, 0.0, one, 1.0)) == sys.float_info.min
+        assert float(escape_dt_limit(4.0, -1.0, one, 1.0)) == sys.float_info.min
+        assert float(escape_dt_limit(4.0, 0.0, 1.0, one)) == sys.float_info.min
+    for bad in ((np.nan, 1.0, 1.0), (np.inf, 1.0, 1.0), (1.0, np.nan, 1.0), (1.0, 1.0, np.nan)):
+        assert escape_dt_limit(*bad) == np.inf
 
 
 @pytest.mark.unit
 def test_run_escape_publishes_the_step_limit_and_clears_it_again():
-    """A capped step must hand the interior a shorter next step, and a step that
-    stays within the cap must withdraw that request, so one overshoot does not
-    pin the controller short for the rest of the run.
-
-    Both directions are exercised on the same interior object, because the
-    failure that matters is a stale limit surviving a healthy step.
-    """
-    from proteus.escape.wrapper import ESCAPE_STEP_MAX_FRAC, run_escape
+    """Reuse one interior, so a limit left by the step before is seen."""
+    from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
     dt = 1.0e4
+    cap = 0.1  # not the default, so the limit has to read it from the config
     escapable = 8.0e22
 
     def _fresh_hf(rate):
@@ -1661,7 +1647,7 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
     config.escape.module = 'dummy'
     config.escape.effective_reservoir = 'outgas'
     config.outgas.mass_thresh = 1.0e10
-    config.escape.step_max_frac = 0.25
+    config.escape.step_max_frac = cap
     config.escape.step_dt_floor_frac = 1.0e-3
 
     interior_o = SimpleNamespace(escape_dt_limit=float('inf'))
@@ -1673,18 +1659,123 @@ def test_run_escape_publishes_the_step_limit_and_clears_it_again():
 
     assert np.isfinite(interior_o.escape_dt_limit)
     assert 0.0 < interior_o.escape_dt_limit < dt
-    # Discrimination guard: the limit is the cap-over-request share of the step,
-    # 0.25/2.5 = 0.1, so a rule that merely halved dt would give 5.0e3 yr.
-    assert interior_o.escape_dt_limit == pytest.approx(
-        dt * ESCAPE_STEP_MAX_FRAC / 2.5, rel=1e-6
-    )
+    # The step asked for 2.5 of the reservoir and left 1 - cap of it.
+    assert interior_o.escape_dt_limit == pytest.approx(dt * cap * (1.0 - cap) / 2.5, rel=1e-6)
 
-    # A healthy step withdraws it again.
-    calm_rate = 1.9e-05 * escapable / (secs_per_year * dt)
+    # A loss below the cap sets a limit too.
+    calm_rate = 0.08 * escapable / (secs_per_year * dt)
     config.escape.dummy.rate = calm_rate
     run_escape(config, _fresh_hf(calm_rate), dt=dt, interior_o=interior_o)
+    assert interior_o.escape_dt_limit == pytest.approx(dt * cap * 0.92 / 0.08, rel=1e-9)
 
-    assert np.isinf(interior_o.escape_dt_limit)
+    # A step that escape refuses has no rate to follow: too little gas, an unreadable
+    # reservoir, an unreadable rate, and no rate.
+    for held, rate in (
+        (1.0e9, over_rate),
+        (np.nan, over_rate),
+        (escapable, np.nan),
+        (escapable, 0.0),
+    ):
+        refused = _fresh_hf(rate)
+        refused['H_kg_atm'] = refused['H_kg_total'] = held
+        config.escape.dummy.rate = rate
+        interior_o.escape_dt_limit = 1.0
+        run_escape(config, refused, dt=dt, interior_o=interior_o)
+        assert refused['esc_rate_total'] == refused['esc_step_kg'] == 0.0
+        assert interior_o.escape_dt_limit == np.inf
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'reservoir, rate, thresh, gas, totals, trapped, limit',
+    [
+        # 7.2e16 kg H is left; the floor deletes the 8e15 kg S that escape leaves.
+        ('bulk', 2.0e16, 1e16, {}, {'H': 9.0e16, 'S': 1.0e16}, {}, 0.9),
+        # 6.4e16 kg H gas is left; the floor deletes S in the gas and 9.1e15 kg in the melt.
+        ('outgas', 1.62e16, 1e16, {'H': 8.0e16, 'S': 1.0e15}, {'H': 8.0e16, 'S': 1.01e16},
+         {}, 0.25 * 6.4 / 1.62),
+        # The loss is below the round-off of the 1e24 kg C in the interior.
+        ('outgas', 2.0e7, 1e6, {'H': 1.0e8}, {'H': 1.0e8, 'C': 1.0e24}, {}, 1.0),
+        # Escape cannot reach the trapped N.
+        ('bulk', 2.0e19, 1e10, {}, {'H': 1.0e20, 'N': 1.0e20}, {'N': 1.0e20}, 1.0),
+        # The step raises the O total of 0 to the trapped 3e19 kg, which is no gain of gas.
+        ('bulk', 2.0e19, 1e10, {}, {'H': 1.0e20}, {'O': 3.0e19}, 1.0),
+    ],
+    ids=['floor', 'floor and melt', 'large interior', 'trapped', 'total below trapped'],
+)  # fmt: skip
+def test_the_limit_counts_the_mass_that_escape_can_still_take(
+    reservoir, rate, thresh, gas, totals, trapped, limit
+):
+    """1 yr of loss takes 1/5 of H; the limit is 1/4 of the reachable mass left over the rate."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list, secs_per_year
+
+    config = MagicMock()
+    config.escape.module = 'dummy'
+    config.escape.effective_reservoir = reservoir
+    config.escape.dummy.rate = rate / secs_per_year
+    config.escape.step_max_frac = 0.25
+    config.outgas.mass_thresh = thresh
+    config.outgas.prevent_desaturation = False
+    config.params.stop.escape.p_stop = 1.0e5
+    kinds = {'atm': gas, 'total': totals, 'trapped': trapped, 'solid': trapped}
+    hf = {f'{e}_kg_{k}': v.get(e, 0.0) for e in element_list for k, v in kinds.items()}
+    hf['esc_kg_cumulative'] = 0.0
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
+    run_escape(config, hf, dt=1.0, interior_o=interior_o)
+    assert hf['H_kg_total'] == pytest.approx(0.8 * totals['H'], rel=1e-9)
+    assert hf['S_kg_total'] == 0.0
+    assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_wind_of_an_element_that_is_gone_sets_no_limit():
+    """A hydrogen wind of 2e19 kg/yr on 1e20 kg of oxygen without hydrogen sets no limit.
+
+    With 1e19 kg of hydrogen it takes all of it, and 1e20 kg is left; with 1e20 kg, 1.8e20 kg.
+    """
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list, secs_per_year
+
+    config = MagicMock()
+    config.escape.module = 'zephyrus'
+    config.escape.effective_reservoir = 'pxuv'
+    config.escape.step_max_frac = 0.25
+    config.outgas.mass_thresh = 1.0e10
+
+    def _hydrogen_wind(config, hf_row, *args, **kwargs):
+        rate = 2.0e19 / secs_per_year
+        hf_row.update({f'esc_rate_{e}': 0.0 for e in element_list})
+        hf_row.update(esc_rate_total=rate, esc_rate_H=rate)
+
+    for hydrogen, limit in ((0.0, np.inf), (1.0e19, 1.25), (1.0e20, 2.25)):
+        hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total')}
+        hf.update(O_kg_atm=1.0e20, O_kg_total=1.0e20, esc_kg_cumulative=0.0)
+        hf.update(H_kg_atm=hydrogen, H_kg_total=hydrogen)
+        interior_o = SimpleNamespace(escape_dt_limit=1.0)
+        with patch('proteus.escape.wrapper.run_escape_module', _hydrogen_wind):
+            run_escape(config, hf, dt=1.0, interior_o=interior_o)
+        assert hf['esc_step_kg'] == pytest.approx(min(hydrogen, 2.0e19), rel=1e-9)
+        assert interior_o.escape_dt_limit == pytest.approx(limit, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_request_on_the_cap_is_capped_without_a_warning(caplog):
+    """Round-off above the cap is cut off silently; a real excess gives the warning.
+
+    The step length is a difference of model times: at 1e9 yr a step of 0.11 yr has a
+    relative round-off of 1e-7, and at 1e10 yr of 1e-5.
+    """
+    from proteus.escape.wrapper import limit_escape_step
+    from proteus.utils.constants import secs_per_year
+
+    for excess, warnings in ((3e-15, 0), (1.0e-5, 0), (1.0e-3, 1)):
+        caplog.clear()
+        hf = {'H_kg_total': 1.0e20, 'esc_rate_total': 2.5e19 * (1.0 + excess) / secs_per_year}
+        assert limit_escape_step(hf, 1.0, 'bulk', max_frac=0.25) == pytest.approx(
+            2.5e19, rel=1e-15
+        )
+        assert [r.levelname for r in caplog.records] == ['WARNING'] * warnings
 
 
 @pytest.mark.physics_invariant
@@ -1980,7 +2071,7 @@ def test_crystallized_step_moves_the_same_mass_in_every_record():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_unreadable_reservoir_debits_nothing_and_credits_nothing():
+def test_unreadable_reservoir_debits_nothing_and_credits_nothing(caplog):
     """A reservoir left non-finite by an upstream failure must debit nothing and
     credit nothing, because the desiccation check exists to tell a wiped
     atmosphere apart from real escape and cannot do so if the wipe is credited.
@@ -2010,8 +2101,10 @@ def test_unreadable_reservoir_debits_nothing_and_credits_nothing():
     config.escape.step_dt_floor_frac = 1.0e-3
     config.outgas.mass_thresh = 1.0e10
 
-    run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
 
+    assert 'Escapable reservoir is not finite' in caplog.text  # the cause, not the rates
     assert hf['H_kg_total'] == pytest.approx(budget_kg, rel=1e-12)
     assert hf['esc_step_kg'] == pytest.approx(0.0, abs=1e-6)
     assert hf['esc_kg_cumulative'] == pytest.approx(0.0, abs=1e-6)
@@ -2191,8 +2284,8 @@ def test_step_cap_does_not_throttle_a_step_that_removes_nothing():
 
     assert allowed == pytest.approx(0.0, abs=1e-12)
     assert hf['esc_clamp_frac'] == pytest.approx(0.0, abs=1e-12)
-    # The throttle reads that fraction; zero must leave the next step unbounded.
-    assert not np.isfinite(escape_dt_limit(hf['esc_clamp_frac'], dt, max_frac=0.25))
+    # A loss of 0 leaves the next step unbounded.
+    assert not np.isfinite(escape_dt_limit(allowed, 0.5 * min_thresh, dt, max_frac=0.25))
     # The debit agrees: nothing is removed from any element total.
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     tgt = calc_new_elements(hf, dt, 'outgas', min_thresh=min_thresh, esc_mass=allowed)
@@ -2480,7 +2573,8 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
     reports a wind of pure hydrogen at 1e3 kg/s for 1000 yr, 3.16e13 kg. The
     whole-planet hydrogen total falls by that mass and oxygen keeps its total;
     the water that lost its hydrogen leaves its oxygen in the atmosphere, held
-    for the outgassing step as O2. The trapped hydrogen is not touched.
+    for the outgassing step as O2. The trapped hydrogen is not touched. The limit of
+    the next step counts the water that is left, without 1e20 kg of silicon vapour.
     """
     from proteus.escape.wrapper import run_escape
     from proteus.outgas.fractionated_debit import FROZEN_DEBIT_KEY as ATM_DEBIT_KEY
@@ -2500,6 +2594,8 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
             'O_kg_atm': m_o,
             'H_kg_total': m_h + 1e20,
             'O_kg_total': m_o + 9e20,
+            'Si_kg_atm': 1e20,
+            'Si_kg_total': 1e23,
         }
     )
 
@@ -2521,10 +2617,13 @@ def test_frozen_atmosphere_under_pxuv_loses_each_element_from_its_own_gases():
         outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),
     )
     before_h, before_o = row['H_kg_total'], row['O_kg_total']
+    interior_o = SimpleNamespace(escape_dt_limit=np.inf)
     with patch('proteus.escape.dispatcher.run_dispatcher', side_effect=fake_dispatch):
-        run_escape(config, row, dt=dt, atmosphere_only=True)
+        run_escape(config, row, dt=dt, atmosphere_only=True, interior_o=interior_o)
 
     lost = 1e3 * secs_per_year * dt
+    left = 1e20 - lost
+    assert interior_o.escape_dt_limit == pytest.approx(0.25 * left / lost * dt, rel=1e-9)
     assert before_h - row['H_kg_total'] == pytest.approx(lost, rel=1e-9)
     assert row['O_kg_total'] == pytest.approx(before_o, rel=1e-12)
     assert row['esc_step_kg'] == pytest.approx(lost, rel=1e-9)
@@ -2560,9 +2659,9 @@ def test_escaping_fractions_follow_the_rates_and_vanish_without_any():
 # ---- thin atmosphere: mass threshold, refused steps and the reported rate ----
 
 
-def _thin_case(p_stop, atm_kg, reservoir='outgas'):
-    """Config of the dummy planet with a stop at ``p_stop`` [bar] and a row with ``atm_kg``
-    of H, C and N (1:3:1) and 8 times that dissolved mass."""
+def _thin_case(p_stop, reservoir):
+    """Config of the dummy planet with a stop at ``p_stop`` [bar] and a row with 7e15 kg of
+    H, C and N (1:3:1) in the gas; with ``outgas`` 8 times that mass is dissolved."""
     from helpers import PROTEUS_ROOT
 
     from proteus.config import read_config_object
@@ -2573,7 +2672,9 @@ def _thin_case(p_stop, atm_kg, reservoir='outgas'):
     config.params.stop.escape.p_stop = p_stop
     config.escape.dummy.rate = 1.0e5
     config.escape.reservoir = reservoir
+    atm_kg = 7.0e15
     hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'total', 'solid')}
+    hf.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
     for e, share in {'H': 0.2, 'C': 0.6, 'N': 0.2}.items():
         hf[f'{e}_kg_atm'] = share * atm_kg
         hf[f'{e}_kg_total'] = share * atm_kg * (1.0 if reservoir == 'bulk' else 9.0)
@@ -2581,15 +2682,24 @@ def _thin_case(p_stop, atm_kg, reservoir='outgas'):
     return config, hf
 
 
+@pytest.mark.parametrize('module', ['dummy', 'zephyrus'])
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])
 @pytest.mark.physics_invariant
-def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
+def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
+    monkeypatch, reservoir, module
+):
     """7e15 kg of atmosphere, below mass_thresh, loses rate x dt with a stop at 0.001 bar,
-    and no element is deleted."""
+    no element is deleted, and each element reports its share of the rate."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list, secs_per_year
 
-    config, hf = _thin_case(1.0e-3, 7.0e15, reservoir)
+    config, hf = _thin_case(1.0e-3, reservoir)
+    if module == 'zephyrus':
+        pytest.importorskip('zephyrus')
+        monkeypatch.setattr('zephyrus.escape.EL_escape', lambda *a, **k: 1.0e5)
+        config.escape.module, config.escape.zephyrus.scheme = module, 'el'
+        hf.update(semimajorax=1.5e11, eccentricity=0.0, M_planet=5.97e24)
+        hf.update(R_xuv=6.5e6, F_xuv=1.0)
     before = sum(hf[f'{e}_kg_total'] for e in element_list)
     run_escape(config, hf, dt=100.0)
     asked = 1.0e5 * 100.0 * secs_per_year
@@ -2598,7 +2708,76 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(reservoir):
         asked, rel=1e-3
     )
     assert hf['esc_kg_floor_deleted'] == 0.0
-    assert hf['esc_rate_total'] == config.escape.dummy.rate
+    assert hf['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-15)
+    rates = {e: hf[f'esc_rate_{e}'] for e in element_list if hf[f'esc_rate_{e}'] != 0.0}
+    assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4}, rel=1e-12)
+
+
+@pytest.mark.parametrize('rate', [float('nan'), float('inf'), 1.0e305, -1.0, 0.0])
+@pytest.mark.physics_invariant
+def test_a_rate_that_removes_nothing_is_reported_as_zero(caplog, rate):
+    """A rate that is not finite, overflows over the step, is negative or is 0 takes no mass;
+    the bulk rate and every element rate are then 0, and all but a rate of 0 warn."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    object.__setattr__(config.escape.dummy, 'rate', rate)
+    before = {e: hf[f'{e}_kg_total'] for e in element_list}
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=1.0e4)
+    assert {e: hf[f'{e}_kg_total'] for e in element_list} == before
+    assert hf['esc_step_kg'] == hf['esc_kg_cumulative'] == hf['esc_clamp_frac'] == 0.0
+    assert {hf[f'esc_rate_{e}'] for e in ('total', *element_list)} == {0.0}
+    assert ('Escape removes nothing' in caplog.text) is (rate != 0.0)
+
+
+@pytest.mark.parametrize('frozen', [True, False])
+@pytest.mark.parametrize(
+    ('bulk', 'n', 'h'),
+    [(float('nan'), 1.0e5, 0.0), (-5.0, 1.0e5, 0.0), (1.0e5, 1.0e5, float('nan'))],
+)
+@pytest.mark.physics_invariant
+def test_one_unreadable_rate_of_a_fractionating_module_refuses_the_step(
+    monkeypatch, frozen, bulk, n, h
+):
+    """A bulk or element rate that is not finite, or a negative bulk rate, takes no mass, also
+    where the loss is the sum of the element rates; every reported rate is then 0."""
+    from proteus.escape import wrapper
+    from proteus.utils.constants import element_list
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    config.escape.module = 'zephyrus'
+    config.escape.zephyrus.scheme = 'dispatcher'
+    config.escape.reservoir = 'pxuv'
+    monkeypatch.setattr(
+        wrapper,
+        'run_escape_module',
+        lambda c, row, *a: row.update(esc_rate_total=bulk, esc_rate_N=n, esc_rate_H=h),
+    )
+    before = {e: hf[f'{e}_kg_total'] for e in element_list}
+    wrapper.run_escape(config, hf, dt=100.0, atmosphere_only=frozen)
+    assert {e: hf[f'{e}_kg_total'] for e in element_list} == before
+    assert hf['esc_step_kg'] == hf['esc_clamp_frac'] == 0.0
+    assert {hf[f'esc_rate_{e}'] for e in ('total', *element_list)} == {0.0}
+
+
+@pytest.mark.physics_invariant
+def test_run_escape_checks_the_loss_against_the_rate_it_reports(monkeypatch):
+    """A step sized at twice rate x dt stops the run before the loss is credited."""
+    from proteus.escape import wrapper
+
+    config, hf = _thin_case(1.0e-3, 'outgas')
+    monkeypatch.setattr(
+        wrapper,
+        'limit_escape_step',
+        lambda row, dt, *a, **k: (
+            row.update(esc_clamp_frac=0.1) or 2.0 * wrapper.requested_loss(row, dt)
+        ),
+    )
+    with pytest.raises(RuntimeError, match='above the reported rate'):
+        wrapper.run_escape(config, hf, dt=100.0)
+    assert hf['esc_kg_cumulative'] == 0.0
 
 
 @pytest.mark.parametrize('reservoir', ['outgas', 'bulk'])
@@ -2609,8 +2788,7 @@ def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
-    config, hf = _thin_case(3.0, 7.0e15, reservoir)
-    hf.update({f'esc_rate_{e}': 7.0 for e in element_list})  # rates of the step before
+    config, hf = _thin_case(3.0, reservoir)
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
         run_escape(config, hf, dt=100.0)
@@ -2636,6 +2814,12 @@ def test_a_refused_escape_step_reports_a_zero_rate(reservoir, caplog):
         (1.6e16, 1.0e6, 0.5, False),
         (0.0, 0.0, 0.0, True),
         (1.0e12, 0.0, 0.0, False),  # mass left at a reported rate of 0
+        (1.0e12, float('nan'), 0.1, False),
+        (1.0e12, float('inf'), 0.1, False),
+        (float('nan'), 1.0e6, 0.1, False),
+        (float('-inf'), 1.0e6, 0.1, False),
+        (1.0, 1.0e6, float('nan'), False),
+        (0.0, 1.0e6, float('inf'), False),
     ],
 )
 @pytest.mark.physics_invariant
@@ -2649,4 +2833,4 @@ def test_a_loss_above_the_reported_rate_stops_the_run(step_kg, rate, clamp, ok):
     else:
         with pytest.raises(RuntimeError, match='above the reported rate'):
             check_reported_loss(hf, 1.0e3, 0.25, before_kg=1.0e20)
-    assert hf['esc_step_kg'] == step_kg
+    assert hf['esc_step_kg'] == pytest.approx(step_kg, nan_ok=True)

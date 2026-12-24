@@ -130,9 +130,8 @@ def test_desiccation_follows_the_mass_threshold_of_a_thin_atmosphere(
     hf_row.update(H_kg_total=reachable + trapped, H_kg_solid=trapped, H_kg_trapped=trapped)
     hf_row.update(M_atm=reachable, R_int=6.284777e6, gravity=10.091238)
     before = dict(hf_row)
-    if trapped and reachable < 1e13:
-        reachable = hf_row['H_kg_total'] - trapped  # round-off of the sum
-        assert reachable == pytest.approx(before['M_atm'], rel=1e-3)
+    if trapped and reachable < 1e13:  # round-off of the sum
+        assert hf_row['H_kg_total'] - trapped == pytest.approx(reachable, rel=1e-3)
     assert check_desiccation(config, hf_row) is desiccated
     assert hf_row == before
 

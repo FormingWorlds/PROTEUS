@@ -61,6 +61,13 @@ def _step(config, hf, rate, dt, **kwargs):
     return hf['esc_step_kg']
 
 
+def _seed(hf, rate, state=RATE_EXCHANGING, shares=SHARES):
+    """Let the row before report ``rate`` [kg s-1], split by ``shares``, for the atmosphere
+    ``state``."""
+    hf.update({f'esc_rate_{e}': rate * shares.get(e, 0.0) for e in element_list})
+    hf.update(esc_rate_total=rate, esc_rate_state=state)
+
+
 def _set_module_rates(monkeypatch, rates):
     """Replace the escape module by one that gives ``rates`` {element: kg s-1}."""
 
@@ -76,9 +83,9 @@ def _total(hf):
 
 
 def _escaped(step_rate, rate, times):
-    """Escaped mass [kg] over ``times`` [yr] for ``rate(t)``, after a step of length 0."""
+    """Escaped mass [kg] over ``times`` [yr] for ``rate(t)``, from a row with ``rate(times[0])``."""
     config, hf = _planet(step_rate)
-    _step(config, hf, rate(times[0]), 0.0)
+    _seed(hf, rate(times[0]))
     for t0, t1 in zip(times[:-1], times[1:]):
         _step(config, hf, rate(t1), t1 - t0)
     return hf['esc_kg_cumulative']
@@ -167,7 +174,7 @@ def test_the_booked_mass_lies_between_the_two_rates(start, end, dt, frozen, rese
     element totals lose the booked mass; the row reports the end rate."""
     config, hf = _planet()
     config.escape.reservoir = reservoir
-    _step(config, hf, start, 0.0, atmosphere_only=frozen)
+    _seed(hf, start, RATE_FROZEN if frozen else RATE_EXCHANGING)
     before = _total(hf)
     booked = _step(config, hf, end, dt, atmosphere_only=frozen)
 
@@ -192,8 +199,7 @@ def test_each_element_loses_its_own_mean_rate_under_the_dispatcher(monkeypatch):
     config.escape.reservoir = 'pxuv'
     start, end = {'H': 3.0e5, 'O': 1.0e5}, {'H': 1.0e5, 'O': 5.0e5}
 
-    _set_module_rates(monkeypatch, start)
-    run_escape(config, hf, dt=0.0)
+    _seed(hf, 4.0e5, shares={e: r / 4.0e5 for e, r in start.items()})
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     _set_module_rates(monkeypatch, end)
     run_escape(config, hf, dt=1.0e5)
@@ -210,7 +216,7 @@ def test_the_atmosphere_of_a_frozen_mantle_loses_what_a_rate_falling_to_zero_boo
     """Escape stops within the step (end rate 0): the frozen atmosphere shrinks by the booked
     mass, as the element totals do."""
     config, hf = _planet()
-    _step(config, hf, 2.0e7, 0.0, atmosphere_only=True)
+    _seed(hf, 2.0e7, RATE_FROZEN)
     before = _total(hf)
     booked = _step(config, hf, 0.0, 1.0e5, atmosphere_only=True)
     assert booked == pytest.approx(1.0e7 * 1.0e5 * secs_per_year, rel=1e-12)
@@ -246,7 +252,7 @@ def test_gas_that_returns_after_a_bare_step_escapes_at_its_end_rate():
     reports no rate, and gas that returns later escapes at dt r_end, not at half of it."""
     # The threshold is 1e16 kg with the default stop at 3 bar; the melt keeps every element.
     config, hf = _planet(atm_kg=1.2e16, dissolved=1.0e3)
-    _step(config, hf, 1.0e10, 0.0)
+    _seed(hf, 1.0e10)
     booked = _step(config, hf, 1.0e10, 1.0e3)
     assert booked == pytest.approx(0.25 * 1.2e16, rel=1e-6)
     for e, share in SHARES.items():
@@ -268,8 +274,7 @@ def test_an_end_rate_that_is_not_finite_never_enters_the_mean(monkeypatch, bad):
     """Such a step books nothing and marks its row as without a rate, so the next step uses
     its end rate alone."""
     config, hf = _planet()
-    _set_module_rates(monkeypatch, {'H': 1.0e6})
-    run_escape(config, hf, dt=0.0)
+    _seed(hf, 1.0e6, shares={'H': 1.0})
     before = _total(hf)
     _set_module_rates(monkeypatch, {'H': bad})
     run_escape(config, hf, dt=1.0e4)
@@ -287,7 +292,7 @@ def test_a_row_before_that_claims_an_invalid_rate_is_refused(bad):
     """A row marked with a rate of the same atmosphere that is not finite, or negative, stops
     the run before anything changes."""
     config, hf = _planet()
-    _step(config, hf, 1.0e6, 0.0)
+    _seed(hf, 1.0e6)
     hf['esc_rate_total'] = bad
     row = dict(hf)
     with pytest.raises(ValueError, match='esc_rate_total'):

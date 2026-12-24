@@ -167,7 +167,7 @@ The run above has no escape. This second run takes the atmosphere of a molten pl
     proteus start --offline -c input/thin_atmosphere.toml
     ```
 
-3. Read the result:
+3. Compare the last row before escape starts (row 4) with the final row. `Time` is in yr, `P_surf` in bar and the masses are in kg:
 
     ```python
     import pandas as pd
@@ -176,7 +176,7 @@ The run above has no escape. This second run takes the atmosphere of a molten pl
     print(df[['Time', 'P_surf', 'M_atm', 'esc_kg_cumulative']].iloc[[4, -1]])
     ```
 
-The run ends with status 15, "Completed (volatiles escaped)". The pressure falls from 0.018 bar to 0.001 bar in 940 yr. Escape takes 8.3 $\times$ 10$^{17}$ kg, 9 times the first atmosphere, because the melt holds 9/10 of the volatiles and outgasses them as the atmosphere shrinks.
+The run ends with status 15, "Completed (volatiles escaped)". The pressure falls from about 0.018 bar to just below 0.001 bar in 940 yr. Escape takes about 8.3 $\times$ 10$^{17}$ kg, 9 times the first atmosphere, because the melt holds 9/10 of the volatiles and outgasses them as the atmosphere shrinks.
 
 The key `params.stop.time.minimum = 0` matters: with its default of 1000 yr the run goes on after it reaches the stop pressure. [The mass threshold of a thin atmosphere](../Explanations/outgas.md#the-mass-threshold-of-a-thin-atmosphere) explains how escape can reach such a low pressure.
 

@@ -260,6 +260,10 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
         hf_row[e + '_kg_total'] = solvevol_target[e]
 
 
+# Start pressure [bar] of a species that comes back into the solve with its element.
+P_RETURN = 1.0e-20
+
+
 def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | None:
     """
     Construct initial guess for CALLIOPE.
@@ -274,8 +278,9 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         Dictionary containing the target elemental inventories [kg]
     mass_thresh : float
         Minimum threshold for element mass [kg]. A species with an element other than O
-        whose target is below this gets a zero guess; any positive noble-gas target
-        returns None instead.
+        whose target is below this gets a zero guess, which takes it out of the solve. Once
+        every element is above it again, the species restarts from ``P_RETURN``. Any
+        positive noble-gas target returns None instead.
 
     Returns
     -------
@@ -326,6 +331,8 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         if is_zero:
             p_guess[s] = 0.0
             log.debug('    %s: guess set to zero' % s)
+        elif p_guess[s] == 0.0:
+            p_guess[s] = P_RETURN
 
     return p_guess
 

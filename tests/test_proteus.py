@@ -649,7 +649,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
     frame.loc[frame.index[-1], key] = remaining or 0
-    limit = {3: 123.125, 5: 0.0125}.get(remaining, 0.0)
+    limit = {3: 370.0 / 3.0, 5: 0.0125}.get(remaining, 0.0)
     frame.loc[frame.index[-1], 'escape_dt_limit'] = limit
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
@@ -966,6 +966,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
 
     p = _make_proteus_instance(tmp_path)
     p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
+    p.hf_row.update(esc_rate_total=1.0e5, esc_rate_H=9.0e4, esc_rate_N=1.0e4)
     p.hf_row['esc_rate_state'] = 1.0  # the next escape step must not use this row's rate
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
@@ -979,6 +980,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_rate_state'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
+    assert {v for k, v in p.hf_row.items() if k.startswith('esc_rate_')} == {0.0}
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 
 
@@ -4179,7 +4181,7 @@ def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
     assert p.finished_both is True
 
 
-@pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
+@pytest.mark.parametrize('fraction, saved', [(0.0, 0.0), (0.2, 100.0), (0.75, 25.0)])
 def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
     """Escape uses the interior duration even if the row ends on an impact."""
     from types import SimpleNamespace
@@ -4194,7 +4196,9 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         """Use a capped step before the impact to expose a stale limit."""
         calls.append((row['Time'], dt))
         request = fraction if row['Time'] == impact else 0.5
-        interior_o.escape_dt_limit = escape_dt_limit(request, dt, max_frac=0.25)
+        interior_o.escape_dt_limit = escape_dt_limit(
+            request, 1.0 - min(request, 0.25), dt, max_frac=0.25
+        )
 
     with (
         patch(
@@ -4213,7 +4217,7 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         )
     assert calls == [(400.0, 100.0), (impact, 100.0)]
     assert impact - calls[0][0] != calls[1][1]
-    assert p.hf_row['escape_dt_limit'] == saved
+    assert p.hf_row['escape_dt_limit'] == pytest.approx(saved, rel=1e-12, abs=0.0)
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):
@@ -5871,7 +5875,7 @@ _REMELT_THRESH = 7.0e17
 _REMELT_N = 1.5e18
 
 
-def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
+def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int, esc_rate: float):
     """Run the dummy configuration through a desiccated planet's slow remelt.
 
     The real dummy interior runs every step; around it, the melt fraction is held at
@@ -5881,6 +5885,7 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     rises to 0.50 in ``n_steps`` equal steps and holds for two more before the run
     stops. Trapping is switched on after loading: the loaded config refuses
     ``'front'`` without Aragog, and the remelt path reads no interior profile.
+    ``esc_rate`` is the dummy escape rate [kg s-1].
     """
     import proteus.interior_energetics.wrapper as interior_wrapper
     from proteus import Proteus
@@ -5895,6 +5900,7 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     config = runner.config
     config.outgas.trap_mode = 'front'
     config.outgas.mass_thresh = _REMELT_THRESH
+    config.escape.dummy.rate = esc_rate
     config.atmos_chem.module = None
     config.params.stop.solid.enabled = False
     config.params.stop.time.minimum = 0.0
@@ -5931,9 +5937,11 @@ def _remelting_desiccated_run(tmp_path, monkeypatch, n_steps: int):
     return runner, runner.hf_all, element_masses_from_species({'H2O': 3.6e19})
 
 
+# A rate of 1e-6 kg s-1 removes less than 1e5 kg in the run, below the 1e-12 of the checks.
+@pytest.mark.parametrize(('esc_rate', 'n_kept'), [(0.0, 1.0), (1.0e-6, 5.0 / 7.0)])
 @pytest.mark.physics_invariant
 def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, esc_rate, n_kept
 ):
     """A desiccated planet remelts from Phi = 0.30 to 0.50 in 16 steps through
     the main loop, each releasing less than mass_thresh. The released 2/7 of
@@ -5943,10 +5951,12 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     step on which a remelt returned mass. The run ends where 4 steps of 0.05
     end: the H and O totals as trapped at the start, 5/7 of the water still
     trapped, the rest outgassed into melt and atmosphere. The released N, 2/7 of
-    1.5e18 kg, stays below mass_thresh: once the remelt stops, the floor reads
-    that reachable N as depleted, as the desiccation gate does, and empties it
-    down to what is still locked, although the N total stays above mass_thresh."""
-    runner, hf, trapped = _remelting_desiccated_run(tmp_path, monkeypatch, n_steps=16)
+    1.5e18 kg, stays below mass_thresh. With an escape rate of 0 it stays on the
+    planet. With a loss, the floor empties it down to what is still locked on the
+    first step after the remelt, although the N total stays above mass_thresh."""
+    runner, hf, trapped = _remelting_desiccated_run(
+        tmp_path, monkeypatch, n_steps=16, esc_rate=esc_rate
+    )
     after = hf[np.isclose(hf['M_vol_initial'], 3.6e19 + _REMELT_N, rtol=1e-12)]
     # After the row that the test writes, the moles of melt and solid follow the masses.
     from proteus.utils.helper import eval_gas_mmw
@@ -5983,12 +5993,16 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
     h_reach = after['H_kg_atm'] + after['H_kg_liquid']
     assert ((h_reach > 0.0) & (h_reach < _REMELT_THRESH)).sum() >= 5
 
-    # The N released by the remelt is kept while it lasts, then floored to the
-    # locked 5/7 once it stops, its reachable mass below mass_thresh.
-    remelting = after[after['Phi_global'] < 0.5 - 1e-9]
+    remelting = after[after['trap_kg_returned'] > 0.0]  # the last of them at Phi = 0.5
+    assert len(remelting) == 16
     np.testing.assert_allclose(remelting['N_kg_total'], _REMELT_N, rtol=1e-12)
-    assert end['N_kg_total'] == pytest.approx(_REMELT_N * 5.0 / 7.0, rel=1e-9)
-    assert end['N_kg_atm'] + end['N_kg_liquid'] == pytest.approx(0.0, abs=1.0)
+    later = after.loc[remelting.index[-1] + 1 :]  # each step after the remelt, the first too
+    np.testing.assert_allclose(later['N_kg_total'], _REMELT_N * n_kept, rtol=1e-9)
+    assert len(later) == 2
+    reachable_n = _REMELT_N * (n_kept - 5.0 / 7.0)
+    assert end['N_kg_atm'] + end['N_kg_liquid'] == pytest.approx(reachable_n, rel=1e-9, abs=1.0)
+    booked = _REMELT_N * (1.0 - n_kept)
+    assert end['esc_kg_floor_deleted'] == pytest.approx(booked, rel=1e-9, abs=1.0)
     # Discrimination: the N total never falls below mass_thresh, so a floor on
     # the whole total would have kept the released 4.3e17 kg.
     assert end['N_kg_total'] > _REMELT_THRESH
@@ -6871,7 +6885,7 @@ def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     p = _make_resume_main_loop_proteus(tmp_path, interior_module=interior_module)
     p.config.outgas.module = 'atmodeller'
     p.config.planet.fO2_source = 'from_O_budget'
-    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.mass_thresh, p.config.params.stop.escape.p_stop = 1e16, 3.0
     p.config.outgas.T_floor = 0.0
     p.config.params.out.plot_mod = None
     p.config.params.out.archive_mod = None
