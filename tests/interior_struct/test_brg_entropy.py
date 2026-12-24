@@ -699,7 +699,9 @@ def _accretion_functions(tmp_path, monkeypatch, gradient=None, heat=None):
             tmp_path, monkeypatch, 'PALEOS:MgSiO3', None, None, config_edit=_accretion
         )
     names = ('nabla_ad_func', 'cp_silicate_func', 'cp_iron_func')
-    return [state.call_args.kwargs[name] for name in names]
+    functions = [state.call_args.kwargs[name] for name in names]
+    assert all(map(callable, functions)), dict(zip(names, functions))
+    return functions
 
 
 def test_the_accretion_gradient_falls_back_where_the_table_has_no_positive_value(
@@ -723,7 +725,6 @@ def test_the_accretion_heat_capacity_leaves_out_0_and_5000(tmp_path, monkeypatch
     450 J/kg/K of iron. A small positive value stays, and the 10 nodes that remain are enough."""
     heat = {(0, 0): 0.0, (3, 2): 5000.0, (0, 2): 0.5}
     *_, cp_iron = _accretion_functions(tmp_path, monkeypatch, heat=heat)
-    assert cp_iron is not None, '10 nodes with a valid cp make no table'
     assert cp_iron(10**9.5, 10**3.4) == pytest.approx(0.5, rel=1e-6)
     assert cp_iron(10**10.5, 10**3.3) == pytest.approx(865.0, rel=1e-6)
     # The next 2 states give 420 and 2965 J/kg/K when the nodes at 0 and 5000 stay in the table.
