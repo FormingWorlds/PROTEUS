@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ import pytest
 from calliope.solubility import SolubilityS2
 
 from proteus.config._outgas import Calliope, LidSeal
+from proteus.outgas import lid_seal
 from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import BRANCH_REMELT
 from proteus.outgas.lid_seal import (
@@ -1461,7 +1463,8 @@ def test_the_s2_fraction_follows_the_square_root_law_to_a_vanishing_pressure():
     cfg = _config(solubility=True)
     bar, pressures = dict.fromkeys(gas_list, 1.0), (1.0e-2, 1.0e-20, 1.0e-22, 1.0e-40)
     x = [equilibrium_fractions(cfg, bar | {'S2': p}, 2.0, T_SEAL, 2.0)['S2'] for p in pressures]
-    assert x[0] == pytest.approx(1e-6 * SolubilityS2()(1.0e-2, T_SEAL, 2.0), rel=1e-15, abs=0.0)
+    law = SolubilityS2(fO2_model='sastre27')
+    assert x[0] == pytest.approx(1e-6 * law(1.0e-2, T_SEAL, 2.0), rel=1e-15, abs=0.0)
     assert x[1:] == pytest.approx([1e-9 * x[0], 1e-10 * x[0], 1e-19 * x[0]], rel=1e-12, abs=0.0)
 
 
@@ -1931,3 +1934,16 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
         )
     assert solve.call_count == int(not sealed)
     assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer, other', [('fischer', 'sastre27'), ('sastre27', 'fischer')])
+def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch, buffer, other):
+    """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, whatever the library default."""
+    from proteus.interior_chem import redox
+
+    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
+    law = runpy.run_path(lid_seal.__file__)['_LAW']['S2']
+    held = law(1.0, 1500.0, 2.0)
+    assert held == pytest.approx(SolubilityS2(fO2_model=buffer)(1.0, 1500.0, 2.0), rel=1e-12)
+    assert held != pytest.approx(SolubilityS2(fO2_model=other)(1.0, 1500.0, 2.0), rel=0.05)
