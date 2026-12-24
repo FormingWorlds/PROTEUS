@@ -506,7 +506,7 @@ _LID = {'lid_weight': 1.0, 'lid_conductance': 0.2, 'lid_T_base': 1600.0, 'lid_T_
     [
         (None, {}),
         ({}, _LID),
-        (_LID, {'lid_weight': 0.0}),
+        (_LID | {'lid_weight': 0.1}, {'lid_weight': 0.0}),
         (_LID, {'lid_conductance': 0.02}),
         (_LID | {'lid_weight': 0.1}, {}),
         ({'n_impacts_applied': 1}, {'n_impacts_applied': 2}),
