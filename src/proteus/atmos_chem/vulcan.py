@@ -642,14 +642,15 @@ def run_vulcan(
         }
         if not conden:
             log.warning(f"Network '{network_file}' has no condensation VULCAN supports")
-        else:
-            log.info(
-                f'    VULCAN condenses {", ".join(conden)}; the evolution does not see this'
-            )
     elif vcfg.use_settling:
         log.warning('VULCAN settling has no effect without condensation')
-    vcfg.start_conden_time = 1e10
+    vcfg.start_conden_time = 1e10  # model time [s]
     vcfg.stop_conden_time = 1e10
+    if conden:
+        log.info(
+            f'    VULCAN condenses {", ".join(conden)} from a model time of '
+            f'{vcfg.start_conden_time:.0e} s on; the evolution does not see this'
+        )
     vcfg.condense_sp = list(conden.keys())
     vcfg.non_gas_sp = list(conden.values())
     vcfg.r_p = {conden[gas]: config.atmos_chem.vulcan.r_p for gas in conden}  # (cm)

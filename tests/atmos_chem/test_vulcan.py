@@ -1369,10 +1369,13 @@ def test_run_vulcan_condenses_every_supported_gas_of_the_network(tmp_path, monke
         tmp_path, monkeypatch, NETWORK_FILES['SNCHO', True], _NETWORK_WITH_CONDENSATION
     )
 
-    result, vcfg, _ = _run(tmp_path, config, _make_mock_hf_row(year=650.0))
+    with patch('proteus.atmos_chem.vulcan.log') as mock_log:
+        result, vcfg, _ = _run(tmp_path, config, _make_mock_hf_row(year=650.0))
 
     assert result is True
     assert vcfg.condense_sp == ['S8', 'H2O']
+    said = [str(c.args[0]) for c in mock_log.info.call_args_list if 'condenses' in str(c)]
+    assert len(said) == 1 and 'S8, H2O from a model time of 1e+10 s on' in said[0]
     assert vcfg.non_gas_sp == ['S8_l_s', 'H2O_l_s']
     assert vcfg.r_p == pytest.approx({'S8_l_s': 2.5e-4, 'H2O_l_s': 2.5e-4}, rel=1e-12)
     assert vcfg.rho_p == pytest.approx({'S8_l_s': 2.07, 'H2O_l_s': 1.0}, rel=1e-12)
