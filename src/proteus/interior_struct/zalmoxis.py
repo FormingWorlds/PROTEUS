@@ -226,15 +226,19 @@ def _structure_cache_key(config):
     -------
     tuple
         Structural determinants of the interior solve. Built from the
-        total planet mass and core/mantle fractions, all of which are
-        fixed for a given planet across a trajectory, so the seed is
+        total planet mass, the core/mantle fractions and the EOS of each
+        layer, fixed for a given planet across a trajectory, so the seed is
         reused within one planet's evolution but never shared between
         two different planets solved in the same process.
     """
+    zc = config.interior_struct.zalmoxis
     return (
         config.planet.mass_tot,
         config.interior_struct.core_frac,
-        config.interior_struct.zalmoxis.mantle_mass_fraction,
+        zc.mantle_mass_fraction,
+        zc.core_eos,
+        zc.mantle_eos,
+        zc.ice_layer_eos,
     )
 
 
@@ -3479,23 +3483,13 @@ def zalmoxis_solver(
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable
     )
     _tf_effective = None if _drop_callable else temperature_function
-    if _drop_callable:
-        log.debug(
-            'Structure-solve T source: temperature_arrays via the Zalmoxis '
-            'JAX path; external callable withheld for this call.'
-        )
+    if _use_jax_active and temperature_arrays is not None:
+        _source = 'temperature_arrays'
     elif temperature_function is not None:
-        log.debug(
-            'Structure-solve T source: %s.',
-            'temperature_arrays'
-            if _use_jax_active and temperature_arrays is not None
-            else 'external temperature_function',
-        )
+        _source = 'external temperature_function'
     else:
-        log.debug(
-            'Structure-solve T source: internal %r mode dispatch.',
-            config_params.get('temperature_mode'),
-        )
+        _source = f'internal {config_params.get("temperature_mode")!r} mode dispatch'
+    log.debug('Structure-solve T source: %s.', _source)
 
     if config.interior_struct.zalmoxis.global_miscibility:
         from zalmoxis.solver import solve_miscible_interior
@@ -3770,8 +3764,7 @@ def zalmoxis_solver(
 
         _r_ref, _T_ref = temperature_arrays
         _T_ref_cmb = float(_T_ref[0])
-        _core_eos = config.interior_struct.zalmoxis.core_eos
-        _mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+        _core_eos, _mantle_eos = map(_strip_fraction_tokens, _layers[:2])
         _mzf = config.interior_struct.zalmoxis.mushy_zone_factor
         _sol_f, _liq_f = (
             melt_funcs
