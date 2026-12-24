@@ -148,15 +148,23 @@ class Run:
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'module,loss,spin,dt',
-    [('aragog', ocean, 1.5, 300.0), ('spider', ocean, 1.5, 300.0), ('aragog', cold, 1.7, 1e5)],
+    'module,loss,spin,dt,first',
+    [
+        ('aragog', ocean, 1.5, 300.0, 100.0),
+        ('spider', ocean, 1.5, 300.0, 100.0),
+        ('aragog', cold, 1.7, 1e5, 100.0),
+        ('aragog', cold, 1.7, 1e5, 1.0),
+    ],
 )
 def test_repeated_step_gives_the_interior_the_energy_of_the_orbit(
-    monkeypatch, module, loss, spin, dt
+    monkeypatch, module, loss, spin, dt, first
 ):
     """The interior takes the energy that spin and orbit lose in the step, with the shape of
-    the last call, and nothing stays owed. The power of the call is wrong by more than 20 %."""
+    the last call, and nothing stays owed. The power of the call is wrong by more than 20 %.
+    A first substep of 1 yr is accepted with the Love numbers of the call, which a later
+    substep outdates."""
     run = Run(monkeypatch, loss, spin, 0.1, module)
+    run.tides.dt_yr = first
     call = run.interior.tides.copy()
     heat = run.plan(dt)
     power, lost = run.step(dt)
@@ -186,28 +194,21 @@ def test_kept_step_does_not_change_the_heat_by_a_bit(monkeypatch, module, age, d
     run.response.assert_not_called()
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('loss,spin,dt', [(cold, 1.7, 4.0), (ocean, 1.5, 300.0)])
-def test_second_tidal_call_within_a_step_keeps_the_heat(monkeypatch, loss, spin, dt):
-    """Above e = 0.9 a step can need harmonics that the last call lacks, and then calls the tide
-    again. The interior still takes the heat that the orbit loses, from the profile of the
-    last call. The trial of the step leaves the Love numbers of that call in place."""
+def second_call(monkeypatch, run, modes, love):
+    """Let the orbit step refuse the modes of the last call, and Obliqua return these modes and
+    Love numbers with another heating profile. Returns the list of the largest harmonics asked."""
     pytest.importorskip('juliacall')
-    run, plain = (Run(monkeypatch, loss, spin, 0.1) for _ in range(2))
     calls = []
 
     def check(_, spectra, orbit):
-        """Refuse the harmonics of the last call of the first run."""
-        if orbit is run.config.orbit and len(spectra[0][0]) == len(MODES):
+        if len(spectra[0][0]) < len(modes):
             raise hansen.HansenResponseError('missing harmonic')
 
     def run_obliqua(hf_row, dirs, interior, tides, config):
-        """Add a harmonic without loss and return twice the heat of the last call."""
         calls.append(config.orbit.obliqua.k_max)
         entry = tides.get('planet', 'star')
-        entry.nmk = np.vstack([MODES, (2, 2, 17)])
-        entry.LNk = np.append(entry.LNk, 1.0)
-        interior.tides[:] = 2 * plain.tides.call_heat
+        entry.nmk, entry.LNk = modes.copy(), love.copy()
+        interior.tides[:] = interior.tides[::-1].copy()
         return 0.1
 
     monkeypatch.setattr(orbit_mod, 'check_tidal_response', check)
@@ -215,25 +216,58 @@ def test_second_tidal_call_within_a_step_keeps_the_heat(monkeypatch, loss, spin,
     monkeypatch.setattr('proteus.orbit.common.kmin_kmax_for_e', lambda _: (-20, 40))
     run.config.orbit.planet_satellite_model = None
     vars(run.config.orbit.obliqua).update(n=[2], k_min='none', k_max='none')
+    return calls
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'loss,spin,dt,table',
+    [(cold, 1.7, 4.0, True), (ocean, 1.5, 300.0, True), (ocean, 1.5, 300.0, False)],
+    ids=['kept', 'repeated', 'repeated_without_table'],
+)
+def test_second_tidal_call_within_a_step_keeps_the_energy(monkeypatch, loss, spin, dt, table):
+    """Above e = 0.9 a step can need harmonics that the last call lacks, and then calls the tide
+    again. Here the second call returns 3 times the loss. The interior still takes the energy
+    that spin and orbit lose, with the shape of the last call. The trial of the step leaves the
+    Love numbers of that call in place."""
+    run = Run(monkeypatch, loss, spin, 0.1)
+    love = 3 * run.tides.get('planet', 'star').LNk
+    calls = second_call(monkeypatch, run, np.vstack([MODES, (2, 2, 17)]), np.append(love, 1.0))
+    if not table:
+        monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: None)
     call = run.tides.call_heat.copy()
     heat = run.plan(dt)
     assert calls == [40]
     np.testing.assert_array_equal(run.tides.get('planet', 'star').nmk, MODES)
-    np.testing.assert_array_equal(heat, plain.plan(dt))
-    before = run.energy()
-    for planet in (run, plain):
-        interior = planet.interior
-        interior.dt = interior.tidal_dt_yr = dt
-        taken = tidal_power(interior.tides, LAYERS) * dt * secs_per_year
-        planet.row['step_dE_Q_tidal_J'] = taken
-        orbit_mod.evolve_orbit_star(planet.row, planet.config, {}, planet.tides, interior)
+    np.testing.assert_allclose(heat / call, heat[0] / call[0], rtol=1e-12)
+    before, taken = run.energy(), tidal_power(heat, LAYERS) * dt * secs_per_year
+    run.interior.dt = run.interior.tidal_dt_yr = dt
+    run.row['step_dE_Q_tidal_J'] = taken
+    orbit_mod.evolve_orbit_star(run.row, run.config, {}, run.tides, run.interior)
     assert calls == [40, 40]
     np.testing.assert_array_equal(run.tides.call_heat, call)
+    # The energy of the orbit has 1e12 times the energy of the step in its last digits
+    assert before - run.energy() == pytest.approx(taken, rel=1e-6)
     assert abs(run.row['tidal_heat_owed']) < 1e-9 * taken
-    # The power of the call changes by less than 2 % in a step that keeps the Love numbers
-    assert before - run.energy() == pytest.approx(taken, rel=0.02)
-    for key in ('semimajorax', 'eccentricity', 'axial_period'):
-        assert run.row[key] == pytest.approx(plain.row[key], rel=1e-9)
+    if not table or loss is cold:
+        # The power of the last call is wrong by a factor of 2 or more
+        assert taken > 2 * tidal_power(call, LAYERS) * dt * secs_per_year
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('spin,sampled_calls', [(1.5, 1), (1.7, 0)])
+def test_resonance_of_a_harmonic_from_a_second_tidal_call(monkeypatch, spin, sampled_calls):
+    """The last call lacks the harmonic m = 2, k = 3. When a second call within the step adds it,
+    the step at the 3:2 resonance uses the loss at the present rotation, and a step far from
+    the resonance keeps the Love numbers."""
+    run = Run(monkeypatch, cold, spin, 0.1)
+    entry = run.tides.get('planet', 'star')
+    calls = second_call(monkeypatch, run, MODES, entry.LNk)
+    others = np.any(MODES != (2, 2, 3), axis=1)
+    entry.nmk, entry.LNk = MODES[others], entry.LNk[others]
+    run.plan(4.0)
+    assert calls == [40]
+    assert run.response.call_count == sampled_calls
 
 
 @pytest.mark.physics_invariant
