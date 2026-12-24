@@ -7,7 +7,7 @@ a second leg resumes it from the helpfile.
 
 Contract clauses checked:
   - H2_miscible goes 0, 1, 0, and the run goes on past both changes
-  - each leg logs 1 warning, not 1 per step
+  - a leg in the state logs 1 warning, not 1 per step, and a leg after it logs none
   - the resumed run keeps the flag of the stored rows
 
 See also:
@@ -62,3 +62,6 @@ def test_a_miscible_run_goes_on_and_keeps_its_marks_after_a_resume(tmp_path):
     assert after['H2_miscible'].iloc[[0, -1]].tolist() == [1.0, 0.0]
     assert (np.diff(after['H2_miscible']) <= 0.0).all()  # the cooling run leaves it once
     assert after['T_magma'].iloc[-1] < after['T_magma'].iloc[0]
+
+    _, warned = _leg(tmp_path / 'run', 2.8e3, resume=True)  # resumed after the state ended
+    assert warned == []
