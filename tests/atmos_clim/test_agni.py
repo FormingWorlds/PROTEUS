@@ -556,6 +556,7 @@ class _FakeAtmosphere:
         self.tmp = [300.0]
         self.tmpl = [295.0, 305.0]
         self.pl = [1e4, 1e5]
+        self.p_toa = self.pl[0]
         self.p_boa = 1e5
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
@@ -2205,6 +2206,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         tmp=[300.0],
         tmpl=[295.0, 305.0],
         pl=[1e4, 1e5],
+        p_toa=1e4,
         p_boa=1e5,
         p_oboa=1e5,
         tmp_surf=1500.0,
@@ -2288,11 +2290,12 @@ def test_check_agni_schema_rejects_multiple_missing_fields(tmp_path):
     del atmos.tau_band
     del atmos.flux_tot
     del atmos.gas_vmr
+    del atmos.p_toa
     dirs = {'output': str(tmp_path)}
     with pytest.raises(RuntimeError) as excinfo:
         agni_mod._check_agni_schema(atmos, dirs)
     message = str(excinfo.value)
-    for name in ('tau_band', 'flux_tot', 'gas_vmr'):
+    for name in ('tau_band', 'flux_tot', 'gas_vmr', 'p_toa'):
         assert name in message, f'{name} must appear in the schema-mismatch message'
     # Discriminating: a regression that reported only the first missing
     # field would fail this test because the other two would be absent
@@ -3776,6 +3779,7 @@ class _ProfileAtmosphere:
             + [self.p[-1] * 2.0]
         )
         self.tmpl = [self.tmp[0]] * (len(self.tmp) + 1)
+        self.p_toa = _ProfileAGNI.P_TOP
         self.p_boa = self.pl[-1]
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0
@@ -4632,6 +4636,55 @@ def test_a_lost_atmosphere_goes_to_transparent_mode_not_the_pressure_grid(monkey
     status.assert_not_called()
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'p_stop, limit, pressures',
+    [
+        (1e-3, 1e-4, [1.2e-3, 0.9e-3]),
+        (1e-3, 1e-3, [1.2e-3, 1.0e-3]),
+        (1e-3, 1e-3, [1.2e-3, 0.9e-3]),
+        (1e-4, 1e-3, [1.2e-3, 0.9e-3, 0.5e-3, 1.0e-4]),
+    ],
+    ids=['limit below stop', 'end at both', 'end below both', 'limit above stop'],
+)
+def test_escape_stop_and_transparent_limit(
+    tmp_path, monkeypatch, config_dummy, p_stop, limit, pressures
+):
+    """The surface pressure [bar] falls to the escape stop. Each row updates AGNI, then checks
+    the end of the run, in the order of the main loop. The run ends at the last pressure and not
+    before. Only the rows below the limit lose the gas opacity."""
+    from proteus.config import read_config_object
+    from proteus.utils import terminate
+
+    config = read_config_object(config_dummy)
+    stop = config.params.stop
+    stop.escape.enabled, stop.escape.p_stop, stop.time.minimum = True, p_stop, 0.0
+    config.atmos_clim.agni.psurf_thresh = limit
+    status = MagicMock()
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', status)
+    fake_agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake_agni)
+    atmos = _ProfileAtmosphere([2.0, 10.0, 50.0, 110.0], [900.0, 1100.0, 1300.0, 1500.0])
+    row = _saturation_update_row(0.01, 2.0)
+    row.update(Phi_global=1.0, Time=1.0, runtime=1.0)
+    handler = SimpleNamespace(
+        config=config,
+        directories={},
+        finished_prev=False,
+        hf_row=row,
+        lockfile=str(tmp_path),
+        loops={'total': 10, 'total_loops': 100, 'total_min': 1},
+    )
+    for step, pressure in enumerate(pressures, 1):
+        row['P_surf'] = pressure
+        fake_agni.calls.clear()
+        agni_mod.update_agni_atmos(atmos, row, {'output': str(tmp_path)}, config)
+        terminate.check_termination(handler)
+        assert handler.finished_both == (step == len(pressures))
+        assert fake_agni.calls.count('make_transparent') == (pressure < limit)
+    status.assert_called_once_with({}, 15)
+
+
 # ---------------------------------------------------------------------------
 # _resolve_surface_material: the configured surface file names
 # ---------------------------------------------------------------------------
@@ -4967,3 +5020,76 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
         str(tmp_path / 'data' / '700p000_chematm.nc.partial'),
     ]
     assert all(c.args[0] is atmos for c in mock_jl.AGNI.save.write_ncdf.call_args_list)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'limit, pressure, thin',
+    [
+        (1e-4, 2e-5, True),
+        (1e-4, np.nextafter(1e-4, 0), True),
+        (1e-4, 1e-4, False),
+        (1e-4, np.nextafter(1e-4, 1), False),
+        (1e-4, 0.01, False),
+        (0.1, 0.01, True),
+        (0.1, 0.1, False),
+    ],
+)
+def test_transparent_limit_in_bar(monkeypatch, limit, pressure, thin):
+    """At or above the limit, the column reaches the supplied surface pressure in Pa.
+
+    Below it, make_transparent! receives the limit in Pa and sets p_boa to 1.1 * p_toa.
+    The row keeps the physical surface pressure in both cases.
+    """
+    from proteus.config._atmos_clim import Agni
+
+    solver = _ProfileAGNI()
+    before_collapse_pa = []
+
+    def collapse(atmos):
+        """Act on the bottom pressure as make_transparent! does."""
+        before_collapse_pa.append(atmos.p_boa)
+        atmos.p_boa = 1.1 * atmos.p_toa
+
+    solver.atmosphere.make_transparent_b = collapse
+    _install_profile_fakes(monkeypatch, solver)
+    cfg = _build_profile_config()
+    cfg.atmos_clim.agni = Agni(psurf_thresh=limit)
+    row = _saturation_update_row(0.01, 2.0)
+    row['P_surf'] = pressure
+    column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    top_pa = column.p_toa = solver.P_TOP = 1e-5  # the default top pressure
+    agni_mod.update_agni_atmos(column, row, {}, cfg)
+    expected = [pytest.approx(limit * 1e5, rel=1e-13, abs=0)] if thin else []
+    assert before_collapse_pa == expected
+    assert ('generate_pgrid' in solver.calls) is not thin
+    bottom_pa = 1.1 * top_pa if thin else pressure * 1e5
+    ends = pytest.approx([top_pa, bottom_pa], rel=1e-13, abs=0)
+    assert [column.p_toa, column.p_boa] == ends
+    if not thin:
+        assert column.p_oboa == pytest.approx(pressure * 1e5, rel=1e-13, abs=0)
+    assert row['P_surf'] == pytest.approx(pressure, rel=0, abs=0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('stored', [False, True], ids=['edge-only', 'edge-and-stored-value'])
+@pytest.mark.parametrize('edge', [0, -1])
+def test_displaced_pressure_boundary(monkeypatch, edge, stored):
+    """A full column must retain both boundary pressures after the grid update."""
+    solver = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, solver)
+    column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    column.p_toa = solver.P_TOP = 1e-5  # Pa, the default top pressure
+
+    def displace(atmos):
+        """Move one edge by a relative error of 1e-12, with or without p_toa or p_boa."""
+        solver._generate_pgrid_b(atmos)
+        atmos.pl[edge] *= 1.0 - 1e-12
+        if stored:
+            setattr(atmos, 'p_toa' if edge == 0 else 'p_boa', atmos.pl[edge])
+
+    agni_mod._apply_surface_pressure(column, 1e-4)
+    assert [column.pl[0], column.pl[-1]] == pytest.approx([1e-5, 10.0], rel=1e-13, abs=0)
+    solver.atmosphere.generate_pgrid_b = displace
+    with pytest.raises(RuntimeError, match='pressure grid'):
+        agni_mod._apply_surface_pressure(column, 1e-4)
