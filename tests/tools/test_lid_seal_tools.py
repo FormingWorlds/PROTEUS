@@ -87,7 +87,7 @@ def test_the_data_extractor_keeps_the_closing_rows_and_thins_the_span_before(tmp
     water = pd.read_csv(tmp_path / 'out' / 'tutorial_water.csv', comment='#')
     assert list(water['Time'] / 100) == [0, 5, 10, *range(12, 30)]
     head = (tmp_path / 'out' / 'tutorial_water.csv').read_text().splitlines()[0]
-    assert 'PROTEUS commit abc, aragog commit def, CALLIOPE 1.' in head
+    assert 'PROTEUS commit abc, aragog def, CALLIOPE 1.' in head
 
 
 def test_the_ensemble_writes_the_superheat_offset_and_refuses_unpaired_starts(tmp_path):
