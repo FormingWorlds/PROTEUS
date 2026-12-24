@@ -295,7 +295,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
-| Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
+| Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 
 ## Mass conservation
@@ -335,7 +335,8 @@ to converge while the interior state is effectively frozen (bit-exact
 by tracking consecutive iterations where:
 
 - The atmosphere solver did not converge
-- The interior state has not changed (within machine precision)
+- The interior state has not changed (within machine precision). For the `boundary`
+  interior this includes `T_surf`, which it steps by its own equation
 - The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$)
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
@@ -344,9 +345,11 @@ diagnostic message identifying the stuck state.
 A rejected row that [takes the flux of the last converged solve](#what-a-rejected-row-takes)
 repeats this flux by itself. In the first 3 rows since convergence, only an unusable
 column counts if the row carries the flux. An earlier unusable column does not make
-a physical rejection count. From the fourth row on, a planet that cools at this
-flux changes its `T_magma` or its melt fraction in each step. When both are equal to the last bit,
-the detector counts the row and stops the run after 3 such rows in succession.
+a physical rejection count. From the fourth row on, the interior state decides, because a planet
+that cools at this flux changes it in each step. Over a solid mantle in the `boundary` interior,
+`T_magma` can stay equal to the last bit while the surface still cools, and the run goes on.
+When the whole state is equal to the last bit, the detector counts the row and stops the run
+after 3 such rows in succession.
 
 ## When does AGNI treat the atmosphere as transparent?
 
@@ -416,8 +419,9 @@ resolve itself, the ones with nothing to fall back on included, and past ten in 
 row the run reports it at error level. A streak that long means the interior is
 evolving while the levels stand still, which the deadlock detector above does not
 see, since it fires only when the interior has stopped moving too. A separate
-limit covers it: after 150 consecutive iterations without a converged atmosphere
-the run ends, whatever the interior is doing. The two are sized for different
+limit covers it: after `params.stop.stall.maximum` (default 150) consecutive iterations
+without a converged atmosphere the run ends, whatever the interior is doing.
+`params.stop.stall.enabled = false` switches this limit off. The two are sized for different
 things, so the frozen-interior detector still fires at three iterations when
 neither side is moving, and the longer count only ends a run whose atmosphere
 never comes back on its own.
@@ -519,7 +523,9 @@ The run log has 1 warning at the start of a gap, with both fluxes, and 1 at its 
 column adds its own warning. The limits of 1 K and 30 solves are choices; the
 [validation page](../Validation/atmos_clim/wrapper.md#a-long-gap-on-a-slowly-cooling-planet-keeps-the-last-converged-flux)
 shows how much the flux changes within them. The carried flux does not make AGNI converge: if no
-solve converges in 30 rows, the next row keeps its own flux.
+solve converges in 30 rows, the next row keeps its own flux. A row with an unusable column is the
+exception: it takes the stored fluxes at any length of the gap, until the third such column stops
+the run.
 
 ### Time step and energy-balance stop on a carried row
 
@@ -527,8 +533,9 @@ On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried`
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
-shrink. The step stays held over a long gap. If the step before the gap was small, the gap covers
-little model time, and each rejected solve still costs all attempts of AGNI. On a carried row, the
+shrink. A small step before a gap does not make the gap short in model time, because the floor
+can enlarge the next step: with the default values, a step of 100 yr at a model time of 1 Gyr is
+followed by one of about 10,000 yr. Each rejected solve costs all attempts of AGNI. On a carried row, the
 energy-balance stop (`params.stop.radeqm`) does not end the run. A rejected row that keeps its own
 fluxes is treated like a converged one.
 
