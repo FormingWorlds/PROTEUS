@@ -81,6 +81,8 @@ How much does this matter? One wet column with a cold top shows it: 10 % water a
 - VULCAN without condensation mixes water up to 8.6 % there within 10$^8$ s. That is 39 times saturation.
 - With `use_condense = true` the result is the same, because this run reached its 30,000 steps at 2 × 10$^8$ s, before the condensation starts.
 
+When the condensation does start, VULCAN does not conserve a main gas that condenses. It holds the gas density of each layer fixed. Where water condenses, the other gases of that layer fill the gap; where the ice is mixed into warmer layers and evaporates, the excess gas is removed. In a test of the same column with condensation from the start, 23 % of the water was gone after 8 × 10$^5$ s, and only 2 kg m$^{-2}$ of it was ice.
+
 So do not use the water, or the gases that it makes, above the cold layers of such a column.
 
 [Condensation and rainout](https://proteus-framework.org/VULCAN/Explanations/condensation.html) in the VULCAN documentation gives the growth rate and the saturation pressures.
