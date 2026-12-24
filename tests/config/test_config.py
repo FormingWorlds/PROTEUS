@@ -922,7 +922,7 @@ def _run_start_and_read_written_config(cfg, tmp_path):
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
     and step_cap_overrides construction) rather than a hand-built copy of it, by
-    calling the unbound Proteus.start method on a lightweight stand-in for self.
+    calling Proteus.start on an instance that skips the constructor.
     Reuses tests/test_proteus.py's _START_PATCHES for the lazy imports start()
     needs stubbed, plus PrintHalfSeparator, which that list does not cover.
     """
@@ -930,18 +930,17 @@ def _run_start_and_read_written_config(cfg, tmp_path):
     for sub in ('', 'data', 'observe', 'offchem', 'plots'):
         (outdir / sub).mkdir(parents=True, exist_ok=True)
 
-    proteus = SimpleNamespace(
-        config=cfg,
-        config_path=str(PROTEUS_ROOT / 'input' / 'minimal.toml'),
-        directories={
-            'output': str(outdir),
-            'output/data': str(outdir / 'data'),
-            'output/observe': str(outdir / 'observe'),
-            'output/offchem': str(outdir / 'offchem'),
-            'output/plots': str(outdir / 'plots'),
-            'fwl': str(tmp_path),
-        },
-    )
+    proteus = object.__new__(Proteus)
+    proteus.config = cfg
+    proteus.config_path = str(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    proteus.directories = {
+        'output': str(outdir),
+        'output/data': str(outdir / 'data'),
+        'output/observe': str(outdir / 'observe'),
+        'output/offchem': str(outdir / 'offchem'),
+        'output/plots': str(outdir / 'plots'),
+        'fwl': str(tmp_path),
+    }
 
     class _StoppedAfterWrite(Exception):
         pass
@@ -961,7 +960,7 @@ def _run_start_and_read_written_config(cfg, tmp_path):
         stack.enter_context(patch('proteus.proteus.PrintHalfSeparator'))
 
         with pytest.raises(_StoppedAfterWrite):
-            Proteus.start(proteus, resume=False, offline=True)
+            proteus.start(resume=False, offline=True)
 
     written = outdir / 'init_coupler.toml'
     assert written.is_file()
