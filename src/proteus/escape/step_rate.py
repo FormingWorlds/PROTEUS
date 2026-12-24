@@ -7,7 +7,6 @@ as long as both rates belong to the same atmosphere.
 
 from __future__ import annotations
 
-import logging
 from math import isfinite
 from typing import TYPE_CHECKING
 
@@ -15,8 +14,6 @@ from proteus.utils.constants import element_list
 
 if TYPE_CHECKING:
     from proteus.config import Config
-
-log = logging.getLogger('fwl.' + __name__)
 
 # Values of the column ``esc_rate_state``: the atmosphere the reported rate belongs to.
 NO_RATE = 0.0
@@ -41,9 +38,8 @@ def start_rates(config: Config, hf_row: dict, state: float) -> dict | None:
     Returns
     -------
     rates : dict or None
-        None when the end rate counts alone: with ``step_rate = "end"``, when the row before
-        has no rate of the same atmosphere (its ``esc_rate_state`` is not ``state``), or, with
-        a warning, when it lacks a rate column.
+        None when the end rate counts alone: with ``step_rate = "end"``, or when the row
+        before has no rate of the same atmosphere (its ``esc_rate_state`` is not ``state``).
 
     Raises
     ------
@@ -51,10 +47,6 @@ def start_rates(config: Config, hf_row: dict, state: float) -> dict | None:
         If the row before claims a rate that is not finite, or a negative bulk rate.
     """
     if config.escape.step_rate != 'mean' or hf_row.get('esc_rate_state', NO_RATE) != state:
-        return None
-    missing = [k for k in RATE_KEYS if k not in hf_row]
-    if missing:
-        log.warning('This escape step uses its end rate alone: no column %s', missing)
         return None
     rates = {k: float(hf_row[k]) for k in RATE_KEYS}
     bad = [k for k, r in rates.items() if not isfinite(r)]
@@ -79,21 +71,14 @@ def mean_rates(hf_row: dict, start: dict | None) -> dict | None:
 
 
 def check_mean_loss(
-    booked_kg: float,
-    lost: dict,
-    start: dict,
-    end: dict,
-    reach: dict,
-    before_kg: float,
-    clamp: float,
-    max_frac: float,
+    booked_kg: float, lost: dict, asked: dict, reach: dict, before: dict, kept: float
 ) -> None:
-    """Check that the mass that left on a step lies between the losses at its two rates.
+    """Check that a step took the mean of the losses at its start and end rates.
 
-    Each element must lose at least the smaller of its losses at the start and at the end rate,
-    or all that escape can reach of it, and at most the larger one. The cap lets the share
-    ``max_frac / clamp`` of both through. The booked loss lies between the sums of these bounds.
-    The slack for round-off is 1 kg plus 1e-12 of ``before_kg`` plus 1e-9 of the upper bound.
+    Each element must lose the share ``kept`` of the mass that its mean rate asks for, or all
+    that escape can reach of it. An element whose total rose to its trapped mass lost nothing.
+    The slack for round-off is 1 kg plus 1e-12 of the element total before the step plus 1e-9
+    of the loss. The booked mass must equal the sum of the changes within the sum of the slacks.
 
     Parameters
     ----------
@@ -101,35 +86,34 @@ def check_mean_loss(
         Mass that the step books as escaped [kg].
     lost : dict
         Mass that each element lost [kg]; negative where a total rose to its trapped mass.
-    start, end : dict
-        Mass of each element that the rate at the start and at the end asks for [kg].
+    asked : dict
+        Mass of each element that its mean rate asks for [kg].
     reach : dict
         Mass of each element that escape can take on the step [kg].
-    before_kg : float
-        Sum of the element totals before the step [kg], which sets their round-off.
-    clamp : float
-        Requested loss as a fraction of the reservoir, ``esc_clamp_frac`` [1].
-    max_frac : float
-        Largest share of the reservoir one step may remove [1].
+    before : dict
+        Total of each element before the step [kg].
+    kept : float
+        Share of the request that the cap lets through, in (0, 1] [1].
 
     Raises
     ------
     RuntimeError
-        If the loss of an element or the booked loss lies outside its bounds.
+        If an element or the booked mass misses its value, or one of them is not finite.
     """
-    kept = max_frac / clamp if clamp > max_frac else 1.0
-    low_sum = high_sum = 0.0
-    bounds = {}
-    for e, kg in lost.items():
-        low, high = sorted((kept * start[e], kept * end[e]))
-        low = min(low, reach[e])
-        bounds[e] = (max(0.0, kg), low, high)
-        low_sum, high_sum = low_sum + low + min(0.0, kg), high_sum + high
-    bounds['all elements'] = (booked_kg, low_sum, high_sum)
-    for name, (kg, low, high) in bounds.items():
-        slack = 1.0 + 1e-12 * before_kg + 1e-9 * high
-        if not low - slack <= kg <= high + slack:
+    slacks = 0.0
+    for e, kg in asked.items():
+        due = max(0.0, min(kept * kg, reach[e]))
+        gone = lost.get(e, 0.0)
+        slack = 1.0 + 1e-12 * abs(before[e]) + 1e-9 * due
+        slacks += slack
+        if not abs(max(0.0, gone) - due) <= slack:
             raise RuntimeError(
-                f'The escape loss of this step for {name}, {kg:.6e} kg, lies outside the '
-                f'losses at its start and end rates, {low:.6e} to {high:.6e} kg.'
+                f'Escape took {gone:.6e} kg of {e} on this step, but the mean of its start '
+                f'and end rates gives {due:.6e} kg.'
             )
+    total = max(0.0, sum(lost.values()))
+    if not abs(booked_kg - total) <= slacks:
+        raise RuntimeError(
+            f'Escape booked {booked_kg:.6e} kg on this step, but the elements lost '
+            f'{total:.6e} kg at the mean of the start and end rates.'
+        )

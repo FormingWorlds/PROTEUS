@@ -614,8 +614,9 @@ def _end_run(reservoir, frozen):
         keys = [f'{e}_kg_{r}' for e in SHARES for r in ('atm', 'total')]
         keys += [k for k in sorted(hf) if k.startswith('esc_') and k != 'esc_rate_state']
         row = {k: float(hf[k]) for k in [*keys, 'M_vol_initial']}
-        row['dt_limit'] = min(interior_o.escape_dt_limit, 1e308)
         rows.append({k: v for k, v in row.items() if v != 0.0})
+        limit = interior_o.escape_dt_limit
+        rows[-1]['dt_limit'] = 'none' if limit == np.inf else limit
     return rows
 
 
@@ -638,39 +639,41 @@ def test_the_default_gives_the_stored_values_bit_for_bit(reservoir, frozen):
     assert ('esc_rate_total' in stored[-1]) == (reservoir == 'bulk' and not frozen)  # refused
 
 
+def _check(lost, booked=None, kept=1.0):
+    """The check for elements that ask for 3e9, 1e9, 9e9 and 0 kg, with 7e9 kg of C in reach."""
+    asked = {'H': 3.0e9, 'O': 1.0e9, 'C': 9.0e9, 'N': 0.0}
+    reach = {'H': 1.0e12, 'O': 1.0e12, 'C': 7.0e9, 'N': 0.0}
+    booked = sum(lost.values()) if booked is None else booked
+    return check_mean_loss(booked, lost, asked, reach, dict.fromkeys(asked, 1.0e12), kept)
+
+
+@pytest.mark.physics_invariant
+def test_the_mean_loss_passes_with_the_cap_the_reach_and_a_raised_total():
+    """The loss of each element is the capped mean request or all it can reach; a total that
+    rose to its trapped mass counts as no loss of that element and lowers the booked mass."""
+    assert _check({'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}) is None
+    assert _check({'H': 1.5e9, 'O': 0.5e9, 'C': 4.5e9, 'N': 0.0}, kept=0.5) is None
+    assert _check({'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9, 'N': -2.0e9}) is None
+    assert _check({'H': 3.0e9 + 4.0, 'O': 1.0e9 - 1.0, 'C': 7.0e9}) is None  # round-off
+
+
 @pytest.mark.parametrize(
-    ('lost', 'clamp', 'ok'),
-    [
-        ({'H': 3.0e9, 'O': 1.0e9}, 0.1, True),
-        ({'H': 2.0e9, 'O': 1.0e9}, 0.1, True),
-        ({'H': 1.9e9, 'O': 1.0e9}, 0.1, False),
-        ({'H': 4.1e9, 'O': 1.0e9}, 0.1, False),
-        ({'H': 3.0e9, 'O': 0.0}, 0.1, False),
-        ({'H': 1.0e9, 'O': 3.0e9}, 0.1, False),  # the two shares swapped
-        ({'H': 1.5e9, 'O': 0.5e9}, 0.5, True),  # the cap lets half of the request through
-        ({'H': 3.0e9, 'O': 0.5e9}, 0.5, False),
-        ({'H': np.nan, 'O': 1.0e9}, 0.1, False),
-        ({'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}, 0.1, True),  # all the C there is
-        ({'H': 3.0e9, 'O': 1.0e9, 'C': 6.0e9}, 0.1, False),
-    ],
+    'wrong',
+    [{'H': 2.9e9}, {'H': 3.1e9}, {'H': 1.0e9, 'O': 3.0e9}, {'H': np.nan}, {'C': 9.0e9}]
+    + [{'N': 10.0}, {'O': 1.0e9 - 10.0}],
+    ids=['too_small', 'too_large', 'swapped', 'nan', 'beyond_reach', 'no_request', 'small'],
 )
 @pytest.mark.physics_invariant
-def test_a_loss_outside_the_two_rates_stops_the_run(lost, clamp, ok):
-    """Each element loses a mass between the losses at its start and end rate, times the share
-    that the cap of 0.25 lets through, or all that escape can reach of it."""
-    start, end = {'H': 2.0e9, 'O': 1.0e9}, {'H': 4.0e9, 'O': 1.0e9}
-    held = {'H': 1.0e12, 'O': 1.0e12}
-    if 'C' in lost:
-        start, end, held = start | {'C': 9.0e9}, end | {'C': 8.0e9}, held | {'C': 7.0e9}
-    booked = sum(lost.values())
-    if ok:
-        assert check_mean_loss(booked, lost, start, end, held, 0.0, clamp, 0.25) is None
-        for wrong in (0.7 * booked, 1.7 * booked):
-            with pytest.raises(RuntimeError, match='outside the losses'):
-                check_mean_loss(wrong, lost, start, end, held, 0.0, clamp, 0.25)
-    else:
-        with pytest.raises(RuntimeError, match='outside the losses'):
-            check_mean_loss(booked, lost, start, end, held, 0.0, clamp, 0.25)
+def test_a_loss_other_than_the_mean_stops_the_run(wrong):
+    """1 element with a wrong loss stops the run, also when the booked mass follows it."""
+    right = {'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}
+    with pytest.raises(RuntimeError, match='but the mean of'):
+        _check(right | wrong)
+    with pytest.raises(RuntimeError, match='but the mean of'):
+        _check({e: kg for e, kg in right.items() if e != 'O'})  # an element left out
+    for booked in (0.0, 1.0e10, 1.2e10, np.nan):
+        with pytest.raises(RuntimeError, match='but the elements lost'):
+            _check(right, booked)
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
@@ -703,7 +706,7 @@ def test_the_escape_step_stops_when_the_booked_mass_is_outside_the_two_rates(
             return tgt
 
         monkeypatch.setattr(wrapper, 'calc_new_elements', broken)
-        with pytest.raises(RuntimeError, match='outside the losses'):
+        with pytest.raises(RuntimeError, match='mean of'):
             run_escape(config, row := copy.deepcopy(hf), dt=1.0e4, atmosphere_only=frozen)
         assert row['esc_kg_cumulative'] == 0.0
 
@@ -756,16 +759,11 @@ def test_the_escape_step_stops_when_the_composition_hides_a_wrong_loss(
         run_escape(config, copy.deepcopy(hf), dt=1.0e4)
 
 
-@pytest.mark.parametrize(
-    ('rate', 'message'),
-    [(1.4e6, None), (0.5e6, 'outside the losses'), (1.9e6, 'above the reported')],
-)
+@pytest.mark.parametrize('rate', [1.5e6, 1.4e6, 0.5e6, 1.9e6])
 @pytest.mark.physics_invariant
-def test_the_escape_step_stops_when_it_takes_more_than_the_mean_asks_for(
-    monkeypatch, rate, message
-):
-    """Rates of 2e6 and 1e6 kg s-1 ask for 1.5e6. A loss at 1.9e6 lies between the two rates
-    and still stops the step; the cumulative loss stays as it was."""
+def test_the_escape_step_stops_when_it_takes_another_loss_than_the_mean(monkeypatch, rate):
+    """Rates of 2e6 and 1e6 kg s-1 ask for 1.5e6. A loss at another rate, also at one between
+    the two, stops the step; the cumulative loss stays as it was."""
     config, hf = _planet()
     _seed(hf, 2.0e6)
     hf['esc_kg_cumulative'] = 5.0
@@ -777,10 +775,10 @@ def test_the_escape_step_stops_when_it_takes_more_than_the_mean_asks_for(
         return lost
 
     monkeypatch.setattr('proteus.escape.wrapper.limit_escape_step', limit)
-    if message is None:
+    if rate == 1.5e6:
         assert _step(config, hf, 1.0e6, 1.0e3) == pytest.approx(lost, rel=1e-9)
         assert before - _total(hf) == pytest.approx(lost, rel=1e-6)
     else:
-        with pytest.raises(RuntimeError, match=message):
+        with pytest.raises(RuntimeError, match='mean of'):
             _step(config, hf, 1.0e6, 1.0e3)
         assert hf['esc_kg_cumulative'] == pytest.approx(5.0, abs=1e-12)
