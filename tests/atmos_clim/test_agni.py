@@ -1348,8 +1348,10 @@ def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_ro
     ):
         for suffix in suffixes:
             Dataset(data / snapshot_names_for_time(t, suffix)[0], 'w').close()
+    rows = {'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]}
+    spectrum = {'star_spec_time': 100.0, 'star_spec_dist': 1.0}  # of ctx.sflux
     hf_all, dropped = select_resumable_snapshot(
-        str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
+        str(ctx.output_dir), pd.DataFrame(rows | spectrum)
     )
     assert dropped == [] and (data / '24p500_atm.nc').exists()
     assert _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, step_end) == [
