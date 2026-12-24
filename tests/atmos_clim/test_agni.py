@@ -3238,6 +3238,57 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
     assert 'plot_jacobian' not in captured_kwargs
 
 
+def _clocked_solver(step_seconds, converges_at, calls):
+    """Stand-in for `solve_energy_b` with the 2 stops of AGNI's step loop, in its order: the
+    time limit, then the step limit. ``step_seconds(step)`` is the time [s] that a step takes."""
+
+    def _solve(_atmos, max_steps, max_runtime, **_kwargs):
+        runtime = step = 0
+        while True:
+            step += 1
+            stop = 'time' if runtime > max_runtime else 'steps' if step > max_steps else None
+            stop = stop or ('converged' if step == converges_at else None)
+            if stop:
+                calls.append((stop, step))
+                return stop == 'converged'
+            runtime += step_seconds(step)
+
+    return _solve
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'converges_at, expected',
+    [(60, [('converged', 60)]), (None, [('steps', 301)] * 3)],
+    ids=['converges', 'never-converges'],
+)
+def test_solve_energy_result_does_not_depend_on_the_clock(monkeypatch, converges_at, expected):
+    """A solve ends on the same step for the same reason on a clock that stands still, on one
+    that jumps by 1e6 s, and on a slow machine with 31 s per step. A solve that never converges
+    ends on the step limit in each of the 3 attempts."""
+    clocks = {
+        'still': lambda step: 0.0,
+        'jump': lambda step: 1e6 if step == 3 else 0.0,
+        'slow': lambda step: 31.0,
+    }
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    ends = {}
+    for name, clock in clocks.items():
+        ends[name] = []
+        solver = SimpleNamespace(
+            solve_energy_b=_clocked_solver(clock, converges_at, ends[name])
+        )
+        monkeypatch.setattr(
+            agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver))
+        )
+        _, success = agni_mod._solve_energy(
+            _make_run_agni_atmos(), 5, {'output': '/tmp'}, _make_solve_energy_config()
+        )
+        assert success is (converges_at is not None)
+
+    assert ends == dict.fromkeys(clocks, expected)
+
+
 def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
     """`_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol` as
     `conv_atol` and `conv_rtol`; off-default values separate them from any fixed number."""
