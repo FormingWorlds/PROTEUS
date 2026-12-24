@@ -362,6 +362,53 @@ def test_gas_that_returns_after_a_bare_step_escapes_at_its_end_rate(bare_rate, b
     assert booked == pytest.approx(1.0e9 * secs_per_year, rel=1e-4)
 
 
+@pytest.mark.parametrize('bare_rate', [2.0e6, 0.0], ids=['rate', 'rate_zero'])
+@pytest.mark.parametrize('bare_kg', [9.0e14, 0.0, np.nan], ids=['thin', 'empty', 'unreadable'])
+@pytest.mark.physics_invariant
+def test_a_melt_that_feeds_escape_gives_no_start_rate_without_an_atmosphere(bare_rate, bare_kg):
+    """With ``reservoir = "bulk"`` the melt covers the loss of a planet without air. Such a step
+    books dt r_end, and so does the step after the gas returns."""
+    config, hf = _planet()
+    config.escape.reservoir = 'bulk'
+    _seed(hf, 1.0e7)
+    hf.update({f'{e}_kg_atm': share * bare_kg for e, share in SHARES.items()})
+    span = 1.0e4 * secs_per_year
+    assert _step(config, hf, bare_rate, 1.0e4) == pytest.approx(bare_rate * span, rel=1e-9)
+    assert hf['esc_rate_total'] == bare_rate
+    assert hf['esc_rate_state'] == NO_RATE
+    hf.update({f'{e}_kg_atm': share * 1.0e21 for e, share in SHARES.items()})
+    assert _step(config, hf, 1.0e6, 1.0e4) == pytest.approx(1.0e6 * span, rel=1e-9)
+    assert _step(config, hf, 3.0e6, 1.0e4) == pytest.approx(2.0e6 * span, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_step_of_length_zero_gives_no_start_rate():
+    """Such a step books nothing and reports no rate; the next step uses its end rate alone."""
+    config, hf = _planet()
+    _seed(hf, 5.0e6)
+    assert _step(config, hf, 4.0e6, 0.0) == 0.0
+    assert hf['esc_rate_state'] == NO_RATE
+    assert _step(config, hf, 1.0e6, 1.0e4) == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_the_floor_and_the_trapped_mass_stay_outside_the_mean_loss():
+    """N falls below the mass threshold and the floor deletes the rest of it; the C total is
+    below its trapped mass and rises to it. The booked loss holds only what escape took."""
+    config, hf = _planet(dissolved=0.0)
+    hf.update(N_kg_atm=1.1e16, N_kg_total=1.1e16, C_kg_trapped=1.6e20, C_kg_total=1.5e20)
+    air = {e: hf[f'{e}_kg_atm'] for e in SHARES}
+    _seed(hf, 2.0e8)
+    booked = _step(config, hf, 1.0e8, 5.0e4)
+    asked = 1.5e8 * 5.0e4 * secs_per_year
+    lost = {e: asked * kg / sum(air.values()) for e, kg in air.items()}
+    assert lost['N'] > 1.0e15  # leaves less than the threshold of 1e16 kg
+    assert hf['N_kg_total'] == 0.0
+    assert hf['N_kg_floor_deleted'] == pytest.approx(1.1e16 - lost['N'], rel=1e-6)
+    assert hf['C_kg_total'] == pytest.approx(1.6e20, rel=1e-12)
+    assert booked == pytest.approx(lost['H'] + lost['O'] + lost['N'] - 1.0e19, rel=1e-9)
+
+
 @pytest.mark.physics_invariant
 def test_a_rate_of_zero_from_a_filled_atmosphere_is_a_start_rate():
     """Escape that is off for one step and then starts books dt (0 + r_end) / 2."""
@@ -419,25 +466,25 @@ def _gas_planet(reservoir='pxuv'):
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
+@pytest.mark.parametrize('n_end', [-5.0e4, 3.0e5], ids=['stays_negative', 'changes_sign'])
 @pytest.mark.physics_invariant
-def test_one_negative_element_rate_counts_as_zero_in_the_mean(monkeypatch, frozen):
-    """A negative N rate at either end takes no N and leaves the mean of the H and O rates."""
+def test_a_negative_element_rate_counts_as_zero_in_the_mean(monkeypatch, n_end, frozen):
+    """A negative N rate at the start, or at both ends, takes no N and leaves the mean of the H
+    and O rates, although the bulk rate is the signed sum of the element rates."""
     config, hf = _gas_planet()
-    _seed(hf, 4.0e5, RATE_FROZEN if frozen else RATE_EXCHANGING, {'H': 0.75, 'O': 0.25})
-    hf['esc_rate_N'] = -5.0e4
+    start = {'H': 3.0e5, 'O': 1.0e5, 'N': -5.0e4}
+    end = {'H': 1.0e5, 'O': 5.0e5, 'N': n_end}
+    _seed(hf, 1.0, RATE_FROZEN if frozen else RATE_EXCHANGING, start)
+    hf['esc_rate_total'] = sum(start.values())
+    before = {e: hf[f'{e}_kg_total'] for e in SHARES}
+    _set_module_rates(monkeypatch, end)
+    run_escape(config, hf, dt=1.0e5, atmosphere_only=frozen)
+    lost = {e: before[e] - hf[f'{e}_kg_total'] for e in SHARES}
+    mean = {'H': 2.0e5, 'O': 3.0e5, 'C': 0.0, 'N': 0.5 * max(0.0, n_end)}
     span = 1.0e5 * secs_per_year
-    for end, mean in (
-        ({'H': 1.0e5, 'O': 5.0e5}, {'H': 2.0e5, 'O': 3.0e5}),
-        ({'H': 3.0e5, 'O': 1.0e5}, {'H': 2.0e5, 'O': 3.0e5}),
-    ):
-        before = {e: hf[f'{e}_kg_total'] for e in SHARES}
-        _set_module_rates(monkeypatch, end, {'esc_rate_N': -5.0e4})
-        run_escape(config, hf, dt=1.0e5, atmosphere_only=frozen)
-        lost = {e: before[e] - hf[f'{e}_kg_total'] for e in SHARES}
-        assert lost == pytest.approx(
-            {'H': mean['H'] * span, 'O': mean['O'] * span, 'C': 0.0, 'N': 0.0}, abs=1e10
-        )
-        assert hf['esc_rate_N'] == -5.0e4
+    assert lost == pytest.approx({e: r * span for e, r in mean.items()}, abs=1e10)
+    assert hf['esc_rate_N'] == n_end
+    assert hf['esc_rate_total'] == sum(end.values())
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
@@ -484,9 +531,12 @@ def test_the_end_setting_ignores_the_row_before():
 
 
 @pytest.mark.physics_invariant
-def test_a_resume_between_two_rows_books_the_same_mass(tmp_path, caplog):
+@pytest.mark.parametrize(
+    'column', ['esc_rate_state', 'esc_rate_total', 'esc_rate_H', 'esc_rate_Si']
+)
+def test_a_resume_between_two_rows_books_the_same_mass(tmp_path, caplog, column):
     """The step after a resume books the mean, bit for bit as the run without a stop. A helpfile
-    without the state column gives 1 warning and the end rate for the first step only."""
+    without ``column`` gives 1 warning and the end rate for the first step only."""
     from proteus.utils.coupler import (
         CreateHelpfileFromDict,
         ReadHelpfileFromCSV,
@@ -507,29 +557,12 @@ def test_a_resume_between_two_rows_books_the_same_mass(tmp_path, caplog):
     np.testing.assert_equal({k: resumed[k] for k in hf}, hf)
 
     path = helpfile_path(str(tmp_path))
-    pd.read_csv(path, sep='\t').drop(columns='esc_rate_state').to_csv(
-        path, sep='\t', index=False
-    )
+    pd.read_csv(path, sep='\t').drop(columns=column).to_csv(path, sep='\t', index=False)
     with caplog.at_level(logging.WARNING):
         older = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
-        assert older['esc_rate_state'] == NO_RATE
+        assert older['esc_rate_state'] == older[column] == 0.0
         assert _step(config, older, 7.0e6, 1.0e4) == pytest.approx(7.0e6 * span, rel=1e-9)
         assert _step(config, older, 1.0e6, 1.0e4) == pytest.approx(4.0e6 * span, rel=1e-9)
-    assert sum('esc_rate_state' in r.getMessage() for r in caplog.records) == 1
-
-
-@pytest.mark.parametrize('column', ['esc_rate_total', 'esc_rate_H'])
-@pytest.mark.physics_invariant
-def test_a_row_without_a_rate_column_gives_the_end_rate_and_one_warning(caplog, column):
-    """A missing rate is not a rate of 0: the step books dt r_end and names the column once."""
-    config, hf = _planet()
-    _seed(hf, 3.0e6)
-    del hf[column]
-    with caplog.at_level(logging.WARNING):
-        booked = _step(config, hf, 1.0e6, 1.0e4)
-        assert booked == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
-        booked = _step(config, hf, 2.0e6, 1.0e4)
-        assert booked == pytest.approx(1.5e10 * secs_per_year, rel=1e-9)
     assert sum(column in r.getMessage() for r in caplog.records) == 1
 
 
@@ -673,6 +706,54 @@ def test_the_escape_step_stops_when_the_booked_mass_is_outside_the_two_rates(
         with pytest.raises(RuntimeError, match='outside the losses'):
             run_escape(config, row := copy.deepcopy(hf), dt=1.0e4, atmosphere_only=frozen)
         assert row['esc_kg_cumulative'] == 0.0
+
+
+def _lose_a_tenth(calc):
+    """The debit with 0.1 of the loss of each element and of the total."""
+    return lambda *args, esc_mass, **kwargs: calc(*args, esc_mass=0.1 * esc_mass, **kwargs)
+
+
+def _lose_no_trace_gas(calc):
+    """The debit without the loss of N, far below the round-off slack of the planet total."""
+
+    def debit(row, *args, parts, **kwargs):
+        tgt = calc(row, *args, parts=parts, **kwargs)
+        parts['N'], tgt['N'] = (0.0, 0.0), row['N_kg_total']
+        return tgt
+
+    return debit
+
+
+@pytest.mark.parametrize(
+    ('function', 'broken'),
+    [
+        ('calc_new_elements', _lose_a_tenth),
+        ('calc_new_elements', _lose_no_trace_gas),
+        (
+            'limit_escape_step',
+            lambda limit: lambda *args, **kwargs: 0.0 * limit(*args, **kwargs),
+        ),
+    ],
+    ids=['a_tenth', 'no_trace_gas', 'no_loss'],
+)
+@pytest.mark.physics_invariant
+def test_the_escape_step_stops_when_the_composition_hides_a_wrong_loss(
+    monkeypatch, function, broken
+):
+    """The escaping gas turns from H to O within the step, with a trace of N in a planet of
+    5e24 kg: a loss of 0.1 or 0 of the mean, or no loss of N, stops the step."""
+    from proteus.escape import wrapper
+
+    config, hf = _gas_planet()
+    hf.update({f'O_kg_{r}': 1.0e3 * hf[f'O_kg_{r}'] for r in ('atm', 'total')})
+    _seed(hf, 1.0e6, shares={'H': 1.0, 'N': 2.0e-6})
+    _set_module_rates(monkeypatch, {'O': 1.0e6, 'N': 4.0})
+    row = copy.deepcopy(hf)
+    run_escape(config, row, dt=1.0e4)
+    assert row['esc_step_kg'] == pytest.approx(1.0e10 * secs_per_year, rel=1e-5)
+    monkeypatch.setattr(wrapper, function, broken(getattr(wrapper, function)))
+    with pytest.raises(RuntimeError, match='mean of'):
+        run_escape(config, copy.deepcopy(hf), dt=1.0e4)
 
 
 @pytest.mark.parametrize(
