@@ -2537,6 +2537,25 @@ def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interi
     assert p.agni_deadlock_count == 1
 
 
+@pytest.mark.parametrize('nonphysical_iters, count', [(0.0, 0), (1.0, 3)])
+def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
+    tmp_path, nonphysical_iters, count
+):
+    """A rejected solve repeats the last converged F_atm because the row carries it, so the
+    repeat does not show that the solver is stuck. A column that cannot set the energy balance
+    still counts."""
+    row = {'F_atm': 240.0, 'T_magma': 3000.0, 'Phi_global': 1.0}
+    carried = {'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': nonphysical_iters}
+    p = _make_deadlock_proteus(tmp_path, hf_all=pd.DataFrame([row]), hf_row=row | carried)
+    p.agni_deadlock_count = 2
+    if count:
+        with pytest.raises(RuntimeError, match='deadlock'):
+            p._check_atmosphere_deadlock()
+    else:
+        p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == count
+
+
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):
     """When AGNI fails AND (T_magma, Phi_global, F_atm) all match the
     previous row to bit-exactness (T, Phi) or 1e-6 relative (F), the

@@ -187,8 +187,8 @@ def _solve(F_atm, converged=True, nonphysical='', T_magma=4086.7, F_olr=None):
     return {
         'F_atm': F_atm,
         'F_olr': F_olr if F_olr is not None else F_atm + 20.0,
-        'F_sct': 3.0,
-        'albedo': 0.0125,
+        'F_sct': 0.05 * abs(F_atm),
+        'albedo': 2.0e-4 * abs(F_atm),
         'T_surf': T_magma - F_atm * D_SKIN / K_SKIN,
         'agni_converged': converged,
         'atm_nonphysical': nonphysical,
@@ -239,8 +239,8 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, F_olr=64.0), tmp_path)
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
     assert hf_row['F_olr'] == pytest.approx(263.93, rel=1e-12)
-    assert hf_row['F_sct'] == pytest.approx(3.0, rel=1e-12)
-    assert hf_row['bond_albedo'] == pytest.approx(0.0125, rel=1e-12)
+    assert hf_row['F_sct'] == pytest.approx(0.05 * 243.93, rel=1e-12)
+    assert hf_row['bond_albedo'] == pytest.approx(2.0e-4 * 243.93, rel=1e-12)
     assert hf_row['F_net'] == pytest.approx(240.0 - 243.93, rel=1e-9)
     # the recorded offset is 243.93 d/k = 1.21965 K, applied at this step's T_magma
     assert hf_row['T_surf'] == pytest.approx(4086.47 - 243.93 * D_SKIN / K_SKIN, rel=1e-12)
@@ -460,6 +460,7 @@ def test_run_atmosphere_keeps_the_input_surface_under_a_fixed_surface(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
     """A rejected solve that lost over half of the flux writes the last converged flux, with
     the surface at the offset of that solve. The fourth in a row keeps its own flux, does not
@@ -477,6 +478,8 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
         _run(atmos_o, hf_row, _solve(F_own, False, T_magma=T_magma), tmp_path)
         assert hf_row['F_atm'] == pytest.approx(F_row, rel=1e-12)
         assert hf_row['F_olr'] == pytest.approx(F_row + 20.0, rel=1e-12)
+        assert hf_row['F_sct'] == pytest.approx(0.05 * F_row, rel=1e-12)
+        assert hf_row['bond_albedo'] == pytest.approx(2.0e-4 * F_row, rel=1e-12)
         assert hf_row['atm_fluxes_carried'] == int(F_row != F_own)
         assert hf_row['atm_converged'] == -1
         if F_row != F_own:
@@ -488,24 +491,34 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(16.053, rel=1e-12)
 
 
-@pytest.mark.parametrize('case', ['no-record', 'live-lid', 'impact', 'impact-after-resume'])
-def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, case):
+_LID = {'lid_weight': 1.0, 'lid_conductance': 0.2, 'lid_T_base': 1600.0, 'lid_T_node': 1700.0}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize(
+    'then, now',
+    [
+        (None, {}),
+        ({}, _LID),
+        (_LID, {'lid_weight': 0.0}),
+        ({'n_impacts_applied': 1}, {'n_impacts_applied': 2}),
+        ({'bol_scale': 1.0}, {'bol_scale': 0.0}),
+    ],
+    ids=['no-record', 'lid-forms', 'lid-goes', 'impact', 'star-scaling'],
+)
+def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, then, now, resumed):
     """A rejected column keeps its own fluxes, and the run goes on, before the first converged
-    solve of a run, under a live lid, whose conductance sets the flux it can carry, and after a
-    giant impact until a solve of the hot planet converges, also on a resume."""
-    atmos_o, hf_row = _atmos(), _row()
+    solve of a run and where the last converged one had another lid state, number of giant
+    impacts or scaling of the star. A lid of 0.2 W m-2 K-1 passes 20 W m-2 at 100 K, and the
+    open skin of 200 W m-2 K-1 a thousand times more."""
+    atmos_o, hf_row = _atmos(), _row() | (then or {})
     hf_all = None
-    if case == 'live-lid':
+    if then is not None and resumed:
+        hf_all = pd.DataFrame([_FLUX_ROW | then | {'atm_converged': 1}])
+    elif then is not None:
         _run(atmos_o, hf_row, _solve(123.1), tmp_path)
-        hf_row |= {'lid_weight': 1.0, 'lid_conductance': 0.2}
-        hf_row |= {'lid_T_base': 1600.0, 'lid_T_node': 1700.0}
-    if case == 'impact':
-        _run(atmos_o, hf_row, _solve(123.1), tmp_path)
-    if case == 'impact-after-resume':
-        hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1, 'n_impacts_applied': 1}])
-        hf_row['n_impacts_applied'] = 1
-    if case.startswith('impact'):
-        hf_row['n_impacts_applied'] = hf_row.get('n_impacts_applied', 0) + 1
+    hf_row |= now
     _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
     assert hf_row['F_atm'] == pytest.approx(1.7, rel=1e-12)
     assert (hf_row['atm_converged'], hf_row['atm_fluxes_carried']) == (-1, 0)
@@ -557,6 +570,7 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
     assert hf_row['atm_nonphysical_iters'] == 1
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
 def test_run_atmosphere_carries_again_after_a_converged_solve_of_the_hot_planet(
     tmp_path, resumed
