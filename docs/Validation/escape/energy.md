@@ -2,39 +2,40 @@
 
 ## What this page checks
 
-This page checks `src/proteus/escape/energy.py`. It compares the power that a gas loss needs with the power that the star and the interior give. The result is the helpfile column `esc_energy_ratio`. A value above 1 marks a step whose loss is too fast. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this ratio is wrong, the escape rates stay the same, but a user can trust a loss time that is not possible. The [explanation of the column](../../Explanations/model.md#does-a-fast-loss-have-enough-energy) defines each term.
+This page checks `src/proteus/escape/energy.py` and the escape rates that it records. Boil-off is the fastest loss of gas in PROTEUS, and the power of the star and the interior limits it. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this limit is wrong, a young planet keeps or loses its whole atmosphere at the wrong time. The [explanation of the limit](../../Explanations/model.md#does-a-fast-loss-have-enough-energy) defines each term.
 
 ## Source under test
-`src/proteus/escape/energy.py` (the energy need of the gas, the heat that it gives off, and the power at hand).
+`src/proteus/escape/energy.py` (the energy budget of a loss in the helpfile) and `src/proteus/escape/dispatcher.py` (the inputs of the limit, and the rate).
 
 ## Reference-pinned tests
 
 | Test ID | Reference | What is pinned |
 |---|---|---|
-| `test_energy::test_constant_heat_capacity_gives_the_closed_form` | First law of a steady stream with a constant heat capacity, with the potential of planet and star of Erkaev et al. (2007)[^cite-erkaev2007] | The ratio at 7 surface temperatures, to `rtol=1e-4`. |
+| `test_energy::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit` | Isothermal Parker wind of Owen & Wu (2016)[^cite-owenwu2016]; first law of a steady stream with the potential of planet and star of Erkaev et al. (2007)[^cite-erkaev2007] | The boil-off rate of 7 atmosphere columns without the limit to `rtol=1e-8`, and with it to `rtol=1e-6`. |
 
-## The power that a fast loss needs follows from the first law
+## Boil-off stops at the power at hand
 
-**Why this check exists.** ZEPHYRUS sets no energy limit on boil-off. The column marks the steps where that rate needs more power than star and interior give. A wrong sign of the heat term, a lift without the pull of the star, or a wrong area for the starlight would mark the wrong steps.
+**Why this check exists.** PROTEUS passes the mass, the radii, the fluxes, the heat capacity and the whole atmosphere column to ZEPHYRUS. A wrong unit of the opacity or the wrong temperature of the wind changes the boil-off rate. A limit that is not applied lets the gas leave 42 times too fast in 1 of these cases.
 
-**What it tests.** A planet of 0.76 Earth masses loses its envelope by boil-off. The test replaces the envelope with pure hydrogen and gives every level the same heat capacity, 9000 J kg$^{-1}$ K$^{-1}$. The surface temperature goes from 1500 to 4500 K. The test runs the dispatcher through PROTEUS and compares the column with the closed form.
+**What it tests.** The test runs the dispatcher through PROTEUS on 7 atmosphere columns, each with the limit off and on. 6 columns are isothermal, of pure hydrogen or helium, on a planet of 5 Earth masses. Their level at 20 mbar, where the wind starts, is at 0.3, 0.5 and 0.8 Bondi radii. The Bondi radius is the height where the wind reaches its sound speed. The last column is the first loss step of a coupled run, for a planet of 0.76 Earth masses. Its 20 mbar level is above the Bondi radius.
 
-**How we know the right answer.** 1 kg of gas needs the energy for its lift to the Hill radius, plus half the squared sound speed, minus the heat that it gives off. With a constant heat capacity $c_p$ this heat is $c_p (T_\mathrm{surf} - T_\mathrm{out})$, with the temperatures of the surface and of the outflow. The result can then be written down by hand.
+**How we know the right answer.** Without the limit the rate is $4 \pi G M\,\mathcal{M} / (\kappa c_s)$ (Owen & Wu 2016), with the planet mass $M$, the gravitational constant $G$, the opacity $\kappa$ (m$^2$ kg$^{-1}$) and the sound speed $c_s$. $\mathcal{M}$ is the Mach number of the wind at the 20 mbar level. The test finds it as the root of the Parker equation, while ZEPHYRUS takes a closed form. With the limit the rate is the smaller of this value and the first law: the power of star and interior over the energy that 1 kg of gas needs. The test writes the first law again, with the disc of the starlight from the roots of a cubic equation.
 
-**Why it matters.** Boil-off can remove a whole atmosphere early in a run. Where the ratio is above 1, the time that this takes is too short, and a study must not read it as a result.
+**Why it matters.** Boil-off can remove a whole atmosphere in the first years of a run. The limit then sets how long the planet keeps it.
 
-![Ratio of needed power to power at hand against the surface temperature](../../assets/validation/escape_energy_ratio.svg#only-light){ width="80%" }
-![Ratio of needed power to power at hand against the surface temperature](../../assets/validation/escape_energy_ratio_dark.svg#only-dark){ width="80%" }
+![Boil-off rate against the radius of the 20 mbar level](../../assets/validation/escape_boiloff_energy_limit.svg#only-light){ width="80%" }
+![Boil-off rate against the radius of the 20 mbar level](../../assets/validation/escape_boiloff_energy_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature, and the y-axis the ratio of the needed power to the power at hand. The solid line is the closed form, and the circles are the values of the helpfile column. A hotter surface gives the gas more heat to pay for its lift, so the ratio falls. The dashed line leaves this heat out. A pass means that the circles lie on the solid line.
+**How to read the plot.** The x-axis is the radius of the 20 mbar level over the Bondi radius. The y-axis is the boil-off rate over its largest value, so the line is the Mach number of the Parker wind. Circles are PROTEUS without the limit, and crosses PROTEUS with it. The short bars are the expected rate with the limit. A pass means that each circle lies on the line and each cross on its bar. Hydrogen and helium share the same points, because the scaled rate does not depend on the gas.
 
-**Known limit.** Both sides use the escape rate of the dispatcher, so this case does not check the rate. The heat capacity is constant here, so the integral over a real column is not checked either. The test `test_stored_loss_steps_give_the_ratio_of_a_separate_evaluation` takes real columns. It compares the ratio of 1 step of boil-off and 1 step of Roche-lobe overflow from 2 coupled runs with a separate evaluation, to a relative tolerance of 0.2%.
+**Known limit.** Both sides take the photosphere at 20 mbar and the gas mixture of the column as given. In the 6 isothermal columns the limit is near or above the wind, so only the last column tests its size over a wide range.
 
 ??? info "Test details"
-    - Reference: first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007).
-    - Tolerance: relative 1e-4. The ratio without the heat must miss by more than 15%, and the ratio with the potential of the planet alone by more than 2%.
-    - Test id: `tests/escape/test_energy.py::test_constant_heat_capacity_gives_the_closed_form`
+    - Reference: Owen & Wu (2016) for the wind; first law of a steady stream, with the potential of planet and star of Erkaev et al. (2007), for the limit.
+    - Tolerance: relative 1e-8 without the limit and 1e-6 with it. A wind at the equilibrium temperature must miss by more than 5%, and an opacity in cm$^2$ g$^{-1}$ by more than 5 times. Without the limit the last column must be more than 40 times too fast.
+    - Test id: `tests/escape/test_energy.py::test_boiloff_follows_the_parker_wind_up_to_the_energy_limit`
     - Command: `pytest -m reference_pinned tests/escape/test_energy.py --validation-plots`
-    - Last compared: 23 December 2026.
+    - Last compared: 24 December 2026.
 
+[^cite-owenwu2016]: J. E. Owen, Y. Wu, *[Atmospheres of Low-mass Planets: The “Boil-off”](https://doi.org/10.3847/0004-637X/817/2/107)*, The Astrophysical Journal, 817, 107, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...817..107O/abstract).
 [^cite-erkaev2007]: N. V. Erkaev, Yu. N. Kulikov, H. Lammer, F. Selsis, D. Langmayr, G. F. Jaritz, H. K. Biernat, *[Roche lobe effects on the atmospheric loss from “Hot Jupiters”](https://doi.org/10.1051/0004-6361:20066929)*, Astronomy & Astrophysics, 472, 329-334, 2007. [SciX](https://scixplorer.org/abs/2007A%26A...472..329E/abstract).

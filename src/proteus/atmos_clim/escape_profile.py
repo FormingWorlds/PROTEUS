@@ -26,8 +26,9 @@ VMR_DROP = 1.0e-30
 def _heat_capacity(read):
     """Heat capacity per level that ``read()`` returns, NaN where masked, or None if not numeric.
 
-    It only feeds a diagnostic, so a fault in it never costs the column. Text such as '1'
-    does not count, because it would convert to a number.
+    Only the energy limit of the escape reads it, and that limit has a value for a gas without
+    it, so a fault here never costs the column. Text such as '1' does not count, because it
+    would convert to a number.
     """
     try:
         cp = np.ma.asarray(read())

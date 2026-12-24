@@ -164,25 +164,38 @@ The dispatcher places its XUV wind base near a nanobar for hydrogen, so the defa
 
 ### Does a fast loss have enough energy?
 
-ZEPHYRUS sets no energy limit on boil-off and on the loss through the inner Lagrange point. These 2 rates follow from the gas alone and can ask for more power than there is. The helpfile column `esc_energy_ratio` gives the power that the loss needs over the power at hand. It changes no rate.
+Gas needs energy to leave a planet. Boil-off and the loss through the inner Lagrange point (Roche-lobe overflow) follow from the gas alone, so without a limit they can ask for more power than there is. `escape.zephyrus.bolometric_limit` (on by default) holds both rates at the power that the star and the interior give. No other escape rate changes.
 
-**Above 1 the loss is too fast, so its duration is not a result.** The run logs 1 warning, at the first such step. For example, a planet of 0.76 Earth masses that boils off at 2.6 × 10$^{14}$ kg s$^{-1}$ needs 2.5 times the power at hand. A ratio below 1 does not prove that the rate is possible, because part of the power at hand radiates away.
+**At the limit, a loss that took 1 to 2 years takes decades.** For example, the first loss step of a planet of 0.76 Earth masses has a boil-off rate of 2.6 × 10$^{14}$ kg s$^{-1}$ without the limit and 6.1 × 10$^{12}$ kg s$^{-1}$ with it. At these rates its gas is gone after 1.5 and 63 years.
 
 $$
-\frac{\dot M \left[ \dfrac{G M}{r_\mathrm{H}} \left( \dfrac{1}{x} + \dfrac{x^2}{2} - \dfrac{3}{2} \right) + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T \right]}{\pi r_\mathrm{H}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}} , \qquad x = \min \left( \frac{R_\mathrm{int}}{r_\mathrm{H}}, 1 \right)
+\dot M \le \frac{\pi R_\mathrm{disc}^2 F_\mathrm{ins} + 4 \pi R_\mathrm{int}^2 F_\mathrm{int}}{\Delta\Phi + \dfrac{c_s^2}{2} - \displaystyle\int_{T_\mathrm{out}}^{T_\mathrm{surf}} c_p \, \mathrm{d}T}
 $$
 
-$\dot M$ is the escape rate (kg s$^{-1}$), and the bracket is the energy that 1 kg of gas needs (J kg$^{-1}$):
+$\dot M$ is the escape rate (kg s$^{-1}$). The upper line is the power at hand (W): the starlight $F_\mathrm{ins}$ on a disc of radius $R_\mathrm{disc}$, and the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface at $R_\mathrm{int}$. The lower line is the energy that 1 kg of gas needs (J kg$^{-1}$): the lift $\Delta\Phi$ from the surface to the Hill radius, which the pull of the star makes smaller (Erkaev et al. 2007)[^cite-erkaev2007], plus the energy of motion at the sound speed $c_s$, minus the heat that the gas gives off while it cools from $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ with its heat capacity $c_p$. The [ZEPHYRUS page on the energy limit](https://proteus-framework.org/ZEPHYRUS/Explanations/regimes/energy_limit.html) derives each term and the disc.
 
-- **Lift.** The gas rises from the surface, at the radius $R_\mathrm{int}$, to the Hill radius $r_\mathrm{H}$ (m) of a planet of mass $M$ (kg). $G$ is the gravitational constant. The pull of the star helps, as in Erkaev et al. (2007)[^cite-erkaev2007].
-- **Speed.** It reaches its sound speed $c_s$ (m s$^{-1}$).
-- **Heat.** It cools from the surface temperature $T_\mathrm{surf}$ to the outflow temperature $T_\mathrm{out}$ (K) and gives off heat. Gas that warms takes up heat, so the need grows. The integral follows the column up to the point where the gas first reaches $T_\mathrm{out}$. If no level reaches it, the integral goes on from the nearest temperature on the way, at a level or at the surface. $c_p$ is its heat capacity (J kg$^{-1}$ K$^{-1}$). AGNI gives $c_p$ of each level. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$. Heat of condensation is not counted.
+PROTEUS gives ZEPHYRUS these inputs at each escape step:
 
-The power at hand is all starlight $F_\mathrm{ins}$ on a disc of the Hill radius, plus the interior heat flux $F_\mathrm{int}$ (W m$^{-2}$) through the surface. An interior that takes up heat counts as 0. The equation is for a circular orbit. On an eccentric orbit the lift takes $r_\mathrm{H}$ at the closest approach, where it is smallest. The starlight on the disc keeps the value of a circular orbit with the same semi-major axis, because $r_\mathrm{H}$ grows with the distance as the flux falls. $F_\mathrm{ins}$ is the mean flux of the orbit, so with the eccentricity $e$ it takes the factor $\sqrt{1 - e^2} / (1 - e)^2$. PROTEUS updates $F_\mathrm{ins}$ at the interval `params.dt.starinst`. The atmosphere and the ratio use the value of the last update, so the ratio is less exact while the orbit moves between 2 updates.
+- **The surface temperature** `T_surf`. A step without a finite value has no escape.
+- **The heat capacity of each level**, from AGNI. Without it (JANUS, the isothermal stand-in column, a snapshot without a usable $c_p$) the gas has the constant value of a diatomic gas, $\tfrac{7}{2} k / m$, with the Boltzmann constant $k$ and the mean particle mass $m$.
+- **The 2 fluxes** `F_ins`, the mean over the orbit, and `F_int`. An interior that takes up heat counts as 0.
 
-The ratio is 0 without escape, for every rate with an energy limit of its own, for hydrostatic escape, and where the heat pays for the lift and the speed. It takes the rate before the limit on the loss of 1 step.
+3 helpfile columns show what the limit does in each row:
 
-**Where this is checked.** [The power that a fast loss needs follows from the first law](../Validation/escape/energy.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law).
+| Column | Meaning |
+|---|---|
+| `esc_flags` | The flag `energy_limited` marks a row whose rate is held at the limit. |
+| `esc_energy_ratio` | The escape rate over the rate that both powers can pay. It is 1 at the limit and below 1 where the gas alone sets the rate. Above 1, which needs the setting off, the loss is too fast, so its duration is not a result. The run then logs 1 warning, at the first such step. |
+| `esc_limit_interior` | The rate that the interior heat alone can pay (kg s$^{-1}$), with the setting on or off. |
+
+The last 2 columns are 0 without escape and for every other escape rate. Where the heat of the gas pays for the whole lift, no limit exists: `esc_energy_ratio` is 0 and `esc_limit_interior` is -1. All 3 take the rate before the limit on the loss of 1 step.
+
+**Read a rate at the limit as an upper bound.** The limit simplifies 2 things:
+
+- **Slow losers lose their gas too fast, by up to 2 orders of magnitude.** The limit adds the power of the star and of the interior. But starlight does not reach the deepest layers, and only the interior can lift the gas there. In the sub-Neptune of Tang et al. (2024)[^cite-tang2024] the interior pays for a rate 28 to 186 times below the one that starlight pays for. Compare `esc_rate_total` with `esc_limit_interior` to find such a planet: a rate far above the column rests on the starlight.
+- **The heat for the lift stays in the interior.** The interior cools by the flux that it radiates, and the limit counts the same heat for the lift again. The planet therefore stays hot for too long.
+
+**Where this is checked.** [Boil-off stops at the power at hand](../Validation/escape/energy.md#boil-off-stops-at-the-power-at-hand).
 
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
@@ -689,4 +702,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
 [^cite-erkaev2007]: N. V. Erkaev, Yu. N. Kulikov, H. Lammer, F. Selsis, D. Langmayr, G. F. Jaritz, H. K. Biernat, *[Roche lobe effects on the atmospheric loss from “Hot Jupiters”](https://doi.org/10.1051/0004-6361:20066929)*, Astronomy & Astrophysics, 472, 329-334, 2007. [SciX](https://scixplorer.org/abs/2007A%26A...472..329E/abstract).
+[^cite-tang2024]: Y. Tang, J. J. Fortney, R. Murray-Clay, *[Assessing Core-powered Mass Loss in the Context of Early Boil-off: Minimal Long-lived Mass Loss for the Sub-Neptune Population](https://doi.org/10.3847/1538-4357/ad8567)*, The Astrophysical Journal, 976, 221, 2024. [SciX](https://scixplorer.org/abs/2024ApJ...976..221T/abstract).
 [^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).

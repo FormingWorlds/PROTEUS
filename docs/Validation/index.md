@@ -31,7 +31,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
 <<<<<<< HEAD
-| Escape | `escape/energy.py` | [Power that a gas loss needs](escape/energy.md) | [power that a fast loss needs](escape/energy.md#the-power-that-a-fast-loss-needs-follows-from-the-first-law) |
+| Escape | `escape/energy.py` | [Energy limit of the gas loss](escape/energy.md) | [boil-off at the power at hand](escape/energy.md#boil-off-stops-at-the-power-at-hand) |
 =======
 | Escape | `escape/wrapper.py` | [Loss of a thin atmosphere](escape/wrapper.md) | [loss law](escape/wrapper.md#the-surface-pressure-of-a-planet-that-loses-its-atmosphere) |
 >>>>>>> origin/tl/escape-step-limit
