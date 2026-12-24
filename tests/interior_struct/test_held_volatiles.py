@@ -203,13 +203,16 @@ def test_a_level_that_is_not_finite_gives_no_melt_share(column, bad):
     [
         ({'M_mantle': 4e24, 'Phi_global': 0.3, 'M_mantle_liquid': 9e24}, (4e24, 0.3)),
         ({'M_mantle': 4e24, 'Phi_global': 1.2}, (4e24, 1.0)),
+        ({'M_mantle': 4e24, 'Phi_global': -0.1}, (4e24, 0.0)),
         ({'M_mantle_liquid': 1e24, 'M_mantle_solid': 3e24}, (4e24, 0.25)),
     ],
-    ids=['global_melt_fraction', 'fraction_above_1', 'phase_masses'],
+    ids=['global_melt_fraction', 'fraction_above_1', 'fraction_below_0', 'phase_masses'],
 )
 def test_row_phases_follow_the_fields_of_the_volatile_profile(row, expected):
     """The melt fraction of the row comes before the phase masses, clipped to 0 and 1."""
-    assert row_phases(row) == pytest.approx(expected, rel=1e-12)
+    mantle, share = row_phases(row)
+    assert mantle == pytest.approx(expected[0], rel=1e-12)
+    assert share == pytest.approx(expected[1], rel=1e-12)
 
 
 def _write_structure(outdir):
