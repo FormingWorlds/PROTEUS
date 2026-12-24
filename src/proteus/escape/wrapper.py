@@ -579,6 +579,7 @@ def run_escape(
             reach = {e: min(kg, plan['held_kg'].get(e, 0.0)) for e, kg in reach.items()}
         lost_kg = {e: share for e, (share, _) in parts.items()}
         asked_kg = element_losses(mean, dt, reservoir, held)
+        asked_kg = {e: kg for e, kg in asked_kg.items() if np.isfinite(before[e])}
         kept = max_frac / max(max_frac, hf_row['esc_clamp_frac'])
         check_mean_loss(removed_kg, lost_kg, asked_kg, reach, before, kept)
     if removed_kg > 0.0:
