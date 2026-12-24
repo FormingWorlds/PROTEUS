@@ -505,6 +505,24 @@ def test_one_unreadable_element_rate_debits_no_element(monkeypatch, frozen):
     assert hf['esc_step_kg'] == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
 
 
+@pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
+@pytest.mark.parametrize('reservoir', ['outgas', 'pxuv'])
+@pytest.mark.physics_invariant
+def test_an_unreadable_total_of_one_element_leaves_the_mean_of_the_others(
+    monkeypatch, reservoir, frozen
+):
+    """A NaN total of N stays as it is, and H still loses its own share of the mean loss."""
+    config, hf = _gas_planet(reservoir)
+    shares = {e: hf[f'{e}_kg_atm'] / hf['M_atm'] for e in SHARES}
+    _seed(hf, 1.0e6, RATE_FROZEN if frozen else RATE_EXCHANGING, shares)
+    _set_module_rates(monkeypatch, {e: 3.0e6 * share for e, share in shares.items()})
+    hf['N_kg_total'], before = np.nan, hf['H_kg_total']
+    run_escape(config, hf, dt=1.0e5, atmosphere_only=frozen)
+    lost = 2.0e6 * shares['H'] * 1.0e5 * secs_per_year
+    assert before - hf['H_kg_total'] == pytest.approx(lost, rel=1e-6)
+    assert np.isnan(hf['N_kg_total'])
+
+
 @pytest.mark.parametrize('bad', [np.nan, np.inf, -1.0e6])
 @pytest.mark.physics_invariant
 def test_a_row_before_that_claims_an_invalid_rate_is_refused(bad):
