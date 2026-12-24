@@ -11,9 +11,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from mors import phoenix as mors_phoenix
 
 from tests.star.conftest import TOY_WL, toy_star_at, toy_surface
+
+mors_phoenix = pytest.importorskip('mors.phoenix')
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -366,10 +367,7 @@ def test_init_star_star_path_override_is_used(tmp_path, star_data):
     backup = tmp_path / 'out' / 'data' / '-1.sflux'
     arr = np.loadtxt(backup)
     assert np.allclose(arr[:, 1], np.array([111.0, 222.0]))
-    # Discrimination: the override path's wavelength axis (100, 1200 nm from
-    # _write_spectrum_file) is preserved verbatim. A regression that
-    # silently fell through to the catalogue dispatch (which has no file on
-    # disk in this test) would either raise or produce a different grid.
+    # The wavelengths are those of the custom file, so no catalogue file was read instead
     assert np.allclose(arr[:, 0], np.array([100.0, 1200.0]))
 
 

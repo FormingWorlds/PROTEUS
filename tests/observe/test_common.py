@@ -59,6 +59,9 @@ def test_latest_sflux_path_picks_largest_numeric_time(tmp_path):
     ):
         (data / f'{name}.sflux').write_text('wl flux\n1 1\n')
         assert latest_sflux_path(str(tmp_path)) == data / f'{latest}.sflux'
+    # 9p999 was written after 10p250, so the time in the name decides and not the age of the file
+    (data / '11.sflux').unlink()
+    assert latest_sflux_path(str(tmp_path)) == data / '10p250.sflux'
 
 
 def test_latest_sflux_path_raises_without_files(tmp_path):

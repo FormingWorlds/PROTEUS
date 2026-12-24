@@ -104,6 +104,7 @@ def test_phoenix_params_computes_logg_from_mass_and_radius():
         )
         params = phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
         assert params['logg'] == pytest.approx(4.4381 + shift, abs=5e-4)
+        assert (params['radius'], params['Teff']) == pytest.approx((size, 5778.0))
 
 
 @pytest.mark.physics_invariant

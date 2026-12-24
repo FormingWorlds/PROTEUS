@@ -17,6 +17,7 @@ import pytest
 
 import proteus.star.wrapper as star_wrapper
 from proteus.utils.constants import AU
+from proteus.utils.helper import spectrum_files
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -610,6 +611,7 @@ def test_two_spectra_within_a_year_have_their_own_files(tmp_path):
 
     files = {f.name: float(np.loadtxt(f)[1]) for f in (tmp_path / 'data').iterdir()}
     assert files == {'884p300.sflux': 1.0, '884p700.sflux': 2.0}
+    assert [time for time, _ in spectrum_files(str(tmp_path / 'data'))] == [884.3, 884.7]
 
 
 # ---------------------------------------------------------------------------
