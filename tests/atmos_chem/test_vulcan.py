@@ -1398,7 +1398,8 @@ def test_run_vulcan_without_condensation_sets_no_condensates(
     tmp_path, monkeypatch, use_condense, network, text
 ):
     """With condensation off, or a network that has no condensation reaction,
-    no gas condenses and no particle is defined; the second case warns."""
+    no gas condenses, no particle is defined and the log names no gas; the second case
+    warns."""
     config = _make_mock_config(network=network)
     config.atmos_chem.vulcan.make_funs = False
     config.atmos_chem.vulcan.use_condense = use_condense
@@ -1410,6 +1411,7 @@ def test_run_vulcan_without_condensation_sets_no_condensates(
     assert result is True
     assert (vcfg.condense_sp, vcfg.non_gas_sp, vcfg.r_p, vcfg.rho_p) == ([], [], {}, {})
     assert mock_log.warning.called is use_condense
+    assert not any('condenses' in str(c) for c in mock_log.info.call_args_list)
 
 
 @pytest.mark.unit
