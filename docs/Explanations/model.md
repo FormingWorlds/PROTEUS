@@ -290,7 +290,7 @@ with $\phi$ the melt fraction of the node from the melting curves, and $w_{i,\ma
 - The melt fraction $\phi$ of the structure is not exactly the melt fraction with which the chemistry dissolved the volatiles (`Phi_global`). The silicate mass of the structure is then off by this difference times the volatile fraction of the melt. The run logs a [warning](../Reference/config/interior.md) when it is off by more than 0.5 %.
 - A volatile without an equation of state in the structure counts as silicate, in the density and in $f$. With CALLIOPE this holds for every dissolved species but H2O (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)).
 - Zalmoxis then reduces the weight of a volatile in the density where it is gas-like (water at about 320 kg m$^{-3}$ has half its weight) or, for H2, where it does not mix with the melt. Its mass is still part of the mantle mass, so the fraction counts all of it.
-- With a mixture as `mantle_eos`, the wet option adds no component to the mixture. The density then does not hold the dissolved water as $f$ does.
+- With a mixture as `mantle_eos`, the wet option adds no component. Zalmoxis then updates only the volatiles that the mixture already has and scales the sum of the fractions to 1, so the density and $f$ can hold different shares.
 - An ice layer (`interior_struct.zalmoxis.ice_layer_eos`) is part of the profile that Aragog reads, and its nodes get the fraction of the mantle. Aragog then heats the ice like silicate.
 - SPIDER does not read the fraction. The dummy and SPIDER structures have no wet option, so they do not need one.
 

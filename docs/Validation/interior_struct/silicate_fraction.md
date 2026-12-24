@@ -43,7 +43,7 @@ Radiogenic heat is a small part of the heat that a planet with a magma ocean los
 | 1 Earth mass | 0.03 % | 0.02 % |
 | 3 Earth masses | 4.2 % | 0.16 % |
 
-With the largest power difference of the case above, 4.3 %, the correction is an estimated 0.007 % of the heat lost. It therefore corrects the energy balance and has almost no effect on the time at which the mantle freezes.
+With the largest excess of the case above, 4.3 %, the correction is an estimated 0.007 % of the heat lost. It therefore corrects the energy balance and has almost no effect on the time at which the mantle freezes.
 
 ## Other tests
 

@@ -145,7 +145,7 @@ With `dry_mantle = false` each solve also gives the silicate mass fraction of ev
 Aragog heats only this part of the mass with the decay of the radioactive isotopes (see [The radiogenic heat of a wet mantle](../../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle)).
 The solve logs a warning, and goes on, when the silicate mass of the profile differs by more than 0.5 % from the mantle mass less the dissolved mass of these volatiles in the melt and in the solid, or when a mass is not a number.
 The profile takes its melt fraction from the melting curves and the chemistry takes `Phi_global`, so the difference grows with the water in the melt.
-With 9 % of water in the melt and none in the solid, the warning needs a difference of more than 0.05 between the 2 melt fractions.
+With 9 % of water in the melt and none in the solid, a difference of about 0.05 between the 2 melt fractions gives the warning.
 
 **The core mass that Zalmoxis returns**
 
