@@ -145,6 +145,18 @@ class TestZalmoxisVolatileGates:
         # Retro-compat: the default remains dry, byte-identical to baseline.
         assert Struct(module='zalmoxis').zalmoxis.dry_mantle is True
 
+    @pytest.mark.parametrize('second', ['PALEOS:iron:0.1', 'PALEOS:H2O:0.1'])
+    def test_wet_mantle_needs_a_single_rock_component(self, second):
+        """The dissolved volatiles replace a share of 1 rock component; a mixture keeps its own
+        fractions, so it would hold another mass. A dry mixture and a wet single component load."""
+        mixture = f'PALEOS:MgSiO3:0.9+{second}'
+        with pytest.raises(ValueError, match='dry_mantle = false.*1 component'):
+            Struct(module='zalmoxis', zalmoxis=Zalmoxis(dry_mantle=False, mantle_eos=mixture))
+        dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mixture))
+        assert dry.zalmoxis.mantle_eos == mixture
+        wet = Zalmoxis(dry_mantle=False, mantle_eos='PALEOS:MgSiO3')
+        assert '+' not in Struct(module='zalmoxis', zalmoxis=wet).zalmoxis.mantle_eos
+
     def test_use_anderson_defaults_to_true(self):
         """Verify that Zalmoxis.use_anderson defaults to True."""
         assert Zalmoxis().use_anderson is True
