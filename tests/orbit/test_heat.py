@@ -247,6 +247,7 @@ def test_second_tidal_call_within_a_step_keeps_the_energy(monkeypatch, loss, spi
     orbit_mod.evolve_orbit_star(run.row, run.config, {}, run.tides, run.interior)
     assert calls == [40, 40]
     np.testing.assert_array_equal(run.tides.call_heat, call)
+    np.testing.assert_array_equal(run.interior.tides, heat)
     # The energy of the orbit has 1e12 times the energy of the step in its last digits
     assert before - run.energy() == pytest.approx(taken, rel=1e-6)
     assert abs(run.row['tidal_heat_owed']) < 1e-9 * taken
