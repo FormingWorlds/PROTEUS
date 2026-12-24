@@ -1,9 +1,11 @@
-"""Keep the PHOENIX Teff/log g window that the std-config nightly test reads offline.
+"""Keep the PHOENIX Teff/log g window that 2 nightly tests read offline.
 
 The "Download full integration data" step of ``.github/actions/setup-proteus/action.yml``
-runs this on Linux runners. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
-block in ``.github/data-manifest.yaml``; that file is also part of the FWL_DATA cache key,
-so a new window gives a new key and a fresh fetch.
+runs this on Linux runners for the std-config test and the live AGNI column of
+``tests/integration/test_integration_agni_transparency_pairs.py``. It reads the
+``window:`` key of the ``stellar_spectra_phoenix`` block in ``.github/data-manifest.yaml``;
+that file is also part of the FWL_DATA cache key, so a new window gives a new key and a
+fresh fetch.
 
 Two failure classes:
 

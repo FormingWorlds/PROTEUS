@@ -15,8 +15,6 @@ from proteus.config._atmos_clim import Agni
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
-# Largest accepted mismatch of top and skin flux: 51**0.75 * 5.0 [W/m2] (Hoelder bound)
-FLUX_ATOL = 96.0
 PAIRS = Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'agni_transparency.csv'
 SOLVER = Path(__file__).parents[2] / 'tools/verification/agni_transparency/solve_pairs.py'
 GASES = ('H2O', 'CO2', 'H2')
@@ -109,7 +107,7 @@ def test_agni_transparency_pairs(validation_plot):
     validation_plot(lambda: _plot_pairs(pairs), 'atmos_clim_agni_transparency')
 
 
-@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 @pytest.mark.skipif(
     os.environ.get('PROTEUS_CI_NIGHTLY') != '1', reason='AGNI needs its Julia build (nightly)'
 )
@@ -118,18 +116,19 @@ def test_agni_transparency_pairs(validation_plot):
 )
 def test_live_steam_column_matches_its_stored_row():
     """AGNI solves steam at 0.01 bar above an 800 K reference with the default limit and gives
-    the stored flux of the full column, 1501.6 W/m2. Without opacity it is 7805.1 W/m2."""
+    the stored flux of the full column, 1501.6 W/m2. Without opacity it is 7805.1 W/m2.
+    The flux at the top equals the heat conducted through the skin."""
     spec = importlib.util.spec_from_file_location('solve_pairs', SOLVER)
-    pairs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pairs)
+    solver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(solver)
     stored = pd.read_csv(PAIRS).set_index(['gas', 'reference_K', 'pressure_bar'])
     stored = stored.loc[('H2O', 800, 0.01)]
     with tempfile.TemporaryDirectory() as out:  # SOCRATES reads paths of at most 132 bytes
-        run, star = pairs.prepare('H2O', 800.0, out, offline=True)
+        run, star = solver.prepare('H2O', 800.0, out, offline=True)
         run.hf_row['T_magma'] = stored.magma_K
-        solved = pairs.solve(run, star, 0.01, Agni().psurf_thresh)
+        solved = solver.solve(run, star, 0.01, Agni().psurf_thresh)
     T_surf, flux, residual, tolerance, bound = solved
     assert residual < tolerance and bound
-    assert flux == pytest.approx(stored.F_Wm2_full, abs=FLUX_ATOL)
-    # The skin conducts 200 W/m2 per K of difference between the magma and the surface.
-    assert T_surf == pytest.approx(stored.T_K_full, abs=FLUX_ATOL / 200)
+    # Hoelder bound on the sum of 51 residuals; the skin conducts 200 W/m2 per K.
+    assert abs(flux - 200 * (stored.magma_K - T_surf)) <= 51**0.75 * residual
+    assert flux == pytest.approx(stored.F_Wm2_full, abs=51**0.75 * stored.tolerance_Wm2_full)
