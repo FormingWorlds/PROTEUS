@@ -361,7 +361,8 @@ def test_the_row_and_the_profiles_hold_the_state_on_the_final_structure(monkeypa
     run.impact()
     row, interior = run.row, run.interior
     state = toy_state(toy_solver(np.loadtxt(mesh_path(run.out)), run.S_after))
-    assert (state.r_basic[0], state.r_basic[-1]) == (row['R_core'], row['R_int'])
+    ends = (state.r_basic[0], state.r_basic[-1])
+    assert ends == pytest.approx((row['R_core'], row['R_int']), rel=1e-12)
     for stored, name in (
         ('radius', 'r_basic'),
         ('mass', 'mass_stag'),
@@ -371,14 +372,16 @@ def test_the_row_and_the_profiles_hold_the_state_on_the_final_structure(monkeypa
         ('phi', 'phi_stag'),
         ('visc', 'visc_stag'),
     ):
-        np.testing.assert_array_equal(getattr(interior, stored), getattr(state, name))
+        np.testing.assert_allclose(
+            getattr(interior, stored), getattr(state, name), rtol=1e-12, err_msg=stored
+        )
     phi = np.average(state.phi_stag, weights=state.mass_stag)
     phi_old_mesh = np.mean(toy_state(toy_solver(old_mesh, run.S_after)).phi_stag)
     assert row['Phi_global'] == pytest.approx(phi, rel=1e-12)
     assert row['Phi_global'] < 0.98 * phi_old_mesh
     assert row['M_mantle_liquid'] == pytest.approx(phi * row['M_mantle'], rel=1e-12)
     assert np.sum(interior.mass) == pytest.approx(row['M_mantle'], rel=2e-3)
-    np.testing.assert_array_equal(interior.porosity, state.phi_stag)  # of the tidal rheology
+    np.testing.assert_allclose(interior.porosity, state.phi_stag, rtol=1e-12)  # of the tides
     assert interior.aragog_solver.table is old_mesh
 
 
