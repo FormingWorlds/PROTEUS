@@ -7100,7 +7100,10 @@ def _stellar_steps(p, rows, steps):
             spectrum.reset_mock()
             rows.append(dict(p.hf_row))
             p.loops['total'] += 1
-        assert write.call_count == sum(entry[0] for entry in log)
+        end = p.star_light.wl_black_body if p.star_light else None
+        assert [c.kwargs for c in write.call_args_list] == [
+            {'wl_black_body': end} for entry in log if entry[0]
+        ]
     return log
 
 
@@ -7129,18 +7132,24 @@ def _run_in_one_go(p, steps):
         pytest.param(1.0e9, 1.0e9, id='no_update_after_the_start'),
         pytest.param(250.0, 150.0, id='update_every_few_steps'),
         pytest.param(50.0, 50.0, id='interval_shorter_than_a_step'),
+        pytest.param(150.0, 1.0e9, id='spectrum_more_often_than_the_light'),
     ],
 )
 def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec, starinst):
     """A run stopped after 5 rows and resumed has, at every later row, the spectrum and
     the update rows of the same run made in one go; the spectrum of the resume row,
-    which a resume used to compute, differs from it unless that row updated it."""
+    which a resume used to compute, differs from it unless that row updated it. Each new
+    spectrum comes with new stellar quantities, so `F_ins` is its light."""
     rows, log_a = _run_in_one_go(_stellar_proteus(tmp_path / 'a', starspec, starinst), 9)
+    assert all(entry[2] == 1 for entry in log_a if entry[0])
 
     resumed = _stellar_proteus(tmp_path / 'b', starspec, starinst)
     resumed.loops['total'] = 5
-    log_b = _stellar_steps(resumed, [dict(r) for r in rows[:5]], 5)
+    rows_b = rows[:5]
+    log_b = _stellar_steps(resumed, rows_b, 5)
 
+    for key in ('star_inst_time', 'star_spec_time'):
+        assert [row[key] for row in rows_b] == [row[key] for row in rows]
     assert [entry[0] for entry in log_b] == [entry[0] for entry in log_a[4:]]
     assert [entry[2] for entry in log_b] == [entry[2] for entry in log_a[4:]]
     for (_, fl_a, _, _), (_, fl_b, _, _) in zip(log_a[4:], log_b):
@@ -7197,28 +7206,85 @@ def test_a_resume_from_a_helpfile_without_the_spectrum_columns_computes_a_new_sp
 
 
 @pytest.mark.unit
-def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
-    """With 200 yr intervals and 100 yr steps after the first update at 1 yr, the star
+@pytest.mark.parametrize('starinst', [200.0, 1.0e9])
+def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path, starinst):
+    """With a new spectrum each 200 yr and 100 yr steps after the first update at 1 yr, the star
     is updated at 300, 600 and 900 yr: a difference of exactly 200 yr (at 500 yr) is not
-    enough. Each update gets the star models of the run."""
-    p = _stellar_proteus(tmp_path, starspec=200.0, starinst=200.0)
-    p.star_struct, p.star_props, p.stellar_track = 'struct', 'props', 'track'
-    p.star_modern_wl, p.star_modern_fl = 'modern_wl', 'modern_fl'
+    enough. Each new spectrum comes with new stellar quantities, whatever their own interval,
+    and each update gets the star models of the run."""
+    from types import SimpleNamespace
+
+    p = _stellar_proteus(tmp_path, starspec=200.0, starinst=starinst)
+    p.stellar_track = 'track'
+    p.star_light = SimpleNamespace(outdated=lambda last, now: False, wl_black_body=2500.0)
 
     rows, log = _run_in_one_go(p, 9)
 
     updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
     assert updated == [300.0, 600.0, 900.0]
     assert [entry[2] for entry in log] == [int(entry[0]) for entry in log]
-    models = {
-        'star_struct_modern': 'struct',
-        'star_props_modern': 'props',
-        'stellar_track': 'track',
-        'modern_wl': 'modern_wl',
-        'modern_fl': 'modern_fl',
-    }
-    assert log[2][3] == [{'stellar_track': 'track'}, models]
+    assert log[2][3] == [{'stellar_track': 'track'}, {'star_light': p.star_light}]
     assert (rows[-1]['star_spec_time'], rows[-1]['star_inst_time']) == (900.0, 900.0)
+
+
+@pytest.mark.unit
+def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(tmp_path):
+    """With an interval of 1 Gyr, a star that is outdated after 250 yr gets a new spectrum at
+    every third row of 100 yr, counted from the age of its last spectrum. A resumed run
+    updates at the same rows, also when its first step is such a row. The stellar quantities
+    are updated at these rows too, so `F_ins` is the light of the new spectrum."""
+    from types import SimpleNamespace
+
+    light = SimpleNamespace(outdated=lambda last, now: now - last > 250.0, wl_black_body=2500.0)
+    p = _stellar_proteus(tmp_path / 'a', starspec=1.0e9, starinst=1.0e9)
+    p.star_light = light
+
+    rows, log = _run_in_one_go(p, 9)
+
+    updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
+    assert updated == [300.0, 600.0, 900.0]
+    assert [entry[2] for entry in log] == [int(entry[0]) for entry in log]
+    for done in (5, 6):  # the next row is at 500 or 600 yr
+        resumed = _stellar_proteus(tmp_path / f'{done}', starspec=1.0e9, starinst=1.0e9)
+        resumed.star_light, resumed.loops['total'] = light, done
+        steps = _stellar_steps(resumed, rows[:done], len(rows) - done)
+        assert [entry[0] for entry in steps] == [entry[0] for entry in log[done - 1 :]]
+        assert [entry[2] for entry in steps] == [entry[2] for entry in log[done - 1 :]]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('fails', ['outdated', 'quantities', 'spectrum'])
+@pytest.mark.parametrize(
+    'error, cause, status',
+    [
+        (FileNotFoundError('LTE_T05800'), None, 23),
+        (Exception('not within limits of 1.0 to 11058'), None, 23),
+        (RuntimeError('call failed'), SystemExit(143), 25),
+    ],
+)
+def test_a_star_model_that_fails_during_the_run_gives_its_status(
+    tmp_path, fails, error, cause, status
+):
+    """An error in any part of the stellar step stops the run with status 23, the error of the
+    star model: a PHOENIX file that is not there, or the plain `Exception` of a MORS track at an
+    age outside its limits. A stop of the run that a library wraps in its own error keeps 25."""
+    from proteus.proteus import Proteus, _status_on_exit
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    p = _stellar_proteus(tmp_path, starspec=1.0e9, starinst=1.0e9)
+    _run_in_one_go(p, 1)
+    p.directories['output'] = str(tmp_path)
+    UpdateStatusfile(p.directories, 1)
+    p.star_light, quantities = MagicMock(), MagicMock()
+    parts = {'quantities': quantities, 'spectrum': p.star_light.spectrum}
+    error.__cause__ = cause
+    parts.get(fails, p.star_light.outdated).side_effect = error
+    with (
+        patch('proteus.star.wrapper.update_stellar_quantities', quantities),
+        pytest.raises(type(error), match=str(error)),
+    ):
+        _status_on_exit(Proteus._run_stellar_step)(p)
+    assert ReadStatus(tmp_path) == status
 
 
 @pytest.mark.unit

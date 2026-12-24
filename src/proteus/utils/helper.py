@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
 import itertools
 import logging
@@ -10,6 +11,7 @@ import math
 import os
 import re
 import shutil
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -611,6 +613,40 @@ def atomic_target(path: str):
         safe_rm(partial)
 
 
+@contextlib.contextmanager
+def shared_target(path: str | Path):
+    """Yield an open temporary file that becomes ``path``, a file that several runs share.
+
+    Each call has its own temporary file in the folder of ``path``, so several runs, also on
+    different nodes, can write the same ``path`` at once: a reader sees the earlier file, one
+    complete new file or none. A killed process leaves only its temporary file. The new file
+    has the mode of a plain ``open``, so other users can read it. For a file that one run
+    writes, :func:`atomic_target` also removes the leftover of an earlier crash.
+
+    Parameters
+    ----------
+    path : str or Path
+        Final file path; its folder must exist.
+
+    Yields
+    ------
+    BinaryIO
+        Temporary file, open for writing in binary mode.
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(folder, f'.{uuid.uuid4().hex}.tmp')
+    with open(tmp, 'xb') as file:
+        # From here on the temporary file belongs to this call.
+        try:
+            yield file
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            safe_rm(tmp)
+            raise
+
+
 STATUS_COMMENTS = {
     # No readable status file (STATUS_MISSING)
     -1: 'Unknown (no readable status file)',
@@ -686,6 +722,26 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
         raise
     if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
         UpdateStatusfile(dirs, 25)
+
+
+def status_on_error(status: int):
+    """Decorate a step of the run, whose first argument is the `Proteus` object. An error in the
+    step records `status` and is raised again; a stop of the run records nothing here."""
+    from proteus.utils.julia_env import run_was_stopped
+
+    def decorate(step):
+        @functools.wraps(step)
+        def wrapper(handler, *args, **kwargs):
+            try:
+                return step(handler, *args, **kwargs)
+            except Exception as exc:
+                if not run_was_stopped(exc):
+                    UpdateStatusfile(handler.directories, status)
+                raise
+
+        return wrapper
+
+    return decorate
 
 
 # Status of a run with no readable status file.

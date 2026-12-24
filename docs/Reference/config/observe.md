@@ -16,7 +16,7 @@ state using the petitRADTRANS forward model.
 | `source` | str | `"all"` | Composition source selection: 'all', 'outgas', 'profile', or 'offchem'. Choices: `"all"`, `"outgas"`, `"profile"`, `"offchem"`. |
 | `spectrum_type` | str | `"both"` | Synthetic spectrum products to compute: 'both', 'transit', or 'eclipse'. Choices: `"both"`, `"transit"`, `"eclipse"`. |
 | `remove_one_gas` | bool | `true` | If True, generate additional leave-one-out spectra with each gas removed. |
-| `stellar_spectrum` | str or none | `none` | Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength \[nm\] and flux \[erg s-1 cm-2 nm-1\] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature. |
+| `stellar_spectrum` | str or none | `none` | Spectrum that continues the star's own spectrum past its end (2.5 um for PHOENIX, 5.5 um for MUSCLES) for the eclipse depth and the telescope noise: wavelength \[nm\] and flux \[erg s-1 cm-2 nm-1\] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature. |
 | `noise` | str or none | `none` | Telescope noise model applied to the synthetic spectra: 'none' or 'pandexo'. Choices: `none`, `"pandexo"`. |
 <!-- END GENERATED: config-table [observe] -->
 

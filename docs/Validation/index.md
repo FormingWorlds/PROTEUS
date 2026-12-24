@@ -28,6 +28,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Atmosphere climate | `atmos_clim/agni.py` | [Gas continuum](atmos_clim/continuum.md) | [steam with and without the continuum](atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
 | Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
+| Atmosphere climate | `atmos_clim/agni.py` | [Reflected light of a young star](atmos_clim/star_colour.md) | [reflected share](atmos_clim/star_colour.md#reflected-share-of-4-atmospheres-under-a-star-of-10-myr) |
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
@@ -63,6 +64,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/lid_seal.py` | [Volatiles under a closed crust](outgas/lid_seal.md) | [held mass against the exponential at a constant floor](outgas/lid_seal.md#at-a-constant-floor-the-held-mass-relaxes-as-the-exponential-for-any-step-length) |
 | Outgassing | `outgas/trapping.py` | [Solid-phase volatile trapping](outgas/trapping.md) | [interstitial-melt trapping](outgas/trapping.md#trapping-through-the-interstitial-melt) |
 | Star | `star/dummy.py` | [Stellar luminosity and instellation](star/dummy.md) | [solar luminosity](star/dummy.md#luminosity-of-the-sun) |
+| Star | `star/photosphere.py` | [Light of a star at any age](star/photosphere.md) | [total light](star/photosphere.md#the-file-holds-the-light-of-the-track), [colour at 10 Myr](star/photosphere.md#colour-of-stars-of-10-myr), [Pleiades and Sun](star/photosphere.md#colours-of-the-pleiades-and-of-the-sun), [young Sun](star/photosphere.md#the-young-sun-against-published-spectra), [light above 2.5 μm](star/photosphere.md#light-above-25-m), [Sun today](star/photosphere.md#an-observed-star-keeps-its-observed-colours-today), [update rule](star/photosphere.md#the-update-rule-keeps-the-absorbed-light) |
 | Star | `star/wrapper.py` | [Stellar wrapper dispatch](star/wrapper.md) | [equilibrium temperature](star/wrapper.md#equilibrium-temperature-of-an-earth-like-planet) |
 
 ## Adding a page

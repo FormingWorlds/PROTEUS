@@ -66,13 +66,16 @@ def _write_sflux(path, wavelengths, fluxes, skiprows_header: int = 1, delimiter:
     path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
-def test_plot_sflux_returns_early_when_no_files(monkeypatch, tmp_path):
-    """With no .sflux files in output_dir/data/, the function logs a
-    warning and returns. Discrimination: neither subplots NOR savefig
+@pytest.mark.parametrize('names', [[], ['-1.sflux']])
+def test_plot_sflux_returns_early_when_no_files(monkeypatch, tmp_path, names):
+    """With no .sflux files in output_dir/data/, or only the spectrum of today, the function
+    logs a warning and returns. Discrimination: neither subplots NOR savefig
     are called (a regression that fell through would create a figure).
     """
     mock_plt, mock_fig, _ = _install_mock_plt(monkeypatch)
     (tmp_path / 'data').mkdir()
+    for name in names:
+        _write_sflux(tmp_path / 'data' / name, [100.0, 500.0], [1e-3, 1e-3])
 
     sflux_mod.plot_sflux(output_dir=str(tmp_path))
 
@@ -147,6 +150,26 @@ def test_plot_sflux_warns_when_plt_modern_but_modern_file_absent(monkeypatch, tm
     # Discrimination: no modern overlay; only 2 historical lines
     assert mock_ax.plot.call_count == 2
     assert any('Could not find' in record.message for record in caplog.records)
+
+
+def test_plot_sflux_takes_files_with_other_wavelengths(monkeypatch, tmp_path):
+    """The spectrum of today is a copy of the file of the user, here with spaces between the
+    columns and a header of 1 line, and a resumed run can write another number of wavelengths than
+    before. Each spectrum is drawn at its own wavelengths, and that of today is drawn once."""
+    _, fig, ax = _install_mock_plt(monkeypatch)
+    (tmp_path / 'data').mkdir()
+    grids = {'0': [1.0, 500.0], '100': [1.0, 500.0, 1e6], '-1': [1.0, 300.0, 500.0, 2000.0]}
+    for time, wl in grids.items():
+        path = tmp_path / 'data' / f'{time}.sflux'
+        _write_sflux(path, wl, 2 * np.array(wl), delimiter='\t' if time != '-1' else '  ')
+
+    sflux_mod.plot_sflux(output_dir=str(tmp_path))
+
+    drawn = [call.args for call in ax.plot.call_args_list]
+    assert [list(wl) for wl, _ in drawn] == list(grids.values())
+    for wl, flux in drawn:
+        np.testing.assert_allclose(flux, 2 * np.array(wl), rtol=1e-12)
+    assert fig.savefig.call_count == 1
 
 
 # ---------------------------------------------------------------------------

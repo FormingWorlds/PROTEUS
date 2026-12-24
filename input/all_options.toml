@@ -50,7 +50,7 @@ config_version = "3.4"
         initial               = 3e1          # initial step size [yr]
         maximum_rel           = 1.0          # time-fraction allowance added to the maximum step; 0 disables
         impact_maximum        = 0.0          # max dt [yr] for the step landing on a scheduled giant impact; 0 = disabled
-        starspec              = 1e8          # recalculate stellar spectrum interval [yr]
+        starspec              = 1e8          # longest interval between 2 stellar spectra [yr]
         starinst              = 1e2          # recalculate instellation interval [yr]
         method                = "adaptive"   # proportional | adaptive | maximum
         propconst             = 52.0         # proportionality constant (proportional method)
@@ -230,9 +230,10 @@ config_version = "3.4"
         star_name             = "none"       # named star for solar/muscles (e.g. "sun", "trappist-1")
         star_path             = "none"       # custom spectrum file; overrides spectrum_source
 
-        # PHOENIX synthetic spectra (only used when spectrum_source = "phoenix")
+        # PHOENIX composition (every spectrum_source; sets the change with age)
         phoenix_FeH           = 0.0          # metallicity [Fe/H]; 0.0 = solar
         phoenix_alpha         = 0.0          # alpha enhancement [alpha/Fe]; 0.0 = solar
+        # Star of the spectrum of today (only used when spectrum_source = "phoenix")
         phoenix_radius        = "none"       # stellar radius [R_sun]; none = from MORS tracks
         phoenix_log_g         = "none"       # surface gravity [log10 cgs]; none = from MORS tracks
         phoenix_Teff          = "none"       # effective temperature [K]; none = from MORS tracks

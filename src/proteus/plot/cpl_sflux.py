@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
+from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
 from proteus.utils.helper import natural_sort
 
@@ -62,7 +63,7 @@ def plot_sflux(
     star_cmap = plt.get_cmap('Spectral')
 
     # Find and sort files
-    files_unsorted = glob.glob(output_dir + '/data/*.sflux')
+    files_unsorted = glob.glob(output_dir + '/data/[!-]*.sflux')  # -1.sflux is the star today
     files = natural_sort(files_unsorted)
 
     if len(files) == 0:
@@ -87,25 +88,11 @@ def plot_sflux(
     wave_t = []
     flux_t = []
     for f in files:
-        # Load data
-        X = np.loadtxt(f, skiprows=1, delimiter='\t').T
-
-        # Parse data
         time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:
-            continue
-
-        wave = X[0]
-        flux = X[1]
-
-        # Save data
+        wave, flux = read_spectrum(f)
         time_t.append(time)
         wave_t.append(wave)
         flux_t.append(flux)
-
-    time_t = np.array(time_t)
-    wave_t = np.array(wave_t)
-    flux_t = np.array(flux_t)
 
     # Create figure
     N = len(time_t)
@@ -149,8 +136,8 @@ def plot_sflux(
     if plt_modern:
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
         if os.path.isfile(modern_fpath):
-            X = np.loadtxt(modern_fpath, skiprows=2).T
-            ax.plot(X[0], X[1], color='black', label='Modern (1 AU)', lw=0.8, alpha=0.9)
+            wave, flux = read_spectrum(modern_fpath)
+            ax.plot(wave, flux, color='black', label='Modern (1 AU)', lw=0.8, alpha=0.9)
         else:
             log.warning(f'Could not find file {modern_fpath}')
 

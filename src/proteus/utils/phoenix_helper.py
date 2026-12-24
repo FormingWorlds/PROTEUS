@@ -8,6 +8,11 @@ import numpy as np
 log = logging.getLogger('fwl.' + __name__)
 
 
+PHOENIX_TEFF = np.append(
+    np.arange(2300.0, 7001.0, 100.0), np.arange(7200.0, 12001.0, 200.0)
+)  # [K]
+
+
 def phoenix_param(x: float | int | str, kind: str) -> str:
     """
     Format a PHOENIX parameter.
@@ -73,7 +78,6 @@ def phoenix_to_grid(*, FeH, alpha, Teff=None, logg=None):
     FeH_grid = np.concatenate([[-4.0, -3.0], np.arange(-2.0, 1.0 + 1e-6, 0.5)])
     alpha_grid = np.arange(-0.2, 1.2 + 1e-6, 0.2)
 
-    Teff_grid = None
     logg_grid = None
 
     # Map FeH
@@ -83,13 +87,7 @@ def phoenix_to_grid(*, FeH, alpha, Teff=None, logg=None):
     Teff_g = None
     if Teff is not None:
         Teff = float(Teff)
-        Teff_grid = np.concatenate(
-            [
-                np.arange(2300.0, 7000.0 + 1e-6, 100.0),
-                np.arange(7200.0, 12000.0 + 1e-6, 200.0),
-            ]
-        )
-        Teff_g = float(Teff_grid[np.abs(Teff_grid - Teff).argmin()])
+        Teff_g = float(PHOENIX_TEFF[np.abs(PHOENIX_TEFF - Teff).argmin()])
 
     # Map logg if provided
     logg_g = None

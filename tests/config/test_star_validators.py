@@ -10,7 +10,7 @@ from __future__ import annotations
 import cattrs
 import pytest
 
-from proteus.config._star import Star
+from proteus.config._star import Mors, Star
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -99,3 +99,16 @@ def test_star_bol_scale_nonunity_requires_positive_duration():
     # The default bol_scale=1.0 is exempt: a zero duration is a real no-op.
     star_default = Star(bol_scale_duration=0.0)
     assert star_default.bol_scale == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    'name, low, high', [('phoenix_FeH', -4.0, 1.0), ('phoenix_alpha', -0.2, 1.2)]
+)
+def test_the_composition_of_the_star_lies_in_the_phoenix_library(name, low, high):
+    """A composition from the lowest to the highest one of the library is accepted. One outside,
+    NaN or infinity is refused, as its nearest grid point is not the composition of the star."""
+    for value in (low, 0.0, high):
+        assert getattr(Mors(**{name: value}), name) == pytest.approx(value)
+    for value in (low - 0.01, high + 0.01, float('nan'), float('inf'), -float('inf')):
+        with pytest.raises(ValueError, match=name):
+            Mors(**{name: value})

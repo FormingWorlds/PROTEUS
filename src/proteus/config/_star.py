@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, optional
+from attrs.validators import ge, gt, in_, le, optional
 
 from ._converters import none_if_none
 
@@ -53,25 +53,23 @@ class Mors:
     tracks: str
         Stellar evolution track to be used. Choices: 'spada', 'baraffe'.
     age_now: float
-        Observed estimated age of the star [Gyr].
+        Observed estimated age of the star [Gyr]. The star has the spectrum of spectrum_source or star_path at this age.
     star_name: str
-        Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).
+        Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra).
     star_path: str
         Path to custom stellar spectra. If 'none', star_name will be used to find spectra in default locations.
     spectrum_source: str
         Source of stellar spectra. Choices: 'solar', 'muscles', 'phoenix', 'none'.
     phoenix_FeH: float
-        Stellar metallicity [Fe/H] to be used for PHOENIX synthetic spectra,
-        if spectrum_source is 'phoenix'.
+        Stellar metallicity [Fe/H] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.
     phoenix_alpha: float
-        Alpha-element enhancement [alpha/Fe] to be used for PHOENIX synthetic spectra,
-        if spectrum_source is 'phoenix'.
+        Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, rounded and used like phoenix_FeH. A value other than 0 becomes 0 at all ages when PHOENIX has no such files for the metallicity or for a temperature of the star, see [PHOENIX synthetic spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#phoenix-synthetic-spectra).
     phoenix_radius: float
         Stellar radius [R_sun]. If 'none', radius will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     phoenix_log_g: float
-        Surface gravity [cgs]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
+        Surface gravity, log10(g [cm s-2]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'.
     phoenix_Teff: float
-        Effective temperature [K]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
+        Effective temperature [K]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.
     """
 
     age_now: float = field(default=4.567)
@@ -96,8 +94,8 @@ class Mors:
     ### PHOENIX parameters
 
     # Solar by default
-    phoenix_FeH: float = field(default=0.0)  # [Fe/H]
-    phoenix_alpha: float = field(default=0.0)  # [alpha/Fe]
+    phoenix_FeH: float = field(default=0.0, validator=[ge(-4.0), le(1.0)])  # [Fe/H]
+    phoenix_alpha: float = field(default=0.0, validator=[ge(-0.2), le(1.2)])  # [alpha/M]
 
     # calculated if none
     phoenix_radius: float | str = field(

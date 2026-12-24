@@ -87,10 +87,13 @@ upstream modules.
    iteration.
 
 6. **Stellar evolution** (`update_stellar_quantities`): Interpolates the
-   stellar mass, radius, effective temperature, and luminosity from
+   stellar radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
-   the instellation flux and XUV flux. The stellar spectrum is updated on a
-   separate, longer cadence controlled by `params.dt.starspec`. The helpfile
+   the instellation flux and XUV flux. This happens when more than `params.dt.starinst` years
+   have passed, with each new spectrum, and when the interior limits its time step. The stellar spectrum is
+   updated less often: when more than `params.dt.starspec` years have passed, or when the star changes its
+   temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
+   ([The light of the star](star_light.md)). The helpfile
    stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at

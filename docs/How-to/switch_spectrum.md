@@ -1,8 +1,9 @@
 # Switch and choose a stellar spectrum
 
-PROTEUS supports four stellar spectrum sources, selected via
-`star.mors.spectrum_source` in your config file. This guide walks through
-each option and when to use it.
+Choose the spectrum that your star has at the age `star.mors.age_now`; PROTEUS
+[makes the spectra of other ages from it](../Explanations/star_light.md). There
+are three built-in sources, set with `star.mors.spectrum_source`, and your own file,
+set with `star.mors.star_path`.
 
 !!! info "Applies to `module = "mors"` only"
     Spectrum selection is only available when `star.module = "mors"`.
@@ -20,6 +21,13 @@ each option and when to use it.
 When in doubt, use `"phoenix"`. It covers the widest range of stellar
 parameters and is downloaded automatically.
 
+Each source gives the spectrum of the star **today**, at the age
+`star.mors.age_now`. At any other age PROTEUS changes the brightness and the
+colour with the evolution track, for each of the 4 sources:
+[The light of the star](../Explanations/star_light.md) explains how. This step
+uses the PHOENIX library, so every star needs the PHOENIX files of its
+composition ([download](#downloading-phoenix-spectra)).
+
 With `spectrum_source = "none"`, PROTEUS looks up `star_name` in MUSCLES, then
 solar, then the named-star spectra (for example `toi561`).
 
@@ -35,14 +43,18 @@ Use this when your host star is the Sun (modern or at a past/future age).
     star_name       = "sun"       # modern NREL solar spectrum
 ```
 
-To use a **young or future Sun**, choose one of the
+For a run that starts with a young Sun, keep the modern spectrum and set
+`star.age_ini`: PROTEUS makes the young spectrum. To use a published
+**young or future Sun**, set `age_now` to the age of the Sun in that file and
+choose one of the
 [VPL spectra](https://live-vpl-test.pantheonsite.io/models/evolution-of-solar-flux/)
 by Claire et al. (2012)[^cite-claire2012]:
 
 ```toml
 [star.mors]
     spectrum_source = "solar"
-    star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago (age ~ 800 Myr)
+    star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago
+    age_now         = 0.76        # its age then [Gyr]: 4.56 - 3.8
 ```
 
 Available `star_name` values for the solar source (case-insensitive):
@@ -167,13 +179,16 @@ directly, regardless of what `spectrum_source` is set to.
 ```toml
 [star.mors]
     star_path = "/absolute/path/to/my_spectrum.txt"
-    # or, if the file is inside $FWL_DATA:
-    star_path = "$FWL_DATA/stellar_spectra/my_spectrum.txt"
+    # or, for a file inside $FWL_DATA:
+    # star_path = "$FWL_DATA/stellar_spectra/my_spectrum.txt"
 ```
 
-!!! warning "`star_path` overrides everything"
-    Setting `star_path` bypasses `spectrum_source`, `star_name`, and all
-    `phoenix_*` parameters entirely.
+!!! warning "Which settings still count"
+    With `star_path`, the file of `spectrum_source` and `star_name` is not read, and
+    `phoenix_Teff`, `phoenix_log_g` and `phoenix_radius` have no effect. The config
+    still needs a `star_name` when `spectrum_source` is `"solar"` or `"muscles"`.
+    `phoenix_FeH`, `phoenix_alpha` and `age_now` still count: they set how the
+    spectrum changes with age.
 
 Your spectrum file must be:
 

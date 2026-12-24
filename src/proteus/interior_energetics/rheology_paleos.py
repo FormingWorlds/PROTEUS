@@ -3,14 +3,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import tempfile
 import zipfile
 from pathlib import Path
 
 import numpy as np
 
 from proteus.utils.data import _PALEOS_2PHASE_FILES
-from proteus.utils.helper import UpdateStatusfile, resolve_fwl_data_dir
+from proteus.utils.helper import UpdateStatusfile, resolve_fwl_data_dir, shared_target
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -127,22 +126,8 @@ def cache_path(table: Path, directory: Path | None = None) -> Path:
 def write_npz_atomic(path: Path, arrays: dict) -> None:
     """Write ``arrays`` to ``path`` via a temporary file; readers never see a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # A unique temporary file in the target directory: concurrent runs, also on other nodes
-    # sharing FWL_DATA, never write the same file, and os.replace stays on one filesystem
-    fd, tmp = tempfile.mkstemp(prefix=f'.{path.name}.', suffix='.tmp', dir=path.parent)
-    # mkstemp creates the file readable by its owner only; give the cache file the mode a
-    # plain open() would, so other users of a shared FWL_DATA can read it
-    umask = os.umask(0)
-    os.umask(umask)
-    os.fchmod(fd, 0o666 & ~umask)
-    try:
-        with os.fdopen(fd, 'wb') as fh:
-            np.savez_compressed(fh, **arrays)
-        os.replace(tmp, path)  # atomic on POSIX
-    finally:
-        # after a failed write, do not leave the partial temporary file behind
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    with shared_target(path) as fh:
+        np.savez_compressed(fh, **arrays)
 
 
 def load_table(path: Path, directory: Path | None = None, dirs: dict | None = None) -> dict:
