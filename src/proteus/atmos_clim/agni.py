@@ -110,6 +110,9 @@ _REQUIRED_ATMOS_FIELDS = (
     'transspec_tmp',
     # Chemistry workspace
     'fastchem_work',
+    # Gas data: folder of the files and the loaded structs
+    'THERMO_DIR',
+    'gas_dat',
 )
 
 
@@ -140,6 +143,30 @@ def _check_agni_schema(atmos, dirs) -> None:
         f'{", ".join(missing)}. The AGNI pin in pyproject.toml may have '
         'moved past a PROTEUS-known schema; update _REQUIRED_ATMOS_FIELDS '
         'and the matching reads in atmos_clim/agni.py.'
+    )
+
+
+def _log_gas_data(atmos) -> None:
+    """Log where AGNI read its gas data, how old the files are, and up to where S2 condenses.
+
+    The critical temperature of S2 [K] is the one that AGNI holds, because AGNI extends the
+    saturation curve of the S2 file when it loads it.
+
+    Parameters
+    ----------
+        atmos : AGNI.atmosphere.Atmos_t
+            AGNI atmosphere struct, allocated
+    """
+    paths = [os.path.join(str(atmos.THERMO_DIR), f'{gas}.nc') for gas in atmos.gas_names]
+    created = set()  # YYYYMMDD
+    for path in filter(os.path.isfile, paths):
+        with Dataset(path) as ds:
+            created.add(int(ds['created'][...]))
+    log.info(
+        'AGNI gas data: %s, created: %s, critical temperature of S2: %.2f K',
+        atmos.THERMO_DIR,
+        ', '.join(map(str, sorted(created))) or 'no files',
+        float(atmos.gas_dat['S2'].T_crit),
     )
 
 
@@ -924,6 +951,7 @@ def init_agni_atmos(
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects
     _check_agni_schema(atmos, dirs)
+    _log_gas_data(atmos)
 
     # Stored spectral file is now valid, so store it in the cache if requested.
     if cache_store_key:

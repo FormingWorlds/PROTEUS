@@ -2282,6 +2282,9 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         transspec_r=6.371e6,
         transspec_tmp=295.0,
         fastchem_work='',
+        # Gas data
+        THERMO_DIR='',
+        gas_dat={},
     )
 
 
