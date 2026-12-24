@@ -7104,7 +7104,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     'saved, request_text, mode, expected_seed',
     [
         pytest.param(
-            'config_version = "3.3"\n', '', 'start', (4.2e20, 2173.0), id='budget-default'
+            'config_version = "3.4"\n', '', 'start', (4.2e20, 2173.0), id='budget-default'
         ),
         pytest.param(
             '',
@@ -7146,7 +7146,7 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
     p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
     _start_mode(p.config, 'start')
     p.config_path = tmp_path / 'request.toml'
-    p.config_path.write_text('config_version = "3.3"\n')
+    p.config_path.write_text('config_version = "3.4"\n')
     record = tmp_path / 'init_coupler.toml'
     saved = 'config_version = "3.2"\n' + record.read_text()
     record.write_text(saved)
