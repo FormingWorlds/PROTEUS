@@ -249,22 +249,33 @@ The outgassing module must also dissolve the gas.
 The gases without a table count in the interior mass target at the density of the silicate.
 The error of the radius grows with their dissolved mass fraction and is negligible at typical inventories.
 
-**The density.** The volumes of the silicate and of the dissolved H$_2$O and H$_2$ add up at the local pressure and temperature, with the mass fractions of the melt and of the solid from the outgassing.
-Two rules act at low pressure, where a free gas is much less dense than a dissolved one:
+**The density.** The outgassing module gives the mass of each dissolved gas in the melt and in the solid.
+PROTEUS divides it by the mass of that phase, which gives the mass fraction of the gas in the phase.
+Zalmoxis adds the volumes of the silicate, of the dissolved H$_2$O and of the dissolved H$_2$ at the local pressure and temperature.
+At low pressure a free gas is much less dense than a dissolved one, so 2 rules act there:
 
-- Dissolved H$_2$ always counts in full, below 2 GPa with the volume that it has at 2 GPa. The page [Hydrogen dissolved in the mantle](https://proteus-framework.org/Zalmoxis/Explanations/mixing.html#hydrogen-dissolved-in-the-mantle) derives this rule and gives its error.
-- H$_2$O counts less where its own density is near or below 322 kg/m$^3$, and silicate takes its place. See [the weight of a component with a low density](https://proteus-framework.org/Zalmoxis/Explanations/mixing.html#sigmoid-weighted-suppression-of-non-condensed-components).
+- **H$_2$** keeps its full mass fraction, and below 2 GPa it has the volume that it has at 2 GPa. The page [Hydrogen dissolved in the mantle](https://proteus-framework.org/Zalmoxis/Explanations/mixing.html#hydrogen-dissolved-in-the-mantle) derives this rule and gives its error.
+- **H$_2$O** counts less where its own density is near or below 322 kg/m$^3$, and silicate takes its place. See [the weight of a component with a low density](https://proteus-framework.org/Zalmoxis/Explanations/mixing.html#sigmoid-weighted-suppression-of-non-condensed-components).
 
-**Refused settings.** PROTEUS refuses 3 settings when it loads the configuration:
+**Settings that PROTEUS refuses.** With `dry_mantle = false`, the configuration does not load with:
 
-- `dry_mantle = false` with a mixture (a `+` in `mantle_eos`), because the dissolved gases join 1 silicate, which fills the rest of each phase. Set `dry_mantle = true` to keep the mixture, or name 1 silicate.
-- `outgas.h2_binodal = true`, the binodal partitioning of H$_2$.
+- a mixture (a `+` in `mantle_eos`), because the dissolved gases join one silicate, which fills the rest of each phase. Set `dry_mantle = true` to keep the mixture, or name one silicate;
+- `outgas.lid_seal.enabled = true` (see [Lid seal](escape_outgas.md#lid-seal-outgaslid_seal)).
+
+It does not load with these 2 settings either, for a dry or a wet mantle:
+
+- `outgas.h2_binodal = true`, the binodal partitioning of H$_2$;
 - `interior_struct.zalmoxis.global_miscibility = true`, the radial miscibility solve.
 
-**The solver.** With `use_jax = true`, a structure update with dissolved H$_2$O, H$_2$ or both runs on the JAX path for a `PALEOS` or `PALEOS-2phase` silicate on a PALEOS iron core.
-A planet with an ice layer runs on the numpy path.
-The interior module normally gives the mantle temperature of an update as an array over the radius.
-A JAX update with this array does not use the density of the last solve, which is only in memory, so a resumed run starts the solve from the same guess as an uninterrupted one.
+**The solver.** With `use_jax = true`, a structure update with dissolved H$_2$O, H$_2$ or both runs on the JAX path when the planet has:
+
+- a `PALEOS` or `PALEOS-2phase` silicate mantle;
+- a `PALEOS` iron core;
+- no ice layer. A planet with an ice layer runs on the numpy path.
+
+**A resumed run.** The interior module normally gives the mantle temperature of an update as an array over the radius.
+With this array, a JAX update does not use the density of the last solve, which is only in memory.
+A resumed run therefore starts the solve from the same guess as an uninterrupted one.
 
 ## Interior energetics `[interior_energetics]`
 
