@@ -23,7 +23,9 @@ def silicate_mass_fraction(volatile_profile, pressure, temperature, melt_curves)
     """Silicate mass fraction of each mantle node, 1 minus the volatile fractions of its density.
 
     The fractions come from the profile that the density of the node takes, at the same melt
-    fraction, so both hold the same species.
+    fraction, so both hold the same species. Zalmoxis then takes a volatile out of the density
+    where it is gas-like or does not mix with the melt. The mass fraction still counts it,
+    because the mass of the mantle includes all dissolved volatiles.
 
     Parameters
     ----------
@@ -46,9 +48,7 @@ def silicate_mass_fraction(volatile_profile, pressure, temperature, melt_curves)
     solidus, liquidus = melt_curves or (None, None)
     return np.array(
         [
-            volatile_profile.blend_with_binodal(
-                compute_melt_fraction(P, T, solidus, liquidus), P, T
-            )[silicate]
+            volatile_profile.blend(compute_melt_fraction(P, T, solidus, liquidus))[silicate]
             for P, T in zip(pressure, temperature)
         ]
     )
@@ -61,7 +61,7 @@ def check_silicate_mass(
 
     The two differ where the melt fraction from the melting curves is not the ``Phi_global``
     with which the chemistry dissolved the volatiles, by that difference times the volatile
-    fraction of the melt. A warning is logged above ``SILICATE_MASS_RTOL``.
+    fraction of the melt. A warning is logged above ``SILICATE_MASS_RTOL`` and for a NaN.
 
     Parameters
     ----------
@@ -89,11 +89,11 @@ def check_silicate_mass(
     column = np.trapezoid(4.0 * np.pi * radius**2 * density * fraction, radius)
     excess = float(column / (mantle_mass - dissolved) - 1.0)
     log.debug('Silicate mass of the structure column: %+.3f %%', 100 * excess)
-    if abs(excess) > SILICATE_MASS_RTOL:
+    if not abs(excess) <= SILICATE_MASS_RTOL:  # also a NaN
         log.warning(
             'The silicate mass of the structure is %+.2f %% off the mantle mass less its '
-            'dissolved volatiles (limit %.2f %%), and so is the radiogenic heat: the melt '
-            'fraction of the structure differs from Phi_global.',
+            'dissolved volatiles (limit %.2f %%), and so is the radiogenic heat. In a wet mantle '
+            'the melt fraction of the structure can differ from Phi_global.',
             100 * excess,
             100 * SILICATE_MASS_RTOL,
         )

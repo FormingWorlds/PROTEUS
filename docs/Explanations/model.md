@@ -281,15 +281,16 @@ The fraction is 1 minus the mass fractions of the volatiles in the density of th
 
 $$f = 1 - \sum_i \left(\phi\, w_{i,\mathrm{melt}} + (1-\phi)\, w_{i,\mathrm{solid}}\right),$$
 
-with $\phi$ the melt fraction of the node from the melting curves, and $w_{i,\mathrm{melt}}$ and $w_{i,\mathrm{solid}}$ the mass fractions of volatile $i$ in the melt and in the solid. The density uses the same sum, so both hold the same volatiles. With `dry_mantle = true` the fraction is 1 at every node.
+with $\phi$ the melt fraction of the node from the melting curves, and $w_{i,\mathrm{melt}}$ and $w_{i,\mathrm{solid}}$ the mass fractions of volatile $i$ in the melt and in the solid. The density starts from the same mass fractions, so both hold the same volatiles. With `dry_mantle = true` the fraction is 1 at every node.
 
-**How large the effect is.** A molten mantle with 4.1 % of dissolved water gets 4.3 % more radiogenic heat without the fraction. This matters for the energy balance, not for the time at which the mantle freezes: radiogenic heat is a small part of the heat that the planet loses. Until 5 % of the mantle is melt it was 0.02 % of the heat lost in coupled runs of a planet of 1 Earth mass, and 0.16 % in runs of a planet of 3 Earth masses with 4.2 % of water.
+**How large the effect is.** A molten mantle with 4.1 % of dissolved water gets 4.3 % more radiogenic heat without the fraction. This matters for the energy balance and hardly for the time at which the mantle freezes: radiogenic heat is a small part of the heat that the planet loses. Until 5 % of the mantle is melt it was 0.02 % of the heat lost in coupled runs of a planet of 1 Earth mass, and 0.16 % in runs of a planet of 3 Earth masses with 4.2 % of water.
 
 **Known limits.**
 
-- The melt fraction $\phi$ of the structure is not exactly the melt fraction with which the chemistry dissolved the volatiles (`Phi_global`). The silicate mass of the structure is then off by this difference times the volatile fraction of the melt. The run logs a warning when it is off by more than 0.5 %. With 9 % of water in the melt, this takes a difference of 0.05 in the melt fraction.
+- The melt fraction $\phi$ of the structure is not exactly the melt fraction with which the chemistry dissolved the volatiles (`Phi_global`). The silicate mass of the structure is then off by this difference times the volatile fraction of the melt. The run logs a warning when it is off by more than 0.5 %. With 9 % of water in the melt, this takes a difference of more than 0.05 in the melt fraction.
 - A volatile without an equation of state in the structure counts as silicate, in the density and in $f$. With CALLIOPE this holds for every dissolved species but H2O (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)).
-- Below about 320 kg m$^{-3}$ Zalmoxis leaves a gas-like volatile out of the density. The fraction still counts it.
+- Zalmoxis takes a volatile out of the density of a node where it is gas-like (water below about 320 kg m$^{-3}$, with a smooth transition) or, for H2, where it does not mix with the melt. Its mass is still part of the mantle mass, so the fraction still counts it.
+- An ice layer (`interior_struct.zalmoxis.ice_layer_eos`) is part of the profile that Aragog reads, and its nodes get the fraction of the mantle. Aragog then heats the ice like silicate.
 - SPIDER does not read the fraction. The dummy and SPIDER structures have no wet option, so they do not need one.
 
 **Where this is checked.** [The radiogenic power is that of the silicate mass](../Validation/interior_struct/silicate_fraction.md#the-radiogenic-power-is-that-of-the-silicate-mass).

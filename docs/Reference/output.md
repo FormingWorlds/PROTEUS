@@ -53,7 +53,7 @@ The file is plain text without a header, with 1 row for each node from the core-
 | 6 | 1 | above 0, at most 1 | [Silicate mass fraction](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of the density; 1 in a dry mantle |
 
 A file with columns 1 to 5 only is valid too: the dummy structure writes one, and a run stored with one still resumes.
-Aragog then takes a silicate mass fraction of 1.
+Aragog then takes a silicate mass fraction of 1, until the next structure solve writes column 6.
 PROTEUS refuses a file with another number of columns or with a value of column 6 outside its range.
 A structure solve that writes such a file fails, and the run keeps the last valid structure.
 
