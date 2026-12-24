@@ -33,18 +33,20 @@ def _run(code):
 
 
 def _star_paths(years, spfile=''):
-    """Spectrum file of each snapshot time in `years` [yr], with spectra of 0, 10, 100 and 1000 yr."""
-    call = f'star_paths("data", [0, 10, 100, 1000], {years}, "{spfile}")'
-    return _run(f'FUNCTION star_paths\nprint(join({call}, " "))').split(' ')
+    """Spectrum file of each snapshot time in `years` [yr], with spectra of 0, 10, 10.5 and 1000 yr."""
+    files = '["data/$t.sflux" for t in ("0", "10", "10p500", "1000p000")]'
+    call = f'star_paths({files}, {years}, "{spfile}")'
+    return _run(f'FUNCTION file_time\nFUNCTION star_paths\nprint(join({call}, " "))').split(' ')
 
 
 def test_each_snapshot_gets_the_newest_spectrum_written_before_it():
     """A snapshot takes the newest spectrum at or before its time, also when several spectra lie
     between two snapshots or when it is the only sample; a snapshot from before the first
-    spectrum takes the first."""
-    paths = _star_paths([-1.0, 0.0, 9.9, 10.0, 500.0, 5e3])
-    assert paths == [f'data/{year}.sflux' for year in (0, 0, 0, 10, 100, 1000)]
-    assert _star_paths([500.0]) == ['data/100.sflux']
+    spectrum takes the first. A name holds a whole year (older runs) or 3 decimals."""
+    paths = _star_paths([-1.0, 0.0, 9.9, 10.4, 10.5, 500.0, 1e3])
+    times = (0, 0, 0, 10, '10p500', '10p500', '1000p000')
+    assert paths == [f'data/{time}.sflux' for time in times]
+    assert _star_paths([500.0]) == ['data/10p500.sflux']
 
 
 def test_a_spectral_file_of_the_user_keeps_its_own_star():
@@ -124,6 +126,7 @@ function setup_atmos_from_nc!(folder, file, spectral, star)
     return (; nlev_c=1, nbands=1, bands_min=[0.0], bands_max=[1.0], fields..., meta...), ""
 end
 update_atmos_from_nc!(atmos, file) = print("update $(name(file)) ")
+FUNCTION file_time
 FUNCTION star_paths
 FUNCTION postproc
 for (samples, spectral) in ((-1, ""), (2, ""), (-1, "own.sf"))
@@ -135,18 +138,19 @@ end
 
 def test_each_snapshot_is_computed_with_its_star_and_its_planet(tmp_path):
     """The run loop sets AGNI up with the star of the first snapshot and again at each snapshot
-    that has a newer spectrum, 15 yr here, also when it takes the first and the last snapshot
-    only. A spectral file of the user gets 1 setup and no star. Each snapshot is read before its
+    that has a newer spectrum, 19.5 yr here, also when it takes the first and the last snapshot
+    only. The spectrum of today (-1.sflux) is not one of the run. A spectral file of the user gets 1 setup and no star. Each snapshot is read before its
     light is computed."""
     (tmp_path / 'data').mkdir()
-    for name in ('0_atm.nc', '10_atm.nc', '20_atm.nc', '30_atm.nc', '0.sflux', '15.sflux'):
+    spectra = ('-1.sflux', '0.sflux', '19p500.sflux')
+    for name in ('0_atm.nc', '10_atm.nc', '20p000_atm.nc', '30_atm.nc', *spectra):
         (tmp_path / 'data' / name).touch()
     every, first_and_last, own = _run(LOOP.replace('OUTPUT', str(tmp_path))).splitlines()
     first = 'setup 0_atm star 0 Proudspire update 0_atm run '
     assert every == (
-        f'{first}update 10_atm run setup 20_atm star 15 Proudspire update 20_atm run '
-        'update 30_atm run '
+        f'{first}update 10_atm run setup 20p000_atm star 19p500 Proudspire '
+        'update 20p000_atm run update 30_atm run '
     )
-    assert first_and_last == f'{first}setup 30_atm star 15 Proudspire update 30_atm run '
-    updates = ''.join(f'update {year}_atm run ' for year in (0, 10, 20, 30))
+    assert first_and_last == f'{first}setup 30_atm star 19p500 Proudspire update 30_atm run '
+    updates = ''.join(f'update {year}_atm run ' for year in (0, 10, '20p000', 30))
     assert own == f'setup 0_atm star  own {updates}'

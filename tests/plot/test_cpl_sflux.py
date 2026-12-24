@@ -12,7 +12,7 @@ Testing standards:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -158,7 +158,8 @@ def test_plot_sflux_takes_files_with_other_wavelengths(monkeypatch, tmp_path):
     before. Each spectrum is drawn at its own wavelengths, and that of today is drawn once."""
     _, fig, ax = _install_mock_plt(monkeypatch)
     (tmp_path / 'data').mkdir()
-    grids = {'0': [1.0, 500.0], '100': [1.0, 500.0, 1e6], '-1': [1.0, 300.0, 500.0, 2000.0]}
+    grids = {'0': [1.0, 500.0], '99p500': [1.0, 500.0, 1e6], '100': [2.0, 500.0]}
+    grids['-1'] = [1.0, 300.0, 500.0, 2000.0]
     for time, wl in grids.items():
         path = tmp_path / 'data' / f'{time}.sflux'
         _write_sflux(path, wl, 2 * np.array(wl), delimiter='\t' if time != '-1' else '  ')
@@ -170,6 +171,21 @@ def test_plot_sflux_takes_files_with_other_wavelengths(monkeypatch, tmp_path):
     for wl, flux in drawn:
         np.testing.assert_allclose(flux, 2 * np.array(wl), rtol=1e-12)
     assert fig.savefig.call_count == 1
+
+
+def test_plot_sflux_of_spectra_in_the_first_year(tmp_path):
+    """2 spectra of the first year get a colour scale from 1 yr on and 1 line each."""
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'plots').mkdir()
+    for name in ('0p000', '0p500'):
+        _write_sflux(tmp_path / 'data' / f'{name}.sflux', [1.0, 500.0], [1.0, 2.0])
+
+    with patch.object(sflux_mod.plt.Figure, 'savefig', autospec=True) as save:
+        sflux_mod.plot_sflux(output_dir=str(tmp_path), plt_modern=False)
+
+    ax, colours = save.call_args.args[0].axes
+    assert len(ax.lines) == 2
+    assert colours.get_ylim() == pytest.approx((1.0, 2.0))
 
 
 # ---------------------------------------------------------------------------

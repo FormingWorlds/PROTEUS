@@ -62,7 +62,7 @@ def _star_run(folder, ages):
     for age in ages:
         run.hf_row.update(Time=age, age_star=age)
         assert run._run_stellar_step()
-    return run, [str(data / f'{age:.0f}.sflux') for age in ages]
+    return run, [str(data / f'{age:.0f}p000.sflux') for age in ages]
 
 
 def _reflected_shares(run, star_file):

@@ -43,14 +43,22 @@ def _write_planck_sflux(outdir, wl_max_nm, scale=1.0e-10, name='100'):
 
 def test_latest_sflux_path_picks_largest_numeric_time(tmp_path):
     """The latest snapshot is chosen by numeric time, not by string order, and non-numeric
-    names are ignored; string order would pick 9 over 10."""
+    names are ignored; string order would pick 9 over 10. A name with 3 decimals comes after the
+    whole year in the name of an older run, and before the next one."""
     data = tmp_path / 'data'
     data.mkdir()
-    for name in ('9', '10', 'abc'):
+    for name, latest in (
+        ('-1', '-1'),
+        ('9', '9'),
+        ('10', '10'),
+        ('abc', '10'),
+        ('10p000', '10p000'),
+        ('10p250', '10p250'),
+        ('9p999', '10p250'),
+        ('11', '11'),
+    ):
         (data / f'{name}.sflux').write_text('wl flux\n1 1\n')
-    path = latest_sflux_path(str(tmp_path))
-    assert path.name == '10.sflux'
-    assert path.parent == data
+        assert latest_sflux_path(str(tmp_path)) == data / f'{latest}.sflux'
 
 
 def test_latest_sflux_path_raises_without_files(tmp_path):

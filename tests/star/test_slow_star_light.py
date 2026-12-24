@@ -81,7 +81,7 @@ def _step(run, age):
 
 def _file(run, age):
     """Wavelength [nm] and flux [erg s-1 cm-2 nm-1] in the spectrum file written at `age` [yr]."""
-    return np.loadtxt(f'{run.directories["output/data"]}/{age:.0f}.sflux', skiprows=1).T
+    return np.loadtxt(f'{run.directories["output/data"]}/{age:.0f}p000.sflux', skiprows=1).T
 
 
 def _spectrum(run, age):
@@ -275,6 +275,8 @@ def test_a_resumed_run_writes_the_same_spectra(make_run):
     """A run stopped between two updates of the spectrum and resumed has the same light at each
     row as the run in one go, and writes the same bytes, from the file of the spectrum it restores
     on, for a star that needs updates between the time intervals."""
+    from proteus.utils.helper import spectrum_files
+
     ages = np.geomspace(1e7, 3e7, 40).round()
     whole = make_run(1.0, starspec=1e8)
     rows, light = [], []
@@ -291,9 +293,14 @@ def test_a_resumed_run_writes_the_same_spectra(make_run):
         for key in ('star_spec_time', 'F_ins'):
             assert resumed.hf_row[key] == rows[i][key]
         np.testing.assert_array_equal(resumed.star_fl, light[i])
-    folders = [Path(run.directories['output/data']) for run in (whole, resumed)]
-    late = {f.name for f in folders[0].glob('*.sflux') if int(f.stem) >= spec[stop]}
+    folders = [run.directories['output/data'] for run in (whole, resumed)]
+    late, again = (
+        {
+            Path(p).name: Path(p).read_bytes()
+            for time, p in spectrum_files(f)
+            if time >= spec[stop]
+        }
+        for f in folders
+    )
     assert len(late) >= 3
-    assert late == {f.name for f in folders[1].glob('*.sflux') if int(f.stem) >= spec[stop]}
-    for name in late:
-        assert (folders[0] / name).read_bytes() == (folders[1] / name).read_bytes()
+    assert late == again

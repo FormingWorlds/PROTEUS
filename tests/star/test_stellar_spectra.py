@@ -595,6 +595,6 @@ def test_the_spectrum_file_names_the_start_of_its_black_body(tmp_path, wl_black_
     wl = np.array([300.0, 2499.776, 5000.0])
     row = {'star_spec_time': 12.0, 'star_spec_age': 1e7}
     write_spectrum(wl, np.ones(3), row, str(tmp_path), wl_black_body=wl_black_body)
-    path = tmp_path / 'data' / '12.sflux'
+    path = tmp_path / 'data' / '12p000.sflux'
     assert black_body_start(path) == start
     assert (read_spectrum(path)[0] <= black_body_start(path)).sum() == (2 if start < 5e3 else 3)

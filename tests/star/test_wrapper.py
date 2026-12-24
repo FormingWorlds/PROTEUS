@@ -587,7 +587,7 @@ def test_write_spectrum_emits_a_single_header_line(tmp_path):
 
     star_wrapper.write_spectrum(wl, fl, hf_row, str(tmp_path))
 
-    path = data_dir / '42.sflux'
+    path = data_dir / '42p000.sflux'
     lines = path.read_text().splitlines()
     header_lines = [ln for ln in lines if ln.lstrip().startswith('#')]
     # Exactly one header line, and it is the first line.
@@ -598,6 +598,18 @@ def test_write_spectrum_emits_a_single_header_line(tmp_path):
     recovered = np.loadtxt(path, skiprows=1).T
     np.testing.assert_allclose(recovered[0], wl, rtol=1e-12)
     np.testing.assert_allclose(recovered[1], fl, rtol=1e-12)
+
+
+def test_two_spectra_within_a_year_have_their_own_files(tmp_path):
+    """A second spectrum 0.4 yr after the first, as after 2 giant impacts, does not overwrite
+    the file of the first, which the climate of the steps between them used."""
+    (tmp_path / 'data').mkdir()
+    for time, flux in ((884.3, 1.0), (884.7, 2.0)):
+        row = {'star_spec_age': 1.0e7, 'star_spec_time': time}
+        star_wrapper.write_spectrum(np.array([300.0]), np.array([flux]), row, str(tmp_path))
+
+    files = {f.name: float(np.loadtxt(f)[1]) for f in (tmp_path / 'data').iterdir()}
+    assert files == {'884p300.sflux': 1.0, '884p700.sflux': 2.0}
 
 
 # ---------------------------------------------------------------------------

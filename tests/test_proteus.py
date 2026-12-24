@@ -7229,11 +7229,12 @@ def test_a_resume_restores_the_first_spectrum_when_none_followed(tmp_path):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('found', [None, 'light of an older code'], ids=['missing', 'other'])
+@pytest.mark.parametrize('found', [None, '1p000.sflux', '1.sflux'])
 def test_a_resume_writes_the_file_of_the_spectrum_it_restores(tmp_path, found):
     """The atmosphere opens the file of `star_spec_time`. A resume writes it from the restored
-    spectrum, with the time and the age of that spectrum and not those of the resumed step."""
-    from proteus.observe.common import read_spectrum
+    spectrum, with the time and the age of that spectrum and not those of the resumed step. The
+    file of an older run, with the whole year as its name, stays for the snapshots that used it."""
+    from proteus.observe.common import latest_sflux_path, read_spectrum
 
     rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 1.0e9, 1.0e9), 3)
     p = _stellar_proteus(tmp_path / 'b', 1.0e9, 1.0e9)
@@ -7242,14 +7243,19 @@ def test_a_resume_writes_the_file_of_the_spectrum_it_restores(tmp_path, found):
     data = tmp_path / 'data'
     data.mkdir(exist_ok=True)
     if found:
-        (data / '1.sflux').write_text(found)
+        (data / found).write_text('light of an older code')
 
     with patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum):
         assert p._run_stellar_step() is False
 
-    assert [path.name for path in data.glob('*.sflux')] == ['1.sflux']
-    assert 't_star = 1.00e+08 yr' in (data / '1.sflux').read_text().splitlines()[0]
-    wl, fl = read_spectrum(data / '1.sflux')
+    assert {path.name for path in data.glob('*.sflux')} == {
+        '1p000.sflux',
+        found or '1p000.sflux',
+    }
+    path = latest_sflux_path(str(tmp_path))
+    assert path == data / '1p000.sflux'
+    assert 't_star = 1.00e+08 yr' in path.read_text().splitlines()[0]
+    wl, fl = read_spectrum(path)
     _, fl_first = _toy_spectrum(_AGE_INI_YR + 1.0, None)
     np.testing.assert_allclose(fl, _at_toa(fl_first, 1.0e11), rtol=1e-8)
     np.testing.assert_allclose(wl, [100.0, 500.0, 2000.0], rtol=1e-8)

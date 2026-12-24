@@ -122,14 +122,15 @@ def test_the_files_of_a_run_can_have_other_wavelengths(monkeypatch, tmp_path):
     where a file has no light."""
     _, _, ax = _install_mock_plt(monkeypatch)
     (tmp_path / 'data').mkdir()
-    for time, wl in ((100, [250.0, 300.0, 500.0]), (200, [100.0, 200.0, 400.0, 1000.0])):
-        _write_sflux(tmp_path / 'data' / f'{time}.sflux', wl, time * np.array(wl))
+    late = [100.0, 200.0, 400.0, 1000.0]
+    for name, time, wl in (('99p500', 99.5, [250.0, 300.0, 500.0]), ('200', 200.0, late)):
+        _write_sflux(tmp_path / 'data' / f'{name}.sflux', wl, time * np.array(wl))
 
     sflux_mod.plot_sflux_cross(str(tmp_path), wl_targets=[410.0, 990.0, 110.0])
 
     lines = [call.args for call in ax.plot.call_args_list]
-    assert [list(times) for times, _ in lines] == [[100, 200]] * 3
-    expected = [[4e4, 8e4], [np.nan, 2e5], [np.nan, 2e4]]
+    assert [list(times) for times, _ in lines] == [[99.5, 200]] * 3
+    expected = [[3.98e4, 8e4], [np.nan, 2e5], [np.nan, 2e4]]
     np.testing.assert_allclose([flux for _, flux in lines], expected, rtol=1e-12)
 
 
