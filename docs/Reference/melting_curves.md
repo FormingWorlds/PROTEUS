@@ -64,7 +64,7 @@ PROTEUS reads the first column of a P-T file as pressure in Pa and the second as
 |---|---|---|---|
 | `Wolf_Bower+2018` | [15728072](https://doi.org/10.5281/zenodo.15728072) | 397 GPa | the liquidus follows the highest temperature of the EOS table from 398 GPa; the solidus passes the liquidus at 475 GPa |
 | `Monteux-600` | [15728138](https://doi.org/10.5281/zenodo.15728138) | 713 GPa with SPIDER and Aragog, else 999 GPa | the liquidus reaches the highest temperature of the EOS table at 714 GPa |
-| `Monteux+600` | [15728091](https://doi.org/10.5281/zenodo.15728091) | no pressure | the solidus lies above the liquidus on every row |
+| `Monteux+600` | [25570486](https://doi.org/10.5281/zenodo.25570486) | 538 GPa with SPIDER and Aragog, else 999 GPa | the liquidus reaches the highest temperature of the EOS table at 539 GPa |
 
 ### Exported sets
 

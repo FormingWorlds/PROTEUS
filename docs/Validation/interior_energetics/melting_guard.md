@@ -13,7 +13,7 @@ The range is described in [Valid pressure range of a melting-curve set](../../Re
 |---|---|---|---|
 | `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` | The rows of the served record [15728072](https://doi.org/10.5281/zenodo.15728072) (`Wolf_Bower+2018`), mapped with the 1 TPa EOS tables of record [19473625](https://doi.org/10.5281/zenodo.19473625) | The end of the range with and without the EOS table to `rel=1e-9` (the rows lie on a 1 GPa grid), the reason of each, and that the stored limit equals the derived one. | 2026-12-22 |
 | `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_minus_600_ends_at_its_liquidus_table_edge` | The rows of the served record [15728138](https://doi.org/10.5281/zenodo.15728138) (`Monteux-600`), with the same EOS tables | The end of the range with and without the EOS table to `rel=1e-9`, and the reason of the first. | 2026-12-22 |
-| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_plus_600_has_no_valid_pressure` | The rows of the served record [15728091](https://doi.org/10.5281/zenodo.15728091) (`Monteux+600`), with the same EOS tables | A range that ends at exactly 0 GPa, and the stop of a run for the order of the curves. | 2026-12-22 |
+| `tests/interior_energetics/test_slow_melting_guard_served.py::test_monteux_plus_600_ends_at_its_liquidus_table_edge` | The rows of the served record [25570486](https://doi.org/10.5281/zenodo.25570486) (`Monteux+600`), with the same EOS tables | The end of the range with and without the EOS table to `rel=1e-9`, and the reason of the first. | 2026-12-22 |
 
 ### Terms used on this page
 
@@ -32,9 +32,9 @@ The range is described in [Valid pressure range of a melting-curve set](../../Re
 |---|---|---|---|
 | `Wolf_Bower+2018` | liquidus at the EOS ceiling from 398 GPa; solidus above liquidus from 475 GPa | 397 GPa | 397 GPa (stored limit) |
 | `Monteux-600` | liquidus at the EOS ceiling from 714 GPa | 713 GPa | 999 GPa (last row) |
-| `Monteux+600` | solidus above liquidus from the first row | no pressure | no pressure |
+| `Monteux+600` | liquidus at the EOS ceiling from 539 GPa | 538 GPa | 999 GPa (last row) |
 
-**How we know the right answer.** The order fault (475 GPa) and the last row (999 GPa) come from the rows of the records alone. The rows at the EOS ceiling (398 and 714 GPa) come from the rows together with the tables of record 19473625. At 397 GPa the `Wolf_Bower+2018` liquidus lies 2.9 × 10<sup>-5</sup> (relative) below the ceiling, and every row from 398 GPa lies 5 × 10<sup>-12</sup> to 1.4 × 10<sup>-11</sup> above it. A row within 10<sup>-9</sup> (relative) of the ceiling also counts as on it, so round-off does not move the limit. These relative differences come from a script on the same files; the tests do not assert them.
+**How we know the right answer.** The order fault (475 GPa) and the last row (999 GPa) come from the rows of the records alone. The rows at the EOS ceiling (398, 539 and 714 GPa) come from the rows together with the tables of record 19473625. At 397 GPa the `Wolf_Bower+2018` liquidus lies 2.9 × 10<sup>-5</sup> (relative) below the ceiling, and every row from 398 GPa lies 5 × 10<sup>-12</sup> to 1.4 × 10<sup>-11</sup> above it. A row within 10<sup>-9</sup> (relative) of the ceiling also counts as on it, so round-off does not move the limit. These relative differences come from a script on the same files; the tests do not assert them.
 
 **Why it matters.** Beyond 397 GPa the `Wolf_Bower+2018` liquidus is a property of the EOS table, not of the mantle material. A run with a deeper mantle would melt and freeze at the wrong temperatures without a message.
 
@@ -46,8 +46,8 @@ The range is described in [Valid pressure range of a melting-curve set](../../Re
 **How to read the plot.** The x-axis is the pressure in GPa, and the y-axis the temperature in kK (1 kK = 1000 K). The solid lines are the solidus and liquidus rows of record 15728072 (every 20th row). The dotted line is the EOS ceiling of `temperature_melt.dat` in record 19473625. The dashed line marks the last liquidus row below the ceiling (397 GPa), and the dash-dotted line the last row where the solidus is below the liquidus (474 GPa). A pass means that the guard ends the range at these rows; the lower one, 397 GPa, is the end of the set.
 
 ??? info "Test details"
-    - Reference: the rows of records 15728072, 15728091 and 15728138, with the EOS tables of record 19473625.
-    - Tolerance: `rel=1e-9` on each end of a range above 0; the start of the range, the end at 0 GPa and the stored limit are compared exactly.
-    - Test ids: `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` (the plot), `::test_monteux_minus_600_ends_at_its_liquidus_table_edge` and `::test_monteux_plus_600_has_no_valid_pressure`
+    - Reference: the rows of records 15728072, 25570486 and 15728138, with the EOS tables of record 19473625.
+    - Tolerance: `rel=1e-9` on each end of a range above 0; the start of the range and the stored limit are compared exactly.
+    - Test ids: `tests/interior_energetics/test_slow_melting_guard_served.py::test_wolf_bower_fails_where_the_record_shows` (the plot), `::test_monteux_minus_600_ends_at_its_liquidus_table_edge` and `::test_monteux_plus_600_ends_at_its_liquidus_table_edge`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_slow_melting_guard_served.py --validation-plots`
     - CI: the misc shard of the nightly slow tier, on Linux and macOS.

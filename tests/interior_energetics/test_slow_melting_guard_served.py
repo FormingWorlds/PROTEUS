@@ -1,6 +1,6 @@
 """Tests of the melting-curve guard on the served melting-curve records and the 1 TPa EOS tables.
 
-The module fetches the records r15728072 (``Wolf_Bower+2018``), r15728091 (``Monteux+600``) and
+The module fetches the records r15728072 (``Wolf_Bower+2018``), r25570486 (``Monteux+600``) and
 r15728138 (``Monteux-600``), the WB 1 TPa P-S tables r19473625 and the Zalmoxis WolfBower2018
 and PALEOS-2phase tables into FWL_DATA, so it runs in the slow tier (misc shard of ``ci-nightly.yml``).
 
@@ -127,12 +127,13 @@ def test_monteux_minus_600_ends_at_its_liquidus_table_edge(tables):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_monteux_plus_600_has_no_valid_pressure(tables):
-    """Monteux+600 (r15728091) holds the solidus 600 K above the liquidus (Monteux et al. 2016, Eq. 10)."""
+def test_monteux_plus_600_ends_at_its_liquidus_table_edge(tables):
+    """Monteux+600 (r25570486): the liquidus leaves the 1 TPa table at 539 GPa; no order fault."""
     limits = _limits(tables, 'Monteux+600')
-    assert limits['valid_to'] == 0.0
-    with pytest.raises(mg.MeltingCurveRangeError, match='the solidus lies above the liquidus'):
-        mg.check_range(limits, 10.0 * GPA)
+    assert limits['valid_to'] == pytest.approx(538.0 * GPA, rel=1e-9)
+    assert limits['reason'] == 'a curve reaches the edge of its EOS table'
+    files = mg.file_range('Monteux+600', *_pair('Monteux+600'))
+    assert files['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
