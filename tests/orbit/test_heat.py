@@ -20,6 +20,7 @@ import pytest
 
 from proteus.interior_energetics.common import Interior_t, get_C_planet
 from proteus.interior_energetics.resolved_mantle import tidal_power
+from proteus.orbit import hansen
 from proteus.orbit import orbit as orbit_mod
 from proteus.orbit.common import Tides_t
 from proteus.orbit.heat import keep_call_heat, plan_heat, settle_heat
@@ -183,6 +184,56 @@ def test_kept_step_does_not_change_the_heat_by_a_bit(monkeypatch, module, age, d
     run.step(dt, solved=0.3)
     assert run.row['tidal_heat_owed'] == 0.0
     run.response.assert_not_called()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('loss,spin,dt', [(cold, 1.7, 4.0), (ocean, 1.5, 300.0)])
+def test_second_tidal_call_within_a_step_keeps_the_heat(monkeypatch, loss, spin, dt):
+    """Above e = 0.9 a step can need harmonics that the last call lacks, and then calls the tide
+    again. The interior still takes the heat that the orbit loses, from the profile of the
+    last call. The trial of the step leaves the Love numbers of that call in place."""
+    pytest.importorskip('juliacall')
+    run, plain = (Run(monkeypatch, loss, spin, 0.1) for _ in range(2))
+    calls = []
+
+    def check(_, spectra, orbit):
+        """Refuse the harmonics of the last call of the first run."""
+        if orbit is run.config.orbit and len(spectra[0][0]) == len(MODES):
+            raise hansen.HansenResponseError('missing harmonic')
+
+    def run_obliqua(hf_row, dirs, interior, tides, config):
+        """Add a harmonic without loss and return twice the heat of the last call."""
+        calls.append(config.orbit.obliqua.k_max)
+        entry = tides.get('planet', 'star')
+        entry.nmk = np.vstack([MODES, (2, 2, 17)])
+        entry.LNk = np.append(entry.LNk, 1.0)
+        interior.tides[:] = 2 * plain.tides.call_heat
+        return 0.1
+
+    monkeypatch.setattr(orbit_mod, 'check_tidal_response', check)
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', run_obliqua)
+    monkeypatch.setattr('proteus.orbit.common.kmin_kmax_for_e', lambda _: (-20, 40))
+    run.config.orbit.planet_satellite_model = None
+    vars(run.config.orbit.obliqua).update(n=[2], k_min='none', k_max='none')
+    call = run.tides.call_heat.copy()
+    heat = run.plan(dt)
+    assert calls == [40]
+    np.testing.assert_array_equal(run.tides.get('planet', 'star').nmk, MODES)
+    np.testing.assert_array_equal(heat, plain.plan(dt))
+    before = run.energy()
+    for planet in (run, plain):
+        interior = planet.interior
+        interior.dt = interior.tidal_dt_yr = dt
+        taken = tidal_power(interior.tides, LAYERS) * dt * secs_per_year
+        planet.row['step_dE_Q_tidal_J'] = taken
+        orbit_mod.evolve_orbit_star(planet.row, planet.config, {}, planet.tides, interior)
+    assert calls == [40, 40]
+    np.testing.assert_array_equal(run.tides.call_heat, call)
+    assert abs(run.row['tidal_heat_owed']) < 1e-9 * taken
+    # The power of the call changes by less than 2 % in a step that keeps the Love numbers
+    assert before - run.energy() == pytest.approx(taken, rel=0.02)
+    for key in ('semimajorax', 'eccentricity', 'axial_period'):
+        assert run.row[key] == pytest.approx(plain.row[key], rel=1e-9)
 
 
 @pytest.mark.physics_invariant

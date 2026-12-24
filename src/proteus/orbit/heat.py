@@ -10,6 +10,7 @@ See "Heat of a repeated step" in docs/Explanations/orbit.md.
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -94,9 +95,12 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
         lag = hf_row['Time'] - interior_o.tidal_start_yr
         trial = copy(interior_o)
         trial.dt = max(dt - lag, 0)
+        # The trial can call the tidal module again, which replaces the Love numbers
+        responses = [copy(interaction) for interaction in tides_o.interactions]
+        trial_tides = replace(tides_o, interactions=responses)
         try:
             lost, tides_o.response = follow_response(
-                dict(hf_row), config, dirs, copy(tides_o), trial
+                dict(hf_row), config, dirs, trial_tides, trial
             )
         except Exception as err:
             UpdateStatusfile(dirs, 26)

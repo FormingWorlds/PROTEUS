@@ -12,6 +12,7 @@ import pytest
 
 from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t
+from proteus.orbit.hansen import HansenEccentricityError
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
 from proteus.utils.constants import M_earth, R_earth
@@ -95,6 +96,10 @@ def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
     with nc.Dataset(path) as ds:
         assert 'semimajorax_sat' in ds.ncattrs() and 'semimajorax' not in ds.ncattrs()
         assert ds.semimajorax_sat == row['semimajorax_sat']
+        # Only ps1d_evec uses the evection filter and the fine samples.
+        evection = {'cooldown', 'zone', 'active', 'fine_csv_last_t_yr'}
+        assert (evection <= set(ds.ncattrs())) == (model == 'ps1d_evec')
+        assert ('band_history' in ds.variables) == (model == 'ps1d_evec')
     archive.create(str(tmp_path))
     assert not list(tmp_path.glob('*_orbit.nc'))
     archive.extract_latest(str(tmp_path))
@@ -106,7 +111,8 @@ def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
         other = result.get(entry.primary, entry.perturber)
         for key in ('nmk', 'sigma', 'LNk'):
             np.testing.assert_array_equal(getattr(other, key), getattr(entry, key))
-    assert vars(result) | {'interactions': None} == vars(tides) | {'interactions': None}
+    expected = vars(tides) if model == 'ps1d_evec' else vars(Tides_t(dt_yr=tides.dt_yr))
+    assert vars(result) | {'interactions': None} == expected | {'interactions': None}
     assert not result.needs_response
 
 
@@ -295,7 +301,7 @@ def test_orbit_matches_the_helpfile_on_disk(tmp_path, model, angle):
     result = restore_orbit(orbit, tmp_path, disk, interior)
     assert not result.needs_response
     assert result.dt_yr == pytest.approx(tides.dt_yr)
-    disk['eccentricity' if model == 'sp1d' else 'evection_angle'] = 1.0
+    disk['eccentricity' if model == 'sp1d' else 'evection_angle'] = 0.5
     assert restore_orbit(orbit, tmp_path, disk, interior).needs_response
 
 
@@ -557,21 +563,6 @@ def _star_case():
     )
 
 
-@pytest.mark.parametrize('response', ['star', 'satellite'])
-def test_star_checkpoint_requires_stellar_forcing(tmp_path, caplog, response):
-    """A satellite perturber cannot supply the spectrum for a star orbit."""
-    orbit, row, tides, interior = _star_case()
-    orbit.perturber = 'satellite'
-    tides.interactions[0].perturber = response
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    assert not list(tmp_path.iterdir())
-    assert caplog.messages == [
-        f"Cannot save {tmp_path}/12p250_orbit.nc (sp1d requires orbit.perturber = 'star')."
-    ]
-    assert caplog.records[0].levelname == 'WARNING'
-    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
-
-
 def test_no_checkpoint_before_first_response(tmp_path):
     """An empty response list needs no lookup and leaves no file."""
     orbit, row, source, interior = _star_case()
@@ -644,7 +635,6 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
         'missing',
         'model',
         'module',
-        'perturber',
         'Time',
         'semimajorax',
         'eccentricity',
@@ -659,9 +649,7 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
         save_orbit(orbit, tmp_path, row, tides, interior)
         path = tmp_path / '12p250_orbit.nc'
         assert path.is_file()
-        if bad == 'perturber':
-            orbit.perturber = 'satellite'
-        elif bad in ('model', 'module'):
+        if bad in ('model', 'module'):
             with nc.Dataset(path, 'a') as ds:
                 ds.setncattr(bad, 'ps1d' if bad == 'model' else 'obliqua')
         elif bad in row:
@@ -674,7 +662,6 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
     reason = {
         'missing': 'missing orbit snapshot',
         'cells': 'bad orbit field phi',
-        'perturber': "sp1d requires orbit.perturber = 'star'",
     }
     assert reason.get(bad, 'does not match') in caplog.text
 
@@ -686,22 +673,30 @@ def test_star_restart_ignores_the_satellite_eccentricity(tmp_path, caplog, eccen
     orbit.module = 'obliqua'
     row['eccentricity_sat'] = eccentricity_sat
     save_orbit(orbit, tmp_path, row, tides, interior)
-    reason = None
-    try:
-        result = restore_orbit(orbit, tmp_path, row, interior)
-    except ValueError as exc:
-        reason = str(exc)
-    assert reason is None and not caplog.messages
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert not caplog.messages
     np.testing.assert_array_equal(
         result.get('planet', 'star').LNk, tides.get('planet', 'star').LNk
     )
 
 
-@pytest.mark.parametrize('field', ['Time', 'semimajorax', 'eccentricity', 'axial_period'])
+@pytest.mark.parametrize(
+    'model,field',
+    [
+        ('sp1d', 'Time'),
+        ('sp1d', 'semimajorax'),
+        ('sp1d', 'eccentricity'),
+        ('sp1d', 'axial_period'),
+        ('ps1d', 'semimajorax_sat'),
+        ('ps1d', 'axial_period_sat'),
+        ('ps1d_evec', 'eccentricity_sat'),
+        ('ps1d_evec', 'evection_angle'),
+    ],
+)
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
-def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
-    """Reject nonfinite star orbits on write and on restart from a damaged file."""
-    orbit, row, tides, interior = _star_case()
+def test_integrated_coordinates_must_be_finite(tmp_path, caplog, model, field, value):
+    """Reject a nonfinite integrated orbit on write and on restart from a damaged file."""
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     save_orbit(orbit, tmp_path, row, tides, interior)
     good = tmp_path / '12p250_orbit.nc'
     original = good.read_bytes()
@@ -711,16 +706,21 @@ def test_star_coordinates_must_be_finite(tmp_path, caplog, field, value):
     assert good.read_bytes() == original
 
     path = tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc')
-    assert caplog.messages == [f'Cannot save {path} (nonfinite star orbit coordinate {field}).']
+    assert caplog.messages == [f'Cannot save {path} (nonfinite orbit coordinate {field}).']
     assert caplog.records[0].levelname == 'WARNING'
     caplog.clear()
     damaged = good.rename(path)
     with nc.Dataset(damaged, 'a') as ds:
         ds.setncattr(field, value)
     target = SimpleNamespace(nlev_s=2)
-    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    if field.startswith('eccentricity'):
+        # No Hansen table holds a nonfinite eccentricity, so the restart stops.
+        with pytest.raises(HansenEccentricityError, match='outside Hansen grid'):
+            restore_orbit(orbit, tmp_path, row, target)
+    else:
+        assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+        assert f'nonfinite orbit coordinate {field}' in caplog.text
     assert vars(target) == {'nlev_s': 2}
-    assert f'nonfinite star orbit coordinate {field}' in caplog.text
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
@@ -954,48 +954,31 @@ def test_resume_at_hansen_limit(tmp_path, monkeypatch, eccentricity):
             np.testing.assert_array_equal(response.nmk, tides.interactions[0].nmk)
 
 
-def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path):
-    """Check the orbit before a missing snapshot can request a fresh response."""
-    from proteus.orbit.hansen import HansenEccentricityError
-
-    orbit, row, _, interior = _case('ps1d')
-    row['eccentricity_sat'] = np.nextafter(0.95, 1)
+@pytest.mark.parametrize('model', ['sp1d', 'ps1d'])
+def test_missing_snapshot_does_not_hide_out_of_range_orbit(tmp_path, model):
+    """Check the forced orbit before a missing snapshot can request a fresh response."""
+    orbit, row, _, interior = _star_case() if model == 'sp1d' else _case(model)
+    row['eccentricity' if model == 'sp1d' else 'eccentricity_sat'] = np.nextafter(0.95, 1)
     with pytest.raises(HansenEccentricityError, match='Hansen limit 0.95'):
         restore_orbit(orbit, tmp_path, row, interior)
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize('eccentricity', [0.9, 0.95], ids=['threshold', 'limit'])
-def test_resume_requires_both_obliqua_orders(tmp_path, monkeypatch, eccentricity):
-    """Only above 0.9 does a missing order-two mode require a fresh response."""
-    from proteus.orbit import hansen
-
-    monkeypatch.setattr(hansen, '_k_range_table', None)
-    hansen.init_k_range_table(np.array([0.9, 0.95]))
-    orbit, row, tides, interior = _case('ps1d')
-    orbit.module = 'obliqua'
-    orbit.obliqua = SimpleNamespace(m=[0, 2])
-    row['eccentricity_sat'] = eccentricity
-    for entry in tides.interactions:
-        entry.nmk = np.array([[2, 0, 1432], [2, 2, -1062]])
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    restored = restore_orbit(orbit, tmp_path, row, interior)
-    assert restored.needs_response == (eccentricity > 0.9)
-    assert len(list(tmp_path.iterdir())) == 1
-
-
+@pytest.mark.parametrize('model', ['sp1d', 'ps1d'])
 @pytest.mark.parametrize('omit', [None, (0, 1), (0, 1062), (2, -592), (2, 1432), (2, -7)])
-def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
-    """Restore both spectra only if each required harmonic is present."""
+def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit, model):
+    """At 0.95 one missing harmonic of either order requires a fresh response, at 0.9 none."""
     from proteus.orbit import hansen
 
     monkeypatch.setattr(hansen, '_k_range_table', None)
     monkeypatch.setattr(hansen, '_hansen_table', None)
     hansen.init_k_range_table(np.array([0.9, 0.95]))
-    orbit, row, tides, interior = _case('ps1d')
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     orbit.module = 'obliqua'
     orbit.obliqua = SimpleNamespace(m=[0, 2])
-    row['eccentricity_sat'] = 0.95
+    # A circular satellite orbit cannot hide the eccentricity of the star orbit.
+    row['eccentricity_sat'] = 0.0
+    key = 'eccentricity' if model == 'sp1d' else 'eccentricity_sat'
     modes = [(2, 0, k) for k in range(1063)] + [(2, 2, k) for k in range(-592, 1433)]
     if omit:
         modes.remove((2, *omit))
@@ -1003,16 +986,18 @@ def test_resume_obliqua_harmonics_at_limit(tmp_path, monkeypatch, omit):
         entry.nmk = np.array(modes)
         entry.sigma = np.full(len(modes), 1.0e-4)
         entry.LNk = np.full(len(modes), -1.0e-3j)
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    restored = restore_orbit(orbit, tmp_path, row, interior)
-    assert restored.needs_response == (omit is not None)
+    for eccentricity in (0.9, 0.95):
+        row[key] = eccentricity
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        restored = restore_orbit(orbit, tmp_path, row, interior)
+        assert restored.needs_response == (eccentricity > 0.9 and omit is not None)
+        if not restored.needs_response:
+            assert len(restored.interactions) == len(tides.interactions)
+            for response in restored.interactions:
+                np.testing.assert_array_equal(response.nmk, modes)
     if omit and omit[0] == 2:
         orbit.obliqua.m = [0]
         assert not restore_orbit(orbit, tmp_path, row, interior).needs_response
-    if not omit:
-        assert len(restored.interactions) == 2
-        for response in restored.interactions:
-            np.testing.assert_array_equal(response.nmk, modes)
 
 
 @pytest.mark.parametrize('table', ['range', 'values'])

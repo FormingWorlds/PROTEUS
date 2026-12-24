@@ -592,12 +592,26 @@ distinguish three different notions of "step":
 
 The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The index $k$ counts cycles per orbit. A Hansen coefficient gives the amplitude of each harmonic. The order $m$ describes the variation with longitude. Order 0 has equal coefficients at $k$ and $-k$. Order 2 needs both signs separately.
 
-- The default range includes amplitudes of at least 0.001 in either order and two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
+- PROTEUS keeps a table of the harmonics with amplitudes of at least 0.001 in either order, plus two extra harmonics at each end. Between grid points the code interpolates linearly and includes both neighbours' ranges.
 - Through eccentricity 0.9 the table stores both signs up to $|k|=460$. A higher eccentricity or a wider request extends the table to 0.95 and $|k|=1432$.
 - Above 0.9 the Kepler solver bisects the interval that contains the root if a Newton step leaves it. The Fourier transform doubles in length until the outer half of the spectrum contains at most $10^{-13}$ of the spectral energy.
-- Near evection, PROTEUS can forecast the required harmonic range up to eccentricity 0.95. If a satellite step above 0.9 needs more harmonics, Obliqua recomputes the response once with the current interior and the last accepted orbit. The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
+- The solver shortens a step that leaves the grid. An initial orbit outside the table raises `HansenRangeError`.
 
 **Where this is checked.** The [Hansen tests](../Validation/orbit/hansen.md) check coefficients at selected grid points through eccentricity 0.95. They check interpolation at interval midpoints only above 0.9. For a uniform solid sphere at eccentricity 0.8785, a separate check gave 0.1356% more tidal power with interpolated coefficients than with a direct Fourier transform.
+
+## Harmonics in the tidal response
+
+**Which harmonics does Obliqua compute?** Only a limited range of $k$. Each harmonic costs one more solution for the interior.
+
+- **Up to eccentricity 0.9**, Obliqua selects the range. It leaves out the two ends of the spectrum, where the sum of $(1+|k|)\,X_k^2$ over the coefficients $X_k$ is less than a millionth of the total at each end. The orbit step sums only the harmonics that Obliqua returns. For order 0 it also adds their mirror images at negative $k$. `sp0d` always uses the same three.
+- **Above eccentricity 0.9**, `sp1d` (for the star orbit), `ps1d` and `ps1d_evec` (for the satellite orbit) also need weaker harmonics, which the table of the [Hansen coefficients](#hansen-coefficients) lists. PROTEUS asks Obliqua for all of them in each tidal call.
+- **Near the [evection resonance](#evection-resonance-ps1d_evec)**, `ps1d_evec` forecasts the range that the satellite orbit will need, up to eccentricity 0.95, unless `orbit.obliqua.evection_padding_factor` is 0.
+- **An integer** `orbit.obliqua.k_min` or `orbit.obliqua.k_max` replaces the choice of Obliqua. It can only widen a range that PROTEUS requests.
+- **If the eccentricity rises** and a step above 0.9 needs harmonics that the response does not hold, PROTEUS runs Obliqua once more with the current interior and the last accepted orbit. This call asks for the range at eccentricity 0.95, from $k=-1062$ to 1432, or more if an integer `k_min` or `k_max` is wider. It changes the Love numbers only: with [planned heat](#heat-of-a-repeated-step), the mantle keeps the heating profile of the last call. Tides usually lower the eccentricity, and then the last response holds all of them.
+
+**What can the range miss?** The range follows from the Hansen coefficients alone, not from the response of the planet. A solid planet has free oscillations with periods near one hour. If the forcing of a harmonic meets one of them, its Love number can rise by several orders of magnitude. A harmonic outside the range can then carry [part of the heat](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09). Wider bounds `orbit.obliqua.k_min` and `orbit.obliqua.k_max` can add such a harmonic. For `sp1d`, `ps1d` and `ps1d_evec` they must stay between -1432 and 1432, the ends of the table. The range at eccentricity 0.95 already reaches 1432, so there `k_max` cannot add a harmonic.
+
+**Where this is checked.** The [harmonic range test](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09) checks that the requested range holds every harmonic of the `sp1d` step. For a constant time lag, this range leaves out less than a millionth of the tidal power.
 
 ## Adaptive substep controller
 

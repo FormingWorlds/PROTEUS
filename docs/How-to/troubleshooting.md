@@ -200,16 +200,16 @@ If the snapshot is missing, damaged or inconsistent, the first step depends on t
 A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
 
 ```console
-Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
+Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept snapshot at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
 A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
 
 A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open and belong to that row are deleted (a file that records the time of another row stays where it is), and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
 
-- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept row`);
-- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept row`);
-- leaves a readable file where it is;
+- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept snapshot`);
+- renames an unreadable file under a name of a kept snapshot in the same way (`written under a name of the kept snapshot`);
+- leaves a readable file where it is, except with `ps0d` and SPIDER, where each `<year>.json` later than the kept SPIDER state is renamed too;
 - uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
 The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.

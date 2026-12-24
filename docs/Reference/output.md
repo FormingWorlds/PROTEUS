@@ -76,6 +76,7 @@ With SPIDER, a restart also needs the interior snapshot of the time that the row
 
 In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 *Satellite* means `ps1d` and `ps1d_evec`.
+Only `ps1d_evec` uses the evection filter and the fine samples, so only its snapshot stores them.
 
 | Attribute | Models | Meaning |
 |---|---|---|
@@ -85,10 +86,10 @@ In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 | `semimajorax`, `eccentricity` | `sp1d` | Planetary semi-major axis (m) and eccentricity |
 | `semimajorax_sat`, `eccentricity_sat` | Satellite | Satellite semi-major axis (m) and eccentricity |
 | `axial_period_sat`, `evection_angle` | Satellite | Satellite spin period (s) and evection angle (rad) |
-| `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Satellite | Last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
-| `active` | Satellite | 1 when the evection resonance filter is on, otherwise 0 |
-| `zone` | Satellite | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
-| `cooldown` | Satellite | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+| `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | `ps1d_evec` | Last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | `ps1d_evec` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | `ps1d_evec` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | `ps1d_evec` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
 
 | Array | Models | Meaning |
 |---|---|---|
@@ -104,8 +105,8 @@ In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
 | `planet_real`, `planet_imag` | All | Real and imaginary parts of the planet's dimensionless Love numbers per mode |
 | `satellite_sigma` | Satellite | Forcing frequencies on the satellite (rad/s) |
 | `satellite_real`, `satellite_imag` | Satellite | Real and imaginary parts of the satellite's dimensionless Love numbers per mode |
-| `ecc_history` | Satellite | Recent pairs of time (yr) and satellite eccentricity |
-| `band_history` | Satellite | Up to 2 relative distances from resonance |
+| `ecc_history` | `ps1d_evec` | Recent pairs of time (yr) and satellite eccentricity |
+| `band_history` | `ps1d_evec` | Up to 2 relative distances from resonance |
 
 ## Status codes
 
@@ -201,7 +202,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_planet_ps0d` | `kg` | planet mass at the last accepted ps0d orbit | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_dt_yr` | `yr` | next orbital substep for ps0d | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit |
 | `ps0d_law` | `1` | 1 for ps0d with reduced mass, 2 for sp1d with the heat of its step, 0 otherwise | `orbit/wrapper.py` | always | interior_energetics, orbit, utils |
-| `ps0d_time_yr` | `yr` | interior time up to which the ps0d or sp1d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, main loop, utils |
+| `ps0d_time_yr` | `yr` | interior time up to which the ps0d or sp1d orbit has lost the tidal heat | `orbit/wrapper.py` | always | interior_energetics, utils |
 | `axial_period_sat` | `s` | day length of satellite around its axis | `orbit/satellite.py`<br>`orbit/wrapper.py` | always; orbit.satellite = true | orbit, plot, utils |
 | `R_sat` | `m` | radius of satellite | `orbit/wrapper.py` | always | orbit |
 | `M_sat` | `kg` | mass of satellite | `orbit/wrapper.py` | always | orbit |
@@ -1376,6 +1377,11 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
+- `src/proteus/orbit/resume.py::_coordinate_error`: `dynamic key key`
+- `src/proteus/orbit/resume.py::save_orbit`: `dynamic key key`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key k`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key spec.eccentricity`
+- `src/proteus/orbit/resume.py::restore_orbit`: `dynamic key spec.eccentricity`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)

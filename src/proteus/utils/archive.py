@@ -364,7 +364,8 @@ def update(dir: str) -> None:
 def archive_old(dir: str, before: float) -> None:
     """
     Move the snapshots (see :func:`_snapshot_time`) older than `before` into
-    the tar file, creating it if missing. Every other entry stays in `dir`.
+    the tar file, creating it if missing. Every other entry stays in `dir`, and so
+    does the newest SPIDER ``.json``: the next step starts from it, whatever its lag.
 
     Arguments
     ---------
@@ -376,11 +377,10 @@ def archive_old(dir: str, before: float) -> None:
     """
 
     dir = os.path.abspath(dir)
-    old = []
-    for f in glob.glob(os.path.join(dir, '*')):
-        age = _snapshot_time(os.path.basename(f))
-        if age is not None and age < before:
-            old.append(f)
+    files = glob.glob(os.path.join(dir, '*'))
+    times = {f: t for f in files if (t := _snapshot_time(os.path.basename(f))) is not None}
+    newest_json = max((f for f in times if f.endswith('.json')), key=times.get, default=None)
+    old = [f for f, t in times.items() if t < before and f != newest_json]
     if old:
         log.debug(f'Moving {len(old)} snapshot files into the archive in {dir}')
         _move_into_tar(dir, old)

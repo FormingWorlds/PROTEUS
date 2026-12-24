@@ -709,6 +709,27 @@ def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
 
 
 @pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('law,ahead', [(1.0, '1100.json.incomplete'), (0.0, '1100.json')])
+def test_the_stop_uses_the_time_of_a_lagging_spider(tmp_path, law, ahead):
+    """The kept ps0d row at 1200 yr holds the SPIDER state at 1000 yr, so the state at
+    1100 yr belongs to the dropped step. Without ps0d the row has no solver time."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[1200.0], ps0d_law=[law], ps0d_time_yr=[1000.0 * law]),
+        dict(Time=1300.0),
+        'spider',
+    )
+    for name in ('1000.json', '1100.json'):
+        (data / name).write_text(name)
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(p.name for p in data.iterdir()) == ['1000.json', ahead]
+    assert (data / ahead).read_text() == '1100.json'
+
+
+@pytest.mark.usefixtures('real_statusfile')
 def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
     """A snapshot that cannot be moved aside is logged; status 19 and the finished flags
     are still written."""

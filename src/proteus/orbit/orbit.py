@@ -9,11 +9,12 @@ import numpy as np
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import (
     Tides_t,
+    advance_with_response,
     kmin_kmax_for_m0_mirror,
     run_adaptive_orbit_substeps,
     solve_ivp,
 )
-from proteus.orbit.hansen import get_all_m_hansen
+from proteus.orbit.hansen import check_tidal_response, get_all_m_hansen
 from proteus.orbit.heat import settle_heat
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
@@ -195,7 +196,8 @@ def follow_response(
             it; None for a step that kept the Love numbers, so a later step samples the
             interior that it follows
     """
-    modes = tides_o.get(primary='planet', perturber='star').nmk
+    interaction = tides_o.get(primary='planet', perturber='star')
+    modes = interaction.nmk
     sma = hf_row['semimajorax']
     spin, mean_motion = (2 * np.pi / hf_row[key] for key in ('axial_period', 'orbital_period'))
     # The period of the tidal call keeps a static mode static. An impact changes the orbit
@@ -226,7 +228,7 @@ def follow_response(
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
     # An impact melts the mantle after the interior step that sampled the response
     response = None if interior_o.impact_reset else tides_o.response
-    response = response or planet_response(present, dirs, interior_o, config, modes)
+    response = response or planet_response(present, dirs, interior_o, config, interaction.nmk)
     lost = []
 
     def add_loss(_, step):
@@ -276,7 +278,11 @@ def _advance_sp1d(
     def step_fn(attempt, dt_yr, t_elapsed_yr):
         # The controller rescales the spin of attempt for the change of C_int
         start_period = hf_row['axial_period']
-        return sp1d(attempt, tides_o, dt_yr, config, response, grav_param, start_period)
+        present = (response, grav_param, start_period)
+        # The controller updates hf_row in place after each accepted substep
+        return advance_with_response(
+            sp1d, 'star', hf_row, attempt, tides_o, dt_yr, config, dirs, interior_o, *present
+        )
 
     def rel_change_fn(attempt, hf_row):
         # A relative-change ratio needs a finite, nonzero prior value.
@@ -538,7 +544,7 @@ def _missed_resonance(sigma, states, inertia, p, loss, samples) -> bool:
     return False
 
 
-def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
+def _sp1d_present(start, p, nmk, response, dt, spin_start, orbit_config):
     """Integrate sp1d with the loss at the present forcing frequency of each mode.
 
     A resonance can be 1e-15 of the spin wide. The unknowns are therefore the relative
@@ -557,12 +563,14 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
             Parameters of ``_sp1d_rates``
         nmk : ndarray
             Degree, order and harmonic of each mode of the last tidal call
-        response, solver
+        response
             See ``sp1d``
         dt : float
             Time step [s]
         spin_start : float
             Spin before the moment of inertia changes [rad/s]
+        orbit_config : Orbit
+            ``config.orbit``, for the solver options and the check of the harmonics
 
     Returns
     -------
@@ -576,6 +584,7 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
             these 2 numbers for a step without a fault; and the change of the energy [J]
     """
     spin_0, sma_0, ecc_0 = start
+    solver, spectra = orbit_config.solver, ((nmk, set()),)
     k = np.arange(p['kmin'], p['kmax'] + 1)
     motion_0 = np.sqrt(p['G'] * (p['M_p'] + p['M_s']) / sma_0**3)
     sigma_0 = 2 * spin_start - k * motion_0
@@ -600,6 +609,7 @@ def _sp1d_present(start, p, nmk, response, dt, spin_start, solver):
 
     def rates(t, y):
         state, sigma_2 = unpack(y)
+        check_tidal_response(state[2], spectra, orbit_config)
         spin_rate, sma_rate, ecc_rate = _sp1d_rates(state, p, loss, sigma_2)[0]
         spin_rate = (spin_rate + state[0] * p['spin_up']) / inertia(t)
         return [spin_rate / spin_start, sma_rate / sma_0, ecc_rate]
@@ -717,8 +727,14 @@ def sp1d(
     log.debug('Integrating the sp1d orbital model with solve_ivp')
     if response is None:
         loss = _kept_loss(*(_dense_love(nmk_p, LNk_p, m, kmin, kmax) for m in (0, 2)))
+        spectra = ((nmk_p, set()),)
+
+        def rates(_, y):
+            check_tidal_response(y[2], spectra, config.orbit)
+            return _sp1d_rates(y, params, loss)[0]
+
         states = solve_ivp(
-            fun=lambda t, y: _sp1d_rates(y, params, loss)[0],
+            fun=rates,
             t_span=(0, dt),
             y0=y0,
             model='sp1d',
@@ -731,7 +747,7 @@ def sp1d(
         orbit = params | {'G': grav_param / (params['M_p'] + params['M_s'])}
         spin_start = 2 * np.pi / (start_period or hf_row['axial_period'])
         states, dE_tide_p, changes = _sp1d_present(
-            y0, orbit, nmk_p, response, dt, spin_start, solver
+            y0, orbit, nmk_p, response, dt, spin_start, config.orbit
         )
 
     # With const_G on every step, so that the column is continuous over a repeated step

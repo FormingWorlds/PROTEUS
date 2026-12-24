@@ -7155,8 +7155,8 @@ def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, caplo
     assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     moved = [r.getMessage() for r in caplog.records if 'moved the unreadable' in r.getMessage()]
     assert len(moved) == 1
-    assert 'written under a name of the kept row' in moved[0]
-    assert 'after the kept row' not in moved[0]
+    assert f'written under a name of the kept snapshot at t = {t_row:.6e} yr' in moved[0]
+    assert 'after the kept snapshot' not in moved[0]
 
 
 def test_an_interrupt_during_the_walk_puts_back_the_dropped_row(tmp_path, monkeypatch):
@@ -7275,8 +7275,8 @@ def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
     assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
     after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
     assert len(after) == 1
-    assert 'written after the kept row' in after[0]
-    assert 'under a name of the kept row' not in after[0]
+    assert 'written after the kept snapshot at t = 2.000000e+01 yr' in after[0]
+    assert 'under a name of the kept snapshot' not in after[0]
 
 
 @pytest.mark.parametrize(
@@ -7748,6 +7748,56 @@ def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
     assert max(int(p.stem) for p in data.glob('*.json')) == left
     assert len(list(data.glob('*.json*'))) == len(states)
     assert _snapshot_time(str(data / f'{left}.json')) == out.iloc[-1]['ps0d_time_yr']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('blocked', [False, True])
+def test_a_ps0d_resume_moves_a_torn_state_after_the_kept_state(
+    tmp_path, monkeypatch, caplog, blocked
+):
+    """Torn 1100.json and 1200.json are newer than the 1000 yr state of the kept row at 1200 yr.
+
+    They move aside with the files of the dropped row. If the move fails, no file changes.
+    The torn atmosphere file of the row at 1100 yr is older than the kept row, so it stays,
+    but a torn file under a second name of the kept row moves.
+    """
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_spider_json(str(data / '1000.json'), 1000)
+    for name in ('1100.json', '1200.json', '1100p000_atm.nc', '1200_atm.nc'):
+        _write_corrupt_nc(str(data / name))
+    for time in (1000.0, 1200.0, 1300.0):
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times([1000, 1100, 1200, 1300])
+    table = table.assign(ps0d_law=1.0, ps0d_time_yr=[1000.0, 1000.0, 1000.0, 1100.0])
+    if blocked:
+        before, move = sorted(os.listdir(data)), os.replace
+
+        def refuse(source, target):
+            if os.path.basename(source) == '1100.json':
+                raise PermissionError('read-only')
+            move(source, target)
+
+        monkeypatch.setattr(os, 'replace', refuse)
+        with pytest.raises(PermissionError):
+            select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+        assert sorted(os.listdir(data)) == before
+        return
+    interior_only = coupler_mod._unreadable_orphans(str(data), 1200.0, 1000.0, False, 'spider')
+    assert [os.path.basename(path) for path, _ in interior_only] == ['1100.json', '1200.json']
+    out, _ = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    after = sorted(os.listdir(data))
+    assert out.iloc[-1]['Time'] == 1200
+    for name, place in (
+        ('1100.json', 'after the kept snapshot at t = 1.000000e+03 yr'),
+        ('1200.json', 'after the kept snapshot at t = 1.000000e+03 yr'),
+        ('1200_atm.nc', 'under a name of the kept snapshot at t = 1.200000e+03 yr'),
+    ):
+        moved = [m for m in caplog.messages if f'moved the unreadable snapshot {name}' in m]
+        assert len(moved) == 1 and f'written {place}, to' in moved[0]
+        assert f'{name}.incomplete' in after and name not in after
+    assert '1100p000_atm.nc' in after and '1300p000_atm.nc' not in after
+    assert '1200p000_atm.nc' in after
 
 
 @pytest.mark.unit

@@ -9580,6 +9580,11 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         ('s1 s1000 x100 s100 restart x100 s100', 0),
         # SPIDER writes the state at 0.5 yr to 1.json.
         ('s1 s0.5 restart s0.5', 0),
+        # The sum is the largest number below 0.5, which stays in 0.json.
+        ('s1 s0.3 s0.15 s0.05 restart s0.5', 0),
+        # The rolling archive runs after a step at a lag above 1% of the model time.
+        ('s1 s1 s1 pack s1 pack restart s1', 0),
+        ('s1 s1000 x200 pack s100 pack restart s60', 0),
         # Solves that end within the first model year.
         ('s0.4 s0.4 s0.4 s0.4 restart s0.4', 0),
         ('s0.3 s0.3 x0.3 s0.3 restart s0.4', 0),
@@ -9593,6 +9598,7 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
     A script lists the steps in years: ``s`` is a completed step, ``x`` a failed
     solve, and ``lost`` a solve that no orbit or helpfile row follows. The first
     step only initialises, so it puts the model clock ahead of SPIDER.
+    ``pack`` moves the old snapshots into the archive.
     """
     import json
     from pathlib import Path
@@ -9605,6 +9611,7 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
     from proteus.orbit.common import Tides_t
     from proteus.orbit.resume import restore_orbit
     from proteus.orbit.wrapper import run_orbit
+    from proteus.utils import archive
     from proteus.utils.constants import const_G, secs_per_year
     from proteus.utils.coupler import select_resumable_snapshot
     from tests.interior_energetics.test_spider import _setup_spider_env
@@ -9667,7 +9674,8 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
                 'watts': watts,
             }
         # A failed process can leave a later state that no row accepts. SPIDER uses llround.
-        (data / f'{int(state["time_years"] + 0.5)}.json').write_text(json.dumps(state))
+        year = int(state['time_years']) + (state['time_years'] % 1 >= 0.5)
+        (data / f'{year}.json').write_text(json.dumps(state))
         return SimpleNamespace(returncode=int(event == 'x'))
 
     def read(*args, **kwargs):
@@ -9706,6 +9714,10 @@ def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
             row = rows[-1].copy()
             interior = start(2)
             tides = restore_orbit(cfg.orbit, data, row, interior)
+            continue
+        if token == 'pack':
+            archive.archive_old(str(data), row['Time'] * 0.99)
+            assert list(data.glob('*.json'))
             continue
         event = token.rstrip('0123456789.')
         years = float(token[len(event) :])

@@ -67,12 +67,16 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 
 ### Resuming a run with star-planet tides
 
-For `orbit.star_planet_model = 'sp1d'`, set `orbit.perturber = 'star'`.
-PROTEUS needs the response of the planet to the star to save and restore this orbit.
+`orbit.star_planet_model = 'sp1d'` reads the response of the planet to the star, so PROTEUS requires `orbit.perturber = 'star'` when it loads the configuration.
 Keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
 With SPIDER, the selected helpfile row gives the time of the interior snapshot to keep. It is `ps0d_time_yr` if `ps0d_law` is 2, and `Time` if `ps0d_law` is 0. The time `ps0d_time_yr` can be earlier than `Time`, or zero.
 PROTEUS checks the orbit model and tidal module against the configuration.
 The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
+If the eccentricity of the selected row lies outside the Hansen table, PROTEUS stops before it reads the snapshot.
+With Obliqua above an eccentricity of 0.9, the saved response must contain every harmonic of the configured orders, or PROTEUS treats the snapshot as inconsistent.
+PROTEUS [requests all of these harmonics](../Explanations/orbit.md#harmonics-in-the-tidal-response) in each tidal call.
+A run that stops between eccentricity 0.9 and 0.95 can therefore use its saved response, and its first steps use the same heating, response and substep as a run without a stop.
+A snapshot with fewer harmonics gives the approximate first step described below.
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
@@ -94,6 +98,9 @@ The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
 
 If `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` is `ps1d` or `ps1d_evec`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the other snapshots.
 It stores how each body responds to the other's tidal forcing, and the heat that the next interior step needs.
+These models read the response of the planet to the satellite, so PROTEUS requires `orbit.perturber = 'satellite'` when it loads the configuration.
+The orbit values that the model integrates must be finite and match the selected helpfile row: `ps1d` does not integrate the evection angle, which can be undefined.
+The eccentricity checks of [star-planet tides](#resuming-a-run-with-star-planet-tides) apply to the satellite eccentricity.
 
 If PROTEUS cannot determine whether the file opens, it stops with [`SnapshotCheckError`](troubleshooting.md#orbit-snapshot-check).
 Removing the orbit file leaves the selected row unchanged.
@@ -231,6 +238,8 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 ## Archiving output files
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
+
+If `archive_mod` is larger than 0, a running simulation moves the snapshots that are more than 1% older than the model time into `data/data.tar`. The newest SPIDER `<year>.json` stays in `data/`, because the next step starts from it. When the run ends, PROTEUS moves the remaining files into `data.tar` too.
 
 On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
 
