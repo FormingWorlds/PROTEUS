@@ -57,6 +57,7 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
         3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
     - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
+    - Every row records `O_seed_fallback = -1` if CALLIOPE accepted the seed despite an element residual above its tolerance, or 0 if no such fallback was recorded.
 2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
 3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The escape floor also removes O when its reachable mass falls below `outgas.mass_thresh`; with atmodeller, only when H, C, N and S are all at or below it too ([Mass that the escape floor removes](outgas.md#mass-that-the-escape-floor-removes)). A desiccated planet loses the O of its atmosphere, and of its melt unless trapping is on. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and IW+12.
 

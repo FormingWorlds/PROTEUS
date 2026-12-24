@@ -19,7 +19,7 @@ from calliope.solve import (
 
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
-from proteus.outgas.fo2_start import call_fO2_source
+from proteus.outgas.fo2_start import call_fO2_source, seed_due
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -423,7 +423,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
             raise RuntimeError(f'{err} ({context})') from err
         err.add_note(context)
         raise
-    if fallback:
+    # CALLIOPE logs the residual and limit for each element that misses its tolerance.
+    if fallback and not seed_due(config, hf_row):
         log.warning('CALLIOPE returned a fallback with a limit of %d guesses.', extended)
 
 
@@ -548,4 +549,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
         hf_row['O_res'] = 0.0
-    return bool(solvevol_result.get('fallback', False))
+    fallback = bool(solvevol_result.get('fallback', False))
+    if seed_due(config, hf_row):
+        hf_row['O_seed_fallback'] = -1.0 if fallback else 0.0
+    return fallback

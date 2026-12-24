@@ -3,6 +3,7 @@
 # Import utils-specific modules
 from __future__ import annotations
 
+import csv
 import functools
 import glob
 import io
@@ -1079,6 +1080,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
         'O_kg_seed',
+        'O_seed_fallback',
         'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
@@ -1344,6 +1346,7 @@ def GetHelpfileKeys():
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+        'O_seed_fallback',       # CALLIOPE fallback for the accepted O seed (-1), 0 if none recorded [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
@@ -1933,6 +1936,16 @@ def read_helpfile_table(path: str | os.PathLike, *, min_rows: int = 0) -> pd.Dat
         if not n_columns:
             sep = '\t' if '\t' in line else None
             n_columns = len(line.split(sep))
+            # Check the names before pandas adds numeric suffixes to duplicates.
+            header = line.removeprefix('\ufeff').rstrip('\r')
+            names = next(csv.reader([header], delimiter=sep or ' ', skipinitialspace=not sep))
+            seen = set()
+            for name in names:
+                if name in seen:
+                    raise HelpfileFormatError(
+                        f'{path}, line {line_number}: duplicate column {name!r}'
+                    )
+                seen.add(name)
             continue
         n_fields = len(line.split(sep))
         if n_fields != n_columns:

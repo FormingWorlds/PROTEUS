@@ -138,13 +138,12 @@ def check_resume_oxygen(
 
 
 def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
-    """On resume, zero O_kg_seed and T_O_seed in the last row outside the start mode (its O
-    follows another rule); in the start mode, raise RuntimeError for a row without a seed."""
+    """Keep the seed and its outcome only if the resumed run uses the start mode."""
     last = hf_all.index[-1]
     if seeds_o_budget(config):
         refuse_late_seed(config, hf_all.loc[last].to_dict(), initial=False)
     else:
-        hf_all.loc[last, ['O_kg_seed', 'T_O_seed']] = 0.0
+        hf_all.loc[last, ['O_kg_seed', 'O_seed_fallback', 'T_O_seed']] = 0.0
 
 
 def _seed_mass(hf_row: dict) -> float:
@@ -264,6 +263,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
                 f'start state, T = {T0} K: {err_start}'
             ) from err_start
         return None
+    hf_row['O_seed_fallback'] = seed.get('O_seed_fallback', 0.0)
     hf_row['T_O_seed'] = T_ref
     moved = float(hf_row['fO2_shift_IW_derived']) - offset
     log.info(

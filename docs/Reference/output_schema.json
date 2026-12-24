@@ -3967,6 +3967,25 @@
       "consumers_possible": []
     },
     {
+      "name": "O_seed_fallback",
+      "unit": "1",
+      "description": "CALLIOPE fallback for the accepted O seed (-1), 0 if none recorded",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "O_vapourised_kg",
       "unit": "kg",
       "description": "oxygen released by rock vapourisation (LavAtmos)",
