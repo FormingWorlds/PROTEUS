@@ -2085,6 +2085,29 @@ def test_resume_of_a_helpfile_without_trigger_references_starts_from_the_row(tmp
     assert _first_resumed_step_resolves({**next_row, **dict.fromkeys(_STRUCT_REF_KEYS, 0.0)})
 
 
+@pytest.mark.unit
+def test_resume_keeps_the_repeat_of_a_structure_solve_that_failed_after_an_impact(tmp_path):
+    """A last row that waits for the repeat of a failed solve after an impact holds a
+    ``struct_ref_T_magma`` of 0. The resume keeps that 0, so its first step solves the
+    structure as the uninterrupted run does; the state of the row (T_magma 2200 K at 400 yr)
+    as the reference would drop the repeat. The mantle was solid at the last solve, so only
+    the earlier rows tell this helpfile from one without references."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    hf = _make_hf_df()
+    hf['struct_ref_time'] = [0.0] * 5
+    hf['struct_ref_T_magma'] = [3000.0, 3000.0, 3000.0, 3000.0, 0.0]
+    hf['struct_ref_Phi'] = [0.0] * 5
+
+    _resume_with_patches(p, hf)
+
+    next_row = p.hf_all.iloc[-1].to_dict()
+    assert tuple(next_row[k] for k in _STRUCT_REF_KEYS) == (0.0, 0.0, 0.0)
+    assert _first_resumed_step_resolves(next_row)
+    settled = {**next_row, 'struct_ref_T_magma': 2200.0, 'struct_ref_Phi': 0.6}
+    assert not _first_resumed_step_resolves(settled)
+
+
 class _StopAtRunningStatus(Exception):
     """Sentinel raised when start() reports the run as running."""
 
