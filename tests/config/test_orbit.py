@@ -116,8 +116,7 @@ def test_obliqua_indices_reject_invalid_values(config_minimal, tmp_path, field, 
     value = tomllib.loads(f'x = {literal}')['x']
     with pytest.raises(ValueError) as error:
         read_config_object(path)
-    assert f'orbit.obliqua.{field}' in str(error.value)
-    assert repr(value) in str(error.value)
+    assert f'orbit.obliqua.{field} = {value!r} must be' in str(error.value)
     assert 'list' in str(error.value) and 'integer' in str(error.value)
     with pytest.raises(ValueError, match=rf'orbit\.obliqua\.{field}'):
         Obliqua(**{field: value})
@@ -132,22 +131,46 @@ def test_obliqua_indices_reject_invalid_values(config_minimal, tmp_path, field, 
         ('m', [0, 2, 0], 'repeated 0'),
     ],
 )
-def test_obliqua_indices_reject_invalid_modes(field, values, reason):
-    """An unsupported order disappears and a repeated mode counts its power twice."""
+def test_obliqua_indices_reject_invalid_modes(config_minimal, tmp_path, field, values, reason):
+    """Reject an invalid degree, an order without a degree or a repeated entry."""
+    path = tmp_path / 'orbit.toml'
+    path.write_text(config_minimal.read_text() + f'\n[orbit.obliqua]\n{field} = {values}\n')
     with pytest.raises(ValueError) as error:
-        Obliqua(**{field: values})
-    assert f'orbit.obliqua.{field}' in str(error.value)
-    assert repr(values) in str(error.value)
+        read_config_object(path)
+    assert f'orbit.obliqua.{field} = {values!r}' in str(error.value)
     assert reason in str(error.value)
+    with pytest.raises(ValueError, match=reason):
+        Obliqua(**{field: values})
+
+
+def test_obliqua_indices_are_independent(config_minimal):
+    """Edits to the raw input must not change a validated config."""
+    raw = read_config(config_minimal)
+    indices = {'n': [2, 3], 'm': [3]}
+    raw['orbit']['obliqua'] = indices
+    options = structure_config(raw, config_minimal).orbit.obliqua
+    indices['n'].clear()
+    indices['m'].append(3)
+    assert options.n == [2, 3]
+    assert options.m == [3]
+    first, second = Obliqua(), Obliqua()
+    assert first.n is not second.n
+    assert first.m is not second.m
 
 
 def test_obliqua_indices_on_assignment():
     """Changing either list must leave a degree for every order."""
     options = Obliqua(n=[3, 2], m=[3])
-    with pytest.raises(ValueError, match='orbit.obliqua.n'):
+    with pytest.raises(ValueError) as error:
         options.n = [2]
-    with pytest.raises(ValueError, match='orbit.obliqua.m'):
+    assert 'orbit.obliqua.m = [3] must contain orders <= 2 for orbit.obliqua.n = [2]' in str(
+        error.value
+    )
+    with pytest.raises(ValueError) as error:
         options.m = [4]
+    assert 'orbit.obliqua.m = [4] must contain orders <= 3 for orbit.obliqua.n = [3, 2]' in str(
+        error.value
+    )
     assert options.n == [3, 2]
     assert options.m == [3]
 
@@ -159,12 +182,14 @@ def test_obliqua_indices_reach_wrapper_unchanged(config_minimal):
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
 
+    raw = read_config(config_minimal)
+
     @hypothesis.given(data=st.data())
-    @hypothesis.settings(deadline=None)
+    @hypothesis.settings(derandomize=True, deadline=None)
     def check(data):
+        """Preserve both lists and refuse repeats on assignment."""
         n = data.draw(st.lists(st.integers(2, 100), min_size=1, unique=True))
         m = data.draw(st.lists(st.integers(0, max(n)), min_size=1, unique=True))
-        raw = read_config(config_minimal)
         raw['orbit']['obliqua'] = {'n': n.copy(), 'm': m.copy()}
         cfg = structure_config(raw, config_minimal)
         options = _obliqua_module_cfg(cfg)
