@@ -60,7 +60,8 @@ With an eddy diffusivity from the interior solver, the mush also mixes after the
 step's burials (:mod:`proteus.outgas.layer_mixing`, Miyazaki 2026 Eq. 8): the
 total mass of a species at each mush node, as a fraction of the node mass, mixes
 with its mush neighbours and with the liquid nodes next to the layer. What the
-mush takes up from the ocean counts as buried, what it gives off as released.
+mush takes up from the ocean counts as buried, what it gives off as released, each
+mush layer on its own.
 
 Remelting
 ---------
@@ -120,6 +121,7 @@ from proteus.outgas.layer_drainage import (
 )
 from proteus.outgas.layer_mixing import face_conductance, mix_layer_totals, ocean_factor
 from proteus.outgas.node_entry import EntryDrainage, drain_record, entry_fractions
+from proteus.outgas.trap_bookkeeping import melt_concentration
 from proteus.utils.constants import noble_gases, secs_per_year, vol_list
 
 log = logging.getLogger('fwl.' + __name__)
@@ -578,13 +580,32 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
         step.moved_kg[sp] = scale * wanted - release - scale * (left + back)
 
 
-def _mix(new, mesh, step, species, conc, part, liquid, eddy_diff, dt_s, melt_mass) -> None:
+def _ocean_start(species, conc, liquid, step, ocean_melt):
+    """What the melt holds after the step's other moves, and its concentration.
+
+    The mass left in the melt [kg] and its concentration in ``ocean_melt`` [kg], the
+    melt the ocean has now, per species. A species the ocean had none of counts what
+    the step returned. With ``ocean_melt`` of ``None`` the concentration is ``conc``,
+    scaled by the share the moves leave.
+    """
+    held = np.array([float(liquid.get(sp, 0.0)) for sp in species])
+    moved = np.array([step.moved_kg.get(sp, 0.0) for sp in species])
+    left = np.maximum(held - moved, 0.0)
+    if ocean_melt is not None:
+        return left, melt_concentration(left, np.full(left.size, float(ocean_melt)))
+    given = np.array([conc.get(sp, 0.0) for sp in species])
+    return left, given * np.divide(left, held, out=np.zeros(left.size), where=held > 0.0)
+
+
+def _mix(new, mesh, step, species, conc, part, liquid, eddy_diff, dt_s, ocean_melt) -> None:
     """Mix the volatiles of the mush with each other and the ocean over ``dt_s`` [s].
 
     The split step of :mod:`proteus.outgas.layer_mixing`, after the step's burials.
-    The ocean starts at the melt concentration of what the melt reservoir still
-    holds after this step's moves, in ``melt_mass`` [kg] of melt (``None`` holds it
-    fixed), so the mush takes up at most what remains. The change at a node is
+    The ocean starts from what the melt reservoir still holds after this step's
+    moves, dissolved in ``ocean_melt`` [kg], the melt of the liquid nodes now
+    (``None`` holds it fixed), so the mush takes up at most what remains. A layer that
+    takes mass up counts as buried and one that gives mass off as released, so a
+    return shows also when another layer takes up more. The change at a node is
     shared between its pore and crystal stores as they hold its mass, all to the
     pore melt at a node that holds none, so the drainage is not re-equilibrated.
     ``psi_carried`` follows the drainage alone.
@@ -592,23 +613,24 @@ def _mix(new, mesh, step, species, conc, part, liquid, eddy_diff, dt_s, melt_mas
     if not species:
         return
     totals = np.stack([new.species_profile(sp) for sp in species], axis=1)
-    held = {sp: float(liquid.get(sp, 0.0)) for sp in species}
-    available = {sp: max(held[sp] - step.moved_kg.get(sp, 0.0), 0.0) for sp in species}
-    start = [
-        conc.get(sp, 0.0) * available[sp] / held[sp] if held[sp] > 0.0 else 0.0
-        for sp in species
-    ]
+    available, start = _ocean_start(species, conc, liquid, step, ocean_melt)
     factor = ocean_factor(mesh.x, [part.get(sp, 0.0) for sp in species])
     g = face_conductance(mesh.r_basic, mesh.centre, mesh.mass, mesh.volume, eddy_diff)
-    ocean = np.inf if melt_mass is None else max(float(melt_mass), 0.0)
-    mixed, _ = mix_layer_totals(totals, new.phase, mesh.mass, g, factor, start, ocean, dt_s)
+    ocean = np.inf if ocean_melt is None else max(float(ocean_melt), 0.0)
+    mixed, _, exchange = mix_layer_totals(
+        totals, new.phase, mesh.mass, g, factor, start, ocean, dt_s
+    )
     change = mixed - totals
     for j, sp in enumerate(species):
-        net = float(np.sum(change[:, j]))
-        if net > available[sp]:
-            # Reached only with a fixed ocean, or by round-off.
-            change[:, j] *= available[sp] / net
-            net = available[sp]
+        taken = sum(max(float(layer.uptake[j]), 0.0) for layer in exchange)
+        given = sum(max(-float(layer.uptake[j]), 0.0) for layer in exchange)
+        if taken - given > available[j]:
+            # Reached only with a fixed ocean, or by round-off: scale the uptakes alone.
+            scale = (available[j] + given) / taken
+            for layer in exchange:
+                if layer.uptake[j] > 0.0:
+                    change[layer.start : layer.stop, j] *= scale
+            taken *= scale
             if sp not in step.capped:
                 step.capped.append(sp)
         pore = new.pore.setdefault(sp, np.zeros(mesh.n))
@@ -616,12 +638,10 @@ def _mix(new, mesh, step, species, conc, part, liquid, eddy_diff, dt_s, melt_mas
         share = np.divide(pore, totals[:, j], out=np.ones(mesh.n), where=totals[:, j] > 0.0)
         new.pore[sp] = np.maximum(pore + share * change[:, j], 0.0)
         new.crystal[sp] = np.maximum(crystal + (1.0 - share) * change[:, j], 0.0)
-        step.mixed_kg[sp] = net
-        step.moved_kg[sp] = step.moved_kg.get(sp, 0.0) + net
-        if net > 0.0:
-            step.buried_kg[sp] = step.buried_kg.get(sp, 0.0) + net
-        else:
-            step.released_kg[sp] = step.released_kg.get(sp, 0.0) - net
+        step.mixed_kg[sp] = taken - given
+        step.moved_kg[sp] = step.moved_kg.get(sp, 0.0) + taken - given
+        step.buried_kg[sp] = step.buried_kg.get(sp, 0.0) + taken
+        step.released_kg[sp] = step.released_kg.get(sp, 0.0) + given
 
 
 def _first_sight(mesh: _Mesh, time_now: float, bury: bool) -> tuple:
@@ -673,7 +693,7 @@ def advance_record(
     max_substeps: int = MAX_SUBSTEPS,
     bury_found_mush: bool = True,
     eddy_diff: np.ndarray | None = None,
-    melt_mass: float | None = None,
+    ocean_melt: float | None = None,
 ) -> tuple[NodeRecord, LayerStep]:
     """Advance the per-node record and its volatiles over one coupling step.
 
@@ -721,10 +741,11 @@ def advance_record(
         Eddy diffusivity at every node boundary [m2 s-1]. When given, the mush
         then mixes with itself and the ocean over the step
         (:mod:`proteus.outgas.layer_mixing`); ``None`` leaves mixing out.
-    melt_mass : float or None
-        Melt mass of the ocean that ``concentration`` refers to [kg]. Mixing takes
-        what the mush gains from it and returns what the mush loses to it within
-        the step; ``None`` holds the ocean concentration fixed.
+    ocean_melt : float or None
+        Melt mass of the liquid nodes on the current profiles [kg], which can differ
+        from the melt ``concentration`` refers to. Mixing takes what the mush gains
+        from the volatiles dissolved in it and returns what the mush loses to it
+        within the step; ``None`` holds the ocean concentration fixed.
 
     Notes
     -----
@@ -766,7 +787,7 @@ def advance_record(
     _settle(new, mesh, moves, step, species, conc, part, liquid or {})
     if eddy_diff is not None and record is not None and record.size == mesh.n:
         dt_s = max(float(time_now) - float(time_prev), 0.0) * secs_per_year
-        _mix(new, mesh, step, species, conc, part, liquid or {}, eddy_diff, dt_s, melt_mass)
+        _mix(new, mesh, step, species, conc, part, liquid or {}, eddy_diff, dt_s, ocean_melt)
     mush = new.phase == PHASE_MUSH
     step.n_dense = int(np.sum(mush & (mesh.rho_s - mesh.rho_l <= 0.0)))
     _describe(step, new, mesh, params)

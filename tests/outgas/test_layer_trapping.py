@@ -1231,6 +1231,32 @@ def test_fast_mixing_leaves_the_mush_at_the_oceans_new_concentration():
     assert 'H2O' not in step.supply_capped
 
 
+@pytest.mark.physics_invariant
+def test_the_mush_mixes_with_the_melt_the_ocean_has_now():
+    """The ocean's melt falls from the whole mantle to 0.6 of it in one step: two nodes
+    enter the mush, six stay liquid at a melt fraction of 0.8. With fast mixing and no
+    partitioning the mush ends at the mass fraction of the liquid nodes, their melt
+    fraction times the water left in the melt over the melt the ocean has now.
+    Discrimination: on the melt of the previous solve the mush ends 1.67 times lower."""
+    config = _config(mixing=True, melt_log10visc=30.0)
+    config.outgas.D_const_H2O = 0.0
+    molten, x = np.ones(_N), np.array([0.8] * 6 + [0.3, 0.3])
+    interior = _interior(molten, eddy_diff_b=np.full(_N + 1, 1.0e9))
+    first = _hf_row(molten)
+    run_trapping(config, first, _hf_all(phi=1.0), interior)
+    interior.phi = x
+    row = dict(first, Time=3.0e4, Phi_global=float(np.mean(x)))
+    step = run_trapping(config, row, pd.DataFrame([first]), interior)
+    assert row['trap_Phi_ocean'] == pytest.approx(0.6, rel=1e-12)
+    liquid = 0.8 * row['H2O_kg_liquid'] / (0.6 * _M_MANTLE)
+    mush = interior.trap_record.species_profile('H2O')[6:] / interior.mass[6:]
+    np.testing.assert_allclose(mush, liquid, rtol=1e-6)
+    assert step.melt_mass == pytest.approx(_M_MANTLE, rel=1e-12)
+    assert row['H2O_kg_liquid'] + row['H2O_kg_solid'] == pytest.approx(
+        row['H2O_kg_total'], rel=1e-12
+    )
+
+
 def test_mixing_without_an_eddy_diffusivity_warns_once_and_leaves_the_mush_alone(caplog):
     """An interior that gives no eddy diffusivity turns the mixing off, with one warning
     for the run, and the step is the step without mixing."""
