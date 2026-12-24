@@ -687,12 +687,11 @@ LIMIT_CONTRACTION = 1e-4  # [K] on a rise of 9.955 K in 10 updates
 
 def _exact_temperature(start, x, t_start):
     """Exact temperature [K] at the core-mantle boundary of a liquid core with the start profile
-    ``start``, contracted evenly to the radius ratios ``x``.
+    ``start``, contracted evenly to the radius ratios ``x`` from the temperature ``t_start``.
 
-    At fixed layer mass the density goes with x^-3 and the pressure with x^-4, so the integral
-    of dP / rho of a layer is 4 (P / rho)(1/x - 1). The logarithm of the adiabat from the core-mantle
-    boundary inwards goes with 1/x. A convecting core keeps its total entropy, which gives
-    ln(T'/T) = K (1/x - 1), with K the mean of 4 alpha P / (rho c_p) - ln(shape) over its mass."""
+    At constant total entropy ln(T / t_start) = K (1/x - 1), with K the mean of
+    4 alpha P / (rho c_p) - ln(shape) over the mass of the core at the start. The derivation is
+    in ``docs/Validation/interior_struct/slide.md``."""
     r = np.linspace(0.0, start.r_cmb, 200_001)
     mass = np.asarray(start.enclosed_mass(r))
     compression = 4 * np.asarray(start.pressure(r)) / np.asarray(start.density(r))
@@ -731,7 +730,7 @@ def test_a_core_that_contracts_evenly_heats_with_the_exact_law(monkeypatch, vali
     """10 updates to a radius ratio of 0.998 heat the core by 9.955 K. The code misses the exact
     law by less than 1e-4 K. With 4 times the mass parcels and 16 times the radii the miss falls
     at least 5 times, so most of it comes from the grid of the code and not from its law. Without
-    the change of the adiabat shape the core is more than 0.1 K off."""
+    the change of the adiabat shape the core is more than 0.1 K too hot."""
     from proteus.interior_energetics import aragog_core
 
     x, T, start = _contract()
@@ -747,7 +746,7 @@ def test_a_core_that_contracts_evenly_heats_with_the_exact_law(monkeypatch, vali
     with monkeypatch.context() as patched:
         patched.setattr(aragog_core, 'isentropic_ratio', lambda *a: ratio(*a[:4]))
         no_shape = _contract()[1]
-    assert abs(no_shape[-1] - exact[-1]) > 1000 * LIMIT_CONTRACTION
+    assert no_shape[-1] - exact[-1] > 1000 * LIMIT_CONTRACTION
 
     def figure():
         import matplotlib.pyplot as plt

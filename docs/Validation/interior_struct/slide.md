@@ -10,10 +10,11 @@ Validation means that a test runs the code on a case where the answer comes from
 
 The first 4 cases test `src/proteus/interior_struct/slide.py`:
 
-- **A surface load** and **an even contraction** test `slid_mesh`, which moves the grid, and `interval_fraction`, which reads the position from the melt fraction.
+- **A surface load** tests `slid_mesh`, which moves the grid.
+- **An even contraction** also tests `interval_fraction`, which reads the position in the interval from the melt fraction.
 - **The steps of a coupled run** and **the coupled runs of 2 planets** test `state_at_step_end` and `slide_structure`, which predict the surface pressure at the end of a step and write the grid.
 
-The fifth case, **the core of a contracting planet**, tests `carry_core_across_update` in `src/proteus/interior_energetics/aragog_core.py`. This function gives the core its temperature on each new grid.
+The fifth case, **the core of a contracting planet**, tests `carry_core_across_update` in `src/proteus/interior_energetics/aragog_core.py`. This function gives the core its temperature on a new grid when `interior_energetics.aragog.core_bc = "core_module"`.
 
 ## A surface load moves the pressure at each depth by the load
 
@@ -122,13 +123,13 @@ The straight line breaks the limit of 100 bar only in the first 2 steps, where t
 
 **Why this check exists.** The first 3 cases check pressures. A user reads temperatures, and in a run each step starts from the errors of the steps before it. This case shows how large the error of the temperatures is, and which setting keeps it small.
 
-**What it tests.** The setting `update_dw_comp_abs` starts a structure solve when the water or the hydrogen in the melt, as a share of the mantle mass, has changed by this fraction of its value since the last solve. The case has 2 planets: GJ 9827 d with 3 Earth masses, from 8.75 to 10.00 Myr, and a planet of 1 Earth mass at 1 au from its star, from 5.00 to 6.00 Myr. Each planet has a run with the default 0.05 and a run with 0.025, both with steps of 100,000 yr (the last step of GJ 9827 d has 50,000 yr). The runs are stored. The limits were set before the runs:
+**What it tests.** The setting `update_dw_comp_abs` belongs to one of the [triggers of a structure solve](../../Explanations/model.md#structure-interior-coupling). It is the relative change in the share of water or hydrogen dissolved in the mantle that starts a solve. The case has 2 planets: GJ 9827 d with 3 Earth masses, from 8.75 to 10.00 Myr, and a planet of 1 Earth mass at 1 au from its star, from 5.00 to 6.00 Myr. Each planet has a run with the default 0.05 and a run with 0.025, both with steps of 100,000 yr (the last step of GJ 9827 d has 50,000 yr). GJ 9827 d uses the default core option `core_bc = "energy_balance"`, the other planet `"core_module"`. The runs are stored. The limits were set before the runs:
 
 - 1 K for the temperatures at the surface and at the CMB, at the end of each step;
 - 0.001 for the melt fraction of the mantle;
 - 0.1 % for the mass that has escaped since the start of the window.
 
-The temperatures are stored, so the test must show that they belong to the grid of the present code. It moves the grid through the stored steps again with `slide_structure`. At 6 depths the radius, pressure, density and gravity must be those of the run. A step with a solve stores the grid of the solve, so it does not count here.
+The test reads the temperatures from the stored runs. It also calls `slide_structure` again for each stored step. At 6 depths the radius, pressure, density and gravity must be those of the run, and at the centre the pressure. A step with a solve stores the grid of the solve, so this comparison leaves it out.
 
 **How we know the right answer.** Each planet also has 2 runs that solve the structure in each step, with steps of 12,500 and 25,000 yr. We assume that half the step gives half the error. Twice the first run minus the second one is then the result for very small steps. This is the reference. A second estimate from steps of 25,000 and 50,000 yr checks the assumption: from the second step on it differs by less than 0.2 K.
 
@@ -142,7 +143,7 @@ The temperatures are stored, so the test must show that they belong to the grid 
 | Escaped mass | **0.18 %** | **0.15 %** | **0.37 %** | **0.33 %** | 0.1 % |
 | Structure solves in the window | 3 | 5 | 1 | 2 | |
 
-Values above the limit are bold. The default 0.05 misses the limit of the CMB temperature in 3 of 13 steps of GJ 9827 d and in 2 of 10 steps of the other planet. All of these steps come before the first solve of the window reaches the interior. With 0.025 both temperatures keep the limit in all steps. A grid that stays between the solves misses the CMB temperature by up to 8.9 K and 4.4 K.
+Values above the limit are bold. The default 0.05 misses the limit of the CMB temperature in 3 of 13 steps of GJ 9827 d and in 2 of 10 steps of the other planet. All of these steps come before the first solve of the window reaches the interior. With 0.025 both temperatures keep the limit in all steps; the first step of GJ 9827 d is close to it, see the known limits. A grid that stays between the solves misses the CMB temperature by up to 8.9 K and 4.4 K.
 
 ![Error of the temperature at the core-mantle boundary against time for 2 planets and 2 settings](../../assets/validation/interior_struct_slide_coupled_t_cmb.svg#only-light){ width="80%" }
 ![Error of the temperature at the core-mantle boundary against time for 2 planets and 2 settings](../../assets/validation/interior_struct_slide_coupled_t_cmb_dark.svg#only-dark){ width="80%" }
@@ -156,14 +157,14 @@ Values above the limit are bold. The default 0.05 misses the limit of the CMB te
 
 **Known limits.**
 
-- **Stored temperatures.** The test does not run the interior or the atmosphere again. It fails when `slide_structure` gives another grid at one of the 6 depths, and it does not see a change in another module.
-- **First step.** The runs start from a row of a run whose grid did not move. The heat loss of this row holds for the whole first step, so the first step is too hot at the CMB with both settings. For GJ 9827 d this step needs a finer reference. Runs with steps of 3125 and 6250 yr give an error of 0.92 K at the CMB and 0.73 K at the surface. This reference scatters by about 0.1 K, so the step passes with no margin.
+- **Stored temperatures.** The test does not run the interior or the atmosphere again. It fails when `slide_structure` gives another grid at one of the 6 depths in a step without a solve. It does not see a change elsewhere in the grid or in another module.
+- **First step.** The runs start from a row of a run whose grid did not move. The heat loss of this row holds for the whole first step, so the first step is too hot at the CMB with both settings. For GJ 9827 d this step needs a finer reference: twice a run with steps of 3125 yr minus a run with steps of 6250 yr. Against it the run with 0.025 is 0.92 K too hot at the CMB and 0.73 K too cold at the surface. The CMB error is below 1 K, but the distance of 0.08 K is smaller than the scatter of this reference, 0.13 K.
 - **Second planet.** Its runs continued the surface pressure and not the mass of the atmosphere. The present code gives a pressure on the grid that differs by at most 2.1 bar.
 - **Step to 5.90 Myr of the run with 1 Earth mass and 0.05.** The atmosphere solver ended at its limit of 900 s, and the run kept the last converged atmosphere for this step. This depends on the speed of the machine. A second run ended this step without a converged atmosphere too, and its temperatures differ by at most 0.005 K. The logs and the second run are not in the repository.
 
 ??? info "Test details"
     - Reference: the limit of small steps, twice the run with steps of 12,500 yr minus the run with steps of 25,000 yr, both with a structure solve in each step.
-    - Error of the reference: the largest difference to the estimate from 25,000 and 50,000 yr is 0.160 K at the CMB and 0.066 K at the surface for GJ 9827 d from the second step on, and 0.019 K and 0.105 K in all steps of the other planet. In the first step of GJ 9827 d it is 0.53 K and 1.37 K, because the steps of 50,000 yr are too long there. The CMB temperature of the runs with 3125 and 6250 yr scatters by 0.06 K from step to step, which is 0.13 K in twice the first minus the second.
+    - Error of the reference: the largest difference to the estimate from 25,000 and 50,000 yr is 0.160 K at the CMB and 0.066 K at the surface for GJ 9827 d from the second step on, and 0.019 K and 0.105 K in all steps of the other planet. In the first step of GJ 9827 d it is 0.53 K and 1.37 K, because the steps of 50,000 yr are too long there. The CMB temperature of the runs with 3125 and 6250 yr scatters by 0.06 K from step to step, which is 0.13 K in twice the first minus the second. The repository holds only the values of these 2 runs at the end of the first step.
     - Tolerance: 1 K in both temperatures and 0.001 in the melt fraction, in all steps. In the steps without a solve the pressure of the replayed grid equals the one of the run within $10^{-6}$ bar (GJ 9827 d) and 2.1 bar (1 Earth mass), and the radius, density and gravity within a relative $10^{-9}$.
     - Not passed: 0.1 % in the escaped mass. The second test pins the steps that miss it.
     - Discrimination: the default 0.05 misses the CMB temperature by more than 1 K in 3 and 2 steps; a grid that stays misses it by more than 4 K.
@@ -174,15 +175,15 @@ Values above the limit are bold. The default 0.05 misses the limit of the CMB te
 
 ## The core of an evenly contracting planet heats with the exact law
 
-**Why this check exists.** The grid moves in each step, so the core gets a new radius and new pressures in each step too. PROTEUS then computes the core temperature that keeps the total entropy of the core. A small error in this rule would add up over the many steps of a run.
+**Why this check exists.** When the grid contracts, the core gets a smaller radius and higher pressures. With `core_bc = "core_module"` PROTEUS then computes the core temperature that keeps the total entropy of the core. A small error in this rule would add up over the many steps of a run. The case does not cover the other core options.
 
 **What it tests.** A liquid core of $1.89 \times 10^{24}$ kg starts at 5315 K at the CMB. It contracts evenly by 0.2 % of its radius in 10 structure updates. `carry_core_across_update` gives the temperature after each update. The rise is 9.955 K, and the code must keep the exact law within $10^{-4}$ K after each update.
 
-**How we know the right answer.** Let $x$ be the radius as a share of its start value. In an even contraction the density goes with $x^{-3}$ and the pressure with $x^{-4}$.
+**How we know the right answer.** Let $x$ be the radius as a share of its start value. Each layer keeps its mass. In an even contraction the density then goes with $x^{-3}$, the gravity with $x^{-2}$ and the pressure with $x^{-4}$.
 
-A liquid core convects, so it stays on an adiabat and keeps its total entropy, but not the entropy of each layer. Let $T$ be the temperature at the CMB and $s$ the temperature of a layer divided by $T$. The entropy of a layer changes per unit mass by $c_p\, \mathrm{d}\ln (s T) - (\alpha/\rho)\, \mathrm{d}P$, with the expansion coefficient $\alpha$, the density $\rho$ and the heat capacity $c_p$. The mean over the mass of the core must be zero.
+The liquid core lies on an adiabat before and after the update. The update keeps the total entropy of the core, but not the entropy of each layer. Let $T$ be the temperature at the CMB and $s$ the temperature of a layer divided by $T$. The entropy of a layer changes per unit mass by $c_p\, \mathrm{d}\ln (s T) - (\alpha/\rho)\, \mathrm{d}P$, with the density $\rho$, a constant expansion coefficient $\alpha$ and a constant heat capacity $c_p$. The mean over the mass of the core must be zero.
 
-Two integrals give the answer. The integral of $\mathrm{d}P/\rho$ is $4 (P/\rho)(1/x - 1)$, and $\ln s$ changes by $\ln s\,(1/x - 1)$, because gravity goes with $x^{-2}$. Here $P$, $\rho$ and $s$ are those at the start. With the start temperature $T_0$ at the CMB and the mean $\langle\,\rangle$ over the mass:
+Two integrals give the answer. The integral of $\mathrm{d}P/\rho$ is $4 (P/\rho)(1/x - 1)$. On the adiabat $\ln s$ is the integral of $\alpha g / c_p$ over the distance to the CMB. The gravity $g$ goes with $x^{-2}$ and the distance with $x$, so $\ln s$ goes with $1/x$ and changes by $\ln s\,(1/x - 1)$. Here $P$, $\rho$ and $s$ are those at the start. With the start temperature $T_0$ at the CMB and the mean $\langle\,\rangle$ over the mass:
 
 $$\ln\frac{T}{T_0} = K \left(\frac{1}{x} - 1\right), \qquad K = \left\langle \frac{4 \alpha P}{\rho c_p} - \ln s \right\rangle \approx 0.934.$$
 
@@ -195,14 +196,15 @@ The test uses the full value of $K$ and not the rounded one.
 
 **How to read the plot.** The x-axis is the contraction of the core radius in percent. The upper panel shows the rise of the core temperature in K: the line is the exact law and the dots the code. The dotted line is a core whose adiabat keeps its shape, which is 1.4 K too hot at the end. The lower panel shows the miss of the code in $10^{-5}$ K. Dots are the code, crosses the code with a finer grid, and dashed lines the limit.
 
-A pass needs 3 things. The dots lie between the dashed lines. The last cross lies at least 5 times closer to zero than the last dot. The dotted line ends more than 0.1 K above the exact law.
+A pass needs 3 things. The dots lie between the dashed lines. The last cross lies more than 5 times closer to zero than the last dot. The dotted line ends more than 0.1 K above the exact law.
 
-**Known limit.** The code misses the exact law by $-2.1 \times 10^{-5}$ K at the end. This error has 3 parts. The 256 mass parcels of the core give $-2.7 \times 10^{-5}$ K and its table of 513 radii $+0.7 \times 10^{-5}$ K. The 10 updates give $-0.02 \times 10^{-5}$ K, because the code takes the mean density of 2 states. With 1024 parcels and 8193 radii the miss is $-0.3 \times 10^{-5}$ K. The core in this case is liquid, so the case does not check a core that freezes.
+**Known limit.** The code misses the exact law by $-2.1 \times 10^{-5}$ K at the end. It comes from the grid that the code uses for the core: 256 parcels of equal mass and a table of 513 radii. With 1024 parcels and 8193 radii the miss is $-0.3 \times 10^{-5}$ K. The core in this case is liquid, so the case does not check a core that freezes.
 
 ??? info "Test details"
     - Reference: total entropy of a core at fixed layer mass in an even contraction (analytical), with $K = 0.933775$ from an integral over 200,001 radii.
-    - Tolerance: $10^{-4}$ K after each of the 10 updates. With 1024 parcels and 8193 radii the last miss is at least 5 times smaller (measured: 6.8 times).
-    - Discrimination: a core whose adiabat keeps its shape is more than 0.1 K off.
+    - Tolerance: $10^{-4}$ K after each of the 10 updates. With 1024 parcels and 8193 radii the last miss is more than 5 times smaller (measured: 6.8 times).
+    - Parts of the miss, from runs of this case that refine 2 of the 3 numbers at a time (the test does not repeat them): $-2.7 \times 10^{-5}$ K from the 256 parcels, $+0.7 \times 10^{-5}$ K from the 513 radii, and $-0.02 \times 10^{-5}$ K from the 10 updates, because the code takes the mean density of 2 states.
+    - Discrimination: a core whose adiabat keeps its shape is more than 0.1 K too hot.
     - Last compared: 2026-12-24.
     - Test id: `tests/interior_energetics/test_aragog_core.py::test_a_core_that_contracts_evenly_heats_with_the_exact_law`
     - Command: `pytest tests/interior_energetics/test_aragog_core.py -m reference_pinned --validation-plots`

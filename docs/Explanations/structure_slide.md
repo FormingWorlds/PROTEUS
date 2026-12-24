@@ -58,7 +58,7 @@ slide_between_updates = true
 update_dw_comp_abs = 0.025
 ```
 
-A solve then starts when the water or the hydrogen in the melt, as a share of the mantle mass, has changed by 2.5 % of its value since the last solve. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
+A relative change of 2.5 % in the share of water or hydrogen dissolved in the mantle can then start a solve; [Structure-interior coupling](model.md#structure-interior-coupling) gives the lower limits on the share and on the time between 2 solves. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
 
 The setting was tested on 2 planets with steps of up to 100,000 yr, against [runs with a structure solve in each step](../Validation/interior_struct/slide.md#the-temperatures-of-2-coupled-runs-follow-runs-with-a-solve-in-each-step):
 

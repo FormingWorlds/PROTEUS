@@ -38,12 +38,13 @@ LIMIT_ESCAPED = 1e-3  # relative error of the escaped mass
 def _replay(folder, planet='gj9827d', dw='0.05'):
     """Misses [bar] at the end of each stored step of a run with ``update_dw_comp_abs = dw``: of
     the grid of the code, of a pressure held at the start of the step, and of a straight line
-    through the pressures of the rows. ``replay`` and ``layers`` compare the grid of the code with
-    the one of the run at 6 nodes: the largest difference in pressure [bar], and in radius,
-    density and gravity (relative)."""
+    through the pressures of the rows. ``replay`` and ``layers`` compare the code with the run at
+    6 nodes of the grid: the largest difference in pressure, the one at the centre of the planet
+    included [bar], and in radius, density and gravity (relative)."""
     data = np.load(DATA)
     table = pd.DataFrame(data[f'{planet}_{dw}_rows'], columns=data['columns'])
     grids = data[f'{planet}_{dw}_grids']
+    assert grids.shape == (len(table) - 2, 6, 4) and np.isfinite(table).all(axis=None)
     start = {
         key: data[f'{planet}_start_{key}']
         for key in ('grid', 'solve', 'before', 'melt_pressure')
@@ -63,15 +64,17 @@ def _replay(folder, planet='gj9827d', dw='0.05'):
     for i in range(1, len(table) - 1):
         now, end = table.loc[i], table.loc[i + 1]
         dt, since = end.Time - now.Time, since + 1
-        state = slide_structure(now.to_dict(), table[: i + 1], state, dt, file)
+        moved = now.to_dict()  # the code writes the central pressure of the moved grid here
+        state = slide_structure(moved, table[: i + 1], state, dt, file)
         solve = end.struct_ref_time != now.struct_ref_time
         past = table[table.Time <= now.Time - 0.5 * dt].iloc[-1]
         slope = (now.P_surf - past.P_surf) / (now.Time - past.Time)
         grid = np.loadtxt(file)  # the grid that the interior reads
         guess = np.array([grid[-1, 1] / 1e5, now.P_surf, now.P_surf + dt * slope])
         miss = guess - end.P_surf
-        nodes, run = np.linspace(0, len(grid) - 1, grids.shape[1], dtype=int), grids[i - 1]
-        replay = np.abs(grid[nodes, 1] - run[:, 1]).max() / 1e5
+        nodes, run = np.linspace(0, len(grid) - 1, 6, dtype=int), grids[i - 1]
+        centre = moved['P_center'] - end.P_center
+        replay = np.abs([*(grid[nodes, 1] - run[:, 1]), centre]).max() / 1e5
         layers = np.abs(grid[nodes][:, [0, 2, 3]] / run[:, [0, 2, 3]] - 1).max()
         steps.append((end.Time / 1e6, end.Phi_global, solve, since, replay, layers, *miss))
         if solve:
@@ -163,6 +166,7 @@ def _errors(planet, fine='solve_12.5kyr', coarse='solve_25kyr'):
     values = dict(zip(data['runs'], data[f'{planet}_values']))
     limit = 2 * values[fine] - values[coarse]
     names, myr = list(data['quantities']), data[f'{planet}_Time'] / 1e6
+    assert (limit > 0).all()
     out = {}
     for run, value in values.items():
         out[run] = pd.DataFrame(value - limit, columns=names, index=myr)
@@ -208,21 +212,27 @@ def test_solves_at_a_change_of_2_5_percent_keep_the_temperatures_of_2_planets_wi
     The replay shows that the grids of these runs are the grids of the code."""
     data = np.load(DATA)
     errors = {planet: _errors(planet) for planet in PLANETS}
-    # Solves, and the limit of the replay [bar]: the runs of the second planet continued the
-    # surface pressure and not the mass of the atmosphere.
-    replays = {('gj9827d', '0.05'): (3, 1e-6), ('gj9827d', '0.025'): (5, 1e-6)}
-    replays |= {('earth', '0.05'): (1, 2.1), ('earth', '0.025'): (2, 2.1)}
-    for (planet, dw), (solves, bar) in replays.items():
-        steps = _replay(tmp_path, planet, dw)
+    values = {planet: dict(zip(data['runs'], data[f'{planet}_values'])) for planet in PLANETS}
+    # The runs of the second planet continued the surface pressure and not the mass of the
+    # atmosphere, so their grids differ by up to 2.1 bar.
+    for planet, dw, solves, bar in (
+        ('gj9827d', '0.05', 3, 1e-6),
+        ('gj9827d', '0.025', 5, 1e-6),
+        ('earth', '0.05', 1, 2.1),
+        ('earth', '0.025', 2, 2.1),
+    ):
+        steps, run = _replay(tmp_path, planet, dw), f'slide_{dw}'
         assert steps.solve.sum() == solves and _same_grid(steps, bar)
         # The rows of the replay and the table of temperatures belong to one run.
-        run = data[f'{planet}_values'][list(data['runs']).index(f'slide_{dw}')]
-        np.testing.assert_array_equal(steps.Phi, run[:, 2])
-        np.testing.assert_array_equal(steps.Myr, errors[planet]['held'].index)
+        np.testing.assert_array_equal(steps.Phi, values[planet][run][:, 2])
+        np.testing.assert_array_equal(steps.Myr, errors[planet][run].index)
 
     largest = {'gj9827d': (1.367, 0.903, 3), 'earth': (1.173, 0.633, 2)}
-    # Spread of 2 references in both temperatures [K], for GJ 9827 d from the second row on.
-    spread = {'gj9827d': (1, 0.160, 0.066), 'earth': (0, 0.019, 0.105)}
+    # Spread of 2 references in both temperatures [K]: first row, largest of the later rows.
+    spread = {
+        'gj9827d': ([0.530, 1.368], [0.160, 0.066]),
+        'earth': ([0.019, 0.105], [0.007, 0.007]),
+    }
     for planet, (default, half, rows) in largest.items():
         coarse, fine = (errors[planet][f'slide_{dw}'].abs() for dw in ('0.05', '0.025'))
         assert fine.T_cmb.max() == pytest.approx(half, abs=1e-3)
@@ -233,14 +243,13 @@ def test_solves_at_a_change_of_2_5_percent_keep_the_temperatures_of_2_planets_wi
         assert max(coarse.Phi_global.max(), fine.Phi_global.max()) <= LIMIT_PHI
         assert errors[planet]['held'].T_cmb.abs().max() > 4 * LIMIT_T
         other = _errors(planet, 'solve_25kyr', 'solve_50kyr')['held'] - errors[planet]['held']
-        first, *kelvin = spread[planet]
-        kept = other[['T_cmb', 'T_surf']].iloc[first:].abs().max()
-        assert kept.to_numpy() == pytest.approx(kelvin, abs=1e-3)
+        first, *later = other[['T_cmb', 'T_surf']].abs().to_numpy()
+        assert first == pytest.approx(spread[planet][0], abs=1e-3)
+        assert np.max(later, axis=0) == pytest.approx(spread[planet][1], abs=1e-3)
 
     # Steps of 12,500 yr are long for the first row of GJ 9827 d: 3125 and 6250 yr check it.
-    fine, coarse = data['gj9827d_first_step']
-    first = data['gj9827d_values'][list(data['runs']).index('slide_0.025'), 0]
-    error = (first - (2 * fine - coarse))[:2]
+    step_3125, step_6250 = data['gj9827d_first_step']
+    error = (values['gj9827d']['slide_0.025'][0] - (2 * step_3125 - step_6250))[:2]
     assert error == pytest.approx([0.921, -0.731], abs=1e-3)
     assert np.abs(error).max() <= LIMIT_T
 
