@@ -31491,6 +31491,12 @@
       "function": "reservoir_mass"
     },
     {
+      "file": "src/proteus/interior_energetics/impact_structure.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "settle_structure_after_impact"
+    },
+    {
       "file": "src/proteus/interior_struct/common.py",
       "kind": "read",
       "reason": "dynamic key f'{e}_kg_{r}'",

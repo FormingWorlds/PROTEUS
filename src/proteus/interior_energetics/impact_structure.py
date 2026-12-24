@@ -94,6 +94,17 @@ def carry_to_structure(
         interior_o.temp = np.asarray(temp, dtype=float).ravel()
 
 
+def follow_structure(dirs: dict, config: Config, hf_row: dict, interior_o: Interior_t) -> None:
+    """Move the stored Aragog profiles to the structure of the row, where they are not on it.
+
+    A step without an interior solve leaves them on the structure of the last solve, whose
+    outer radius is not ``R_int`` [m] of the row. The arguments are those of
+    :func:`carry_to_structure`.
+    """
+    if not np.isclose(np.max(interior_o.radius), hf_row['R_int'], rtol=1.0e-6, atol=0.0):
+        carry_to_structure(dirs, config, hf_row, interior_o)
+
+
 def temperature_misfit(outdir: str, interior_o: Interior_t) -> float:
     """Relative rms difference [1] of the structure temperature and the cell temperature.
 
@@ -116,9 +127,9 @@ def settle_structure_after_impact(
     adiabat. The state after the impact then becomes the reference of the structure-update
     triggers.
 
-    A failed solve keeps the structure of the impact solve and the ``T_magma`` and
-    ``Phi_global`` references from before the impact, so that a run with structure updates
-    solves again in the next step.
+    A failed solve keeps the last accepted structure and the ``T_magma`` and ``Phi_global``
+    references from before the impact, so that a run with structure updates solves again in
+    the next step.
 
     Parameters
     ----------
@@ -166,7 +177,7 @@ def settle_structure_after_impact(
         update_structure_from_interior(dirs, config, hf_row, interior_o, force=True)
         if interior_o.structure_stale:
             hf_row.update(refs)
-            log.warning('    the structure keeps the temperature of the impact solve')
+            log.warning('    no new solve after the impact: the last structure stays')
             return
     UpdateStatusfile(dirs, 21)
     raise RuntimeError(

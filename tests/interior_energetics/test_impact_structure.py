@@ -21,11 +21,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from proteus.interior_energetics import impact_structure as im
-from tests.accretion.test_wrapper_impact_structure import (
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.interior_energetics import impact_structure as im  # noqa: E402
+from tests.accretion.test_wrapper_impact_structure import (  # noqa: E402
     ToyRun,
     remelted,
     toy_temperature,
@@ -193,9 +195,10 @@ def test_other_modules_keep_the_structure_of_the_impact_solve(energetics, struct
         interior_energetics=SimpleNamespace(module=energetics),
         interior_struct=SimpleNamespace(module=struct),
     )
-    row = {'R_int': 7.0e6}
-    im.settle_structure_after_impact({'output': '/nonexistent'}, config, row, None)
+    row, state = {'R_int': 7.0e6}, SimpleNamespace(temp=1.0)
+    im.settle_structure_after_impact({'output': '/nonexistent'}, config, row, state)
     assert row == {'R_int': 7.0e6}
+    assert vars(state) == {'temp': 1.0}
 
 
 @pytest.mark.physics_invariant
