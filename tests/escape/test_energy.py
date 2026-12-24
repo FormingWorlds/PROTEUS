@@ -118,12 +118,15 @@ def _first_law(row, star_mass, m, T_wind, heat, r_photo):
     ``heat`` [J kg-1] is what the gas gives off, ``m`` [kg] its particle mass. The
     starlight falls on the disc where the lift equals the heat, a root of the cubic
     r^3 / (2 r_H^3) - A r + 1 = 0, and on the surface disc for a gas that takes up heat.
-    An interior that takes up heat gives no power.
+    An interior that takes up heat gives no power. If the heat pays for everything, no
+    limit exists: inf and the -1 of the helpfile column.
     """
     M, R = row['M_planet'], row['R_int']
     r_h = row['semimajorax'] * (1.0 - row['eccentricity'])
     r_h *= (M / (3.0 * star_mass * M_sun)) ** (1.0 / 3.0)
     need = G * M * (1 / R + R**2 / (2 * r_h**3) - 1.5 / r_h) + 0.5 * k * T_wind / m - heat
+    if need <= 0.0:
+        return np.inf, -1.0
     A = 1.0 / R + R**2 / (2 * r_h**3) - heat / (G * M)
     roots = np.roots([1.0 / (2 * r_h**3), 0.0, -A, 1.0])
     inside = roots[np.isreal(roots)].real
@@ -447,7 +450,6 @@ def test_the_limit_never_raises_a_rate_and_never_exceeds_the_power():
         rate, limited = free['esc_rate_total'], held['esc_rate_total']
         assert np.isfinite(limited) and 0.0 <= limited <= rate
         paid, interior = _first_law(free, star, m, T_wind, cp * (T_surf - T_wind), r_photo)
-        paid, interior = (paid, interior) if interior >= 0.0 else (np.inf, -1.0)
         if held['esc_rate_branch'] == REGIME_CODES['boiloff']:
             assert limited == pytest.approx(min(rate, paid), rel=1e-6)
             assert held['esc_limit_interior'] == pytest.approx(interior, rel=1e-6)
