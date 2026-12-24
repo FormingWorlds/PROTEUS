@@ -17,7 +17,6 @@ from calliope.solve import (
     get_target_from_pressures,
 )
 
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.constants import (
@@ -84,7 +83,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         solvevol_inp['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_mantle'])
     else:
         solvevol_inp['fO2_shift_IW'] = config.outgas.fO2_shift_IW
-    solvevol_inp['fO2_model'] = IW_BUFFER
+    solvevol_inp['fO2_model'] = config.outgas.iw_buffer
 
     # Volatile inventory
     for s in vol_list:

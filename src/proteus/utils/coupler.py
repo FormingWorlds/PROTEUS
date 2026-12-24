@@ -1335,13 +1335,12 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
-        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
-        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [dex]
+        # IW offsets from outgas.iw_buffer (atmodeller user_constant below 1000 K differs from
+        # the input) and O residual. Rock-vapour columns: LavAtmos; 0 without vapourisation.
+        'fO2_shift_IW_derived',  # offset of the fO2 from outgas.iw_buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
+        'fO2_vapourise_shift_IW_derived',  # offset of the rock-vapour fO2 from outgas.iw_buffer [dex]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]

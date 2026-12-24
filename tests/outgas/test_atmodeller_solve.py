@@ -17,7 +17,6 @@ import pytest
 from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 from scipy.constants import gravitational_constant as G
 
-from proteus.interior_chem.redox import IW_BUFFER
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
 from tests.outgas._atmodeller_fake import make_config as _config
 from tests.outgas._atmodeller_fake import make_row as _row
@@ -36,7 +35,7 @@ from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import gas_list, noble_gases  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 
-_IW = OxygenFugacity(IW_BUFFER)
+_IW = OxygenFugacity('sastre27')
 
 
 def _h_output(T: float, log10_fO2: float, **kw):
@@ -701,7 +700,7 @@ def test_a_negative_written_value_raises(value):
 def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
     """The cold warning describes the rows below its lower bound as rows on atmodeller's own
     buffer, so the target must switch from CALLIOPE's to atmodeller's buffer exactly there."""
-    lo = BUFFER_T_RANGE_K['atmodeller'][0]
+    lo = BUFFER_T_RANGE_K['sastre27'][0]
     below = float(np.nextafter(lo, 0.0))
     config = _config('user_constant')
     assert _o2_log10_fugacity(config, {}, lo) == pytest.approx(_IW(lo, 2.0), abs=1e-12)

@@ -10,7 +10,7 @@ Each version step changed defaults that a file can rely on without stating them,
 
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
-The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
+The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown or ignores with a warning. A file of the current version only has these keys removed.
 
 A grid file (one with ``ref_config``) only has its ``config_version`` updated,
 since the grid manager does not read the key and the pins belong in the
@@ -61,6 +61,7 @@ def pins_from(version: str) -> dict:
 RETIRED = (
     'orbit.obliqua.solid.bulk_l',
     'orbit.obliqua.solid.dbulk_power',
+    'outgas.lavatmos.fO2_buffer_model',
 )
 
 

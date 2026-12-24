@@ -4,7 +4,7 @@ Integration test: calliope vs atmodeller at the same initial condition.
 Runs PROTEUS twice from an identical IC, swapping only the outgas module
 between calliope (fsolve-based) and atmodeller (JAX-based). Both use ideal
 gases (the atmodeller ``eos_*`` fields default to none) and the Hirschmann
-IW buffer that PROTEUS passes (``IW_BUFFER``).
+IW buffer, the default of ``outgas.iw_buffer``.
 
 The test sweeps the fO2 axis across three scenarios, so the ratio of the
 two surface pressures is checked along the redox axis:

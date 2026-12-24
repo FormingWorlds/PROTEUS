@@ -86,14 +86,15 @@ AGNI_DEADLOCK_MAX = 3
 
 
 def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+    """Refuse a change of oxygen law or IW buffer before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
-            from proteus.outgas.fo2_start import check_resume_oxygen
+            from proteus.outgas.fo2_start import check_resume_buffer, check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+            check_resume_buffer(self.config, self.config_path, self.directories['output'])
         return start(self, **kwargs)
 
     return wrapper
@@ -1181,8 +1182,10 @@ class Proteus:
 
             # Get last row from helpfile dataframe; the main loop copies that row again
             from proteus.outgas.fo2_start import restore_seed
+            from proteus.outgas.lavatmos import restore_vapour_offset
 
             restore_seed(self.config, self.hf_all)
+            restore_vapour_offset(self.config, self.hf_all)
             self.hf_row = self.hf_all.iloc[-1].to_dict()
 
             # The layer trapping record of that row, from its interior snapshot.

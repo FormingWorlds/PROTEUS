@@ -72,6 +72,7 @@ def _set_explicit_oxygen_request(p, tmp_path):
     p.config_path = tmp_path / 'request.toml'
     p.config_path.write_text(
         'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+        'outgas.iw_buffer = "sastre27"\n'
     )
 
 
@@ -95,6 +96,7 @@ def _make_proteus_instance(
     config.interior_struct.eos_dir = 'WolfBower2018_MgSiO3'
     config.orbit.module = None
     config.accretion.module = None
+    config.outgas.iw_buffer = 'sastre27'
     # Attributes used during start() setup
     config.params.out.logging = 'WARNING'
     config.params.stop.iters.minimum = 10
@@ -1078,6 +1080,8 @@ def _make_hf_df():
             'Phi_global': [1.0, 0.9, 0.8, 0.7, 0.6],
             'T_eqm': [255.0] * 5,
             'F_atm': [100.0] * 5,
+            'fO2_vapourise_derived': [0.0] * 5,
+            'fO2_vapourise_shift_IW_derived': [0.0] * 5,
         }
     )
 
@@ -2197,6 +2201,8 @@ def test_resume_walks_back_past_an_impact_step_to_its_own_structure(tmp_path):
             'Phi_global': 0.5,
             'T_eqm': 255.0,
             'F_atm': 100.0,
+            'fO2_vapourise_derived': 0.0,
+            'fO2_vapourise_shift_IW_derived': 0.0,
             'M_accreted_rock': [0.0] * 6 + [0.05 * M_earth],
             'n_impacts_applied': [0.0] * 6 + [1.0],
         }
@@ -4336,7 +4342,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
         (tables / f'{name}_P-S.dat').write_text('x')
     restored = {}
     history = _make_hf_df()
-    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0]
+    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0, 0.0, 0.0]
 
     def select(_output_dir, hf_all, **_kwargs):
         return hf_all.iloc[:5].copy(), [500.0]
@@ -5627,6 +5633,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     from proteus.proteus import Proteus
 
     config = MagicMock()
+    config.outgas.iw_buffer = 'sastre27'
     config.interior_struct.module = 'dummy'
     config.interior_struct.zalmoxis.update_interval = 0
     config.interior_struct.zalmoxis.global_miscibility = miscibility
@@ -7596,7 +7603,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         ),
         pytest.param(
             '',
-            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n',
+            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+            'outgas.iw_buffer = "sastre27"\n',
             'start',
             (4.2e20, 2173.0),
             id='explicit-law',

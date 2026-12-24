@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 from calliope.oxygen_fugacity import OxygenFugacity
 
+from proteus.config._outgas import IW_BUFFERS
+
 # Local packages and paths
 # sys.path.insert(1,'lavatmos_dir')
 from proteus.utils.constants import (
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 # Constants
+IW_OFFSET_ATOL_DEX = 1e-6  # a stored rock-vapour offset within this of its buffer is kept
 H_NUMFRAC_FLOOR = 1e-9  # minimum H number fraction in LavAtmos input
 SURFACE_MELT_FRAC = 1.0  # melt fraction at the surface (LavAtmos input)
 
@@ -632,7 +635,7 @@ def run_vapourisation(dirs: dict, config: Config, hf_row: dict, first_iter: bool
 
     # OxygenFugacity(T, fO2_shift=0) returns the absolute buffer value
     # IW(T); the shift relative to that buffer is log10_fO2 - IW(T).
-    iw_buffer = OxygenFugacity(model=config.outgas.lavatmos.fO2_buffer_model)
+    iw_buffer = OxygenFugacity(config.outgas.iw_buffer)
     hf_row['fO2_vapourise_derived'] = log10_fO2
     hf_row['fO2_vapourise_shift_IW_derived'] = log10_fO2 - iw_buffer(hf_row['T_magma'])
     hf_row['P_surf'] = new_atmos_abundances['Pbar'][0]
@@ -661,3 +664,36 @@ def run_vapourisation(dirs: dict, config: Config, hf_row: dict, first_iter: bool
     # print total pressure and mmw
     log.info('    total      = %-9.2f bar' % hf_row['P_surf'])
     log.info('    mmw        = %-9.5f g mol-1' % (hf_row['atm_kg_per_mol'] * 1e3))
+
+
+def restore_vapour_offset(config: Config, hf_all: pd.DataFrame) -> None:
+    """On resume, take the stored rock-vapour offsets from ``outgas.iw_buffer``.
+
+    ``fO2_vapourise_shift_IW_derived`` is ``fO2_vapourise_derived`` [log10 bar] less the
+    buffer at ``T_magma`` of the solve [K]. A row without a new solve carries both columns
+    of an earlier row, so it takes the temperature of the row where that fO2 first stands.
+    Rows more than ``IW_OFFSET_ATOL_DEX`` from ``outgas.iw_buffer`` are replaced in place,
+    with 1 log line that names the buffer they were relative to. The absolute fO2 and the
+    rows without rock vapour do not change, and a second call finds nothing to replace.
+    """
+    column, fO2 = 'fO2_vapourise_shift_IW_derived', hf_all['fO2_vapourise_derived']
+    vapour = fO2 != 0.0
+    T = hf_all['T_magma'].where(fO2 != fO2.shift()).ffill()[vapour]
+
+    def offsets(model: str) -> pd.Series:
+        return fO2[vapour] - T.map(OxygenFugacity(model))
+
+    def off(model: str) -> pd.Series:
+        return (hf_all.loc[vapour, column] - offsets(model)).abs() > IW_OFFSET_ATOL_DEX
+
+    stale = off(config.outgas.iw_buffer)
+    if not stale.any():
+        return
+    held = next((m for m in IW_BUFFERS if not off(m)[stale].any()), 'an unknown buffer')
+    hf_all.loc[stale.index[stale], column] = offsets(config.outgas.iw_buffer)[stale]
+    log.info(
+        'Resume: fO2_vapourise_shift_IW_derived of %d rows changed from %s to %s',
+        stale.sum(),
+        held,
+        config.outgas.iw_buffer,
+    )

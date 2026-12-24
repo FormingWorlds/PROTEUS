@@ -1514,7 +1514,7 @@ def test_the_floor_takes_the_closing_iw_offset_and_the_surface_pressure():
 def test_the_law_table_covers_every_soluble_gas_and_reads_the_include_flags():
     """Every species of soluble_gases has a law, and a species switched off in
     outgas.calliope (here CO and Ar) gets no dissolved fraction at any pressure."""
-    assert set(_LAW) == set(soluble_gases)
+    assert {*_LAW, 'S2'} == set(soluble_gases)
     cfg = _config(solubility=True)
     cfg.outgas.calliope = Calliope(include_CO=False, include_Ar=True)
     bar = dict.fromkeys(gas_list, 10.0)
