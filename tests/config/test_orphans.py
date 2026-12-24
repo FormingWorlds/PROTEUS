@@ -641,7 +641,7 @@ def test_the_migration_command_runs_as_the_message_gives_it(
     (tmp_path / name).parent.mkdir(exist_ok=True)
     (tmp_path / name).write_text('config_version = "3.3"\n')
     assert migration_tool.main(args) == 0
-    assert (tmp_path / name).with_suffix('.v3_3.toml').exists()
+    assert (tmp_path / name).with_suffix('.v3_4.toml').exists()
 
 
 def test_format_orphan_message_keeps_an_unknown_key_apart_from_the_tool():
@@ -1196,7 +1196,7 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
     assert args[-1] == str(stored)
 
     assert migration_tool.main(args) == 0
-    runner = Proteus(config_path=tmp_path / 'init_coupler.v3_3.toml')
+    runner = Proteus(config_path=tmp_path / 'init_coupler.v3_4.toml')
     assert runner.config.params.out.path == str(tmp_path / 'run')
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 

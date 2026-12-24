@@ -243,7 +243,7 @@ def test_a_grid_file_that_varies_a_retired_key_is_refused(tmp_path, capsys, vers
 
     src.write_text(head + kept)
     assert mig.main([str(src), '-o', str(out)]) == 0
-    assert out.read_text() == head.replace(version, '3.3') + kept
+    assert out.read_text() == head.replace(version, '3.4') + kept
 
 
 def test_a_config_with_a_quoted_retired_key_is_refused(tmp_path, capsys):
