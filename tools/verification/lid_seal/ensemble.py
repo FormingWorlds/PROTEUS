@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('out', type=Path)
     ap.add_argument('--commit', required=True)
-    ap.add_argument('--aragog', required=True, help='aragog commit of the runs')
+    ap.add_argument('--aragog', required=True, help='aragog version or commit of the runs')
     ap.add_argument('--calliope', required=True)
     ap.add_argument('starts', nargs='+', help='NAME=SEAL_RUN,OPEN_RUN')
     a = ap.parse_args(argv)

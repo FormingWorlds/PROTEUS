@@ -23,7 +23,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
+The examples in steps 4 to 6 use the PALEOS v2 tables. The [validation cases](../Validation/outgas/lid_seal.md) use stored rows of the same runs.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
@@ -85,8 +85,8 @@ print(f"held: H2O {close['H2O_kg_sealed']:.3e} kg, CO2 {close['CO2_kg_sealed']:.
 The PALEOS v2 runs give the following output.
 
 ```text
-closed at 29287 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.220
-held: H2O 6.925e+18 kg, CO2 4.032e+17 kg
+closed at 29289 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.220
+held: H2O 6.925e+18 kg, CO2 3.986e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
@@ -113,13 +113,13 @@ print(f"held / floor of water on the rows where it leaks: at least {(held['H2O_k
 The PALEOS v2 runs give the following output.
 
 ```text
-floor / held water on the first held step: 0.999481
-CO2 first leaks at 29365 yr, Phi = 0.21947
-H2O first leaks at 29365 yr, Phi = 0.21947
+floor / held water on the first held step: 0.999482
+CO2 first leaks at 29367 yr, Phi = 0.21946
+H2O first leaks at 29367 yr, Phi = 0.21946
 held / floor of water on the rows where it leaks: at least 1.000379
 ```
 
-On the first held step $\Phi$ falls from 0.22005 to 0.21947, and water and CO$_2$ leak from that step on.
+On the first held step $\Phi$ falls from 0.22003 to 0.21946, and water and CO$_2$ leak from that step on.
 From then on the held water follows its floor down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
@@ -136,14 +136,14 @@ print(f"mantle melt fraction without the seal: {end_off['Phi_global']:.3f}")
 The PALEOS v2 runs give the following output.
 
 ```text
-H2O in the atmosphere at 140 kyr: seal 1.264e+16 kg, no seal 1.227e+16 kg
-surface pressure: seal 1.286 bar, no seal 1.364 bar
+H2O in the atmosphere at 140 kyr: seal 1.266e+16 kg, no seal 1.227e+16 kg
+surface pressure: seal 1.275 bar, no seal 1.361 bar
 held H2O: 6.913e+18 kg, floor 6.882e+18 kg
 H2O in the melt without the seal: 6.910e+18 kg
 mantle melt fraction without the seal: 0.050
 ```
 
-At 140 kyr the atmosphere with the seal holds 3.01 % more water than the atmosphere without it. Use the full precision of the output rows to calculate the difference.
+At 140 kyr the atmosphere with the seal holds 3.14 % more water than the atmosphere without it. Use the full precision of the output rows to calculate the difference.
 
 ### Plot the tutorial runs
 

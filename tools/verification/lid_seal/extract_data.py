@@ -28,7 +28,7 @@ def main(argv=None) -> int:
     ap.add_argument('hold', type=Path)
     ap.add_argument('out', type=Path)
     ap.add_argument('--commit', required=True, help='PROTEUS commit of the runs')
-    ap.add_argument('--aragog', required=True, help='aragog commit of the runs')
+    ap.add_argument('--aragog', required=True, help='aragog version or commit of the runs')
     ap.add_argument('--calliope', required=True, help='CALLIOPE version of the runs')
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
