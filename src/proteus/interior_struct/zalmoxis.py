@@ -2543,6 +2543,12 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     return cache_dir or None
 
 
+def holds_ps_tables(eos_dir: str) -> bool:
+    """Whether ``eos_dir`` has both P-S phase boundaries, which every table set needs."""
+    names = ('solidus_P-S.dat', 'liquidus_P-S.dat')
+    return all(os.path.isfile(os.path.join(eos_dir, name)) for name in names)
+
+
 # Kept-table directories already reported in this process.
 _PS_RESUME_REPORTED: set[str] = set()
 
@@ -2584,7 +2590,7 @@ def _resumed_ps_tables(
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
     dropped : list, optional
-        Receives each directory not kept because of its ``P_max``.
+        Receives the key of each table set not kept because of its ``P_max``.
 
     Returns
     -------
@@ -2601,7 +2607,7 @@ def _resumed_ps_tables(
         marker = os.path.join(eos_dir, '.cache_info.txt')
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+        if not (os.path.isfile(marker) and holds_ps_tables(eos_dir)):
             continue
         try:
             with open(marker) as f:
@@ -2618,16 +2624,8 @@ def _resumed_ps_tables(
                 built.group(1),
                 p_max,
             )
-            old, new = stored.partition('_gen=')[2], _key_part(_ps_generator_identity())
-            if old != new:
-                log.warning(
-                    'The P-S tables of the new planet mass come from another table generator '
-                    '(%s, before %s): the solidus and the table values can change at this step',
-                    new,
-                    old or 'unknown',
-                )
             if dropped is not None:
-                dropped.append(eos_dir)
+                dropped.append(stored)
             continue
         if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
             _PS_RESUME_REPORTED.add(eos_dir)
@@ -3053,7 +3051,9 @@ def generate_spider_tables(config: Config, outdir: str):
         When ``lowt_extension`` is on and the energetics key of the mantle EOS is
         PALEOS-API or ``-highres`` (raised before any table is resolved or built).
     RuntimeError
-        When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``.
+        When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``,
+        when the kept tables of a resumed run hold another bridgmanite entropy than the run,
+        or when the key of new tables cannot be written.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3068,8 +3068,8 @@ def generate_spider_tables(config: Config, outdir: str):
     key, eos_entry = energetics_entry(mantle_eos, mat_dicts)
 
     # A resumed run stays on the tables it started with; the key only feeds the warning.
+    dropped = []
     if config.params.resume:
-        dropped = []
         resumed = _resumed_ps_tables(
             outdir,
             lambda: _ps_resume_key(config, key, eos_entry, mat_dicts),
@@ -3124,6 +3124,15 @@ def generate_spider_tables(config: Config, outdir: str):
             os.path.join(outdir, 'data', 'spider_eos'),
             cache_key,
         )
+    if dropped:
+        old, new = (k.partition('_gen=')[2] for k in (dropped[0], cache_key))
+        if old != new:
+            log.warning(
+                'The P-S tables of the new planet mass come from another table generator '
+                '(%s, before %s): the solidus and the table values can change at this step',
+                new,
+                old or 'unknown',
+            )
 
     mzf = config.interior_struct.zalmoxis.mushy_zone_factor
     # Phase boundaries: PALEOS-liquidus is the analytic Belonoshko+2005 /
@@ -3159,10 +3168,6 @@ def generate_spider_tables(config: Config, outdir: str):
         _safe_key = cache_key.replace('.', 'p').replace('=', '-').replace('+', '')
         spider_eos_dir = os.path.join(_ps_cache_root, _safe_key)
         os.makedirs(spider_eos_dir, exist_ok=True)
-        # The shared-cache tables live outside the run directory, so a resumed
-        # run cannot find them via the per-run output/<run>/data/spider_eos
-        # path. Leave a pointer so resume can follow the tables to the cache.
-        _write_ps_cache_pointer(outdir, spider_eos_dir)
     else:
         spider_eos_dir = os.path.join(outdir, 'data', 'spider_eos')
 
@@ -3185,6 +3190,8 @@ def generate_spider_tables(config: Config, outdir: str):
                     nP,
                     nS,
                 )
+                if _ps_cache_root:
+                    _write_ps_cache_pointer(outdir, spider_eos_dir)
                 return {
                     'eos_dir': spider_eos_dir,
                     'solidus_path': solidus_path,
@@ -3257,8 +3264,12 @@ def generate_spider_tables(config: Config, outdir: str):
     # trusts the directory once every table file is already in place.
     try:
         _atomic_write_text(cache_marker, cache_key)
-    except OSError:
-        pass
+    except OSError as exc:
+        raise RuntimeError(f'No key for the P-S tables in {spider_eos_dir}: {exc}') from exc
+    # A resume finds shared tables only through the pointer; it moves to a complete set, so a
+    # build that stops leaves the run on its earlier tables.
+    if _ps_cache_root:
+        _write_ps_cache_pointer(outdir, spider_eos_dir)
 
     # File names match the writer in zalmoxis.eos_export, which emits
     # solidus_P-S.dat / liquidus_P-S.dat; use the published locations.

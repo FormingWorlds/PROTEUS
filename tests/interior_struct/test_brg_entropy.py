@@ -227,11 +227,11 @@ def test_resume_without_tables_reads_the_run_record(
     'text, reason',
     [
         ('brg_entropy = [', 'does not parse'),
-        ('interior_struct = 3', 'interior_struct = 3'),
-        ('interior_struct.zalmoxis = []', 'interior_struct.zalmoxis = []'),
-        ('interior_struct.zalmoxis.brg_entropy = "debye"', "brg_entropy = 'debye'"),
-        ('interior_struct.zalmoxis.brg_entropy = ["paleos"]', "brg_entropy = ['paleos']"),
-        ('interior_struct.zalmoxis.brg_entropy = nan', 'brg_entropy = nan'),
+        ('interior_struct = 3', 'holds 3'),
+        ('interior_struct.zalmoxis = []', 'holds []'),
+        ('interior_struct.zalmoxis.brg_entropy = "debye"', "holds 'debye'"),
+        ('interior_struct.zalmoxis.brg_entropy = ["paleos"]', "holds ['paleos']"),
+        ('interior_struct.zalmoxis.brg_entropy = nan', 'holds nan'),
     ],
     ids=['syntax', 'section', 'subsection', 'unknown_name', 'list', 'nan'],
 )

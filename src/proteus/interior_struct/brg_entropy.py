@@ -12,7 +12,10 @@ import logging
 import re
 from pathlib import Path
 
+import attrs
+
 from proteus.config import Config, read_config
+from proteus.config._struct import Zalmoxis
 from proteus.utils.helper import PALEOS_REGISTRY_KEYS, energetics_eos_key
 
 log = logging.getLogger('fwl.' + __name__)
@@ -36,11 +39,7 @@ def selected_brg_entropy() -> str:
 
 
 def table_brg_entropy(eos_dir: str) -> str:
-    """Bridgmanite entropy that the key of the P-S tables in ``eos_dir`` names.
-
-    Tables without a key, or with a key without the field, hold the entropy of the files,
-    ``'paleos'``.
-    """
+    """Bridgmanite entropy in the key of the P-S tables; ``'paleos'`` without a key or field."""
     marker = Path(eos_dir, '.cache_info.txt')
     named = re.search(r'_brg=([^_]+)', marker.read_text()) if marker.is_file() else None
     return named.group(1) if named else AS_IN_FILE
@@ -61,9 +60,14 @@ def reads_paleos_tables(config: Config) -> bool:
 def check_table_brg_entropy(config: Config, eos_dir: str) -> None:
     """Raise RuntimeError when the P-S tables in ``eos_dir`` hold another entropy than the run.
 
-    The static tables of another mantle EOS have no key and are not checked.
+    PALEOS tables have a key, whatever mantle EOS the config names now. Without a key they are
+    PALEOS tables only in a run with a PALEOS mantle; the static tables of another mantle EOS
+    and a folder without tables are not checked.
     """
-    if not reads_paleos_tables(config):
+    from proteus.interior_struct.zalmoxis import holds_ps_tables
+
+    has_key = Path(eos_dir, '.cache_info.txt').is_file()
+    if not has_key and not (reads_paleos_tables(config) and holds_ps_tables(eos_dir)):
         return
     held, used = table_brg_entropy(eos_dir), selected_brg_entropy()
     if held != used:
@@ -73,26 +77,42 @@ def check_table_brg_entropy(config: Config, eos_dir: str) -> None:
         )
 
 
+def _kept_tables(output_dir: str) -> dict | None:
+    """The P-S tables that a resume of the run in ``output_dir`` keeps, for any planet mass."""
+    from proteus.interior_struct.zalmoxis import _resumed_ps_tables
+
+    return _resumed_ps_tables(output_dir, None)
+
+
 def recorded_brg_entropy(output_dir: str) -> str:
     """Bridgmanite entropy of an earlier start of the run in ``output_dir``.
 
-    The key of the P-S tables names the entropy; a run without P-S tables names it in
-    ``init_coupler.toml``. When neither names an entropy, the run read the PALEOS tables as
-    they are, ``'paleos'``. A record that does not parse raises RuntimeError.
+    The key of the P-S tables names the entropy. Only a run without P-S tables reads it from
+    ``init_coupler.toml``; a record that does not parse or holds another value there raises
+    RuntimeError. When neither names an entropy, the run read the PALEOS tables as they are,
+    ``'paleos'``.
     """
-    from proteus.interior_struct.zalmoxis import _resumed_ps_tables
-
-    kept = _resumed_ps_tables(output_dir, None)
+    kept = _kept_tables(output_dir)
     if kept is not None:
         return table_brg_entropy(kept['eos_dir'])
     path = Path(output_dir) / 'init_coupler.toml'
     if not path.is_file():
         return AS_IN_FILE
     try:
-        struct = read_config(path).get('interior_struct', {})
+        value = read_config(path)
     except ValueError as exc:
         raise RuntimeError(f'{path} does not parse, the run entropy is unknown: {exc}') from exc
-    return struct.get('zalmoxis', {}).get('brg_entropy', AS_IN_FILE)
+    for name in ('interior_struct', 'zalmoxis', 'brg_entropy'):
+        if not isinstance(value, dict):
+            break
+        if name not in value:
+            return AS_IN_FILE
+        value = value[name]
+    if value not in attrs.fields(Zalmoxis).brg_entropy.validator.options:
+        raise RuntimeError(
+            f'interior_struct.zalmoxis.brg_entropy is unknown: {path} holds {value!r}'
+        )
+    return value
 
 
 def select_brg_entropy(config: Config, output_dir: str) -> str:
@@ -109,18 +129,21 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     Returns
     -------
     str
-        ``'debye893'`` or ``'paleos'``. A run that makes no PALEOS P-S tables and solves no
+        ``'debye893'`` or ``'paleos'``. A run that has no PALEOS P-S tables and solves no
         PALEOS structure takes the config value, also on a resume.
 
     Raises
     ------
     RuntimeError
-        When a run with a PALEOS mantle needs ``'debye893'`` and the installed Zalmoxis does
-        not have it.
+        When a run with PALEOS tables needs ``'debye893'`` and the installed Zalmoxis does
+        not have it, or when the run record that must name the entropy is broken.
     """
-    option = config.interior_struct.zalmoxis.brg_entropy
-    paleos = reads_paleos_tables(config)
-    if paleos and config.params.resume:
+    option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
+    # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
+    reads_paleos = reads_paleos_tables(config) or (
+        resume and _kept_tables(output_dir) is not None
+    )
+    if reads_paleos and resume:
         recorded = recorded_brg_entropy(output_dir)
         if recorded != option:
             log.warning(
@@ -133,12 +156,12 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     overlay = paleos_overlay()
     if overlay is not None:
         overlay.set_brg_entropy(option)
-    elif paleos and option != AS_IN_FILE:
-        other = '' if config.params.resume else " or set brg_entropy = 'paleos'"
+    elif reads_paleos and option != AS_IN_FILE:
+        other = '' if resume else " or set brg_entropy = 'paleos'"
         raise RuntimeError(
             f'interior_struct.zalmoxis.brg_entropy = {option!r} needs a Zalmoxis with '
             f'zalmoxis.eos.paleos_overlay; update fwl-zalmoxis{other}'
         )
-    if paleos:
+    if reads_paleos:
         log.info('Bridgmanite entropy of the PALEOS tables: %s', option)
     return option
