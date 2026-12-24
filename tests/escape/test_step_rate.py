@@ -525,6 +525,24 @@ def _gas_planet(reservoir='pxuv'):
     return config, hf
 
 
+@pytest.mark.physics_invariant
+def test_a_rate_of_zero_from_rock_vapour_alone_is_no_start_rate(monkeypatch):
+    """Escape over a frozen mantle cannot take the iron, 1e20 kg, that is left in the air. Its
+    rate of 0 gives no start rate, so the step after the gas returns uses its end rate alone."""
+    config, hf = _gas_planet()
+    gas = {k: kg for k, kg in hf.items() if k.endswith('_kg_atm') and kg > 0.0}
+    hf.update({k: 1.0e-8 * kg for k, kg in gas.items()}, Fe_kg_atm=1.0e20, Fe_kg_total=1.0e20)
+    _seed(hf, 0.0, RATE_FROZEN)
+    _set_module_rates(monkeypatch, {})
+    run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
+    assert hf['esc_step_kg'] == 0.0
+    assert hf['esc_rate_state'] == NO_RATE
+    hf.update(gas)
+    _set_module_rates(monkeypatch, {'O': 1.0e6})
+    run_escape(config, hf, dt=1.0e4, atmosphere_only=True)
+    assert hf['esc_step_kg'] == pytest.approx(1.0e10 * secs_per_year, rel=1e-6)
+
+
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])
 @pytest.mark.parametrize('start_state', ['same', 'none'])
 @pytest.mark.parametrize(
@@ -773,13 +791,13 @@ def test_the_default_gives_the_stored_values_bit_for_bit(reservoir, frozen):
 RIGHT_LOSS = {'H': 3.0e9, 'O': 1.0e9, 'C': 7.0e9}
 
 
-def _check(lost, booked=None, cap=1.0e13, reach_n=0.0):
+def _check(lost, booked=None, cap=1.0e13, reach_n=0.0, si_kg=1.0e12):
     """The check for elements that ask for 3e9, 1e9, 9e9 and 0 kg, with 7e9 kg of C in reach."""
     start = {'H': 2.0e9, 'O': 1.0e9, 'C': 10.0e9, 'N': 0.0}
     end = {'H': 4.0e9, 'O': 1.0e9, 'C': 8.0e9, 'N': 0.0}
     reach = {'H': 1.0e12, 'O': 1.0e12, 'C': 7.0e9, 'N': reach_n}
     booked = sum(lost.values()) if booked is None else booked
-    size = dict.fromkeys([*start, 'Si'], 1.0e12)
+    size = dict.fromkeys(start, 1.0e12) | {'Si': si_kg}
     return check_mean_loss(booked, lost, (start, end), reach, size, cap)
 
 
@@ -839,6 +857,8 @@ def test_a_missing_element_or_a_wrong_booked_mass_stops_the_run():
     """The check wants a loss for each element that asks for one, and their sum in the ledger."""
     with pytest.raises(RuntimeError, match='but the mean of'):
         _check({'H': 3.0e9, 'C': 7.0e9})
+    with pytest.raises(RuntimeError, match='but the mean of'):  # also beside much rock
+        _check({'H': 3.0e9, 'C': 7.0e9}, si_kg=2.0e24)
     for booked in (0.0, 1.0e10, 1.2e10, np.nan):
         with pytest.raises(RuntimeError, match='but the elements lost'):
             _check(RIGHT_LOSS, booked)
