@@ -683,6 +683,7 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     dt : float
         Length of the current step [yr], used to size the escaped mass.
     """
+    hf_row['H2_miscible'] = 0.0  # no gas and melt in equilibrium
     # Uniform scaling holds only while escape takes the gases in proportion to
     # their abundance; fractionating escape debits each element from its gases.
     reservoir = getattr(config.escape, 'effective_reservoir', 'outgas')

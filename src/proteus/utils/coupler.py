@@ -1346,7 +1346,7 @@ def GetHelpfileKeys():
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
-        'H2_miscible',           # 1 where H2 and melt mix in any proportion at P_surf and T_magma (outgas.calliope.solubility_H2 = 'basalt_gilmore26'), so that the split into gas and melt is a convention; else 0 [1]
+        'H2_miscible',           # 1 where the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so that the split into gas and melt is a convention; it reads the pressure without rock vapour and T_magma, or outgas.T_floor if that is hotter; else 0 [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 

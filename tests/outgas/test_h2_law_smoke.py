@@ -29,8 +29,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
 
 
-def _solve(tmp_path, law, H_kg, T_magma, dIW, source='user_constant', O_kg=None):
-    """Row after 1 solve of a molten Earth-mass mantle with a small C, N and S budget."""
+def _solve(tmp_path, law, H_kg, T_magma, dIW, O_kg=None):
+    """Row after 1 solve of a molten Earth-mass mantle with a small C, N and S budget, at the
+    offset ``dIW`` or with the O budget ``O_kg``."""
     config = _cold_start_config()
     config.outgas.calliope.solubility_H2 = law
     config.outgas.calliope.nguess = 1000
@@ -38,12 +39,11 @@ def _solve(tmp_path, law, H_kg, T_magma, dIW, source='user_constant', O_kg=None)
     config.outgas.fO2_shift_IW = dIW
     config.outgas.solver_rtol = 1e-8
     config.outgas.mass_thresh = 1.0
-    config.planet.fO2_source = source
     hf_row = _surface_pressure_hf_row()
     budgets = {'H': H_kg, 'C': 1.0e20, 'N': 1.0e19, 'S': 1.0e20}
-    hf_row.update(T_magma=T_magma, **{f'{e}_kg_total': m for e, m in budgets.items()})
     if O_kg is not None:
-        hf_row['O_kg_total'] = budgets['O'] = O_kg
+        config.planet.fO2_source, budgets['O'] = 'from_O_budget', O_kg
+    hf_row.update(T_magma=T_magma, **{f'{e}_kg_total': m for e, m in budgets.items()})
     calc_surface_pressures({'output': str(tmp_path)}, config, hf_row)
     for e, m in budgets.items():
         held = sum(hf_row[f'{e}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
@@ -69,9 +69,7 @@ def test_the_oxygen_budget_path_gets_the_law_and_marks_a_miscible_state(tmp_path
     wt% of H the gas is above 2 GPa, where H2 and melt mix above 3487 K: the flag is 1 at
     3500 K and 0 at 3300 K."""
     hot = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3500.0, -3.0)
-    back = _solve(
-        tmp_path, 'basalt_gilmore26', 3.0e23, 3500.0, -1.0, 'from_O_budget', hot['O_kg_total']
-    )
+    back = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3500.0, -1.0, hot['O_kg_total'])
     assert back['fO2_shift_IW_derived'] == pytest.approx(-3.0, abs=1e-3)
     assert back['H2_kg_liquid'] == pytest.approx(hot['H2_kg_liquid'], rel=1e-3)
     cold = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3300.0, -3.0)

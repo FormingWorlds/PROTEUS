@@ -1459,12 +1459,8 @@ def test_the_s2_fraction_follows_the_square_root_law_to_a_vanishing_pressure():
     """100 times less S2 pressure gives 10 times less S2 at any pressure, also far below
     1e-20 bar, so that the floor of the leak is continuous."""
     cfg = _config(solubility=True)
-    x = [
-        equilibrium_fractions(cfg, {**dict.fromkeys(gas_list, 1.0), 'S2': p}, 2.0, T_SEAL, 2.0)[
-            'S2'
-        ]
-        for p in (1.0e-2, 1.0e-20, 1.0e-22, 1.0e-40)
-    ]
+    bar, pressures = dict.fromkeys(gas_list, 1.0), (1.0e-2, 1.0e-20, 1.0e-22, 1.0e-40)
+    x = [equilibrium_fractions(cfg, bar | {'S2': p}, 2.0, T_SEAL, 2.0)['S2'] for p in pressures]
     assert x[0] == pytest.approx(1e-6 * SolubilityS2()(1.0e-2, T_SEAL, 2.0), rel=1e-15, abs=0.0)
     assert x[1:] == pytest.approx([1e-9 * x[0], 1e-10 * x[0], 1e-19 * x[0]], rel=1e-12, abs=0.0)
 

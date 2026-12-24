@@ -182,7 +182,7 @@ a positive budget in `[planet.elements]`.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
-| `solubility_H2` | str | `"none"` | Law of the H2 dissolved in the melt, for solubility = true and include_H2 = true. Choices: 'none' (H2 stays in the gas), 'basalt_chaudhari25' (measured in basalt melt at about 1673 K; no change with temperature), 'basalt_gilmore26' (the same data below 2 GPa and simulations of H2 in MgSiO3 melt from 2 to 10 GPa; more H2 dissolves in hotter melt). Needs CALLIOPE 26.12.23 or newer. The H2 mass counts in every budget, but the structure gives it no volume. Not possible with outgas.lid_seal.enabled = true. Choices: `"none"`, `"basalt_chaudhari25"`, `"basalt_gilmore26"`. |
+| `solubility_H2` | str | `"none"` | Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25' rests on basalt melt at about 1673 K and does not change with temperature. 'basalt_gilmore26' joins the same data below 2 GPa with simulations of H2 in MgSiO3 melt from 2 to 10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer, solubility = true and include_H2 = true, and is refused with outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume. Choices: `"none"`, `"basalt_chaudhari25"`, `"basalt_gilmore26"`. |
 | `nguess` | int | `1000` | Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result. Must be > 0. |
 | `nsolve` | int | `3000` | Limit on function evaluations per root search with fsolve. Must be > 0. |
 | `p_guess_max` | float | `100000.0` | Upper bound \[bar\] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure. Must be > 0 and <= 10000000.0. |
@@ -296,7 +296,7 @@ Cross-field constraints enforced when the config file loads:
 - outgas.lid_seal.phi_open \[1\]: None (then phi_close + 0.05 must be below 1), or a number in \[phi_close, 1).
 - outgas.lid_seal.phi_solid \[1\]: a real number in (0, phi_close).
 - BOREAS escape requires a radiative atmosphere (not dummy).
-- The wet Zalmoxis mantle holds the mass of the H2 of a CALLIOPE law, not its volume.
+- Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density.
 - ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled.
 - The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape; it handles front trapping but not the layer scheme.
 - prevent_desaturation holds nothing unless atmodeller forms condensates.

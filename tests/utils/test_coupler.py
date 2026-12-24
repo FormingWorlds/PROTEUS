@@ -5236,7 +5236,6 @@ def test_the_h2_columns_survive_a_restart_and_an_older_file_has_no_flag(tmp_path
     from proteus.utils.coupler import ReadHelpfileFromCSV
 
     mass = st.floats(min_value=0.0, max_value=1e26, allow_subnormal=False)
-    path = tmp_path / 'runtime_helpfile.csv'
 
     @given(liquid=mass, atm=mass, flag=st.sampled_from([0.0, 1.0]))
     @settings(max_examples=25, deadline=None)
@@ -5246,12 +5245,12 @@ def test_the_h2_columns_survive_a_restart_and_an_older_file_has_no_flag(tmp_path
             'H2_kg_atm': atm,
             'H2_miscible': flag,
         }
-        WriteHelpfileToCSV(str(tmp_path), pd.DataFrame([row]))
+        table = pd.DataFrame([row])
+        path = WriteHelpfileToCSV(str(tmp_path), table)
         back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
         assert (back['H2_kg_liquid'], back['H2_kg_atm']) == (liquid, atm)
         assert back['H2_miscible'] == flag
-        old = pd.read_csv(path, sep='\t', float_precision='round_trip')
-        old.drop(columns='H2_miscible').to_csv(path, sep='\t', index=False)
+        table.drop(columns='H2_miscible').to_csv(path, sep='\t', index=False)
         back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
         assert back['H2_miscible'] == 0.0
         assert back['H2_kg_liquid'] == liquid

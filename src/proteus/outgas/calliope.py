@@ -44,10 +44,13 @@ RANDOM_SEED = 42
 
 
 def _h2_law(config: Config) -> str:
-    """``outgas.calliope.solubility_H2``; RuntimeError if the installed CALLIOPE lacks the law.
+    """The H2 law of a CALLIOPE run, 'none' for another outgassing module, whose element
+    budgets CALLIOPE computes too; RuntimeError if the installed CALLIOPE lacks the law.
 
     CALLIOPE before 26.12.23 ignores the option, so its solve would leave all H2 in the gas.
     """
+    if config.outgas.module != 'calliope':
+        return 'none'
     law = config.outgas.calliope.solubility_H2
     if law != 'none' and law not in getattr(calliope.solubility, 'H2_LAWS', ()):
         raise RuntimeError(

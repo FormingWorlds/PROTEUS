@@ -659,7 +659,7 @@ def prevent_desaturation_warns_without_condensates(instance, attribute, value):
 
 
 def h2_law_warns_without_h2_volume(instance, attribute, value):
-    """The wet Zalmoxis mantle holds the mass of the H2 of a CALLIOPE law, not its volume."""
+    """Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density."""
     law = instance.outgas.calliope.solubility_H2
     struct = instance.interior_struct
     wet = struct.module == 'zalmoxis' and not struct.zalmoxis.dry_mantle

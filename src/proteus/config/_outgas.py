@@ -128,12 +128,12 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     solubility_H2: str
-        Law of the H2 dissolved in the melt, for solubility = true and include_H2 = true.
-        Choices: 'none' (H2 stays in the gas), 'basalt_chaudhari25' (measured in basalt melt at
-        about 1673 K; no change with temperature), 'basalt_gilmore26' (the same data below 2 GPa
-        and simulations of H2 in MgSiO3 melt from 2 to 10 GPa; more H2 dissolves in hotter
-        melt). Needs CALLIOPE 26.12.23 or newer. The H2 mass counts in every budget, but the
-        structure gives it no volume. Not possible with outgas.lid_seal.enabled = true.
+        Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25'
+        rests on basalt melt at about 1673 K and does not change with temperature.
+        'basalt_gilmore26' joins the same data below 2 GPa with simulations of H2 in MgSiO3 melt
+        from 2 to 10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer,
+        solubility = true and include_H2 = true, and is refused with
+        outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.
     nguess: int
         Number of initial guesses in the first search. If CALLIOPE exhausts
         them without a result, PROTEUS retries once with 10 times this limit.

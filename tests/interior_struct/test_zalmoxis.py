@@ -4485,21 +4485,24 @@ def test_build_volatile_profile_fractions():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_build_volatile_profile_without_h2_keeps_the_water_fractions():
     """h2_in_density = False drops H2 only; a melt with H2 alone then has no profile."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-    hf_row = {'M_mantle_liquid': 4.0e24, 'M_mantle_solid': 1.0e24, 'H2_kg_liquid': 4.0e21}
+    hf_row = {'M_mantle_liquid': 4.0e24, 'M_mantle_solid': 1.0e24}
+    hf_row |= {'H2_kg_liquid': 4.0e21, 'H2_kg_solid': 1.0e20}
     assert build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False) is None
-    hf_row['H2O_kg_liquid'] = 8.0e22
+    hf_row |= {'H2O_kg_liquid': 8.0e22, 'H2O_kg_solid': 5.0e21}
     with_h2 = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
     without = build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False)
     assert set(with_h2.w_liquid) == {'PALEOS:H2O', 'Chabrier:H'}
     assert without.w_liquid == {'PALEOS:H2O': pytest.approx(0.02, rel=1e-12)}
-    assert 'Chabrier:H' not in without.w_solid
+    assert without.w_solid == {'PALEOS:H2O': pytest.approx(0.005, rel=1e-12)}
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('module, eos', [('calliope', set()), ('atmodeller', {'Chabrier:H'})])
 def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
     tmp_path, monkeypatch, module, eos
