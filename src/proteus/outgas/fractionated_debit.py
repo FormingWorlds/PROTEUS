@@ -30,6 +30,7 @@ import logging
 import numpy as np
 
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH, set_element_ratios
+from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.utils.constants import (
     element_list,
     element_mmw,
@@ -209,13 +210,12 @@ def apply_frozen_debit(hf_row: dict) -> None:
 
     Mixing ratios, partial pressures and the mean molecular weight follow the
     new composition, and the volatile pressure scales with the volatile column
-    mass. The species totals change by the same moles and mass as the gas. Each
-    volatile element's atmospheric mass drops by its applied loss (carbon also
-    by the graphite), so atoms the outgassing backend counts in rock vapours
-    stay counted. Carbon left without a partner gas is added to the condensed
-    graphite and to ``esc_graphite_kg``, which escape cannot reach. Rock vapours
-    keep their masses, and their totals stay 0. A debit planned on another step
-    is discarded with a warning.
+    mass. Each volatile element's atmospheric mass drops by its applied loss
+    (carbon also by the graphite), so atoms the outgassing backend counts in
+    rock vapours stay counted. Carbon left without a partner gas is added to
+    the condensed graphite and to ``esc_graphite_kg``, which escape cannot
+    reach. Rock vapours keep their masses. A debit planned on another step is
+    discarded with a warning.
     """
     debit = hf_row.pop('_esc_frozen_atm_kg', None)
     if debit is None:
@@ -239,14 +239,11 @@ def apply_frozen_debit(hf_row: dict) -> None:
     hf_row['atm_kg_per_mol'] = m_atm / n_atm if n_atm > 0.0 else 0.0
     for g in gas_list:
         x = mol[g] / n_atm if n_atm > 0.0 else 0.0
-        if g in vol_gas_list and f'{g}_mol_total' in hf_row:
-            hf_row[f'{g}_mol_total'] += mol[g] - float(hf_row.get(f'{g}_mol_atm', 0.0))
-        if g in vol_gas_list and g not in element_list and f'{g}_kg_total' in hf_row:
-            hf_row[f'{g}_kg_total'] += kg[g] - float(hf_row.get(f'{g}_kg_atm', 0.0))
         hf_row[f'{g}_kg_atm'] = kg[g]
         hf_row[f'{g}_mol_atm'] = mol[g]
         hf_row[f'{g}_vmr'] = x
         hf_row[f'{g}_bar'] = x * hf_row['P_surf']
+    set_species_totals(hf_row)
     graphite = float(debit.get('graphite_kg', 0.0))
     applied = debit.get('applied_kg', {})
     for e in vol_element_list:

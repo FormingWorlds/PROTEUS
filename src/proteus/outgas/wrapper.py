@@ -20,6 +20,7 @@ from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, sealed_mass
+from proteus.outgas.trap_bookkeeping import set_species_totals
 from proteus.outgas.trapping import (
     escapable_inventory,
     locked_condensed_mass,
@@ -741,20 +742,11 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
         )
     retained = max(0.0, (m_elements - esc_step_kg) / m_elements)
 
-    # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay. Moles and
-    # totals lose the same gas. Rock vapour has totals of 0 (its mass is in M_vaps), and the
-    # mass total of a noble gas lost its share in the escape step.
+    # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay.
     for s in gas_list:
-        kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
-        hf_row[f'{s}_kg_atm'] = kg * retained
-        hf_row[f'{s}_bar'] = hf_row.get(f'{s}_bar', 0.0) * retained
-        hf_row[f'{s}_mol_atm'] = mol * retained
-        if s not in vol_gas_list:
-            continue
-        if f'{s}_mol_total' in hf_row:
-            hf_row[f'{s}_mol_total'] -= mol * (1.0 - retained)
-        if s not in element_list and f'{s}_kg_total' in hf_row:
-            hf_row[f'{s}_kg_total'] -= kg * (1.0 - retained)
+        for column in ('kg_atm', 'mol_atm', 'bar'):
+            hf_row[f'{s}_{column}'] = hf_row.get(f'{s}_{column}', 0.0) * retained
+    set_species_totals(hf_row)
     # Element reservoirs whose symbol is not also a species name. The loop above
     # already scales the rock formers and noble gases through the species they
     # share a symbol with; H, O, C, N and S have no such twin, and escape sizes

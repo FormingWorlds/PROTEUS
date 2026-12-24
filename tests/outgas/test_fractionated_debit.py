@@ -339,9 +339,8 @@ def test_the_species_totals_of_a_frozen_planet_follow_the_debit():
             row[f'{g}_kg_total'] = row[f'{g}_mol_total'] = 0.0
             row[f'{g}_mol_atm'] *= 0.9
             continue
-        row[f'{g}_mol_total'] = (kg + mantle_kg.get(g, 0.0)) / eval_gas_mmw(g)
-        if g not in element_list:
-            row[f'{g}_kg_total'] = kg + mantle_kg.get(g, 0.0)
+        row[f'{g}_kg_solid'] = mantle_kg.get(g, 0.0)
+        row[f'{g}_mol_solid'] = mantle_kg.get(g, 0.0) / eval_gas_mmw(g)
     target = {e: row[f'{e}_kg_total'] for e in element_list}
     target['H'] *= 0.7
     target['He'] *= 0.5

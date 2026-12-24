@@ -73,7 +73,7 @@ The outgassing step takes the first of these 4 paths that applies:
     - The melt and the atmosphere exchange no volatiles.
     - Escape still removes gas. With `escape.reservoir` ([config](../Reference/config/escape_outgas.md#atmospheric-escape-escape)) = `"outgas"` or `"bulk"` the code scales every atmospheric reservoir down by the same fraction, and the composition does not change.
     - With `"pxuv"` each element leaves with its own loss, so the composition changes. Any other value stops the run with an error.
-    - The totals `{sp}_kg_total` and `{sp}_mol_total` of each volatile and noble gas lose what escapes, so they stay the sum of gas, melt and solid.
+    - After each loss the totals `{sp}_kg_total` and `{sp}_mol_total` of a volatile are again the sum of its gas, melt, solid and sealed inventory. The mass total of a noble gas is also its element total, which the escape step lowers.
 - **Lid seal** (`run_lid_seal_step`). This path needs `outgas.lid_seal.enabled = true`.
     - While the seal is open, the chemistry solver runs as on the normal path; then the seal closes if the crust allows it.
     - While the seal holds, escape is applied to the atmosphere as on the crystallised path, and the held volatiles leak. See [Volatiles held under a closed crust](#volatiles-held-under-a-closed-crust).

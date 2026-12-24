@@ -2313,6 +2313,9 @@ def test_run_crystallized_escape_debits_atmosphere():
         'H2O_mol_total': 9000.0,
         'H2O_kg_total': 162.0,
         'CO2_mol_total': 700.0,
+        'H2O_mol_sealed': 9000.0 - 4440.0,
+        'H2O_kg_sealed': 162.0 - 80.0,
+        'CO2_mol_sealed': 700.0 - 454.0,
     }
     run_crystallized(_cryst_cfg(seal=True), hf_row, dt)
 
@@ -3202,6 +3205,7 @@ def test_run_crystallized_leaves_an_element_named_total_to_escape():
 
     hf_row = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'He_kg_atm': 100.0}
     hf_row.update({'He_kg_total': 150.0, 'He_mol_atm': 25000.0, 'He_mol_total': 37500.0})
+    hf_row.update({'He_kg_sealed': 50.0, 'He_mol_sealed': 12500.0})
     run_crystallized(_cryst_cfg(seal=True), hf_row, 1.0)
     assert hf_row['He_kg_atm'] == pytest.approx(90.0, rel=1e-12)
     assert hf_row['He_kg_total'] == 150
@@ -3213,12 +3217,15 @@ def test_run_crystallized_leaves_an_element_named_total_to_escape():
 @pytest.mark.parametrize('seal', [False, True])
 def test_run_crystallized_takes_the_loss_out_of_moles_and_species_totals(seal):
     """Gas that escapes over a frozen mantle leaves the moles in the gas and both species
-    totals, with the lid seal on or off. What the planet holds is then the gas and the mantle."""
+    totals, with the lid seal on or off. What the planet holds is then the gas and the mantle,
+    also from a row whose totals are wrong and down to a trace of the gas."""
     from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     row = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'H2O_kg_atm': 100.0}
-    row.update({'H2O_mol_atm': 5000.0, 'H2O_mol_total': 9000.0, 'H2O_kg_total': 162.0})
+    row.update({'H2O_mol_atm': 5000.0, 'H2O_mol_total': 1.0e4, 'H2O_kg_total': 500.0})
+    row.update({'H2O_mol_liquid': 500.0, 'H2O_mol_solid': 1500.0, 'H2O_mol_sealed': 2000.0})
+    row.update({'H2O_kg_liquid': 10.0, 'H2O_kg_solid': 20.0, 'H2O_kg_sealed': 32.0})
     # Rock vapour is outside the planet totals: its mass is in M_vaps.
     row.update(
         {'SiO_kg_atm': 1.0, 'SiO_mol_atm': 20.0, 'SiO_kg_total': 0.0, 'SiO_mol_total': 0.0}
@@ -3231,6 +3238,14 @@ def test_run_crystallized_takes_the_loss_out_of_moles_and_species_totals(seal):
         assert row['H2O_kg_total'] == pytest.approx(62.0 + kg, rel=1e-12)
         assert row['SiO_kg_atm'] == pytest.approx(0.01 * kg, rel=1e-12)
         assert row['SiO_kg_total'] == row['SiO_mol_total'] == 0.0
+    for r in ('liquid', 'solid', 'sealed'):
+        row[f'H2O_kg_{r}'] = row[f'H2O_mol_{r}'] = 0.0
+    for _ in range(200):
+        row['esc_rate_total'] = 0.25 * row['M_atm'] / secs_per_year
+        run_crystallized(_cryst_cfg(seal=seal), row, 1.0)
+    assert 0.0 < row['H2O_kg_atm'] < 1e-20
+    assert row['H2O_kg_total'] == row['H2O_kg_atm']
+    assert row['H2O_mol_total'] == row['H2O_mol_atm']
 
 
 @pytest.mark.unit
