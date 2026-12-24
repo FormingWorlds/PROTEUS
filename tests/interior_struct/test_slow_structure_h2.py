@@ -41,14 +41,16 @@ def _config(law):
 
 def _structure(config, state, row, folder, monkeypatch):
     """Solve the wet structure of ``row`` in place at the core mass that the row stores; returns
-    the dissolved fractions of the melt that Zalmoxis got."""
+    the dissolved fractions of the melt that Zalmoxis got and the mass that it found."""
     from proteus.interior_struct import zalmoxis as Z
 
     seen, solve = {}, Z.main
 
     def recorded(*args, **kwargs):
         seen['profile'] = kwargs['volatile_profile']
-        return solve(*args, **kwargs)
+        result = solve(*args, **kwargs)
+        seen['mass'] = result['mass_enclosed'][-1]
+        return result
 
     (folder / 'data').mkdir(parents=True)
     r, T = state['r'], state['T']
@@ -64,14 +66,14 @@ def _structure(config, state, row, folder, monkeypatch):
             core_temperature_arrays=(state['table_P'], state['table_T']),
         )
     row['M_mantle'] = row['M_int'] - row['M_core']  # the coupled caller sets it after a solve
-    return seen['profile'].w_liquid
+    return seen['profile'].w_liquid, seen['mass']
 
 
 def _mantle_mass(folder):
     """Volume integral [kg] of the density that Zalmoxis writes for Aragog, by the trapezoid
     rule in r**3, which is exact for a constant density."""
     r, _, density, *_ = np.loadtxt(folder / 'data' / 'zalmoxis_output.dat', unpack=True)
-    return 2.0 / 3.0 * np.pi * np.sum((density[1:] + density[:-1]) * np.diff(r**3))
+    return 4.0 / 3.0 * np.pi * np.trapezoid(density, x=r**3)
 
 
 def _figure(gas_loss, melt_gain, mantle_gain):
@@ -80,7 +82,7 @@ def _figure(gas_loss, melt_gain, mantle_gain):
 
     fig, ax = plt.subplots(figsize=(5.6, 3.4), layout='constrained')
     names = ('gas loses\n(CALLIOPE)', 'melt gains\n(CALLIOPE)', 'mantle gains\n(Zalmoxis)')
-    mass = [round(m / 1e21, 1) for m in (gas_loss, melt_gain, mantle_gain)]
+    mass = [round(m / 1e21) for m in (gas_loss, melt_gain, mantle_gain)]
     ax.bar(names, mass, width=0.5, color='C1')
     ax.set_ylabel('Mass [10$^{21}$ kg]')
     return fig
@@ -110,13 +112,11 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
         seed = {key: row[key] for key in ('O_kg_seed', 'T_O_seed')}
         row['Time'] = start['Time']  # after the start the structure keeps the core mass
         water = row['H2O_kg_liquid'] / (row['M_mantle'] * row['Phi_global'])
-        dissolved = _structure(config, state, row, tmp_path / law, monkeypatch)
+        dissolved, mass = _structure(config, state, row, tmp_path / law, monkeypatch)
         assert dissolved == {'PALEOS:H2O': pytest.approx(water, rel=1e-12)}
         assert _mantle_mass(tmp_path / law) == pytest.approx(row['M_mantle'], rel=5e-4)
-        # a core of the stored mass, to the tolerance of the solve on the planet mass
-        assert row['M_core'] == pytest.approx(
-            start['M_core_target'], rel=0.0, abs=MASS_REL * M_earth
-        )
+        assert row['M_int'] == pytest.approx(mass, rel=1e-12)
+        assert row['M_core'] == pytest.approx(start['M_core_target'], abs=MASS_REL * M_earth)
         for part in ('atm', 'liquid'):
             row[part] = sum(row[f'{e}_kg_{part}'] for e in element_list)
         assert row['M_int'] + row['atm'] == pytest.approx(M_earth, rel=MASS_REL)

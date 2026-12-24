@@ -87,11 +87,10 @@ def test_the_law_changes_the_start_budget_of_a_calliope_run_only(
     config = read_config_object(proteus_root / 'input' / 'dummy.toml')
     config.outgas.module, config.planet.volatile_mode = module, 'gas_prs'
     config.planet.gas_prs.H2O, config.outgas.fO2_shift_IW = 20.0, -2.0
-    state = dict(M_mantle=4.03e24, R_int=6.37e6, gravity=9.81, T_magma=4000.0, Phi_global=1.0)
     budget = {}
     for law in LAWS:
         config.outgas.calliope.solubility_H2 = law
-        row = state.copy()
+        row = dict(M_mantle=4.03e24, R_int=6.37e6, gravity=9.81, T_magma=4000.0, Phi_global=1.0)
         calc_target_elemental_inventories({'output': str(tmp_path)}, config, row)
         budget[law] = row['H_kg_total']
     assert budget['none'] > 1e20

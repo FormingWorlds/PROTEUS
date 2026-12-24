@@ -42,8 +42,8 @@ MOLAR_REL = 1e-4  # CALLIOPE and PROTEUS round the molar masses apart by up to 6
 
 
 def _freeze(law, planet, tmp_path, buried=0.0):
-    """The element budgets before the first solve and the outgassing rows along PATH, 1000 yr
-    apart. The first solve makes the O budget; the others start from the row before, as in a
+    """The start budgets [kg] and the outgassing rows along PATH, 1000 yr apart. The first solve
+    makes the O budget from the offset of the config; the others start from the row before, as in a
     run. The crystals of the first freezing step take the share ``buried`` of the melt H2."""
     from proteus.config import read_config_object
     from proteus.outgas.trap_bookkeeping import apply_to_reservoirs
@@ -140,9 +140,9 @@ def test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes(tmp_path, vali
     for planet in PLANETS:
         rows, gas = (curves[law, planet][1] for law in ('basalt_gilmore26', 'none'))
         for (T, _), row, ref in zip(PATH, rows, gas):
-            more_oxidised = row['fO2_shift_IW_derived'] - ref['fO2_shift_IW_derived']
+            diff_dex = row['fO2_shift_IW_derived'] - ref['fO2_shift_IW_derived']
             if T != T_SEED:
-                assert (more_oxidised > 0.01) if T > T_SEED else (more_oxidised < -0.01)
+                assert (diff_dex > 0.01) if T > T_SEED else (diff_dex < -0.01)
     # Where H2 carries the pressure, hot melt lowers it more with the simulations than with the
     # basalt data alone
     P = {law: curves[law, 'h_rich'][1][0]['P_surf'] for law in LAWS}
