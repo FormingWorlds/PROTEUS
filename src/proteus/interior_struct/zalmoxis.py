@@ -38,6 +38,16 @@ from proteus.interior_struct.core_temperature import (
     CoreTableRangeError,
     check_core_arrays,
 )
+from proteus.interior_struct.held_volatiles import (
+    HELD_MAX_SOLVES,
+    HELD_RTOL,
+    booked_masses,
+    expected_melt_share,
+    held_error,
+    held_masses,
+    melt_share,
+    spread,
+)
 from proteus.outgas.trapping import remelted_fraction
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
@@ -3380,6 +3390,8 @@ def zalmoxis_solver(
     temperature_arrays=None,
     seed_boundary_temperatures: bool = True,
     core_temperature_arrays=None,
+    found_phases: tuple[float, float] | None = None,
+    n_held_solve: int = 0,
 ):
     """Run the Zalmoxis solver to compute the interior structure of a planet.
 
@@ -3432,6 +3444,12 @@ def zalmoxis_solver(
         ``struct_core_T_excess``; a core node beyond the table by more than
         ``MAX_CORE_T_EXCESS`` of its pressure range raises RuntimeError. None leaves the core
         temperature to ``temperature_function`` and ``temperature_arrays``.
+    found_phases : tuple of float or None, optional
+        Mantle mass [kg] and its melt share [1] that an earlier solve of the same structure
+        found. The function calls itself with them when the held volatile mass misses the
+        booked mass.
+    n_held_solve : int, optional
+        Number of these earlier solves.
 
     Returns
     -------
@@ -3531,6 +3549,19 @@ def zalmoxis_solver(
     check_zalmoxis_eos_files(config_params['layer_eos_config'], mat_dicts)
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
+
+    # The mass fractions of the volatiles follow from the phase masses of this structure
+    held_target = None
+    if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
+        if found_phases is None:
+            found_phases = (
+                config_params['planet_mass'] - config_params['core_mass_target'],
+                expected_melt_share(
+                    outdir, hf_row, melt_funcs, temperature_function, temperature_arrays
+                ),
+            )
+        booked = booked_masses(volatile_profile, hf_row)
+        held_target = spread(volatile_profile, booked, *found_phases)
 
     # Temperature-source dispatch for this call. temperature_arrays can be
     # consumed only by the Zalmoxis JAX inner path, which requires a
@@ -3950,6 +3981,39 @@ def zalmoxis_solver(
             float(temperature[cmb_index]),
             float(temperature[-1]),
         )
+
+    if held_target is not None:
+        phases = (
+            mass_enclosed[-1] - cmb_mass,
+            melt_share(mass_enclosed, pressure, temperature, melt_funcs, cmb_mass),
+        )
+        miss = held_error(held_target, held_masses(volatile_profile, *phases))
+        log.info(
+            'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '
+            '%.4f (%.4f expected)',
+            miss,
+            phases[1],
+            found_phases[1],
+        )
+        if miss > HELD_RTOL:
+            if n_held_solve >= HELD_MAX_SOLVES:
+                raise RuntimeError(
+                    f'Zalmoxis: the structure holds {miss:.2g} more or less than the booked '
+                    f'volatile mass after {n_held_solve + 1} solves (limit {HELD_RTOL})'
+                )
+            return zalmoxis_solver(
+                config,
+                outdir,
+                hf_row,
+                num_spider_nodes=num_spider_nodes,
+                temperature_function=temperature_function,
+                temperature_mode_override=temperature_mode_override,
+                temperature_arrays=temperature_arrays,
+                seed_boundary_temperatures=seed_boundary_temperatures,
+                core_temperature_arrays=core_temperature_arrays,
+                found_phases=phases,
+                n_held_solve=n_held_solve + 1,
+            )
 
     # Calculate the average density of the planet using the calculated mass and radius
     average_density = mass_enclosed[-1] / (4 / 3 * np.pi * radii[-1] ** 3)
