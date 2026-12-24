@@ -11,8 +11,6 @@ import numpy as np
 
 from proteus.utils.constants import const_G
 
-P_SURFACE = 1.0e7  # [Pa]; 100 bar, far below the pressure that changes the radius
-
 
 def _outward_volume(mass, density):
     """Volume [m3] between the first level and each level."""
@@ -26,7 +24,13 @@ def _inward_pressure(steps):
 
 
 def mass_grid_structure(
-    m_core, m_mantle, core_density, mantle_density, core_temperature, mantle_temperature
+    m_core,
+    m_mantle,
+    surface_pressure,
+    core_density,
+    mantle_density,
+    core_temperature,
+    mantle_temperature,
 ):
     """Solve a 2-layer planet in hydrostatic balance.
 
@@ -34,6 +38,8 @@ def mass_grid_structure(
     ----------
     m_core, m_mantle : float
         Mass of the core and of the mantle [kg].
+    surface_pressure : float
+        Pressure at the top of the mantle, below the atmosphere [Pa].
     core_density, mantle_density : callable
         Density [kg m-3] at arrays of pressure [Pa] and temperature [K].
     core_temperature : callable
@@ -59,7 +65,7 @@ def mass_grid_structure(
         r_c = np.cbrt(_outward_volume(m_c, rho_c) / sphere)
         r = np.cbrt(r_c[-1] ** 3 + _outward_volume(m_m, rho_m) / sphere)
         weight = const_G * m_m / (4.0 * np.pi * r**4)
-        P = P_SURFACE + _inward_pressure(np.diff(m_m) * 0.5 * (weight[1:] + weight[:-1]))
+        P = surface_pressure + _inward_pressure(np.diff(m_m) * 0.5 * (weight[1:] + weight[:-1]))
         # dP = -rho g dr is regular at the centre, where r^-4 is not
         pull = rho_c * np.concatenate(([0.0], const_G * m_c[1:] / r_c[1:] ** 2))
         P_c = P[0] + _inward_pressure(np.diff(r_c) * 0.5 * (pull[1:] + pull[:-1]))

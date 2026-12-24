@@ -5,6 +5,7 @@ Invariants:
 - the mantle mass below a radius is the exact integral of a piecewise linear density,
 - a cell keeps its share of the mantle mass and its entropy when the planet grows; the cells
   fill the mantle of the new structure, and pressure falls outward,
+- the core-mantle boundary keeps its entropy; a core with its own temperature keeps that,
 - a structure is accepted only at the temperature of the interior, else the run stops.
 
 The whole impact on a toy planet is tested in tests/accretion/test_wrapper_impact_structure.py.
@@ -30,6 +31,7 @@ from proteus.interior_energetics import impact_structure as im  # noqa: E402
 from tests.accretion.test_wrapper_impact_structure import (  # noqa: E402
     ToyRun,
     remelted,
+    toy_entropy,
     toy_temperature,
     write_structure,
 )
@@ -37,7 +39,9 @@ from tests.accretion.test_wrapper_impact_structure import (  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 CONFIG = SimpleNamespace(
-    interior_energetics=SimpleNamespace(module='aragog'),
+    interior_energetics=SimpleNamespace(
+        module='aragog', aragog=SimpleNamespace(core_bc='energy_balance')
+    ),
     interior_struct=SimpleNamespace(module='zalmoxis'),
 )
 
@@ -166,6 +170,34 @@ def test_a_structure_file_that_does_not_fit_the_row_is_refused(tmp_path, case, e
 
 
 @pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(
+    T_node=st.floats(1500.0, 9000.0),
+    P_old=st.floats(2.0e10, 6.0e11),
+    growth=st.floats(0.5, 3.0),
+    offset=st.floats(-300.0, 300.0),
+    core_bc=st.sampled_from(['energy_balance', 'quasi_steady', 'core_module']),
+)
+def test_the_boundary_temperature_follows_the_pressure_at_constant_entropy(
+    T_node, P_old, growth, offset, core_bc
+):
+    """The CMB node goes to the temperature of its entropy at the new pressure, and a core
+    without its own temperature moves by the same number of kelvin. A core_module core keeps its
+    temperature, so the contrast at its boundary changes."""
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(core_bc=core_bc))
+    )
+    eos = SimpleNamespace(temperature=toy_temperature)
+    row = {'P_cmb': growth * P_old, 'T_cmb': T_node + offset, 'T_cmb_node': T_node}
+    im.carry_cmb_temperature(config, row, eos, float(toy_entropy(P_old, T_node)))
+    # At constant entropy the toy adiabat gives T ~ (1 + P / 30 GPa)^0.3
+    expected = T_node * ((1.0 + growth * P_old / 3.0e10) / (1.0 + P_old / 3.0e10)) ** 0.3
+    assert row['T_cmb_node'] == pytest.approx(expected, rel=1e-10)
+    shift = 0.0 if core_bc == 'core_module' else expected - T_node
+    assert row['T_cmb'] == pytest.approx(T_node + offset + shift, rel=1e-10)
+
+
+@pytest.mark.physics_invariant
 def test_the_misfit_is_the_mass_weighted_mean_of_the_absolute_difference(tmp_path):
     """Two cells with 3 and 1 parts of the mass, 1 % colder and 5 % hotter than the structure at
     3000 K: (3 x 0.01 + 0.05) / 4 = 0.02. The signed mean, -0.005, and the plain mean of the
@@ -222,15 +254,31 @@ def test_other_modules_keep_the_structure_of_the_impact_solve(energetics, struct
 
 
 @pytest.mark.physics_invariant
-def test_a_structure_off_the_interior_temperature_stops_the_run(monkeypatch, tmp_path):
-    """When the solves do not take up the interior temperature the run stops with interior status
-    21, after the largest number of solves, instead of going on with a wrong radius."""
+@pytest.mark.parametrize('part', ['mantle', 'core', 'nan core'])
+def test_a_structure_off_the_interior_temperature_stops_the_run(monkeypatch, tmp_path, part):
+    """When the solves do not take up the temperature of the mantle or of the core the run stops
+    with interior status 21, after the largest number of solves, instead of going on with a
+    wrong radius."""
     import proteus.utils.helper as helper
 
     status = []
     monkeypatch.setattr(helper, 'UpdateStatusfile', lambda dirs, code: status.append(code))
     run = ToyRun(monkeypatch, tmp_path, remelted(0.3))
-    monkeypatch.setattr(im, 'temperature_misfit', lambda *a: 2.0 * im.IMPACT_T_RTOL)
+    if part == 'mantle':
+        monkeypatch.setattr(im, 'temperature_misfit', lambda *a: 2.0 * im.IMPACT_T_RTOL)
+    else:  # a core temperature that no solve reaches, or none at all
+        factor = np.nan if part == 'nan core' else 1.0 + 2.0 * im.IMPACT_T_RTOL
+        carry = im.carry_cmb_temperature
+
+        def drift(config, hf_row, *args):
+            carry(config, hf_row, *args)
+            hf_row['T_cmb'] = T_last[0] = T_last[0] * factor
+
+        T_last = [run.row['T_cmb']]
+        monkeypatch.setattr(im, 'carry_cmb_temperature', drift)
+        # A row without a usable T_cmb gives the core table the deepest mantle temperature
+        table = 'proteus.interior_energetics.wrapper._structure_core_table'
+        monkeypatch.setattr(table, lambda *a, **k: 5000.0)
     with pytest.raises(RuntimeError, match='does not take the temperature'):
         run.impact()
     assert status == [21]
