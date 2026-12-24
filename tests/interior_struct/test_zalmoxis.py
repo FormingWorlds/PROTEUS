@@ -6219,13 +6219,15 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
 def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     """For all melt fractions of the row and of the row before, melt + solid + the water that
     left the melt as it froze = the inventory. The solid never holds more than its water
-    fraction, and the melt only when rock melted into it; an absent phase holds nothing."""
+    fraction, and the melt only when rock melted into it; an absent phase holds nothing. The
+    new melt fraction is 0 or a normal float: below 2.2e-308 its ratio has only 1 or 2 digits."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
     m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
+    new = st.floats(0.0, 1.0, allow_subnormal=False)
 
     @hypothesis.settings(max_examples=300, deadline=None)
-    @hypothesis.given(fraction, fraction, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
+    @hypothesis.given(fraction, new, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
     @hypothesis.example(0.0, 1.0, 0.1, 0.1)
     @hypothesis.example(1.0, 0.0, 0.1, 0.1)
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
@@ -6236,6 +6238,8 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(0.1, 0.5, 0.15, 0.0)
     @hypothesis.example(1.0 - 2**-53, 1.0, 0.0, 0.4)
     @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
+    @hypothesis.example(0.3125, 2.2250738585072014e-308, 0.25, 0.25)
+    @hypothesis.example(0.25, 1.0 - 2**-53, 0.25, 0.25)
     def _check(phi_prev, phi_now, w_melt, w_rock):
         m_melt, m_rock = phi_prev * m_mantle * w_melt, (1.0 - phi_prev) * m_mantle * w_rock
         row = {'M_mantle': m_mantle, '_Phi_global_prev': phi_prev, 'Phi_global': phi_now}
