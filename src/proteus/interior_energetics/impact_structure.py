@@ -134,7 +134,6 @@ def settle_structure_after_impact(
         update_structure_from_interior,
         write_melt_state,
     )
-    from proteus.utils.helper import UpdateStatusfile
 
     if (config.interior_energetics.module, config.interior_struct.module) != (
         'aragog',
@@ -170,7 +169,6 @@ def settle_structure_after_impact(
         if mantle <= IMPACT_T_RTOL and core <= IMPACT_T_RTOL:
             _commit_structure_refs(hf_row)
             return True
-    UpdateStatusfile(dirs, 21)
     raise RuntimeError(
         f'The structure after the impact at t = {hf_row["Time"]:.4e} yr does not take the '
         f'temperature of the re-melted planet: {miss} (limit {IMPACT_T_RTOL:.2g}, '
