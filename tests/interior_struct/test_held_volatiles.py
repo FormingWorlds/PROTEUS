@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 hypothesis = pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.interior_struct.held_volatiles import (  # noqa: E402
@@ -54,6 +54,7 @@ def _curves(solidus=2000.0, liquidus=3000.0):
     w_melt=st.floats(1.0e-5, 0.1),
     w_solid=st.floats(0.0, 0.05),
 )
+@example(phi=1.0, share=2.0**-52, growth=1.0, w_melt=0.0625, w_solid=0.0)
 def test_a_grown_mantle_holds_the_booked_water(phi, share, growth, w_melt, w_solid):
     """Mass conservation: a structure whose mantle grew by 5 to 100 % and that has any melt share
     holds the water that the row books, within 1e-9. The fractions of the row alone hold the
