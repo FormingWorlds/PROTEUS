@@ -294,6 +294,47 @@ class TestMeltingDirWithPaleos:
         )
 
 
+def test_a_mantle_mixture_with_a_wet_mantle_is_refused_at_load():
+    """A mixture and dry_mantle = false together are refused with a message that names both keys
+    and the 2 ways out, because the dissolved volatiles need 1 silicate as the rest of the mantle."""
+    mix = 'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1'
+    with pytest.raises(ValueError, match='dry_mantle = false') as exc:
+        Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mix, dry_mantle=False))
+    message = str(exc.value)
+    assert 'interior_struct.zalmoxis.mantle_eos' in message and mix in message
+    assert 'dry_mantle = true' in message and '"PALEOS:MgSiO3"' in message
+    # Each key alone loads.
+    assert Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mix)).zalmoxis.dry_mantle
+    single = Zalmoxis(mantle_eos='PALEOS-2phase:MgSiO3', dry_mantle=False)
+    assert Struct(module='zalmoxis', zalmoxis=single).zalmoxis.dry_mantle is False
+
+
+def test_the_wet_mixture_check_covers_every_mixture_and_only_the_zalmoxis_structure():
+    """Over random mixtures and both values of dry_mantle, Struct refuses exactly the wet mantle
+    with more than 1 component under module = 'zalmoxis'; no other structure reads the pair."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    others = st.sampled_from(['PALEOS:H2O', 'PALEOS:iron', 'Chabrier:H', 'PALEOS:MgSiO3'])
+    part = st.tuples(others, st.floats(1e-6, 1.0)).map(lambda c: f'{c[0]}:{c[1]:.7f}')
+
+    @hypothesis.settings(max_examples=60, deadline=None)
+    @hypothesis.given(
+        extra=st.lists(part, max_size=3),
+        dry=st.booleans(),
+        module=st.sampled_from(['zalmoxis', 'dummy', 'spider']),
+    )
+    def check(extra, dry, module):
+        zalmoxis = Zalmoxis(mantle_eos='+'.join(['PALEOS:MgSiO3', *extra]), dry_mantle=dry)
+        kwargs = _spider_kwargs() if module == 'spider' else {'module': module}
+        if extra and not dry and module == 'zalmoxis':
+            with pytest.raises(ValueError, match='mantle_eos.*dry_mantle'):
+                Struct(**kwargs, zalmoxis=zalmoxis)
+        else:
+            assert Struct(**kwargs, zalmoxis=zalmoxis).zalmoxis.dry_mantle is dry
+
+    check()
+
+
 @pytest.mark.parametrize(
     'mantle, rejected',
     [

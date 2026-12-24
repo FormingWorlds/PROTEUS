@@ -2119,8 +2119,6 @@ def test_jax_structure_viability_predicate(tmp_path):
 
 _WET_GATE_REGISTRY = {
     'PALEOS:H2O': {'eos_file': 'h2o_unified.dat', 'format': 'paleos_unified'},
-    # Same shape as the production entry; the wet envelope rejects it by
-    # name, not by format.
     'Chabrier:H': {'eos_file': 'chabrier_h.dat', 'format': 'paleos_unified'},
     # Live-tabulated entry: materialises to paleos_unified in place.
     'PALEOS-API:H2O': {'format': 'paleos_api', 'material': 'h2o'},
@@ -2147,10 +2145,10 @@ def _make_profile(**overrides):
 def test_volatile_profile_jax_viable_accepts_in_envelope_profiles():
     """The wet-envelope predicate accepts what the Zalmoxis JAX path runs.
 
-    In-envelope means a single active paleos_unified volatile blended
+    In-envelope means one or more active paleos_unified volatiles, H2 included, blended
     into the mantle through the profile, with no binodal or miscibility
-    physics. Melt-only and solid-only weights both count as active, a
-    zero-weight primary entry contributes nothing and is tolerated, and
+    physics. Melt-only and solid-only weights both count as active, an
+    entry of the primary silicate is not read (it is the remainder), and
     a paleos_api volatile qualifies because it materialises to
     paleos_unified in place.
     """
@@ -2168,12 +2166,20 @@ def test_volatile_profile_jax_viable_accepts_in_envelope_profiles():
         _volatile_profile_jax_viable(solid_only, _WET_GATE_REGISTRY, _WET_GATE_MANTLE) is True
     )
 
-    # A zero-weight primary entry contributes nothing in the blend and
-    # is tolerated by the wrapper.
-    zero_primary = _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'PALEOS:MgSiO3': 0.0})
-    assert (
-        _volatile_profile_jax_viable(zero_primary, _WET_GATE_REGISTRY, _WET_GATE_MANTLE) is True
-    )
+    # The silicate is the remainder of each phase, so a listed value is not read.
+    for listed in (0.0, 0.5):
+        primary = _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'PALEOS:MgSiO3': listed})
+        assert (
+            _volatile_profile_jax_viable(primary, _WET_GATE_REGISTRY, _WET_GATE_MANTLE) is True
+        )
+
+    # Dissolved H2 alone, and with H2O.
+    h2 = _make_profile(w_liquid={'Chabrier:H': 0.02})
+    h2_mantle = 'PALEOS:MgSiO3:0.9800+Chabrier:H:0.0200'
+    assert _volatile_profile_jax_viable(h2, _WET_GATE_REGISTRY, h2_mantle) is True
+    both = _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'Chabrier:H': 0.01})
+    both_mantle = 'PALEOS:MgSiO3:0.9700+PALEOS:H2O:0.0200+Chabrier:H:0.0100'
+    assert _volatile_profile_jax_viable(both, _WET_GATE_REGISTRY, both_mantle) is True
 
     # A paleos_api volatile materialises to paleos_unified in place.
     api_vol = _make_profile(w_liquid={'PALEOS-API:H2O': 0.02})
@@ -2212,18 +2218,6 @@ def test_volatile_profile_jax_viable_rejects_out_of_envelope_profiles():
         is False
     )
 
-    # Nonzero weight on the primary silicate (either phase).
-    assert (
-        _volatile_profile_jax_viable(
-            _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'PALEOS:MgSiO3': 0.5}), reg, mantle
-        )
-        is False
-    )
-    assert (
-        _volatile_profile_jax_viable(_make_profile(w_solid={'PALEOS:MgSiO3': 0.5}), reg, mantle)
-        is False
-    )
-
     # Primary component absent from the mantle mixture string.
     assert (
         _volatile_profile_jax_viable(
@@ -2240,14 +2234,9 @@ def test_volatile_profile_jax_viable_rejects_out_of_envelope_profiles():
     )
     assert _volatile_profile_jax_viable(_make_profile(), reg, 'PALEOS:MgSiO3') is False
 
-    # More than one active volatile in the mixture.
+    # One of 2 active volatiles missing from the mixture: its mass would be lost.
     two_vols = _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'Chabrier:H': 0.01})
-    assert (
-        _volatile_profile_jax_viable(
-            two_vols, reg, 'PALEOS:MgSiO3:0.9700+PALEOS:H2O:0.0200+Chabrier:H:0.0100'
-        )
-        is False
-    )
+    assert _volatile_profile_jax_viable(two_vols, reg, mantle) is False
 
     # An unmanaged extra mixture component keeps its fraction only on
     # the numpy path.
@@ -2256,13 +2245,6 @@ def test_volatile_profile_jax_viable_rejects_out_of_envelope_profiles():
             _make_profile(), reg, 'PALEOS:MgSiO3:0.9600+PALEOS:H2O:0.0200+PALEOS:iron:0.0200'
         )
         is False
-    )
-
-    # Chabrier:H as the single active volatile: rejected by name (its
-    # binodal suppression factor is not ported to the JAX RHS).
-    h2 = _make_profile(w_liquid={'Chabrier:H': 0.02})
-    assert (
-        _volatile_profile_jax_viable(h2, reg, 'PALEOS:MgSiO3:0.9800+Chabrier:H:0.0200') is False
     )
 
     # Volatile registry entry missing, non-unified, or without eos_file.
@@ -2284,56 +2266,55 @@ def test_volatile_profile_jax_viable_rejects_out_of_envelope_profiles():
 def test_volatile_profile_predicate_matches_zalmoxis_wet_envelope():
     """Cross-check the PROTEUS wet-envelope predicate against Zalmoxis.
 
-    Pins ``_volatile_profile_jax_viable`` to the accept/reject behavior
-    of ``zalmoxis.jax_eos.wrapper._validate_wet_mantle`` (fwl-zalmoxis
-    >= 26.07.13), the authoritative envelope check the Zalmoxis JAX
-    dispatch runs on the same profiles. A drift between the two would
-    either drop the callable on a solve that falls back to numpy (the
-    hot-anchor physics bug) or keep JAX-viable solves on the slow numpy
-    path, so the two implementations must agree on every profile whose
-    registry entry passes the format check both sides share.
+    Over random profiles, ``_volatile_profile_jax_viable`` accepts what
+    ``zalmoxis.jax_eos.wrapper._validate_wet_mantle`` accepts, the check that the JAX dispatch
+    runs on the same profile. Where the 2 differ, a JAX solve gets the density seed of the
+    process memory, which a restarted run does not have.
     """
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
     wrapper = pytest.importorskip('zalmoxis.jax_eos.wrapper')
     mixing = pytest.importorskip('zalmoxis.mixing')
     from proteus.interior_struct.zalmoxis import _volatile_profile_jax_viable
 
-    validate = getattr(wrapper, '_validate_wet_mantle', None)
-    if validate is None:
-        pytest.skip('installed zalmoxis does not expose _validate_wet_mantle')
-
     def zalmoxis_accepts(profile, mantle_string):
         mixture = mixing.parse_layer_components(mantle_string)
         try:
-            validate(profile, mixture, _WET_GATE_REGISTRY)
+            wrapper._validate_wet_mantle(profile, mixture, _WET_GATE_REGISTRY)
         except ValueError:
             return False
         return True
 
-    cases = [
-        # (profile, extended mantle EOS string, expected viability)
-        (_make_profile(), _WET_GATE_MANTLE, True),
-        (
-            _make_profile(w_liquid={'Chabrier:H': 0.02}),
-            'PALEOS:MgSiO3:0.9800+Chabrier:H:0.0200',
-            False,
-        ),
-        (_make_profile(global_miscibility=True), _WET_GATE_MANTLE, False),
-        (
-            _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'PALEOS:MgSiO3': 0.5}),
-            _WET_GATE_MANTLE,
-            False,
-        ),
-        (
-            _make_profile(w_liquid={'PALEOS:H2O': 0.02, 'Chabrier:H': 0.01}),
-            'PALEOS:MgSiO3:0.9700+PALEOS:H2O:0.0200+Chabrier:H:0.0100',
-            False,
-        ),
-    ]
-    for profile, mantle_string, expected in cases:
-        assert zalmoxis_accepts(profile, mantle_string) is expected
-        assert (
-            _volatile_profile_jax_viable(profile, _WET_GATE_REGISTRY, mantle_string) is expected
+    silicate, volatiles = 'PALEOS:MgSiO3', ['PALEOS:H2O', 'Chabrier:H', 'PALEOS-API:H2O']
+    weight = st.sampled_from([0.0, 1e-300, 0.01, 0.3])
+    phase = st.dictionaries(st.sampled_from([silicate, *volatiles]), weight, max_size=4)
+    seen = set()
+
+    @hypothesis.settings(max_examples=300, deadline=None, derandomize=True)
+    @hypothesis.given(
+        w_liquid=phase,
+        w_solid=phase,
+        mixed=st.sets(st.sampled_from([*volatiles, 'PALEOS:iron'])),
+        miscible=st.sampled_from([False, False, False, True]),
+        x_interior=st.sampled_from([{}, {}, {}, {'Chabrier:H': 0.1}]),
+    )
+    @hypothesis.example({'Chabrier:H': 0.3}, {}, {'Chabrier:H'}, False, {})
+    def check(w_liquid, w_solid, mixed, miscible, x_interior):
+        profile = _make_profile(
+            w_liquid=w_liquid,
+            w_solid=w_solid,
+            global_miscibility=miscible,
+            x_interior=x_interior,
         )
+        mantle_string = '+'.join([f'{silicate}:0.9', *(f'{v}:0.01' for v in sorted(mixed))])
+        accepted = zalmoxis_accepts(profile, mantle_string)
+        seen.add(accepted)
+        assert (
+            _volatile_profile_jax_viable(profile, _WET_GATE_REGISTRY, mantle_string) is accepted
+        )
+
+    check()
+    assert seen == {True, False}  # the random profiles reach both answers
 
 
 def _gate_config(mantle_eos: str):
@@ -2628,6 +2609,40 @@ def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_pat
     assert fraction - 0.325 > 0.011
     assert hf_row['T_surf_accr'] == pytest.approx(2900.0, rel=1e-15)
     assert hf_row['M_core_target'] == pytest.approx(0.325 * (M_earth - 7.43e20), rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('species', [('H2',), ('H2O',), ('H2', 'H2O')], ids='+'.join)
+def test_a_solve_with_dissolved_h2_starts_without_the_density_seed(
+    tmp_path, monkeypatch, species
+):
+    """With H2, H2O or both in the melt a JAX solve gets the temperature arrays and neither the
+    density seed nor the central pressure of the row, so a restarted run solves from the same
+    start. Zalmoxis still gets each dissolved mass over the melt mass."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    model = _plausible_model_results()
+    seed = {'density': model['density'], 'radii': model['radii'], 'key': 'same planet'}
+    monkeypatch.setattr(zalmoxis_wrapper, '_structure_cache_key', lambda config: 'same planet')
+    row = {'M_mantle': 4.0e24, 'Phi_global': 0.8, 'P_center': 3.6e11}
+    for k in species:
+        row[f'{k}_kg_liquid'] = 3.2e22  # 1 wt% of the melt
+    arrays = _cooled_mantle_arrays(model)
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        arrays,
+        lambda r, P: 3000.0,
+        dry_mantle=False,
+        hf_extra=row,
+        density_cache=seed,
+    )
+    sent = main_mock.call_args.kwargs
+    assert sent['temperature_arrays'] is arrays and sent['temperature_function'] is None
+    assert sent['initial_density'] is None and sent['p_center_hint'] is None
+    held = sent['volatile_profile'].w_liquid
+    assert held == pytest.approx({zalmoxis_wrapper.VOLATILE_EOS_MAP[k]: 0.01 for k in species})
 
 
 @pytest.mark.physics_invariant
@@ -4530,6 +4545,45 @@ def test_build_volatile_profile_returns_none_paths():
         )
         is None
     )
+
+
+def _checked_by_zalmoxis(hf_row):
+    """Profile of a row after the check that the Zalmoxis solve makes at its start."""
+    from zalmoxis.mixing import check_volatile_profile, parse_layer_components
+
+    from proteus.interior_struct.zalmoxis import (
+        build_volatile_profile,
+        extend_mantle_eos_with_volatiles,
+    )
+
+    profile = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
+    mantle = extend_mantle_eos_with_volatiles('PALEOS:MgSiO3', profile)
+    check_volatile_profile(profile, parse_layer_components(mantle))
+    return profile
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phase', ['liquid', 'solid'])
+def test_a_nan_dissolved_mass_stops_the_structure_solve(phase):
+    """A dissolved mass that is not a number passes build_volatile_profile and stops the solve
+    in Zalmoxis with an error that names the species, also beside a valid H2O mass."""
+    row = {'M_mantle': 4.0e24, 'Phi_global': 0.5, 'H2O_kg_liquid': 2.0e22, 'H2O_kg_solid': 0.0}
+    assert _checked_by_zalmoxis(row).w_liquid['PALEOS:H2O'] == pytest.approx(0.01)
+    with pytest.raises(ValueError, match=r'Chabrier:H mass fraction .* got nan'):
+        _checked_by_zalmoxis({**row, f'H2_kg_{phase}': float('nan')})
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_negative_dissolved_mass_is_dropped_or_stops_the_structure_solve():
+    """A species whose dissolved mass sums to 0 or less is left out like an absent one; a negative
+    mass in 1 phase with more in the other stops the solve in Zalmoxis."""
+    row = {'M_mantle': 4.0e24, 'Phi_global': 0.5, 'H2O_kg_liquid': 2.0e22, 'H2O_kg_solid': 0.0}
+    dropped = _checked_by_zalmoxis({**row, 'H2_kg_liquid': -1.0e20, 'H2_kg_solid': 1.0e20})
+    assert set(dropped.w_liquid) == set(dropped.w_solid) == {'PALEOS:H2O'}
+    with pytest.raises(ValueError, match=r'Chabrier:H mass fraction .* got -'):
+        _checked_by_zalmoxis({**row, 'H2_kg_liquid': -1.0e20, 'H2_kg_solid': 3.0e20})
 
 
 @pytest.mark.unit
