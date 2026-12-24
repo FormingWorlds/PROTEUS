@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it; command: pytest tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -0.4338029343895021, 1.1465285643471739, 0.5889262388612347, 0.21666407436937352], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3490235836234686, 1.1419097019257105, 0.7477359338499479, 0.14166989611442665], [229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -0.4265033075777118, 1.313447248721229, 0.6301067940684203, 0.23914690075514713], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3458801527364139, 1.231481555070155, 0.7789498734194746, 0.1524626577443015], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3448381005593384, 1.038388007476782, 0.6895574663917973, 0.11840781042679896]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [null, null], "lines": [[355, 360.0, 714.0, 537.0, 59.3333333333333, -1.918939270858877, 1.9405471167181165, -0.20719542806437505, 0.04928557360737409], [229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -1.4070105009864498, 47.75954885235003, 10.751728776827333, 6.163933092107861], [355, 360.0, 714.0, 537.0, 59.3333333333333, -1.484442646711992, 21.605436431923696, 7.361272047236564, 2.772474416262139], [355, 360.0, 714.0, 537.0, 59.3333333333333, -22.924007957253234, 1.460596922189361, -12.32975670858069, -4.692049881822165]], "collections": [], "values": [], "value_scales": [], "patches": [[5, 0.0, 1.0, 0.4, -0.1, -2.5, 2.5, -0.5, 0.5]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it; command: pytest tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -0.4338029343895021, 1.1465285643471739, 0.5889262388612347, 0.21666407436937352], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3490235836234686, 1.1419097019257105, 0.7477359338499479, 0.14166989611442665], [229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -0.4265033075777118, 1.313447248721229, 0.6301067940684203, 0.23914690075514713], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3458801527364139, 1.231481555070155, 0.7789498734194746, 0.1524626577443015], [355, 360.0, 714.0, 537.0, 59.3333333333333, 0.3448381005593384, 1.038388007476782, 0.6895574663917973, 0.11840781042679896], [3, 265.0, 550.0, 378.3333333333333, 95.0, -0.31908460569227026, 0.7999405641321764, 0.20445299655694324, 0.3730083899414822]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [null, null], "lines": [[355, 360.0, 714.0, 537.0, 59.3333333333333, -1.918939270858877, 1.9405471167181165, -0.20719542806437505, 0.04928557360737409], [229, 258.0, 714.0, 486.0000000000001, 76.66666666666664, -1.4070105009864498, 47.75954885235003, 10.751728776827333, 6.163933092107861], [355, 360.0, 714.0, 537.0, 59.3333333333333, -1.484442646711992, 21.605436431923696, 7.361272047236564, 2.772474416262139], [355, 360.0, 714.0, 537.0, 59.3333333333333, -22.924007957253234, 1.460596922189361, -12.32975670858069, -4.692049881822165]], "collections": [], "values": [], "value_scales": [], "patches": [[5, 0.0, 1.0, 0.4, -0.1, -2.5, 2.5, -0.5, 0.5]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -410,6 +410,26 @@ L 461.235771 91.311063
 L 461.235771 91.311063 
 " clip-path="url(#pc0b7a55f4c)" style="fill: none; stroke: #a8d4e8; stroke-width: 2.2; stroke-linecap: square"/>
    </g>
+   <g id="line2d_35">
+    <defs>
+     <path id="m0f97fe0353" d="M 0 3.5 
+C 0.928211 3.5 1.81853 3.131218 2.474874 2.474874 
+C 3.131218 1.81853 3.5 0.928211 3.5 0 
+C 3.5 -0.928211 3.131218 -1.81853 2.474874 -2.474874 
+C 1.81853 -3.131218 0.928211 -3.5 0 -3.5 
+C -0.928211 -3.5 -1.81853 -3.131218 -2.474874 -2.474874 
+C -3.131218 -1.81853 -3.5 -0.928211 -3.5 0 
+C -3.5 0.928211 -3.131218 1.81853 -2.474874 2.474874 
+C -1.81853 3.131218 -0.928211 3.5 0 3.5 
+z
+" style="stroke: #e0a32e"/>
+    </defs>
+    <g clip-path="url(#pc0b7a55f4c)">
+     <use xlink:href="#m0f97fe0353" x="137.977684" y="228.175133" style="fill-opacity: 0; stroke: #e0a32e"/>
+     <use xlink:href="#m0f97fe0353" x="177.575" y="182.644843" style="fill-opacity: 0; stroke: #e0a32e"/>
+     <use xlink:href="#m0f97fe0353" x="343.163775" y="115.351981" style="fill-opacity: 0; stroke: #e0a32e"/>
+    </g>
+   </g>
    <g id="patch_3">
     <path d="M 116.523138 248.549471 
 L 116.523138 54.77072 
@@ -432,12 +452,12 @@ z
    </g>
    <g id="matplotlib.axis_3">
     <g id="xtick_6">
-     <g id="line2d_35">
+     <g id="line2d_36">
       <path d="M 163.175976 358.54726 
 L 163.175976 261.657885 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_36">
+     <g id="line2d_37">
       <g>
        <use xlink:href="#m2e974000b8" x="163.175976" y="358.54726" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -447,12 +467,12 @@ L 163.175976 261.657885
      </g>
     </g>
     <g id="xtick_7">
-     <g id="line2d_37">
+     <g id="line2d_38">
       <path d="M 235.171096 358.54726 
 L 235.171096 261.657885 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_38">
+     <g id="line2d_39">
       <g>
        <use xlink:href="#m2e974000b8" x="235.171096" y="358.54726" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -462,12 +482,12 @@ L 235.171096 261.657885
      </g>
     </g>
     <g id="xtick_8">
-     <g id="line2d_39">
+     <g id="line2d_40">
       <path d="M 307.166215 358.54726 
 L 307.166215 261.657885 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_40">
+     <g id="line2d_41">
       <g>
        <use xlink:href="#m2e974000b8" x="307.166215" y="358.54726" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -477,12 +497,12 @@ L 307.166215 261.657885
      </g>
     </g>
     <g id="xtick_9">
-     <g id="line2d_41">
+     <g id="line2d_42">
       <path d="M 379.161335 358.54726 
 L 379.161335 261.657885 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_42">
+     <g id="line2d_43">
       <g>
        <use xlink:href="#m2e974000b8" x="379.161335" y="358.54726" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -492,12 +512,12 @@ L 379.161335 261.657885
      </g>
     </g>
     <g id="xtick_10">
-     <g id="line2d_43">
+     <g id="line2d_44">
       <path d="M 451.156454 358.54726 
 L 451.156454 261.657885 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_44">
+     <g id="line2d_45">
       <g>
        <use xlink:href="#m2e974000b8" x="451.156454" y="358.54726" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -512,12 +532,12 @@ L 451.156454 261.657885
    </g>
    <g id="matplotlib.axis_4">
     <g id="ytick_18">
-     <g id="line2d_45">
+     <g id="line2d_46">
       <path d="M 116.523138 325.57679 
 L 477.650658 325.57679 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_46">
+     <g id="line2d_47">
       <g>
        <use xlink:href="#m2f46859ac6" x="116.523138" y="325.57679" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -527,12 +547,12 @@ L 477.650658 325.57679
      </g>
     </g>
     <g id="ytick_19">
-     <g id="line2d_47">
+     <g id="line2d_48">
       <path d="M 116.523138 263.270043 
 L 477.650658 263.270043 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke: #1a2230; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
-     <g id="line2d_48">
+     <g id="line2d_49">
       <g>
        <use xlink:href="#m2f46859ac6" x="116.523138" y="263.270043" style="fill: #9fb0be; stroke: #9fb0be; stroke-width: 0.8"/>
       </g>
@@ -554,7 +574,7 @@ L 116.523138 322.461453
 z
 " clip-path="url(#p9ee229cb61)" style="fill: #f2f5f7; opacity: 0.2"/>
    </g>
-   <g id="line2d_49">
+   <g id="line2d_50">
     <path d="M 206.373048 326.534817 
 L 209.252853 326.603183 
 L 212.132657 326.463649 
@@ -603,7 +623,7 @@ L 461.235771 326.895072
 L 461.235771 326.895072 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke-dasharray: 2.2,3.63; stroke-dashoffset: 0; stroke: #e23d28; stroke-width: 2.2"/>
    </g>
-   <g id="line2d_50">
+   <g id="line2d_51">
     <path d="M 132.938026 323.464584 
 L 135.81783 324.81419 
 L 137.257733 324.986286 
@@ -698,7 +718,7 @@ L 461.235771 267.176518
 L 461.235771 267.176518 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke-dasharray: 8.14,3.52; stroke-dashoffset: 0; stroke: #e0a32e; stroke-width: 2.2"/>
    </g>
-   <g id="line2d_51">
+   <g id="line2d_52">
     <path d="M 206.373048 327.426606 
 L 212.132657 325.169293 
 L 215.012462 324.02917 
@@ -749,7 +769,7 @@ L 461.235771 298.653501
 L 461.235771 298.653501 
 " clip-path="url(#p9ee229cb61)" style="fill: none; stroke-dasharray: 14.08,3.52,2.2,3.52; stroke-dashoffset: 0; stroke: #57c08a; stroke-width: 2.2"/>
    </g>
-   <g id="line2d_52">
+   <g id="line2d_53">
     <path d="M 206.373048 327.720814 
 L 213.57256 325.556126 
 L 215.012462 325.176688 
@@ -805,7 +825,7 @@ L 477.650658 358.54726
    </g>
   </g>
   <g id="legend_1">
-   <g id="line2d_53">
+   <g id="line2d_54">
     <path d="M 13 18.415 
 L 27.5 18.415 
 L 42 18.415 
@@ -814,7 +834,7 @@ L 42 18.415
    <g id="text_13">
     <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="53.6" y="23.49" transform="rotate(-0 53.6 23.49)">PALEOS table</text>
    </g>
-   <g id="line2d_54">
+   <g id="line2d_55">
     <path d="M 13 39.2225 
 L 27.5 39.2225 
 L 42 39.2225 
@@ -823,7 +843,7 @@ L 42 39.2225
    <g id="text_14">
     <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="53.6" y="44.2975" transform="rotate(-0 53.6 44.2975)">AQUA Eq. 23</text>
    </g>
-   <g id="line2d_55">
+   <g id="line2d_56">
     <path d="M 177.194375 18.415 
 L 191.694375 18.415 
 L 206.194375 18.415 
@@ -832,7 +852,7 @@ L 206.194375 18.415
    <g id="text_15">
     <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="217.794375" y="23.49" transform="rotate(-0 217.794375 23.49)">IAPWS R14-08</text>
    </g>
-   <g id="line2d_56">
+   <g id="line2d_57">
     <path d="M 177.194375 39.0775 
 L 191.694375 39.0775 
 L 206.194375 39.0775 
@@ -841,7 +861,7 @@ L 206.194375 39.0775
    <g id="text_16">
     <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="217.794375" y="44.1525" transform="rotate(-0 217.794375 44.1525)">Frank et al. (2004)</text>
    </g>
-   <g id="line2d_57">
+   <g id="line2d_58">
     <path d="M 370.071563 18.415 
 L 384.571563 18.415 
 L 399.071563 18.415 
@@ -849,6 +869,14 @@ L 399.071563 18.415
    </g>
    <g id="text_17">
     <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="410.671563" y="23.49" transform="rotate(-0 410.671563 23.49)">Lin et al. (2004)</text>
+   </g>
+   <g id="line2d_59">
+    <g>
+     <use xlink:href="#m0f97fe0353" x="384.571563" y="39.0775" style="fill-opacity: 0; stroke: #e0a32e"/>
+    </g>
+   </g>
+   <g id="text_18">
+    <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: start; fill: #e9eef2" x="410.671563" y="44.1525" transform="rotate(-0 410.671563 44.1525)">IAPWS Table 3</text>
    </g>
   </g>
  </g>

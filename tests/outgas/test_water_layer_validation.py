@@ -22,6 +22,7 @@ from ._water_layer_helpers import R_EARTH, excerpt, iapws_melting_pressure, wate
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 DATA = Path(__file__).parents[1] / 'validation' / 'data' / 'water_layer'
+IAPWS_TABLE_3 = ([265.0, 320.0, 550.0], [0.479640, 1.35676, 6.30871])  # [K], [GPa]
 G_EARTH = 6.6743e-11 * 5.9722e24 / R_EARTH**2  # [m s-2]
 
 
@@ -59,10 +60,10 @@ def _simon(T, P0, a, c):
 def test_iapws_function_gives_the_check_values_of_the_release():
     """IAPWS R14-08(2011), Table 3 (p. 7): 479.640 MPa at 265 K, 1356.76 MPa at 320 K and
     6308.71 MPa at 550 K, to 1e-5. The ice VI equation used at 265 K misses by more than 1 %."""
-    P = iapws_melting_pressure([265.0, 320.0, 550.0]) / 1e6
-    np.testing.assert_allclose(P, [479.640, 1356.76, 6308.71], rtol=1e-5)
+    P = iapws_melting_pressure(IAPWS_TABLE_3[0]) / 1e9
+    np.testing.assert_allclose(P, IAPWS_TABLE_3[1], rtol=1e-5)
     ice_VI = 632.4 * (1.0 - 1.07476 * (1.0 - (265.0 / 273.31) ** 4.6))
-    assert abs(ice_VI / P[0] - 1.0) > 0.01
+    assert abs(ice_VI / 1e3 / P[0] - 1.0) > 0.01
 
 
 @pytest.mark.reference_pinned
@@ -99,6 +100,7 @@ def test_melting_line_of_the_table_is_the_line_that_built_it(validation_plot):
         for label, (t, law, style) in curves.items():
             (h,) = ax.semilogy(t, law(t) / 1e9, style, label=label)
             low.plot(t, 100 * (law(t) / line(t) - 1), style, color=h.get_color())
+        ax.semilogy(*IAPWS_TABLE_3, 'o', mfc='none', color='C2', label='IAPWS Table 3')
         low.axhspan(-2.5, 2.5, alpha=0.2, lw=0)
         ax.set_ylabel('Melting pressure [GPa]')
         low.set_ylabel('Difference to\nthe table [%]')
@@ -151,7 +153,7 @@ def test_melting_line_obeys_clapeyron_with_the_table(validation_plot):
         fig, (ax, low) = _axes()
         ax.plot(T, entropy / 1e3, label='from the entropies')
         ax.plot(T, volume / 1e3, 'o', mfc='none', label='from the densities and the line')
-        low.plot(T, 100 * (volume / entropy - 1), 'o', mfc='none')
+        low.plot(T, 100 * (volume / entropy - 1), 'C1o', mfc='none')
         low.axhspan(-5, 5, alpha=0.2, lw=0)
         low.set_ylim(-9, 9)
         ax.set_ylabel(r'Latent heat [kJ kg$^{-1}$]')
@@ -186,10 +188,10 @@ def test_shell_of_constant_density_matches_its_closed_form(validation_plot):
         ax.loglog(depth / 1e3, exact, label='closed form')
         ax.loglog(depth / 1e3, mass, 'o', mfc='none', label='code')
         ax.loglog(depth / 1e3, plane, '--', label='plane formula')
-        low.semilogx(depth / 1e3, 100 * np.round(mass / exact - 1, 10), 'o', mfc='none')
+        low.semilogx(depth / 1e3, 100 * np.round(mass / exact - 1, 10), 'C1o', mfc='none')
         low.semilogx(depth / 1e3, 100 * (plane / exact - 1), '--', color='C2')
-        ax.set_ylabel('Water above the rock [kg]')
-        low.set_ylabel('Difference to the\nclosed form [%]')
+        ax.set_ylabel('Water [kg]')
+        low.set_ylabel('Difference [%]')
         low.set_xlabel('Depth of the water [km]')
         return _finish(fig, ax, 3)
 
@@ -203,26 +205,29 @@ def _first_ice(table, P_gas, T_surf, gravity):
     return above[-1], depth[-1]
 
 
-def _iapws_line(table):
-    """``table`` with the IAPWS melting line in place of its own."""
-    T = np.linspace(257.0, 714.0, 915)
-    return dataclasses.replace(table, line_T=T, line_P=iapws_melting_pressure(T))
+def _nakayama_line(table):
+    """``table`` with the melting line of ice VI and VII that Nakayama et al. (2019) use, their
+    Eq. 5 and Table 1 (p. 4) from Dunaeva et al. (2010), 0.64 to 12 GPa."""
+    P = np.geomspace(6.4e3, 1.2e5, 600)  # [bar]
+    VI = 4.2804 - 0.0013 * P + 21.8756 * np.log(P) + 1.0018 / P + 1.0785 * np.sqrt(P)
+    VII = -1355.42 + 0.0018 * P + 167.0609 * np.log(P) - 0.6633 / P
+    return dataclasses.replace(table, line_T=np.where(P < 22160.0, VI, VII), line_P=1e5 * P)
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_water_for_ice_matches_nakayama_2019(validation_plot):
     """Nakayama et al. (2019), Fig. 1: water mass that brings the first ice below an ocean of
-    constant temperature on the Earth, to 5 % from 276 to 390 K. From there to 398 K the line
-    of the table is 8 to 9 % below the IAPWS line and the mass 4 to 6 % low; with the IAPWS
-    line the whole curve agrees to 5 %. An adiabatic ocean needs 1.5 to 2.5 times the water."""
+    constant temperature on the Earth, to 5 % from 276 to 390 K and 6 % to 398 K. With the
+    melting line of the paper in place of the line of the table the whole curve agrees to 3 %.
+    An adiabatic ocean needs 1.5 to 2.5 times the water."""
     paper = pd.read_csv(DATA / 'nakayama2019_fig1.csv', comment='#')
     T, M = paper['T_K'].to_numpy(float), paper['M_ocean_vector'].to_numpy()
     np.testing.assert_allclose(paper['M_ocean_pixels'], M, rtol=0.005)
     # an entropy equal to the temperature turns the isentrope into an isotherm
     table = water()
     cold = dataclasses.replace(table, s_liquid=np.broadcast_to(table.T, table.s_liquid.shape))
-    runs = {'table': cold, 'IAPWS line': _iapws_line(cold), 'adiabat': table}
+    runs = {'table': cold, 'paper line': _nakayama_line(cold), 'adiabat': table}
     code = {
         key: np.array(
             [
@@ -235,14 +240,14 @@ def test_water_for_ice_matches_nakayama_2019(validation_plot):
     }
     np.testing.assert_allclose(code['table'][T <= 390], M[T <= 390], rtol=0.05)
     np.testing.assert_allclose(code['table'], M, rtol=0.06)
-    np.testing.assert_allclose(code['IAPWS line'], M, rtol=0.05)
+    np.testing.assert_allclose(code['paper line'], M, rtol=0.03)
     assert np.all((code['adiabat'] > 1.5 * M[:16]) & (code['adiabat'] < 2.5 * M[:16]))
 
     def figure():
         fig, (ax, low) = _axes()
         ax.plot(T, M, lw=2.5, label='Nakayama et al. (2019)')
         for (key, style), label in zip(
-            (('table', 'o'), ('IAPWS line', '^')), ('code', 'code with the IAPWS line')
+            (('table', 'o'), ('paper line', '^')), ('code', 'code, line of the paper')
         ):
             (h,) = ax.plot(T, code[key], style, mfc='none', label=label)
             low.plot(T, 100 * (code[key] / M - 1), style, mfc='none', color=h.get_color())
