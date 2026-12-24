@@ -130,14 +130,14 @@ def _figure(age, power, paper_error, hand_error):
     import matplotlib.pyplot as plt
 
     fig, (top, low) = plt.subplots(
-        2, 1, figsize=(6, 5.8), sharex=True, height_ratios=(3, 2), layout='constrained'
+        2, 1, figsize=(6.6, 6.4), sharex=True, height_ratios=(3, 2), layout='constrained'
     )
-    line = np.linspace(0.05, TODAY, 120)
+    line = np.linspace(0.05, TODAY, 40)
     # Rounded values keep the files equal between platforms.
     paper = np.round(_heating(MCDONOUGH, line) * PAPER_MASS / 1e12, 1)
     top.plot(line, paper, '-', color='C0', label='McDonough et al. (2020)')
     today = {'fmt': 'D', 'color': 'C2', 'mfc': 'none', 'capsize': 4}
-    top.errorbar(TODAY, 19.9, 3.0, label='as printed in the paper for today', **today)
+    top.errorbar(TODAY, 19.9, 3.0, label='printed there for today', **today)
     top.plot(age, np.round(power / 1e12, 1), 'o', color='C1', mfc='none', label='PROTEUS')
     low.plot(
         age,
@@ -145,7 +145,7 @@ def _figure(age, power, paper_error, hand_error):
         'o',
         color='C0',
         mfc='none',
-        label='McDonough et al. (2020)',
+        label='published budget',
     )
     low.plot(
         age,
@@ -158,14 +158,17 @@ def _figure(age, power, paper_error, hand_error):
     for limit, color in ((PAPER_RTOL, 'C0'), (HAND_RTOL, 'C3')):
         for sign in (-1, 1):
             low.axhline(sign * 100 * limit, color=color, lw=0.8)
-    top.set(ylabel='radiogenic power [TW]', ylim=(0, None))
-    low.set(xlabel='age of the star [Gyr]', ylabel='PROTEUS less answer [%]')
+    top.set(ylabel='power [TW]', ylim=(0, None))
+    low.set(xlabel='age of the star [Gyr]', ylabel='difference [%]')
     fig.canvas.draw()
-    for ax in (top, low):
-        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False, ncol=2)
+    for ax, columns in ((top, 1), (low, 2)):
+        legend = ax.legend(
+            loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False, ncol=columns
+        )
         fig.canvas.draw()
         box = legend.get_window_extent()
         assert box.y0 >= ax.bbox.y1 and 0 < box.x0 and box.x1 < fig.bbox.x1
+    assert top.yaxis.label.get_window_extent().y0 > low.yaxis.label.get_window_extent().y1
     return fig
 
 

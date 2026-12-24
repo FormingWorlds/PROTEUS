@@ -134,7 +134,7 @@ Skip the 4 initialisation rows.
 Also skip any row where Zalmoxis updates the structure after Aragog calculates the flux.
 On such a row, the model time `Time` equals the time of the last structure update `struct_ref_time`, both in years.
 On the remaining rows, `R_int` in metres is the radius at the top of the Aragog mesh.
-Multiply `F_radio` in W m$^{-2}$ by $4\pi R_\mathrm{int}^2$ to recover the [radiogenic power](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) in W.
+Multiply `F_radio` in W m$^{-2}$ by $4\pi R_\mathrm{int}^2$ to recover the [radiogenic power](../Validation/interior_energetics/aragog.md#the-radiogenic-power-is-that-of-the-silicate-earth) in W.
 Run this check from the PROTEUS directory.
 It prints nothing when the relative difference is at most $10^{-9}$ on every selected row.
 

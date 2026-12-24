@@ -3,7 +3,7 @@
 ## What this page checks
 
 The first 4 cases check how the mixing length sets the heat flux out of the core (`interior_energetics.mixing_length`).
-The last case checks the [radiogenic flux](#radiogenic-power-and-surface-flux) that enters the radiative equilibrium test.
+The last case checks the [radiogenic power](#the-radiogenic-power-is-that-of-the-silicate-earth) of the mantle against a published budget of the Earth.
 
 The mixing length sets how far mantle rock moves before it mixes with its surroundings.
 We check whether heat leaves a hot core under a convecting mantle on meshes of different resolutions.
@@ -41,7 +41,7 @@ The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of ea
 The 4 mixing-length tests read this file.
 When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
 The radiogenic power test uses `input/dummy.toml` with Aragog and PALEOS v2.
-It runs PROTEUS from the initial state and from 2 restarts.
+It takes the structure from Zalmoxis and runs PROTEUS 5 times for about 150 years, each time from another age of the star.
 The table lists the 5 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
@@ -50,7 +50,7 @@ The table lists the 5 `reference_pinned` tests on this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
-| `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power` | Bower et al. (2018)[^cite-bower2018] Eq. 1 and radioactive decay | Compare the cell integral with the power and the flux times area on every row to relative $10^{-9}$. | 2026-12-20 |
+| `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth` | McDonough et al. (2020)[^cite-mcdonough2020] Table 3; Ruedas (2017)[^cite-ruedas2017] Table 2 | Radiogenic power at 5 ages from 0.1 to 4.5 billion years: within 2 % of the published budget and within 0.3 % of the hand calculation. | 2026-12-24 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
 
@@ -160,7 +160,7 @@ A pass means exactly this pattern: the 2 meshes of 80 nodes lose the heat flux f
 
 **Known limit.**
 The `constant` length departs from published models, because it does not go to 0 at the boundaries.
-Abe (1997)[^cite-abe1997] and Bower et al. (2018) use the distance to the nearest boundary as the mixing length; Bower et al. (2018) take a constant length only in their simplified model: 1/4 of the planetary radius.
+Abe (1997)[^cite-abe1997] and Bower et al. (2018)[^cite-bower2018] use the distance to the nearest boundary as the mixing length; Bower et al. (2018) take a constant length only in their simplified model: 1/4 of the planetary radius.
 For the Earth this is about half the thickness of the mantle, so about twice the length of `constant`.
 Tachinami et al. (2011)[^cite-tachinami2011] use 0.82 times this distance, and Wagner et al. (2019)[^cite-wagner2019] calibrate a profile that also goes to 0 at both boundaries.
 The Aragog issue [#113](https://github.com/FormingWorlds/aragog/issues/113) tracks a CMB treatment for `nearest`.
@@ -249,63 +249,44 @@ The run without the key and the reference run resolve to the same configuration,
     - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
 
-## Radiogenic power and surface flux
+## The radiogenic power is that of the silicate Earth
 
-**Why this check exists.** The structure model and the interior solver can assign different masses to the same shell.
-A heat source in watts per kilogram then gives different powers.
+**Why this check exists.** The heat of radioactive decay depends on the mass of the silicate, on the amounts of K, Th and U in it, and on the decay data. An interior solver that gives its cells a wrong mass, or applies the amounts at a wrong age, heats the mantle too much or too little. The run shows no error.
 
-**What it tests.** A coupled run uses Aragog with the PALEOS v2 tables and the dummy structure. It has no tides or lid.
-The test checks whether the power still agrees with the cell integral after a restart.
-It compares an uninterrupted run with 2 restarts, with and without the saved entropy gradient at the core boundary.
-It records the radius $R$ in metres at the top of the solver mesh before any structure update.
-On every row, including initialisation, the radiogenic flux `F_radio` in W m$^{-2}$ times $4\pi R^2$ must give `Q_radio_W` in watts.
+**What it tests.** 5 short runs of 1 Earth mass use the Aragog solver and the Zalmoxis structure. They start when the star is 0.1, 1, 2, 3 and 4.5 billion years old. The silicate holds 280 mg/kg of K, 0.0754 mg/kg of Th and 0.020 mg/kg of U at 4.567 billion years, the age of the Earth today. The power `Q_radio_W` of each row must agree with 2 answers from published tables. No number in the answers comes from the PROTEUS source.
 
-**How we know the right answer.** Equation 1 of Bower et al. (2018) gives the source as the volume integral of density times heat production per kilogram.
-The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the recorded end time $t$ of each solve.
-The test calculates this rate independently of Aragog.
-For each cell $i$, Aragog supplies the density $\rho_i$ and the radii that enclose its volume $V_i$.
-The last initialisation solve ends at 0 yr, but its row shows 1 yr.
-A separate test checks the rate at the actual end of each solve.
-Multiply the sum of $\rho_i V_i$ by $H(t)$ to obtain the expected power.
+**How we know the right answer.** Each kilogram of silicate gives the heat
 
-**Why it matters.** The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) compares atmospheric heat loss with interior heat production.
-An error in the radiogenic flux can change the step size or the time at which the run stops.
+$$H(t) = \sum_i \frac{C_i X_i N_\mathrm{A}}{m_i}\,\frac{\ln 2}{T_i}\,E_i\,2^{(t_0 - t)/T_i},$$
 
-![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
-![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
+in W kg$^{-1}$. Here $C_i$ is the mass of the element per kilogram of silicate, $m_i$ the molar mass of the element and $N_\mathrm{A}$ the Avogadro constant. $X_i$ is the fraction of its atoms that are nuclide $i$, $T_i$ is the half-life, and $E_i$ is the heat of 1 decay. The neutrinos leave the planet, so $E_i$ does not count their energy. The age is $t$, and the amounts are those at the age $t_0$, 4.567 billion years. The power is $H$ times the silicate mass.
 
-**How to read the plot.** The graph shows radiogenic power in terawatts ($10^{12}$ W) against model time in years for the uninterrupted run.
-Several initialisation rows share time zero.
-The circles show the sum over cells.
-The test compares the reported power with this sum and the flux times area with the reported power.
-Each comparison has a relative tolerance of $10^{-9}$.
-The squares use the same rate with the structural mantle mass.
-At the first point, the cell integral gives 108.46 TW and the structural mass gives 132.35 TW.
-This difference reflects the choice of mass, while the table below compares 2 ways to evaluate density on the same cells.
+- The first answer takes all numbers from Table 3 of McDonough et al. (2020)[^cite-mcdonough2020]: amounts, decay data and the silicate mass of the Earth, $4.042 \times 10^{24}$ kg. They give 19.8 TW today for K, Th and U ($1$ TW is $10^{12}$ W). The paper prints 19.9 ± 3.0 TW, which includes a small part from Rb and Sm.
+- The second answer takes the decay data from Table 2 of Ruedas (2017)[^cite-ruedas2017], which PROTEUS uses too. The silicate mass follows by hand: the planet mass, $5.972 \times 10^{24}$ kg, times 1 less the core fraction of 0.325.
 
-**Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
-The 1 Earth mass snapshots below use PALEOS v1 with a fixed Zalmoxis structure, a grey atmosphere and no tides.
-The 3 Earth mass snapshots come from a separate run with two-phase tables of unknown version.
-The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
-The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
-The table gives the absolute difference as a percentage of the power from the table density.
-The melt fraction refers to the whole mantle.
-The last column compares the sums over all cells.
+The first answer is independent of PROTEUS but uses other data, so its limit is 2 %. The second has the same data and finds smaller errors. Its limit is 0.3 %, the largest error of the planet mass that PROTEUS accepts from the structure solve.
 
-| Mass (Earth masses) | Melt fraction (%) | Largest cell difference (%) | Total power difference (%) |
-| ---: | ---: | ---: | ---: |
-| 1 | 49.48 | 0.000067 | 0.000002 |
-| 1 | 4.88 | 0.002947 | 0.001203 |
-| 3 | 49.79 | 0.000802 | 0.000151 |
-| 3 | 4.99 | 0.001046 | 0.000505 |
+**Why it matters.** Radiogenic heat slows the cooling of the mantle. The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) also compares the heat that the planet loses with the heat that decay supplies. A wrong power changes the cooling rate and the time at which this balance is reached.
+
+![Radiogenic power against the age of the star, and the difference of PROTEUS to the 2 answers](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
+![Radiogenic power against the age of the star, and the difference of PROTEUS to the 2 answers](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
+
+**How to read the plot.** The upper panel shows the power in TW against the age of the star. The line is the answer from McDonough et al. (2020), and the circles are the last rows of the 5 runs. The diamond with the error bar is the value that the paper prints for today.
+The lower panel shows by how many per cent PROTEUS differs from each answer. Circles compare with McDonough et al. (2020) and must lie between the 2 outer lines. Squares compare with the hand calculation and must lie between the 2 inner lines.
+The circles fall from 1.6 % at 0.1 billion years to 0.3 % at 4.5 billion years, while the squares stay at 0.
+
+**Known limit.** The papers use different half-lives of $^{40}$K: 1.248 billion years in Ruedas (2017) and 1.262 billion years in McDonough et al. (2020). With the shorter half-life, more of the $^{40}$K decays per year, and more of it was there in the past. This is why PROTEUS lies above McDonough et al. (2020), most of all at early ages.
+The test cannot find an error in a number that both papers share. It compares the total power, not where in the mantle the heat is released. The mantle of these runs holds almost no water.
 
 ??? info "Test details"
-    - Reference: $Q = H(t)\sum_i \rho_i V_i$ from Bower et al. (2018) Eq. 1 and $F = Q/(4\pi R^2)$.
-    - Tolerance: relative $10^{-9}$ for power and flux. The structural estimate must differ by more than 0.1% on at least 1 row. The plot shows powers to the nearest 0.01 TW, while the test compares unrounded values.
-    - Test id: `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`
-    - Command: `pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots`
+    - Reference: McDonough et al. (2020), Table 3, and Ruedas (2017), Table 2, with the formula above.
+    - Tolerance: 2 % to McDonough et al. (2020) and 0.3 % to the hand calculation, on each row of each run.
+    - Test id: `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth`
+    - Command: `pytest tests/integration/test_slow_radiogenic_power.py --validation-plots`
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-mcdonough2020]: W. F. McDonough, O. Šrámek, S. A. Wipperfurth, *[Radiogenic power and geoneutrino luminosity of the Earth and other terrestrial bodies through time](https://doi.org/10.1029/2019GC008865)*, Geochemistry, Geophysics, Geosystems, 21, e2019GC008865, 2020. [SciX](https://scixplorer.org/abs/arXiv:1912.04655/abstract).
+[^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530-3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-tachinami2011]: C. Tachinami, H. Senshu, S. Ida, *[Thermal evolution and lifetime of intrinsic magnetic fields of super-Earths in habitable zones](https://doi.org/10.1088/0004-637X/726/2/70)*, The Astrophysical Journal, 726, 70, 2011. [SciX](https://scixplorer.org/abs/2011ApJ...726...70T/abstract).
 [^cite-wagner2019]: F. W. Wagner, A.-C. Plesa, A. B. Rozel, *[Calibrating mixing-length theory for thermal convection in rocky planets](https://doi.org/10.1093/gji/ggy543)*, Geophysical Journal International, 217, 75-89, 2019. [SciX](https://scixplorer.org/abs/2019GeoJI.217...75W/abstract).

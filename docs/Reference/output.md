@@ -1351,6 +1351,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
 Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
 The heated mass of a full shell is its density times its volume.
+In Aragog this is the density of the structure, so the shells add up to `M_mantle`.
 With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
 

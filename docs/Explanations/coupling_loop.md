@@ -533,8 +533,7 @@ Aragog then reports zero tidal power even if the orbit module supplies tidal rat
 With `heat_tidal = true`, Aragog uses the latest tidal rates during initialisation.
 These rates can give nonzero power even when a step lasts zero seconds and adds no energy.
 Each shell contributes its rate in W kg$^{-1}$ times its [heated mass](../Reference/output.md#heat-sources-in-aragog-and-spider) in kg.
-At fixed shell volume, a rise in density increases this mass.
-The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) can then rise even as the rate per kilogram decays.
+In Aragog this mass stays the same until the structure changes, so the [radiogenic power](../Validation/interior_energetics/aragog.md#the-radiogenic-power-is-that-of-the-silicate-earth) falls as the isotopes decay.
 
 For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
 These include the step integrals of radiogenic and tidal power, `step_dE_Q_radio_J` and `step_dE_Q_tidal_J`, in J.
