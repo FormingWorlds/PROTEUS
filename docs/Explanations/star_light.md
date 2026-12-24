@@ -57,7 +57,7 @@ The total light does not wait for a new spectrum: `F_ins` follows the track at e
 
 A star of 1 solar mass gets about 20 new spectra between 3 and 100 Myr. Each one is a file `data/<time>.sflux` ([format and size](../Reference/output.md#stellar-spectrum-files)).
 
-The first 2 conditions are `mors.StarLight.outdated`. They follow the visible surface and not the X-ray and extreme-ultraviolet light, which can change by a factor of 10 in the meantime. The escape modules do not depend on this: they get `F_xuv` from the track whenever `F_ins` is updated. VULCAN reads this light from the file, so set a shorter `params.dt.starspec` for the photochemistry of a young star.
+The first 2 conditions are `mors.StarLight.outdated`. They follow the visible surface and not the X-ray and extreme-ultraviolet light. With the default `starspec`, the X-ray light of the tracks changes by up to 56 % between 2 spectra, for stars of 0.1 to 1.2 solar masses. The escape modules do not depend on this: they get `F_xuv` from the track whenever `F_ins` is updated. VULCAN reads this light from the file, so a shorter `params.dt.starspec` gives a smaller error there.
 
 ## Accuracy and limits
 
