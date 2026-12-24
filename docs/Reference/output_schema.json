@@ -1974,6 +1974,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "interior_energetics",
         "main loop",
         "utils"

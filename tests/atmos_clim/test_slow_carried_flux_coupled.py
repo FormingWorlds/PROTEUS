@@ -72,7 +72,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     the third filled column since the last converged row."""
     from proteus import Proteus
     from proteus.atmos_clim import agni as A
-    from proteus.atmos_clim.wrapper import ATMOS_REJECTED_CARRY_MAX
+    from proteus.atmos_clim import wrapper as W
     from proteus.interior_energetics.aragog import AragogRunner
     from proteus.utils.coupler import ReadHelpfileFromCSV
     from proteus.utils.data import download_phoenix
@@ -175,12 +175,19 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
 
     filled = [r for r in FILLED_LOOPS if r < len(rows)]
     carried = np.flatnonzero(rows['atm_fluxes_carried'] == 1).tolist()
-    # the other carried rows: the first 3 solves in a row that AGNI rejected, after a converged one
     source = last_converged_row(converged)
     in_a_row = np.arange(len(rows)) - source
     np.testing.assert_array_equal(rows['atm_levels_stale'], in_a_row)
-    rejected = ~converged & (source >= 0) & (in_a_row <= ATMOS_REJECTED_CARRY_MAX)
-    assert carried == np.flatnonzero(rejected | rows.index.isin(filled)).tolist()
+    # the other carried rows: solves in a row that AGNI rejected after a converged one, up to 3,
+    # or up to 30 while the row before carried and T_magma is within 1 K of the converged row
+    T_magma, expected = rows['T_magma'].to_numpy(), []
+    for r in np.flatnonzero(~converged & (source >= 0)):
+        near = abs(T_magma[r] - T_magma[source[r]]) <= W.ATMOS_REJECTED_NEAR_DT
+        near = near and r - 1 in expected
+        limit = W.ATMOS_REJECTED_NEAR_MAX if near else W.ATMOS_REJECTED_CARRY_MAX
+        if r in filled or in_a_row[r] <= limit:
+            expected.append(r)
+    assert carried == expected
     assert np.all(np.isfinite(rows['F_atm']) & (rows['F_atm'] > 0.0))
     dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
@@ -207,7 +214,6 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
         assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # the planet cools on every row from the converged row before the first filled one
-    T_magma = rows['T_magma'].to_numpy()
     assert np.all(np.diff(T_magma[FILLED_LOOPS[0] - 1 :]) < 0.0)
 
     # The plot holds only values that are exact by construction: the T_magma of a coupled run

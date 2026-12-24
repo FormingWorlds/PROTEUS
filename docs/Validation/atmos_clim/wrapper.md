@@ -4,7 +4,7 @@
 
 This page checks what PROTEUS does when the atmosphere returns fluxes that cannot set the energy balance of the planet. The atmosphere model AGNI computes the fluxes of one column of atmosphere, from the surface to the top, with the radiative transfer code SOCRATES, band by band across the spectrum. Where SOCRATES returns a flux that is not a number, AGNI stores 1 W m$^{-2}$ in its place (the fill value). Without a check, the interior then takes a heat flux that no radiation produced. We call such a column an unusable column; a column at the fill value is one kind.
 
-Validation means that we run the code on a case where we know the right answer and check that the code gives it. Case 1 gives the real AGNI a failed steam column and checks the fluxes of the row. Case 2 is a coupled run that shows the effect on the planet. Both are tests in the slow tier of the test suite. Case 3 takes stored solves that did not converge and checks the flux that PROTEUS writes for them; it runs in the unit tier. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+Validation means that we run the code on a case where we know the right answer and check that the code gives it. Case 1 gives the real AGNI a failed steam column and checks the fluxes of the row. Case 2 is a coupled run that shows the effect on the planet. These 2 cases are tests in the slow tier of the test suite. Case 3 takes stored solves that did not converge and checks the flux that PROTEUS writes for them. Case 4 does the same for 13 rejected solves in a row on a planet that hardly cools. Cases 3 and 4 run in the unit tier. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 The mechanism is explained in [The coupling loop](../../Explanations/coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
@@ -57,7 +57,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 **Why this check exists.** AGNI finds the temperature profile by iteration. When it reaches the iteration limit in all 3 attempts, PROTEUS rejects the solve. The column can still look usable, with a net flux at the top that is far from balance. In 1 stored run of a planet that cools at 16 W m$^{-2}$, 3 rejected solves gave about 7 W m$^{-2}$, and in the next step the interior lost heat at less than half of the rate that the converged rows on both sides give.
 
-**What it tests.** The data are the rows around 90 rejected solves of 26 stored runs: the last converged row, the rejected rows, and the next converged row. These runs kept the own flux of each rejected solve, so the file holds that flux. The test gives the rows to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. That is the flux of the last converged solve for the first 3 rejected solves in a row, and the own flux after that.
+**What it tests.** The data are the rows around 90 rejected solves of 26 stored runs: the last converged row, the rejected rows, and the next converged row. These runs kept the own flux of each rejected solve, so the file holds that flux. The test gives the rows to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. That is the flux of the last converged solve for the first 3 rejected solves in a row. After that it is the own flux, since $T_\mathrm{magma}$ has moved by more than 1 K in the only gap with more than 3 rows.
 
 **How we know the right answer.** The converged rows on both sides give the reference: $F_\mathrm{atm}$ between them, linear in time. The error is the relative difference from this reference. It is an estimate, because the planet of the stored run cooled with the own fluxes between these rows.
 
@@ -75,3 +75,26 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
     - Tolerance: relative 0.15 for each of the 90 rows. The largest error of a carried flux in the data is 0.122.
     - Test id: `tests/atmos_clim/test_nonphysical_column.py::test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours`
     - Command: `pytest tests/atmos_clim/test_nonphysical_column.py -k neighbours --validation-plots`
+
+## A long gap on a slowly cooling planet keeps the last converged flux
+
+**Why this check exists.** In a stored run of a planet of 1.86 Earth masses, AGNI rejected 13 solves in a row at 15.6 Myr. The last converged net flux at the top was 13.7 W m$^{-2}$, and the rejected solves gave between 205 and 216 W m$^{-2}$ or between $-133$ and $-136$ W m$^{-2}$. This run kept these own fluxes. The magma temperature $T_\mathrm{magma}$ then moved up and down by 1 to 7 K per step, although the planet cools by 0.02 K per step at the converged flux. With a limit of 3 rows for the carried flux, the same swings start at the fourth row.
+
+**What it tests.** The test gives the 13 stored solves to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. The stored $T_\mathrm{magma}$ contains the swings, so the test cannot use it. It lowers $T_\mathrm{magma}$ by 0.019 K per row, which is the stored change in the first step after the converged solve, the only step that ran at the converged flux. After 13 rows, $T_\mathrm{magma}$ has moved by 0.24 K, so each row must take the flux of the last converged solve.
+
+**How we know the right answer.** The same planet also ran from a start whose temperature above the liquidus was larger by a factor of 1 + 10$^{-6}$. That run had 2 gaps, of 9 and 7 rejected solves, and converged again after each of them. The 4 converged rows next to these gaps lie between 1672 and 1680 K, on both sides of the swings. They follow 1 straight line $F_\mathrm{atm}(T_\mathrm{magma})$ within 1 %: the converged flux depends on the present magma temperature, and not on the path to it. The value of this line at the $T_\mathrm{magma}$ of each row is the reference.
+
+**Why it matters.** The interior loses $F_\mathrm{atm}$ in the next step. A wrong flux of 214 W m$^{-2}$ removes in 1 step about 16 times the heat that the planet loses, and a negative one heats it.
+
+![Own flux, written flux and reference for 13 rejected solves in a row, and their errors](../../assets/validation/atmos_clim_long_rejected_gap.svg#only-light){ width="80%" }
+![Own flux, written flux and reference for 13 rejected solves in a row, and their errors](../../assets/validation/atmos_clim_long_rejected_gap_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis counts the solves since the last converged one, which is 0. The top panel shows $F_\mathrm{atm}$: the squares are the own fluxes of the rejected solves, the filled circles the flux that PROTEUS writes, and the line the reference. The bottom panel shows the relative error of both fluxes, on a log scale. A pass means that each filled circle lies below the dashed line at 5 %. The error of the written flux grows with each row, because the planet cools away from the last converged state. The errors of the own fluxes are above 1000 %.
+
+**Known limit.** The test does not run the interior, so it does not show that a coupled run stays calm over the gap. The carried flux also does not make AGNI converge. If no solve converges in 30 rows, the next row keeps its own flux.
+
+??? info "Test details"
+    - Reference: the least-squares line $F_\mathrm{atm}(T_\mathrm{magma})$ through the 4 converged rows next to the 2 gaps of the perturbed run (`tests/data/atmos_clim/rejected_solves.csv`, gaps `ray-g4_b-off-p1`).
+    - Tolerance: relative 0.05 for each of the 13 rows; the largest error is 0.026. The 4 converged rows must lie within 0.01 of the line.
+    - Test id: `tests/atmos_clim/test_nonphysical_column.py::test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma`
+    - Command: `pytest tests/atmos_clim/test_nonphysical_column.py -k long_gap_writes --validation-plots`
