@@ -1,0 +1,95 @@
+# Tutorial: ice below a deep ocean (docs/Tutorials/ocean_ice.md).
+# A solid Earth-mass planet with 120 Earth oceans of water below about 100 bar of CO2 cools until
+# its ocean freezes from below. Grey opacities and a prescribed T(p), so that a run takes minutes.
+
+config_version = "3.4"
+
+[params.out]
+    path      = "tutorial_ocean_ice"
+    logging   = "INFO"
+    plot_mod  = "none"
+    write_mod = 1
+
+[params.dt]
+    initial = 1e3
+    minimum = 1e2
+    maximum = 1e5
+
+[params.stop.time]
+    enabled = true
+    maximum = 1.5e6
+
+[params.stop.iters]
+    enabled = true
+    minimum = 3
+    maximum = 100
+
+[params.stop.solid]
+    enabled = false      # the planet starts solid
+
+[params.stop.radeqm]
+    enabled = false
+
+[params.stop.escape]
+    enabled = false
+
+[star]
+    module = "dummy"
+    [star.dummy]
+        radius = 1.0
+
+[orbit]
+    module        = "none"
+    semimajoraxis = 5.0     # [AU]; far enough out to cool below the freezing point of the base
+
+[planet]
+    mass_tot         = 1.0
+    fO2_source       = "user_constant"
+    temperature_mode = "isothermal"
+    tsurf_init       = 420.0
+    volatile_mode    = "elements"
+    [planet.elements]
+        O_mode   = "ic_chemistry"
+        H_mode   = "oceans"
+        H_budget = 120.0
+        C_mode   = "kg"
+        C_budget = 1.4e20
+        N_mode   = "kg"
+        N_budget = 4e18
+        S_mode   = "kg"
+        S_budget = 0.0
+
+[interior_struct]
+    module         = "dummy"
+    core_frac      = 0.55
+    core_frac_mode = "radius"
+
+[interior_energetics]
+    module = "dummy"
+    [interior_energetics.dummy]
+        mantle_tliq = 2700.0
+        mantle_tsol = 1700.0
+
+[outgas]
+    module       = "calliope"
+    fO2_shift_IW = 8           # oxidised, so that the carbon is CO2 and not CH4
+    water_layer  = "report"    # the default: split the condensed water into ocean and ice
+
+[atmos_clim]
+    module     = "agni"
+    surf_state = "fixed"
+    num_levels = 40
+    rayleigh   = false
+    albedo_pl  = 0.3
+    [atmos_clim.agni]
+        spectral_file = "greygas"
+        solve_energy  = false
+        real_gas      = false
+        oceans        = true
+        rainout       = true
+
+[escape]
+    module = "none"
+
+[atmos_chem]
+    module = "none"

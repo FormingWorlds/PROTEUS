@@ -39,7 +39,7 @@ After each atmosphere step `proteus.outgas.water_layer` does 4 steps:
 
 1. It takes the condensed water, `H2O_ocean` times the area of the rock surface. This mass is at most `H2O_kg_atm`, the water outside the interior.
 2. It follows the isentrope from the sea surface down to the melting line.
-3. It lays the water on the rock as a spherical shell. The pressure rises by $\mathrm{d}P = \rho\, g\, \mathrm{d}z$, with the density $\rho$ of the liquid above the top of the ice and of the ice below it. The gravity $g$ is the surface gravity of the row.
+3. It lays the water on the rock as a spherical shell. The pressure rises by $\mathrm{d}P = \rho\, g\, \mathrm{d}z$, with the density $\rho$ of the liquid above the top of the ice and of the ice below it. The ice has its density at the melting line. The gravity $g$ is the surface gravity of the row.
 4. It finds the pressure at the rock at which the shell holds the condensed water, $M = \int 4 \pi r^2 \rho\, \mathrm{d}z$, and adds up the mass above and below the top of the ice.
 
 If the water at the sea surface is ice itself, the whole layer counts as ice directly under the gas.
