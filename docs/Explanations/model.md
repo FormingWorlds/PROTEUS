@@ -506,7 +506,7 @@ With Zalmoxis and Aragog, PROTEUS therefore solves the structure again after the
 2. The re-melt raises the outermost cells that hold the share $f$ of the mantle mass.
 3. The interior moves to the new structure, as at every [structure update](#structure-interior-coupling): each share of the mantle mass keeps its entropy, and the temperature follows from this entropy at the new, higher pressure. The core takes the temperature of the core-mantle boundary, with `core_bc = "core_module"` only when the boundary is hotter.
 4. PROTEUS solves the structure at the temperature of the interior and repeats step 3.
-5. Step 4 repeats until the temperatures that the solve used are within 0.5 % of those of the interior, for the core and for the mantle (mean over the mantle mass of the absolute difference).
+5. Step 4 repeats until the temperatures that the solve used are within 0.5 % of those of the interior, at the top of the core and in the mantle (the relative difference in each cell without its sign, as a mean over the mantle mass).
 
 The output row of the impact holds the state at the end.
 For example, 0.5 Earth masses of rock hit a planet of 1 Earth mass after 6000 yr, and the solve of step 1 gives a radius of 7578 km.
@@ -515,10 +515,12 @@ With $f = 1$ it has 7592 km after 1 new solve, because the core is about 1230 K 
 
 Limits:
 
-- **Number of solves.** The run stops with an error when the temperatures still differ by more than 0.5 % after 3 new solves.
-- **Failed solve.** The planet keeps its last structure, the log gives a warning, and the next step starts again at step 4, until the 0.5 % limit is met. A run without structure updates (`interior_struct.zalmoxis.update_interval = 0`) stops instead.
+- **Number of solves.** The run stops with an error when a new solve fails, or when the temperatures still differ by more than 0.5 % after 3 new solves. The last structure then belongs to a planet with another temperature.
+- **Mesh in radius.** With `interior_energetics.aragog.mass_coordinates = false`, Aragog carries the entropy to a new structure by the share of the mantle volume and not of its mass, at each structure update. The melted share of the new planet is then not exactly $f$.
 - **Surface pressure.** The solves take the surface pressure from before the impact, because outgassing comes later in the time step.
 - **Other modules.** The dummy structure takes no temperature profile, so it needs no new solve. SPIDER and the boundary interior cannot apply an impact.
+
+The functions are on the reference page [`impact_structure`](../Reference/api/interior_energetics_impact_structure.md).
 
 **Where this is checked.** [Structure of the planet after a giant impact](../Validation/interior_energetics/impact_structure.md) on the Validation tab.
 
@@ -608,7 +610,7 @@ PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core 
 | Structure update, Aragog with `core_bc = "core_module"` | live core | the live core temperature |
 | Structure update, any other `core_bc`, or SPIDER | Gaussian core | `T_cmb` of the last output row |
 | Start of the run | Gaussian core | the deepest mantle temperature |
-| Mass added by a giant impact | Gaussian core | `T_cmb` of the last output row (the core temperature before the impact) |
+| Mass added by a giant impact | Gaussian core | `T_cmb` at the end of the time step, before the re-melt |
 | New solve after the re-melt of an impact | Gaussian core | `T_cmb` of the row after the re-melt, at the CMB pressure of the grown planet |
 
 When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve that adds the mass of an impactor, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve that adds the mass of an impactor without a positive `T_cmb` get no core table.
@@ -622,7 +624,7 @@ The [structure comparison with PALEOS v2](../Validation/interior_struct/core_tem
 ### When the core table stops a solve or a run, and when it is ignored
 
 - A solve stops when a core node lies past the table by more than 0.1 of the table pressure range. It also stops when the Zalmoxis result lacks one of its 2 core table outputs, `core_T_used` and `core_T_max_excess`. What PROTEUS does next depends on the solve:
-    - At a structure update, PROTEUS fits a new core table to the structure of the stopped solve and solves once more. This happens for example after an impact that melts a small part of a cooled mantle, because the structure before the update has a fully molten mantle and so a much lower pressure in the core. When the second solve stops too, PROTEUS keeps the previous structure. After 8 failed structure updates in a row, the run stops.
+    - At a structure update with a core node past the table, PROTEUS fits a new core table to the structure of the stopped solve and solves once more. This happens for example after an impact that melts a small part of a cooled mantle, because the structure before the update has a fully molten mantle and so a much lower pressure in the core. When the update still has no structure, PROTEUS keeps the previous one. The run stops after 8 failed structure updates in a row, and at once when the solve after the re-melt of an impact fails.
     - At the start of the run, and when it adds the mass of an impactor, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
 - The run stops when PROTEUS cannot build the core table, for example when the Gaussian core cannot be fitted to the last structure. PROTEUS builds the table before the solve, so this error keeps no earlier structure.
 - The run stops when a core temperature of an accepted solve differs from the table temperature at the node pressure by more than a relative 1e-9, or is not finite, not positive or rises outward.
@@ -632,7 +634,7 @@ The [structure comparison with PALEOS v2](../Validation/interior_struct/core_tem
 
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** The core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant. Neither the structure solve nor the core energy budget uses the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026].
-- **After a giant impact.** The solve that adds the mass of the impactor takes the core temperature before the impact. The new solve after the re-melt takes the core temperature after it. When this new solve fails, the structure keeps the colder core until a repeated solve succeeds (see [the structure of the planet after an impact](#the-structure-of-the-planet-after-an-impact)).
+- **After a giant impact.** The solve that adds the mass of the impactor takes the core temperature before the impact. The new solve after the re-melt takes the core temperature after it (see [the structure of the planet after an impact](#the-structure-of-the-planet-after-an-impact)).
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
 

@@ -222,11 +222,9 @@ class ToyRun:
         monkeypatch.setattr(wrapper, '_clear_jax_caches_after_resolve', lambda *a: None)
         monkeypatch.setattr(wrapper, '_use_superliquidus_adiabat_ic', lambda c: superliquidus)
         monkeypatch.setattr(wrapper, 'evaluate_molten_state', toy_state)
-        for name, toy in (
-            ('_apply_structure_update', self.follow_file),
-            ('_build_helpfile_output', toy_columns),
-        ):
-            monkeypatch.setattr(AragogRunner, name, staticmethod(toy))
+        follow_file = staticmethod(self.follow_file)
+        monkeypatch.setattr(AragogRunner, '_apply_structure_update', follow_file)
+        monkeypatch.setattr(AragogRunner, '_build_helpfile_output', staticmethod(toy_columns))
         monkeypatch.setattr(zal, 'zalmoxis_solver', self.interior_solve)
 
     def set_state(self, table, S):

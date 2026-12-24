@@ -33,8 +33,9 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     """Evaluate the Aragog state on the structure of the row, without a time step.
 
     The structure update of the next interior solve runs on a copy of the solver: it builds the
-    mesh on the structure file and carries the entropy by mantle mass share. The live solver
-    keeps its mesh, its state and its heat ledgers for that solve.
+    mesh on the structure file and carries the entropy by mantle mass share, or by volume share
+    with ``interior_energetics.aragog.mass_coordinates = false``. The live solver keeps its
+    mesh, its state and its heat ledgers for that solve.
 
     Parameters
     ----------

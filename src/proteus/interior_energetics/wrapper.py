@@ -1379,21 +1379,24 @@ def _structure_core_table(
     return structure_core_table(config, hf_row, t_row if t_row > 0 else t_fallback)
 
 
-def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, table, **solve) -> tuple:
+def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, table, **kwargs) -> tuple:
     """Zalmoxis solve on the core ``table``, repeated once where the new core lies past it.
 
     A large change of the mantle temperature, as at a giant impact, moves the core to pressures
     that the structure of the row does not reach. The second table is the Gaussian core fitted
     to the refused structure, through the same temperature at the CMB; a refused structure that
-    gives no such core is a failed solve. ``solve`` holds the other arguments of
+    gives no such core is a failed solve. ``kwargs`` holds the other arguments of
     :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. Returns its two results and the
     core table of the solved structure.
     """
     from proteus.interior_struct.core_temperature import CoreTableRangeError
     from proteus.interior_struct.zalmoxis import zalmoxis_solver
 
+    def solve(table):
+        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **kwargs)
+
     try:
-        solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+        solved = solve(table)
     except CoreTableRangeError as past:
         refused = past.structure
         if refused is None:
@@ -1403,7 +1406,7 @@ def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, table, **sol
             table = _structure_core_table(config, None, refused, t_anchor=table[1][0])
         except ValueError as unfit:
             raise past from unfit
-        solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
+        solved = solve(table)
     return *solved, table
 
 
