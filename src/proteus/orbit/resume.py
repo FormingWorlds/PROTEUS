@@ -18,7 +18,12 @@ from proteus.orbit.hansen import (
     response_bounds,
     snapshot_k_limits,
 )
-from proteus.utils.helper import atomic_target, format_subyear_time
+from proteus.utils.helper import (
+    NETCDF_DIGEST,
+    atomic_target,
+    format_subyear_time,
+    netcdf_digest,
+)
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -117,7 +122,7 @@ def save_orbit(orbit, folder, row, tides, interior):
         ds.createDimension('mode', len(planet.nmk))
         ds.createDimension('index', 3)
         ds.createDimension('cell', len(interior.phi))
-        # A readable header can survive loss of the array data.
+        # A readable header can survive loss of the array data; the digest also finds zeros.
         variable = partial(ds.createVariable, fletcher32=True)
         variable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
         for primary, other in spec.pairs:
@@ -132,6 +137,7 @@ def save_orbit(orbit, folder, row, tides, interior):
             variable(key, 'f8', ('cell',))[:] = getattr(interior, key)
         if spec.evection:
             _write_evection(ds, tides, variable)
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def _write_evection(ds, tides, variable):

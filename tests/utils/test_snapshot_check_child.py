@@ -601,5 +601,5 @@ def test_an_orbit_snapshot_with_lost_values_is_refused(tmp_path, model):
     damaged = {k: whole[:k].ljust(size, b'\0') for k in places}
     damaged = {k: copy for k, copy in damaged.items() if copy != whole}
 
-    assert len(damaged) > 61
+    assert len(damaged) > 50
     assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}

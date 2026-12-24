@@ -619,7 +619,7 @@ NETCDF_DIGEST = 'content_sha256'
 def netcdf_digest(ds) -> str:
     """SHA-256 of the names, types, shapes and stored values of all variables of ``ds``.
 
-    The interior writers store it as the attribute `NETCDF_DIGEST` after their last variable,
+    The writers of the interior and orbit files store it as the attribute `NETCDF_DIGEST` after their last variable,
     because a file that keeps its numbers uncompressed opens and reads without an error when
     some of them became zeros. The check of a resume runs the source of this function in its
     child process, so the function uses only ``hashlib`` and ``np`` beside the builtins.

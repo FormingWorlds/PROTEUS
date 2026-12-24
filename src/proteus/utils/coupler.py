@@ -2324,7 +2324,7 @@ def _netcdf_readable(path: str) -> bool:
     netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
     Julia loaded, which would stop the resume that asked. A truncated netCDF4 (HDF5) file
     fails when it is opened. The child then reads every variable: a compressed one with lost
-    data raises, and all values must agree with the digest of the interior writers
+    data raises, and all values must agree with the digest of the writer
     (`netcdf_digest`). A file without a digest (an atmosphere file, a cut netCDF3 file or an
     interior file of an earlier version) can still pass with lost uncompressed values. Such a
     file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
