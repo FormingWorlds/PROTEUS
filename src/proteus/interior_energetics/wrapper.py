@@ -1386,11 +1386,9 @@ def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, 
     that the structure of the row does not reach. The second table is the Gaussian core fitted
     to the refused structure, through the same temperature at the CMB; a refused structure that
     gives no such core is a failed solve. ``solve`` holds the other arguments of
-    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. The core temperature [K] at the
-    CMB of the solved structure goes to ``interior_o.structure_T_core``.
+    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. The table of the solved structure
+    goes to ``interior_o.structure_core_table``.
     """
-    from zalmoxis.structure_model import core_temperature
-
     from proteus.interior_struct.core_temperature import CoreTableRangeError
     from proteus.interior_struct.zalmoxis import zalmoxis_solver
 
@@ -1405,7 +1403,7 @@ def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, 
         except ValueError as unfit:
             raise past from unfit
         solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
-    interior_o.structure_T_core = float(core_temperature(hf_row['P_cmb'], table))
+    interior_o.structure_core_table = table
     return solved
 
 

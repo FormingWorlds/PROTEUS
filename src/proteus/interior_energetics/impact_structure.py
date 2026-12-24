@@ -128,6 +128,8 @@ def settle_structure_after_impact(
         If the temperatures still differ after ``IMPACT_MAX_SOLVES`` solves, or a solve fails
         in a run without structure updates.
     """
+    from zalmoxis.structure_model import core_temperature
+
     from proteus.interior_energetics.aragog_core_impact import lift_core_again
     from proteus.interior_energetics.wrapper import (
         _commit_structure_refs,
@@ -161,7 +163,8 @@ def settle_structure_after_impact(
             break
         evaluate()
         mantle = temperature_misfit(dirs['output'], interior_o)
-        core = abs(interior_o.structure_T_core / hf_row['T_cmb'] - 1.0)
+        T_core = core_temperature(hf_row['P_cmb'], interior_o.structure_core_table)
+        core = abs(float(T_core) / hf_row['T_cmb'] - 1.0)
         miss = f'{mantle:.2g} in the mantle (mean) and {core:.2g} in the core'
         log.info(
             '    structure after the impact, solve %d: temperature differs from the re-melted '
