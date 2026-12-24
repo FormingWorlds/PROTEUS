@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from proteus.config._outgas import Outgas
+from proteus.data import dataset_dir
 from proteus.outgas import water_layer as wl
 from proteus.utils.constants import element_mmw
 from proteus.utils.coupler import _DIAGNOSTIC_KEYS, GetHelpfileKeys
@@ -199,10 +200,19 @@ def test_ice_gives_1_warning_per_run(caplog, row, text):
     assert warned == {'ice'}
 
 
-def test_a_missing_table_gives_1_warning_and_no_split(caplog, monkeypatch, tmp_path):
-    """Offline without the table, the run goes on: 1 warning names the command that gets it.
-    A run without condensed water does not look for the table."""
+@pytest.mark.parametrize('text', [None, '', '1e5 300 cut', '1e5 300 997 0 390 1 1 1 1 liquid'])
+def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(
+    caplog, monkeypatch, tmp_path, text
+):
+    """Offline without the table, or with a damaged one, the run goes on: 1 warning names the
+    command that gets it. A run without condensed water does not look for the table."""
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
+    if text is not None:
+        path = dataset_dir('interior.eos.paleos_h2o') / wl.WATER_TABLE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        monkeypatch.setattr('zalmoxis.eos.interpolation.require_eos_file', lambda path: None)
+    wl.read_water_table.cache_clear()
     warned = set()
     with caplog.at_level(logging.WARNING, logger=WATER_LOG):
         dry = solved_row(0)
