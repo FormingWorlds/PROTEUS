@@ -2719,9 +2719,10 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares, as is every stellar spectrum after that of the kept row (`_later_spectra`). Before an exception in the walk or the moves leaves (a check without an
-    answer, no resumable row, a failed rename, an interrupt), every moved file is put back
-    and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
+    shares, as is every stellar spectrum after that of the kept row
+    (`_later_spectra`). Before an exception in the walk or the moves leaves (a check
+    without an answer, no resumable row, a failed rename, an interrupt), every moved file
+    is put back and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
     took its name meanwhile or its rename back fails. A delete that fails raises its
     OSError after the moves and leaves the rest under their names, so the next resume drops
     the same rows and deletes them.
