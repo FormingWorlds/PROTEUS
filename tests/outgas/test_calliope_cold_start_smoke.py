@@ -20,7 +20,9 @@ import pytest
 
 pytest.importorskip('calliope')
 
+from proteus.outgas import calliope as wrapper
 from proteus.outgas.calliope import calc_surface_pressures
+from proteus.utils.constants import noble_gases, vol_list
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
     _restore_global_rng,
@@ -212,3 +214,85 @@ def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path)
     assert limits == [cfg.outgas.calliope.nguess]
     assert (tmp_path / 'status').read_text().split()[0] == '27'
     assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('stored', ['no gas', 'no S', 'no H', 'only H2 and H2S at 0 bar'])
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+def test_a_gas_returns_when_its_elements_come_back(stored, source):
+    """A gas at 0 bar in the row before takes part in the solve once the planet holds its
+    elements: the pressures are those of a solve that knows no earlier row. With the O budget
+    as input the solve also finds the offset again from a wrong first guess."""
+    config = _cold_start_config()
+    config.outgas.fO2_shift_IW = -2.0
+    full = _surface_pressure_hf_row() | {'Phi_global': 0.0, 'T_magma': 1600.0}
+    full |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
+    calc_surface_pressures({}, config, full)
+    gone = {
+        'no gas': vol_list,
+        'no S': [s for s in vol_list if 'S' in s],
+        'no H': [s for s in vol_list if 'H' in s],
+        'only H2 and H2S at 0 bar': ['H2', 'H2S'],
+    }[stored]
+    again = full | {'Time': 1.0e6, 'fO2_shift_IW_derived': -2.0}
+    again |= {f'{s}_bar': 0.0 for s in gone}
+    if source == 'from_O_budget':
+        config.planet.fO2_source = source
+        config.outgas.fO2_shift_IW = 1.0
+    calc_surface_pressures({}, config, again)
+    bars = {s: full[f'{s}_bar'] for s in vol_list}
+    assert min(bars[s] for s in vol_list if s != 'O2') > 0.0 and bars['H2'] > 10.0
+    assert {s: again[f'{s}_bar'] for s in vol_list} == pytest.approx(bars, rel=1e-4, abs=0.0)
+    assert again['atm_kg_per_mol'] == pytest.approx(full['atm_kg_per_mol'], rel=1e-4)
+
+
+@pytest.mark.physics_invariant
+def test_a_return_step_leaves_out_the_gases_without_their_elements():
+    """N2 returns while the S budget is below ``mass_thresh``: this step gives the gases of a
+    step without a return, so it holds no SO2 and no H2S for a single step."""
+    config = _cold_start_config()
+    config.outgas.mass_thresh = 1.0e16
+    row = _surface_pressure_hf_row() | {'Phi_global': 0.0, 'T_magma': 1600.0}
+    row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
+    calc_surface_pressures({}, config, row)
+    row |= {'Time': 1.0e6, 'S_kg_total': 5.0e15}
+    back = row | {'N2_bar': 0.0, 'NH3_bar': 0.0}
+    calc_surface_pressures({}, config, row)
+    calc_surface_pressures({}, config, back)
+    assert (back['SO2_bar'], back['H2S_bar']) == (0.0, 0.0)
+    assert back['N2_bar'] > 0.0 and back['NH3_bar'] > 0.0
+    bars = {f'{s}_bar': row[f'{s}_bar'] for s in vol_list}
+    assert {k: back[k] for k in bars} == pytest.approx(bars, rel=1e-6, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ('gone', 'budget', 'warm'),
+    [
+        ([], {}, True),
+        (['H2'], {}, True),
+        (['H2O'], {}, False),
+        (['CO2'], {}, False),
+        (['N2'], {}, False),
+        (['S2'], {}, False),
+        (['N2', 'NH3'], {'N_kg_total': 0.0}, True),
+    ],
+)
+def test_only_a_missing_start_gas_ends_the_warm_start(
+    monkeypatch, tmp_path, gone, budget, warm
+):
+    """CALLIOPE starts from H2O, CO2, N2 and S2. One of them at 0 bar while
+    the planet holds its element needs a cold start."""
+    config = _cold_start_config()
+    row = _surface_pressure_hf_row() | {'Time': 1.0e6}
+    row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
+    row |= {f'{s}_bar': 0.0 if s in gone else 10.0 for s in vol_list} | budget
+    guesses = []
+
+    def solver(target, opts, **kwargs):
+        guesses.append(kwargs['p_guess'])
+        raise RuntimeError('stop here')
+
+    monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', solver)
+    with pytest.raises(RuntimeError):
+        calc_surface_pressures({'output': str(tmp_path)}, config, row)
+    assert [g is not None for g in guesses] == [warm]

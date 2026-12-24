@@ -12,7 +12,7 @@ Invariants tested:
   - _resolve_element: unknown mode raises ValueError
   - construct_guess: returns None at Time < 1 (IC phase)
   - construct_guess: zeros guess for depleted elements
-  - flag_included_volatiles: O2 is always included
+  - flag_included_volatiles: O2 is always included; element budgets decide, not the last pressures
   - calc_surface_pressures: the result does not depend on the caller's RNG state
   - calc_surface_pressures: the caller's RNG stream is restored, also when CALLIOPE raises
   - calc_surface_pressures: the from_O_budget path gets the seed and leaves the global RNG alone
@@ -206,33 +206,37 @@ def test_flag_included_volatiles_o2_always_included():
         if s != 'O2':
             setattr(config.outgas.calliope, f'include_{s}', False)
 
-    result = flag_included_volatiles(guess=None, config=config)
+    result = flag_included_volatiles(None, {}, config)
     assert result['O2'] is True
     # Other volatiles should be excluded
     assert result['H2O'] is False
 
 
-def test_flag_included_volatiles_zero_pressure_excludes():
-    """A volatile with zero guess pressure is excluded even if the
-    config says to include it.
-
-    Edge case: the element backing a volatile has been fully escaped,
-    so the guess is zero.
-    """
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('empty', 'left_out'),
+    [
+        (None, []),
+        ('H', ['H2O', 'H2', 'CH4', 'H2S', 'NH3']),
+        ('C', ['CO2', 'CH4']),
+        ('N', ['N2', 'NH3']),
+        ('S', ['S2', 'SO2', 'H2S']),
+        ('O', []),  # the solve sets the O of a fixed offset
+    ],
+)
+def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
+    """A gas is in the solve when the config includes it and each of its elements besides O
+    has a budget of at least ``mass_thresh``. Its pressure in the row before does not count."""
     config = MagicMock()
+    config.outgas.mass_thresh = 1.0e16
     for s in vol_list:
-        if s != 'O2':
-            setattr(config.outgas.calliope, f'include_{s}', True)
-
-    guess = {s: 10.0 for s in vol_list}
-    guess['H2O'] = 0.0  # depleted
-
-    result = flag_included_volatiles(guess=guess, config=config)
-    assert result['H2O'] is False
-    # CO2 still has positive pressure, should remain included
-    assert result['CO2'] is True
-    # O2 always included
-    assert result['O2'] is True
+        setattr(config.outgas.calliope, f'include_{s}', s != 'CO')
+    target = {e: 1.0e16 for e in 'HCNSO'} | ({empty: 0.9e16} if empty else {})
+    for bar in (0.0, 10.0):
+        result = flag_included_volatiles(dict.fromkeys(vol_list, bar), target, config)
+        assert {s for s in vol_list if not result[s]} == {'CO', *left_out}
+    # Without a guess the solve has no earlier state, and the config alone decides.
+    assert flag_included_volatiles(None, target, config) == {s: s != 'CO' for s in vol_list}
 
 
 # -----------------------------------------------------------------------
