@@ -7,10 +7,18 @@ Testing standards:
 
 from __future__ import annotations
 
+import math
+import traceback
+
 import cattrs
 import pytest
 
+from proteus.config import converter
 from proteus.config._star import Mors, Star
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -101,9 +109,12 @@ def test_star_bol_scale_nonunity_requires_positive_duration():
     assert star_default.bol_scale == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize(
+LIBRARY = pytest.mark.parametrize(
     'name, low, high', [('phoenix_FeH', -4.0, 1.0), ('phoenix_alpha', -0.2, 1.2)]
 )
+
+
+@LIBRARY
 def test_the_composition_of_the_star_lies_in_the_phoenix_library(name, low, high):
     """A composition from the lowest to the highest one of the library is accepted. One outside,
     NaN or infinity is refused, as its nearest grid point is not the composition of the star."""
@@ -112,3 +123,37 @@ def test_the_composition_of_the_star_lies_in_the_phoenix_library(name, low, high
     for value in (low - 0.01, high + 0.01, float('nan'), float('inf'), -float('inf')):
         with pytest.raises(ValueError, match=name):
             Mors(**{name: value})
+
+
+@LIBRARY
+def test_a_config_file_accepts_only_a_number_in_the_phoenix_library(name, low, high):
+    """Of all values that a config file can hold, only a number from the lowest to the highest
+    composition of the library is accepted, unchanged; `true` is not the number 1."""
+    values = st.one_of(
+        st.floats(),
+        st.floats(low - 1.0, high + 1.0),
+        st.integers(),
+        st.booleans(),
+        st.text(),
+        st.lists(st.floats(), max_size=2),
+    )
+
+    @settings(deadline=None)
+    @given(values)
+    @example(True)
+    @example(low)
+    @example(high)
+    @example(math.nextafter(low, -math.inf))
+    @example(math.nextafter(high, math.inf))
+    @example(10**400)
+    def check(value):
+        """Structure one value as the config loader does."""
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if number and low <= value <= high:
+            assert getattr(converter.structure({name: value}, Mors), name) == value
+        else:
+            with pytest.raises(cattrs.ClassValidationError) as error:
+                converter.structure({name: value}, Mors)
+            assert name in ''.join(traceback.format_exception(error.value))
+
+    check()

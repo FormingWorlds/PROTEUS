@@ -85,7 +85,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
-from proteus.utils.helper import format_subyear_time
+from proteus.utils.helper import format_subyear_time, spectrum_files
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -4766,6 +4766,37 @@ def test_a_resume_deletes_the_stellar_spectra_after_that_of_the_kept_row(
     assert int(out.iloc[-1]['Time']) == 20
     left = sorted(path.stem for path in data.glob('*.sflux'))
     assert left == ['-1', '0', '10', *stay, 'notes']
+
+
+@pytest.mark.unit
+def test_a_resume_keeps_the_spectra_up_to_that_of_the_row_at_any_time():
+    """For spectra at any times up to 1e10 yr, at least 0.01 yr apart, a resume from the row of
+    one of them keeps that file and each earlier one, and lists each later file. The names hold
+    3 decimals, so the own file of the row can have a later time than the row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    steps = st.one_of(st.floats(0.01, 1.0), st.floats(0.01, 1e9))
+
+    @settings(deadline=None, max_examples=50)
+    @given(st.floats(0.0, 1e9), st.lists(steps, max_size=6), st.integers(0, 6))
+    @example(884.6996, [0.01, 0.01], 1)
+    def check(start, gaps, i):
+        """Write one file for each spectrum and resume from the row of number `i`."""
+        times = np.cumsum([start, *gaps])
+        i = min(i, len(gaps))
+        with tempfile.TemporaryDirectory() as data:
+            paths = [os.path.join(data, format_subyear_time(t) + '.sflux') for t in times]
+            for path in paths:
+                open(path, 'w').close()
+            row = pd.Series(
+                {'Time': times[i], 'star_spec_time': times[i], 'star_spec_dist': 1.0}
+            )
+            assert coupler_mod._later_spectra(data, row) == paths[i + 1 :]
+            assert [t for t, _ in spectrum_files(data)] == pytest.approx(times, rel=0, abs=6e-4)
+
+    check()
 
 
 @pytest.mark.unit
