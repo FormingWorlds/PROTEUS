@@ -208,8 +208,9 @@ def _flux_regime(row: dict, config: Config) -> dict:
         'lid': float(lid_acts(row)),
     }
     if config.atmos_clim.surface_d == 'saturation':
-        for key in ('boundary_layer_thickness', 'boundary_layer_conductivity'):
-            regime[key] = float(row[key])
+        regime['boundary_layer_thickness'] = float(row['boundary_layer_thickness'])
+        if regime['boundary_layer_thickness'] > 0.0:
+            regime['boundary_layer_conductivity'] = float(row['boundary_layer_conductivity'])
     return regime
 
 
@@ -293,8 +294,8 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         row = series.to_dict()
         rec = {key: row[key] for key in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
         rec['albedo'] = row['bond_albedo']
-        rec |= _flux_regime(row, config)
         row.setdefault('boundary_layer_thickness', 0.0)
+        rec |= _flux_regime(row, config)
         if effective_surf_state(config, row) == 'skin':
             rec['surface_offset'] = row['T_magma'] - row['T_surf']
         rec = {key: float(val) for key, val in rec.items()}
