@@ -1371,20 +1371,22 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(10.0, rel=1e-12)
         assert lost(3200.0) == pytest.approx(1.4, abs=0.1)
 
-    @pytest.mark.parametrize('n_after, expected', [(1, 10.0), (6, 10.0), (7, 105.0 + 0.5)])
-    def test_the_window_fills_before_the_step_grows(self, n_after, expected):
-        """Six rows from the impact row on take dt.initial = 10 yr, as at a start. The seventh
+    @pytest.mark.parametrize(
+        'window, n_after', [(3, 1), (3, 6), (3, 7), (1, 4), (1, 5), (5, 8)]
+    )
+    def test_the_window_fills_before_the_step_grows(self, window, n_after):
+        """The first window + 3 rows from the impact row on take dt.initial = 10 yr. The next
         takes the floor, 100 yr plus 0.005 of the time since the impact, not of the time."""
         step = 220.0
         after = 1.0e8 + step * np.arange(n_after)
         times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *after]
         config = _make_config()
-        config.params.dt.scale_decr = 0.1
+        config.params.dt.scale_decr, config.params.dt.window = 0.1, window
         hf_all = self._history(times, [1.0e8])
         hf_all.loc[hf_all.index[-1], 'F_atm'] = 5.0e4  # a flux change that slows the step down
         floor = 100.0 + 0.005 * step * (n_after - 1)
         dt = self._next(hf_all, config)
-        assert dt == pytest.approx(10.0 if n_after < 7 else floor, rel=1e-9)
+        assert dt == pytest.approx(10.0 if n_after <= window + 3 else floor, rel=1e-9)
         assert dt < 100.0 + 0.005 * 1.0e8
 
     def test_steps_below_dt_initial_grow_from_dt_initial(self):
@@ -1396,6 +1398,36 @@ class TestStepAfterImpact:
         dt = self._next(self._history(times, [1.0e5]), config)
         assert dt == pytest.approx(16.0, rel=1e-9)
         assert dt > 5.0 * 1.6  # growth from the last step gives 1.6 yr
+
+    def test_a_carried_flux_holds_the_last_step_when_it_is_below_dt_initial(self):
+        """Seven rows of 2 yr after an impact, shortened by another limit, end on a row with the
+        fluxes of an earlier solve: the step stays 2 yr and does not go up to dt.initial."""
+        config = _make_config()
+        config.params.dt.initial = 30.0
+        config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 2.0 * np.arange(7))]
+        hf_all = self._history(times, [1.0e5])
+        assert self._next(hf_all, config) == pytest.approx(48.0, rel=1e-9)
+        hf_all['atm_fluxes_carried'] = [0.0] * 16 + [1.0]
+        assert self._next(hf_all, config) == pytest.approx(2.0, rel=1e-9)
+
+    def test_the_slow_growth_after_a_slowdown_ends_at_the_impact(self):
+        """A slowdown before the impact leaves 4 speed-ups with the smaller factor. The steps of
+        dt.initial clear them, so the first growth after the impact is 1.6 and not 1.1."""
+        from proteus.interior_energetics.timestep import next_step
+
+        interior_o = _make_interior_o()
+        interior_o.dt_hysteresis_remaining = 4
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 200.0 * np.arange(7))]
+        steps = []
+        for n_rows in range(11, 18):
+            hf_all = self._history(times[:n_rows], [1.0e5])
+            row = hf_all.iloc[-1].to_dict()
+            steps.append(next_step(_make_config(), {}, row, hf_all, 1.0, interior_o))
+            interior_o.dt_hysteresis_remaining = interior_o.dt_hysteresis_next
+        assert steps[:6] == [10.0] * 6
+        assert steps[6] == pytest.approx(1.6 * 200.0, rel=1e-9)
+        assert interior_o.dt_hysteresis_remaining == 0
 
     def test_the_flux_jump_of_the_impact_does_not_slow_the_later_steps(self):
         """Seven rows after an impact with a steady flux the step grows by 1.6, although the
@@ -1477,7 +1509,6 @@ class TestStepAfterImpact:
         )
         def check(steps, row, flux, start):
             times = start + np.concatenate([[0.0], np.cumsum(steps)])
-            hypothesis.assume(np.all(np.diff(times) > 0.0))
             impact = [times[row]] if 0 < row < len(times) else []
             hf_all = self._history(times, impact)
             hf_all['F_atm'] = flux[: len(times)]
