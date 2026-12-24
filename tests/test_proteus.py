@@ -5735,6 +5735,34 @@ def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypat
     assert '_Phi_global_prev' not in p.hf_all.columns
 
 
+@pytest.mark.parametrize(
+    ('stop_exchange', 'expected'), [(True, [0.35, 0.35, 1.0]), (False, [-1.0, -1.0, -1.0])]
+)
+def test_each_step_knows_where_the_volatile_exchange_stops(
+    tmp_path, monkeypatch, stop_exchange, expected
+):
+    """The interior step finds the melt fraction below which the mantle keeps its volatiles:
+    `phi_crit` with `freeze_volatiles`, any melt fraction once the exchange has stopped, and none
+    without the option. The melt fraction of the second step, 0.3, is below `phi_crit`."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.params.stop.solid.freeze_volatiles = stop_exchange
+    p.config.params.stop.solid.phi_crit = 0.35
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        seen.append(args[3].get('_Phi_frozen_below'))
+        args[3]['Phi_global'] = next(phis)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == pytest.approx(expected, rel=1e-15)
+    assert '_Phi_frozen_below' not in p.hf_all.columns
+
+
 def _run_resumed_loop_until_stop(
     p, hf_df, fake_interior, fake_atmosphere, terminate_after=None, fake_outgas=None
 ):

@@ -3899,6 +3899,72 @@ def test_a_padded_surface_node_has_the_melt_fraction_of_the_surface(tmp_path, mo
     assert _water_fractions(main_mock, call=0)[0] == pytest.approx(0.0, abs=1e-15)
 
 
+def _held_masses(main_mock, model, phases=(0.0, 1.0)):
+    """Mass [kg] of each volatile that the last solve holds in a mantle with uniform ``phases``."""
+    profile = main_mock.call_args_list[-1].kwargs['volatile_profile']
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    names = profile.w_liquid.keys()
+    fractions = {n: (profile.w_liquid[n], profile.w_solid[n]) for n in names}
+    return {n: float(np.dot(phases, w)) * mantle for n, w in fractions.items()}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'now', 'frozen_below', 'kept'),
+    [
+        (0.020, 0.010, 0.010, 1.0),
+        (0.010, 0.005, 1.0, 1.0),
+        (0.005, 0.0, 1.0, 1.0),
+        (0.020, 0.010, 0.005, 0.5),
+        (0.005, 0.0, -1.0, 0.0),
+    ],
+    ids=['stops_in_this_step', 'stopped', 'stopped_no_melt', 'on', 'on_no_melt'],
+)
+def test_a_stopped_volatile_exchange_keeps_the_water_in_the_structure(
+    tmp_path, monkeypatch, before, now, frozen_below, kept
+):
+    """The melt fraction falls through 0.010 and 0.005 to 0. With the volatile exchange stopped
+    nothing leaves the mantle, and the solid structure holds the whole 2.878e20 kg. With the
+    exchange on, the melt keeps its mass fraction and the outgassing takes the rest."""
+    model = _plausible_model_results()
+    row = {'M_mantle': 4.0e24, '_Phi_global_prev': before, 'Phi_global': now}
+    row |= {'H2O_kg_liquid': 2.878e20, 'H2O_kg_solid': 0.0, '_Phi_frozen_below': frozen_below}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(kept * 2.878e20, rel=1e-9, abs=1.0)
+
+
+@pytest.mark.physics_invariant
+def test_water_above_the_room_of_the_melt_goes_to_the_solid(tmp_path, monkeypatch):
+    """4e21 kg of melt has room for 3.8e21 kg of volatiles. The other 4.2e21 of the 8.0e21 kg of
+    dissolved water go to the solid, so the structure holds all of it."""
+    model = _plausible_model_results()
+    row = {
+        'M_mantle': 4.0e24,
+        'Phi_global': 1.0e-3,
+        'H2O_kg_liquid': 8.0e21,
+        'H2O_kg_solid': 0.0,
+    }
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(8.0e21, rel=1e-9)
+    assert held > 2.0 * 0.95 * 4.0e21
+
+
+@pytest.mark.physics_invariant
+def test_a_new_solve_corrects_each_volatile(tmp_path, monkeypatch):
+    """The first solve gives the water and the hydrogen the mantle mass of the target, the second
+    that of the solved structure: it holds the booked mass of both."""
+    model = _mantle_scaled(1.3)
+    model['temperature'] = np.full_like(model['radii'], 8000.0)  # hydrogen is off the JAX path
+    row = {'M_mantle_solid': 0.0, 'H2O_kg_liquid': 9.0e22, 'H2O_kg_solid': 0.0}
+    row['H2_kg_liquid'] = 3.0e21
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 2, mantle_T=8000.0, row=row)
+    held = _held_masses(main_mock, model, phases=(1.0, 0.0))
+    assert main_mock.call_count == 2
+    assert held == pytest.approx({'PALEOS:H2O': 9.0e22, 'Chabrier:H': 3.0e21}, rel=1e-9)
+
+
 @pytest.mark.parametrize('column', ['mass_enclosed', 'pressure'])
 def test_a_mantle_node_that_is_not_finite_is_refused(tmp_path, monkeypatch, column):
     """A solve with a NaN inside the mantle is not accepted as one that holds its water."""

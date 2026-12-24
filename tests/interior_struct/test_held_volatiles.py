@@ -312,3 +312,20 @@ def test_held_error_counts_melt_and_solid_apart():
     assert held_error(profile, booked, M_MANTLE, 0.505) == pytest.approx(0.01, rel=1e-9)
     assert held_error(profile, booked, 1.02 * M_MANTLE, 0.5) == pytest.approx(0.02, rel=1e-9)
     assert HELD_RTOL == pytest.approx(0.01, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_held_error_counts_the_mass_of_both_phases_together():
+    """A melt share of 0.01033 in place of 0.01000 and 0.2 % more mantle: the melt holds 0.98 %
+    and the solid 0.12 % too much of 1e21 kg of water. Each is below the limit of 1 %, and the
+    mantle holds 1.10 % too much."""
+    booked = {WATER: (2.8e20, 7.2e20), 'Chabrier:H': (1.0e20, 1.0e18)}
+    profile = SimpleNamespace(w_liquid={}, w_solid={})
+    spread(profile, booked, M_MANTLE, 0.01)
+    mantle, share = 1.002 * M_MANTLE, 0.01033
+    phases = np.array([share, 1.0 - share]) * mantle
+    held = phases * [profile.w_liquid[WATER], profile.w_solid[WATER]]
+    apart = np.abs(held - booked[WATER]) / 1.0e21
+    assert np.max(apart) < HELD_RTOL < held.sum() / 1.0e21 - 1.0
+    water = {WATER: booked[WATER]}
+    assert held_error(profile, water, mantle, share) == pytest.approx(0.0110, abs=5e-5)
