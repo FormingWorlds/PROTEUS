@@ -2,7 +2,7 @@
 # An Earth-mass planet with a reduced gas cools from 70 % to 30 % melt; options not set here take their default.
 # Run: proteus start -c input/tutorials/tutorial_chemical_networks.toml
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.out]

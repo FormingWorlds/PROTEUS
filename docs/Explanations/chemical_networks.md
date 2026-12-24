@@ -50,5 +50,3 @@ When the condensation does start, VULCAN does not conserve a main gas that conde
 [The two sulfur networks of PROTEUS](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#the-two-sulfur-networks-of-proteus) in the VULCAN documentation lists the reactions, their sources and the known limits.
 
 **Known limit.** Both networks hold S + CN → N + CS, whose reverse is far too fast in cold gas. In the hot atmosphere of the table, a run of the 2025 network with this reaction turned around gave 7 % more CS$_2$ and 50 times less CN at 1 microbar.
-
-**Where this is checked.** VULCAN tests the loss of CS$_2$ against the shock tube rate in [CS2 is lost to hydrogen at the measured rate](https://proteus-framework.org/VULCAN/Validation/chemical_rates.html#cs2-is-lost-to-hydrogen-at-the-measured-rate).
