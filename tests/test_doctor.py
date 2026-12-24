@@ -1094,14 +1094,13 @@ class TestReleaseTagNote:
             ' 26.10.06]'
         )
 
+    @pytest.mark.parametrize('dist', ['fwl-aragog', 'fwl-mors'])
     @pytest.mark.parametrize('source', ['CI variable', 'PROTEUS checkout'])
-    def test_aragog_clone_on_the_paired_branch_gets_no_note(
-        self, tmp_path, monkeypatch, source
-    ):
-        """An Aragog clone on the branch PROTEUS is on, here on a line of history without the
-        tag, is the paired branch of the installer: no note. The PROTEUS branch comes from
+    def test_clone_on_the_paired_branch_gets_no_note(self, tmp_path, monkeypatch, source, dist):
+        """An Aragog or MORS clone on the branch PROTEUS is on, here on a line of history without
+        the tag, is the paired branch of the installer: no note. The PROTEUS branch comes from
         GITHUB_HEAD_REF or from the PROTEUS checkout. The same clone gets the note when PROTEUS
-        is on another branch, and as fwl-mors, whose setup script pairs no branch."""
+        is on another branch, and as fwl-vulcan, whose setup script pairs no branch."""
         from packaging.requirements import Requirement
 
         checkout = tmp_path / 'aragog'
@@ -1123,11 +1122,11 @@ class TestReleaseTagNote:
                 return _release_tag_note(str(checkout), None, Requirement(f'{dist}>=26.10.6'))
 
         expected = '; on branch tl/paired-feature; PROTEUS expects the release tag 26.10.06'
-        assert note('fwl-aragog') == ''
-        assert note('fwl-mors') == expected
+        assert note(dist) == ''
+        assert note('fwl-vulcan') == expected
         monkeypatch.setenv('GITHUB_REF_NAME', 'other-feature')
         monkeypatch.delenv('GITHUB_HEAD_REF', raising=False)
-        assert note('fwl-aragog') == expected
+        assert note(dist) == expected
 
     def test_older_tag_is_named_as_found(self, tmp_path):
         """A clone at the older tag 26.10.05 is named by that tag and its commit, and the check
@@ -3408,7 +3407,8 @@ class TestBelowFloorAdvice:
             for s in (PROTEUS_ROOT / 'tools').glob('get_*.sh')
             if 'checkout_paired_or_floor ' in s.read_text()
         }
-        assert paired == set(_PAIRED_MODULES) == {'fwl-aragog', 'fwl-zalmoxis'}
+        assert paired == {'fwl-aragog', 'fwl-python_module', 'fwl-zalmoxis'}
+        assert set(_PAIRED_MODULES) == {'fwl-aragog', 'fwl-zalmoxis', *_PYTHON_MODULE_REPOS}
         text = (PROTEUS_ROOT / 'tools' / 'get_python_module.sh').read_text()
         accepted = re.search(r'^modules="([^"]*)"$', text, re.MULTILINE).group(1).split()
         assert sorted(_PYTHON_MODULE_REPOS.values()) == sorted(accepted)
