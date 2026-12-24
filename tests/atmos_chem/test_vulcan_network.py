@@ -133,6 +133,7 @@ def test_a_damaged_result_can_be_computed_again(tmp_path, archived):
         archive.create(str(data))
 
     check_stored_networks(_config(), str(data), replaced=[10.0])
+    assert stored_networks(str(data), skip={'10p000_chem.nc'}) == {'250p000_chem.nc': NEW}
     with pytest.raises(OSError, match='NetCDF'):
         check_stored_networks(_config(), str(data), replaced=[250.0])
 
