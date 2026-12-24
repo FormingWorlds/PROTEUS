@@ -181,7 +181,7 @@ The mass belongs to no species. So it adds no gas, trapping does not bury it whe
 
 **When no reservoir holds the mass.** When no solve runs and no noble gas is left, the wrapper writes an empty atmosphere and books nothing. After the initialisation stage this happens only when the [desiccation check](#escape-credit-and-the-desiccation-check) refuses a loss that escape does not explain. With trapping on, the check of the element reservoirs then stops the run.
 
-**What CALLIOPE does.** CALLIOPE solves with the mass of every element, also below the threshold, and divides it between the gas and the melt. But when no solve closes every element, it can return the closest result with a warning. The mass of an element is then wrong by up to about `outgas.mass_thresh` plus `outgas.solver_rtol` times the largest budget. For 10$^{15}$ kg of S beside 10$^{21}$ kg of H, at 2200 K, IW+2 and a molten mantle, it returns 0 in the gas and in the melt. With trapping on, such a result stops the run.
+**What CALLIOPE does.** CALLIOPE solves with the mass of every element, also below the threshold, and divides it between the gas and the melt. If no solve closes every element, it returns the closest result with a warning. With trapping on, the check of the element reservoirs then stops the run.
 
 **Where this is checked.** No Validation case covers this: it is mass bookkeeping. `tests/outgas/test_atmodeller_element_closure.py` checks the sum of the reservoirs for each element on both sides of the threshold, with a stand-in for the solve.
 
