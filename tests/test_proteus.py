@@ -4798,6 +4798,54 @@ def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tm
     assert told.count(True) == 2 and told[0] is False
 
 
+@pytest.mark.physics_invariant
+def test_the_impact_row_uses_the_stellar_flux_at_the_new_distance(tmp_path):
+    """Halving a circular orbit quadruples F_ins before escape, inside the update interval."""
+    from types import SimpleNamespace
+
+    from proteus.star.wrapper import update_instellation
+    from proteus.utils.constants import AU, R_sun
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    p.config.star.module = 'dummy'
+    p.config.star.dummy.Teff = 5772.0
+    p.config.star.bol_scale = 1.0
+    p.config.params.dt.starinst = 100.0
+    event = SimpleNamespace(time=1.0e9)
+    fluxes, updates = [], []
+
+    def apply(handler, is_snapshot):
+        """Apply one impact after initialisation, with no change of eccentricity."""
+        handler.interior_o.dt = 10.0
+        row = handler.hf_row
+        row.update(R_star=R_sun, semimajorax=AU, eccentricity=0.0)
+        if handler.loops['total'] >= 4:
+            row['semimajorax'] *= 0.5
+        return [event] if handler.loops['total'] == 4 else []
+
+    def escape():
+        """Record the incident flux [W m-2] and the last update time [yr]."""
+        fluxes.append(p.hf_row['F_ins'])
+        updates.append(p.hf_row['star_inst_time'])
+        return False
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.accretion.wrapper.init_accretion', return_value=[event]),
+        patch('proteus.accretion.wrapper.restore_accretion_state'),
+        patch('proteus.accretion.wrapper.apply_due_impacts', side_effect=apply),
+        patch(
+            'proteus.star.wrapper.update_stellar_quantities', side_effect=update_instellation
+        ),
+        patch.object(type(p), '_run_escape_step', side_effect=escape),
+        stop_at_loop=6,
+    )
+    assert len(fluxes) >= 6
+    assert 1300.0 < fluxes[3] < 1400.0
+    assert fluxes[4:6] == pytest.approx([4.0 * fluxes[3]] * 2, rel=1e-12)
+    assert updates[3] != updates[4] == updates[5]
+
+
 def test_the_main_loop_applies_due_impacts_before_the_escape_step(tmp_path):
     """Every iteration applies the impacts it reached before escape runs, so the
     escape step measures and debits the post-impact budgets."""

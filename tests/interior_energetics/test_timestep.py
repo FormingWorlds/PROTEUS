@@ -1485,14 +1485,29 @@ class TestStepAfterImpact:
         hf_all['a_fe_max_mantle'] = [0.1] * 10 + [1.0] * 7
         assert self._next(hf_all.iloc[:11], config) == pytest.approx(300.0, rel=1e-9)
 
-    def test_a_restart_right_after_the_impact_takes_the_same_step(self, tmp_path):
-        """The rows that a restart reads back from the helpfile give the step of the live run."""
+    @pytest.mark.physics_invariant
+    def test_a_restart_at_the_impact_keeps_the_steps_through_the_first_growth(self, tmp_path):
+        """A helpfile restart preserves every 10 yr step and the first step above the floor."""
+        from proteus.utils.coupler import (
+            GetHelpfileKeys,
+            ReadHelpfileFromCSV,
+            WriteHelpfileToCSV,
+        )
+
         times = 790206.0 + 4.0e3 * np.arange(-11, 1)
-        hf_all = self._history(times, [790206.0])
-        hf_all.to_csv(tmp_path / 'rows.csv', sep='\t', index=False)
-        restored = pd.read_csv(tmp_path / 'rows.csv', sep='\t')
-        assert restored['n_impacts_applied'].tolist() == hf_all['n_impacts_applied'].tolist()
-        assert self._next(restored) == self._next(hf_all) == pytest.approx(10.0, rel=1e-12)
+        live = self._history(times, [790206.0]).reindex(
+            columns=GetHelpfileKeys(), fill_value=0.0
+        )
+        WriteHelpfileToCSV(str(tmp_path), live)
+        restored = ReadHelpfileFromCSV(str(tmp_path))
+        assert restored['n_impacts_applied'].tolist() == [0.0] * 11 + [1.0]
+        for expected in [10.0] * 6 + [100.3, 160.48]:
+            for history in (live, restored):
+                step = self._next(history)
+                assert step == pytest.approx(expected, rel=1e-9)
+                row = history.iloc[-1].copy()
+                row['Time'] += step
+                history.loc[len(history)] = row
 
     @pytest.mark.physics_invariant
     def test_the_step_is_positive_and_starts_at_dt_initial_for_any_history(self):
