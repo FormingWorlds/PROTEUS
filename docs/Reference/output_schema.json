@@ -1921,7 +1921,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -1972,8 +1973,7 @@
         }
       ],
       "consumers": [
-        "interior_energetics",
-        "utils"
+        "interior_energetics"
       ],
       "consumers_possible": []
     },
@@ -4615,7 +4615,7 @@
     {
       "name": "trap_kg_returned",
       "unit": "kg",
-      "description": "volatile mass trapping returned to the melt this step, by remelting or by drainage",
+      "description": "volatile mass trapping returned to the melt this step, by remelting, drainage or mixing",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [

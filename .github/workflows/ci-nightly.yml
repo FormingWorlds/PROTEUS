@@ -869,7 +869,7 @@ jobs:
           fi
           source "$HOME/miniforge3/etc/profile.d/conda.sh"
           conda activate proteus
-          fwl-io cache key --provider fwl-io-shared --prefix "$CACHE_PREFIX"
+          fwl-io cache key --provider fwl-io-shared --provider mors --provider proteus --prefix "$CACHE_PREFIX"
           grep -q "^key=${CACHE_PREFIX}." "$GITHUB_OUTPUT"
 
       - name: Save the data folder of the installer
