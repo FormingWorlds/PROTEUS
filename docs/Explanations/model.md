@@ -279,7 +279,7 @@ with $r$ the radius and $M_\mathrm{sil}$ the silicate mass. The power does not c
 
 The fraction is 1 minus the mass fractions of the volatiles in the density of the node:
 
-$$f = 1 - \sum_i \left[\phi\, w_{i,\mathrm{melt}} + (1-\phi)\, w_{i,\mathrm{solid}}\right],$$
+$$f = 1 - \sum_i \left(\phi\, w_{i,\mathrm{melt}} + (1-\phi)\, w_{i,\mathrm{solid}}\right),$$
 
 with $\phi$ the melt fraction of the node from the melting curves, and $w_{i,\mathrm{melt}}$ and $w_{i,\mathrm{solid}}$ the mass fractions of volatile $i$ in the melt and in the solid. The density uses the same sum, so both hold the same volatiles. With `dry_mantle = true` the fraction is 1 at every node.
 
