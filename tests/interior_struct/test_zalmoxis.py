@@ -3773,6 +3773,31 @@ def test_a_jax_solve_takes_eos_names_with_a_mass_fraction_and_spaces(
     assert names == ['PALEOS:iron'] * 20 + [mantle] * 40
 
 
+def test_the_name_of_a_mixture_keeps_its_mass_fractions():
+    """Only a layer with 1 component loses the spaces and the mass fraction of its name."""
+    from proteus.interior_struct.zalmoxis import _component_name
+
+    mixture = 'PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1'
+    assert _component_name(mixture) == mixture
+    assert _component_name(' PALEOS:iron:1') == _component_name('PALEOS:iron') == 'PALEOS:iron'
+
+
+@pytest.mark.parametrize(
+    'use_jax, source', [(True, 'temperature_arrays'), (False, 'external temperature_function')]
+)
+def test_the_log_names_the_temperature_that_zalmoxis_reads(
+    tmp_path, monkeypatch, caplog, use_jax, source
+):
+    """Beside a callable, Zalmoxis reads the temperature arrays only with ``use_jax = true``."""
+    arrays = _cooled_mantle_arrays(_plausible_model_results())
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.interior_struct.zalmoxis'):
+        main_mock, *_ = _run_gate_solver(
+            tmp_path, monkeypatch, 'PALEOS:MgSiO3', arrays, lambda r, P: 3000.0, use_jax=use_jax
+        )
+    assert main_mock.call_args.args[0]['use_jax'] is use_jax
+    assert f'Structure-solve T source: {source}.' in caplog.text
+
+
 def test_the_start_of_a_run_drops_the_density_seed(tmp_path, monkeypatch):
     """A second run in the same process, here a dry one after a wet one with the same masses, does
     not start from the density of the first; the next solve of the same run does."""
