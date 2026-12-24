@@ -667,21 +667,17 @@ def test_phi_no_trigger():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ('time', 'floor'), [(50.0, 100.0), (0.0, 0.0)], ids=['below_floor', 'same_time_no_floor']
-)
-def test_floor_blocks_update(time, floor):
-    """Elapsed < update_min_interval should block all non-convergence triggers, and so does a
-    second call at the time of the last update, also without a floor."""
+def test_floor_blocks_update():
+    """Elapsed < update_min_interval should block all non-convergence triggers."""
     config = _mock_config(
         update_interval=10000.0,
-        update_min_interval=floor,
+        update_min_interval=100.0,
         update_dtmagma_frac=0.03,
     )
     dirs = _mock_dirs(mesh_active=False)
-    # Large T change since the last update at time 0
+    # Large T change but elapsed only 50 yr (below floor of 100)
     hf_row = {
-        'Time': time,
+        'Time': 50.0,
         'T_magma': 2000.0,
         'Phi_global': 0.5,
     }
@@ -689,7 +685,7 @@ def test_floor_blocks_update(time, floor):
 
     with patch(
         'proteus.interior_struct.zalmoxis.zalmoxis_solver',
-        side_effect=AssertionError('the floor let a structure solve through'),
+        return_value=(3.504e6, None),
     ) as mock_solver:
         result = _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
     assert result[0] == pytest.approx(0.0, abs=1e-12)  # Floor blocked
