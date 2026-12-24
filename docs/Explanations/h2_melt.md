@@ -45,7 +45,15 @@ The mass of the dissolved H$_2$ is in the output column `H2_kg_liquid`, and its 
 
 At 2 GPa and more, H$_2$ and silicate melt mix in any proportion above a critical temperature. This temperature is 3487 K at 2 GPa and 2642 K at 10 GPa, and the model keeps the last value at higher pressure. There is then no surface between gas and melt, and the split of the H$_2$ between them is a convention and not a prediction.
 
-With `"basalt_gilmore26"` the output column `H2_miscible` is 1 in such a row if the melt holds H$_2$. CALLIOPE logs 1 warning, and the run goes on. The column is 0 in a step without a chemistry solve, for example after the mantle is solid.
+With `"basalt_gilmore26"` the output column `H2_miscible` is 1 in such a row if the melt holds H$_2$. The column is 0 in a step without a chemistry solve, for example after the mantle is solid.
+
+The run goes on, and the element budgets stay closed. PROTEUS logs 1 warning when the state begins, and 1 when you resume a run inside it, with the time, temperature, pressure and share of H$_2$ in the gas. CALLIOPE adds a shorter warning at the first such solve.
+
+Where H$_2$ is a large part of the gas, the surface pressure, the radius and the gas loss of these rows rest on the convention, so they are uncertain. This line leaves the rows out of a figure, with the helpfile in the pandas table `run`:
+
+```python
+run = run[run['H2_miscible'] == 0]
+```
 
 The rule reads the pressure and temperature of the chemistry solve: the total pressure without rock vapour, and a temperature not below `outgas.T_floor`. So the column can also be 1 on a planet with a thick CO$_2$ atmosphere and a trace of H$_2$, where the convention hardly matters. Compare `H2_bar` with `P_surf` before you use such a row.
 

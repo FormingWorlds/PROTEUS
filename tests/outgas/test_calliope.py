@@ -462,6 +462,7 @@ def test_h2_miscible_follows_the_last_solve(result, flag):
     """The flag of a solve replaces that of the step before, also where CALLIOPE gives none."""
     for before in (0.0, 1.0):
         hf_row = _surface_pressure_hf_row() | {'H2_miscible': before}
+        hf_row |= {'P_surf': 2.5e4, 'H2_vmr': 0.03}
         with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result):
             calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
         assert hf_row['H2_miscible'] == flag

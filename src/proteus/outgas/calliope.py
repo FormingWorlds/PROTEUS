@@ -61,6 +61,18 @@ def _h2_law(config: Config) -> str:
     return law
 
 
+def warn_h2_miscible(hf_row: dict):
+    """Log the state of a row in which H2 and melt are 1 fluid: when it begins, and on a resume."""
+    log.warning(
+        'H2 and melt are 1 fluid at t = %.4g yr (%.0f K, %.5g bar, H2 is %.2g %% of the gas): '
+        'the split of the H2 into gas and melt is a convention while H2_miscible is 1',
+        hf_row['Time'],
+        hf_row['T_magma'],
+        hf_row['P_surf'],
+        100 * hf_row['H2_vmr'],
+    )
+
+
 def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = True):
     """Construct the CALLIOPE options dictionary, with T_magma clipped to outgas.T_floor.
 
@@ -539,11 +551,14 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         np.random.set_state(state)
 
     # Get result
+    was_miscible = hf_row.get('H2_miscible', 0.0)
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
     # CALLIOPE gives the flag only with the law that has a critical temperature
     hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
+    if hf_row['H2_miscible'] and not was_miscible:
+        warn_h2_miscible(hf_row)
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative

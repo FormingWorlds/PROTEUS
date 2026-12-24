@@ -3986,7 +3986,10 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "main loop",
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
