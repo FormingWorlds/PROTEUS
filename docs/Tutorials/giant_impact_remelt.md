@@ -444,7 +444,7 @@ With `interior_struct.zalmoxis.dry_mantle = false` it does: Zalmoxis then puts t
 An impact is a hard case for this step, because the mantle grows and its melt fraction changes in one row, while the mass of the dissolved water stays that of the output table.
 
 The block below takes the configuration of Step 7 and changes 3 settings.
-CALLIOPE computes how much of each volatile dissolves in the melt, and the planet starts with 1000 ppm of its mass as hydrogen.
+CALLIOPE computes how much of each volatile dissolves in the melt, and the planet starts with 1000 ppm of its mantle mass as hydrogen.
 
 ```python
 cfg['params']['out']['path'] = os.path.join(out, 'zalmoxis_wet')

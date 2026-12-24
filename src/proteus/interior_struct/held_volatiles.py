@@ -66,7 +66,13 @@ def row_phases(hf_row: dict) -> tuple[float, float]:
 
 
 def expected_melt_share(
-    outdir, hf_row, melting_curves, temperature_function=None, temperature_arrays=None
+    outdir,
+    hf_row,
+    melting_curves,
+    temperature_function=None,
+    temperature_arrays=None,
+    layer_share=1.0,
+    surface_pressure=0.0,
 ) -> float:
     """Melt share [1] of the structure to solve, from the temperature that it will take.
 
@@ -85,6 +91,10 @@ def expected_melt_share(
         Temperature [K] at radius [m] and pressure [Pa].
     temperature_arrays : tuple of numpy.ndarray or None, optional
         Radius [m], ascending, and temperature [K]; used before ``temperature_function``.
+    layer_share : float, optional
+        Mantle mass over the mass outside the core [1]; below 1 with an ice layer on top.
+    surface_pressure : float, optional
+        Lowest pressure [Pa] of a level; the outermost levels of the file can be at 0 Pa.
     """
     path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
     levels = np.empty((0, 3))
@@ -95,12 +105,14 @@ def expected_melt_share(
     if no_source or len(levels) < 2 or not np.all(np.isfinite(levels)):
         return row_phases(hf_row)[1]
     r, P, rho = levels.T
+    P = np.maximum(P, surface_pressure)
     if temperature_arrays is not None:
         T = np.interp(r, *temperature_arrays)
     else:
         T = [temperature_function(ri, Pi) for ri, Pi in zip(r, P)]
     shells = 2.0 / 3.0 * np.pi * np.diff(r**3) * (rho[1:] + rho[:-1])
-    return melt_share(np.concatenate(([0.0], np.cumsum(shells))), P, T, melting_curves)
+    mass = np.concatenate(([0.0], np.cumsum(shells)))
+    return melt_share(np.minimum(mass, layer_share * mass[-1]), P, T, melting_curves)
 
 
 def booked_masses(profile, hf_row) -> dict:

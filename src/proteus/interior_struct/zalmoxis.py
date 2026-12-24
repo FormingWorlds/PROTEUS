@@ -3609,11 +3609,12 @@ def zalmoxis_solver(
         if found_phases is None:
             source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
             outside_core = config_params['planet_mass'] - config_params['core_mass_target']
-            ice_free = config_params['mantle_mass_fraction'] * config_params['planet_mass']
-            found_phases = (
-                ice_free if has_ice else outside_core,
-                expected_melt_share(outdir, hf_row, melt_funcs, *source),
-            )
+            mantle = outside_core
+            if has_ice:
+                mantle = config_params['mantle_mass_fraction'] * config_params['planet_mass']
+            limits = (mantle / outside_core, config_params['target_surface_pressure'])
+            share = expected_melt_share(outdir, hf_row, melt_funcs, *source, *limits)
+            found_phases = (mantle, share)
         spread(volatile_profile, booked, *found_phases)
 
     if config.interior_struct.zalmoxis.global_miscibility:
