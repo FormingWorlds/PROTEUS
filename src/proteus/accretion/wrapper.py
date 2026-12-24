@@ -1,6 +1,7 @@
 # Generic accretion wrapper
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import os
@@ -10,6 +11,7 @@ from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.julia_env import run_was_stopped
 
 if TYPE_CHECKING:
     from proteus.accretion.common import ImpactEvent
@@ -551,6 +553,24 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
         )
 
 
+@contextlib.contextmanager
+def _interior_error_status(dirs: dict):
+    """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
+
+    A stopped run and a missing data file keep the status that ``Proteus.start`` gives them.
+    """
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    try:
+        yield
+    except (FileNotFoundError, ZalmoxisMissingEOSFilesError):
+        raise
+    except Exception as exc:
+        if not run_was_stopped(exc):
+            UpdateStatusfile(dirs, 21)
+        raise
+
+
 def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     """Apply one giant impact's consequences to the running planet.
 
@@ -687,31 +707,36 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     if core_target > 0.0:
         hf_row['M_core_target'] += config.interior_struct.core_frac * impactor_rock
     hf_row['n_impacts_applied'] = int(float(hf_row.get('n_impacts_applied') or 0.0)) + 1
-    solve_structure(
-        handler.directories,
-        config,
-        handler.hf_all,
-        hf_row,
-        handler.directories['output'],
-        thermal_solve=False,
-        mass=struct_mass,
-    )
+    with _interior_error_status(handler.directories):
+        solve_structure(
+            handler.directories,
+            config,
+            handler.hf_all,
+            hf_row,
+            handler.directories['output'],
+            thermal_solve=False,
+            mass=struct_mass,
+        )
 
-    # Restore the conserved volatile budgets over the mass-scaled values the
-    # structure solve wrote, so the growth adds rock, not volatiles.
-    _restore_volatile_budgets(hf_row, volatile_budgets)
+        # Restore the conserved volatile budgets over the mass-scaled values the
+        # structure solve wrote, so the growth adds rock, not volatiles.
+        _restore_volatile_budgets(hf_row, volatile_budgets)
 
-    # Apply the sized consequences to the whole-planet budgets and refresh the tracked-element
-    # total. The Zalmoxis and dummy targets follow the change, so the solves keep the rock mass.
-    _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
-    record_volatile_change(config, hf_row, net_volatiles)
+        # Apply the sized consequences to the whole-planet budgets and refresh the tracked-element
+        # total. The Zalmoxis and dummy targets follow the change, so the solves keep the rock mass.
+        _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
+        record_volatile_change(config, hf_row, net_volatiles)
 
-    # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
-    log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
-    remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
-    settled = settle_structure_after_impact(
-        handler.directories, config, hf_row, handler.interior_o
-    )
+        # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
+        log.info(
+            '    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt
+        )
+        remelt_mantle(
+            handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt
+        )
+        settled = settle_structure_after_impact(
+            handler.directories, config, hf_row, handler.interior_o
+        )
     if settled and not getattr(handler, 'init_stage', False):
         # The first step solves the structure on the interior temperature once: this was it.
         handler._baseline_structure_done = True

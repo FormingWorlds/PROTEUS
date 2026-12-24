@@ -3448,7 +3448,9 @@ def update_structure_from_interior(
         if not prev_path:
             prev_path = current_mesh + '.prev'
             dirs['spider_mesh_prev'] = prev_path
-        shutil.copy2(current_mesh, prev_path)
+        # After a failed update the current mesh is the saved copy itself.
+        if os.path.abspath(current_mesh) != os.path.abspath(prev_path):
+            shutil.copy2(current_mesh, prev_path)
 
     # Atomically capture zalmoxis_output.dat -> .prev BEFORE the call.
     # zalmoxis_solver also writes .prev (zalmoxis.py:1888) but only if

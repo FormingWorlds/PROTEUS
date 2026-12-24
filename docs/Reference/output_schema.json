@@ -1921,7 +1921,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -1972,8 +1973,7 @@
         }
       ],
       "consumers": [
-        "interior_energetics",
-        "utils"
+        "interior_energetics"
       ],
       "consumers_possible": []
     },
@@ -2259,7 +2259,7 @@
     {
       "name": "M_mantle",
       "unit": "kg",
-      "description": "dry mass of mantle",
+      "description": "mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false)",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [
@@ -4615,7 +4615,7 @@
     {
       "name": "trap_kg_returned",
       "unit": "kg",
-      "description": "volatile mass trapping returned to the melt this step, by remelting or by drainage",
+      "description": "volatile mass trapping returned to the melt this step, by remelting, drainage or mixing",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
@@ -4718,7 +4718,7 @@
       "producers": [
         {
           "file": "src/proteus/accretion/wrapper.py",
-          "condition": "always"
+          "condition": "giant impact"
         },
         {
           "file": "src/proteus/interior_struct/common.py",

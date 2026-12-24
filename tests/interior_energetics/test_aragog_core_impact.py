@@ -365,13 +365,11 @@ def test_a_real_refit_books_the_lift_the_next_call_measures():
     different by more than 1e28 J. Lift and refit
     equal an independent quadrature of the adiabat with the exact gravity of the fitted
     density; the adiabat of gravity linear in radius gives a lift 2 percent higher."""
-    import attrs
 
     from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import config_core_params
 
-    params = attrs.asdict(AragogCoreModule())
-    for key in ('f_ohm', 'flux_geometry'):
-        params.pop(key)
+    params = config_core_params(AragogCoreModule())
     params.update(m_core=1.891516e24, p_cen=3.413884e11)
     solver = _RealSolver(
         parameters=SimpleNamespace(
@@ -428,13 +426,11 @@ def test_an_impact_after_a_skipped_call_adds_its_core_heat_to_the_booking():
     next kept call measures their sum as the jump of the heat content from the budget
     before A to the budget after B. A booking of impact B alone would leave the heat of
     impact A in the ledger for the rest of the run."""
-    import attrs
 
     from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import config_core_params
 
-    params = attrs.asdict(AragogCoreModule())
-    for key in ('f_ohm', 'flux_geometry'):
-        params.pop(key)
+    params = config_core_params(AragogCoreModule())
     params.update(m_core=1.891516e24, p_cen=3.413884e11)
     t_basal = [6124.36]
     solver = _RealSolver(

@@ -23,7 +23,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from zalmoxis.invariants import StructureInvariantError
 
+import proteus.accretion.wrapper as accretion_wrapper
 from proteus.accretion.wrapper import apply_impact
 from proteus.interior_energetics import aragog_core_impact
 from proteus.interior_energetics import impact_structure as im
@@ -31,8 +33,9 @@ from proteus.interior_energetics.adiabat import mesh_path
 from proteus.interior_energetics.aragog import AragogRunner
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import update_structure_from_interior
-from proteus.utils import helper
+from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
 from proteus.utils.constants import M_earth, const_G
+from proteus.utils.helper import MissingDataError
 from tests.accretion.test_wrapper import _impact_event, _impact_handler
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -450,7 +453,9 @@ def test_a_failed_solve_after_an_impact_stops_the_run(
     structure updates, and the row and the file keep the last accepted structure. A mesh that
     ends 2 m above R_int, which the interior solver refuses, is a failed solve too."""
     status = []
-    monkeypatch.setattr(helper, 'UpdateStatusfile', lambda dirs, code: status.append(code))
+    monkeypatch.setattr(
+        accretion_wrapper, 'UpdateStatusfile', lambda _, code: status.append(code)
+    )
     monkeypatch.setattr(im, 'IMPACT_T_RTOL', 8.0e-4)  # f = 0.3 then takes 3 solves
     run = ToyRun(monkeypatch, tmp_path, 0.3, **zalmoxis)
     run.good_solves, run.overshoot = good_solves, overshoot
@@ -460,6 +465,71 @@ def test_a_failed_solve_after_an_impact_stops_the_run(
     assert status == [21] and run.interior.structure_stale is True
     r_kept = run.solves[kept - 1] if kept else run.first['R_int']
     assert run.row['R_int'] == np.loadtxt(mesh_path(run.out))[-1, 0] == r_kept
+
+
+@pytest.mark.parametrize(
+    'where, error, code',
+    [
+        ('impact solve', ValueError('no core fit'), 21),
+        ('core table', ValueError('no core fit'), 21),
+        ('new solve', StructureInvariantError('mass'), 21),
+        ('trial evaluation', RuntimeError('entropy off the table'), 21),
+        ('new solve', KeyboardInterrupt(), None),
+        ('impact solve', MissingDataError('no table'), None),
+        ('impact solve', ZalmoxisMissingEOSFilesError('no table'), None),
+    ],
+    ids=['impact solve', 'core table', 'invariant', 'trial', 'interrupt', 'data', 'EOS data'],
+)
+def test_an_error_in_the_interior_of_an_impact_keeps_its_type_and_gives_status_21(
+    monkeypatch, tmp_path, where, error, code
+):
+    """Any error of the structure or the interior during an impact ends the run with status 21,
+    and the caller gets the original exception. A stopped run and a missing table, which are no
+    failure of the interior model, get their status in ``Proteus.start``."""
+    import proteus.interior_energetics.wrapper as wrapper
+    import proteus.interior_struct.zalmoxis as zal
+
+    target = {
+        'impact solve': (wrapper, 'solve_structure'),
+        'core table': (wrapper, '_structure_core_table'),
+        'new solve': (zal, 'zalmoxis_solver'),
+        'trial evaluation': (wrapper, 'evaluate_molten_state'),
+    }[where]
+
+    def fail(*args, **kwargs):
+        raise error
+
+    status = []
+    run = ToyRun(monkeypatch, tmp_path, 0.3)
+    monkeypatch.setattr(accretion_wrapper, 'UpdateStatusfile', lambda _, n: status.append(n))
+    monkeypatch.setattr(*target, fail)
+    with pytest.raises(type(error)) as caught:
+        run.impact()
+    assert caught.value is error
+    assert status == ([code] if code else [])
+
+
+@pytest.mark.physics_invariant
+def test_the_impact_heat_is_booked_once_for_any_number_of_solves(monkeypatch, tmp_path):
+    """The re-melt books its heat; the 3 solves and state evaluations after it move the planet
+    to its structure and add none, so each heat column of the step keeps its value."""
+    monkeypatch.setattr(im, 'IMPACT_T_RTOL', 8.0e-4)  # f = 0.3 then takes 3 solves
+    run = ToyRun(monkeypatch, tmp_path, 0.3)
+    booked = {
+        'step_dE_impact_J': 1.2e31,
+        'step_dE_impact_core_J': 3.0e30,
+        'step_dE_impact_core_refit_J': 4.0e29,
+    }
+    remelt = run.remelt
+
+    def remelt_with_heat(*args, **kwargs):
+        remelt(*args, **kwargs)
+        run.row.update(booked)
+
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.remelt_mantle', remelt_with_heat)
+    run.impact()
+    assert len(run.solves) == 3
+    assert {k: run.row[k] for k in booked} == booked
 
 
 @pytest.mark.parametrize('init_stage', [False, True])

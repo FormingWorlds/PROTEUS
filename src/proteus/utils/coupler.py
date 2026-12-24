@@ -1254,7 +1254,7 @@ def GetHelpfileKeys():
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
         'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
-        'M_mantle',         # dry mass of mantle [kg]
+        'M_mantle',         # mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false) [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
         'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
@@ -1395,7 +1395,7 @@ def GetHelpfileKeys():
         'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
         'trap_n_substeps',  # drainage attempts this step, including rejected sub-steps [1]
         'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
-        'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
+        'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting, drainage or mixing [kg]
         'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
 
         # Giant-impact accretion ledger: cumulative rock mass added to interior
