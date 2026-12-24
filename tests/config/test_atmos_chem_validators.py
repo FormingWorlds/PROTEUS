@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from proteus.config import read_config_object
+from proteus.config import read_config, structure_config
 from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -54,12 +54,39 @@ def test_vulcan_positive_options_refuse_zero_and_negative(name):
 @pytest.mark.unit
 @pytest.mark.parametrize('example', ['all_options.toml', 'planets/mercury.toml'])
 def test_vulcan_step_tolerance_defaults_to_one_tenth(example):
-    """At 0.1 the elements of the column drift by less than 1 % in the default run (5 % at
-    0.9). The 2 example files that list every option repeat it, and a set value is kept."""
+    """VULCAN starts with a step tolerance of 0.1, which the 2 example files that list every
+    option repeat."""
     assert Vulcan().rtol == pytest.approx(0.1)
-    shipped = read_config_object(INPUT / example)
-    assert shipped.atmos_chem.vulcan.rtol == Vulcan().rtol
-    assert Vulcan(rtol=0.9).rtol == pytest.approx(0.9)
+    shipped = read_config(INPUT / example)
+    assert shipped['atmos_chem']['vulcan']['rtol'] == pytest.approx(Vulcan().rtol, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_vulcan_step_tolerance_of_a_file_is_kept():
+    """A config file that sets the step tolerance keeps it, over all finite positive values;
+    zero, negative, NaN and infinite values are refused."""
+    hypothesis = pytest.importorskip('hypothesis')
+    floats = hypothesis.strategies.floats
+    raw = read_config(INPUT / 'dummy.toml')
+
+    def load(rtol):
+        chem = {'module': 'vulcan', 'vulcan': {'rtol': rtol}}
+        return structure_config(raw | {'atmos_chem': chem}, 'dummy.toml').atmos_chem.vulcan.rtol
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=50)
+    @hypothesis.example(rtol=0.9)
+    @hypothesis.example(rtol=float('inf'))
+    @hypothesis.example(rtol=float('nan'))
+    @hypothesis.example(rtol=0.0)
+    @hypothesis.given(rtol=floats())
+    def check(rtol):
+        if 0 < rtol < float('inf'):
+            assert load(rtol) == rtol
+        else:
+            with pytest.raises(ValueError, match='rtol'):
+                load(rtol)
+
+    check()
 
 
 @pytest.mark.unit

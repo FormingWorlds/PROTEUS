@@ -755,10 +755,10 @@ def test_tmagma_tides_step_override_reproduces_hardcoded_2_0_cap():
 
 
 def test_vulcan_step_tolerance_override_keeps_the_2_0_value():
-    """2.0 ran VULCAN with a step tolerance of 0.9. The default is 9 times smaller, so the
-    override keeps a migrated config at the steps, the run time and the composition of 2.0.
-    """
-    assert mig.OVERRIDES['atmos_chem.vulcan.rtol'] == pytest.approx(0.9)
+    """2.0 ran VULCAN with a step tolerance of 0.9, 9 times the default. A translated config
+    states this value."""
+    flat, _ = _translate(_minimal_spider_v2())
+    assert flat['atmos_chem.vulcan.rtol'] == pytest.approx(0.9)
     v3_defaults, _ = _v3()
     assert v3_defaults['atmos_chem.vulcan.rtol'] == pytest.approx(0.1)
 
