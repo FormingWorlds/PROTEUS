@@ -94,8 +94,6 @@ _LAW = {
     'S2': SolubilityS2(),
     **{g: SolubilityNobleGas(g) for g in noble_gases},
 }
-# S2 pressure [bar] below which the S2 law is continued by its square root in pressure.
-S2_CUTOFF = 1.0e-20
 # Leaks at which the end-state check samples the step residual of a species.
 SCAN_POINTS = 17
 # Gauss-Seidel sweeps over the species of a leak step: relative change and limit.
@@ -388,9 +386,7 @@ def equilibrium_fractions(
     ``fo2_shift`` [log10], and the noble gases by Henry's law (Jambon et al.
     1986), each at its partial pressure in ``bar`` [bar]. CO, CH4 and the noble
     gases dissolve only where ``outgas.calliope.include_*`` is set, and every
-    fraction is 0 with ``outgas.calliope.solubility`` off. Below
-    ``S2_CUTOFF`` the S2 fraction is the law at ``S2_CUTOFF`` times the square root of
-    the pressure ratio, which is the same law, so the floor is continuous down to 0 bar.
+    fraction is 0 with ``outgas.calliope.solubility`` off.
     """
     calliope = config.outgas.calliope
     x = dict.fromkeys(soluble_gases, 0.0)
@@ -401,8 +397,7 @@ def equilibrium_fractions(
     for s in soluble_gases:  # every law is 0 at p = 0, where the CO law warns
         p = bar[s]
         if calliope.is_included(s) and p > 0.0:
-            q = max(p, S2_CUTOFF) if s == 'S2' else p
-            x[s] = 1e-6 * float(_LAW[s](q, *args.get(s, ()))) * np.sqrt(p / q)
+            x[s] = 1e-6 * float(_LAW[s](p, *args.get(s, ())))
     return x
 
 

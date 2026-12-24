@@ -1231,6 +1231,10 @@ class Proteus:
                 float(self.hf_row.get('Phi_global', float('nan'))),
             )
             log.info('')
+            if self.hf_row.get('H2_miscible'):
+                from proteus.outgas.calliope import warn_h2_miscible
+
+                warn_h2_miscible(self.hf_row)
 
             # Check if the planet is desiccated
             self.desiccated = check_desiccation(self.config, self.hf_row)

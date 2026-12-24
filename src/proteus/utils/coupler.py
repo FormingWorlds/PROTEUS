@@ -1052,6 +1052,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'f_remelt',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
+        # zero is a gas and a melt apart; each outgassing solve writes it
+        'H2_miscible',
         # the escape-floor ledger: zero is no mass the floor removed
         'H_kg_floor_deleted',
         'O_kg_floor_deleted',
@@ -1347,6 +1349,7 @@ def GetHelpfileKeys():
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+        'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 

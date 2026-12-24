@@ -349,6 +349,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py`<br>`proteus.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
+| `H2_miscible` | `1` | 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | main loop, outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
 | `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |

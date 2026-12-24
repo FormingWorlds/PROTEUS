@@ -620,6 +620,12 @@ def lid_seal_requirements(instance, attribute, value):
             'outgas.lid_seal.enabled = true requires outgas.module = "calliope", not '
             f'"{instance.outgas.module}": the leak rebuilds the pressures as CALLIOPE does.'
         )
+    if instance.outgas.calliope.solubility_H2 != 'none':
+        raise ValueError(
+            'outgas.lid_seal.enabled = true cannot be combined with '
+            f'outgas.calliope.solubility_H2 = "{instance.outgas.calliope.solubility_H2}": the '
+            'leak has no dissolved equilibrium of H2 and would release all of it.'
+        )
     if instance.escape.effective_reservoir not in ('outgas', 'bulk'):
         raise ValueError(
             'outgas.lid_seal.enabled = true requires unfractionated escape, '
@@ -650,6 +656,20 @@ def prevent_desaturation_warns_without_condensates(instance, attribute, value):
         log.warning(
             'outgas.prevent_desaturation = true has no effect with '
             'outgas.atmodeller.include_condensates = false'
+        )
+
+
+def h2_law_warns_without_h2_volume(instance, attribute, value):
+    """Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density."""
+    law = instance.outgas.calliope.solubility_H2
+    struct = instance.interior_struct
+    wet = struct.module == 'zalmoxis' and not struct.zalmoxis.dry_mantle
+    if instance.outgas.module == 'calliope' and law != 'none' and wet:
+        log.warning(
+            'outgas.calliope.solubility_H2 = "%s": the structure counts the dissolved H2 at the '
+            'density of the silicate, so the radius is too small (about 1 %% for 0.3 wt%% of H2 '
+            'in the melt of 1 Earth mass)',
+            law,
         )
 
 
@@ -1129,6 +1149,7 @@ class Config:
             trapping_requires_aragog,
             lid_seal_requirements,
             prevent_desaturation_warns_without_condensates,
+            h2_law_warns_without_h2_volume,
         ),
     )
     atmos_clim: AtmosClim = field(

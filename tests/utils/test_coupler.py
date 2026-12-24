@@ -5227,6 +5227,37 @@ def test_a_helpfile_missing_physical_state_is_refused_not_zero_filled():
 
 
 @pytest.mark.unit
+def test_the_h2_columns_survive_a_restart_and_an_older_file_has_no_flag(tmp_path):
+    """H2 masses and the H2_miscible flag of any size read back bit for bit; without the
+    flag column the file resumes at 0 and keeps its H2 masses."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings, st = hypothesis.given, hypothesis.settings, hypothesis.strategies
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    mass = st.floats(min_value=0.0, max_value=1e26, allow_subnormal=False)
+
+    @given(liquid=mass, atm=mass, flag=st.sampled_from([0.0, 1.0]))
+    @settings(max_examples=25, deadline=None)
+    def check(liquid, atm, flag):
+        row = ZeroHelpfileRow() | {
+            'H2_kg_liquid': liquid,
+            'H2_kg_atm': atm,
+            'H2_miscible': flag,
+        }
+        table = pd.DataFrame([row])
+        path = WriteHelpfileToCSV(str(tmp_path), table)
+        back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+        assert (back['H2_kg_liquid'], back['H2_kg_atm']) == (liquid, atm)
+        assert back['H2_miscible'] == flag
+        table.drop(columns='H2_miscible').to_csv(path, sep='\t', index=False)
+        back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+        assert back['H2_miscible'] == 0.0
+        assert back['H2_kg_liquid'] == liquid
+
+    check()
+
+
+@pytest.mark.unit
 def test_a_helpfile_without_the_escape_diagnostics_resumes_them_as_not_evaluated(tmp_path):
     """A run written before the dispatcher columns resumes them as "not evaluated".
 
