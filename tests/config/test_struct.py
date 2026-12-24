@@ -440,30 +440,35 @@ _OTHER_MANTLES = [
 ]
 
 
-def _check_wet_mantle_is_refused(mantle):
-    """``mantle`` does not load with ``dry_mantle = false``; the message names it. It loads dry,
-    and wet where another structure module ignores the switch."""
+def _refusal_of_a_wet_mantle(mantle):
+    """Message for ``mantle`` with ``dry_mantle = false``. It loads dry, and wet where another
+    structure module ignores the switch."""
     with pytest.raises(ValueError, match='needs 1 component, and it must be MgSiO3') as err:
         Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=False))
-    assert f'`interior_struct.zalmoxis.mantle_eos = "{mantle}"`' in str(err.value)
     dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle, dry_mantle=True))
     assert dry.zalmoxis.mantle_eos == mantle
     for kwargs in ({'module': 'dummy'}, _spider_kwargs()):
         wet = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
         assert Struct(**kwargs, zalmoxis=wet).zalmoxis.dry_mantle is False
+    return str(err.value)
 
 
 @pytest.mark.parametrize('mantle', _OTHER_MANTLES)
 def test_a_wet_mantle_that_is_not_mgsio3_is_refused(mantle):
     """With ``dry_mantle = false`` water, hydrogen, iron and another silicate do not load."""
-    _check_wet_mantle_is_refused(mantle)
+    message = _refusal_of_a_wet_mantle(mantle)
+    assert f'`interior_struct.zalmoxis.mantle_eos = "{mantle}"`' in message
+    assert '`dry_mantle = true`' in message  # the way out
 
 
 @pytest.mark.parametrize('second', ['PALEOS:H2O', 'PALEOS:iron', 'Analytic:MgFeSiO3'])
 def test_a_wet_mantle_that_is_a_mixture_is_refused(second):
     """A mixture keeps its own fractions, so it would hold another mass of dissolved volatiles:
     it does not load wet, also when each component is MgSiO3 (that one has no dry form)."""
-    _check_wet_mantle_is_refused(f'PALEOS:MgSiO3:0.9 + {second}:0.1')
+    mixture = f'PALEOS:MgSiO3:0.9 + {second}:0.1'
+    message = _refusal_of_a_wet_mantle(mixture)
+    assert f'mantle_eos = "{mixture}"' in message
+    assert 'a mixture keeps its own fractions' in message
     both = Zalmoxis(mantle_eos='PALEOS:MgSiO3:0.9 + Seager2007:MgSiO3:0.1', dry_mantle=False)
     with pytest.raises(ValueError, match='needs 1 component, and it must be MgSiO3'):
         Struct(module='zalmoxis', zalmoxis=both)
