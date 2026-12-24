@@ -741,16 +741,9 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
         )
     retained = max(0.0, (m_elements - esc_step_kg) / m_elements)
 
-    # Scale the atmospheric reservoirs by the retained fraction. Uniform
-    # scaling preserves composition, so `*_vmr` and `atm_kg_per_mol` (mmw)
-    # are left unchanged.
-    # Scale every gas reservoir by the retained fraction when the frozen
-    # atmosphere escapes. The noble gases are members of gas_list, so their
-    # atmospheric mass shrinks with the reactive volatiles; otherwise a later
-    # escape step that debits the noble total would leave the noble
-    # atmospheric mass stale and larger than the total.
-    # The moles and the species totals lose the same gas. Rock vapour has totals of 0 (its
-    # mass is in M_vaps), and a noble gas mass total has lost the gas in the escape step.
+    # Uniform scaling keeps the composition, so `*_vmr` and `atm_kg_per_mol` stay. Moles and
+    # totals lose the same gas. Rock vapour has totals of 0 (its mass is in M_vaps), and the
+    # mass total of a noble gas lost its share in the escape step.
     for s in gas_list:
         kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
         hf_row[f'{s}_kg_atm'] = kg * retained
