@@ -6,8 +6,9 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
 - 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum by default. If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing for it and prints a notice that AGNI results change.
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
+- 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
 
-The tool sets each changed default to its old value where the file leaves it unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
 
@@ -18,7 +19,7 @@ reference config.
 Usage
 -----
     python tools/migrate_config_v3.py old.toml -o new.toml
-    python tools/migrate_config_v3.py old.toml      # writes old.v3_3.toml
+    python tools/migrate_config_v3.py old.toml      # writes old.v3_4.toml
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ STEPS = (
         {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
     ),
     ('3.2', '3.3', {'planet.fO2_source': 'user_constant'}),
+    ('3.3', '3.4', {'atmos_clim.agni.psurf_thresh': 0.1}),
 )
 OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
@@ -112,6 +114,39 @@ def migrate(doc) -> list[str]:
     return pinned
 
 
+def wrong_type(doc) -> str | None:
+    """Return which key that this tool reads has the wrong type, or None."""
+    for path in (*pins_from(OLDEST_VERSION), *RETIRED):
+        *parents, _ = path.split('.')
+        node = doc
+        for depth, key in enumerate(parents, 1):
+            node = node.get(key, {})
+            if not hasattr(node, 'keys'):
+                return f'{".".join(parents[:depth])} must be a [section]'
+    if isinstance(doc.get('atmos_clim', {}).get('p_top'), bool):
+        return 'atmos_clim.p_top must be a pressure in bar, not a boolean'
+    return None
+
+
+def limit_problem(doc) -> str | None:
+    """Return why PROTEUS refuses the pressure limit of a translated document, or None."""
+    from migrate_config_v2_to_v3 import _stub_pipeline
+
+    _stub_pipeline()
+    from proteus.config._atmos_clim import Agni, AtmosClim, _check_agni_pressure_grid
+
+    clim, default = doc.get('atmos_clim', {}), AtmosClim()
+    stated = clim.get('agni', {}).get('psurf_thresh', default.agni.psurf_thresh)
+    try:
+        levels = int(clim.get('num_levels', default.num_levels))
+        limit = Agni(psurf_thresh=stated).psurf_thresh
+        if clim.get('module', default.module) == 'agni':
+            _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
+    except (TypeError, ValueError, OverflowError) as exc:
+        return str(exc)
+    return None
+
+
 def _flat(data: dict, prefix: str = '') -> dict:
     out = {}
     for key, value in data.items():
@@ -126,6 +161,7 @@ def _flat(data: dict, prefix: str = '') -> dict:
 def check(before: str, after: str) -> list[str]:
     """Problems with a translation: what changed beyond the version and the pins.
 
+    Values compare by ``repr``, so that NaN equals NaN.
     Both texts are read back with ``tomllib``, so a pin that tomlkit placed
     where it changes the meaning of other keys (after dotted keys, or inside an
     inline table) is caught here rather than by the loader later.
@@ -140,7 +176,7 @@ def check(before: str, after: str) -> list[str]:
     want = {k: v for k, v in old.items() if k not in RETIRED}
     want['config_version'] = NEW_VERSION
     want.update({k: v for k, v in pins.items() if k not in old})
-    problems = [f'{k} is missing or changed' for k in want if new.get(k) != want[k]]
+    problems = [f'{k} is missing or changed' for k in want if repr(new.get(k)) != repr(want[k])]
     problems += [f'{k} was added' for k in new if k not in want]
     return problems
 
@@ -165,6 +201,9 @@ def main(argv: list[str] | None = None) -> int:
     text = args.input.read_text()
     doc = tomlkit.parse(text)
     version = str(doc.get('config_version', OLDEST_VERSION))
+    if problem := wrong_type(doc):
+        print(f'{args.input}: {problem}. Nothing was written.', file=sys.stderr)
+        return 1
     try:
         pinned = migrate(doc)
     except ValueError as exc:
@@ -201,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             'For element budgets with CALLIOPE or atmodeller, the default chemistry solve sets the initial oxygen inventory. '
             'This file keeps the fixed offset with planet.fO2_source = "user_constant".'
         )
+    if problem := limit_problem(doc):
+        print(f'PROTEUS refuses the new file: {problem}')
     for line in pinned:
         print(f'  pinned {line}')
     for path in dropped:
