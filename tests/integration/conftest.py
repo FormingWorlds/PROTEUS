@@ -64,7 +64,7 @@ def aragog_sources():
         mass = out.rho_stag @ volume
         rate = np.ravel(interior_o.aragog_solver.state.heating_radio)
         assert np.all(rate == rate[0])
-        pending.append((radius[-1], mass, out.M_mantle, time, rate[0]))
+        pending.append((radius[-1], mass, time, rate[0]))
         return row
 
     def record(write):

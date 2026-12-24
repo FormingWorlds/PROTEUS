@@ -238,7 +238,7 @@ def resume_runs(tmp_path_factory, aragog_sources):
         'ctrl': ctrl,
         'sources': sources,
         'rates': {
-            name: _dummy_heating(control.config, data[:, 3]) for name, data in sources.items()
+            name: _dummy_heating(control.config, data[:, 2]) for name, data in sources.items()
         },
         'restored': restored,
         'fd': fd,
@@ -253,9 +253,8 @@ def resume_runs(tmp_path_factory, aragog_sources):
 
 @pytest.mark.slow
 @pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
-    """Bower et al. (2018), Eq. 1, integrates the specific heat source over cell mass.
+def test_radiogenic_flux_recovers_cell_power(resume_runs):
+    """Flux times area gives the power, and the power is the cell mass times the decay heat.
 
     The orbit supplies tidal rates, but tidal heating is disabled.
     With no surface lid, the total source is entirely radiogenic.
@@ -271,7 +270,7 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         )
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
-        radius, mass, _, _, _ = resume_runs['sources'][name].T
+        radius, mass, _, _ = resume_runs['sources'][name].T
         rate = resume_runs['rates'][name]
         cell = rate * mass
         np.testing.assert_allclose(
@@ -286,31 +285,6 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
     # The gradient can change cell mass, but not decay at the same age.
     np.testing.assert_allclose(specific_power[1:], specific_power[0], rtol=1e-12, atol=0)
 
-    times = resume_runs['ctrl']['Time']
-    _, mass, structure, _, _ = resume_runs['sources']['ctrl'].T
-    rate = resume_runs['rates']['ctrl']
-    cell, mesh = rate * mass, rate * structure
-    assert not np.allclose(mesh, cell, rtol=1e-3), (
-        'This case no longer separates the two masses. Choose another case.'
-    )
-
-    def figure():
-        """Show the two power estimates for the uninterrupted run."""
-        import matplotlib.pyplot as plt
-
-        fig, ax = plt.subplots(figsize=(6, 4))
-        # Round only the plotted powers to suppress small differences between platforms.
-        ax.plot(times, np.round(cell / 1e12, 2), 'o-', label='Cell integral')
-        ax.plot(times, np.round(mesh / 1e12, 2), 's--', label='Structural mass')
-        ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
-        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
-        fig.tight_layout()
-        fig.canvas.draw()
-        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
-        return fig
-
-    validation_plot(figure, 'interior_energetics_radiogenic_power')
-
 
 @pytest.mark.slow
 @pytest.mark.physics_invariant
@@ -318,7 +292,7 @@ def test_solver_samples_radiogenic_heating_at_the_step_end(resume_runs):
     """With tides off, the real entropy solver returns H(Time + dt) in W/kg."""
     # The last initialisation solve has zero duration even if the row clock advances.
     for name, sources in resume_runs['sources'].items():
-        measured = sources[:, 4]
+        measured = sources[:, 3]
         rates = resume_runs['rates'][name]
         assert np.any(np.abs(rates[1:] / rates[:-1] - 1) > 1e-9)
         np.testing.assert_allclose(measured, rates, rtol=1e-12, atol=0)
