@@ -1,7 +1,7 @@
-"""Keep the PHOENIX Teff/log g window that the std-config nightly test reads offline.
+"""Keep the PHOENIX Teff/log g window that the nightly tests with a star read offline.
 
 The "Download full integration data" step of ``.github/actions/setup-proteus/action.yml``
-runs this on Linux runners. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
+runs this. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
 block in ``.github/data-manifest.yaml``; that file is also part of the FWL_DATA cache key,
 so a new window gives a new key and a fresh fetch.
 
@@ -10,7 +10,7 @@ Two failure classes:
 - a missing or malformed window stops the step (exit 1) before any fetch;
 - a failure after that (fetch, unpack, prune, no file in the window) prints a
   ``::warning::``, removes the grid and its archive so the cache never saves a
-  full grid, and exits 0; the std-config nightly test then fails on the missing file.
+  full grid, and exits 0; the nightly tests with a star then fail on the missing files.
 
 A broken ``input/all_options.toml`` raises and stops the step.
 """
@@ -104,7 +104,7 @@ def apply_window(win: Window, grid: Path, base: Path, fetch) -> int:
             raise RuntimeError(f'PHOENIX window {win.label} kept no file in {grid}')
         marker.write_text(win.label)
     except Exception as exc:
-        print(f'::warning::{exc}; the std-config nightly test will fail')
+        print(f'::warning::{exc}; the nightly tests with a star will fail')
         for path in (grid, grid.with_name(grid.name + '.partial')):
             shutil.rmtree(path, ignore_errors=True)
         kept = 0

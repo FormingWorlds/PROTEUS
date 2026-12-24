@@ -360,7 +360,7 @@ jobs:
               tests/integration/test_slow_structure_resume.py
           # The Linux tests cover AGNI with Aragog, the skin flux balance,
           # coupled runs, a resume, the effect of band count at 9 atmospheric states and
-          # the light of a star at any age (its PHOENIX files are on Linux only).
+          # the light of a star at any age.
           - shard: agni
             tier: extended
             os: ubuntu-latest
