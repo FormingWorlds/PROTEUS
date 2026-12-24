@@ -38,6 +38,7 @@ names the command that installs or updates it.
 | Surface albedos | fwl-io | `proteus get surfaces` |
 | Scattering properties | fwl-io | `proteus get scattering` |
 | Refractive indices for Mie aerosols | fwl-io | `proteus get refractive` |
+| Gas data of AGNI (heat capacities, saturation curves, real-gas densities) | AGNI, [Zenodo record 23419000](https://doi.org/10.5281/zenodo.23419000) | the AGNI setup, or `bash AGNI/src/get_data.sh thermodynamics` |
 | Exoplanet populations, mass-radius curves | fwl-io | `proteus get reference` |
 | Interior structure EOS tables | fwl-io | `proteus get interiordata`, or fetched when a run needs them |
 | Melting curves | fwl-io | `proteus get interiordata`, or fetched when a run needs them |
@@ -57,6 +58,14 @@ Mie optical properties; an incomplete fetch is a warning and leaves the variable
 AGNI then reads holds no refractive index file. Fetch them before a run with
 `--offline`: without them, and without the copy AGNI's `get_data.sh` places in its `res/refractive`, AGNI
 lists no Mie aerosol species.
+
+### Gas data of AGNI
+
+AGNI reads 1 NetCDF file per gas from `AGNI/res/thermodynamics`, for example `S2.nc`. 2 environment variables change the folder: `AGNI_DIR_thermodynamics` names it directly, and `AGNI_DIR_res` names a folder that holds `thermodynamics`. If both are set, the first one counts.
+
+- **Version.** Each file holds its creation date (`created`, YYYYMMDD). AGNI refuses a file that is older than its `MIN_DATA_VERSION`, 20261016 at the pinned commit. The run then stops at its first atmosphere setup, and the AGNI log names the file. Download the files again with `bash AGNI/src/get_data.sh thermodynamics`. The script writes to `AGNI/res/thermodynamics`. If one of the 2 variables is set, unset it or copy the new files to its folder.
+- **Log line.** Each setup of the atmosphere writes 1 line to the run log. It starts with `AGNI gas data:` and gives the folder that AGNI used, the creation dates of its gas files, and the critical temperature of S$_2$.
+- **S$_2$.** The saturation curve in `S2.nc` ends at 717.15 K. AGNI continues it to 1313 K when it loads the file ([Where sulfur rains out](../Explanations/sulfur_condensation.md)).
 
 ### Upgrading an older data folder
 
