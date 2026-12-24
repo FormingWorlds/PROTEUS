@@ -1438,6 +1438,18 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(1.4e5 / 52.0, rel=1e-9)
         assert dt < 0.01 * times[-1] / 52.0
 
+    def test_the_metal_activity_limit_counts_its_floor_from_the_impact(self):
+        """A tenfold change of the metal activity after an impact cuts the step to the floor,
+        100 yr plus 0.005 of the 1320 yr since the impact, not of the time. A change across
+        the impact does not cut the step."""
+        config = _make_config(afe_max_rel_change=0.03, metal_saturation=True)
+        times = [*(1.0e8 + 5.0e3 * np.arange(-10, 0)), *(1.0e8 + 220.0 * np.arange(7))]
+        hf_all = self._history(times, [1.0e8])
+        hf_all['a_fe_max_mantle'] = [0.1] * 16 + [1.0]
+        assert self._next(hf_all, config) == pytest.approx(106.6, rel=1e-9)
+        hf_all['a_fe_max_mantle'] = [0.1] * 10 + [1.0] * 7
+        assert self._next(hf_all, config) == pytest.approx(1.6 * 220.0, rel=1e-9)
+
     def test_a_restart_right_after_the_impact_takes_the_same_step(self, tmp_path):
         """The rows that a restart reads back from the helpfile give the step of the live run."""
         times = 790206.0 + 4.0e3 * np.arange(-11, 1)
