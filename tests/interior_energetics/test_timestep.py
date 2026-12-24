@@ -1404,13 +1404,13 @@ class TestStepAfterImpact:
 
     @pytest.mark.physics_invariant
     def test_a_carried_flux_holds_the_last_step_when_it_is_below_dt_initial(self):
-        """Seven rows of 2 yr after an impact, shortened by another limit, end on a row with the
+        """Rows of 2 and 4 yr after an impact, shortened by another limit, end on a row with the
         fluxes of an earlier solve: the step stays 2 yr, or shrinks from 2 yr, and does not
         go up to dt.initial."""
         config = _make_config()
         config.params.dt.initial = 30.0
         config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
-        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 2.0 * np.arange(7))]
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + np.r_[0:10:2, 12:16:2])]
         hf_all = self._history(times, [1.0e5])
         assert self._next(hf_all, config) == pytest.approx(48.0, rel=1e-9)
         hf_all['atm_fluxes_carried'] = [0.0] * 16 + [1.0]

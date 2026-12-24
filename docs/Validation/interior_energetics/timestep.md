@@ -65,4 +65,4 @@ Each cell gives `T_magma` and the melt fraction `Phi_global`, linear in time bet
     - Configuration: the $f = 0.3$ case of the tutorial [giant impacts with a partial re-melt](../../Tutorials/giant_impact_remelt.md), with the impact at $10^5$ yr, `atmos_clim.dummy.gamma = 0.668` and `params.dt` with `initial = 10`, `minimum = 100`, `maximum = 1e7`, `atol = 0.04`, `rtol = 0.11` and `mushy_maximum = 4000`.
     - Common start: 1 run with `params.stop.time.maximum = 9.6e4`. Copy its output folder 3 times. For each copy, set `params.out.path` to the copy and `params.stop.time.maximum` to $2.04 \times 10^5$, and continue with `proteus start -r --offline -c <config.toml>`.
     - Smaller steps: divide the 6 values by 4 in the configuration of the third copy.
-    - Impact not known: set `n_impacts_applied` to 0 in the table that `next_step` receives, so that it reads all rows as 1 history.
+    - Impact not known: for this run only, put the line `hf_all = hf_all.assign(n_impacts_applied=0.0)` before the call of `_since_last_impact` in `next_step`. It works on a copy, so the output keeps the real count. The step control then reads all rows as 1 history.
