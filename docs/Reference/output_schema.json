@@ -1025,6 +1025,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
         },
@@ -1046,6 +1050,10 @@
       "group": "Planet structure",
       "origin": "literal",
       "producers": [
+        {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "always"
+        },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
@@ -1457,6 +1465,10 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         },
@@ -1486,6 +1498,10 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         },
@@ -1494,7 +1510,9 @@
           "condition": "giant impact, interior_energetics.module = \"aragog\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "interior_energetics"
+      ],
       "consumers_possible": []
     },
     {
@@ -31489,12 +31507,6 @@
       "kind": "read",
       "reason": "dynamic key f'{element}{key}'",
       "function": "reservoir_mass"
-    },
-    {
-      "file": "src/proteus/interior_energetics/impact_structure.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "settle_structure_after_impact"
     },
     {
       "file": "src/proteus/interior_struct/common.py",

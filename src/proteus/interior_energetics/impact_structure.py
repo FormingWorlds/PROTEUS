@@ -199,13 +199,14 @@ def settle_structure_after_impact(
         if eos is not None:
             carry_cmb_temperature(config, hf_row, eos, S_node)
 
-    refs = {key: hf_row[key] for key in ('struct_ref_T_magma', 'struct_ref_Phi')}
+    T_magma_ref, phi_ref = hf_row['struct_ref_T_magma'], hf_row['struct_ref_Phi']
     move_to_structure()
     for n_solve in range(1, IMPACT_MAX_SOLVES + 1):
         T_core = hf_row['T_cmb']
         update_structure_from_interior(dirs, config, hf_row, interior_o, force=True)
         if interior_o.structure_stale:
-            hf_row.update(refs)
+            hf_row['struct_ref_T_magma'] = T_magma_ref
+            hf_row['struct_ref_Phi'] = phi_ref
             log.warning('    no new solve after the impact: the last structure stays')
             return
         move_to_structure()
