@@ -1391,6 +1391,7 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(10.0 if n_after <= window + 3 else floor, rel=1e-9)
         assert dt < 100.0 + 0.005 * 1.0e8
 
+    @pytest.mark.physics_invariant
     def test_steps_below_dt_initial_grow_from_dt_initial(self):
         """Seven rows of 1 yr after an impact end before dt.initial = 10 yr has passed: the
         step then grows from 10 yr, not from 1 yr."""
@@ -1401,9 +1402,11 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(16.0, rel=1e-9)
         assert dt > 5.0 * 1.6  # growth from the last step gives 1.6 yr
 
+    @pytest.mark.physics_invariant
     def test_a_carried_flux_holds_the_last_step_when_it_is_below_dt_initial(self):
         """Seven rows of 2 yr after an impact, shortened by another limit, end on a row with the
-        fluxes of an earlier solve: the step stays 2 yr and does not go up to dt.initial."""
+        fluxes of an earlier solve: the step stays 2 yr, or shrinks from 2 yr, and does not
+        go up to dt.initial."""
         config = _make_config()
         config.params.dt.initial = 30.0
         config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
@@ -1412,7 +1415,10 @@ class TestStepAfterImpact:
         assert self._next(hf_all, config) == pytest.approx(48.0, rel=1e-9)
         hf_all['atm_fluxes_carried'] = [0.0] * 16 + [1.0]
         assert self._next(hf_all, config) == pytest.approx(2.0, rel=1e-9)
+        hf_all.loc[hf_all.index[-1], 'F_atm'] = 5.0e3  # a slowdown, to 0.8 of the last step
+        assert self._next(hf_all, config) == pytest.approx(1.6, rel=1e-9)
 
+    @pytest.mark.physics_invariant
     def test_the_slow_growth_after_a_slowdown_ends_at_the_impact(self):
         """A slowdown before the impact leaves 4 speed-ups with the smaller factor. The steps of
         dt.initial clear them, so the first growth after the impact is 1.6 and not 1.1."""
@@ -1421,16 +1427,18 @@ class TestStepAfterImpact:
         interior_o = _make_interior_o()
         interior_o.dt_hysteresis_remaining = 4
         times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 200.0 * np.arange(7))]
-        steps = []
+        config = _make_config(hysteresis_iters=4)
+        steps, counts = [], []
         for n_rows in range(11, 18):
             hf_all = self._history(times[:n_rows], [1.0e5])
             row = hf_all.iloc[-1].to_dict()
-            steps.append(next_step(_make_config(), {}, row, hf_all, 1.0, interior_o))
+            steps.append(next_step(config, {}, row, hf_all, 1.0, interior_o))
+            counts.append(interior_o.dt_hysteresis_next)
             interior_o.dt_hysteresis_remaining = interior_o.dt_hysteresis_next
-        assert steps[:6] == [10.0] * 6
-        assert steps[6] == pytest.approx(1.6 * 200.0, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 0
+        assert steps == pytest.approx([10.0] * 6 + [1.6 * 200.0], rel=1e-9)
+        assert counts == [0] * 7
 
+    @pytest.mark.physics_invariant
     def test_each_impact_starts_the_control_again(self):
         """A second impact, after 8 steps of 220 yr since the first, gives a new window of 10 yr
         steps, and a third impact 4 yr ahead is landed on."""
@@ -1463,6 +1471,7 @@ class TestStepAfterImpact:
         assert dt == pytest.approx(1.4e5 / 52.0, rel=1e-9)
         assert dt < 0.01 * times[-1] / 52.0
 
+    @pytest.mark.physics_invariant
     def test_the_metal_activity_limit_counts_its_floor_from_the_impact(self):
         """A tenfold change of the metal activity after an impact cuts the step to the floor,
         100 yr plus 0.005 of the 1320 yr since the impact, not of the time. The same change at
