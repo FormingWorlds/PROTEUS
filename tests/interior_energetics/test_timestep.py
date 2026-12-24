@@ -1393,9 +1393,9 @@ class TestStepAfterImpact:
         config = _make_config()
         config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
         times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 1.0 * np.arange(7))]
-        assert self._next(self._history(times, [1.0e5]), config) == pytest.approx(
-            16.0, rel=1e-9
-        )
+        dt = self._next(self._history(times, [1.0e5]), config)
+        assert dt == pytest.approx(16.0, rel=1e-9)
+        assert dt > 5.0 * 1.6  # growth from the last step gives 1.6 yr
 
     def test_the_flux_jump_of_the_impact_does_not_slow_the_later_steps(self):
         """Seven rows after an impact with a steady flux the step grows by 1.6, although the
@@ -1403,7 +1403,9 @@ class TestStepAfterImpact:
         times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 200.0 * np.arange(7))]
         hf_all = self._history(times, [1.0e5])
         hf_all.loc[hf_all['Time'] < 1.0e5, ['F_atm', 'Phi_global']] = [200.0, 0.4]
-        assert self._next(hf_all) == pytest.approx(1.6 * 200.0, rel=1e-9)
+        dt = self._next(hf_all)
+        assert dt == pytest.approx(1.6 * 200.0, rel=1e-9)
+        assert dt > 200.0  # a comparison across the impact shortens the step
 
     def test_each_impact_starts_the_control_again(self):
         """A second impact 50 yr after the first gives a new window of 10 yr steps, and a
@@ -1420,7 +1422,8 @@ class TestStepAfterImpact:
         config = _make_config(max_growth_factor=1.1)
         config.params.dt.method = method
         times = [*(1.0e5 + 5.0e3 * np.arange(-10, 1)), 1.0e5 + 2.0e-3]
-        assert self._next(self._history(times, [times[-1]]), config) == 10.0
+        dt = self._next(self._history(times, [times[-1]]), config)
+        assert dt == pytest.approx(10.0, rel=1e-12)
         times += [times[-1] + 10.0 * k for k in range(1, 7)]
         dt = self._next(self._history(times, [1.0e5 + 2.0e-3]), config)
         assert dt == pytest.approx(11.0, rel=1e-6)
@@ -1433,6 +1436,7 @@ class TestStepAfterImpact:
         config.params.dt.minimum_rel = 1.0e-5
         dt = self._next(self._history(times, [1.0e8]), config)
         assert dt == pytest.approx(1.4e5 / 52.0, rel=1e-9)
+        assert dt < 0.01 * times[-1] / 52.0
 
     def test_a_restart_right_after_the_impact_takes_the_same_step(self, tmp_path):
         """The rows that a restart reads back from the helpfile give the step of the live run."""
@@ -1440,6 +1444,7 @@ class TestStepAfterImpact:
         hf_all = self._history(times, [790206.0])
         hf_all.to_csv(tmp_path / 'rows.csv', sep='\t', index=False)
         restored = pd.read_csv(tmp_path / 'rows.csv', sep='\t')
+        assert restored['n_impacts_applied'].tolist() == hf_all['n_impacts_applied'].tolist()
         assert self._next(restored) == self._next(hf_all) == pytest.approx(10.0, rel=1e-12)
 
     @pytest.mark.physics_invariant
