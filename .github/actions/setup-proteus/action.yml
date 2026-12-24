@@ -670,10 +670,11 @@ runs:
           '' | main | master)
             echo "On '${branch:-detached HEAD}'; keeping the released submodules (no paired branch)." ;;
           *)
-            # name|repo-url|install-script
+            # name|repo-url|install-script with its arguments
             for spec in \
               "aragog|https://github.com/FormingWorlds/aragog.git|tools/get_aragog.sh" \
-              "Zalmoxis|https://github.com/FormingWorlds/Zalmoxis.git|tools/get_zalmoxis.sh"; do
+              "Zalmoxis|https://github.com/FormingWorlds/Zalmoxis.git|tools/get_zalmoxis.sh" \
+              "MORS|https://github.com/FormingWorlds/MORS.git|tools/get_python_module.sh MORS"; do
               name="${spec%%|*}"; rest="${spec#*|}"; url="${rest%%|*}"; script="${rest#*|}"
               # git ls-remote --exit-code: 0 = branch present, 2 = genuinely absent,
               # any other code = probe failure (e.g. a network blip). Only a clean
@@ -685,7 +686,7 @@ runs:
               git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1 || rc=$?
               if [ "$rc" -eq 0 ]; then
                 echo "$name has a matching '$branch' branch; installing it editable to shadow the PyPI release."
-                bash "$script" --force
+                bash $script --force
               elif [ "$rc" -eq 2 ]; then
                 echo "No $name branch named '$branch'; keeping the installed $name."
               else
