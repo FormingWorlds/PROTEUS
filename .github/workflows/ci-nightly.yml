@@ -360,7 +360,7 @@ jobs:
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # The Linux tests cover AGNI with Aragog, the skin flux balance,
-          # coupled runs and the effect of band count at 9 atmospheric states.
+          # coupled runs, a resume and the effect of band count at 9 atmospheric states.
           - shard: agni
             tier: extended
             os: ubuntu-latest
@@ -368,6 +368,7 @@ jobs:
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
               tests/integration/test_slow_agni_band_count.py
+              tests/integration/test_slow_agni_resume.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
