@@ -19,6 +19,7 @@ from proteus.atmos_clim.common import (
     LidOpenFluxError,
     check_lid_inputs,
     clip_radius_to_hill,
+    lid_acts,
     lid_open_flux,
     lid_open_residual,
     require_spfile_path,
@@ -32,8 +33,8 @@ from proteus.utils.helper import UpdateStatusfile
 log = logging.getLogger('fwl.' + __name__)
 
 # Photospheric and XUV level properties of the solved structure, carried together so
-# each level describes one structure. Fluxes and the surface move with every solve,
-# except for a column that cannot set the energy balance (FLUX_KEYS).
+# each level describes one structure. Fluxes and the surface have their own rule
+# (FLUX_KEYS, `rejected_row_carries`).
 LEVEL_KEYS = ('R_obs', 'p_obs', 'T_obs', 'g_obs', 'R_xuv', 'p_xuv', 'T_xuv', 'g_xuv')
 
 # Phrase used for each level source in the substitution warning.
@@ -47,13 +48,20 @@ _SOURCE_PHRASE = {
 # a held radius is never combined with the composition of a rejected structure.
 XUV_VMR_KEYS = tuple(f'{gas}_vmr_xuv' for gas in gas_list)
 
-# Fluxes of a solve that set the energy balance, carried as a group from the last
-# converged solve when a column cannot (`albedo` is the module's key for bond_albedo).
+# Fluxes that set the energy balance, carried as a group from the last converged solve
+# when a column cannot set it (`albedo` is the module's key for bond_albedo).
 FLUX_KEYS = ('F_atm', 'F_olr', 'F_sct', 'albedo')
 
 # The flagged column, counted since the last converged physical solve, that ends the
 # run with status 22.
 ATMOS_NONPHYSICAL_MAX = 3
+
+# Rejected solves in a row that take the fluxes of the last converged one, at any T_magma.
+ATMOS_REJECTED_CARRY_MAX = 3
+
+# The same limit while T_magma and T_surf stay within ATMOS_REJECTED_NEAR_DT [K].
+ATMOS_REJECTED_NEAR_MAX = 30
+ATMOS_REJECTED_NEAR_DT = 1.0
 
 # Number of consecutive iterations on carried levels after which the run says so
 # at error level. Long enough that a solver which stumbles for an iteration or
@@ -187,22 +195,70 @@ def carry_converged_levels(atmos_o: Atmos_t, hf_row: dict, previous_row: dict | 
             hf_row[key] = atmos_o.levels_converged[key]
 
 
-def flux_source(nonphysical: str) -> str:
-    """Where the row takes the fluxes of a solve from.
+def _flux_regime(row: dict, config: Config) -> dict:
+    """State shared by rows that can use the same atmospheric fluxes.
+
+    The impact count, stellar scaling and lid state are dimensionless. A saturation
+    skin can form or change between solves, so its thickness [m] and conductivity
+    [W m-1 K-1] must also match for the recorded surface offset to apply.
+    """
+    regime = {
+        'n_impacts': float(row.get('n_impacts_applied', 0.0)),
+        'bol_scale': float(row.get('bol_scale', 1.0)),
+        'lid': float(lid_acts(row)),
+    }
+    if config.atmos_clim.surface_d == 'saturation':
+        regime['boundary_layer_thickness'] = float(row['boundary_layer_thickness'])
+        if regime['boundary_layer_thickness'] > 0.0:
+            regime['boundary_layer_conductivity'] = float(row['boundary_layer_conductivity'])
+    return regime
+
+
+def rejected_row_carries(
+    record: dict, hf_row: dict, hf_all, rejected: int, config: Config
+) -> bool:
+    """Whether a rejected solve that passes the column check takes the recorded fluxes.
+
+    A solve that ends before it converges can miss the flux at the top by a factor of 2 and
+    more, while the flux of the last converged solve is still close for a few rows, and for
+    more rows while ``T_magma`` and ``T_surf`` hardly move. Both count, because the boundary
+    interior steps ``T_surf`` on its own. When a rejected row uses its own flux, it changes
+    the mantle and ends the longer carry until a solve converges. Under a live lid the
+    conductance between the melt and the surface can change by orders of magnitude in
+    1 step, so the last flux can be far off.
 
     Parameters
     ----------
-    nonphysical : str
-        Reason the column cannot set the energy balance, empty when it can.
+    record : dict
+        Fluxes, `_flux_regime`, ``T_magma`` and ``T_surf`` [K] of the last converged solve and,
+        for a skin, its ``surface_offset`` [K]; or {}.
+    hf_row : dict
+        Current helpfile row, before the output of this solve is stored.
+    hf_all : pandas.DataFrame
+        Committed rows, with ``atm_fluxes_carried``; not read for the first solves in a row.
+    rejected : int
+        Solves without convergence in a row, this one included.
+    config : Config
+        Selects a constant skin or one set by saturation.
 
     Returns
     -------
-    str
-        'carry' for the record of the last converged solve, 'solve' for the
-        solve's own fluxes. A rejected column that passes the check keeps its own,
-        also with a negative F_atm.
+    bool
+        False without a record of the same `_flux_regime` and under a live lid. Otherwise
+        True for the first ``ATMOS_REJECTED_CARRY_MAX`` solves in a row, and up to
+        ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and both
+        temperatures are within ``ATMOS_REJECTED_NEAR_DT`` of the record.
     """
-    return 'carry' if nonphysical else 'solve'
+    if lid_acts(hf_row) or not _flux_regime(hf_row, config).items() <= record.items():
+        return False
+    if rejected <= ATMOS_REJECTED_CARRY_MAX:
+        return True
+    near = all(
+        abs(hf_row[key] - record[key]) <= ATMOS_REJECTED_NEAR_DT
+        for key in ('T_magma', 'T_surf')
+    )
+    carried = hf_all['atm_fluxes_carried'].tail(rejected - 1) == 1.0
+    return bool(rejected <= ATMOS_REJECTED_NEAR_MAX and near and carried.all())
 
 
 def _fluxes_from_rows(hf_all, config: Config) -> dict:
@@ -222,8 +278,9 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
     Returns
     -------
     dict
-        ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo`` and, under a skin,
-        ``surface_offset`` [K]; empty when no row passes.
+        ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo``, ``T_magma``, ``T_surf`` [K],
+        the keys of `_flux_regime` and, under a skin, ``surface_offset`` [K]; empty
+        when no row passes.
 
     Notes
     -----
@@ -235,14 +292,15 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         return {}
     for _, series in hf_all[hf_all['atm_converged'] == 1.0].iloc[::-1].iterrows():
         row = series.to_dict()
-        rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
+        rec = {key: row[key] for key in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
         rec['albedo'] = row['bond_albedo']
         row.setdefault('boundary_layer_thickness', 0.0)
+        rec |= _flux_regime(row, config)
         if effective_surf_state(config, row) == 'skin':
             rec['surface_offset'] = row['T_magma'] - row['T_surf']
         rec = {key: float(val) for key, val in rec.items()}
-        usable = all(np.isfinite([*rec.values(), row['T_surf']]))
-        if usable and row['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
+        usable = all(np.isfinite(list(rec.values())))
+        if usable and rec['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
             return rec
     return {}
 
@@ -260,7 +318,8 @@ def carry_converged_fluxes(
 
     A converged, physical solve records its fluxes. A column that holds the
     AGNI fill value or a non-finite or non-positive flux or temperature takes
-    the recorded fluxes instead, and its solve counts as not converged. Under a
+    the recorded fluxes instead, and its solve counts as not converged. A rejected
+    column without such a fault takes them too where `rejected_row_carries` says so. Under a
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
     rows; otherwise, or where that would not be positive, it stays the input.
@@ -279,7 +338,7 @@ def carry_converged_fluxes(
     hf_row : dict
         Current helpfile row, read for ``T_magma`` and the surface input.
     hf_all : pandas.DataFrame or None
-        Committed rows, read only when the record is empty.
+        Committed rows, read when the record is empty and from the fourth rejected solve on.
     config : Config
         Configuration, read for the surface state of this step.
     dirs : dict
@@ -299,24 +358,29 @@ def carry_converged_fluxes(
         ``ATMOS_NONPHYSICAL_MAX``-th non-physical solve since the last converged one.
     """
     skin = effective_surf_state(config, hf_row) == 'skin'
-    if flux_source(nonphysical) == 'solve':
-        if atmos_o.converged:
-            atmos_o.nonphysical_iters = 0
-            atmos_o.fluxes_converged = {
-                key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
-            }
-            if 'T_surf' in atm_output and skin:
-                offset = float(hf_row['T_magma']) - float(atm_output['T_surf'])
-                atmos_o.fluxes_converged['surface_offset'] = offset
+    if atmos_o.converged and not nonphysical:
+        atmos_o.nonphysical_iters = 0
+        atmos_o.fluxes_converged = _flux_regime(hf_row, config) | {
+            key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
+        }
+        T_magma = float(hf_row['T_magma'])
+        T_surf = float(atm_output.get('T_surf', hf_row['T_surf']))
+        atmos_o.fluxes_converged |= {'T_magma': T_magma, 'T_surf': T_surf}
+        if 'T_surf' in atm_output and skin:
+            atmos_o.fluxes_converged['surface_offset'] = T_magma - T_surf
         return False
 
     atmos_o.converged = False
-    atmos_o.nonphysical_iters += 1
+    atmos_o.nonphysical_iters += bool(nonphysical)
+    rejected = atmos_o.levels_stale_iters + 1  # counts this solve
     source = 'last converged solve'
     if 'F_atm' not in atmos_o.fluxes_converged:
         atmos_o.fluxes_converged = _fluxes_from_rows(hf_all, config)
         source = 'last committed row with a converged solve'
-    if not atmos_o.fluxes_converged:
+    record = atmos_o.fluxes_converged
+    if not nonphysical and not rejected_row_carries(record, hf_row, hf_all, rejected, config):
+        return False
+    if not record:
         UpdateStatusfile(dirs, 22)
         raise RuntimeError(
             f'Atmosphere column cannot set the energy balance ({nonphysical}) and no '
@@ -329,16 +393,17 @@ def carry_converged_fluxes(
             f'{atmos_o.nonphysical_iters} solves since the last converged one ({nonphysical}).'
         )
 
-    log.warning(
+    in_gap = not nonphysical and hf_row.get('atm_fluxes_carried', 0.0) == 1.0
+    log.log(
+        logging.DEBUG if in_gap else logging.WARNING,
         'Atmosphere column cannot set the energy balance (%s); F_atm %.6g -> %.6g W m-2 '
         'from the %s (%d since the last converged solve)',
-        nonphysical,
+        nonphysical or 'the solve did not converge',
         float(atm_output['F_atm']),
-        atmos_o.fluxes_converged['F_atm'],
+        record['F_atm'],
         source,
-        atmos_o.nonphysical_iters,
+        rejected,
     )
-    record = atmos_o.fluxes_converged
     atm_output.update({key: record[key] for key in FLUX_KEYS if key in record})
     atm_output['T_surf'] = float(hf_row['T_surf'])
     if skin and 'surface_offset' in record:
@@ -610,6 +675,14 @@ def run_atmosphere(
     fluxes_carried = carry_converged_fluxes(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
+    if hf_row.get('atm_fluxes_carried', 0.0) == 1.0 and not fluxes_carried:
+        log.warning(
+            'Atmosphere fluxes no longer carried after %d solves in a row without convergence; '
+            'F_atm %.6g W m-2 from this solve, which %s',
+            atmos_o.levels_stale_iters,
+            float(atm_output['F_atm']),
+            'converged' if atmos_o.converged else 'did not converge',
+        )
     store_escape_profile(atmos_o, config, hf_row)
 
     # Store variables common to `hf_row` and `atm_output`

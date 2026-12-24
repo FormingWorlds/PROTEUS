@@ -349,7 +349,10 @@ class Proteus:
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
           ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter.
+          row, increment the counter. The first
+          ``ATMOS_REJECTED_CARRY_MAX`` rejected rows in a row that carry
+          the last converged ``F_atm`` count only if the current
+          column is unusable.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
@@ -365,6 +368,8 @@ class Proteus:
         On the first iteration ``hf_all`` is None: no previous row
         exists, so the deadlock cannot fire. The counter stays at 0.
         """
+        from proteus.atmos_clim.wrapper import ATMOS_REJECTED_CARRY_MAX
+
         log = logging.getLogger('fwl.' + __name__)
         if self.atmos_o.converged:
             self.agni_deadlock_count = 0
@@ -391,11 +396,21 @@ class Proteus:
             cur_F = float(self.hf_row.get('F_atm', 0.0))
             prev_F = float(prev.get('F_atm', 0.0))
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
+            # A row that carries the last converged flux repeats F_atm by itself; after a few
+            # of them, a state that is equal to the last bit still shows a stuck coupling
+            carried_rejection = (
+                stalled <= ATMOS_REJECTED_CARRY_MAX
+                and self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
+                # Only an unusable column increments the count on this row.
+                and self.hf_row.get('atm_nonphysical_iters', 0.0)
+                == prev.get('atm_nonphysical_iters', 0.0)
+            )
             interior_frozen = (
                 float(prev.get('T_magma', 0.0)) == float(self.hf_row.get('T_magma', 0.0))
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
                 and F_rel_change < 1.0e-6
+                and not carried_rejection
             )
         else:
             interior_frozen = False
