@@ -45,6 +45,8 @@ _STUB_DATASET = """class Dataset:
     variables = {}
     def __init__(self, path):
         pass
+    def ncattrs(self):
+        return []
     def set_auto_maskandscale(self, on):
         pass
     def set_auto_chartostring(self, on):
@@ -428,13 +430,18 @@ def _accepted(folder, copies):
     paths = {label: folder / f'copy{i}.nc' for i, label in enumerate(copies)}
     for label, path in paths.items():
         path.write_bytes(copies[label])
-    cmd = [sys.executable, '-P', '-c', _MANY, coupler_mod._NETCDF_PROBE]
-    done = subprocess.run(
-        [*cmd, *map(str, paths.values())], capture_output=True, text=True, timeout=50
-    )
-    answers = [line.split()[1] for line in done.stdout.splitlines() if 'answer' in line]
-    assert len(answers) == len(paths), done.stderr[-300:]
-    assert set(answers) <= {'0', str(coupler_mod._PROBE_UNREADABLE)}
+    files, answers = [str(path) for path in paths.values()], []
+    while len(answers) < len(files):
+        cmd = [sys.executable, '-P', '-c', _MANY, coupler_mod._NETCDF_PROBE]
+        done = subprocess.run(
+            [*cmd, *files[len(answers) :]], capture_output=True, text=True, timeout=50
+        )
+        answers += [line.split()[1] for line in done.stdout.splitlines() if 'answer' in line]
+        if len(answers) < len(files):
+            # HDF5 ended the child on a damaged file, which a resume reads as unreadable
+            assert -done.returncode in coupler_mod._CRASH_SIGNALS, done.stderr[-300:]
+            answers.append('crash')
+    assert set(answers) <= {'0', str(coupler_mod._PROBE_UNREADABLE), 'crash'}
     return {label for label, answer in zip(paths, answers) if answer == '0'}
 
 
@@ -487,6 +494,7 @@ def test_an_interior_snapshot_with_lost_values_is_refused(tmp_path, writer):
     damaged = {}
     with Dataset(path) as ds:
         ds.set_auto_mask(False)
+        assert len(ds.content_sha256) == 64
         for name, var in ds.variables.items():
             stored = np.asarray(var[...]).tobytes()
             if any(stored):

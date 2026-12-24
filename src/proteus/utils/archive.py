@@ -57,7 +57,7 @@ def _lost_before_end(rest, size: int) -> bool:
         return any(rest.read())
     while block := rest.read(tarfile.BLOCKSIZE):
         info = _header(block)
-        if info and info.isreg():
+        if info:
             # a file fills whole blocks, so one cut inside its last block is not complete
             blocks = math.ceil(info.size / tarfile.BLOCKSIZE)
             if rest.tell() + blocks * tarfile.BLOCKSIZE <= size:
@@ -101,7 +101,6 @@ def _drop_cut_tail(tar: str) -> None:
         archive.truncate(end)
         archive.seek(end)
         archive.write(ending)
-    _fsync(tar)
 
 
 def _move_into_tar(dir: str, files: list[str]) -> str:

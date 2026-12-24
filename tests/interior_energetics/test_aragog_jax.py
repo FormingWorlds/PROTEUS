@@ -37,6 +37,7 @@ import pytest
 pytest.importorskip('aragog.jax')
 
 from proteus.interior_energetics.aragog_jax import AragogJAXRunner  # noqa: E402
+from proteus.utils.helper import netcdf_digest  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -608,6 +609,7 @@ def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
             ds['mass_s'][:], np.linspace(5000.0, 3000.0, 4) * 1.0e19, rtol=1e-15
         )
         assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)
+        assert ds.content_sha256 == netcdf_digest(ds)
 
 
 @pytest.mark.physics_invariant

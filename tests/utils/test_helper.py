@@ -1047,7 +1047,8 @@ def test_latest_at_or_before_takes_the_latest_earlier_time_not_the_nearest():
 
 
 def _write_netcdf(path, profile=(4000.0, 3500.0), flag=1, phase='mush', name='temp', **storage):
-    """A small netCDF file with a profile, an integer scalar, a text and a scaled variable."""
+    """Digest of a small file with a profile, a scalar, texts and a scaled variable, the same
+    for each way in which the open file returns its values."""
     from netCDF4 import Dataset
 
     with Dataset(path, 'w') as ds:
@@ -1055,11 +1056,20 @@ def _write_netcdf(path, profile=(4000.0, 3500.0), flag=1, phase='mush', name='te
         ds.createVariable(name, 'f8', ('level',), **storage)[:] = profile
         ds.createVariable('flag', 'i4', ()).assignValue(flag)
         ds.createVariable('phase', str, ('level',))[:] = np.array([phase, 'solid'], object)
+        ds.createDimension('letter', 4)
+        ds.createVariable('gas', 'S1', ('level', 'letter'))._Encoding = 'ascii'
+        ds['gas'][:] = np.array(['H2O', 'CO2'], 'S4')
         scaled = ds.createVariable('scaled', 'i2', ('level',), fill_value=-1)
         scaled.scale_factor = 0.5
         scaled[:] = np.ma.masked_array([1.0, 2.0], [False, True])
+    digests = set()
     with Dataset(path) as ds:
-        return netcdf_digest(ds)
+        for changed in (False, True):
+            ds.set_auto_maskandscale(changed)
+            ds.set_auto_chartostring(changed)
+            digests.add(netcdf_digest(ds))
+    assert len(digests) == 1
+    return digests.pop()
 
 
 def test_the_digest_depends_on_the_content_and_not_on_the_storage(tmp_path):
@@ -1079,6 +1089,26 @@ def test_the_digest_depends_on_the_content_and_not_on_the_storage(tmp_path):
         _write_netcdf(path, name='temp_s'),
     ]
     assert len({whole, *changed}) == 7
+
+
+def test_the_digest_knows_the_type_and_shape_and_not_the_order(tmp_path):
+    """Variables with equal bytes and another type or shape give another digest; the order in
+    which the variables were created gives the same one."""
+    from netCDF4 import Dataset
+
+    def digest(*variables):
+        with Dataset(tmp_path / 'a.nc', 'w') as ds:
+            ds.createDimension('two', 2)
+            ds.createDimension('three', 3)
+            for name, dtype, dims in variables:
+                ds.createVariable(name, dtype, dims)[:] = 0
+        with Dataset(tmp_path / 'a.nc') as ds:
+            return netcdf_digest(ds)
+
+    first, second = ('a', 'f8', ('two', 'three')), ('b', 'f8', ('two',))
+    assert digest(first, second) == digest(second, first)
+    others = [('a', 'i8', ('two', 'three')), ('a', 'f8', ('three', 'two'))]
+    assert len({digest(v, second) for v in (first, *others)}) == 3
 
 
 @pytest.mark.parametrize('profile', [(np.nan, np.inf), (1e300, 5e-324)])

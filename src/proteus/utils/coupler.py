@@ -2277,8 +2277,13 @@ _NETCDF_PROBE = (
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
     '    ds = Dataset(sys.argv[1])\n'
-    f'    stored = getattr(ds, {NETCDF_DIGEST!r}, None)\n'
-    '    if netcdf_digest(ds) != stored and stored is not None:\n'
+    # netCDF4 raises AttributeError for an attribute that is in the file but cannot be read
+    '    try:\n'
+    f'        names = [n for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
+    '        stored = [ds.getncattr(n) for n in names]\n'
+    '    except AttributeError as exc:\n'
+    '        raise ValueError(str(exc)) from exc\n'
+    '    if stored not in ([], [netcdf_digest(ds)]):\n'
     "        raise ValueError('the values changed after the file was written')\n"
     '    ds.close()\n'
     'except (OSError, RuntimeError, ValueError) as exc:\n'

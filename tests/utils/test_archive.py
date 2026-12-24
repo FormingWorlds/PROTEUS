@@ -1053,13 +1053,26 @@ def _lost_header(damaged, members):
     damaged[second.offset : second.offset_data] = bytes(second.offset_data - second.offset)
 
 
+def _lost_second_header(damaged, members):
+    """The second header of the first file became zeros; its first header is whole."""
+    damaged[members[0].offset_data - 512 : members[0].offset_data] = bytes(512)
+
+
+def _lost_second_header_and_end(damaged, members):
+    """The same in an archive that ends with the last byte of its last complete file."""
+    _lost_second_header(damaged, members[-2:])
+    del damaged[members[-1].offset_data + 1024 :]
+
+
 def _changed_header(damaged, members):
     """One byte of the header of the last file changed, so its checksum is wrong."""
     damaged[members[-1].offset + 3] ^= 0xFF
 
 
 @pytest.mark.parametrize('use', _USES)
-@pytest.mark.parametrize('damage', [_lost_header, _changed_header])
+@pytest.mark.parametrize(
+    'damage', [_lost_header, _lost_second_header, _lost_second_header_and_end, _changed_header]
+)
 def test_an_archive_damaged_before_its_end_is_refused_and_kept(tmp_path, use, damage):
     """Data lost in the middle are no stopped append: files after that place exist only in the
     archive. Every use stops with an error that names the archive and changes no byte of it.

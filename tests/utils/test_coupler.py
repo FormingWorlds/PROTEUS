@@ -7453,12 +7453,9 @@ def test_a_digest_that_cannot_be_read_is_damage_and_not_an_old_file(
     """netCDF4 raises AttributeError for an attribute that is in the file and cannot be read, as
     for one that is absent. The check refuses the file: only a file that names no digest passes
     without one."""
-
-    def lost(name):
-        raise AttributeError("NetCDF: Can't open HDF5 attribute")
-
+    # the stub names the attribute and raises AttributeError for it
     names = ['description', 'content_sha256']
-    _check_with_stub(monkeypatch, tmp_path, None, ncattrs=lambda: names, getncattr=lost)
+    _check_with_stub(monkeypatch, tmp_path, None, ncattrs=lambda: names)
     assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
     printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
     assert printed == [coupler_mod._PROBE_IMPORTED]
