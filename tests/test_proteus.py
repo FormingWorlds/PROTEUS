@@ -4275,6 +4275,15 @@ _RESUME_CALLS = """
 """.split()
 
 
+def _write_ps_table_set(folder):
+    """Every file of a P-S table set without a key; such a set names no bridgmanite entropy."""
+    from proteus.interior_struct.zalmoxis import missing_ps_tables
+
+    folder.mkdir(parents=True)
+    for name in missing_ps_tables(str(folder)):
+        (folder / name).write_text('x')
+
+
 def test_resume_calls_every_restore_in_order(tmp_path):
     """A resume of a SPIDER run on the Zalmoxis structure chooses the row, repairs it and
     restores the module states in the order of _RESUME_CALLS, then holds the table paths,
@@ -4286,9 +4295,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     p = _make_proteus_instance(tmp_path)
     p.agni_deadlock_count = 2  # stale
     tables = tmp_path / 'data' / 'spider_eos'
-    tables.mkdir(parents=True)
-    for name in ('solidus', 'liquidus'):
-        (tables / f'{name}_P-S.dat').write_text('x')
+    _write_ps_table_set(tables)
     restored = {}
     history = _make_hf_df()
     history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0]
@@ -4336,22 +4343,23 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     assert (p.interior_o.ic, p.agni_deadlock_count, p.last_write_time) == (2, 0, -np.inf)
 
 
-@pytest.mark.parametrize('curve', ['solidus', 'liquidus'])
-def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path, curve):
+def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path):
     """Without tables in the run folder, a resume takes the shared folder that the pointer
-    names; the boundary file that this folder has gets a path and the missing one none."""
+    names, and its 2 phase boundaries. It stops when this folder lacks 1 of them."""
     from proteus.interior_struct.zalmoxis import _write_ps_cache_pointer
 
-    p = _make_proteus_instance(tmp_path)
-    shared = tmp_path / 'cache'
-    shared.mkdir()
-    (shared / f'{curve}_P-S.dat').write_text('x')
+    p, shared = _make_proteus_instance(tmp_path), tmp_path / 'cache'
+    _write_ps_table_set(shared)
     _write_ps_cache_pointer(p.directories['output'], str(shared))
     assert _resume_to_main_loop(p) is None
     assert {k: v for k, v in p.directories.items() if k.startswith('spider_')} == {
         'spider_eos_dir': str(shared),
-        f'spider_{curve}_ps': str(shared / f'{curve}_P-S.dat'),
+        'spider_solidus_ps': str(shared / 'solidus_P-S.dat'),
+        'spider_liquidus_ps': str(shared / 'liquidus_P-S.dat'),
     }
+    (shared / 'liquidus_P-S.dat').unlink()
+    raised = _resume_to_main_loop(_make_proteus_instance(tmp_path))
+    assert isinstance(raised, RuntimeError) and "['liquidus_P-S.dat']" in str(raised)
 
 
 class _StopHere(Exception):

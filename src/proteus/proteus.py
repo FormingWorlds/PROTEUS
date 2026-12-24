@@ -1321,12 +1321,10 @@ class Proteus:
             if eos_dir_restored:
                 check_table_brg_entropy(eos_dir_restored)
                 self.directories['spider_eos_dir'] = eos_dir_restored
-                solidus_ps = os.path.join(eos_dir_restored, 'solidus_P-S.dat')
-                liquidus_ps = os.path.join(eos_dir_restored, 'liquidus_P-S.dat')
-                if os.path.isfile(solidus_ps):
-                    self.directories['spider_solidus_ps'] = solidus_ps
-                if os.path.isfile(liquidus_ps):
-                    self.directories['spider_liquidus_ps'] = liquidus_ps
+                for curve in ('solidus', 'liquidus'):
+                    self.directories[f'spider_{curve}_ps'] = os.path.join(
+                        eos_dir_restored, f'{curve}_P-S.dat'
+                    )
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
 
             if (
