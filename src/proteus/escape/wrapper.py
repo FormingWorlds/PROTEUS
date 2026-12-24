@@ -160,11 +160,11 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
 
 
 def has_air(hf_row: dict, min_thresh: float) -> bool:
-    """Whether the atmosphere holds at least ``min_thresh`` [kg], above 0, and every element
-    mass in it is finite and not negative. The sum is that of :func:`escapable_mass`."""
+    """Whether the atmosphere holds at least ``min_thresh`` [kg], which is above 0, and every
+    element mass in it is finite and not negative. The sum is that of :func:`escapable_mass`."""
     air = [float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list]
     total = sum(air)
-    return bool(np.isfinite(total) and min(air) >= 0.0 and total > 0.0 and total >= min_thresh)
+    return bool(np.isfinite(total) and min(air) >= 0.0 and total >= min_thresh)
 
 
 def clear_escape_rates(hf_row: dict) -> None:
