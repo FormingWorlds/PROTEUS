@@ -3367,16 +3367,21 @@ def _clocked_solver(step_seconds, converges_at, calls):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('loops_total, max_steps', [(0, 200), (2, 200), (3, 300), (5, 300)])
+@pytest.mark.parametrize(
+    'loops_total, configured, max_steps',
+    [(0, 300, 200), (1, 70, 200), (2, 300, 200), (3, 300, 300), (5, 70, 70)],
+)
 @pytest.mark.parametrize('converges_at', [60, None], ids=['converges', 'never-converges'])
 def test_solve_energy_result_does_not_depend_on_the_clock(
-    monkeypatch, converges_at, loops_total, max_steps
+    monkeypatch, converges_at, loops_total, configured, max_steps
 ):
     """A solve ends on the same step for the same reason on a clock that stands still, on one
     that jumps past every finite limit, and on a slow machine with 31 s per step. A solve that
     never converges ends on the step limit in each of the 3 attempts, 200 steps in the first 3
-    loops and the configured 300 after them. No attempt gets a time limit."""
-    expected = [('converged', 60, np.inf)]
+    loops and the configured number after them. No attempt gets a time limit."""
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.max_steps = configured
+    expected = [('converged', converges_at, np.inf)]
     if converges_at is None:
         expected = [('steps', max_steps + 1, np.inf)] * 3
     clocks = {
@@ -3395,7 +3400,7 @@ def test_solve_energy_result_does_not_depend_on_the_clock(
             agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver))
         )
         _, success = agni_mod._solve_energy(
-            _make_run_agni_atmos(), loops_total, {'output': '/tmp'}, _make_solve_energy_config()
+            _make_run_agni_atmos(), loops_total, {'output': '/tmp'}, config
         )
         assert success is (converges_at is not None)
 

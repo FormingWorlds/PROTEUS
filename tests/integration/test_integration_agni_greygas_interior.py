@@ -192,11 +192,12 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
 
     def _solve(jump, limit=None):
         """Column and fluxes of a cold start on a clock that jumps by ``jump`` s."""
-        ends = []  # what the real solver returns; an exception adds nothing
+        ends = []  # what each call of the real solver returns, None after an exception
 
         def _jumping(atmos, **kwargs):
             kwargs['max_runtime'] = (limit or kwargs['max_runtime']) - jump
-            ends.append(bool(real_solve(atmos, **kwargs)))
+            ends.append(None)
+            ends[-1] = bool(real_solve(atmos, **kwargs))
             return ends[-1]
 
         agni = SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_jumping))
