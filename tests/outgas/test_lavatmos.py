@@ -647,4 +647,5 @@ def test_a_resume_without_rock_vapour_changes_no_offset(caplog):
     with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
         lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
     pd.testing.assert_frame_equal(hf, before, check_exact=True)
+    assert (hf['fO2_vapourise_shift_IW_derived'] == 0).all()
     assert not caplog.records

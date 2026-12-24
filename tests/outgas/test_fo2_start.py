@@ -1091,8 +1091,9 @@ def test_a_record_without_the_buffer_key_counts_as_sastre27(tmp_path, version, t
     config = _config()
     fo2_start.check_resume_buffer(config, *paths)
     config.outgas.iw_buffer = 'fischer'
-    with pytest.raises(ValueError, match='set outgas.iw_buffer = "sastre27"'):
+    with pytest.raises(ValueError, match='set outgas.iw_buffer = "sastre27"') as exc:
         fo2_start.check_resume_buffer(config, *paths)
+    assert 'requests "fischer"' in str(exc.value)
 
 
 @pytest.mark.parametrize(

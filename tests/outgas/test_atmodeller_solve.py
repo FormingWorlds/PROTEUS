@@ -108,10 +108,9 @@ def test_the_offset_column_takes_the_iw_buffer_of_the_config(source, T, solved_o
     out = _h_output(T, log10_fO2)
     row = _row(T, **element_totals(out)) | {'fO2_shift_IW_derived': 7.0}
     _run(config, row, FakeModel(out))
-    if solved_offset or own:
-        assert row['fO2_shift_IW_derived'] + iw(T) == pytest.approx(log10_fO2, abs=1e-12)
-    else:
-        assert row['fO2_shift_IW_derived'] == 7.0
+    expected = log10_fO2 - iw(T) if solved_offset or own else 7.0
+    assert row['fO2_shift_IW_derived'] == pytest.approx(expected, abs=1e-12)
+    assert np.log10(row['O2_bar']) == pytest.approx(log10_fO2, abs=1e-9)
 
 
 _NON_FINITE = (float('nan'), float('inf'), float('-inf'))
