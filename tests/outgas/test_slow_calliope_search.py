@@ -7,18 +7,31 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.outgas.calliope import calc_surface_pressures
-from tests.outgas._calliope_helpers import _cold_start_config, _surface_pressure_hf_row
+from tests.outgas._calliope_helpers import (
+    _cold_start_config,
+    _surface_pressure_hf_row,
+    _without_root_search,
+)
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 
 @pytest.mark.physics_invariant
-def test_extended_search_at_low_melt_fraction(monkeypatch, tmp_path):
-    """Replay the 728.757 K stop at IW+2 with the preceding partial pressures.
+@pytest.mark.parametrize(
+    'root_search, expected_limits',
+    [(True, [1000]), (False, [1000, 10000])],
+    ids=['root_search', 'random_starts'],
+)
+def test_extended_search_at_low_melt_fraction(
+    root_search, expected_limits, monkeypatch, tmp_path
+):
+    """Solve a 728.757 K state at IW+2 from the preceding partial pressures.
 
-    The logged state lies below the range of the fits. Only numerical
-    convergence and mass closure are tested. Seed 42 first converges on
-    guess 2156 with CALLIOPE 26.12.12 on Linux.
+    The solve from these pressures does not converge. The root search of CALLIOPE
+    then gives the root within the first limit. Without it, the random starts of
+    seed 42 first converge near guess 2156, so only the search with 10 times
+    the limit reaches the same root. The state lies below the range of the
+    fits: only numerical convergence and mass closure are tested.
     """
     import proteus.outgas.calliope as wrapper
     from proteus.utils.constants import noble_gases, vol_list
@@ -70,8 +83,10 @@ def test_extended_search_at_low_melt_fraction(monkeypatch, tmp_path):
         return result
 
     monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', trace)
+    if not root_search:
+        _without_root_search(monkeypatch)
     calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
-    assert limits == [1000, 10000]
+    assert limits == expected_limits
     assert sum(row[f'{s}_bar'] for s in vol_list) == pytest.approx(row['P_surf'])
     assert sum(row[f'{s}_vmr'] for s in vol_list) == pytest.approx(1.0)
     budgets['O'] = row['O_kg_total']

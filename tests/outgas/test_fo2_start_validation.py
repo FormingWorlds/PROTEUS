@@ -31,8 +31,6 @@ O2_DEMAND = {'H2': 0.5, 'CO': 0.5, 'CH4': 2.0, 'S2': 2.0, 'H2S': 1.5, 'NH3': 0.7
 H2O_MADE = {'H2': 1.0, 'CH4': 2.0, 'H2S': 1.0, 'NH3': 1.5}
 LIGHT = ('H2O', 'N2', 'He', 'Ne')  # gases lighter than O2
 REGIME_B = {'V_m1_call_A_IWp0', 'V_m1_call_A_IWp2', 'V_m1_atmo_A_IWp2'}
-# the O needs IW+13.55, outside the offsets of -12 to 12 that CALLIOPE searches
-KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}
 REGIME_A_SLACK = 1e-3  # [dex]
 SLOPE_MARGIN = 0.1
 # two solves of one O mass agree to 10 times the root x tolerance (solver_atol 1e-6) in CALLIOPE
@@ -89,8 +87,7 @@ def _log10_k(module):
 
 
 def _sweep(state, tmp_path):
-    """The seed row and the solved rows of the sweep; a failed solve gives the O mass [kg] of
-    the planet at IW+12, the highest offset that CALLIOPE searches."""
+    """The seed row and the solved row of each temperature of the sweep."""
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     dirs, config, row0 = _case(state, tmp_path)
@@ -104,18 +101,7 @@ def _sweep(state, tmp_path):
         row = row0 | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
         row['O_kg_seed'] = seed['O_kg_seed']  # the seed stays, the solve conserves it
         calc_target_elemental_inventories(dirs, config, row)
-        try:
-            run_outgassing(dirs, config, row, initial=True)
-        except RuntimeError as err:
-            if 'authoritative-O mode' not in str(err):
-                raise
-            start, config.outgas.fO2_shift_IW = config.outgas.fO2_shift_IW, 12.0
-            top = row0 | {'T_magma': float(T)}
-            calc_target_elemental_inventories(dirs, config, top)
-            run_outgassing(dirs, config, top, initial=True)
-            config.outgas.fO2_shift_IW = start
-            rows[float(T)] = top['O_kg_seed']
-            continue
+        run_outgassing(dirs, config, row, initial=True)
         rows[float(T)] = row
         guess = row['fO2_shift_IW_derived']
     return config, seed, rows
@@ -161,19 +147,15 @@ def _check(state, config, seed, rows):
     module, name = config.outgas.module, state['name']
     iw, log10_k = _iw(), _log10_k(module)
     T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
-    failed = {(name, T): r for T, r in rows.items() if isinstance(r, float)}
-    assert set(failed) == {k for k in KNOWN_FAILURES if k[0] == name}, failed
-    for k, O_max in failed.items():  # the planet at IW+12 cannot hold the seed
-        assert 0.0 < O_max < 0.9 * seed['O_kg_seed'], k
-    ok = {T: r for T, r in rows.items() if not isinstance(r, float)}
-    T = np.array(sorted(ok))
-    shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])
+    T = np.array(sorted(rows))
+    assert T.tolist() == T_SWEEP.tolist(), name
+    shift = np.array([rows[t]['fO2_shift_IW_derived'] for t in T])
     lf = shift + np.array([iw(t) for t in T])
     for t in T:  # every solve holds the seed O mass
         limit = 10.0 * config.outgas.solver_rtol * seed['O_kg_seed']
-        assert abs(ok[t]['O_res']) <= limit, (name, t)
-        assert ok[t]['O_kg_total'] == ok[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
-        held = sum(ok[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
+        assert abs(rows[t]['O_res']) <= limit, (name, t)
+        assert rows[t]['O_kg_total'] == rows[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
+        held = sum(rows[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
         assert held == pytest.approx(seed['O_kg_seed'], rel=1e-5), (name, t)
     # neighbours: d log10 fO2 / d(1/T) between 2 d log10 K / d(1/T) of the steeper couple and 0
     x = 1.0 / T

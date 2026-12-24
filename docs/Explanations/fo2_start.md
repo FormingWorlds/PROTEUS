@@ -147,7 +147,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - The IW buffer of both modules is a fit over 1000 to 3000 K.
 - The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
-- CALLIOPE searches the derived offset between IW$-$12 and IW+12. O$_2$-rich gas that cools can need more: the 1 M$_\oplus$ planet seeded at IW+2 at 4227 K holds 85 bar of O$_2$, which is IW+13.55 at 1500 K, and CALLIOPE stops there.
+- CALLIOPE searches the derived offset from IW$-$12 up to the offset at which O$_2$ reaches $10^7$ bar. At a fixed O$_2$ pressure this offset rises as the gas cools: the 1 M$_\oplus$ planet seeded at IW+2 at 4227 K holds 85 bar of O$_2$, which is IW+13.55 at 1500 K. When no offset in the range holds the O budget, the run stops with an error that names the budget and the nearest offset.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 - With almost no volatiles, the O-budget solve of CALLIOPE can fail. For the Earth-mass IW+0 start state with $10^{12}$ kg H, far below `outgas.mass_thresh`, and no C, N or S, both modules fail the reference seed and seed at the start state. CALLIOPE then finds no solve for that O budget at that state; atmodeller solves it at the start offset.
 
