@@ -5387,12 +5387,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -5404,7 +5404,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -5544,12 +5543,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -5822,12 +5821,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -5839,7 +5838,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -5976,12 +5974,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6254,12 +6252,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6271,7 +6269,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -6408,12 +6405,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6702,12 +6699,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6719,7 +6716,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -6872,12 +6868,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7155,12 +7151,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7172,7 +7168,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -7309,12 +7304,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7587,12 +7582,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7604,7 +7599,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -7741,12 +7735,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8019,12 +8013,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8036,7 +8030,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -8173,12 +8166,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8451,12 +8444,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8468,7 +8461,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -8605,12 +8597,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8883,12 +8875,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8900,7 +8892,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -9037,12 +9028,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9315,12 +9306,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9332,7 +9323,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -9469,12 +9459,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9747,12 +9737,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9764,7 +9754,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -9901,12 +9890,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -10179,12 +10168,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -10351,12 +10340,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -10630,12 +10619,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -10802,12 +10791,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -11081,12 +11070,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -11253,12 +11242,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -11532,12 +11521,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -11704,12 +11693,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -11983,12 +11972,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -12155,12 +12144,12 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -12414,10 +12403,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12427,7 +12412,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -12545,10 +12529,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12800,10 +12780,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12813,7 +12789,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -12931,10 +12906,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13186,10 +13157,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -13199,7 +13166,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -13336,10 +13302,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13596,10 +13558,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -13609,7 +13567,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -13746,10 +13703,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14006,10 +13959,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14019,7 +13968,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -14156,10 +14104,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14416,10 +14360,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14429,7 +14369,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -14566,10 +14505,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14826,10 +14761,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14839,7 +14770,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -14957,10 +14887,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15212,10 +15138,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -15225,7 +15147,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -15343,10 +15264,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15598,10 +15515,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -15611,7 +15524,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -15748,10 +15660,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16008,10 +15916,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16021,7 +15925,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16139,10 +16042,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16394,10 +16293,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16407,7 +16302,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16544,10 +16438,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16804,10 +16694,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16817,7 +16703,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16935,10 +16820,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17190,10 +17071,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17203,7 +17080,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -17321,10 +17197,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17576,10 +17448,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17589,7 +17457,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -17707,10 +17574,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17962,10 +17825,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17975,7 +17834,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18112,10 +17970,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18372,10 +18226,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18385,7 +18235,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18503,10 +18352,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18758,10 +18603,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18771,7 +18612,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18889,10 +18729,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19144,10 +18980,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19157,7 +18989,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -19275,10 +19106,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19530,10 +19357,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19543,7 +19366,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -19661,10 +19483,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19916,10 +19734,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19929,7 +19743,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20066,10 +19879,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20326,10 +20135,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20339,7 +20144,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20457,10 +20261,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20712,10 +20512,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20725,7 +20521,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20862,10 +20657,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -21122,10 +20913,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21135,7 +20922,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -21253,10 +21039,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -21508,10 +21290,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21521,7 +21299,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -21639,10 +21416,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -21894,10 +21667,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21907,7 +21676,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -22025,10 +21793,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -22280,10 +22044,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -22293,7 +22053,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -22411,10 +22170,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -22666,10 +22421,6 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
-        },
-        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -22679,7 +22430,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -22797,10 +22547,6 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
-        },
-        {
-          "file": "src/proteus/outgas/fractionated_debit.py",
-          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -31857,6 +31603,18 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/wrapper.py",
+      "kind": "write",
+      "reason": "dynamic key f'{s}_{column}'",
+      "function": "run_crystallized"
+    },
+    {
+      "file": "src/proteus/outgas/wrapper.py",
+      "kind": "read",
+      "reason": "dynamic key f'{s}_{column}'",
+      "function": "run_crystallized"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",
