@@ -95,6 +95,9 @@ upstream modules.
    separate, longer cadence controlled by `params.dt.starspec`. An impact
    also updates the spectrum if the distance used to scale it changes.
    Chemistry then reads the flux at the new orbit from the spectrum file.
+   The names of these files are whole model years, so after 2 impacts in the same model year
+   only the spectrum of the second stays on disk, and chemistry or a resume that reads the
+   spectrum of the first impact later gets the second one.
    The helpfile stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at

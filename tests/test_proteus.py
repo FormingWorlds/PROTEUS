@@ -7123,9 +7123,16 @@ def _stellar_proteus(tmp_path, starspec, starinst):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('ratio', [0.5, 1.0])
-def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(tmp_path, ratio):
-    """The spectrum read by chemistry scales with the inverse square of distance [m]."""
+@pytest.mark.parametrize(
+    'ratio, eccentricity, factor',
+    [(0.5, 0.0, 4.0), (1.0, 0.6, 1.25), (1.0, 0.0, 1.0)],
+    ids=['closer', 'more-eccentric', 'same-orbit'],
+)
+def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(
+    tmp_path, ratio, eccentricity, factor
+):
+    """The spectrum read by chemistry scales with the mean of 1/r^2 over the new orbit,
+    1 / (a^2 sqrt(1 - e^2)): an eccentricity of 0.6 at the same semi-major axis adds 25 %."""
     from proteus.atmos_chem.common import snapshot_star_file
     from proteus.utils.constants import AU
     from proteus.utils.coupler import ZeroHelpfileRow
@@ -7142,13 +7149,13 @@ def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(tmp_path, 
     ):
         assert p._run_stellar_step()
         p.loops['total'] = 1
-        p.hf_row.update(Time=20.0, semimajorax=ratio * AU)
+        p.hf_row.update(Time=20.0, semimajorax=ratio * AU, eccentricity=eccentricity)
         changed = p._run_stellar_step(impact_applied=True)
 
     saved = np.loadtxt(snapshot_star_file(str(tmp_path), 20.0))
-    np.testing.assert_allclose(saved[:, 1], flux / ratio**2, rtol=1e-8)
-    assert changed == (ratio != 1.0)
-    assert p.hf_row['star_spec_dist'] == pytest.approx(ratio * AU)
+    np.testing.assert_allclose(saved[:, 1], factor * flux, rtol=1e-8)
+    assert changed == (factor != 1.0)
+    assert p.hf_row['star_spec_dist'] == pytest.approx(AU / factor**0.5)
     assert p.hf_row['star_spec_time'] == (20.0 if changed else 10.0)
 
 
