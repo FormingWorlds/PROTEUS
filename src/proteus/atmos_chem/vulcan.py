@@ -191,7 +191,7 @@ def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
     also in the layers above (cold trap), and scales all dry gases up by 1 common factor. So
     the top to lowest layer ratio of a rained out gas is below that of a dry gas. The top layer
     is used because rain that evaporates changes only layers below its cloud. A gas that
-    condensed only in the lowest layer stays well mixed and is not named. Not valid with
+    condensed only in the lowest layer stays well mixed and can be missing. Not valid with
     `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing ratios too.
 
     Parameters

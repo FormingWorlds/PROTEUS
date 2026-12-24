@@ -1711,6 +1711,10 @@ _RAINED = {
     'CO2': [0.998, 0.998, 0.996, 0.88, 0.9],
     'SiO': [1e-9, 1e-9, 1e-9, 1e-9, 1e-6],
 }
+_RAINED_TWICE = _RAINED | {
+    'CH4': [0.01, 0.02, 0.03, 0.05, 0.05],
+    'CO2': [0.988, 0.978, 0.966, 0.83, 0.85],
+}
 
 
 @pytest.mark.unit
@@ -1718,7 +1722,7 @@ _RAINED = {
     ('vmrs', 'chemistry', 'mark'),
     [
         (_RAINED, None, 'H2O'),
-        (_RAINED | {'CH4': [0.01, 0.02, 0.03, 0.05, 0.05]}, None, 'CH4, H2O'),
+        (_RAINED_TWICE, None, 'CH4, H2O'),
         (_RAINED, 'eq', 'unknown'),
         ({'H2O': [0.1] * 5, 'CO2': [0.3] * 5, 'SiO': _RAINED['SiO']}, None, 'none'),
     ],
@@ -1743,17 +1747,39 @@ def test_run_vulcan_marks_a_column_that_agni_rained_out(
 
 
 @pytest.mark.unit
+def test_a_failed_rain_mark_keeps_the_earlier_result(tmp_path, monkeypatch):
+    """The mark goes into the new file before it moves to the data folder, so a write error
+    leaves the earlier result of the snapshot as it was."""
+
+    class FailingAppend(netCDF4.Dataset):
+        def __init__(self, path, mode='r', **kwargs):
+            if mode == 'a':
+                raise OSError('NetCDF: HDF error')
+            super().__init__(path, mode, **kwargs)
+
+    earlier = tmp_path / 'data' / '700p000_chem.nc'
+    earlier.parent.mkdir()
+    earlier.write_bytes(b'earlier result')
+    monkeypatch.setattr(_vulcan_mod.nc, 'Dataset', FailingAppend)
+    with pytest.raises(OSError, match='HDF error'):
+        _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
+    assert earlier.read_bytes() == b'earlier result'
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
     """For any loss of water between the lowest and the top layer, the dry gases gain 1 common
     factor so that the mixing ratios sum to 1. Only water is named, in either order of the
-    layers, when it falls 1 % behind them; an absent gas is never named."""
+    layers, when it falls 1 % behind them; a gas that is absent at the surface has no say."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
     # a trace of water, so that the dry gases keep their mixing ratio: 1.1 % and 0.9 % behind
     @hypothesis.example(water=1e-6, kept=0.989, evaporated=1.0)
     @hypothesis.example(water=1e-6, kept=0.991, evaporated=1.0)
+    # water keeps 99.5 %, but the dry gases gain 4.5 %
+    @hypothesis.example(water=0.9, kept=0.995, evaporated=1.0)
     @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
     @hypothesis.given(
         water=st.floats(1e-12, 0.99),
@@ -1768,7 +1794,7 @@ def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
         for step in (1, -1):
             atmos = {
                 'p': np.array([1.0, 1e3, 1e5])[::step],
-                'SO2_vmr': 0.0 * h2o,
+                'SO2_vmr': np.array([1e-12, 0.0, 0.0])[::step],
                 'H2O_vmr': h2o[::step],
                 'CO2_vmr': 0.7 * dry[::step],
                 'N2_vmr': 0.3 * dry[::step],
