@@ -33,8 +33,9 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     """Evaluate the Aragog state on the structure of the row, without a time step.
 
     The structure update of the next interior solve runs on a copy of the solver: it builds the
-    mesh on the structure file and carries the entropy by mantle mass share. The live solver
-    keeps its mesh, its state and its heat ledgers for that solve.
+    mesh on the structure file and carries the entropy by mantle mass share, or by volume share
+    with ``interior_energetics.aragog.mass_coordinates = false``. The live solver keeps its
+    mesh, its state and its heat ledgers for that solve.
 
     Parameters
     ----------
@@ -63,15 +64,16 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     return out
 
 
-def follow_structure(config: Config, hf_row: dict, interior_o: Interior_t) -> None:
-    """Move the profiles to the structure of the row, where a skipped interior solve left them.
+def follow_structure(dirs: dict, config: Config, hf_row: dict, interior_o: Interior_t) -> None:
+    """Move profiles that a skipped interior step left on an earlier structure to that of the row.
 
-    They are on another structure when their outer or inner radius [m] is not ``R_int`` or
-    ``R_core`` of the row.
+    The profiles move, with their rheology, when their outer or inner radius [m] is not
+    ``R_int`` or ``R_core`` of the row.
     """
     ends = np.min(interior_o.radius), np.max(interior_o.radius)
     if not np.allclose(ends, (hf_row['R_core'], hf_row['R_int']), rtol=1.0e-6, atol=0.0):
         state_on_structure(config, hf_row, interior_o)
+        interior_o.update_rheology(config=config, dirs=dirs)
 
 
 def temperature_misfit(outdir: str, interior_o: Interior_t) -> float:
@@ -98,9 +100,7 @@ def settle_structure_after_impact(
     at the top of the core, are within ``IMPACT_T_RTOL`` of the interior on the solved
     structure. This state is then the reference of the structure-update triggers.
 
-    A failed solve keeps the structure before it. With structure updates on,
-    ``struct_ref_T_magma`` = 0 in the row makes the structure update of the next time step call
-    this function again; without them the run stops, as nothing would correct the structure.
+    A failed solve stops the run: the structure before it belongs to another interior.
 
     Parameters
     ----------
@@ -123,8 +123,7 @@ def settle_structure_after_impact(
     Raises
     ------
     RuntimeError
-        If the temperatures still differ after ``IMPACT_MAX_SOLVES`` solves, or a solve fails
-        in a run without structure updates.
+        If a solve fails, or the temperatures still differ after ``IMPACT_MAX_SOLVES`` solves.
     """
     from zalmoxis.structure_model import core_temperature
 
@@ -151,16 +150,11 @@ def settle_structure_after_impact(
         write_melt_state(config, hf_row, interior_o, out)
         interior_o.update_rheology(config=config, dirs=dirs)
 
-    hf_row['struct_ref_time'] = hf_row['Time']  # the solves below do not start a repeat
     evaluate()
     for n_solve in range(1, IMPACT_MAX_SOLVES + 1):
         update_structure_from_interior(dirs, config, hf_row, interior_o, force=True)
         if interior_o.structure_stale:
-            if config.interior_struct.zalmoxis.update_interval > 0:
-                hf_row['struct_ref_T_magma'] = 0.0
-                log.warning('    no structure after the impact: the next step solves again')
-                return True
-            miss = f'solve {n_solve} failed, and this run has no structure updates'
+            miss = f'solve {n_solve} failed'
             break
         evaluate()
         mantle = temperature_misfit(dirs['output'], interior_o)

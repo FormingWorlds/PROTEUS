@@ -154,6 +154,7 @@ nav:
           - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md

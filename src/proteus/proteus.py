@@ -644,7 +644,7 @@ class Proteus:
         return True
 
     def _save_orbit(self):
-        """Keep the satellite response with the snapshot for this helpfile row."""
+        """Keep the tidal response with the snapshot for this helpfile row."""
         from proteus.orbit.resume import save_orbit
 
         save_orbit(
@@ -1173,10 +1173,9 @@ class Proteus:
 
                 restore_dissolved_target(self.config, self.hf_all)
 
-            # A helpfile older than the structure references takes them from its last row. A
-            # struct_ref_T_magma of 0 beside the others stays: it repeats a failed solve.
+            # A helpfile older than the structure references takes its last row as the reference
             last = self.hf_all.index[-1]
-            if not self.hf_all.reindex(columns=_STRUCT_REF_KEYS, fill_value=0.0).any(axis=None):
+            if not self.hf_all.iloc[-1].get('struct_ref_T_magma', 0.0) > 0:
                 state = self.hf_all.loc[last, ['Time', 'T_magma', 'Phi_global']].to_numpy()
                 self.hf_all.loc[last, list(_STRUCT_REF_KEYS)] = state
 

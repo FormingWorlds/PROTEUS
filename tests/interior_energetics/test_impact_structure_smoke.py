@@ -6,6 +6,7 @@ The tables are found at ``ARAGOG_TEST_EOS_DIR`` or ``$FWL_DATA/aragog/spider_eos
 the file skips. Invariants:
 
 - the state on the new structure is the state of the next real structure update, bit for bit,
+- on mass levels each share of the mantle mass keeps its entropy,
 - the live solver and its heat bookings do not change.
 """
 
@@ -52,6 +53,15 @@ def _structure(tmp_path, mass, S):
     # A core of nearly uniform density: its centre is 5 % above the pressure of a uniform one
     P_core = 1.05 * 3.0 * const_G * row['M_core'] ** 2 / (8.0 * np.pi * row['R_core'] ** 4)
     return row | {'P_center': row['P_cmb'] + P_core}
+
+
+def _cell_shares(tmp_path, faces):
+    """Mantle mass share [1] at the middle of the cells between ``faces`` [m], summed here from
+    the density of the structure file."""
+    r, rho = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat', usecols=(0, 2), unpack=True)
+    shells = np.diff(r**3) * 0.5 * (rho[1:] + rho[:-1])
+    share = np.interp(faces, r, np.append(0.0, np.cumsum(shells)) / np.sum(shells))
+    return 0.5 * (share[1:] + share[:-1])
 
 
 @pytest.fixture(
@@ -108,6 +118,7 @@ def remelted_planet(request, tmp_path):
     )
     freeze_core_profile(interior)
     AragogRunner._store_profiles(interior, evaluate_molten_state(solver, {'Time': 6.0e3}))
+    interior.shares = _cell_shares(tmp_path, interior.radius)
     row = _structure(tmp_path, 1.5 * M_earth, 3300.0)
     if core_bc == 'core_module':
         remelt_core_module(row, interior, solver, 2500.0, S[0])  # a core colder than the base
@@ -125,7 +136,7 @@ def _values(solver):
 
 
 @pytest.mark.physics_invariant
-def test_the_state_is_that_of_the_next_structure_update(remelted_planet):
+def test_the_state_is_that_of_the_next_structure_update(remelted_planet, tmp_path):
     """The state on the grown structure equals the state of the live solver after the structure
     update of the next interior solve, in every profile. Until then the live solver keeps its
     mesh, its start vector and the impact heat it has to book."""
@@ -151,6 +162,12 @@ def test_the_state_is_that_of_the_next_structure_update(remelted_planet):
     for name in ('r_basic', 'P_stag', 'T_stag', 'phi_stag', 'visc_stag', 'mass_stag'):
         np.testing.assert_array_equal(getattr(out, name), getattr(live, name))
     np.testing.assert_array_equal(out.T_basic, live.T_basic)
+    # Mass levels carry S by mass share, radius levels by volume share, 4 J/kg/K from it here
+    limit = 0.1 if solver.parameters.mesh.mass_coordinates else 5.0
+    S_old, shares = interior._last_entropy, _cell_shares(tmp_path, live.r_basic)
+    S_new = solver._S0[: S_old.size]
+    assert np.max(np.abs(S_new - np.interp(shares, interior.shares, S_old))) < limit
+    assert np.max(np.abs(S_new - S_old)) > 50.0  # the entropy did not stay with its node
     if pending:
         assert interior._core_refit_pending is None and interior._core_impact_booked[0] > 0.0
     else:

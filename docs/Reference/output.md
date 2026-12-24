@@ -24,7 +24,7 @@ output/<run_name>/
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
-        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
+        <time>_orbit.nc     # Tidal state and orbit substep (sp1d, ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
@@ -40,32 +40,45 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
-PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
-The star-planet model `sp1d` writes no orbit snapshot.
+The orbit snapshot supplies the tidal response, heat source, melt fraction and orbit substep for the first step after a restart.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format once the tidal responses are available.
+
+- For [star-planet tides](../How-to/usage_running.md#resuming-a-run-with-star-planet-tides) (`orbit.star_planet_model = 'sp1d'` and `orbit.perturber = 'star'`), the file holds the response of the planet to the star. The star has no tidal response in this model.
+- For [satellite tides](../How-to/usage_running.md#resuming-a-run-with-a-satellite) (`orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`), the file holds the response of the planet to the satellite and that of the satellite to the planet.
+
 NetCDF checks the Fletcher32 checksum of each array chunk on read.
 If the check fails, PROTEUS treats the snapshot as damaged.
 The check can miss damage that affects both the data and the checksum.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
-See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
 
-| Attribute | Meaning |
-|---|---|
-| `model`, `module` | Satellite orbit model and tidal response module |
-| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
-| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
-| `active` | 1 when the evection resonance filter is on, otherwise 0 |
-| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
-| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
+*Satellite* means `ps1d` and `ps1d_evec`.
+Only `ps1d_evec` uses the evection filter and the fine samples, so only its snapshot stores them.
 
-| Array | Meaning |
-|---|---|
-| `nmk` | Degree, order and frequency index for each mode |
-| `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |
-| `planet_real`, `planet_imag`, `satellite_real`, `satellite_imag` | Real and imaginary parts of the dimensionless Love numbers per mode |
-| `phi`, `tides` | Melt fraction and tidal heating in W/kg per interior cell |
-| `ecc_history`, `band_history` | Pairs of time in years and eccentricity, and the last two relative distances from resonance |
+| Attribute | Models | Meaning |
+|---|---|---|
+| `model`, `module` | All | Orbit model and tidal response module |
+| `Time`, `axial_period` | All | Time (yr) and planetary spin period (s) |
+| `dt_yr` | All | Adaptive orbit substep (yr), or -1 if unset |
+| `semimajorax`, `eccentricity` | `sp1d` | Planetary semi-major axis (m) and eccentricity |
+| `semimajorax_sat`, `eccentricity_sat` | Satellite | Satellite semi-major axis (m) and eccentricity |
+| `axial_period_sat`, `evection_angle` | Satellite | Satellite spin period (s) and evection angle (rad) |
+| `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | `ps1d_evec` | Last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | `ps1d_evec` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | `ps1d_evec` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | `ps1d_evec` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+
+| Array | Models | Meaning |
+|---|---|---|
+| `nmk` | All | Degree, order and frequency index for each mode |
+| `phi`, `tides` | All | Melt fraction and tidal heating (W/kg) per interior cell |
+| `planet_sigma` | All | Forcing frequencies on the planet (rad/s) |
+| `planet_real`, `planet_imag` | All | Real and imaginary parts of the planet's dimensionless Love numbers per mode |
+| `satellite_sigma` | Satellite | Forcing frequencies on the satellite (rad/s) |
+| `satellite_real`, `satellite_imag` | Satellite | Real and imaginary parts of the satellite's dimensionless Love numbers per mode |
+| `ecc_history` | `ps1d_evec` | Recent pairs of time (yr) and satellite eccentricity |
+| `band_history` | `ps1d_evec` | Up to 2 relative distances from resonance |
 
 ## Status codes
 
@@ -185,8 +198,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `struct_mass_desync_frac` | `1` | \|trapezoid - ODE accumulator\| / accumulator structure mass self-consistency | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_struct |
 | `struct_core_T_used` | `1` | 1 when the last Zalmoxis solve set its core temperature from the core temperature table, else 0 | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
 | `struct_core_T_excess` | `1` | largest distance of a core node of that solve beyond the core temperature table, as a fraction of its pressure range | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
-| `struct_ref_time` | `yr` | time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition | `interior_energetics/impact_structure.py`<br>`interior_energetics/wrapper.py`<br>`proteus.py` | always; giant impact, interior_energetics.module = "aragog" | interior_energetics, main loop |
-| `struct_ref_T_magma` | `K` | T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition; 0 while a failed solve after an impact is not yet repeated | `interior_energetics/impact_structure.py`<br>`interior_energetics/wrapper.py`<br>`proteus.py` | always; giant impact, interior_energetics.module = "aragog" | interior_energetics, main loop |
+| `struct_ref_time` | `yr` | time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
+| `struct_ref_T_magma` | `K` | T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
 | `struct_ref_Phi` | `1` | Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
 | `struct_ref_w_H2O_liquid` | `1` | dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
 | `struct_ref_w_H2_liquid` | `1` | dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger | `interior_energetics/wrapper.py` | always | interior_energetics |
@@ -402,7 +415,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_accreted_rock` | `kg` | cumulative rock mass added by giant impacts | `accretion/wrapper.py` | always | accretion, interior_struct, main loop |
 | `n_impacts_applied` | `1` | count of giant impacts applied | `accretion/wrapper.py` | always | accretion, interior_energetics |
 | `f_remelt` | `1` | largest melt mass fraction a giant impact re-melted on this row, 0 without one | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
-| `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `interior_struct/common.py` | interior_struct.module = "zalmoxis" or "dummy" | interior_struct |
+| `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `accretion/wrapper.py`<br>`interior_struct/common.py` | always; interior_struct.module = "zalmoxis" or "dummy" | accretion, interior_struct |
 | `C_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `C_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/fractionated_debit.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
@@ -1331,6 +1344,11 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
+- `src/proteus/orbit/resume.py::_coordinate_error`: `dynamic key key`
+- `src/proteus/orbit/resume.py::save_orbit`: `dynamic key key`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key k`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key spec.eccentricity`
+- `src/proteus/orbit/resume.py::restore_orbit`: `dynamic key spec.eccentricity`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)

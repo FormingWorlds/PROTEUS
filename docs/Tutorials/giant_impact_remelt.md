@@ -394,9 +394,11 @@ with open(os.path.join(out, 'zalmoxis_f03.toml'), 'w') as file:
     file.write(tomlkit.dumps(cfg))
 ```
 
-Run it in the second terminal, and keep what it prints in a file:
+Zalmoxis also needs the EOS table of the iron core, which the runs of Step 3 did not.
+Download it in the second terminal, then run the planet and keep what it prints in a file:
 
 ```console
+proteus get interiordata --config-path output/tutorial_remelt/zalmoxis_f03.toml
 proteus start --offline -c output/tutorial_remelt/zalmoxis_f03.toml > output/tutorial_remelt/zalmoxis_f03.txt 2>&1
 ```
 
@@ -431,7 +433,8 @@ structure after the impact, solve 2: temperature differs from the re-melted plan
 The impact needed 2 new solves.
 The first one used a mantle temperature that was 1 % off that of the re-melted planet, more than the limit of 0.5 %; after the second one the difference is 0.07 %.
 The radius `R_int` rises by 211 km and the pressure at the core-mantle boundary `P_cmb` from 119 to 131 GPa.
-At the higher pressure the same entropy gives less melt in the deep mantle, so `Phi_global` falls although the impact adds heat.
+`Phi_global` falls although the impact adds heat, because the same entropy gives less melt at a higher pressure.
+These rows do not separate this effect from the change of the cell masses in Step 5.
 The next row has the same radius: PROTEUS solves the structure again when the mantle has cooled or crystallised enough ([when the structure updates](../Explanations/model.md#structure-interior-coupling)).
 
 ## Step 8: a mantle that holds water

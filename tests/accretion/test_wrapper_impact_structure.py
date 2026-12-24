@@ -222,11 +222,9 @@ class ToyRun:
         monkeypatch.setattr(wrapper, '_clear_jax_caches_after_resolve', lambda *a: None)
         monkeypatch.setattr(wrapper, '_use_superliquidus_adiabat_ic', lambda c: superliquidus)
         monkeypatch.setattr(wrapper, 'evaluate_molten_state', toy_state)
-        for name, toy in (
-            ('_apply_structure_update', self.follow_file),
-            ('_build_helpfile_output', toy_columns),
-        ):
-            monkeypatch.setattr(AragogRunner, name, staticmethod(toy))
+        follow_file = staticmethod(self.follow_file)
+        monkeypatch.setattr(AragogRunner, '_apply_structure_update', follow_file)
+        monkeypatch.setattr(AragogRunner, '_build_helpfile_output', staticmethod(toy_columns))
         monkeypatch.setattr(zal, 'zalmoxis_solver', self.interior_solve)
 
     def set_state(self, table, S):
@@ -363,7 +361,8 @@ def test_the_row_and_the_profiles_hold_the_state_on_the_final_structure(monkeypa
     run.impact()
     row, interior = run.row, run.interior
     state = toy_state(toy_solver(np.loadtxt(mesh_path(run.out)), run.S_after))
-    assert (state.r_basic[0], state.r_basic[-1]) == (row['R_core'], row['R_int'])
+    ends = (state.r_basic[0], state.r_basic[-1])
+    assert ends == pytest.approx((row['R_core'], row['R_int']), rel=1e-12)
     for stored, name in (
         ('radius', 'r_basic'),
         ('mass', 'mass_stag'),
@@ -373,28 +372,32 @@ def test_the_row_and_the_profiles_hold_the_state_on_the_final_structure(monkeypa
         ('phi', 'phi_stag'),
         ('visc', 'visc_stag'),
     ):
-        np.testing.assert_array_equal(getattr(interior, stored), getattr(state, name))
+        np.testing.assert_allclose(
+            getattr(interior, stored), getattr(state, name), rtol=1e-12, err_msg=stored
+        )
     phi = np.average(state.phi_stag, weights=state.mass_stag)
     phi_old_mesh = np.mean(toy_state(toy_solver(old_mesh, run.S_after)).phi_stag)
     assert row['Phi_global'] == pytest.approx(phi, rel=1e-12)
     assert row['Phi_global'] < 0.98 * phi_old_mesh
     assert row['M_mantle_liquid'] == pytest.approx(phi * row['M_mantle'], rel=1e-12)
     assert np.sum(interior.mass) == pytest.approx(row['M_mantle'], rel=2e-3)
-    np.testing.assert_array_equal(interior.porosity, state.phi_stag)  # of the tidal rheology
+    np.testing.assert_allclose(interior.porosity, state.phi_stag, rtol=1e-12)  # of the tides
     assert interior.aragog_solver.table is old_mesh
 
 
 @pytest.mark.physics_invariant
 def test_the_mantle_mass_follows_a_structure_that_takes_up_volatiles(monkeypatch, tmp_path):
     """When the solves after an impact add dissolved volatiles to the planet, the mantle mass and
-    the solid and liquid parts are those of the final structure, not of the impact solve."""
-    run = ToyRun(monkeypatch, tmp_path, 0.3)
-    run.volatiles = 5.0e22
+    the solid and liquid parts are those of the final structure, not of the impact solve, and the
+    planet mass counts the dissolved part once."""
+    run = ToyRun(monkeypatch, tmp_path, 0.3, dry_mantle=False)
+    run.volatiles = run.row['M_dissolved_target'] = 5.0e22
+    run.row['H_kg_total'] = 6.0e22  # 1e22 kg of it in the atmosphere
     run.impact()
     row = run.row
     assert row['M_int'] == pytest.approx(1.5 * M_earth + 5.0e22, rel=1e-12)
     assert row['M_int'] - row['M_core'] - row['M_mantle'] == pytest.approx(0.0, abs=1e15)
-    assert row['M_planet'] == pytest.approx(row['M_int'] + row['M_ele'], rel=1e-12)
+    assert row['M_planet'] == pytest.approx(1.5 * M_earth + 6.0e22, rel=1e-12)  # counted once
     parts = row['M_mantle_liquid'] + row['M_mantle_solid']
     assert parts == pytest.approx(row['M_mantle'], rel=1e-12)
     assert row['M_mantle'] - (run.first['M_int'] - run.first['M_core']) > 3.0e22
@@ -429,88 +432,62 @@ def test_cells_hotter_than_the_molten_adiabat_raise_the_radius(monkeypatch, tmp_
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('good_solves', [0, 1, 2])
 @pytest.mark.parametrize(
-    'interval', [{'update_min_interval': 1.0e6}, {'update_interval': 50.0}], ids=['min', 'max']
+    'good_solves, overshoot, zalmoxis',
+    [
+        (0, 0.0, {}),
+        (1, 0.0, {}),
+        (2, 0.0, {'update_interval': 0.0}),
+        (np.inf, 2.0, {}),
+        (np.inf, 2.0, {'superliquidus': False}),
+    ],
+    ids=['solve 1', 'solve 2', 'solve 3, static', 'mesh', 'mesh, isothermal start'],
 )
-def test_after_a_failed_solve_the_next_time_settles_the_structure(
-    monkeypatch, tmp_path, interval, good_solves
+def test_a_failed_solve_after_an_impact_stops_the_run(
+    monkeypatch, tmp_path, good_solves, overshoot, zalmoxis
 ):
-    """When solve 1, 2 or 3 after an impact fails, the structure before it stays with its file and
-    its state. Each later time tries again, at a mantle state that starts no trigger and within
-    the smallest update interval, until the structure meets the same limits as without a failure;
-    past the largest interval, no ordinary solve follows. The row alone holds the request, as the
-    flag of the failed solve can be lost with its file at a resume."""
-    monkeypatch.setattr(im, 'IMPACT_T_RTOL', 8.0e-4)  # f = 0.3 then takes 3 solves
-    run = ToyRun(monkeypatch, tmp_path, 0.3, **interval)
-    run.volatiles = 5.0e22
-    run.good_solves = good_solves
-    run.impact()
-    row = run.row
-    r_kept = ([run.first['R_int']] + run.solves)[-1]
-    assert run.interior.structure_stale is True and len(run.solves) == good_solves
-    assert row['R_int'] == np.loadtxt(mesh_path(run.out))[-1, 0] == r_kept
-    assert row['T_cmb'] == pytest.approx(toy_temperature(row['P_cmb'], S_COOL), rel=1e-12)
-    run.update()
-    assert run.interior.zalmoxis_fail_count == 1  # not twice at one time
-
-    row['Time'] += 100.0
-    run.update()
-    assert run.interior.zalmoxis_fail_count == 2 and row['R_int'] == r_kept
-    run.interior.structure_stale, run.interior.structure_core_table = False, None
-    run.good_solves = np.inf
-    row['Time'] += 100.0
-    run.update()
-    assert run.interior.structure_stale is False
-    assert len(run.solves) == max(3, good_solves + 1)
-    assert im.temperature_misfit(run.out, run.interior) <= 8.0e-4
-    assert row['R_int'] == pytest.approx(run.reference(run.S_after)['R_int'], rel=2e-3)
-    assert row['M_mantle'] == pytest.approx(row['M_int'] - row['M_core'], rel=1e-12)
-    assert row['struct_ref_T_magma'] == row['T_magma'] > 0.0
-    settled = len(run.solves)
-    row['Time'] += 10.0
-    run.update()
-    assert len(run.solves) == settled  # the settled structure is the reference
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'good_solves, overshoot, superliquidus',
-    [(0, 0.0, True), (np.inf, 2.0, True), (np.inf, 2.0, False)],
-    ids=['solver', 'mesh above R_int', 'mesh above R_int, isothermal start'],
-)
-def test_a_failed_solve_stops_a_run_without_structure_updates(
-    monkeypatch, tmp_path, good_solves, overshoot, superliquidus
-):
-    """Nothing repeats a failed solve in a run without structure updates, so the run stops with
-    status 21, on the last accepted structure. A mesh that ends 2 m above R_int, which the
-    interior solver refuses, is a failed solve for each initial condition."""
+    """When a solve after an impact fails, the run stops with status 21, with and without
+    structure updates, and the row and the file keep the last accepted structure. A mesh that
+    ends 2 m above R_int, which the interior solver refuses, is a failed solve too."""
     status = []
     monkeypatch.setattr(helper, 'UpdateStatusfile', lambda dirs, code: status.append(code))
-    run = ToyRun(monkeypatch, tmp_path, 0.3, superliquidus=superliquidus, update_interval=0.0)
+    monkeypatch.setattr(im, 'IMPACT_T_RTOL', 8.0e-4)  # f = 0.3 then takes 3 solves
+    run = ToyRun(monkeypatch, tmp_path, 0.3, **zalmoxis)
     run.good_solves, run.overshoot = good_solves, overshoot
-    with pytest.raises(RuntimeError, match='solve 1 failed.*no structure updates'):
+    kept = 0 if overshoot else good_solves
+    with pytest.raises(RuntimeError, match=f'solve {kept + 1} failed'):
         run.impact()
-    assert status == [21]
-    assert run.row['R_int'] == run.first['R_int']
-    assert np.loadtxt(mesh_path(run.out))[-1, 0] == run.first['R_int']
+    assert status == [21] and run.interior.structure_stale is True
+    r_kept = run.solves[kept - 1] if kept else run.first['R_int']
+    assert run.row['R_int'] == np.loadtxt(mesh_path(run.out))[-1, 0] == r_kept
 
 
-@pytest.mark.parametrize('good_solves', [np.inf, 0], ids=['settled', 'failed'])
 @pytest.mark.parametrize('init_stage', [False, True])
 def test_the_solves_of_an_impact_replace_the_first_solve_on_the_interior(
-    monkeypatch, tmp_path, init_stage, good_solves
+    monkeypatch, tmp_path, init_stage
 ):
     """The first step after the initial stage solves the structure once on the interior
-    temperature. An impact in this step does it, also when its solve failed, as the next time
-    then repeats it; an impact in the initial stage does not."""
+    temperature. An impact in this step does it; an impact in the initial stage does not."""
     run = ToyRun(monkeypatch, tmp_path, 1.0)
     run.handler.init_stage = init_stage
     run.handler._baseline_structure_done = False
-    run.good_solves = good_solves
     run.impact()
     assert run.handler._baseline_structure_done is not init_stage
-    assert run.interior.structure_stale is (good_solves == 0)
+    assert run.interior.structure_stale is False
+
+
+def test_an_impact_without_new_solves_leaves_the_first_solve_to_the_next_step(
+    monkeypatch, tmp_path
+):
+    """An interior without the solves after the impact, such as the dummy, still needs the one
+    structure solve on its temperature in the first step after the initial stage."""
+    run = ToyRun(monkeypatch, tmp_path, 1.0)
+    run.handler._baseline_structure_done = False
+    monkeypatch.setattr(im, 'settle_structure_after_impact', lambda *args: False)
+    monkeypatch.setattr(run, 'update', lambda: None)  # the impact alone
+    run.impact()
+    assert run.handler._baseline_structure_done is False
+    assert run.solves == [] and run.row['R_int'] == run.first['R_int']
 
 
 @pytest.mark.physics_invariant
@@ -544,3 +521,4 @@ def test_an_update_after_a_skipped_interior_step_reads_the_cells_at_their_mass_s
     assert len(run.solves) == before + 1
     assert run.row['R_int'] == pytest.approx(run.reference(cooled)['R_int'], rel=1e-3)
     assert run.interior.radius[-1] > 1.05 * small[-1, 0]
+    np.testing.assert_array_equal(run.interior.porosity, run.interior.phi)  # tidal rheology

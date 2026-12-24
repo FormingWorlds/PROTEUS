@@ -89,7 +89,8 @@ def test_only_profiles_off_the_structure_of_the_row_move(
     run.set_state(flat_table(), np.full(N_CELL, S_MOLTEN))
     stored = run.interior.temp
     write_structure(run.out, flat_table(r_core, r_int))
-    im.follow_structure(run.handler.config, {'R_core': r_core, 'R_int': r_int}, run.interior)
+    row = {'R_core': r_core, 'R_int': r_int}
+    im.follow_structure(run.dirs, run.handler.config, row, run.interior)
     assert (run.interior.temp is not stored) is moves
     assert run.interior.radius[-1] == (r_int if moves else 7.0e6)
 
