@@ -118,7 +118,11 @@ def _solve(rtol=None):
 
         # AGNI inserts a stellar spectrum into its copy of the spectral file; F_ins is 0.
         os.makedirs(dirs['output/data'], exist_ok=True)
-        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        write_spectrum(
+            *_stellar_spectrum(),
+            {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
+            dirs['output'],
+        )
 
         hf_row = ZeroHelpfileRow()
         hf_row.update(STATE)

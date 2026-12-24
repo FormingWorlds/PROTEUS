@@ -482,7 +482,8 @@ def test_the_spectrum_today_is_the_observed_one_times_one_number(make_run, valid
 
     run = make_run(1.0, source='solar', name='sun')
     run.hf_row.update(star_spec_age=4.567e9, star_spec_dist=AU_CM / 100)
-    wl, fl = run._stellar_spectrum()
+    run._set_stellar_spectrum()
+    wl, fl = run.star_wl, run.star_fl
     folder = dataset_dir(STELLAR_SPECTRA_SOLAR, data_root=GetFWLData())
     observed = np.loadtxt(folder / 'sun.txt', usecols=(0, 1)).T
     np.testing.assert_array_equal(wl, observed[0])

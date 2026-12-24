@@ -2667,6 +2667,19 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
         set_aside_after(data_dir, kept_time, suffix, names)
 
 
+def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
+    """Paths of the ``.sflux`` files written after the stellar spectrum of a helpfile row.
+
+    No row up to ``row`` used them, and `latest_sflux_path` would take one of them. A helpfile
+    that holds no spectrum time (``star_spec_dist`` 0) counts from the time of the row.
+    """
+    known = row.get('star_spec_dist', 0.0) > 0
+    last = int(row['star_spec_time' if known else 'Time'])  # file names hold whole years
+    paths = glob.glob(os.path.join(glob.escape(data_dir), '*.sflux'))
+    times = [os.path.basename(path).removesuffix('.sflux') for path in paths]
+    return [p for p, time in zip(paths, times) if time.isdecimal() and int(time) > last]
+
+
 def _incomplete_name(path: str) -> str:
     """First free name of ``<path>.incomplete``, ``<path>.incomplete.1``, ..."""
     target, n = path + '.incomplete', 0
@@ -2706,7 +2719,7 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares. Before an exception in the walk or the moves leaves (a check without an
+    shares, as is every stellar spectrum after that of the kept row (`_later_spectra`). Before an exception in the walk or the moves leaves (a check without an
     answer, no resumable row, a failed rename, an interrupt), every moved file is put back
     and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
     took its name meanwhile or its rename back fails. A delete that fails raises its
@@ -2898,12 +2911,11 @@ def select_resumable_snapshot(
             )
     # The helpfile is truncated below the dropped rows, so their readable files can never
     # back a resume; delete them so the final archive sweep does not pick them up.
+    claimed.update(_later_spectra(data_dir, hf_all.iloc[keep_idx]))
     for path in sorted(claimed):
         safe_rm(path)
     if claimed:
-        log.info(
-            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
-        )
+        log.info('Resume: deleted %d readable file(s) written after the kept row', len(claimed))
     kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,

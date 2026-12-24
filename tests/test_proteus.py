@@ -7078,9 +7078,10 @@ def _stellar_steps(p, rows, steps):
     Each row starts as a copy of the last, 100 yr later and on a slightly wider orbit,
     so a spectrum taken at another row differs in age and in distance. Returns per step
     whether the spectrum changed, the spectrum, how often the stellar quantities were
-    updated, and the keyword arguments of the stellar calls.
+    updated, and the keyword arguments of the stellar calls. The file is written for each new
+    spectrum, and for the one that a resumed run restores.
     """
-    log = []
+    log, restored = [], p.star_wl is None and rows[-1]['star_spec_dist'] > 0
     with (
         patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum) as spectrum,
         patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
@@ -7102,7 +7103,7 @@ def _stellar_steps(p, rows, steps):
             p.loops['total'] += 1
         end = p.star_light.wl_black_body if p.star_light else None
         assert [c.kwargs for c in write.call_args_list] == [
-            {'wl_black_body': end} for entry in log if entry[0]
+            {'wl_black_body': end} for changed in [restored, *(e[0] for e in log)] if changed
         ]
     return log
 
@@ -7164,7 +7165,7 @@ def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec,
 @pytest.mark.unit
 def test_a_resume_restores_the_first_spectrum_when_none_followed(tmp_path):
     """With no spectrum update after the first loop, a resume at t = 400 yr takes the
-    spectrum of that loop, at its age (1 yr) and distance, and writes no new file."""
+    spectrum of that loop, at its age (1 yr) and distance."""
     rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 1.0e9, 1.0e9), 3)
     p = _stellar_proteus(tmp_path / 'b', 1.0e9, 1.0e9)
     p.loops['total'] = 4

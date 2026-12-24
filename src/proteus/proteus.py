@@ -544,7 +544,6 @@ class Proteus:
         from proteus.star.wrapper import (
             flux_weighted_distance,
             update_stellar_quantities,
-            write_spectrum,
         )
 
         log = logging.getLogger('fwl.' + __name__)
@@ -554,7 +553,7 @@ class Proteus:
             log.info(
                 'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
             )
-            self.star_wl, self.star_fl = self._stellar_spectrum()
+            self._set_stellar_spectrum()
         held = abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
         new_spectrum = self.star_wl is None or held > self.config.params.dt.starspec
         if not new_spectrum and self.star_light is not None:
@@ -583,7 +582,27 @@ class Proteus:
         self.hf_row['star_spec_time'] = self.hf_row['Time']
         self.hf_row['star_spec_age'] = self.hf_row['age_star']
         self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
-        self.star_wl, self.star_fl = self._stellar_spectrum()
+        self._set_stellar_spectrum()
+        return True
+
+    def _set_stellar_spectrum(self):
+        """Set and write the spectrum at the row's `star_spec_age` [yr] and `star_spec_dist` [m].
+
+        Sets the wavelengths [nm] and fluxes [erg s-1 cm-2 nm-1] at the top of an
+        atmosphere at that distance, the flux-weighted one that F_ins and F_xuv use, so the
+        spectrum and the scalar fluxes derived from the same star agree on an eccentric orbit.
+        The atmosphere reads the file of `star_spec_time`, so a resumed run writes it again.
+        """
+        from proteus.star.wrapper import (
+            get_new_spectrum,
+            scale_spectrum_to_toa,
+            write_spectrum,
+        )
+
+        self.star_wl, fl = get_new_spectrum(
+            self.hf_row['star_spec_age'], self.config, star_light=self.star_light
+        )
+        self.star_fl = scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
         write_spectrum(
             self.star_wl,
             self.star_fl,
@@ -591,21 +610,6 @@ class Proteus:
             self.directories['output'],
             wl_black_body=self.star_light.wl_black_body if self.star_light else None,
         )
-        return True
-
-    def _stellar_spectrum(self):
-        """Stellar spectrum at the row's `star_spec_age` [yr] and `star_spec_dist` [m].
-
-        Returns the wavelengths [nm] and fluxes [erg s-1 cm-2 nm-1] at the top of an
-        atmosphere at that distance, the flux-weighted one that F_ins and F_xuv use, so the
-        spectrum and the scalar fluxes derived from the same star agree on an eccentric orbit.
-        """
-        from proteus.star.wrapper import get_new_spectrum, scale_spectrum_to_toa
-
-        wl, fl = get_new_spectrum(
-            self.hf_row['star_spec_age'], self.config, star_light=self.star_light
-        )
-        return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
 
     def _run_escape_step(self) -> bool:
         """Run escape and record the element mass it removed for the whole-planet structure target.

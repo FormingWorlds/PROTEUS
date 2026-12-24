@@ -7299,7 +7299,7 @@ def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
         'Resume: kept the unreadable snapshot 30_atm.nc of a dropped row as 30_atm.nc.incomplete'
         in text
     )
-    assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
+    assert 'Resume: deleted 1 readable file(s) written after the kept row' in text
     after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
     assert len(after) == 1
     assert 'written after the kept row' in after[0]

@@ -385,7 +385,7 @@ def write_spectrum(
         Stellar fluxes at the top of the planet's atmosphere
         [erg s-1 cm-2 nm-1]
     hf_row : dict
-        Current helpfile row
+        Helpfile row: `star_spec_time` [yr] names the file, `star_spec_age` [yr] is in its header
     output_dir : str
         Proteus output directory
     wl_black_body : float | None
@@ -401,14 +401,14 @@ def write_spectrum(
         '# WL(nm)\t Flux(ergs/cm**2/s/nm)   '
         'Stellar flux at the top of the planet atmosphere '
         '(scaled from 1 AU to the flux-weighted distance a (1 - e^2)^(1/4)), '
-        't_star = %.2e yr' % hf_row['age_star']
+        't_star = %.2e yr' % hf_row['star_spec_age']
     )
     if wl_black_body is not None:
         header += f', black body above {wl_black_body:.8e} nm'
 
     # Write to TSV file
     np.savetxt(
-        os.path.join(output_dir, 'data', '%d.sflux' % hf_row['Time']),
+        os.path.join(output_dir, 'data', '%d.sflux' % hf_row['star_spec_time']),
         np.array([wl_arr, fl_arr]).T,
         header=header,
         comments='',

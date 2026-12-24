@@ -450,7 +450,11 @@ def test_the_continuum_switch_reaches_the_live_agni_atmosphere(continua):
         if not os.path.isfile(get_spfile_path(dirs['fwl'], runner.config)):
             pytest.skip('spectral file not present in FWL_DATA')
         os.makedirs(dirs['output/data'], exist_ok=True)
-        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        write_spectrum(
+            *_stellar_spectrum(),
+            {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
+            dirs['output'],
+        )
 
         activate_julia(dirs, 0)
         star_file = os.path.join(dirs['output'], 'data', '0.sflux')
@@ -490,7 +494,7 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
         # blocks, which needs a stellar spectrum in the output tree.
         os.makedirs(runner.directories['output/data'], exist_ok=True)
         wl_arr, fl_arr = _stellar_spectrum()
-        spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+        spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}
         write_spectrum(wl_arr, fl_arr, spectrum_row, runner.directories['output'])
 
         results = _sweep_transparent(runner)

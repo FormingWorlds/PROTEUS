@@ -56,6 +56,7 @@ def _hf_row():
     hf_row = ZeroHelpfileRow()
     hf_row.update(
         Time=100.0,
+        star_spec_time=100.0,
         T_surf=1500.0,
         T_magma=1500.0,
         P_surf=10.0,

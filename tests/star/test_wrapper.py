@@ -583,7 +583,7 @@ def test_write_spectrum_emits_a_single_header_line(tmp_path):
     data_dir.mkdir()
     wl = np.array([100.0, 200.0, 300.0])
     fl = np.array([1.0e3, 2.0e3, 4.0e3])
-    hf_row = {'age_star': 4.567e9, 'Time': 42}
+    hf_row = {'star_spec_age': 4.567e9, 'star_spec_time': 42}
 
     star_wrapper.write_spectrum(wl, fl, hf_row, str(tmp_path))
 
