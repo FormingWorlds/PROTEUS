@@ -8,7 +8,7 @@ config_version = "3.3"
     [params.out]
         path = "tutorial_escape_mean"
     [params.dt]
-        method  = "maximum"          # every step has the length dt.maximum
+        method  = "maximum"          # ask for the longest step
         initial = 2.0e7              # [yr]
         minimum = 2.0e7              # [yr]
         maximum = 2.0e7              # [yr]

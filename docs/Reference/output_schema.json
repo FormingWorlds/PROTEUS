@@ -29657,7 +29657,7 @@
     {
       "name": "esc_rate_total",
       "unit": "kg s-1",
-      "description": "bulk escape rate",
+      "description": "bulk escape rate at the end of the step",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [
@@ -29692,7 +29692,7 @@
     {
       "name": "esc_rate_H",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29731,7 +29731,7 @@
     {
       "name": "esc_rate_O",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29770,7 +29770,7 @@
     {
       "name": "esc_rate_C",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29809,7 +29809,7 @@
     {
       "name": "esc_rate_N",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29848,7 +29848,7 @@
     {
       "name": "esc_rate_S",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29887,7 +29887,7 @@
     {
       "name": "esc_rate_Si",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29925,7 +29925,7 @@
     {
       "name": "esc_rate_Mg",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -29963,7 +29963,7 @@
     {
       "name": "esc_rate_Fe",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30001,7 +30001,7 @@
     {
       "name": "esc_rate_Na",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30039,7 +30039,7 @@
     {
       "name": "esc_rate_Al",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30077,7 +30077,7 @@
     {
       "name": "esc_rate_Ti",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30115,7 +30115,7 @@
     {
       "name": "esc_rate_Ca",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30153,7 +30153,7 @@
     {
       "name": "esc_rate_K",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30191,7 +30191,7 @@
     {
       "name": "esc_rate_V",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30229,7 +30229,7 @@
     {
       "name": "esc_rate_He",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30267,7 +30267,7 @@
     {
       "name": "esc_rate_Ne",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30305,7 +30305,7 @@
     {
       "name": "esc_rate_Ar",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30343,7 +30343,7 @@
     {
       "name": "esc_rate_Kr",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30381,7 +30381,7 @@
     {
       "name": "esc_rate_Xe",
       "unit": "kg s-1",
-      "description": "escape rate of each element",
+      "description": "escape rate of each element at the end of the step",
       "group": "Atmospheric escape",
       "origin": "esc_rate_<element>",
       "producers": [
@@ -30419,7 +30419,7 @@
     {
       "name": "esc_rate_state",
       "unit": "1",
-      "description": "atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen",
+      "description": "atmosphere the escape rate belongs to: 0 no usable rate, 1 exchanging gas with the mantle, 2 losing gas on its own (frozen mantle or closed crust)",
       "group": "Atmospheric escape",
       "origin": "literal",
       "producers": [
@@ -30437,6 +30437,10 @@
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/utils/coupler.py",
           "condition": "always"
         }
       ],

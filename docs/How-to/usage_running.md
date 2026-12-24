@@ -63,9 +63,9 @@ The controller applies the escape timestep floor to this value.
 An impact can shift the time in the row without changing the step length used by escape.
 A restart therefore uses the saved limit from the last complete snapshot.
 The first step uses this limit even if you change the escape settings at restart.
-Zero means that no limit applies, because the last step lost no mass. If the column is absent, PROTEUS warns and uses zero.
+Zero means that no limit applies, because the escape rate at the end of the last step was 0. If the column is absent, PROTEUS warns and uses zero.
 
-With `escape.step_rate = "mean"`, the first step after a restart uses the escape rate of the last row, as a run without a stop does ([The escape rate over a step](../Explanations/outgas.md#the-escape-rate-over-a-step)).
+With `escape.step_rate = "mean"`, the first step after a restart uses the escape rate of the last row, as a run without a stop does. If the helpfile has no column `esc_rate_state`, or lacks one of the `esc_rate_*` columns, PROTEUS warns, fills the column with zeros and uses the end rate alone for that step ([The escape rate over a step](../Explanations/outgas.md#the-escape-rate-over-a-step)).
 
 ### Resuming a run with star-planet tides
 

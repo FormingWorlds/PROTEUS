@@ -1502,10 +1502,10 @@ def GetHelpfileKeys():
     keys.append('T_xuv')                # temperature at R_xuv [K]
     keys.append('g_xuv')                # gravity at R_xuv [m s-2]
     keys.append('cs_xuv')               # sound speed, at R_xuv [m s-1]
-    keys.append('esc_rate_total')       # bulk escape rate [kg s-1]
+    keys.append('esc_rate_total')       # bulk escape rate at the end of the step [kg s-1]
     for e in element_list:
-        keys.append('esc_rate_' + e)    # escape rate of each element [kg s-1]
-    keys.append('esc_rate_state')       # atmosphere the escape rate belongs to: 0 no rate, 1 exchanging gas with the mantle, 2 frozen [1]
+        keys.append('esc_rate_' + e)    # escape rate of each element at the end of the step [kg s-1]
+    keys.append('esc_rate_state')       # atmosphere the escape rate belongs to: 0 no usable rate, 1 exchanging gas with the mantle, 2 losing gas on its own (frozen mantle or closed crust) [1]
     keys.append('esc_regime')           # dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set [1]
     keys.append('esc_rate_branch')      # code of the branch that set the rate, 0 if not set [1]
     keys.append('esc_kn_sonic')         # Knudsen number at the sonic point, -1 if not evaluated [1]

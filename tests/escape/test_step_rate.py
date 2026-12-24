@@ -18,7 +18,6 @@ import functools
 import json
 import logging
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -165,24 +164,25 @@ def test_the_error_of_the_escaped_mass_has_order_two_in_the_step(validation_plot
     validation_plot(figure, 'escape_step_rate_order')
 
 
-@pytest.mark.parametrize('star, air', [(1.0, 0.0), (0.8, 0.2), (0.6, 0.4), (0.0, 1.0)])
+@pytest.mark.parametrize('ratio', [1.0, 4.0, 0.25])
+@pytest.mark.parametrize(
+    'star, air', [(1.0, 0.0), (0.8, 0.2), (0.7, 0.3), (0.5, 0.5), (0.0, 1.0)]
+)
 @pytest.mark.physics_invariant
-def test_the_mean_doubles_the_error_of_the_one_row_delay_of_the_atmosphere(star, air):
-    """A rate exp(-star t - air t'), t' the time of the row before, over 100 steps of 1 e-fold.
+def test_the_mean_enlarges_the_error_of_the_one_row_delay_of_the_atmosphere(star, air, ratio):
+    """A rate exp(-star t - air t'), t' the time of the row before, over a step h = 1e-4 that
+    follows a step p = ratio h; star + air = 1.
 
-    To first order in dt the end rate errs by (air - star) dt / 2 and the mean by air dt, both
-    within 2e-4 here. The mean is the worse one from star = 3 air on down.
+    To first order the end rate errs by (air - star) h / 2 and the mean by air (h + p) / 2,
+    both within 2e-3 h. The mean is the better one only for star > (2 + p / h) air.
     """
-    r0, times, dt = 1.0e6, np.linspace(0.0, 1.0e6, 101), 1.0e4
-
-    def rate(t):
-        return r0 * np.exp(-(star * t + air * (t - dt)) / 1.0e6)
-
-    exact = r0 * 1.0e6 * -np.expm1(-1.0) * secs_per_year
-    end, mean = (_escaped(s, rate, times) / exact - 1.0 for s in ('end', 'mean'))
-    assert end == pytest.approx(0.005 * (air - star), abs=2e-4)
-    assert mean == pytest.approx(0.01 * air, abs=2e-4)
-    assert (abs(mean) < abs(end)) == (star > 3.0 * air)
+    r0, tau, h = 1.0e6, 1.0e6, 1.0e-4
+    rates = {0.0: r0 * np.exp(air * ratio * h), h * tau: r0 * np.exp(-star * h)}
+    exact = r0 * tau * -np.expm1(-h) * secs_per_year
+    end, mean = (_escaped(s, rates.get, [0.0, h * tau]) / exact - 1.0 for s in ('end', 'mean'))
+    assert end == pytest.approx(0.5 * h * (air - star), abs=2e-3 * h)
+    assert mean == pytest.approx(0.5 * h * air * (1.0 + ratio), abs=2e-3 * h)
+    assert (abs(mean) < abs(end)) == (star > (2.0 + ratio) * air)
 
 
 _RATE = st.one_of(st.just(0.0), st.floats(min_value=1.0e-3, max_value=1.0e12))
@@ -602,12 +602,9 @@ def _end_run(reservoir, frozen):
             hf.update({f'{e}_kg_atm': 1.0e-6 * hf[f'{e}_kg_atm'] for e in SHARES})
             hf['M_atm'] *= 1.0e-6
         x_h = 0.1 + 0.1 * i
-
-        def module(config, hf_row, *args, _r=rate, _x=x_h, **kwargs):
-            hf_row.update({f'esc_rate_{e}': 0.0 for e in element_list})
-            hf_row.update(esc_rate_total=_r, esc_rate_H=_x * _r, esc_rate_O=(1.0 - _x) * _r)
-
-        with patch('proteus.escape.wrapper.run_escape_module', module):
+        rates = {'H': x_h * rate, 'O': (1.0 - x_h) * rate}
+        with pytest.MonkeyPatch.context() as mp:
+            _set_module_rates(mp, rates, {'esc_rate_total': rate})
             run_escape(config, hf, dt=dt, atmosphere_only=frozen, interior_o=interior_o)
         if frozen:
             run_crystallized(config, hf, dt)
@@ -632,8 +629,7 @@ def test_the_default_gives_the_stored_values_bit_for_bit(reservoir, frozen):
     rows = _end_run(reservoir, frozen)
     assert len(rows) == len(stored) == len(END_STEPS)
     for i, (row, ref) in enumerate(zip(rows, stored)):
-        assert row.keys() == ref.keys()
-        assert {k: (v, ref[k]) for k, v in row.items() if v != ref[k]} == {}, i
+        assert row == ref, i
     assert stored[2]['esc_clamp_frac'] > 0.25 and stored[1]['esc_step_kg'] > 0.0
     assert 'esc_step_kg' not in stored[3]
     assert ('esc_rate_total' in stored[-1]) == (reservoir == 'bulk' and not frozen)  # refused
@@ -693,13 +689,11 @@ def test_the_escape_step_stops_when_the_booked_mass_is_outside_the_two_rates(
     run_escape(config, row, dt=1.0e4, atmosphere_only=frozen)
     assert row['esc_step_kg'] == pytest.approx(1.5e10 * secs_per_year, rel=1e-9)
     calc = wrapper.calc_new_elements
-    for wrong in ({'esc_mass': 0.5}, {'swap': True}):
+    for scale, swap in ((0.5, False), (1.0, True)):
 
-        def broken(row, *args, esc_mass, _w=wrong, parts, **kwargs):
-            tgt = calc(
-                row, *args, esc_mass=esc_mass * _w.get('esc_mass', 1.0), parts=parts, **kwargs
-            )
-            if 'swap' in _w:
+        def broken(row, *args, esc_mass, parts, scale=scale, swap=swap, **kwargs):
+            tgt = calc(row, *args, esc_mass=esc_mass * scale, parts=parts, **kwargs)
+            if swap:
                 h, o = parts['H'][0], parts['O'][0]
                 parts.update(H=(o, 0.0), O=(h, 0.0))
                 tgt.update(H=tgt['H'] + h - o, O=tgt['O'] + o - h)

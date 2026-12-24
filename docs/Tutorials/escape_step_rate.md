@@ -26,8 +26,8 @@ The parts that matter here are:
 
 ```toml
 [params.dt]
-    method  = "maximum"          # every step has the length dt.maximum
-    maximum = 2.0e7              # [yr]
+    method  = "maximum"          # ask for the longest step
+    maximum = 2.0e7              # length of this step [yr]
 
 [escape]
     module    = "zephyrus"
@@ -36,7 +36,7 @@ The parts that matter here are:
         scheme = "el"            # energy-limited escape
 ```
 
-The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and only the star changes the escape rate. A planet that cools also changes its atmosphere. This adds an error that is 2 times larger with the mean rate than with the end rate ([limits of the rule](../Explanations/outgas.md#the-escape-rate-over-a-step)).
+The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and the star causes almost the whole change of the escape rate: from 40 to 200 Myr the XUV flux falls by 28 %, and the planet and its atmosphere change the rate by 0.6 %. On a planet that cools, the atmosphere changes too, and the mean rate can be the worse choice ([the delay of the atmosphere](../Explanations/outgas.md#the-delay-of-the-atmosphere)).
 
 ## Step 2: run the planet 3 times
 
@@ -69,7 +69,7 @@ The outputs go to `output/tutorial_escape_mean/`, `output/tutorial_escape_end/` 
 ## Step 3: compare the escaped mass
 
 The first step with escape has no rate at its start, so both rules use the end rate there.
-The comparison therefore starts after that step, at 40 Myr:
+The comparison therefore starts after that step, at 40 Myr. The runs do not write their rows at exactly the same times, so `lost` interpolates between the rows:
 
 ```python
 import numpy as np
@@ -92,7 +92,7 @@ end   9.2740e+20 kg, -1.82 %
 mean  9.4739e+20 kg, +0.30 %
 ```
 
-The first line is the reference with steps of 1 Myr. Steps this short make the choice of the rule small: with the end rate they lose 0.11 % less.
+The first line is the reference with steps of 1 Myr. Steps this short make the choice of the rule small. Step 6 shows how to check this.
 With steps of 20 Myr, the end rate loses 1.8 % too little and the mean rate 0.3 % too much.
 The mean loses too much because the rate falls on a curve that lies below the straight line between the 2 rates.
 
@@ -140,6 +140,7 @@ The error of the mean rate comes mostly from the first step, from 40 to 60 Myr: 
 
 ## Step 6: try it yourself
 
+- Check the reference: add `variant('tutorial_escape_fine_end', 'end', 1.0e6)`, run it and compare it with `fine`. The end rate loses 0.11 % less.
 - Set the step to 1.0e7 yr with both rules. The error of the end rate falls to 1.0 %, about half. The error of the mean rate falls to 0.08 %, about a quarter.
 - Set `scheme = "dispatcher"` in `[escape.zephyrus]`, together with `reservoir = "pxuv"` in `[escape]`. The other escape scheme, `"el"`, does not accept this reservoir. Each element then has its own mean rate. The dispatcher is another escape model, so make its own reference with short steps.
 - Add a giant impact (see [Giant impacts with a partial re-melt](giant_impact_remelt.md)). The step that ends with the impact uses the end rate alone.

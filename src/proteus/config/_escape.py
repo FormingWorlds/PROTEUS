@@ -316,10 +316,12 @@ class Escape:
         Escape rate that sizes the loss of a step: "end" (the rate at the end of the
         step) or "mean" (the mean of the rates at its start and end). The error of the
         mean falls with the square of the step if the star alone changes the rate and the
-        step resolves that change. If the atmosphere changes the rate faster than a third
-        of the star's pace, "end" can be closer. The first escape step, and a step after a
-        giant impact or after the atmosphere froze, vanished or came back, uses its end
-        rate.
+        steps resolve that change. If the atmosphere changes the rate too, "end" can be
+        closer; for equal steps it is, unless the star changes the rate more than 3 times
+        as fast. A step uses its end rate alone without a rate of the same atmosphere in
+        the row before: the first escape step, a step that ends with a giant impact, a step
+        without an atmosphere and the one after it, and the first one after the mantle
+        froze or melted or the crust closed or opened.
     step_max_frac: float
         Largest share of the escapable reservoir a single step may remove. The
         bulk rate is sized without reference to how much mass remains, so over
