@@ -381,6 +381,7 @@ def test_gas_that_returns_right_after_desiccation_escapes_at_its_end_rate():
     _seed(hf, 1.0e7)
     returned = {k: v for k, v in hf.items() if k.endswith(('_kg_atm', '_kg_total'))}
     run_desiccated({}, config, hf, False)
+    assert hf['esc_rate_state'] == NO_RATE
     hf.update(returned, M_atm=1.0e21, P_surf=200.0)
     assert _step(config, hf, 1.0e6, 1.0e4) == pytest.approx(1.0e10 * secs_per_year, rel=1e-9)
 
@@ -652,7 +653,9 @@ def test_the_escape_step_stops_when_the_booked_mass_is_outside_the_two_rates(
     config, hf = _gas_planet(reservoir)
     _seed(hf, 2.0e6, RATE_FROZEN if frozen else RATE_EXCHANGING, {'H': 0.2, 'O': 0.8})
     _set_module_rates(monkeypatch, {'H': 1.0e5, 'O': 9.0e5})
-    run_escape(config, copy.deepcopy(hf), dt=1.0e4, atmosphere_only=frozen)
+    row = copy.deepcopy(hf)
+    run_escape(config, row, dt=1.0e4, atmosphere_only=frozen)
+    assert row['esc_step_kg'] == pytest.approx(1.5e10 * secs_per_year, rel=1e-9)
     calc = wrapper.calc_new_elements
     for wrong in ({'esc_mass': 0.5}, {'swap': True}):
 
@@ -668,7 +671,8 @@ def test_the_escape_step_stops_when_the_booked_mass_is_outside_the_two_rates(
 
         monkeypatch.setattr(wrapper, 'calc_new_elements', broken)
         with pytest.raises(RuntimeError, match='outside the losses'):
-            run_escape(config, copy.deepcopy(hf), dt=1.0e4, atmosphere_only=frozen)
+            run_escape(config, row := copy.deepcopy(hf), dt=1.0e4, atmosphere_only=frozen)
+        assert row['esc_kg_cumulative'] == 0.0
 
 
 @pytest.mark.parametrize(
@@ -698,4 +702,4 @@ def test_the_escape_step_stops_when_it_takes_more_than_the_mean_asks_for(
     else:
         with pytest.raises(RuntimeError, match=message):
             _step(config, hf, 1.0e6, 1.0e3)
-        assert hf['esc_kg_cumulative'] == 5.0
+        assert hf['esc_kg_cumulative'] == pytest.approx(5.0, abs=1e-12)
