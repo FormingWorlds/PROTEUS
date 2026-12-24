@@ -550,3 +550,28 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
         for m, values in table.values.items()
     }
     return k_range, results
+
+
+def check_tidal_response(e: float, spectra, orbit) -> None:
+    """Require an Obliqua response to cover the harmonics at a high eccentricity.
+
+    The eccentricity e (dimensionless) belongs to the orbit that the response
+    forces. Each entry in spectra pairs one body's modes with its checked grid
+    intervals. The check applies above e = 0.9, where the table extends
+    past its default grid.
+    """
+    if 0.9 < e <= HANSEN_LIMIT and orbit.module == 'obliqua':
+        check_hansen_eccentricity(e, response_bounds())
+        if not all(
+            response_covers(e, modes, orbit.obliqua.m, checked) for modes, checked in spectra
+        ):
+            raise HansenResponseError(f'Incomplete tidal response at eccentricity {e}')
+
+
+def hansen_for_response(e: float, kmin: int, kmax: int, spectra, orbit):
+    """Check the supplied harmonics before the order-zero mirror fills the negative side.
+
+    Returns the degree-two coefficients of ``get_all_m_hansen``.
+    """
+    check_tidal_response(e, spectra, orbit)
+    return get_all_m_hansen(e, 2, kmin, kmax)

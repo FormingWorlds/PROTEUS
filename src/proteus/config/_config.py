@@ -90,6 +90,28 @@ def obliqua_requires_perturber(instance, attribute, value):
         )
 
 
+def spectrum_matches_perturber(instance, attribute, value):
+    """The planet's tidal spectrum must be forced by the body whose orbit it evolves.
+
+    The tidal module computes the planet response to ``orbit.perturber`` only:
+    sp1d reads the response to the star, ps1d and ps1d_evec the response to
+    the satellite.
+    """
+    orbit = instance.orbit
+    if orbit.star_planet_model == 'sp1d':
+        needed = 'star'
+    elif orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        needed = 'satellite'
+    else:
+        return
+    if orbit.perturber != needed:
+        model = orbit.star_planet_model or orbit.planet_satellite_model
+        raise ValueError(
+            f'orbit model {model!r} requires orbit.perturber = {needed!r}, '
+            f'got {orbit.perturber!r}'
+        )
+
+
 def sp0d_obliqua_degree_mismatch(instance, attribute, value):
     """sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute
     arbitrary tidal degree(s), block the mismatch.
@@ -1088,6 +1110,7 @@ class Config:
             instmethod_evolve,
             satellite_evolve,
             obliqua_requires_perturber,
+            spectrum_matches_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,
             parameterized_excludes_tides,
