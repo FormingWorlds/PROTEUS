@@ -571,7 +571,7 @@ Structure updates are governed by a hybrid trigger that combines physics-based c
 
 Setting `update_interval = 0` disables dynamic updates entirely; the structure is computed only at initialisation.
 
-Between two updates the interior keeps the grid of the last one. With `slide_between_updates = true` the grid moves in each step with the surface pressure and the melt fraction of the mantle, so the contraction of the planet does not wait for the next update; see [The interior grid between two structure updates](structure_slide.md), which also names the value of `update_dw_comp_abs` to use with it.
+Between two updates the interior keeps the grid of the last one. With `slide_between_updates = true` the grid moves in each step with the surface pressure and the melt fraction of the mantle, so the contraction of the planet does not wait for the next update; see [The interior grid between two structure updates](structure_slide.md). Use a smaller `update_dw_comp_abs` with it: [How often the structure must be solved](structure_slide.md#how-often-the-structure-must-be-solved) gives the value.
 
 ## The core temperature in the structure solve
 

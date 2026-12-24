@@ -58,9 +58,9 @@ slide_between_updates = true
 update_dw_comp_abs = 0.025
 ```
 
-A solve then starts when the dissolved water or hydrogen has changed by 2.5 % since the last one. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
+A solve then starts when the water or the hydrogen in the melt, as a share of the mantle mass, has changed by 2.5 % of its value since the last solve. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
 
-The setting was tested on 2 planets with steps of 100,000 yr, against runs with a structure solve in each step:
+The setting was tested on 2 planets with steps of up to 100,000 yr, against [runs with a structure solve in each step](../Validation/interior_struct/slide.md#the-temperatures-of-2-coupled-runs-follow-runs-with-a-solve-in-each-step):
 
 | Planet and window | Setting | Largest error at the CMB | Largest error at the surface | Structure solves |
 |---|---:|---:|---:|---:|
@@ -71,7 +71,7 @@ The setting was tested on 2 planets with steps of 100,000 yr, against runs with 
 
 **Cost.** One structure solve took 60 to 110 s on 1 processor core. That is about the time of a whole step of the GJ 9827 d run, and 1/8 of a step of the other run.
 
-The smaller value does not repair everything. The first step after the option goes on has the same error with both values. The escaped mass has an error of 0.15 to 0.37 % in this step, also with both values. Other planets were not tested.
+The smaller value does not repair everything. The first step after the option goes on has almost the same temperature errors with both values. The escaped mass is off by 0.15 to 0.37 % after this step. Other planets were not tested.
 
 ## Limits
 
