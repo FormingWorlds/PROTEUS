@@ -79,8 +79,6 @@ def expected_melt_share(
     temperature_arrays : tuple of numpy.ndarray or None, optional
         Radius [m], ascending, and temperature [K]; used before ``temperature_function``.
     """
-    from proteus.interior_energetics.impact_structure import mass_below
-
     path = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
     no_source = temperature_function is None and temperature_arrays is None
     if no_source or not os.path.isfile(path) or os.path.getsize(path) == 0:
@@ -90,7 +88,8 @@ def expected_melt_share(
         T = np.interp(r, *temperature_arrays)
     else:
         T = [temperature_function(ri, Pi) for ri, Pi in zip(r, P)]
-    return melt_share(mass_below(r, rho), P, T, melting_curves)
+    shells = 2.0 / 3.0 * np.pi * np.diff(r**3) * (rho[1:] + rho[:-1])
+    return melt_share(np.concatenate(([0.0], np.cumsum(shells))), P, T, melting_curves)
 
 
 def booked_masses(profile, hf_row) -> dict:

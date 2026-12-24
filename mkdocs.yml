@@ -103,6 +103,7 @@ nav:
       - Interior structure:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
+          - Dissolved water of a wet structure (held_volatiles.py): Validation/interior_struct/held_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:

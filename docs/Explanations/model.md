@@ -262,13 +262,44 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
-- In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. A solid mantle (`Phi_global` = 0) holds no dissolved mass in the structure. If the volatile fractions of a phase add up to more than 0.95, they are scaled down to 0.95.
+- In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. If the volatile fractions of a phase add up to more than 0.95, they are scaled down to 0.95. [The dissolved mass in the structure](#the-dissolved-mass-in-the-structure) explains how the structure solve uses these fractions.
 - With `params.stop.solid.freeze_volatiles = true` the melt keeps its volatiles once `Phi_global` is at or below `phi_crit`, apart from what trapping buries. As that melt freezes on, its mass fraction in the structure rises above the solubility, one row late, up to the 0.95 limit.
 - With `outgas.trap_mode = "layers"` the outgassing dissolves volatiles into the magma ocean only, and the structure solve spreads that mass over all the melt.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
+
+### The dissolved mass in the structure
+
+Does the solved structure hold the volatile mass that the outgassing put into the mantle?
+
+With a wet mantle (`interior_struct.zalmoxis.dry_mantle = false`), Zalmoxis divides the mantle into shells. It gives each shell the volatile mass fraction
+
+$$w = \phi\,w_\mathrm{l} + (1 - \phi)\,w_\mathrm{s},$$
+
+where $w_\mathrm{l}$ and $w_\mathrm{s}$ are the mass fractions in the melt and in the solid, the same for all shells. $\phi$ is the melt fraction of the shell, from its own temperature and pressure and the melting curves of Zalmoxis. The sum over the shells is the mass that the structure holds:
+
+$$M_\mathrm{held} = M_\mathrm{mantle}\,\left[\Phi\,w_\mathrm{l} + (1 - \Phi)\,w_\mathrm{s}\right],$$
+
+with the mantle mass $M_\mathrm{mantle}$ and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
+
+$\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % would hold 50 % too much water.
+
+PROTEUS therefore sets the mass fractions from the structure itself:
+
+1. The booked masses $M_\mathrm{l}$ and $M_\mathrm{s}$ are the volatile masses of the melt and of the solid in the output row. A melt that shrinks in the step keeps its mass fraction, so its booked mass shrinks with it; the outgassing of the same step takes the rest.
+2. PROTEUS estimates $\Phi$ from the temperature that it hands to the solve, the pressures of the last structure and the melting curves. Without a temperature profile it takes `Phi_global`.
+3. The mass fractions are $w_\mathrm{l} = M_\mathrm{l}/(\Phi M_\mathrm{mantle})$ and $w_\mathrm{s} = M_\mathrm{s}/((1 - \Phi) M_\mathrm{mantle})$.
+4. After the solve, PROTEUS computes $M_\mathrm{held}$ of each species from the shells. If it is more than 1 % off the booked mass, PROTEUS solves the structure again with the $\Phi$ and $M_\mathrm{mantle}$ of this solve.
+
+Limits of the rule:
+
+- **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase, and the log gives a warning. The structure solve stops with an error when both phases are full.
+- **Number of solves.** The solve stops with an error when the held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
+- **Concentration.** Where the melt share of the structure differs from `Phi_global`, the mass fraction in the melt of the structure differs from the solubility value by the same factor.
+
+**Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
 
 ### Noble gases with very small amounts
 
