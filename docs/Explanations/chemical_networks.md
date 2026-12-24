@@ -17,6 +17,8 @@ How large is the effect? Mixing ratios in two reduced atmospheres, with the 2024
 
 Here IW$-$4 means an oxygen fugacity 4 log10 units below the iron-wüstite buffer. Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) makes the second one.
 
+In oxidised gas the choice hardly matters. At IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. This comparison needs `atmos_chem.vulcan.rtol = 0.1`: with the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network.
+
 [The two sulfur networks of PROTEUS](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#the-two-sulfur-networks-of-proteus) in the VULCAN documentation lists the reactions, their sources and the known limits.
 
 **Where this is checked.** VULCAN tests the loss of CS$_2$ against the shock tube rate in [CS2 is lost to hydrogen at the measured rate](https://proteus-framework.org/VULCAN/Validation/chemical_rates.html#cs2-is-lost-to-hydrogen-at-the-measured-rate).
