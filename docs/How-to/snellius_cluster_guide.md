@@ -1,5 +1,7 @@
 # Snellius Cluster Guide
 
+This guide shows how to install PROTEUS on Snellius and choose the number of cases per grid job. It also explains how to return to a session on a specific login node.
+
 ## Installation
 
 1. Connect via SSH. See instructions from SURF [here](https://servicedesk.surf.nl/wiki/display/WIKI/SSH+public-key+authentication).
@@ -43,7 +45,8 @@ The smallest job on the `rome` partition is 1/8 of a node (16 cores and 28 GiB),
 
 See [Dispatching the grid with Slurm](usage_grids.md#with-slurm) for the other settings.
 
-Note that when logging into `snellius.surf.nl`, you will not always connect to the same computer. For example,
-sometimes your hostname might be `int5` while other times it could be `int6`. This means that `tmux` sessions
-might suddenly appear to vanish, but in reality they are running on a different node. You can access a particular
-session (e.g. `int5`) by running `ssh int5` once logged into Snellius.
+## Return to a session on a login node
+
+The terminal multiplexer `tmux` keeps a shell session open when you disconnect. The session stays on the login node where you started it. Use `hostname` to record the node name.
+
+When you reconnect to `snellius.surf.nl`, you can reach a different node, for example `int6` instead of `int5`. If the session is on `int5`, run `ssh int5` from the login node and then `tmux attach`.
