@@ -216,6 +216,35 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
     return np.full(n, solid)
 
 
+def mixing_diffusivity(config: Config, eddy_diff, n_basic: int) -> np.ndarray | None:
+    """Eddy diffusivity the layer scheme mixes the mush with [m2 s-1], or ``None``.
+
+    ``None`` with ``outgas.trap_mixing`` off. Otherwise ``eddy_diff``, the interior
+    solver's eddy diffusivity at each of the ``n_basic`` node boundaries. A missing,
+    mis-sized, negative or non-finite profile turns the mixing off for the step, and
+    warns once per cause, as the step repeats every iteration.
+    """
+    if not config.outgas.trap_mixing:
+        return None
+    kappa = None if eddy_diff is None else np.asarray(eddy_diff, dtype=float).ravel()
+    if (
+        kappa is not None
+        and kappa.size == n_basic
+        and np.all(np.isfinite(kappa) & (kappa >= 0))
+    ):
+        return kappa.copy()
+    cause = 'mixing absent' if kappa is None else 'mixing unusable'
+    if cause not in _FALLBACK_LOGGED:
+        _FALLBACK_LOGGED.add(cause)
+        log.warning(
+            'Trapping: no usable eddy diffusivity from the interior solver (%s for %d '
+            'node boundaries); the mush is not mixed. Later steps without it are not logged.',
+            'none' if kappa is None else f'{kappa.size} values',
+            n_basic,
+        )
+    return None
+
+
 def partition_coefficients(config: Config) -> dict[str, float]:
     """Crystal/melt partition coefficient per species, from config.
 
