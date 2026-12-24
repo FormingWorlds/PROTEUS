@@ -5,6 +5,7 @@ Invariants:
 - the mantle mass below a radius is the exact integral of a piecewise linear density,
 - a cell keeps its share of the mantle mass and its entropy when the planet grows; the cells
   fill the mantle of the new structure, and pressure falls outward,
+- the core-mantle boundary keeps its entropy; a core with its own temperature keeps that,
 - a structure is accepted only at the temperature of the interior, else the run stops.
 
 The whole impact on a toy planet is tested in tests/accretion/test_wrapper_impact_structure.py.
@@ -30,6 +31,7 @@ from proteus.interior_energetics import impact_structure as im  # noqa: E402
 from tests.accretion.test_wrapper_impact_structure import (  # noqa: E402
     ToyRun,
     remelted,
+    toy_entropy,
     toy_temperature,
     write_structure,
 )
@@ -37,7 +39,9 @@ from tests.accretion.test_wrapper_impact_structure import (  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 CONFIG = SimpleNamespace(
-    interior_energetics=SimpleNamespace(module='aragog'),
+    interior_energetics=SimpleNamespace(
+        module='aragog', aragog=SimpleNamespace(core_bc='energy_balance')
+    ),
     interior_struct=SimpleNamespace(module='zalmoxis'),
 )
 
@@ -163,6 +167,34 @@ def test_a_structure_file_that_does_not_fit_the_row_is_refused(tmp_path, case, e
         im.carry_to_structure({'output': str(tmp_path)}, CONFIG, row, state)
     assert not hasattr(state, 'radius')
     np.testing.assert_array_equal(state.temp, [1234.0] * 2)
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(
+    T_node=st.floats(1500.0, 9000.0),
+    P_old=st.floats(2.0e10, 6.0e11),
+    growth=st.floats(0.5, 3.0),
+    offset=st.floats(-300.0, 300.0),
+    core_bc=st.sampled_from(['energy_balance', 'quasi_steady', 'core_module']),
+)
+def test_the_boundary_temperature_follows_the_pressure_at_constant_entropy(
+    T_node, P_old, growth, offset, core_bc
+):
+    """The CMB node goes to the temperature of its entropy at the new pressure, and a core
+    without its own temperature moves by the same number of kelvin. A core_module core keeps its
+    temperature, so the contrast at its boundary changes."""
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(aragog=SimpleNamespace(core_bc=core_bc))
+    )
+    eos = SimpleNamespace(temperature=toy_temperature)
+    row = {'P_cmb': growth * P_old, 'T_cmb': T_node + offset, 'T_cmb_node': T_node}
+    im.carry_cmb_temperature(config, row, eos, float(toy_entropy(P_old, T_node)))
+    # At constant entropy the toy adiabat gives T ~ (1 + P / 30 GPa)^0.3
+    expected = T_node * ((1.0 + growth * P_old / 3.0e10) / (1.0 + P_old / 3.0e10)) ** 0.3
+    assert row['T_cmb_node'] == pytest.approx(expected, rel=1e-10)
+    shift = 0.0 if core_bc == 'core_module' else expected - T_node
+    assert row['T_cmb'] == pytest.approx(T_node + offset + shift, rel=1e-10)
 
 
 @pytest.mark.physics_invariant
