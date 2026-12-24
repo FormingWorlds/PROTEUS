@@ -462,7 +462,7 @@ class Outgas:
         'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no
         stated range. A resume keeps the buffer of the stored run.
         The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and
-        3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.53
+        3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54
         ('fischer') times that of 'sastre27'.
         With 'atmodeller' and planet.fO2_source = 'user_constant', a solve below 1000 K
         uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann'.

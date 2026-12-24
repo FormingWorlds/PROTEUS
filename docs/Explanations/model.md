@@ -329,7 +329,7 @@ A run has one buffer. The same offset therefore means the same fO$_2$ in every m
 
 A [resume](../How-to/config.md#resume-a-run) keeps the buffer of the stored run. With another buffer it stops, because the offsets of one helpfile would then have 2 references.
 
-The nitrogen law of CALLIOPE, Dasgupta et al. (2022)[^cite-dasgupta2022], takes the offset itself and names no buffer. At equal fO$_2$ and 3000 K, the nitrogen that dissolves as nitride is thus 0.22 times the default with `"oneill"` and 0.53 times with `"fischer"`. The nitrogen law of atmodeller keeps atmodeller's own buffer for every `outgas.iw_buffer`.
+The nitrogen law of CALLIOPE, Dasgupta et al. (2022)[^cite-dasgupta2022], takes the offset itself and names no buffer. At equal fO$_2$ and 3000 K, the nitrogen that dissolves as nitride is thus 0.22 times the default with `"oneill"` and 0.54 times with `"fischer"`. The nitrogen law of atmodeller keeps atmodeller's own buffer for every `outgas.iw_buffer`.
 
 #### atmodeller below 1000 K
 

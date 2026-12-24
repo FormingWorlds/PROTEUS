@@ -8182,7 +8182,7 @@
         "oneill"
       ],
       "bounds": null,
-      "description": "Iron-wüstite buffer at 1 bar to which every IW offset of the run refers. 'sastre27' and 'hirschmann' are the fit of Hirschmann (2021)[^cite-hirschmann2021] for 1000 to 3000 K and equal each other at 1 bar. 'fischer' is the buffer of Fischer et al. (2011)[^cite-fischer2011] for solid FeO, 1000 to 2500 K, and 'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no stated range. A resume keeps the buffer of the stored run. The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and 3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.53 ('fischer') times that of 'sastre27'. With 'atmodeller' and planet.fO2_source = 'user_constant', a solve below 1000 K uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann'.",
+      "description": "Iron-wüstite buffer at 1 bar to which every IW offset of the run refers. 'sastre27' and 'hirschmann' are the fit of Hirschmann (2021)[^cite-hirschmann2021] for 1000 to 3000 K and equal each other at 1 bar. 'fischer' is the buffer of Fischer et al. (2011)[^cite-fischer2011] for solid FeO, 1000 to 2500 K, and 'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no stated range. A resume keeps the buffer of the stored run. The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and 3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54 ('fischer') times that of 'sastre27'. With 'atmodeller' and planet.fO2_source = 'user_constant', a solve below 1000 K uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
