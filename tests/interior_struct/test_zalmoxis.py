@@ -2819,7 +2819,13 @@ def test_a_node_within_the_mesh_tolerance_of_the_cmb_is_the_first_mantle_row(
     )
     rows = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
     assert len(rows) == len(r) - 55
-    assert rows[0].tolist() == [r_c, p_c, model['density'][55], g_c, model['temperature'][55]]
+    assert rows[0, :5].tolist() == [
+        r_c,
+        p_c,
+        model['density'][55],
+        g_c,
+        model['temperature'][55],
+    ]
     assert np.array_equal(rows[1:, 0], r[56:])
     assert hf_row['R_core'] == r_c
 

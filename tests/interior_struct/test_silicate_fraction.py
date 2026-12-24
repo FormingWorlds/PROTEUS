@@ -107,35 +107,42 @@ def test_the_fraction_stays_between_its_end_members(melt, solid, temperature, pr
 
 
 def _shell(water):
-    """Radius, density and silicate fraction of a uniform shell, and its silicate mass [kg]."""
+    """Radius, density and silicate fraction of a uniform shell with this water fraction, and
+    its mass [kg]."""
     r = np.linspace(3.5e6, 6.4e6, 400)
     mass = 4.0 / 3.0 * np.pi * 4500.0 * (r[-1] ** 3 - r[0] ** 3)
-    return r, np.full_like(r, 4500.0), np.full_like(r, 1.0 - water), mass * (1.0 - water)
+    return r, np.full_like(r, 4500.0), np.full_like(r, 1.0 - water), mass
 
 
 @pytest.mark.physics_invariant
 def test_the_column_integrates_to_the_silicate_mass(caplog):
-    """A uniform shell with 6 % of water holds 94 % of its mass as silicate: no warning, and
-    the total mass in place of the silicate mass is 6 % off."""
-    r, rho, f, silicate = _shell(0.06)
+    """A uniform shell with 6 % of water, 5/6 of it in the melt, holds 94 % of its mass as
+    silicate. Dissolved H2 that the density leaves out stays in the silicate; without the
+    fraction the silicate mass is 6 / 94 too large, and a dry mantle subtracts nothing."""
+    r, rho, f, mass = _shell(0.06)
+    profile = _profile({'PALEOS:H2O': 0.06}, {'PALEOS:H2O': 0.06})
+    row = {'H2O_kg_liquid': 0.05 * mass, 'H2O_kg_solid': 0.01 * mass}
+    row |= {'H2_kg_liquid': 0.02 * mass, 'H2_kg_solid': 0.01 * mass}
     with caplog.at_level(logging.WARNING):
-        excess = check_silicate_mass(r, rho, f, silicate)
-    assert excess == pytest.approx(0.0, abs=1e-5)
+        excess = check_silicate_mass(r, rho, f, mass, profile, row)
+        dry = check_silicate_mass(r, rho, np.ones_like(f), mass, None, row)
+    assert (excess, dry) == pytest.approx((0.0, 0.0), abs=1e-5)
     assert not caplog.records
-    assert check_silicate_mass(r, rho, np.ones_like(f), silicate) == pytest.approx(
-        0.06 / 0.94, rel=1e-4
-    )
+    without = check_silicate_mass(r, rho, np.ones_like(f), mass, profile, row)
+    assert without == pytest.approx(0.06 / 0.94, rel=1e-4)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['too little', 'too much'])
 def test_a_silicate_mass_beyond_the_tolerance_is_logged(sign, caplog):
-    """The warning starts between 0.9 and 1.1 of the tolerance, on both sides."""
-    r, rho, f, silicate = _shell(0.06)
+    """The warning starts between 0.9 and 1.1 of the tolerance, on both sides, and gives the
+    difference in percent."""
+    r, rho, f, mass = _shell(0.0)
     with caplog.at_level(logging.WARNING):
-        check_silicate_mass(r, rho, f, silicate / (1.0 + sign * 0.9 * SILICATE_MASS_RTOL))
+        check_silicate_mass(r, rho, f, mass / (1.0 + sign * 0.9 * SILICATE_MASS_RTOL), None, {})
         assert not caplog.records
         excess = check_silicate_mass(
-            r, rho, f, silicate / (1.0 + sign * 1.1 * SILICATE_MASS_RTOL)
+            r, rho, f, mass / (1.0 + sign * 1.1 * SILICATE_MASS_RTOL), None, {}
         )
     assert excess == pytest.approx(sign * 1.1 * SILICATE_MASS_RTOL, rel=0.01)
     assert len(caplog.records) == 1

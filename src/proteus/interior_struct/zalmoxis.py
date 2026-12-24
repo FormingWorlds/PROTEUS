@@ -34,6 +34,10 @@ from proteus.data import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.interior_struct.silicate_fraction import (
+    check_silicate_mass,
+    silicate_mass_fraction,
+)
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -243,6 +247,14 @@ def get_zalmoxis_output_filepath(outdir: str):
     return os.path.join(outdir, 'data', 'zalmoxis_output.dat')
 
 
+def _mesh_columns_valid(data: np.ndarray) -> bool:
+    """Whether mesh rows hold r, P, rho, g, T and, optionally, a silicate mass fraction in
+    (0, 1] in column 6."""
+    if data.shape[1] == 6:
+        return bool(np.all((data[:, 5] > 0.0) & (data[:, 5] <= 1.0)))
+    return data.shape[1] == 5
+
+
 def validate_zalmoxis_output_schema(
     output_path: str,
     hf_row: dict,
@@ -255,7 +267,8 @@ def validate_zalmoxis_output_schema(
     The file is the contract Aragog reads inside ``solver.reset()``
     (eos_method=2). This check confirms the file's last r matches
     ``hf_row['R_int']``, its first r matches ``hf_row['R_core']``, and that the mantle
-    mass matches ``hf_row['M_int'] - hf_row['M_core']``.
+    mass matches ``hf_row['M_int'] - hf_row['M_core']``. The rows have 5 columns, or 6 with
+    a silicate mass fraction in (0, 1].
     Catches file I/O corruption, column-order mistakes, truncation,
     encoding drift, and Aragog/Zalmoxis schema desync at the file
     handover boundary.
@@ -306,11 +319,12 @@ def validate_zalmoxis_output_schema(
             'zalmoxis_output.dat schema violation: could not reload '
             f'the just-written file ({output_path}): {exc}'
         )
-    if data.size == 0 or data.ndim != 2 or data.shape[1] != 5:
+    if data.size == 0 or data.ndim != 2 or not _mesh_columns_valid(data):
         raise RuntimeError(
             'zalmoxis_output.dat schema violation: unexpected shape '
             f'{data.shape if data.size else "empty"} '
-            f'(expected (N, 5)) for {output_path}'
+            '(expected (N, 5), or (N, 6) with a silicate mass fraction in (0, 1]) for '
+            f'{output_path}'
         )
 
     r_file = data[:, 0]
@@ -403,7 +417,8 @@ def zalmoxis_mesh_gaps(output_path: str, hf_row: dict) -> tuple[float, float, fl
     tuple of float or None
         ``(file r[0] - R_core, file r[-1] - R_int, tolerance)`` in metres, or
         None unless the file ends with a newline and holds at least two finite
-        5-column rows with strictly increasing radii.
+        rows with strictly increasing radii, of 5 columns or of 6 with a silicate
+        mass fraction in (0, 1].
     """
     try:
         text = Path(output_path).read_text()
@@ -415,7 +430,7 @@ def zalmoxis_mesh_gaps(output_path: str, hf_row: dict) -> tuple[float, float, fl
     r = data[:, 0]
     if (
         not text.endswith('\n')
-        or data.shape[1] != 5
+        or not _mesh_columns_valid(data)
         or r.size < 2
         or not np.isfinite(data).all()
         or (np.diff(r) <= 0).any()
@@ -4217,12 +4232,22 @@ def zalmoxis_solver(
                 _exc,
             )
 
+    # Silicate share of the density; a padded node (P = 0) is the surface, at its target pressure
+    P_surface = config_params['target_surface_pressure']
+    silicate = silicate_mass_fraction(
+        volatile_profile,
+        np.where(mantle_pressure == 0.0, P_surface, mantle_pressure),
+        mantle_temperature,
+        melt_funcs,
+    )
+    check_silicate_mass(
+        mantle_radii, mantle_density, silicate, _mantle, volatile_profile, hf_row
+    )
+
     # Save final grids to the output file for the mantle for Aragog
-    with open(output_zalmoxis, 'w') as f:
-        for i in range(len(mantle_radii)):
-            f.write(
-                f'{mantle_radii[i]:.17e} {mantle_pressure[i]:.17e} {mantle_density[i]:.17e} {mantle_gravity_out[i]:.17e} {mantle_temperature[i]:.17e}\n'
-            )
+    columns = (mantle_radii, mantle_pressure, mantle_density, mantle_gravity_out)
+    columns += (mantle_temperature, silicate)
+    np.savetxt(output_zalmoxis, np.column_stack(columns), fmt='%.17e')
 
     # Schema check at the Zalmoxis -> Aragog file handover (a violation restores .prev and raises);
     # the mantle reference comes from the arrays of the M_int and M_core writes, so part (b)
