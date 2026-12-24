@@ -265,6 +265,7 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 - In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. If the volatile fractions of a phase add up to more than 0.95, they are scaled down to 0.95. [The dissolved mass in the structure](#the-dissolved-mass-in-the-structure) explains how the structure solve uses these fractions.
 - With `params.stop.solid.freeze_volatiles = true` the melt keeps its volatiles once `Phi_global` is at or below `phi_crit`, apart from what trapping buries. As that melt freezes on, its mass fraction in the structure rises above the solubility, one row late, up to the 0.95 limit.
 - With `outgas.trap_mode = "layers"` the outgassing dissolves volatiles into the magma ocean only, and the structure solve spreads that mass over all the melt.
+- With the Zalmoxis structure, `dry_mantle = false` needs a `mantle_eos` of 1 component, and it must be MgSiO$_3$. With another component, such as `PALEOS:H2O` or `Analytic:MgFeSiO3`, or with a mixture (a `+` in `mantle_eos`), the configuration does not load.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
@@ -300,7 +301,6 @@ Limits of the rule:
 - **Concentration.** The mass fraction in the melt of the structure is the solubility value times the melt mass of the interior module over the melt mass of the structure. In a structure with twice the melt it is half.
 - **Resolution.** The melt fraction is known at the levels of the structure (`num_levels`). A melt layer thinner than 1 shell counts with the mean of the 2 levels around it.
 - **Density of a light volatile.** The check counts the mass fractions. Where a volatile has the low density of a gas, Zalmoxis gives it a small weight in the density of the shell. There the density belongs to less volatile mass than the check counts.
-- **Rock mixtures.** A mantle with more than 1 rock component (a `+` in `mantle_eos`) cannot be wet: PROTEUS refuses such a configuration.
 
 **Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
 

@@ -4565,7 +4565,7 @@
       "default": "\"PALEOS:MgSiO3\"",
       "choices": null,
       "bounds": null,
-      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc.",
+      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc. With module = \"zalmoxis\" and dry_mantle = false it must be 1 component of MgSiO3: PROTEUS dissolves the volatiles in no other silicate, and a mixture keeps its own fractions, so the structure would not hold the volatiles.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 1,
@@ -4581,7 +4581,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: \"PALEOS:H2O\", \"Seager2007:H2O\". Analytic: \"Analytic:H2O\".",
+      "description": "Must be 'none': PROTEUS has no model for an ice or water layer. A run normally starts with a molten planet, and the energetics and the outgassing would treat the ice as rock.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -4647,7 +4647,7 @@
           "value": 1
         }
       ],
-      "description": "Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers.",
+      "description": "Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where a value above 0 loads but changes nothing: the mantle is always the rest of the interior mass above the core (core_frac).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
@@ -5005,7 +5005,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. A wet mantle needs a mantle_eos of 1 component.",
+      "description": "Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. A wet mantle needs a mantle_eos of 1 component, MgSiO3.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 6,
@@ -15042,13 +15042,10 @@
         "interior_struct.zalmoxis"
       ],
       "touches": [
-        "core_frac",
-        "core_frac_mode",
         "module",
         "zalmoxis.core_eos",
         "zalmoxis.dry_mantle",
         "zalmoxis.global_miscibility",
-        "zalmoxis.ice_layer_eos",
         "zalmoxis.mantle_eos",
         "zalmoxis.mantle_mass_fraction",
         "zalmoxis.mushy_zone_factor"

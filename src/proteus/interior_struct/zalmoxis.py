@@ -1452,12 +1452,10 @@ def load_zalmoxis_configuration(
     )
 
     log.debug(
-        'Total target planet mass (dry mass + volatiles): %s kg '
-        'with EOS: core=%s, mantle=%s, ice=%s',
+        'Total target planet mass (dry mass + volatiles): %s kg with EOS: core=%s, mantle=%s',
         total_planet_mass,
         config.interior_struct.zalmoxis.core_eos,
         config.interior_struct.zalmoxis.mantle_eos,
-        config.interior_struct.zalmoxis.ice_layer_eos or 'none',
     )
 
     log.debug(f'Volatile mass: {M_volatiles} kg')
@@ -1503,19 +1501,12 @@ def load_zalmoxis_configuration(
     else:
         core_mass_fraction = core_frac * (core_base / planet_mass)
     zc = config.interior_struct.zalmoxis
-    if zc.ice_layer_eos is not None and core_mass_fraction + zc.mantle_mass_fraction >= 1:
-        raise ValueError(
-            f'The structure target leaves no ice layer: the core is {core_mass_fraction:.4f} of '
-            f'it and zalmoxis.mantle_mass_fraction is {zc.mantle_mass_fraction:.4f}.'
-        )
 
     # Build per-layer EOS config dict from PROTEUS config fields
     layer_eos_config = {
         'core': config.interior_struct.zalmoxis.core_eos,
         'mantle': config.interior_struct.zalmoxis.mantle_eos,
     }
-    if config.interior_struct.zalmoxis.ice_layer_eos is not None:
-        layer_eos_config['ice_layer'] = config.interior_struct.zalmoxis.ice_layer_eos
 
     # This dict only sees the dry layer_eos_config here; zalmoxis_solver
     # rebuilds it after extend_mantle_eos_with_volatiles adds a
@@ -2148,8 +2139,8 @@ def energetics_entry(mantle_eos: str, mat_dicts: dict) -> tuple[str | None, dict
 def require_paleos_tables(config: Config, outdir: str) -> None:
     """Stop the run before any solve when a table of its EOS set is missing.
 
-    Requires every table file of the core, mantle and ice-layer EOS and,
-    for a mantle with a PALEOS component, the MgSiO3 2-phase pair; a resumed
+    Requires every table file of the core and mantle EOS and, for a mantle
+    with a PALEOS component, the MgSiO3 2-phase pair; a resumed
     SPIDER run that keeps its P-S tables is held only to its layer tables. The
     liquidus_super initial adiabat requires the pair for any mantle. With
     ``dry_mantle = false`` the dissolved-volatile tables are also required. A
@@ -2170,8 +2161,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
     """
     zc = config.interior_struct.zalmoxis
     layers = {'core': zc.core_eos, 'mantle': zc.mantle_eos}
-    if zc.ice_layer_eos is not None:
-        layers['ice_layer'] = zc.ice_layer_eos
     if not zc.dry_mantle:
         # Dissolved volatiles join the mantle EOS during the run.
         layers['volatiles'] = '+'.join(VOLATILE_EOS_MAP.values())
@@ -3603,17 +3592,13 @@ def zalmoxis_solver(
 
     # The mass fractions of the volatiles follow from the phase masses of this structure
     booked = None
-    has_ice = config_params['layer_eos_config'].get('ice_layer') is not None
     if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
         booked = booked_masses(volatile_profile, hf_row)
         if found_phases is None:
             source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
-            outside_core = config_params['planet_mass'] - config_params['core_mass_target']
-            mantle = outside_core
-            if has_ice:
-                mantle = config_params['mantle_mass_fraction'] * config_params['planet_mass']
-            limits = (mantle / outside_core, config_params['target_surface_pressure'])
-            share = expected_melt_share(outdir, hf_row, melt_funcs, *source, *limits)
+            mantle = config_params['planet_mass'] - config_params['core_mass_target']
+            P_surf = config_params['target_surface_pressure']
+            share = expected_melt_share(outdir, hf_row, melt_funcs, *source, P_surf)
             found_phases = (mantle, share)
         spread(volatile_profile, booked, *found_phases)
 
@@ -3700,7 +3685,6 @@ def zalmoxis_solver(
     temperature = model_results['temperature']
     mass_enclosed = model_results['mass_enclosed']
     cmb_mass = model_results['cmb_mass']
-    core_mantle_mass = model_results['core_mantle_mass']
     converged = model_results['converged']
     converged_pressure = model_results['converged_pressure']
     converged_density = model_results['converged_density']
@@ -3777,7 +3761,6 @@ def zalmoxis_solver(
         temperature = model_results['temperature']
         mass_enclosed = model_results['mass_enclosed']
         cmb_mass = model_results['cmb_mass']
-        core_mantle_mass = model_results['core_mantle_mass']
         converged = model_results['converged']
         converged_pressure = model_results['converged_pressure']
         converged_density = model_results['converged_density']
@@ -3997,16 +3980,15 @@ def zalmoxis_solver(
         return np.r_[side if at_cmb is None else at_cmb, a[first:]]
 
     if booked is not None:
-        # The volatiles are in the mantle layer, below an ice layer; a padded node has P = 0
-        mantle_top = core_mantle_mass if has_ice else mass_enclosed[-1]
+        # A padded node past the surface stop has P = 0
         levels = (
-            np.minimum(_from_cmb(mass_enclosed, cmb_mass), mantle_top),
+            _from_cmb(mass_enclosed, cmb_mass),
             np.maximum(
                 _from_cmb(pressure, cmb_pressure), config_params['target_surface_pressure']
             ),
             _from_cmb(temperature),
         )
-        phases = (mantle_top - cmb_mass, melt_share(*levels, melt_funcs))
+        phases = (mass_enclosed[-1] - cmb_mass, melt_share(*levels, melt_funcs))
         miss = held_error(volatile_profile, booked, *phases)
         log.info(
             'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '
@@ -4086,9 +4068,6 @@ def zalmoxis_solver(
     log.debug(f'Average density: {average_density:.2e} kg/m^3')
     log.debug(f'Core-mantle boundary mass fraction: {cmb_mass / mass_enclosed[-1]:.3f}')
     log.debug(f'Core radius fraction: {cmb_radius / planet_radius:.4f}')
-    log.debug(
-        f'Inner mantle radius fraction: {radii[np.argmax(mass_enclosed >= core_mantle_mass)] / planet_radius:.4f}'
-    )
     log.debug(
         f'Overall Convergence Status: {converged} with Pressure: {converged_pressure}, Density: {converged_density}, Mass: {converged_mass}'
     )

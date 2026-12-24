@@ -74,7 +74,6 @@ def expected_melt_share(
     melting_curves,
     temperature_function=None,
     temperature_arrays=None,
-    layer_share=1.0,
     surface_pressure=0.0,
 ) -> float:
     """Melt share [1] of the structure to solve, from the temperature that it will take.
@@ -94,8 +93,6 @@ def expected_melt_share(
         Temperature [K] at radius [m] and pressure [Pa].
     temperature_arrays : tuple of numpy.ndarray or None, optional
         Radius [m], ascending, and temperature [K]; used before ``temperature_function``.
-    layer_share : float, optional
-        Mantle mass over the mass outside the core [1]; below 1 with an ice layer on top.
     surface_pressure : float, optional
         Lowest pressure [Pa] of a level; the outermost levels of the file can be at 0 Pa.
     """
@@ -115,7 +112,7 @@ def expected_melt_share(
         T = [temperature_function(ri, Pi) for ri, Pi in zip(r, P)]
     shells = 2.0 / 3.0 * np.pi * np.diff(r**3) * (rho[1:] + rho[:-1])
     mass = np.concatenate(([0.0], np.cumsum(shells)))
-    return melt_share(np.minimum(mass, layer_share * mass[-1]), P, T, melting_curves)
+    return melt_share(mass, P, T, melting_curves)
 
 
 def booked_masses(profile, hf_row) -> dict:

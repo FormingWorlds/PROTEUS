@@ -247,25 +247,13 @@ def test_expected_share_takes_the_temperature_that_is_handed_over(tmp_path):
     assert expected_melt_share(outdir, row, curves) == pytest.approx(0.9, rel=1e-15)
 
 
-def test_a_structure_without_a_mantle_has_no_melt_share(tmp_path):
-    """An ice layer with `mantle_mass_fraction = 0` leaves no mantle mass. The structure update
+def test_a_structure_without_a_mantle_has_no_melt_share():
+    """Levels that enclose no mass between them have no mean melt fraction. The structure update
     catches a RuntimeError and keeps the last structure, a ZeroDivisionError ends the run."""
-    r = _write_structure(tmp_path)
-    source = (str(tmp_path), _row(0.9), CURVES, None, (r, np.full(3, 2500.0)))
+    P, T = [3e10, 2e10], [2500.0, 2500.0]
     with pytest.raises(RuntimeError, match='no mantle'):
-        expected_melt_share(*source, layer_share=0.0)
-    assert expected_melt_share(*source, layer_share=1e-6) == pytest.approx(0.5, rel=1e-9)
-
-
-@pytest.mark.physics_invariant
-def test_expected_share_leaves_an_ice_layer_out(tmp_path):
-    """The levels have the melt fractions 1, 0.5 and 0, and the inner shell holds 0.4 of the mass.
-    With ice above it the mantle is this shell, 0.75 molten; all shells together give 0.45."""
-    r = _write_structure(tmp_path)
-    curves = (lambda P: 2000.0, lambda P: 3000.0)
-    source = (str(tmp_path), _row(0.9), curves, None, (r, np.array([3000.0, 2500.0, 2000.0])))
-    assert expected_melt_share(*source, layer_share=0.4) == pytest.approx(0.75, rel=1e-9)
-    assert expected_melt_share(*source) == pytest.approx(0.45, rel=1e-9)
+        melt_share([2.0, 2.0], P, T, CURVES)
+    assert melt_share([2.0, 2.1], P, T, CURVES) == pytest.approx(0.5, rel=1e-9)
 
 
 def test_expected_share_takes_a_level_without_pressure_at_the_surface_pressure(tmp_path):

@@ -198,15 +198,14 @@ def test_write_spider_mesh_file(tmp_path):
 
 
 @pytest.mark.unit
-def test_zalmoxis_config_with_ice_layer():
-    """Config dict includes ice_layer when ice_layer_eos is set."""
+def test_zalmoxis_config_holds_the_core_and_the_mantle():
+    """The EOS dict that Zalmoxis gets holds the configured core and mantle and no other layer."""
     from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
 
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:water'
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'isothermal'
@@ -219,39 +218,11 @@ def test_zalmoxis_config_with_ice_layer():
     }
 
     result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' in result['layer_eos_config']
-    assert result['layer_eos_config']['ice_layer'] == 'Seager2007:water'
-
-
-@pytest.mark.unit
-def test_zalmoxis_config_no_ice_layer():
-    """Config dict omits ice_layer when ice_layer_eos is empty."""
-    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
-
-    config = MagicMock()
-    config.planet.mass_tot = 1.0
-    config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
-    config.interior_struct.core_frac = 0.325
-    config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
-    config.planet.temperature_mode = 'isothermal'
-    config.planet.tsurf_init = 300
-    config.planet.tcenter_init = 5000
-    config.interior_struct.zalmoxis.num_levels = 200
-
-    hf_row = {
-        f'{e}_kg_total': 0 for e in ('H', 'O', 'C', 'N', 'S', 'Si', 'Mg', 'Fe', 'Na', 'He')
+    assert result['layer_eos_config'] == {
+        'core': 'Seager2007:iron',
+        'mantle': 'Seager2007:silicate',
     }
-
-    result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' not in result['layer_eos_config']
-    # Discrimination: the core + mantle layers must still be present. A
-    # regression that dropped ALL layers when ice_layer_eos was None would
-    # still satisfy the absence check above but break the downstream EOS
-    # dispatch.
-    assert 'core' in result['layer_eos_config']
-    assert 'mantle' in result['layer_eos_config']
+    assert result['core_mass_fraction'] == pytest.approx(0.325, rel=1e-12)
 
 
 def _liquidus_super_config():
@@ -260,7 +231,6 @@ def _liquidus_super_config():
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'liquidus_super'
@@ -883,13 +853,13 @@ def _paleos_registry(tmp_path, missing: str = '') -> dict:
     }
 
 
-def _require_config(mantle_eos, *, resume=False, ice=None):
+def _require_config(mantle_eos, *, resume=False):
     """Mock config for require_paleos_tables with a PALEOS iron core."""
     config = MagicMock()
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.melting_dir = 'Monteux-600'
     zc = config.interior_struct.zalmoxis
-    zc.core_eos, zc.mantle_eos, zc.ice_layer_eos = 'PALEOS:iron', mantle_eos, ice
+    zc.core_eos, zc.mantle_eos = 'PALEOS:iron', mantle_eos
     zc.mushy_zone_factor, zc.dry_mantle = 0.8, True
     config.interior_energetics.module = 'aragog'
     config.planet.temperature_mode = 'adiabatic'
@@ -1250,14 +1220,15 @@ def test_require_paleos_tables_ignores_the_switch_for_a_mantle_without_paleos_ta
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
 def test_require_paleos_tables_stops_an_offline_run(tmp_path, monkeypatch, missing):
-    """An offline fresh run stops before any solve on an absent core, ice-layer or pair
-    table and names it; with every table present it passes."""
+    """An offline fresh run stops before any solve on an absent core, dissolved-volatile or
+    pair table and names it; with every table present it passes."""
     from proteus.interior_struct import zalmoxis as zmod
 
     monkeypatch.setattr(
         zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path, missing)
     )
-    config = _require_config('PALEOS:MgSiO3', ice='PALEOS:H2O')
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.dry_mantle = False
     with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=f'{missing}.dat'):
         zmod.require_paleos_tables(config, str(tmp_path))
     (tmp_path / f'{missing}.dat').write_text('eos table stub')
@@ -1731,7 +1702,7 @@ def test_check_eos_files_single_key_core_checked_for_non_core_role(tmp_path):
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
         check_zalmoxis_eos_files({'mantle': 'Seager2007:iron'}, registry)
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
-        check_zalmoxis_eos_files({'ice_layer': 'Seager2007:iron'}, registry)
+        check_zalmoxis_eos_files({'volatiles': 'Seager2007:iron'}, registry)
 
 
 def _volatile_config(dry_mantle: bool):
@@ -1745,7 +1716,6 @@ def _volatile_config(dry_mantle: bool):
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = dry_mantle
@@ -2355,7 +2325,6 @@ def _gate_config(mantle_eos: str):
     config.interior_struct.core_heatcap = 450.0
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = True
     config.interior_struct.zalmoxis.global_miscibility = False
@@ -2407,7 +2376,6 @@ def _plausible_model_results(n: int = 60) -> dict:
         'temperature': temperature,
         'mass_enclosed': mass_enclosed,
         'cmb_mass': float(mass_enclosed[cmb_index]),
-        'core_mantle_mass': float(mass_enclosed[cmb_index]),
         'converged': True,
         'converged_pressure': True,
         'converged_density': True,
@@ -2698,7 +2666,7 @@ def test_a_core_mass_above_every_node_stops_the_structure_solve(tmp_path, monkey
     than the mantle fraction) leaves no node for the CMB and raises with both masses."""
     model = _plausible_model_results()
     top = float(model['mass_enclosed'][-1])
-    model['cmb_mass'] = model['core_mantle_mass'] = top * (1.0 + 1e-3)
+    model['cmb_mass'] = top * (1.0 + 1e-3)
     with pytest.raises(RuntimeError, match='no node reaches the core mass') as err:
         _run_gate_solver(
             tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
@@ -2712,7 +2680,7 @@ def _with_core_arrays(model, frac, node=55):
     at ``frac`` of that cell in radius, pressure and gravity. Returns the CMB point (r, P, g)."""
     r, m, P, g = (model[k] for k in ('radii', 'mass_enclosed', 'pressure', 'gravity'))
     cmb_mass = float(m[node - 1] + frac * (m[node] - m[node - 1]))
-    model['cmb_mass'] = model['core_mantle_mass'] = cmb_mass
+    model['cmb_mass'] = cmb_mass
     point = tuple(float(a[node - 1] + frac * (a[node] - a[node - 1])) for a in (r, P, g))
     model['core'] = {
         'r': np.r_[r[:node], point[0]],
@@ -3929,44 +3897,6 @@ def test_a_padded_surface_node_has_the_melt_fraction_of_the_surface(tmp_path, mo
     assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
     main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
     assert _water_fractions(main_mock, call=0)[0] == pytest.approx(0.0, abs=1e-15)
-
-
-@pytest.mark.physics_invariant
-def test_an_ice_layer_holds_none_of_the_dissolved_water(tmp_path, monkeypatch):
-    """The volatile fractions act in the mantle alone. Below solid ice, the half of the mass
-    outside the core that is mantle has a melt fraction of 0.5 and holds 8e22 kg of water in the
-    melt and 1e22 kg in the solid. The next update takes this half from the structure file and
-    needs 1 solve."""
-    model = _plausible_model_results()
-    core, m = model['cmb_mass'], model['mass_enclosed']
-    top = model['core_mantle_mass'] = core + 0.5 * (m[-1] - core)
-    fractions = [0.325, 0.3]
-
-    def _ice(config):
-        config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:H2O'
-        config.interior_struct.core_frac = fractions[0]
-        config.interior_struct.zalmoxis.mantle_mass_fraction = fractions[1]
-
-    monkeypatch.setattr(
-        'proteus.interior_struct.zalmoxis.check_zalmoxis_eos_files', lambda *args: None
-    )
-    r_arr = _cooled_mantle_arrays(model)[0]
-    r_top = np.interp(top, m, model['radii'])
-    # The solid starts 4e5 m, 2 to 4 levels, above the mantle, so no mantle shell is mixed
-    wet = {'mantle_T': np.where(r_arr < r_top + 4e5, 4500.0, 3000.0), 'config_edit': _ice}
-    main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, **wet)
-    base = len(model['core']['m']) - 1
-    temperature = np.interp(model['radii'][base:], r_arr, wet['mantle_T'])
-    phi = np.clip((temperature - 4000.0) / 1000.0, 0.0, 1.0)
-    phases = np.array([phi, 1.0 - phi]) * np.array(_water_fractions(main_mock))[:, None]
-    held = np.trapezoid(phases, x=np.minimum(m[base:], top), axis=1)
-    assert held == pytest.approx([8.0e22, 1.0e22], rel=1e-9)
-    assert main_mock.call_args.args[0]['mantle_mass_fraction'] == pytest.approx(0.3)
-    # The configured layers now match the mocked structure: the core, and half of the rest
-    mantle = (top - core) / row['M_int_target']
-    fractions[:] = 1.0 - 2.0 * mantle, mantle
-    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **wet)
-    assert main_mock.call_count == 1
 
 
 @pytest.mark.parametrize('column', ['mass_enclosed', 'pressure'])
