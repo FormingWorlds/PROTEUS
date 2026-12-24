@@ -47,12 +47,12 @@ def _config():
 def _heating(config, time):
     """Radiogenic heating [W per kg of silicate] at the model time [yr], from the decay law."""
     from proteus.interior_energetics.radiogenic import radiogenic_inputs
-    from proteus.utils.constants import radnuc_data
+    from proteus.utils.constants import radnuc_data as nuc
 
     inventory, t0 = radiogenic_inputs(config)
     return sum(
-        1e-6 * ppm * ratio * nuclide['heatprod'] * 0.5 ** ((time - t0) / nuclide['halflife'])
-        for ppm, ratio, nuclide in ((c, x, radnuc_data[iso]) for iso, c, x in inventory)
+        1e-6 * ppm * ratio * nuc[iso]['heatprod'] * 0.5 ** ((time - t0) / nuc[iso]['halflife'])
+        for iso, ppm, ratio in inventory
     )
 
 

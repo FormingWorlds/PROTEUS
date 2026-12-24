@@ -122,6 +122,7 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/escape/common.py::calc_unfract_fluxes:dynamic key e + key',
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         "src/proteus/interior_struct/common.py::warn_dry_gravity:dynamic key f'{e}_kg_{r}'",
+        "src/proteus/interior_struct/silicate_fraction.py::check_silicate_mass:dynamic key f'{species}_kg_{phase}'",
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
