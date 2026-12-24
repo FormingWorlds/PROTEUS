@@ -734,6 +734,7 @@ def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, then, no
         assert not atmos_o.fluxes_converged
     else:
         record = atmos_o.fluxes_converged
+        assert record
         assert record['F_atm'] == pytest.approx(_FLUX_ROW['F_atm'] if resumed else 123.1)
         assert record['n_impacts'] == then.get('n_impacts_applied', 0)
         assert record['bol_scale'] == then.get('bol_scale', 1)

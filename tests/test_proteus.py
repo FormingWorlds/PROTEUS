@@ -2564,7 +2564,7 @@ def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
     p = _make_deadlock_proteus(
         tmp_path, hf_all=pd.DataFrame([row]), hf_row=row | carried, stale_iters=stale_iters
     )
-    p.agni_deadlock_count = 2
+    p.agni_deadlock_count = 2 if count else 1
     if count:
         with pytest.raises(RuntimeError, match='deadlock'):
             p._check_atmosphere_deadlock()
