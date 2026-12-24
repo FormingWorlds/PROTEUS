@@ -1843,6 +1843,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "observe",
         "star"
       ],
@@ -1955,7 +1956,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -1972,7 +1974,9 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "interior_energetics",
+        "main loop",
         "utils"
       ],
       "consumers_possible": []
@@ -4679,6 +4683,7 @@
       ],
       "consumers": [
         "accretion",
+        "atmos_clim",
         "interior_energetics"
       ],
       "consumers_possible": []
