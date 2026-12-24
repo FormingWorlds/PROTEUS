@@ -237,9 +237,8 @@ def build_water_table(P, T, rho, s, phase) -> WaterTable:
     )
 
 
-@lru_cache(maxsize=1)
 def read_water_table(path: str) -> WaterTable:
-    """Read the PALEOS water table at ``path``, once per process (about 5 s)."""
+    """Read the PALEOS water table at ``path``."""
     from zalmoxis.eos.interpolation import read_table_columns
 
     kind = [('P', float), ('T', float), ('rho', float), ('s', float), ('phase', 'U16')]
@@ -384,19 +383,31 @@ def _warn_once(warned: set, name: str, text: str) -> None:
         log.warning(text)
 
 
+@lru_cache(maxsize=1)
+def _installed_table(offline: bool) -> WaterTable:
+    """The water table of the data folder, fetched first unless ``offline``.
+
+    The first call takes about 5 s and later calls return its result. fwl-io hashes the whole
+    file on each fetch, so the fetch is part of what is kept.
+    """
+    from proteus.data import EOS_PALEOS_H2O, dataset_dir, fetch_dataset_file
+
+    if not offline:
+        fetch_dataset_file(EOS_PALEOS_H2O, WATER_TABLE)
+    return read_water_table(str(dataset_dir(EOS_PALEOS_H2O) / WATER_TABLE))
+
+
 def _load_table(offline: bool, warned: set) -> WaterTable | None:
-    """The water table, fetched first unless ``offline``; None after 1 warning without it."""
+    """The installed water table, or None after 1 warning when it cannot be read."""
     from zalmoxis.eos.registry_guard import StaleTableError
 
-    from proteus.data import EOS_PALEOS_H2O, dataset_dir, fetch_dataset_file
+    from proteus.data import EOS_PALEOS_H2O
     from proteus.utils.data import _fetch_errors
 
     if 'table' in warned:
         return None
     try:
-        if not offline:
-            fetch_dataset_file(EOS_PALEOS_H2O, WATER_TABLE)
-        return read_water_table(str(dataset_dir(EOS_PALEOS_H2O) / WATER_TABLE))
+        return _installed_table(offline)
     except (*_fetch_errors(), StaleTableError, ValueError) as exc:
         _warn_once(
             warned,

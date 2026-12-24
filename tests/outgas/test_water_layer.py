@@ -36,6 +36,14 @@ G = 9.81  # [m s-2]
 WATER_LOG = 'fwl.proteus.outgas.water_layer'
 
 
+@pytest.fixture(autouse=True)
+def _no_table_of_another_test():
+    """Each test starts and ends without a loaded table."""
+    wl._installed_table.cache_clear()
+    yield
+    wl._installed_table.cache_clear()
+
+
 def _split(oceans, P_gas=1.0e7, T_surf=300.0, gravity=G):
     return wl.split_water(water(), oceans * OCEAN, P_gas, T_surf, R_EARTH, gravity)
 
@@ -212,7 +220,6 @@ def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         monkeypatch.setattr('zalmoxis.eos.interpolation.require_eos_file', lambda path: None)
-    wl.read_water_table.cache_clear()
     warned = set()
     with caplog.at_level(logging.WARNING, logger=WATER_LOG):
         dry = solved_row(0)
@@ -252,7 +259,6 @@ def test_reader_takes_the_columns_of_the_text_table(tmp_path):
         for P, T, rho, s, phase in zip(*part):
             f.write(f'{P:.10e} {T:.10e} {rho} -1.0 {s} 1 2 3 4 {phase} 0.018 0 0 5 6 7\n')
     table, direct = wl.read_water_table(str(path)), wl.build_water_table(*part)
-    wl.read_water_table.cache_clear()
     np.testing.assert_allclose(table.line_P, direct.line_P, rtol=1e-9)
     np.testing.assert_allclose(table.s_liquid, direct.s_liquid, rtol=1e-6)
     assert table.line_P.size > 10
