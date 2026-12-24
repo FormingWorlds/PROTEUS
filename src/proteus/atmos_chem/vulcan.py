@@ -187,10 +187,11 @@ def _warn_dropped_gases(surface: dict, ele_arr: list, network: str) -> None:
 def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
     """Gases of the network that AGNI rained out of an atmosphere snapshot.
 
-    AGNI starts with 1 mixing ratio of each gas at all heights. Where a gas condenses, AGNI
-    lowers it to saturation, keeps it at or below that value in the layers above, and scales
-    the dry gases up by 1 common factor. The top layer shows both: no rain falls into it, while
-    rain that evaporates below the cloud lowers the dry gases there. This does not hold for
+    AGNI starts with each gas well mixed. Where a gas condenses, AGNI lowers it to saturation,
+    also in the layers above (cold trap), and scales all dry gases up by 1 common factor. So
+    the top to lowest layer ratio of a rained out gas is below that of a dry gas. The top layer
+    is used because rain that evaporates changes only layers below its cloud. A gas that
+    condensed only in the lowest layer stays well mixed and is not named. Not valid with
     `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing ratios too.
 
     Parameters
@@ -206,17 +207,31 @@ def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
         Names of the gases, sorted.
     """
     top, bottom = np.argmin(atmos['p']), np.argmax(atmos['p'])
-    change = {
+    top_ratio = {
         key.removesuffix('_vmr'): vmr[top] / vmr[bottom]
         for key, vmr in atmos.items()
         if key.endswith('_vmr') and vmr[bottom] > 0
     }
-    dry = max(change.values(), default=1.0)
+    dry_ratio = max([1.0, *top_ratio.values()])  # a dry gas never loses towards the top
     return sorted(
         gas
-        for gas, factor in change.items()
-        if set(mol_to_ele(gas)) <= set(ele_arr) and factor < RAINED_OUT_FRACTION * dry
+        for gas, ratio in top_ratio.items()
+        if set(mol_to_ele(gas)) <= set(ele_arr) and ratio < RAINED_OUT_FRACTION * dry_ratio
     )
+
+
+def _rain_mark(config: Config, atmos: dict, ele_arr: list, year: float) -> str:
+    """Value of the result attribute `agni_rained_out`; warns when it names a gas."""
+    if config.atmos_clim.agni.chemistry == 'eq':
+        return 'unknown'
+    gases = ', '.join(rained_out_gases(atmos, ele_arr))
+    if not gases:
+        return 'none'
+    log.warning(
+        f'AGNI rained out {gases} at t={year:.3e} yr. VULCAN can mix it up again: do not use it, '
+        'or the gases it makes, above the cold layer'
+    )
+    return gases
 
 
 def network_settings(config: Config) -> tuple[str, list, list, list] | None:
@@ -512,14 +527,7 @@ def run_vulcan(
         return False
     network_file, ele_arr, plt_arr, sct_arr = settings
 
-    rained_out = 'unknown'
-    if config.atmos_clim.agni.chemistry != 'eq':
-        rained_out = ', '.join(rained_out_gases(atmos, ele_arr)) or 'none'
-        if rained_out != 'none':
-            log.warning(
-                f'AGNI rained out {rained_out} at t={year:.3e} yr. VULCAN mixes it up '
-                'again: do not use it, or the gases it makes, above the cold layer'
-            )
+    rained_out = _rain_mark(config, atmos, ele_arr, year)
 
     # Escaping atoms start above zero, so that the top boundary sink has gas to remove
     atom_min = None
@@ -812,10 +820,10 @@ def run_vulcan(
     if not os.path.exists(vulcan_cdf_src):
         log.warning(f'Could not find output file {vulcan_cdf_src}')
         return False
+    with nc.Dataset(vulcan_cdf_src, 'a') as ds:
+        ds.agni_rained_out = rained_out
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
-    with nc.Dataset(vulcan_cdf_dst, 'a') as ds:
-        ds.agni_rained_out = rained_out
     if not coupled:  # the climate of an earlier coupled result belongs to its composition
         Path(vulcan_cdf_dst.replace(CHEM_SUFFIX, '_chematm.nc')).unlink(missing_ok=True)
 

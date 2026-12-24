@@ -80,21 +80,21 @@ VULCAN condenses only from a model time of 10$^{10}$ s (about 300 years) on. To 
 
 Nothing goes back: the water that VULCAN condenses does not reach the ocean, the interior, the helpfile or the climate of the evolution.
 
+[Condensation and rainout](https://proteus-framework.org/VULCAN/Explanations/condensation.html) in the VULCAN documentation gives the growth rate and the saturation pressures.
+
 ### Rain in AGNI
 
-AGNI rains out water, or another gas, where the snapshot is cold enough to condense it. VULCAN then mixes the gas up again, with or without `use_condense`. Such a run logs the warning `AGNI rained out H2O`, and its `data/<time>_chem.nc` names the gases in the attribute `agni_rained_out`:
+AGNI rains out water, or another gas, where the snapshot is cold enough to condense it. The vertical mixing of VULCAN can then carry the gas up again, with or without `use_condense`. PROTEUS compares the top with the lowest layer of the snapshot and writes the result to the attribute `agni_rained_out` of `data/<time>_chem.nc`:
 
-| `agni_rained_out` | Meaning |
-|---|---|
-| `H2O`, or a list such as `CO2, H2O` | These gases of the network rained out: from the lowest to the top layer of the snapshot, their mixing ratio falls behind that of the dry gases by more than 1 %. |
-| `none` | No gas of the network rained out. |
-| `unknown` | AGNI computed chemical equilibrium (`atmos_clim.agni.chemistry = "eq"`), which changes the mixing ratios too. |
+| `agni_rained_out` | Meaning | Log |
+|---|---|---|
+| `H2O`, or a list such as `CH4, H2O` | These gases of the network rained out: from the lowest to the top layer, their mixing ratio falls behind that of the gases that do not condense by more than 1 %. | 1 warning, `AGNI rained out H2O` |
+| `none` | No gas of the network falls behind by more than 1 %. Water that condensed only in the lowest layer, for example into an ocean, does not show here. | |
+| `unknown` | AGNI computed chemical equilibrium (`atmos_clim.agni.chemistry = "eq"`), which changes the mixing ratios too. Water can have rained out. | |
 
-A file without the attribute comes from an older PROTEUS version. `ncdump -h data/<time>_chem.nc | grep agni_rained_out` shows it.
+`ncdump -h data/<time>_chem.nc | grep agni_rained_out` shows the attribute. A file without it comes from an older PROTEUS version. The attribute describes the snapshot at the start of the chemistry, not the climate that `couple_agni` computes, and the `.csv` files do not hold it.
 
-Do not use a gas in this list, or the gases that it makes, above the cold layer. [What happens to water in a cold layer](../Explanations/chemical_networks.md#what-happens-to-water-in-a-cold-layer) gives the reason and an example.
-
-[Condensation and rainout](https://proteus-framework.org/VULCAN/Explanations/condensation.html) in the VULCAN documentation gives the growth rate and the saturation pressures.
+Do not use a gas that rained out, or the gases that it makes, above the cold layer. This is the layer where the mixing ratio of the gas (`x_gas` in `data/<time>_atm.nc`) drops. When the attribute is `unknown` or missing, do not use water above a layer that is cold enough to condense it. [What happens to water in a cold layer](../Explanations/chemical_networks.md#what-happens-to-water-in-a-cold-layer) gives the reason and an example.
 
 ### Initial composition: `atmos_chem.vulcan.ini_mix`
 

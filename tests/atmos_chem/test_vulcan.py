@@ -1708,7 +1708,7 @@ def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
 # saturation there, scales the dry gases up, and evaporates rain in the layer below the cloud.
 _RAINED = {
     'H2O': [2e-3, 2e-3, 4e-3, 0.12, 0.1],
-    'CO2': [0.5, 0.5, 0.499, 0.44, 0.45],
+    'CO2': [0.998, 0.998, 0.996, 0.88, 0.9],
     'SiO': [1e-9, 1e-9, 1e-9, 1e-9, 1e-6],
 }
 
@@ -1718,7 +1718,7 @@ _RAINED = {
     ('vmrs', 'chemistry', 'mark'),
     [
         (_RAINED, None, 'H2O'),
-        (_RAINED | {'CO': [0.01, 0.02, 0.03, 0.05, 0.05]}, None, 'CO, H2O'),
+        (_RAINED | {'CH4': [0.01, 0.02, 0.03, 0.05, 0.05]}, None, 'CH4, H2O'),
         (_RAINED, 'eq', 'unknown'),
         ({'H2O': [0.1] * 5, 'CO2': [0.3] * 5, 'SiO': _RAINED['SiO']}, None, 'none'),
     ],
@@ -1737,10 +1737,9 @@ def test_run_vulcan_marks_a_column_that_agni_rained_out(
         )
     assert result is True
     with netCDF4.Dataset(tmp_path / 'data' / '700p000_chem.nc') as ds:
-        assert ds.agni_rained_out == mark
-    warnings = [r.message for r in caplog.records if 'rained out' in r.message]
-    assert len(warnings) == (mark not in ('none', 'unknown'))
-    assert all(f'AGNI rained out {mark} ' in message for message in warnings)
+        assert getattr(ds, 'agni_rained_out', None) == mark
+    warned = [r.message.split(' at t=')[0] for r in caplog.records if 'rained out' in r.message]
+    assert warned == ([] if mark in ('none', 'unknown') else [f'AGNI rained out {mark}'])
 
 
 @pytest.mark.unit
@@ -1752,6 +1751,9 @@ def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
+    # a trace of water, so that the dry gases keep their mixing ratio: 1.1 % and 0.9 % behind
+    @hypothesis.example(water=1e-6, kept=0.989, evaporated=1.0)
+    @hypothesis.example(water=1e-6, kept=0.991, evaporated=1.0)
     @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
     @hypothesis.given(
         water=st.floats(1e-12, 0.99),
@@ -1762,17 +1764,23 @@ def test_rained_out_gases_names_the_gas_that_gains_less_than_the_dry_gases():
         h2o = water * np.array([kept, evaporated, 1.0])  # top of the column first
         dry = 1.0 - h2o
         behind = kept * (1.0 - water) / dry[0]
-        hypothesis.assume(abs(behind - 0.99) > 1e-9)
+        hypothesis.assume(min(abs(behind - 0.99), abs(kept - 0.99)) > 1e-9)
         for step in (1, -1):
             atmos = {
                 'p': np.array([1.0, 1e3, 1e5])[::step],
+                'SO2_vmr': 0.0 * h2o,
                 'H2O_vmr': h2o[::step],
                 'CO2_vmr': 0.7 * dry[::step],
                 'N2_vmr': 0.3 * dry[::step],
-                'SO2_vmr': 0.0 * h2o,
             }
             named = _vulcan_mod.rained_out_gases(atmos, ['H', 'O', 'C', 'N', 'S'])
             assert named == (['H2O'] if behind < 0.99 else [])
+            # a network without the dry gases names the same, 1 without hydrogen names none
+            assert _vulcan_mod.rained_out_gases(atmos, ['H', 'O']) == named
             assert _vulcan_mod.rained_out_gases(atmos, ['C', 'O']) == []
+            steam = {'p': atmos['p'], 'H2O_vmr': atmos['H2O_vmr']}
+            assert _vulcan_mod.rained_out_gases(steam, ['H', 'O']) == (
+                ['H2O'] if kept < 0.99 else []
+            )
 
     check()
