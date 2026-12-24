@@ -42,12 +42,15 @@ def melt_share(mass, pressure, temperature, melting_curves) -> float:
     Raises
     ------
     RuntimeError
-        If a value is not finite: the lever rule would give it a melt fraction.
+        If a value is not finite, as the lever rule would give it a melt fraction, or if the
+        levels hold no mass.
     """
     from zalmoxis.mixing import compute_melt_fraction
 
     if not np.all(np.isfinite([mass, pressure, temperature])):
         raise RuntimeError('a mantle level of the structure is not finite: no melt share')
+    if not mass[-1] > mass[0]:
+        raise RuntimeError('the structure has no mantle: no melt share')
     curves = melting_curves or (None, None)
     phi = np.array(
         [compute_melt_fraction(p, t, *curves) for p, t in zip(pressure, temperature)]
