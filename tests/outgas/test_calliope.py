@@ -11,7 +11,7 @@ Invariants tested:
   - _resolve_element: correct unit conversion for 'X/H', 'ppmw', 'kg' modes
   - _resolve_element: unknown mode raises ValueError
   - construct_guess: returns None at Time < 1 (IC phase)
-  - construct_guess: zeros guess for depleted elements; None when a start gas has to return
+  - construct_guess: zeros guess for depleted elements
   - flag_included_volatiles: O2 is always included; element budgets decide, not the last pressures
   - calc_surface_pressures: the result does not depend on the caller's RNG state
   - calc_surface_pressures: the caller's RNG stream is restored, also when CALLIOPE raises
@@ -213,8 +213,17 @@ def test_flag_included_volatiles_o2_always_included():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('empty', [None, 'H', 'C', 'N', 'S'])
-def test_flag_included_volatiles_follows_the_element_budgets(empty):
+@pytest.mark.parametrize(
+    ('empty', 'left_out'),
+    [
+        (None, []),
+        ('H', ['H2O', 'H2', 'CH4', 'H2S', 'NH3']),
+        ('C', ['CO2', 'CH4']),
+        ('N', ['N2', 'NH3']),
+        ('S', ['S2', 'SO2', 'H2S']),
+    ],
+)
+def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
     """A gas is in the solve when the config includes it and each of its elements besides O
     has a budget of at least ``mass_thresh``. Its pressure in the row before does not count."""
     config = MagicMock()
@@ -224,23 +233,9 @@ def test_flag_included_volatiles_follows_the_element_budgets(empty):
     target = {e: 1.0e16 for e in 'HCNSO'} | ({empty: 0.9e16} if empty else {})
     for bar in (0.0, 10.0):
         result = flag_included_volatiles(dict.fromkeys(vol_list, bar), target, config)
-        assert result == {s: s != 'CO' and (empty is None or empty not in s) for s in vol_list}
+        assert {s for s in vol_list if not result[s]} == {'CO', *left_out}
     # Without a guess the solve has no earlier state, and the config alone decides.
     assert flag_included_volatiles(None, target, config) == {s: s != 'CO' for s in vol_list}
-
-
-@pytest.mark.parametrize('gone', ['H2O', 'CO2', 'N2', 'S2'])
-def test_construct_guess_starts_cold_when_a_start_gas_is_missing(gone):
-    """CALLIOPE starts from the pressures of H2O, CO2, N2 and S2. One of them at 0 bar while
-    its element has a budget gives no start, and the solve then finds its own."""
-    row = {'Time': 100.0} | {f'{s}_bar': 0.0 if s == gone else 10.0 for s in vol_list}
-    target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    assert construct_guess(row, target, mass_thresh=1.0) is None
-    element = gone.replace('2', '').replace('O', '')
-    kept = construct_guess(row, target | {element: 0.0}, mass_thresh=1.0)
-    assert kept[gone] == 0.0 and sum(p > 0.0 for p in kept.values()) >= 4
-    # A gas that is no start gas does not end the warm start.
-    assert construct_guess(row | {f'{gone}_bar': 1.0, 'H2_bar': 0.0}, target, 1.0) is not None
 
 
 # -----------------------------------------------------------------------
