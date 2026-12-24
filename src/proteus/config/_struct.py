@@ -243,6 +243,8 @@ class Zalmoxis:
         `scalar_gravity_override = false`. Use `update_dw_comp_abs = 0.025`
         with it: with the default 0.05 the temperature at the core-mantle
         boundary of 2 test planets was up to 1.4 K off, with 0.025 up to 0.9 K.
+        The smaller value costs 1 to 2 more structure solves per Myr in these
+        runs, 60 to 110 s each.
     mesh_max_shift: float
         Maximum fractional radius shift per structure update.
     mesh_convergence_interval: float
