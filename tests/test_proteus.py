@@ -2586,7 +2586,7 @@ def test_check_atmosphere_deadlock_over_a_long_carried_gap(
         p.atmos_o.levels_stale_iters = n
         p.hf_row = p.hf_all.iloc[-1].to_dict()
         p.hf_row[moving] -= change * (n in moves)
-        if count == p.agni_deadlock_max:
+        if count == 3:
             with pytest.raises(RuntimeError, match='deadlock'):
                 p._check_atmosphere_deadlock()
         else:

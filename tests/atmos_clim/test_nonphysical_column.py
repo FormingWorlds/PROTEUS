@@ -548,13 +548,14 @@ def test_run_atmosphere_carries_near_a_surface_that_moves_on_its_own(
     if resumed:
         rows, atmos_o = atmos_o.committed, _atmos()
         atmos_o.committed = rows
-    written = []
+    T_surf, F_atm, surface = 1550.0 + sign * moved, [], []
     for _ in range(n_carried + 1):
-        hf_row['T_surf'] = T_surf = 1550.0 + sign * moved
+        hf_row['T_surf'] = T_surf
         _run(atmos_o, hf_row, _solve(214.0, False) | {'T_surf': T_surf}, tmp_path, **kw)
-        written.append(hf_row['F_atm'])
-    assert written == pytest.approx([13.66] * n_carried + [214.0], rel=1e-12)
-    assert (hf_row['T_surf'], hf_row['T_magma']) == (T_surf, 1672.0)
+        F_atm.append(hf_row['F_atm'])
+        surface.append(hf_row['T_surf'])
+    assert F_atm == [13.66] * n_carried + [214.0]
+    assert surface == [T_surf] * (n_carried + 1)
 
 
 @pytest.mark.physics_invariant
@@ -576,15 +577,39 @@ def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_forms(tmp_path):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize('F_ok, n_carried', [(190.0, 5), (210.0, 3)])
+def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_vanishes(
+    tmp_path, F_ok, n_carried, resumed
+):
+    """The skin of the converged solve holds T_surf F d/k = 0.95 or 1.05 K below T_magma. When it
+    vanishes, T_surf jumps to a T_magma that stands still, and only the jump of more than 1 K ends
+    the carry after 3 solves, live and after a resume."""
+    atmos_o, hf_row, kw = _atmos(), _row(T_magma=1672.0), {'surface_d': 'saturation'}
+    _run(atmos_o, hf_row, _solve(F_ok, T_magma=1672.0), tmp_path, **kw)
+    assert hf_row['T_surf'] == pytest.approx(1672.0 - F_ok * D_SKIN / K_SKIN, rel=1e-12)
+    if resumed:
+        rows, atmos_o = atmos_o.committed, _atmos()
+        atmos_o.committed = rows
+    hf_row['boundary_layer_thickness'] = 0.0
+    written = []
+    for _ in range(5):
+        _run(atmos_o, hf_row, _solve(60.0, False) | {'T_surf': 1672.0}, tmp_path, **kw)
+        written.append((hf_row['F_atm'], hf_row['T_surf']))
+    assert written == [(F_ok, 1672.0)] * n_carried + [(60.0, 1672.0)] * (5 - n_carried)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
 @pytest.mark.parametrize(
     'steps, written',
     [
         ([(1671.9, 'r')] * 4 + [(1668.5, 'r'), (1671.9, 'r')], 'ccccoo'),
         ([(1671.9, 'r')] * 3 + [(1670.9, 'r'), (1671.9, 'u'), (1671.9, 'r')], 'cccoco'),
         ([(1671.9, 'dim'), (1671.9, 'r'), (1671.9, 'r'), (1671.9, 'r')], 'occo'),
+        ([(1671.9, 'r'), (1671.9, 'r'), (1671.9, 'dim'), (1671.9, 'r')], 'ccoo'),
         ([(1671.9, 'r'), (1671.9, 'u')] + [(1671.9, 'r')] * 4, 'cccccc'),
     ],
-    ids=['t-magma-back', 'unusable-column', 'star-back', 'unbroken'],
+    ids=['t-magma-back', 'unusable-column', 'dim-first', 'dim-last', 'unbroken'],
 )
 def test_run_atmosphere_does_not_carry_again_after_a_row_with_its_own_flux(
     tmp_path, steps, written, resumed
@@ -635,6 +660,8 @@ def test_a_resume_in_a_long_gap_continues_as_the_live_run(tmp_path, step, n_carr
     assert (written[1 : n_carried + 1] == written[0]).all()
     for row, F in zip(written[n_carried + 1 :], own[n_carried:]):
         assert row.tolist() == pytest.approx([F, F + 7466.0, 0.05 * abs(F), _albedo(F)])
+    T_surf = T_magma - written[1:, 0] * D_SKIN / K_SKIN  # skin balance of the flux in the row
+    assert live['T_surf'].to_numpy()[1:] == pytest.approx(T_surf, rel=1e-12)
 
     for k in range(1, n + 1):
         atmos_o, hf_row = _atmos(), live.iloc[k - 1].to_dict()
