@@ -215,7 +215,7 @@ The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubilit
 | S$_2$ sulfide, Boulliung & Wood (2023)[^cite-boulliung2023] | rises as fO$_2^{-1/2}$ | 1 atm, 1473 to 1773 K, more than 1 log unit below the fayalite-magnetite-quartz buffer | 1930 K above the data |
 
 - The N$_2$ and S$_2$ laws depend on fO$_2$, and the case is outside their data before the trace regime starts. At IW$-$20 the atmosphere holds 1.2 $\times$ 10$^3$ kg of N (mostly as NH$_3$) and 2.2 $\times$ 10$^7$ kg of S (mostly as H$_2$S), and less than 10$^{-10}$ kg of each at IW$-$56 (10$^7$ kg of oxygen), while the melt keeps 4.0 $\times$ 10$^{20}$ kg of each. Both values are extrapolations of the 2 laws.
-- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver limits the offset to IW$-$12 to IW+12, and that state is at IW$-$20.
+- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver accepts no offset below IW$-$12, and that state is at IW$-$20.
 
 #### How a trace-oxygen run stops
 
