@@ -229,7 +229,8 @@ class Agni:
     dx_max_ini: float
         Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops.
     max_steps: int
-        Maximum number of iterations of an attempt; the first 3 loops use 200. No time limit acts.
+        Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is
+        200. No time limit acts.
     perturb_all: bool
         Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.
     mlt_criterion: str

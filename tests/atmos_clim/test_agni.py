@@ -3351,29 +3351,37 @@ def _clocked_solver(step_seconds, converges_at, calls):
         runtime = step = 0
         while True:
             step += 1
-            stop = 'time' if runtime > max_runtime else 'steps' if step > max_steps else None
-            stop = stop or ('converged' if step == converges_at else None)
-            if stop:
-                calls.append((stop, step))
-                return stop == 'converged'
-            runtime += step_seconds(step)
+            if runtime > max_runtime:
+                stop = 'time'
+            elif step > max_steps:
+                stop = 'steps'
+            elif step == converges_at:
+                stop = 'converged'
+            else:
+                runtime += step_seconds(step)
+                continue
+            calls.append((stop, step, max_runtime))
+            return stop == 'converged'
 
     return _solve
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'converges_at, expected',
-    [(60, [('converged', 60)]), (None, [('steps', 301)] * 3)],
-    ids=['converges', 'never-converges'],
-)
-def test_solve_energy_result_does_not_depend_on_the_clock(monkeypatch, converges_at, expected):
+@pytest.mark.parametrize('loops_total, max_steps', [(0, 200), (2, 200), (3, 300), (5, 300)])
+@pytest.mark.parametrize('converges_at', [60, None], ids=['converges', 'never-converges'])
+def test_solve_energy_result_does_not_depend_on_the_clock(
+    monkeypatch, converges_at, loops_total, max_steps
+):
     """A solve ends on the same step for the same reason on a clock that stands still, on one
-    that jumps by 1e300 s, more than any finite limit, and on a slow machine with 31 s per step.
-    A solve that never converges ends on the step limit in each of the 3 attempts."""
+    that jumps past every finite limit, and on a slow machine with 31 s per step. A solve that
+    never converges ends on the step limit in each of the 3 attempts, 200 steps in the first 3
+    loops and the configured 300 after them. No attempt gets a time limit."""
+    expected = [('converged', 60, np.inf)]
+    if converges_at is None:
+        expected = [('steps', max_steps + 1, np.inf)] * 3
     clocks = {
         'still': lambda step: 0.0,
-        'jump': lambda step: 1e300 if step == 3 else 0.0,
+        'jump': lambda step: np.inf if step == 3 else 0.0,
         'slow': lambda step: 31.0,
     }
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
@@ -3387,7 +3395,7 @@ def test_solve_energy_result_does_not_depend_on_the_clock(monkeypatch, converges
             agni_mod, 'jl', SimpleNamespace(AGNI=SimpleNamespace(solver=solver))
         )
         _, success = agni_mod._solve_energy(
-            _make_run_agni_atmos(), 5, {'output': '/tmp'}, _make_solve_energy_config()
+            _make_run_agni_atmos(), loops_total, {'output': '/tmp'}, _make_solve_energy_config()
         )
         assert success is (converges_at is not None)
 

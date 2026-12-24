@@ -162,7 +162,8 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
     AGNI stops a solve when ``runtime > max_runtime``, so a clock that jumps by J at the start
     of a solve acts as a limit that is J shorter; the wrapper below shortens the limit by J.
     A finite limit then ends every attempt on its first step. The last solve shows that this
-    stand-in reaches AGNI: with a limit of 900 s, the same jump leaves the column unconverged.
+    stand-in reaches AGNI: with a limit of 900 s, the same jump ends each of the 3 attempts
+    without an exception, unconverged.
     """
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     cfg = runner.config
@@ -191,12 +192,12 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
 
     def _solve(jump, limit=None):
         """Column and fluxes of a cold start on a clock that jumps by ``jump`` s."""
-        limits = []
+        ends = []  # what the real solver returns; an exception adds nothing
 
         def _jumping(atmos, **kwargs):
-            limits.append(kwargs['max_runtime'])
             kwargs['max_runtime'] = (limit or kwargs['max_runtime']) - jump
-            return real_solve(atmos, **kwargs)
+            ends.append(bool(real_solve(atmos, **kwargs)))
+            return ends[-1]
 
         agni = SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_jumping))
         with monkeypatch.context() as patch:
@@ -205,14 +206,14 @@ def test_agni_solve_is_the_same_on_a_clock_that_jumps(monkeypatch, tmp_path):
             assert not bool(atmos.transparent)
             patch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=agni))
             atmos, success = agni_mod._solve_energy(atmos, 5, dirs, cfg)
-        return success, len(limits), np.array(atmos.tmp), np.array(atmos.flux_tot)
+        return success, ends, np.array(atmos.tmp), np.array(atmos.flux_tot)
 
     still, jump = _solve(0.0), _solve(1e6)
-    assert still[0] is True
+    assert still[:2] == (True, [True])
     assert jump[:2] == still[:2]
     np.testing.assert_array_equal(jump[2], still[2])
     np.testing.assert_array_equal(jump[3], still[3])
     assert np.all(still[2] > 0.0)
 
     timed = _solve(1e6, limit=900.0)
-    assert timed[:2] == (False, 3)
+    assert timed[:2] == (False, [False] * 3)
