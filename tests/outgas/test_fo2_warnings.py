@@ -32,7 +32,6 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from proteus.outgas.fo2_warnings import (
-    BUFFER_T_RANGE_K,
     O_RISE_WARN_FRAC,
     check_fo2_warnings,
 )
@@ -55,10 +54,15 @@ def _config(
     T_floor=700.0,
     update=1e9,
     accretion=None,
+    buffer='sastre27',
 ):
     return SimpleNamespace(
         outgas=SimpleNamespace(
-            module=module, T_floor=T_floor, fO2_shift_IW=2.0, mass_thresh=1e16
+            module=module,
+            T_floor=T_floor,
+            fO2_shift_IW=2.0,
+            iw_buffer=buffer,
+            mass_thresh=1e16,
         ),
         planet=SimpleNamespace(fO2_source=source),
         accretion=SimpleNamespace(module=accretion),
@@ -327,13 +331,46 @@ def test_baseline_is_the_first_finite_row_and_a_gap_row_keeps_the_crossing(caplo
 )
 def test_buffer_warning_at_the_range_edges(caplog, module, T, n):
     """The buffer warns outside 1000-3000 K for both modules; the edges are inside."""
-    assert BUFFER_T_RANGE_K[module][1] == pytest.approx(3000.0, rel=0)
     _, n_t = _run(_config(module=module), _rows([0.0, 0.0], T=[2000.0, T]), caplog)
     assert n_t == n
     if n:
         assert 'Hirschmann (2021, GCA 313, 74)' in caplog.text
         assert f'{max(T, 700.0):.1f} K' in caplog.text
         assert '1000-3000 K' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+@pytest.mark.parametrize(
+    ('T', 'n'), [(2500.0, 0), (2500.1, 1), (1000.0, 0), (999.9, 1)], ids=lambda v: str(v)
+)
+def test_the_fischer_buffer_warns_outside_its_own_range(caplog, module, T, n):
+    """fischer is a fit of solid FeO from 1000 to 2500 K (Fischer et al. 2011, Table S2). It
+    holds in the atmodeller solve below 1000 K too, so the solve fO2 is the extrapolated one."""
+    config = _config(module=module, buffer='fischer')
+    assert _run(config, _rows([0.0, 0.0], T=[2000.0, T]), caplog)[1] == n
+    assert ('1000-2500 K of Fischer et al. (2011' in caplog.text) is bool(n)
+    assert ('Table S2, for solid FeO' in caplog.text) is bool(n)
+    assert (f'IW buffer of {module} is evaluated at {T} K' in caplog.text) is bool(n)
+    assert (_FIXED in caplog.text) is bool(n)
+    assert 'Hirschmann' not in caplog.text and 'Pownceby' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_the_oneill_buffer_warns_once_that_it_has_no_range(caplog, module):
+    """Table 6 of O'Neill & Eggins (2002) is for liquid FeO and states no temperature range:
+    the first outgassed row says so, inside or outside the range of the other buffers, and no
+    later row does. The O seed has no range to leave either."""
+    rows = _rows([0.0] * 4, T=[2000.0, 2000.0, 800.0, 3500.0], called=[0.0, 1.0, 1.0, 1.0])
+    rows = rows.assign(T_O_seed=3500.0)
+    config = _config(module=module, buffer='oneill')
+    assert _run(config, rows.iloc[:1], caplog)[1] == 0
+    assert "O'Neill" not in caplog.text
+    assert _run(config, rows, caplog)[1] == 0
+    assert caplog.text.count("O'Neill & Eggins (2002, Chem. Geol. 186, 151), Table 6") == 1
+    assert 'liquid FeO' in caplog.text and 'no temperature range' in caplog.text
+    assert 'The O seed is made' not in caplog.text
 
 
 @pytest.mark.physics_invariant

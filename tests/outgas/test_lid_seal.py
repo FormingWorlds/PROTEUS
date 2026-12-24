@@ -15,17 +15,16 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
+from calliope.oxygen_fugacity import OxygenFugacity
 from calliope.solubility import SolubilityS2
 
 from proteus.config._outgas import Calliope, LidSeal
-from proteus.outgas import lid_seal
 from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import BRANCH_REMELT
 from proteus.outgas.lid_seal import (
@@ -71,7 +70,7 @@ def _config(solubility=False, **seal):
     ``solubility = False`` gives every species a dissolved equilibrium of 0.
     """
     outgas = SimpleNamespace(lid_seal=LidSeal(enabled=True, **seal), T_floor=700.0)
-    outgas.calliope = Calliope(solubility=solubility)
+    outgas.calliope, outgas.iw_buffer = Calliope(solubility=solubility), 'sastre27'
     for s in SEALED_SPECIES:
         setattr(outgas, f'D_const_{s}', 0.0)
     outgas.D_const_H2O, outgas.trap_mode = 0.0017, 'none'
@@ -1952,13 +1951,33 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('buffer, other', [('fischer', 'sastre27'), ('sastre27', 'fischer')])
-def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch, buffer, other):
-    """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, whatever the library default."""
-    from proteus.interior_chem import redox
+@pytest.mark.parametrize('buffer, other', [('fischer', 'sastre27'), ('sastre27', 'oneill')])
+def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_config(buffer, other):
+    """The S2 fraction is the CALLIOPE law with ``outgas.iw_buffer``, as in the solve."""
+    cfg = _config(solubility=True)
+    cfg.outgas.iw_buffer = buffer
+    bar = dict.fromkeys(gas_list, 1.0)
+    held = 1e6 * equilibrium_fractions(cfg, bar, 2.0, T_SEAL, 2.0)['S2']
+    assert held == pytest.approx(SolubilityS2(fO2_model=buffer)(1.0, T_SEAL, 2.0), rel=1e-12)
+    assert held != pytest.approx(SolubilityS2(fO2_model=other)(1.0, T_SEAL, 2.0), rel=0.05)
 
-    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
-    law = runpy.run_path(lid_seal.__file__)['_LAW']['S2']
-    held = law(1.0, 1500.0, 2.0)
-    assert held == pytest.approx(SolubilityS2(fO2_model=buffer)(1.0, 1500.0, 2.0), rel=1e-12)
-    assert held != pytest.approx(SolubilityS2(fO2_model=other)(1.0, 1500.0, 2.0), rel=0.05)
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', ['fischer', 'oneill'])
+def test_another_buffer_changes_the_dissolved_nitrogen_at_equal_fo2(buffer):
+    """The N2 law (Dasgupta et al. 2022, Eq. 2) takes the IW offset itself: at equal fO2 and
+    3000 K another buffer multiplies the part dissolved as nitride, all of it at a trace
+    pressure, by exp(1.6 (IW - IW_sastre27)). For oneill this is the 0.22 of the config
+    reference. The S2 law converts the offset, so its fraction does not change."""
+    T, log10_fO2 = 3000.0, -5.0
+    bar = {**dict.fromkeys(gas_list, 1.0), 'N2': 1.0e-14}
+    x, iw = {}, {}
+    for name in ('sastre27', buffer):
+        cfg = _config(solubility=True)
+        cfg.outgas.iw_buffer, iw[name] = name, OxygenFugacity(name)(T)
+        x[name] = equilibrium_fractions(cfg, bar, 1.0, T, log10_fO2 - iw[name])
+    factor = x[buffer]['N2'] / x['sastre27']['N2']
+    assert factor == pytest.approx(np.exp(1.6 * (iw[buffer] - iw['sastre27'])), rel=1e-4)
+    assert x[buffer]['S2'] == pytest.approx(x['sastre27']['S2'], rel=1e-9)
+    if buffer == 'oneill':
+        assert factor == pytest.approx(0.22, abs=0.005)

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from calliope.oxygen_fugacity import OxygenFugacity
+from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 from scipy.constants import gravitational_constant as G
 
 from proteus.interior_chem.redox import IW_BUFFER
@@ -72,6 +72,47 @@ def test_user_constant_below_1000_k_takes_atmodeller_own_iw(T, gap):
     got = _o2_log10_fugacity(_config('user_constant', shift=2.0), {}, T)
     assert got == _own_iw(T, 2.0)
     assert got - _IW(T, 2.0) == pytest.approx(gap, abs=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+@pytest.mark.parametrize('T', [700.0, 999.99, 1000.0, 2500.0, 4000.0])
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_the_fo2_target_takes_the_iw_buffer_of_the_config(source, T, buffer):
+    """The target is ``outgas.iw_buffer`` plus the offset. fischer and oneill hold at every
+    temperature; under user_constant below 1000 K sastre27 and hirschmann, the same fit at
+    1 bar, give way to atmodeller's own buffer."""
+    config = _config(source, shift=2.0)
+    config.outgas.iw_buffer = buffer
+    got = _o2_log10_fugacity(config, {'fO2_shift_IW_mantle': 2.0}, T)
+    same_fit = buffer in ('sastre27', 'hirschmann')
+    own = source == 'user_constant' and T < 1000.0 and same_fit
+    assert got == (_own_iw(T, 2.0) if own else OxygenFugacity(buffer)(T, 2.0))
+    assert same_fit or got not in (_own_iw(T, 2.0), _IW(T, 2.0))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+@pytest.mark.parametrize(
+    'source, T, solved_offset',
+    [('from_O_budget', 2500.0, True), ('user_constant', 900.0, False)],
+)
+def test_the_offset_column_takes_the_iw_buffer_of_the_config(source, T, solved_offset, buffer):
+    """The derived offset plus ``outgas.iw_buffer`` is the O2 activity of the solve. Under
+    user_constant at 900 K fischer and oneill hold the configured offset, so the seeded value
+    stays (a sentinel of 7), while the other two are solved with atmodeller's own buffer."""
+    config = _config(source)
+    config.outgas.iw_buffer, config.outgas.T_floor = buffer, 700.0
+    iw = OxygenFugacity(buffer)
+    own = source == 'user_constant' and buffer in ('sastre27', 'hirschmann')
+    log10_fO2 = _own_iw(T, 2.0) if own else iw(T, 2.0)
+    out = _h_output(T, log10_fO2)
+    row = _row(T, **element_totals(out)) | {'fO2_shift_IW_derived': 7.0}
+    _run(config, row, FakeModel(out))
+    if solved_offset or own:
+        assert row['fO2_shift_IW_derived'] + iw(T) == pytest.approx(log10_fO2, abs=1e-12)
+    else:
+        assert row['fO2_shift_IW_derived'] == 7.0
 
 
 _NON_FINITE = (float('nan'), float('inf'), float('-inf'))

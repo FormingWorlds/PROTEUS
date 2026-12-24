@@ -4303,6 +4303,7 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.interior_struct.zalmoxis.restore_dissolved_target',
     'proteus.orbit.resume.restore_orbit',
     'proteus.outgas.fo2_start.restore_seed',
+    'proteus.outgas.lavatmos.restore_vapour_offset',
     'proteus.outgas.layer_trapping.restore_node_record',
     'proteus.outgas.lid_seal.restore_seal_state',
     'proteus.outgas.wrapper.check_desiccation',
@@ -4311,7 +4312,8 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
 ]
 _RESUME_CALLS = """
     download_sufficient_data require_paleos_tables select_resumable_snapshot
-    restore_dissolved_target restore_seed restore_node_record check_desiccation
+    restore_dissolved_target restore_seed restore_vapour_offset restore_node_record
+    check_desiccation
     restore_seal_state restore_atmos_counts restore_escape_profile restore_tracker_state
     restore_orbit resume_structure_stale init_star init_orbit init_accretion
     restore_accretion_state

@@ -27,6 +27,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 
 from proteus.interior_chem.disproportionation import activity_Fe_metal
 from proteus.interior_chem.redox import (
@@ -114,6 +115,7 @@ def _make_config(
     config.planet.interior_chem.metal_saturation_relaxation = metal_saturation_relaxation
     config.interior_energetics.mixing_length = mixing_length
     config.outgas.T_floor = 700.0  # the outgassing temperature floor default
+    config.outgas.iw_buffer = 'sastre27'
     return config
 
 
@@ -545,6 +547,30 @@ def test_surface_delta_iw_is_eq13_at_1_bar_and_the_outgassing_temperature(caplog
     # distinctness is asserted).
     vals = [results[T][0] for T in (700.0, 2200.0, 3500.0)]
     assert min(abs(x - y) for i, x in enumerate(vals) for y in vals[i + 1 :]) > 0.5
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_the_surface_offset_takes_the_iw_buffer_of_the_config(buffer):
+    """The surface offset plus ``outgas.iw_buffer`` at 1 bar is the Eq 13 fO2 of the melt, so
+    the outgassing converts it back to the same absolute fO2 [log10 bar] with any buffer. The
+    profile at depth stays relative to Hirschmann (2021)."""
+    from proteus.interior_chem.redox import _log10_fO2_surface
+
+    config = _make_config(0.1344)
+    config.outgas.iw_buffer = buffer
+    iw, h21 = OxygenFugacity(buffer), OxygenFugacity('hirschmann')
+    for T in (900.0, 2200.0, 3500.0):
+        interior, hf_row = _make_interior(), {'T_magma': T}
+        update_melt_redox(interior, hf_row, config)
+        state = interior.redox_state
+        absolute = hf_row['fO2_shift_IW_mantle'] + iw(T)
+        assert absolute == pytest.approx(
+            _log10_fO2_surface(state.redox_ratio, T, state.X), abs=1e-12
+        )
+        cell = state.fO2_cell
+        depth = state.log10_fO2_cell[cell] - state.dIW_H21_cell[cell]
+        assert depth == pytest.approx(h21(float(interior.temp[cell])), abs=1e-9)
 
 
 @pytest.mark.physics_invariant

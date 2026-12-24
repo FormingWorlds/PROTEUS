@@ -177,6 +177,7 @@ def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: 
     config = MagicMock()
     config.outgas.module = 'atmodeller'
     config.outgas.fO2_shift_IW = shift
+    config.outgas.iw_buffer = 'sastre27'
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
     config.outgas.solver_atol = 1e-6

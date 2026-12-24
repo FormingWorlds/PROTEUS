@@ -25,10 +25,16 @@ import os
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
-from calliope.oxygen_fugacity import OxygenFugacity
+from calliope.oxygen_fugacity import FO2_MODELS, OxygenFugacity
 
 import proteus.outgas.lavatmos as lavatmos_mod
+from proteus.utils.coupler import (
+    ReadHelpfileFromCSV,
+    WriteHelpfileToCSV,
+    ZeroHelpfileRow,
+)
 from proteus.utils.helper import mol_to_ele
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -234,8 +240,8 @@ def test_run_vapourisation_combines_into_single_composition(tmp_path, monkeypatc
     # outside the tolerance, so the total-pressure factor is really exercised.
     assert abs(hf_row['fO2_vapourise_derived'] - np.log10(1e-6)) > 0.2
 
-    # The IW offset is the same quantity measured against the buffer at T_magma.
-    iw_2000 = OxygenFugacity(model='oneill')(hf_row['T_magma'])
+    # The IW offset is the same quantity measured against outgas.iw_buffer at T_magma.
+    iw_2000 = OxygenFugacity('sastre27')(hf_row['T_magma'])
     assert hf_row['fO2_vapourise_shift_IW_derived'] == pytest.approx(
         np.log10(p_O2) - iw_2000, rel=1e-12
     )
@@ -243,6 +249,27 @@ def test_run_vapourisation_combines_into_single_composition(tmp_path, monkeypatc
     # A 2 bar, 1e-6 VMR O2 atmosphere is many dex more oxidising than IW at
     # 2000 K, so the offset must be positive and large; a sign error would flip it.
     assert hf_row['fO2_vapourise_shift_IW_derived'] > 1.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_the_vapour_offset_takes_the_iw_buffer_of_the_config(tmp_path, monkeypatch, buffer):
+    """The offset of the combined atmosphere plus ``outgas.iw_buffer`` at T_magma is its
+    absolute fO2 [log10 bar], which does not depend on the buffer: 1e-6 of O2 at 2 bar."""
+    (tmp_path / 'input' / 'lava_compositions').mkdir(parents=True)
+    fracs = {'H': 0.0, 'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 0.1, 'Fe': 0.6, 'Mg': 0.3}
+    _install_common_mocks(monkeypatch, fracs, tmp_path)
+    monkeypatch.setattr(
+        lavatmos_mod,
+        'run_lavatmos',
+        _fake_run_lavatmos_factory(pbar=2.0, mu=30.0, co2_vmr=0.5, h2o_vmr=0.4999, o2_vmr=1e-6),
+    )
+    row = _make_hf_row()
+    config = _magma_config(iw_buffer=buffer)
+    lavatmos_mod.run_vapourisation({'output': str(tmp_path)}, config, row, first_iter=True)
+    absolute = row['fO2_vapourise_shift_IW_derived'] + OxygenFugacity(buffer)(row['T_magma'])
+    assert row['fO2_vapourise_derived'] == pytest.approx(np.log10(2.0e-6), rel=1e-12)
+    assert absolute == pytest.approx(row['fO2_vapourise_derived'], abs=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -330,15 +357,15 @@ def test_run_vapourisation_missing_fastchem_output_raises(tmp_path, monkeypatch)
     assert called['status'] is True
 
 
-def _magma_config(t_min=1500.0, melt_comp_name='BSE_palm', fO2_buffer_model='oneill'):
+def _magma_config(t_min=1500.0, melt_comp_name='BSE_palm', iw_buffer='sastre27'):
     """Config stub exposing the outgas.lavatmos fields the vapour step reads."""
     return SimpleNamespace(
         outgas=SimpleNamespace(
             lavatmos=SimpleNamespace(
                 T_min=t_min,
                 melt_comp_name=melt_comp_name,
-                fO2_buffer_model=fO2_buffer_model,
-            )
+            ),
+            iw_buffer=iw_buffer,
         )
     )
 
@@ -545,3 +572,79 @@ def test_run_vapourisation_preserves_noble_gases(tmp_path, monkeypatch):
     )
     assert abs(hf_row['M_vaps'] - (expected_m_vaps + noble_term)) > 0.5 * noble_term
     assert hf_row['M_vaps'] >= 0.0
+
+
+def _stored_vapour_rows(buffer):
+    """Helpfile of 2 rows without rock vapour, 3 with it and 1 crystallised row that carries the
+    columns of the solve before it while T_magma falls; offsets relative to ``buffer``."""
+    T_solve = [3000.0, 2600.0, 2100.0]
+    fO2 = [-4.0, -5.5, -7.25]
+    offset = [f - OxygenFugacity(buffer)(T) for f, T in zip(fO2, T_solve)]
+    rows = [ZeroHelpfileRow() for _ in range(6)]
+    for i, row in enumerate(rows):
+        row |= {'Time': float(i), 'T_magma': [3200.0, 3100.0, *T_solve, 1500.0][i]}
+        k = min(i - 2, 2)
+        if k >= 0:
+            row |= {
+                'fO2_vapourise_derived': fO2[k],
+                'fO2_vapourise_shift_IW_derived': offset[k],
+            }
+    return pd.DataFrame(rows), T_solve
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer', FO2_MODELS)
+def test_a_resume_gives_every_stored_row_the_iw_buffer_of_the_config(tmp_path, caplog, buffer):
+    """A resumed run with offsets from the O'Neill & Eggins (2002) buffer gets the offset from
+    ``outgas.iw_buffer`` in every row, at the T_magma of the solve that the row carries. The
+    absolute fO2 and all other columns keep their bits, 1 log line gives the number of rows and
+    both buffers, and a second resume from the written file changes nothing."""
+    old, T_solve = _stored_vapour_rows('oneill')
+    WriteHelpfileToCSV(str(tmp_path), old)
+    hf = ReadHelpfileFromCSV(str(tmp_path))
+    config = _magma_config(iw_buffer=buffer)
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
+        lavatmos_mod.restore_vapour_offset(config, hf)
+    changed = 0 if buffer == 'oneill' else 4
+    assert [r.getMessage() for r in caplog.records] == (
+        [f'Resume: fO2_vapourise_shift_IW_derived of 4 rows changed from oneill to {buffer}']
+        if changed
+        else []
+    )
+    shift = 'fO2_vapourise_shift_IW_derived'
+    iw = [OxygenFugacity(buffer)(T) for T in (*T_solve, T_solve[-1])]
+    np.testing.assert_allclose(hf[shift][2:] + iw, hf['fO2_vapourise_derived'][2:], atol=1e-12)
+    assert list(hf[shift][:2]) == [0.0, 0.0]
+    pd.testing.assert_frame_equal(
+        hf.drop(columns=shift), old.drop(columns=shift), check_exact=True
+    )
+
+    WriteHelpfileToCSV(str(tmp_path), hf)
+    again = ReadHelpfileFromCSV(str(tmp_path))
+    caplog.clear()
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
+        lavatmos_mod.restore_vapour_offset(config, again)
+    assert not caplog.records
+    pd.testing.assert_frame_equal(again, hf, check_exact=True)
+
+
+def test_a_stored_offset_from_no_known_buffer_is_replaced_and_named_unknown(caplog):
+    """Offsets that no buffer of the installed CALLIOPE gives, here IW+0.3 off every one, are
+    replaced as well, and the log line says that their reference is unknown."""
+    hf, _ = _stored_vapour_rows('oneill')
+    hf.loc[2:, 'fO2_vapourise_shift_IW_derived'] += 0.3
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
+        lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
+    assert 'of 4 rows changed from an unknown buffer to sastre27' in caplog.text
+    total = hf['fO2_vapourise_shift_IW_derived'][2] + OxygenFugacity('sastre27')(3000.0)
+    assert total == pytest.approx(-4.0, abs=1e-12)
+
+
+def test_a_resume_without_rock_vapour_changes_no_offset(caplog):
+    """A run without rock vapour holds 0 in both columns; no row changes and nothing is logged."""
+    hf = pd.DataFrame([ZeroHelpfileRow() | {'T_magma': 2000.0} for _ in range(3)])
+    before = hf.copy()
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.lavatmos'):
+        lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
+    pd.testing.assert_frame_equal(hf, before, check_exact=True)
+    assert not caplog.records
