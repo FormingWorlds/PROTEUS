@@ -262,7 +262,8 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
-- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
+- The dissolved H2O and H2 go into the mantle density, with the tables `PALEOS:H2O` and `Chabrier:H`; CALLIOPE dissolves no H2 (see the note "The wet mantle carries dissolved water and hydrogen" in the [interior configuration reference](../Reference/config/interior.md#zalmoxis-interior_structzalmoxis)). No test follows the dissolved H2 of the structure and of the outgassing over a coupled run.
+- `dry_mantle = false` needs a mantle of 1 silicate: a mixture (a `+` in `mantle_eos`) is refused when the configuration loads.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
