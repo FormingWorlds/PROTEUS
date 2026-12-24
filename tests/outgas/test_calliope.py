@@ -660,8 +660,8 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
     T_magma (above the 700 K floor). 9000 K lies above 8148 K, where the
     fcc-hcp boundary of Hirschmann (2021) Eq 18, evaluated at T unheld, falls
     below 1 bar: a 1 bar buffer on the hcp branch there is 47.6 dex below
-    CALLIOPE's. Guard: the Fischer buffer, CALLIOPE's default before 26.11.8,
-    misses by 0.48 dex at 900 K, 0.21 dex at 3500 K and 1.36 dex at 9000 K."""
+    CALLIOPE's. Guard: the Fischer buffer misses by more than 0.15 dex at each
+    temperature."""
     from calliope.oxygen_fugacity import OxygenFugacity
 
     from proteus.interior_chem import redox
