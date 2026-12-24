@@ -146,7 +146,8 @@ def test_a_repeated_lift_starts_from_the_core_before_the_last_impact():
     remelt_core_module(dict(STRUCT), interior_o, solver, 6100.0, 3123.4)
     lift_core_again(dict(STRUCT, P_cmb=1.2e11), interior_o)
     assert calls == [('T_core', 6100.0), ('S', entropy)]
-    assert interior_o._core_refit_pending['t_pre'] == 5091.0
+    pending = interior_o._core_refit_pending
+    assert (pending['t_pre'], pending['t_new']) == (5091.0, 6100.0)
 
 
 def test_no_lift_is_repeated_without_a_pending_refit():

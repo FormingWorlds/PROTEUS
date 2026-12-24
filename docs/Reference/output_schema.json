@@ -1003,6 +1003,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
         },

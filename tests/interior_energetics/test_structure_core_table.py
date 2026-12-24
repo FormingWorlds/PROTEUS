@@ -216,7 +216,8 @@ def test_the_stored_core_table_is_that_of_the_structure_of_the_row(tmp_path, mon
     ):
         _update_from_refs(dirs, config, row, interior_o, 0.0, 2000.0, 0.9)
     solved_on = solver.call_args.kwargs['core_temperature_arrays']
-    assert solved_on[1][0] == 4300.0  # T_cmb of the row, not the 4000 K of the stored table
+    # the solve starts from T_cmb of the row, not from the 4000 K of the stored table
+    assert solved_on[1][0] == pytest.approx(ROW['T_cmb'], rel=1e-12)
     accepted = case == 'accepted'
     assert interior_o.structure_core_table is (solved_on if accepted else kept)
     assert row['R_int'] == (6.36e6 if accepted else 6.371e6)
