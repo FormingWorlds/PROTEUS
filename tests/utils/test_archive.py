@@ -1138,5 +1138,6 @@ def test_any_stop_in_any_append_keeps_every_file(tmp_path):
 
         archive_mod.extract(str(data_dir), remove_tar=True)
         assert _loose_files(data_dir) == files
+        assert not tar.exists()
 
     check()
