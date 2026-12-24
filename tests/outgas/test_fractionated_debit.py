@@ -323,6 +323,40 @@ def test_graphite_reaches_the_row_through_the_escape_step():
     assert row['C_kg_atm'] == pytest.approx(c_atm - graphite, rel=1e-9)
 
 
+@pytest.mark.physics_invariant
+def test_the_species_totals_of_a_frozen_planet_follow_the_debit():
+    """After a loss of hydrogen the totals of each gas are its mass and moles in the gas and
+    the mantle: H2O and He fall, and O2, which the debit makes from the water, rises.
+
+    The helium total is also an element total, which escape sets, so the debit leaves it.
+    """
+    row = _frozen_row({'H2O': 1.0e19, 'CO2': 1.0e18, 'He': 1.0e16, 'SiO': 1.0e17})
+    mantle_kg = {'H2O': 4.0e19, 'CO2': 2.0e18, 'O2': 0.0, 'He': 0.0}
+    for g in gas_list:
+        kg = row[f'{g}_kg_atm']
+        row[f'{g}_mol_atm'] = kg / eval_gas_mmw(g)
+        if g == 'SiO':  # rock vapour is outside the planet totals
+            row[f'{g}_kg_total'] = row[f'{g}_mol_total'] = 0.0
+            row[f'{g}_mol_atm'] *= 0.9
+            continue
+        row[f'{g}_mol_total'] = (kg + mantle_kg.get(g, 0.0)) / eval_gas_mmw(g)
+        if g not in element_list:
+            row[f'{g}_kg_total'] = kg + mantle_kg.get(g, 0.0)
+    target = {e: row[f'{e}_kg_total'] for e in element_list}
+    target['H'] *= 0.7
+    target['He'] *= 0.5
+    for e, m in plan_frozen_debit(row, target).items():
+        row[f'{e}_kg_total'] = m
+    apply_frozen_debit(row)
+    assert row['SiO_kg_total'] == row['SiO_mol_total'] == 0.0
+    assert row['O2_kg_atm'] > 1.0e18 and row['H2O_kg_atm'] < 0.71e19
+    assert row['He_kg_total'] == pytest.approx(0.5e16, rel=1e-12)
+    for g, held in mantle_kg.items():
+        kg = row[f'{g}_kg_atm'] + held
+        assert row[f'{g}_kg_total'] == pytest.approx(kg, rel=1e-12)
+        assert row[f'{g}_mol_total'] == pytest.approx(kg / eval_gas_mmw(g), rel=1e-12)
+
+
 def test_a_debit_planned_on_another_step_is_discarded_with_a_warning(caplog):
     """A plan left from an earlier step is not applied to this one."""
     import logging

@@ -3209,23 +3209,28 @@ def test_run_crystallized_leaves_an_element_named_total_to_escape():
 
 
 @pytest.mark.unit
-def test_run_crystallized_scales_moles_and_species_totals_only_under_the_seal():
-    """A crystallized mantle with the seal off (the seal refuses freeze_volatiles,
-    so this is every crystallized run) scales the atmospheric masses and leaves the
-    mole columns and species totals as they were; a held step of the seal scales
-    the moles with the masses and debits the species totals by what escaped."""
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seal', [False, True])
+def test_run_crystallized_takes_the_loss_out_of_moles_and_species_totals(seal):
+    """Gas that escapes over a frozen mantle leaves the moles in the gas and both species
+    totals, with the lid seal on or off. What the planet holds is then the gas and the mantle."""
     from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
-    base = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'H2O_kg_atm': 100.0}
-    base.update({'H2O_mol_atm': 5000.0, 'H2O_mol_total': 9000.0, 'H2O_kg_total': 162.0})
-    for seal, keep in ((False, 1.0), (True, 0.9)):
-        row = dict(base)
+    row = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'H2O_kg_atm': 100.0}
+    row.update({'H2O_mol_atm': 5000.0, 'H2O_mol_total': 9000.0, 'H2O_kg_total': 162.0})
+    # Rock vapour is outside the planet totals: its mass is in M_vaps.
+    row.update(
+        {'SiO_kg_atm': 1.0, 'SiO_mol_atm': 20.0, 'SiO_kg_total': 0.0, 'SiO_mol_total': 0.0}
+    )
+    for kg in (90.0, 80.0):
         run_crystallized(_cryst_cfg(seal=seal), row, 1.0)
-        assert row['H2O_kg_atm'] == pytest.approx(90.0, rel=1e-12)
-        assert row['H2O_mol_atm'] == pytest.approx(5000.0 * keep, rel=1e-12)
-        assert row['H2O_mol_total'] == pytest.approx(9000.0 - 5000.0 * (1.0 - keep), rel=1e-12)
-        assert row['H2O_kg_total'] == pytest.approx(162.0 - 100.0 * (1.0 - keep), rel=1e-12)
+        assert row['H2O_kg_atm'] == pytest.approx(kg, rel=1e-12)
+        assert row['H2O_mol_atm'] == pytest.approx(50.0 * kg, rel=1e-12)
+        assert row['H2O_mol_total'] == pytest.approx(4000.0 + 50.0 * kg, rel=1e-12)
+        assert row['H2O_kg_total'] == pytest.approx(62.0 + kg, rel=1e-12)
+        assert row['SiO_kg_atm'] == pytest.approx(0.01 * kg, rel=1e-12)
+        assert row['SiO_kg_total'] == row['SiO_mol_total'] == 0.0
 
 
 @pytest.mark.unit
