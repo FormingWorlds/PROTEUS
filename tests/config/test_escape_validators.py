@@ -147,6 +147,12 @@ def test_dispatcher_settings_are_checked_by_zephyrus_at_load():
     assert el.zephyrus.efficiency == pytest.approx(0.0, abs=1e-15)
     ok = Escape(module='zephyrus', zephyrus=Zephyrus(hydrostatic_levels_max=800))
     assert ok.zephyrus.hydrostatic_levels_max == 800
+    # The text 'false' is true in Python, so only a real bool is taken.
+    for bad in ('false', 0, None, float('nan')):
+        with pytest.raises(ValueError, match='bolometric_limit must be True or False'):
+            Escape(module='zephyrus', zephyrus=Zephyrus(bolometric_limit=bad))
+    off = Escape(module='zephyrus', zephyrus=Zephyrus(bolometric_limit=False))
+    assert off.zephyrus.bolometric_limit is False
 
 
 def test_hill_clamp_frac_rejects_values_outside_unit_interval():

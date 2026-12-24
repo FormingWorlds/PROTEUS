@@ -375,15 +375,13 @@ def test_every_setting_reaches_zephyrus_with_its_own_value():
 
 
 def test_inputs_carry_the_planet_in_si():
-    """The dispatcher inputs are the row's state in SI, with the fluxes floored.
+    """The dispatcher inputs are the row's state in SI, with no flux below 0.
 
     The stellar mass arrives in kg, the age and step in seconds, the
-    bolometric flux from F_ins, the negative interior flux and a zero
-    instellation at the floor, the eccentricity and opacity as given, and the
-    reservoirs without the elements the atmosphere does not hold.
+    bolometric flux from F_ins, a negative interior flux as 0, the eccentricity
+    and opacity as given, and the reservoirs without the elements the atmosphere
+    does not hold.
     """
-    from proteus.escape.dispatcher import F_FLOOR
-
     config = _config(kappa_photo=3e-3)
     row = dict(_row(), eccentricity=0.2, F_int=-4.0, F_ins=0.0, age_star=2.0e8)
     profile, _source = escape_profile(config, row, _atmos(row))
@@ -391,8 +389,9 @@ def test_inputs_carry_the_planet_in_si():
     assert inp.M_star == pytest.approx(M_sun, rel=1e-12)
     assert inp.age == pytest.approx(2.0e8 * 365.25 * 86400.0, rel=1e-12)
     assert inp.dt == pytest.approx(10.0 * 365.25 * 86400.0, rel=1e-12)
-    assert inp.F_bol == pytest.approx(F_FLOOR, rel=1e-12)
-    assert inp.F_int == pytest.approx(F_FLOOR, rel=1e-12)
+    assert (inp.F_bol, inp.F_int) == (0.0, 0.0)
+    lit = escape_inputs(config, dict(row, F_int=3.0, F_ins=4.0e5), profile, 10.0)
+    assert (lit.F_bol, lit.F_int) == (4.0e5, 3.0)
     assert inp.F_xuv == pytest.approx(10.0, rel=1e-12)
     assert inp.e == pytest.approx(0.2, rel=1e-12)
     assert inp.kappa_photo == pytest.approx(3e-3, rel=1e-12)
@@ -686,10 +685,10 @@ def test_the_flag_bits_keep_their_positions():
         'roche_subflag', 'nozzle_saturated', 'nozzle_orbit_averaged', 'nozzle_partial_orbit',
         'near_roche', 't_exo_floored_to_profile_top', 'luminosity_capped', 'k_tide_undefined',
         'split_from_base_composition', 'rock_former_bij', 'substituted_bij',
-        'closure_trace_resolve_failed', 'stale_input',
+        'closure_trace_resolve_failed', 'stale_input', 'energy_limited',
     )  # fmt: skip
     assert FLAG_NAMES[: len(frozen)] == frozen
-    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['stale_input'] == 1 << 34
+    assert FLAG_BITS['base_clamped'] == 1 and FLAG_BITS['energy_limited'] == 1 << 35
     assert FLAG_UNKNOWN_BIT == 1 << 52 and len(FLAG_NAMES) < 52
 
 

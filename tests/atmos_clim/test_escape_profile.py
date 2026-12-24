@@ -119,7 +119,10 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
     ids=['no field', 'text', 'ragged', 'compound', '2-D', 'short', 'masked'],
 )
 def test_a_live_agni_column_without_usable_heat_capacity_is_still_stored(caplog, cp):
-    """The heat capacity only feeds a diagnostic, so its faults never cost escape the column."""
+    """A column without its heat capacity is stored, with a warning.
+
+    Only the energy limit of the escape reads it, and that limit then takes a diatomic gas.
+    """
     p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
     T = np.array([200.0, 250.0, 300.0])
     atm = _agni_atm(p, r, T, {'N2': np.ones(3)})
@@ -130,7 +133,8 @@ def test_a_live_agni_column_without_usable_heat_capacity_is_still_stored(caplog,
     store_escape_profile(live, _config('agni'), {})
     assert live.escape_profile_current is True
     assert set(live.escape_profile) == {'p', 'r', 'T', 'vmr'}
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    warned = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warned) == 1 and 'no usable heat capacity' in warned[0]
     np.testing.assert_allclose(live.escape_profile['T'], T[::-1], rtol=1e-15)
 
 
@@ -377,7 +381,7 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     'cp', [False, 'never written', 'text', 'string', 'compound', 'damaged']
 )
 def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, caplog, cp):
-    """The heat capacity only feeds a diagnostic, so without it the column is complete."""
+    """Without its heat capacity the rest of the column is restored, with a warning."""
     from proteus.atmos_clim.escape_profile import restore_escape_profile
 
     p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
@@ -393,7 +397,8 @@ def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, ca
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
     assert 'cp' not in resumed.escape_profile
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    warned = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warned) == 1 and 'no usable heat capacity' in warned[0]
     np.testing.assert_allclose(resumed.escape_profile['r'], r[::-1], rtol=1e-15)
 
 

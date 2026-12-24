@@ -5253,6 +5253,7 @@ def test_a_helpfile_without_the_escape_diagnostics_resumes_them_as_not_evaluated
         want = -1.0 if key in ESCAPE_NOT_EVALUATED_KEYS else 0.0
         assert loaded[key] == pytest.approx(want, abs=0.0), key
     assert {'esc_regime', 'esc_flags', 'esc_kn_sonic'} <= set(escape_keys)
+    assert {'esc_energy_ratio', 'esc_limit_interior'} <= set(escape_keys)
 
 
 @pytest.mark.unit

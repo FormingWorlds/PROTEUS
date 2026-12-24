@@ -993,11 +993,14 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     step limit, the clamp and the applied loss of the last step are cleared."""
     from types import SimpleNamespace
 
+    from proteus.escape.dispatcher import FLAG_BITS
+
     p = _make_proteus_instance(tmp_path)
     p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
     p.hf_row.update(
         esc_rate_total=1.0e5, esc_rate_H=9.0e4, esc_rate_N=1.0e4, esc_energy_ratio=2.5
     )
+    p.hf_row.update(esc_limit_interior=4.0e4, esc_flags=FLAG_BITS['energy_limited'] + 1.0)
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
     p.desiccated, p.crystallized = desiccated, False
@@ -1010,6 +1013,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
+    assert (p.hf_row['esc_limit_interior'], p.hf_row['esc_flags']) == (0.0, 1.0)
     assert {v for k, v in p.hf_row.items() if k.startswith('esc_rate_')} == {0.0}
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 
