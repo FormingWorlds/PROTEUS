@@ -2,13 +2,13 @@
 
 ## What this page checks
 
-The first 4 cases check how the mixing length sets the heat flux out of the core (`interior_energetics.mixing_length`).
-The last case checks the [radiogenic power](#the-radiogenic-power-is-that-of-the-silicate-earth) of the mantle against a published budget of the Earth.
+This page checks 2 results of the Aragog interior solver: the heat flux out of the core and the radiogenic power of the mantle.
+If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
 
-The mixing length sets how far mantle rock moves before it mixes with its surroundings.
-We check whether heat leaves a hot core under a convecting mantle on meshes of different resolutions.
-If the core loses too little heat, the mantle can cool too fast.
-Each case compares stored fluxes or temperatures with a physical requirement or a reference run.
+The first 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
+The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
+The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
+Each case compares the code with a physical requirement, a reference run or published values.
 The test details give the tolerance and the command to repeat the check.
 
 ### Which settings apply
@@ -40,8 +40,9 @@ Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The 4 mixing-length tests read this file.
 When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
-The radiogenic power test uses `input/dummy.toml` with Aragog and PALEOS v2.
-It takes the structure from Zalmoxis and runs PROTEUS 5 times for about 150 years, each time from another age of the star.
+The radiogenic power test starts from `input/dummy.toml` and uses Aragog with PALEOS v2, a set of equation-of-state tables of the mantle rock.
+It takes the structure from Zalmoxis and runs PROTEUS 5 times for 150 years, each time from another age of the star.
+Each run starts from a molten mantle at 4000 K, with tidal heating off.
 The table lists the 5 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
@@ -253,36 +254,45 @@ The run without the key and the reference run resolve to the same configuration,
 
 **Why this check exists.** The heat of radioactive decay depends on the mass of the silicate, on the amounts of K, Th and U in it, and on the decay data. An interior solver that gives its cells a wrong mass, or applies the amounts at a wrong age, heats the mantle too much or too little. The run shows no error.
 
-**What it tests.** 5 short runs of 1 Earth mass use the Aragog solver and the Zalmoxis structure. They start when the star is 0.1, 1, 2, 3 and 4.5 billion years old. The silicate holds 280 mg/kg of K, 0.0754 mg/kg of Th and 0.020 mg/kg of U at 4.567 billion years, the age of the Earth today. The power `Q_radio_W` of each row must agree with 2 answers from published tables. No number in the answers comes from the PROTEUS source.
+**What it tests.** 5 short runs of 1 Earth mass use the Aragog solver and the Zalmoxis structure. They start when the star is 0.1, 1, 2, 3 and 4.5 billion years (Gyr) old. The mantle of these runs is silicate. It holds 280 mg/kg of K, 0.0754 mg/kg of Th and 0.020 mg/kg of U at 4.567 Gyr, the age of the Earth today. `Q_radio_W` is the radiogenic power of the whole mantle in W. On each row it must agree with 2 answers from published tables. No number in the answers comes from the PROTEUS source.
 
-**How we know the right answer.** Each kilogram of silicate gives the heat
+**How we know the right answer.** Each kilogram of silicate gives the heat $H$ in W kg$^{-1}$:
 
-$$H(t) = \sum_i \frac{C_i X_i N_\mathrm{A}}{m_i}\,\frac{\ln 2}{T_i}\,E_i\,2^{(t_0 - t)/T_i},$$
+$$H(t) = \sum_i \frac{C_i X_i N_\mathrm{A}}{m_i}\,\frac{\ln 2}{T_i}\,E_i\,2^{(t_0 - t)/T_i}.$$
 
-in W kg$^{-1}$. Here $C_i$ is the mass of the element per kilogram of silicate, $m_i$ the molar mass of the element and $N_\mathrm{A}$ the Avogadro constant. $X_i$ is the fraction of its atoms that are nuclide $i$, $T_i$ is the half-life, and $E_i$ is the heat of 1 decay. The neutrinos leave the planet, so $E_i$ does not count their energy. The age is $t$, and the amounts are those at the age $t_0$, 4.567 billion years. The power is $H$ times the silicate mass.
+The sum runs over 4 nuclides: $^{40}$K, $^{232}$Th, $^{235}$U and $^{238}$U. The symbols are:
 
-- The first answer takes all numbers from Table 3 of McDonough et al. (2020)[^cite-mcdonough2020]: amounts, decay data and the silicate mass of the Earth, $4.042 \times 10^{24}$ kg. They give 19.8 TW today for K, Th and U ($1$ TW is $10^{12}$ W). The paper prints 19.9 ± 3.0 TW, which includes a small part from Rb and Sm.
-- The second answer takes the decay data from Table 2 of Ruedas (2017)[^cite-ruedas2017], which PROTEUS uses too. The silicate mass follows by hand: the planet mass, $5.972 \times 10^{24}$ kg, times 1 less the core fraction of 0.325.
+- $C_i$: the mass of the element per kilogram of silicate, in kg/kg.
+- $X_i$: the fraction of the atoms of this element that are nuclide $i$.
+- $m_i$: the molar mass of the element, in kg mol$^{-1}$.
+- $T_i$: the half-life, in s.
+- $E_i$: the heat of 1 decay, in J. It leaves out the energy of the neutrinos, which leave the planet.
+- $N_\mathrm{A}$: the Avogadro constant, in mol$^{-1}$.
+- $t$: the age of the star, in s. $C_i$ and $X_i$ are the values at the age $t_0$, 4.567 Gyr.
 
-The first answer is independent of PROTEUS but uses other data, so its limit is 2 %. The second has the same data and finds smaller errors. Its limit is 0.3 %, the largest error of the planet mass that PROTEUS accepts from the structure solve.
+The power is $H$ times the silicate mass.
+
+- The **published budget** takes all numbers from Table 3 of McDonough et al. (2020)[^cite-mcdonough2020]: amounts, decay data and the silicate mass of the Earth, $4.042 \times 10^{24}$ kg. They give 19.8 TW today for K, Th and U (1 TW is $10^{12}$ W). The paper prints 19.9 ± 3.0 TW, which includes a small part from Rb and Sm. This answer uses other decay data than PROTEUS and another mass, so its limit is 2 %.
+- The **hand calculation** takes the decay data from Table 2 of Ruedas (2017)[^cite-ruedas2017], which PROTEUS uses too. Its silicate mass is the planet mass, $5.972 \times 10^{24}$ kg, times 1 less the core mass fraction of 0.325. With the same decay data it finds smaller errors, so its limit is 0.3 %. This is more than the error of the mantle mass in these runs, 0.02 %. It is less than the change from any of the 4 wrong formulas in the test. The smallest of them, 0.4 %, comes from the atom fraction of $^{40}$K in place of its mass fraction.
 
 **Why it matters.** Radiogenic heat slows the cooling of the mantle. The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) also compares the heat that the planet loses with the heat that decay supplies. A wrong power changes the cooling rate and the time at which this balance is reached.
 
 ![Radiogenic power against the age of the star, and the difference of PROTEUS to the 2 answers](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
 ![Radiogenic power against the age of the star, and the difference of PROTEUS to the 2 answers](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
 
-**How to read the plot.** The upper panel shows the power in TW against the age of the star. The line is the answer from McDonough et al. (2020), and the circles are the last rows of the 5 runs. The diamond with the error bar is the value that the paper prints for today.
-The lower panel shows by how many per cent PROTEUS differs from each answer. Circles compare with McDonough et al. (2020) and must lie between the 2 outer lines. Squares compare with the hand calculation and must lie between the 2 inner lines.
-The circles fall from 1.6 % at 0.1 billion years to 0.3 % at 4.5 billion years, while the squares stay at 0.
+**How to read the plot.** The upper panel shows the power in TW against the age of the star. The line is the published budget, and the circles are the last rows of the 5 runs. The diamond with the error bar is the value that the paper prints for today.
+The lower panel shows by how many per cent PROTEUS differs from each answer, on the row of each run with the largest difference. Circles compare with the published budget and must lie between the 2 outer lines. Squares compare with the hand calculation and must lie between the 2 inner lines.
+The circles fall from 1.6 % at 0.1 Gyr to 0.3 % at 4.5 Gyr. The squares lie on 0, because the largest difference is only 0.02 %.
 
-**Known limit.** The papers use different half-lives of $^{40}$K: 1.248 billion years in Ruedas (2017) and 1.262 billion years in McDonough et al. (2020). With the shorter half-life, more of the $^{40}$K decays per year, and more of it was there in the past. This is why PROTEUS lies above McDonough et al. (2020), most of all at early ages.
-The test cannot find an error in a number that both papers share. It compares the total power, not where in the mantle the heat is released. The mantle of these runs holds almost no water.
+**Known limit.** The papers use different half-lives of $^{40}$K: 1.248 Gyr in Ruedas (2017) and 1.262 Gyr in McDonough et al. (2020). With the shorter half-life, more of the $^{40}$K decays per year, and more of it was there in the past. This is the main reason why PROTEUS lies above the published budget at early ages: it gives +1.8 % at 0.1 Gyr. At 4.5 Gyr it gives only +0.2 %. The half-life of $^{232}$Th then gives +0.3 %, and the smaller silicate mass gives -0.3 % at every age.
+The test cannot find an error in a number that both papers share. It compares the total power, not where in the mantle the heat is released. In 150 years the power hardly changes, so another test checks the decay within a run. The mantle of these runs holds almost no water, so the test does not cover a wet mantle.
 
 ??? info "Test details"
     - Reference: McDonough et al. (2020), Table 3, and Ruedas (2017), Table 2, with the formula above.
     - Tolerance: 2 % to McDonough et al. (2020) and 0.3 % to the hand calculation, on each row of each run.
     - Test id: `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth`
     - Command: `pytest tests/integration/test_slow_radiogenic_power.py --validation-plots`
+    - Related checks: `F_radio` times $4\pi R^2$ gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

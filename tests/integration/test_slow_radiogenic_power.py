@@ -6,7 +6,7 @@ of 1 Earth mass start at different ages of the star. Invariant: the power is the
 times the heat of the decays per kilogram, at the age of the star. Both answers come from
 published tables, and no number in them is read from PROTEUS.
 
-The runs follow each other in 1 process: about 13 min locally (macOS, M-series).
+The runs follow each other in 1 process: about 15 min locally (macOS, M-series).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from helpers import PROTEUS_ROOT
+from scipy.constants import N_A, Julian_year, eV
 
 from proteus import Proteus
 from proteus.config._interior import default_rtol
@@ -21,16 +22,17 @@ from proteus.config._interior import default_rtol
 pytest.importorskip('aragog')
 pytest.importorskip('zalmoxis')
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 AGES = (0.1, 1.0, 2.0, 3.0, 4.5)  # age of the star at the start of each run [Gyr]
 TODAY = 4.567  # age at which the amounts apply [Gyr]
 AMOUNT = {'K': 2.80e-4, 'Th': 7.54e-8, 'U': 2.00e-8}  # McDonough et al. (2020), Table 3 [kg/kg]
-CORE_FRACTION = 0.325
+CORE_FRACTION = 0.325  # core mass fraction of the runs
 PAPER_MASS = 4.042e24  # silicate Earth, McDonough et al. (2020), Table 3 [kg]
 HAND_MASS = (1 - CORE_FRACTION) * 5.972e24  # mantle of the runs [kg]
 PAPER_RTOL = 0.02  # the two data sets and masses differ by up to 1.57 % at these ages
-HAND_RTOL = 3e-3  # error of the structure mass that the coupling accepts
+# Between the 0.02 % that the structure mass misses in these runs and the smallest fault, 0.4 %.
+HAND_RTOL = 3e-3
 
 # Per nuclide: element, atom fraction, molar mass of the element [g/mol], half-life [Gyr], heat
 # per decay without neutrinos [MeV], and the energy of the neutrinos [MeV].
@@ -49,7 +51,10 @@ RUEDAS = (  # Ruedas (2017), Table 2; the neutrino energies are those of McDonou
 
 
 def _heating(nuclides, age, neutrinos=0.0):
-    """Radiogenic heating per kilogram of silicate, sum of C X N_A / M * ln 2 / T * E * 2^dt/T.
+    """Radiogenic heating per kilogram of silicate.
+
+    The sum of ``C X N_A / M * ln 2 / T * E * 2**((TODAY - age) / T)`` over the nuclides, with
+    ``C`` the amount of the element and ``X``, ``M``, ``T``, ``E`` the columns of the table.
 
     Parameters
     ----------
@@ -65,12 +70,11 @@ def _heating(nuclides, age, neutrinos=0.0):
     float or np.ndarray
         Heating [W/kg].
     """
-    joule, year = 1.602176634e-13, 365.25 * 86400  # [J/MeV], [s]
     return sum(
         AMOUNT[element]
-        * (fraction * 6.02214076e23 / (molar_mass * 1e-3))
-        * (np.log(2) / (half_life * 1e9 * year))
-        * ((heat + neutrinos * lost) * joule)
+        * (fraction * N_A / (molar_mass * 1e-3))
+        * (np.log(2) / (half_life * 1e9 * Julian_year))
+        * ((heat + neutrinos * lost) * 1e6 * eV)
         * np.exp2((TODAY - age) / half_life)
         for element, fraction, molar_mass, half_life, heat, lost in nuclides
     )
@@ -78,15 +82,10 @@ def _heating(nuclides, age, neutrinos=0.0):
 
 def _run(output_dir, age):
     """Run 150 yr of a molten 1 Earth mass planet from ``age`` [Gyr]; return the helpfile."""
-    from proteus.utils.data import download_sufficient_data
-
-    text = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
-    patched = text.replace('path = "auto"', f'path = "{output_dir}"', 1)
-    assert patched != text, 'dummy config no longer carries the auto output path'
-    path = output_dir.parent / f'{output_dir.name}.toml'
-    path.write_text(patched)
-    runner = Proteus(config_path=path)
+    runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     config = runner.config
+    config.params.out.path = str(output_dir)
+    runner.init_directories()
     config.star.age_ini = age
 
     interior = config.interior_energetics
@@ -104,7 +103,7 @@ def _run(output_dir, age):
 
     planet = config.planet
     planet.temperature_mode, planet.tsurf_init = 'isothermal', 4000.0
-    # Traces of volatiles only, so that the mantle is silicate.
+    # Traces of volatiles only [ppmw], so that the mantle is silicate.
     planet.elements.H_budget, planet.elements.C_budget = 10.0, 10.0
     planet.elements.N_budget, planet.elements.S_budget = 1.0, 10.0
 
@@ -114,19 +113,12 @@ def _run(output_dir, age):
     params.stop.time.minimum, params.stop.time.maximum = 0.0, 150.0
     params.stop.iters.minimum, params.stop.iters.maximum = 1, 50
     params.out.plot_mod, params.out.archive_mod = None, 'none'
-    params.offline = False
-    try:
-        download_sufficient_data(config)
-    except OSError:
-        pass  # offline: the missing file raises FileNotFoundError later
-    finally:
-        params.offline = True
-    runner.start(resume=False, offline=True)
+    runner.start(resume=False)
     return runner.hf_all
 
 
 def _figure(age, power, paper_error, hand_error):
-    """Power against age with the paper as the line, and the differences with their limits."""
+    """Power [W] against age [Gyr], and its differences [fraction] to both answers."""
     import matplotlib.pyplot as plt
 
     fig, (top, low) = plt.subplots(
@@ -139,25 +131,13 @@ def _figure(age, power, paper_error, hand_error):
     today = {'fmt': 'D', 'color': 'C2', 'mfc': 'none', 'capsize': 4}
     top.errorbar(TODAY, 19.9, 3.0, label='printed there for today', **today)
     top.plot(age, np.round(power / 1e12, 1), 'o', color='C1', mfc='none', label='PROTEUS')
-    low.plot(
-        age,
-        np.round(100 * paper_error, 2),
-        'o',
-        color='C0',
-        mfc='none',
-        label='published budget',
-    )
-    low.plot(
-        age,
-        np.round(100 * hand_error, 2),
-        's',
-        color='C3',
-        mfc='none',
-        label='hand calculation',
-    )
-    for limit, color in ((PAPER_RTOL, 'C0'), (HAND_RTOL, 'C3')):
-        for sign in (-1, 1):
-            low.axhline(sign * 100 * limit, color=color, lw=0.8)
+    for error, limit, marker, color, label in (
+        (paper_error, PAPER_RTOL, 'o', 'C0', 'published budget'),
+        (hand_error, HAND_RTOL, 's', 'C3', 'hand calculation'),
+    ):
+        low.plot(age, np.round(100 * error, 1), marker, color=color, mfc='none', label=label)
+        for bound in (-100 * limit, 100 * limit):
+            low.axhline(bound, color=color, lw=0.8)
     top.set(ylabel='power [TW]', ylim=(0, None))
     low.set(xlabel='age of the star [Gyr]', ylabel='difference [%]')
     fig.canvas.draw()
@@ -192,7 +172,8 @@ def test_the_radiogenic_power_is_that_of_the_silicate_earth(
     wrong = {
         'neutrinos': _heating(RUEDAS, ages, neutrinos=1.0),
         'planet mass': hand / (1 - CORE_FRACTION),
-        'start of the run': _heating(RUEDAS, TODAY) * np.ones(ages.size),
+        'start of the run': _heating(RUEDAS, TODAY),
+        # 39.9640 g/mol is 40K, so this reads its atom fraction as a mass fraction.
         'atom fraction of 40K': hand + _heating(RUEDAS[:1], ages) * (39.0983 / 39.9640 - 1),
     }
     for name, heating in wrong.items():
@@ -201,7 +182,7 @@ def test_the_radiogenic_power_is_that_of_the_silicate_earth(
     plotted = []
     for age in AGES:
         rows = _run(tmp_path / f'start_{age}', age)
-        assert len(rows) >= 5 and rows['Time'].iloc[-1] >= 100.0
+        assert len(rows) >= 5 and rows['Time'].iloc[-1] == pytest.approx(150.0)
         power = rows['Q_radio_W'].to_numpy()
         now = age + rows['Time'].to_numpy() * 1e-9
         paper_error = power / (_heating(MCDONOUGH, now) * PAPER_MASS) - 1
@@ -210,7 +191,8 @@ def test_the_radiogenic_power_is_that_of_the_silicate_earth(
             record_property(f'{name}_{age}', np.round(100 * error, 4).tolist())
         np.testing.assert_allclose(paper_error, 0.0, atol=PAPER_RTOL)
         np.testing.assert_allclose(hand_error, 0.0, atol=HAND_RTOL)
-        plotted.append((power[-1], paper_error[-1], hand_error[-1]))
+        largest = (error[np.argmax(np.abs(error))] for error in (paper_error, hand_error))
+        plotted.append((power[-1], *largest))
     validation_plot(
         lambda: _figure(ages, *np.array(plotted).T), 'interior_energetics_radiogenic_power'
     )

@@ -46,7 +46,7 @@ For a rigid layer of thickness $L$, they estimate the compaction time as $\eta_s
 
 ## Node masses
 
-The node masses are Aragog's cell masses, rescaled so that they sum to $M_\mathrm{mantle}$, the mass the melt concentrations of the chemistry refer to. Aragog writes each cell mass as its current density times a fixed volume, and that sum grows past the mantle mass as the mantle cools.
+The node masses are Aragog's cell masses, rescaled so that they sum to $M_\mathrm{mantle}$, the mass the melt concentrations of the chemistry refer to. Aragog writes each cell mass as the density of the structure times the cell volume.
 
 ## Trapped mass check
 

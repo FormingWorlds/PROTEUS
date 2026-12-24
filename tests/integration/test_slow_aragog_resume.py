@@ -259,10 +259,10 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs):
     The orbit supplies tidal rates, but tidal heating is disabled.
     With no surface lid, the total source is entirely radiogenic.
     The initial structure solve can change the radius after the interior step.
-    At the first common age after restart the radiogenic rates in W/kg must agree.
+    At the first common age after restart the powers must agree.
     """
     first = np.flatnonzero(resume_runs['ctrl']['Time'] > resume_runs['t_seam'])[0]
-    specific_power = []
+    after_restart = []
     for name in ('ctrl', 'restored', 'fd'):
         rows = resume_runs[name]
         np.testing.assert_array_equal(
@@ -280,10 +280,10 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs):
         assert rows['Time'].iloc[first] == pytest.approx(
             resume_runs['ctrl']['Time'].iloc[first]
         )
-        specific_power.append(power[first] / mass[first])
+        after_restart.append(power[first])
 
-    # The gradient can change cell mass, but not decay at the same age.
-    np.testing.assert_allclose(specific_power[1:], specific_power[0], rtol=1e-12, atol=0)
+    # A restart changes neither the cell masses nor the decay at the same age.
+    np.testing.assert_allclose(after_restart[1:], after_restart[0], rtol=1e-12, atol=0)
 
 
 @pytest.mark.slow

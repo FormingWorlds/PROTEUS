@@ -126,10 +126,8 @@ def layer_profiles(hf_row: dict, interior_o) -> dict | None:
 def _node_masses(hf_row: dict, interior_o, r_basic, n: int) -> np.ndarray | None:
     """Node masses [kg] that sum to the mantle mass, or ``None``.
 
-    The solver's staggered masses are its density times a fixed node volume,
-    which grows as the mantle cools and no longer sums to ``M_mantle``. Their
-    shares are kept and rescaled to ``M_mantle``, the mass the melt
-    concentrations of the chemistry refer to.
+    The shares of the solver's staggered masses are kept and rescaled to
+    ``M_mantle``, the mass the melt concentrations of the chemistry refer to.
     """
     mass = np.asarray(getattr(interior_o, 'mass', None), dtype=float).ravel()
     if mass.size != n or not np.all(np.isfinite(mass)) or np.any(mass <= 0.0):

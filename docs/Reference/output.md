@@ -1351,17 +1351,19 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
 Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
 The heated mass of a full shell is its density times its volume.
-In Aragog this is the density of the structure, so the shells add up to `M_mantle`.
+In the standard Aragog solver this is the density of its structure mesh. It does not change with the entropy, so each shell keeps its mass until the mesh changes.
 With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
 
-The experimental direct JAX runner (`AragogJAXRunner`) holds the radiogenic heating rate constant at its value at the start of each step.
+The experimental direct JAX runner (`AragogJAXRunner`) takes the shell masses from the density at the current entropy.
+It holds the radiogenic heating rate constant at its value at the start of each step.
 It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
 The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
 
 #### Heat fluxes on resume
 
 The last saved row of an older Aragog run can use the structure model's mantle mass for `F_radio` and full cells for `F_tidal` even with a lid.
+A row of an Aragog release that took the shell masses from the density at the current entropy can also have other values of both fluxes.
 An older SPIDER row can use the shell masses in its JSON field `mass_s` for both fluxes.
 The first new row uses the heated masses described above.
 With `interior_energetics.heat_tidal = false`, a saved Aragog row can still contain a nonzero `F_tidal`.
