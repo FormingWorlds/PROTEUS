@@ -278,13 +278,14 @@ def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize('same_generator', [True, False])
+@pytest.mark.parametrize('option', ['debye893', 'paleos'])
 def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
-    tmp_path, monkeypatch, caplog, same_generator
+    tmp_path, monkeypatch, caplog, same_generator, option
 ):
     """Tables rebuilt for a new planet mass carry the option of the process; when their
     generator is another one, a warning says that the solidus can change."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    monkeypatch.setattr(zmod, 'selected_brg_entropy', lambda: 'paleos')
+    monkeypatch.setattr(zmod, 'selected_brg_entropy', lambda: option)
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
     old = key if same_generator else key.partition('_gen=')[0] + MAIN_GEN
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
@@ -294,7 +295,8 @@ def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
             tmp_path, monkeypatch, resume=True, mass_tot=1.2
         )
     bounds.assert_called_once()
-    assert (run_eos / '.cache_info.txt').read_text() == new_key and '_brg' not in new_key
+    assert (run_eos / '.cache_info.txt').read_text() == new_key
+    assert ('_brg=debye893' in new_key) is (option == 'debye893')
     assert ('another table generator' in caplog.text) is not same_generator
 
 
@@ -358,11 +360,16 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
             )
         call = state.call_args.kwargs
         points = [(10**9.5, 1000.0), (10**10.5, 1000.0), (10**11.3, 10**3.4)]
+        points += [(10**10.5, 10**3.3), (10**10.75, 10**3.15)]
         names = ('nabla_ad_func', 'cp_silicate_func', 'cp_iron_func')
         found[option] = np.array([[call[name](p, t) for p, t in points] for name in names])
-    np.testing.assert_allclose(found['paleos'], [3 * [0.2], 3 * [1100.0], 3 * [1100.0]])
+    np.testing.assert_allclose(found['paleos'], [5 * [0.2], 5 * [1100.0], 5 * [1100.0]])
     gradient, heat, iron = found['debye893'] / found['paleos']
-    np.testing.assert_allclose(gradient * heat, 1.0, rtol=1e-12)
+    np.testing.assert_allclose((gradient * heat)[:4], 1.0, rtol=1e-12)
+    # The shift depends on temperature only: linear in log T between 2 nodes.
+    for value in (gradient, heat):
+        assert value[4] == pytest.approx((value[1] + value[3]) / 2, rel=1e-9)
+        assert abs(value[1] / value[3] - 1) > 1e-3
     np.testing.assert_allclose(iron, 1.0, rtol=1e-12)
     assert heat[0] == pytest.approx(1.0, rel=1e-12)
     assert 1.005 < heat[1] < 1.02 and 1.0005 < heat[2] < heat[1]
