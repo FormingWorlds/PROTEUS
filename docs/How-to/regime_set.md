@@ -49,6 +49,14 @@ with the prescribed spectrum and short stop rules. Cases 5 and 22 use
 atmodeller. The other cases use CALLIOPE. Add `--positive` to both commands
 for the IW+6 variant of case 22. Its usual value is IW-6.
 
+CHILI cases 1, 2 and 7 have columns that start at 0.0001 bar. They set the
+[transparent limit](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent)
+`atmos_clim.agni.psurf_thresh` to 0.1 bar, because AGNI refuses the default
+of 0.0001 bar for such a column. The other numbered cases use the default.
+
+Case 19 solves the tides raised by the star with the `solid1d-relax` solver of
+[Obliqua](../Reference/config/star_orbit.md#obliqua-tides-orbitobliqua). It has no separate fluid tide.
+
 CHILI cases 1, 2 and 7 keep oxygen fugacity fixed. The other numbered
 cases use the initial chemistry at the specified oxygen fugacity to set
 the oxygen budget. The fugacity can then change. Case 0 takes its oxygen

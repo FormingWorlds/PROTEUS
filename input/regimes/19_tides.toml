@@ -1,4 +1,4 @@
-config_version = "3.3"
+config_version = "3.4"
 
 [star]
 module = "mors"
@@ -6,7 +6,7 @@ mass = 0.273
 age_ini = 0.01
 
 [orbit]
-module = "lovepy"
+module = "obliqua"
 instellation_method = "distance"
 semimajoraxis = 0.0486
 eccentricity = 0.098
@@ -83,6 +83,10 @@ mushy_upper = 0.99
 tracks = "spada"
 rot_pcntle = 50.0
 spectrum_source = "phoenix"
+
+[orbit.obliqua]
+module_solid = "solid1d-relax"
+module_fluid = "none"
 
 [planet.elements]
 H_mode = "ppmw"

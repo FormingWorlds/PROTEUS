@@ -1,4 +1,4 @@
-config_version = "3.3"
+config_version = "3.4"
 
 [star]
 module = "mors"
@@ -131,6 +131,7 @@ real_gas = true
 dx_max = 15.0
 max_steps = 70
 perturb_all = true
+psurf_thresh = 0.1  # CHILI value; AGNI refuses the default at p_top = 1e-4 bar
 conduction = false
 
 [escape.zephyrus]
