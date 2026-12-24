@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.outgas.calliope import calc_surface_pressures
+from proteus.utils.constants import noble_gases, vol_list
 from tests.outgas._calliope_helpers import (  # noqa: F401
     _cold_start_config,
     _restore_global_rng,
@@ -212,3 +213,27 @@ def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path)
     assert limits == [cfg.outgas.calliope.nguess]
     assert (tmp_path / 'status').read_text().split()[0] == '27'
     assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('stored', ['no gas', 'no S', 'no H', 'only H2 and H2S at 0 bar'])
+def test_a_gas_returns_when_its_elements_come_back(stored):
+    """A gas at 0 bar in the row before takes part in the solve once the planet holds its
+    elements: the pressures are those of a solve that knows no earlier row."""
+    config = _cold_start_config()
+    config.outgas.fO2_shift_IW = -2.0
+    full = _surface_pressure_hf_row() | {'Phi_global': 0.0, 'T_magma': 1600.0}
+    full |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
+    calc_surface_pressures({}, config, full)
+    gone = {
+        'no gas': vol_list,
+        'no S': [s for s in vol_list if 'S' in s],
+        'no H': [s for s in vol_list if 'H' in s],
+        'only H2 and H2S at 0 bar': ['H2', 'H2S'],
+    }[stored]
+    again = full | {'Time': 1.0e6} | {f'{s}_bar': 0.0 for s in gone}
+    calc_surface_pressures({}, config, again)
+    bars = {s: full[f'{s}_bar'] for s in vol_list}
+    assert min(bars[s] for s in vol_list if s != 'O2') > 0.0 and bars['H2'] > 10.0
+    assert {s: again[f'{s}_bar'] for s in vol_list} == pytest.approx(bars, rel=1e-4, abs=0.0)
+    assert again['atm_kg_per_mol'] == pytest.approx(full['atm_kg_per_mol'], rel=1e-4)
