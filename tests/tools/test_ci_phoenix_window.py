@@ -251,11 +251,13 @@ def test_main_prunes_the_config_grid(tool, tmp_path, monkeypatch):
     assert not list(base.glob('*.zip'))
 
 
-def test_setup_step_runs_the_tool_on_linux():
-    """The full-data step of setup-proteus calls the tool on Linux runners."""
+def test_setup_step_runs_the_tool_on_each_runner():
+    """The full-data step of setup-proteus calls the tool on Linux and on macOS: the coupled
+    MORS and ZEPHYRUS test runs on both and reads PHOENIX files."""
     text = (ROOT / '.github' / 'actions' / 'setup-proteus' / 'action.yml').read_text()
     step = text.split('- name: Download full integration data', 1)[1].split('- name:', 1)[0]
-    call = r'^\s+if \[ "\$RUNNER_OS" = Linux \]; then python tools/ci_phoenix_window\.py'
-    call += r' 2>&1 \| tee -a "\$RUNNER_TEMP/fwl-download\.log"; fi$'
+    call = r'^ {8}python tools/ci_phoenix_window\.py'
+    call += r' 2>&1 \| tee -a "\$RUNNER_TEMP/fwl-download\.log"$'
     assert re.search(call, step, re.M)
     assert 'set -euo pipefail' in step
+    assert 'RUNNER_OS' not in step
