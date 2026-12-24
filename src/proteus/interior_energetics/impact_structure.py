@@ -29,7 +29,7 @@ IMPACT_T_RTOL = 5.0e-3
 IMPACT_MAX_SOLVES = 3
 
 
-def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t) -> tuple:
+def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t):
     """Evaluate the Aragog state on the structure of the row, without a time step.
 
     The structure update of the next interior solve runs on a copy of the solver: it builds the
@@ -48,10 +48,8 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t) -> 
 
     Returns
     -------
-    trial : Interior_t
-        Copy of ``interior_o`` with the copied solver on the structure of the row.
-    out : aragog.solver.entropy_solver.SolverOutput
-        State of this solver.
+    aragog.solver.entropy_solver.SolverOutput
+        State of the copied solver on the structure of the row.
     """
     from proteus.interior_energetics.aragog import AragogRunner
     from proteus.interior_energetics.wrapper import evaluate_molten_state
@@ -62,7 +60,7 @@ def state_on_structure(config: Config, hf_row: dict, interior_o: Interior_t) -> 
     AragogRunner._apply_structure_update(config, dict(hf_row), trial, dt=0.0)
     out = evaluate_molten_state(solver, hf_row)
     AragogRunner._store_profiles(interior_o, out)
-    return trial, out
+    return out
 
 
 def follow_structure(config: Config, hf_row: dict, interior_o: Interior_t) -> None:
@@ -96,14 +94,13 @@ def settle_structure_after_impact(
 
     Called after the re-melt, for the Aragog interior on a Zalmoxis structure. There is at
     least one new solve, because the core of the impact solve has the temperature from before
-    the impact. The solves end when the temperatures that the last one used in the mantle and
-    at the top of the core agree with the interior on the solved structure
-    (``IMPACT_T_RTOL``). One solve is repeated once where its core lies past the core
-    temperature table. The state after the impact is the reference of the structure-update
-    triggers.
+    the impact. The solves end when the temperatures that the last one used, in the mantle and
+    at the top of the core, are within ``IMPACT_T_RTOL`` of the interior on the solved
+    structure. This state is then the reference of the structure-update triggers.
 
-    A failed solve keeps the last accepted structure. With structure updates on, the next time
-    step solves again; without them the run stops, as nothing would correct the structure.
+    A failed solve keeps the structure before it. With structure updates on,
+    ``struct_ref_T_magma`` = 0 in the row makes the structure update of the next time step call
+    this function again; without them the run stops, as nothing would correct the structure.
 
     Parameters
     ----------
@@ -112,15 +109,16 @@ def settle_structure_after_impact(
     config : Config
         Model configuration.
     hf_row : dict
-        Current helpfile row, after the re-melt; the structure columns, ``M_mantle`` and the
-        columns of the melt state change in place.
+        Current helpfile row, after the re-melt; the structure columns, ``M_mantle``, the
+        columns of the melt state and the ``struct_ref_*`` columns change in place.
     interior_o : Interior_t
-        Interior state after the re-melt; its profiles move to the final structure.
+        Interior state after the re-melt; its profiles and its rheology move to the final
+        structure.
 
     Returns
     -------
     bool
-        True when the structure has the temperature of the interior.
+        False, with nothing changed, for other interior or structure modules.
 
     Raises
     ------
@@ -149,16 +147,19 @@ def settle_structure_after_impact(
         hf_row['M_mantle'] = hf_row['M_int'] - hf_row['M_core']
         update_planet_mass(hf_row)
         lift_core_again(hf_row, interior_o)
-        write_melt_state(config, hf_row, *state_on_structure(config, hf_row, interior_o))
+        out = state_on_structure(config, hf_row, interior_o)
+        write_melt_state(config, hf_row, interior_o, out)
+        interior_o.update_rheology(config=config, dirs=dirs)
 
-    hf_row['struct_ref_T_magma'] = 0.0  # no accepted structure: a failed solve is repeated
+    hf_row['struct_ref_time'] = hf_row['Time']  # the solves below do not start a repeat
     evaluate()
     for n_solve in range(1, IMPACT_MAX_SOLVES + 1):
         update_structure_from_interior(dirs, config, hf_row, interior_o, force=True)
         if interior_o.structure_stale:
             if config.interior_struct.zalmoxis.update_interval > 0:
-                log.warning('    no new solve after the impact: the next step solves again')
-                return False
+                hf_row['struct_ref_T_magma'] = 0.0
+                log.warning('    no structure after the impact: the next step solves again')
+                return True
             miss = f'solve {n_solve} failed, and this run has no structure updates'
             break
         evaluate()

@@ -430,16 +430,19 @@ def test_cells_hotter_than_the_molten_adiabat_raise_the_radius(monkeypatch, tmp_
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('good_solves', [0, 1, 2])
-@pytest.mark.parametrize('resume', [False, True])
+@pytest.mark.parametrize(
+    'interval', [{'update_min_interval': 1.0e6}, {'update_interval': 50.0}], ids=['min', 'max']
+)
 def test_after_a_failed_solve_the_next_time_settles_the_structure(
-    monkeypatch, tmp_path, resume, good_solves
+    monkeypatch, tmp_path, interval, good_solves
 ):
     """When solve 1, 2 or 3 after an impact fails, the structure before it stays with its file and
     its state. Each later time tries again, at a mantle state that starts no trigger and within
-    the smallest update interval, until the structure meets the same limits as without a failure.
-    A resume knows only the row: the flag of the failed solve can be lost with its file."""
+    the smallest update interval, until the structure meets the same limits as without a failure;
+    past the largest interval, no ordinary solve follows. The row alone holds the request, as the
+    flag of the failed solve can be lost with its file at a resume."""
     monkeypatch.setattr(im, 'IMPACT_T_RTOL', 8.0e-4)  # f = 0.3 then takes 3 solves
-    run = ToyRun(monkeypatch, tmp_path, 0.3, update_min_interval=1.0e6)
+    run = ToyRun(monkeypatch, tmp_path, 0.3, **interval)
     run.volatiles = 5.0e22
     run.good_solves = good_solves
     run.impact()
@@ -452,21 +455,20 @@ def test_after_a_failed_solve_the_next_time_settles_the_structure(
     assert run.interior.zalmoxis_fail_count == 1  # not twice at one time
 
     row['Time'] += 100.0
-    if resume:
-        run.interior.structure_stale = False
-        run.interior.structure_core_table = None
     run.update()
     assert run.interior.zalmoxis_fail_count == 2 and row['R_int'] == r_kept
+    run.interior.structure_stale, run.interior.structure_core_table = False, None
     run.good_solves = np.inf
     row['Time'] += 100.0
     run.update()
     assert run.interior.structure_stale is False
+    assert len(run.solves) == max(3, good_solves + 1)
     assert im.temperature_misfit(run.out, run.interior) <= 8.0e-4
     assert row['R_int'] == pytest.approx(run.reference(run.S_after)['R_int'], rel=2e-3)
     assert row['M_mantle'] == pytest.approx(row['M_int'] - row['M_core'], rel=1e-12)
     assert row['struct_ref_T_magma'] == row['T_magma'] > 0.0
     settled = len(run.solves)
-    row['Time'] += 100.0
+    row['Time'] += 10.0
     run.update()
     assert len(run.solves) == settled  # the settled structure is the reference
 
