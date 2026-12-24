@@ -56,6 +56,11 @@ def last_intent_per_loop(log_text: str) -> dict[int, str]:
     return last
 
 
+def last_converged_row(converged: np.ndarray) -> np.ndarray:
+    """Index of the last converged row up to each row, -1 before the first one."""
+    return np.maximum.accumulate(np.where(converged, np.arange(len(converged)), -1))
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
@@ -169,17 +174,16 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     filled = [r for r in FILLED_LOOPS if r < len(rows)]
     carried = np.flatnonzero(rows['atm_fluxes_carried'] == 1).tolist()
     # the other carried rows: the first 3 solves in a row that AGNI rejected, after a converged one
-    first = np.flatnonzero(converged)[0]
-    streak = rows['atm_levels_stale'].to_numpy()
-    rejected = ~converged & (streak <= ATMOS_REJECTED_CARRY_MAX) & (rows.index > first)
-    assert carried == sorted(set(filled) | set(np.flatnonzero(rejected).tolist()))
+    source = last_converged_row(converged)
+    in_a_row = np.arange(len(rows)) - source
+    rejected = ~converged & (source >= 0) & (in_a_row <= ATMOS_REJECTED_CARRY_MAX)
+    assert carried == np.flatnonzero(rejected | rows.index.isin(filled)).tolist()
     assert np.all(np.isfinite(rows['F_atm']) & (rows['F_atm'] > 0.0))
     dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
-        source = max(i for i in range(r) if converged[i])
         assert rows.at[r, 'atm_converged'] == -1
-        assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
-        assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in filled)
+        assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source[r], 'F_atm'], rel=1e-12)
+        assert rows.at[r, 'atm_nonphysical_iters'] == sum(source[r] < i <= r for i in filled)
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
     log_text = (out / 'proteus_00.log').read_text()
     assert not errors, f'Aragog calls that failed: {errors}'
@@ -204,10 +208,8 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
 
     # The plot holds only values that are exact by construction: the T_magma of a coupled run
     # differs between platforms by more than the stored-plot tolerance.
-    source = [
-        max(i for i in range(r + 1) if rows.at[i, 'atm_converged'] == 1) for r in rows.index
-    ]
-    ratio = rows['F_atm'].to_numpy() / rows['F_atm'].to_numpy()[source]
+    F_atm = rows['F_atm'].to_numpy()
+    ratio = np.where(source >= 0, F_atm / F_atm[source], np.nan)
     count = rows['atm_nonphysical_iters'].to_numpy()
     np.testing.assert_array_equal(ratio[carried], np.ones(len(carried)))
 

@@ -338,7 +338,7 @@ by tracking consecutive iterations where:
 - The interior state has not changed (within machine precision)
 - The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$). A rejected row that
   [takes the flux of the last converged solve](#what-a-rejected-row-takes) repeats this flux by
-  itself, so it does not count
+  itself, so it does not count, unless a column since that solve was unusable
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.

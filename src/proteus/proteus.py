@@ -341,8 +341,9 @@ class Proteus:
         - If the solve did not converge AND the interior state has not
           moved (bit-exact ``T_magma`` and ``Phi_global``; relative
           ``F_atm`` change below 1e-6) since the previous committed
-          row, increment the counter. A rejected solve whose row carries
-          the last converged ``F_atm`` does not count as unmoved.
+          row, increment the counter. A row that carries the last
+          converged ``F_atm`` does not count as unmoved, unless a column
+          since then could not set the energy balance.
         - If the solve did not converge but the interior IS moving,
           reset the counter (transient non-convergence, not a
           deadlock).
@@ -384,8 +385,8 @@ class Proteus:
             cur_F = float(self.hf_row.get('F_atm', 0.0))
             prev_F = float(prev.get('F_atm', 0.0))
             F_rel_change = abs(cur_F - prev_F) / max(abs(prev_F), 1.0)
-            # The row repeats F_atm by itself when it carries the flux of a rejected solve
-            repeats_flux = (
+            # A row that carries the last converged flux repeats F_atm by itself
+            carried_without_unusable_column = (
                 self.hf_row.get('atm_fluxes_carried', 0.0) == 1.0
                 and self.hf_row.get('atm_nonphysical_iters', 0.0) == 0.0
             )
@@ -394,7 +395,7 @@ class Proteus:
                 and float(prev.get('Phi_global', 0.0))
                 == float(self.hf_row.get('Phi_global', 0.0))
                 and F_rel_change < 1.0e-6
-                and not repeats_flux
+                and not carried_without_unusable_column
             )
         else:
             interior_frozen = False

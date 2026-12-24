@@ -225,18 +225,9 @@ def flux_source(nonphysical: str, converged: bool, rejected: int, lid: bool) -> 
 
 
 def _flux_regime(row: dict) -> dict:
-    """State of a row that the fluxes of its solve belong to.
+    """Count of giant impacts, scaling of the star and lid state (1 when live) of a row [1].
 
-    Parameters
-    ----------
-    row : dict
-        Helpfile row of the solve.
-
-    Returns
-    -------
-    dict
-        Count of giant impacts ``n_impacts``, scaling of the star ``bol_scale`` and
-        ``lid``, 1 under a live lid [1].
+    A rejected row takes recorded fluxes only when these 3 values are the same in both rows.
     """
     return {
         'n_impacts': float(row.get('n_impacts_applied', 0.0)),
