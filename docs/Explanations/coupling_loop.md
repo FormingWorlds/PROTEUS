@@ -433,11 +433,13 @@ For an unusable column:
 A solve that ends at the iteration limit can miss the net flux at the top by a factor of
 2 and more, also when its column passes the check above. The interior would then lose heat at a
 wrong rate for a whole step. So a rejected column takes the fluxes and the surface of the
-last converged solve too, with 3 exceptions, in which it keeps its own:
+last converged solve too, with 4 exceptions, in which it keeps its own:
 
 - **after 3 rejected solves in a row** (`ATMOS_REJECTED_CARRY_MAX`), because the state can
   have moved too far from the last converged one;
 - **before the first converged solve** of a run;
+- **after a giant impact**, until a solve converges again, because the stored fluxes belong to
+  the colder planet before the impact;
 - **under a live lid**. In 1 step, a lid that grows can cut the heat that reaches the surface
   by orders of magnitude, and the last converged flux is then far above what the lid carries.
 

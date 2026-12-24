@@ -241,8 +241,9 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
     Returns
     -------
     dict
-        ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo`` and, under a skin,
-        ``surface_offset`` [K]; empty when no row passes.
+        ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo``, the count of giant
+        impacts ``n_impacts`` and, under a skin, ``surface_offset`` [K]; empty when
+        no row passes.
 
     Notes
     -----
@@ -256,6 +257,7 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         row = series.to_dict()
         rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
         rec['albedo'] = row['bond_albedo']
+        rec['n_impacts'] = row.get('n_impacts_applied', 0.0)
         row.setdefault('boundary_layer_thickness', 0.0)
         if effective_surf_state(config, row) == 'skin':
             rec['surface_offset'] = row['T_magma'] - row['T_surf']
@@ -281,7 +283,7 @@ def carry_converged_fluxes(
     AGNI fill value or a non-finite or non-positive flux or temperature takes
     the recorded fluxes instead, and its solve counts as not converged. A rejected
     column without such a fault takes them too, as `flux_source` says, and keeps its
-    own fluxes when there is no record. Under a
+    own fluxes when there is no record since the last giant impact. Under a
     skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
     rows; otherwise, or where that would not be positive, it stays the input.
@@ -320,6 +322,7 @@ def carry_converged_fluxes(
         ``ATMOS_NONPHYSICAL_MAX``-th non-physical solve since the last converged one.
     """
     skin = effective_surf_state(config, hf_row) == 'skin'
+    n_impacts = float(hf_row.get('n_impacts_applied', 0.0))
     rejected = atmos_o.levels_stale_iters + 1  # counts this solve when it did not converge
     if flux_source(nonphysical, atmos_o.converged, rejected, lid_acts(hf_row)) == 'solve':
         if atmos_o.converged:
@@ -327,6 +330,7 @@ def carry_converged_fluxes(
             atmos_o.fluxes_converged = {
                 key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
             }
+            atmos_o.fluxes_converged['n_impacts'] = n_impacts
             if 'T_surf' in atm_output and skin:
                 offset = float(hf_row['T_magma']) - float(atm_output['T_surf'])
                 atmos_o.fluxes_converged['surface_offset'] = offset
@@ -338,7 +342,7 @@ def carry_converged_fluxes(
     if 'F_atm' not in atmos_o.fluxes_converged:
         atmos_o.fluxes_converged = _fluxes_from_rows(hf_all, config)
         source = 'last committed row with a converged solve'
-    if not (atmos_o.fluxes_converged or nonphysical):
+    if not nonphysical and atmos_o.fluxes_converged.get('n_impacts') != n_impacts:
         return False
     if not atmos_o.fluxes_converged:
         UpdateStatusfile(dirs, 22)

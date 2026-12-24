@@ -86,8 +86,8 @@ class Atmos_t:
         # record means this run's own rows carry rejected levels too.
         self.solves_seen: int = 0
 
-        # F_atm, F_olr, F_sct and albedo of the last converged, physical solve of
-        # this run; a non-physical column takes its fluxes from here. Transient.
+        # F_atm, F_olr, F_sct and albedo of the last converged, physical solve of this
+        # run, with its count of giant impacts; other columns take them. Transient.
         self.fluxes_converged: dict[str, float] = {}
 
         # Solves whose column could not set the energy balance, since the last
