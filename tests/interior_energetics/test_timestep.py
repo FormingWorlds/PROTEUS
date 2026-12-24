@@ -1466,6 +1466,85 @@ class TestStepAfterImpact:
         check()
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_cooling_after_an_impact_follows_the_closed_form(validation_plot):
+    """A reservoir that keeps the flux of a row over the next step, as the interior does,
+    and cools as F = F0 (theta / theta0)^4, with theta = T - 1700 K, has the closed form
+    theta = theta0 (1 + t / tau)^(-1/3), tau = C theta0 / (3 F0 A). With the steps of
+    next_step after an impact that heats it from 1797 to 3713 K, T stays within 1 % for
+    100 kyr, and the error falls by 4 with steps 4 times smaller. A step control that does not
+    know of the impact is off by over 50 %."""
+    from proteus.config._params import TimeStepParams
+    from proteus.interior_energetics.timestep import next_step
+
+    year = 3.15576e7  # s
+    t_impact, t_end = 790206.0, 1.0e5  # yr
+    T_before, T_after, T_base = 1797.0, 3713.0, 1700.0  # K
+    heat, F_after, area = 5.33e30, 131858.0, 4.0 * np.pi * 6.792e6**2  # J, W m-2, m2
+    capacity = heat / (T_after - T_before)  # J K-1
+    tau = capacity * (T_after - T_base) / (3.0 * F_after * area) / year
+
+    def exact(t):
+        return T_base + (T_after - T_base) * (1.0 + np.asarray(t) / tau) ** (-1.0 / 3.0)
+
+    def march(refine, knows_impact=True):
+        """Time since the impact [yr] and temperature [K] of each row."""
+        config = _make_config()
+        config.params.dt = TimeStepParams(
+            initial=10.0 / refine,
+            minimum=100.0 / refine,
+            minimum_rel=1.0e-5 / refine,
+            atol=0.04 / refine,
+            rtol=0.11 / refine,
+        )
+        hf_all = _make_hf_all(n_rows=9, dt_prev=4.0e3, phi=0.4)
+        hf_all['Time'] += t_impact - hf_all['Time'].iloc[-1]
+        hf_all['F_atm'] = 200.0
+        hf_all['n_impacts_applied'] = 0.0
+        row = {**hf_all.iloc[-1], 'F_atm': F_after, 'n_impacts_applied': 1.0}
+        hf_all.iloc[-1] = row
+        if not knows_impact:
+            hf_all = hf_all.drop(columns='n_impacts_applied')
+        t, T = [0.0], [T_after]
+        while t[-1] < t_end:
+            row = hf_all.iloc[-1].to_dict()
+            dt = next_step(config, {}, row, hf_all, 1.0, _make_interior_o())
+            T.append(T[-1] - row['F_atm'] * area * dt * year / capacity)
+            t.append(t[-1] + dt)
+            theta = max(T[-1] - T_base, 0.0) / (T_after - T_base)
+            row |= {'Time': row['Time'] + dt, 'F_atm': F_after * theta**4}
+            hf_all.loc[len(hf_all)] = row
+        return np.array(t), np.array(T)
+
+    t, T = march(1.0)
+    t_fine, T_fine = march(4.0)
+    t_blind, T_blind = march(1.0, knows_impact=False)
+    error = np.max(np.abs(T / exact(t) - 1.0))
+    error_fine = np.max(np.abs(T_fine / exact(t_fine) - 1.0))
+    assert error < 0.01
+    assert error / error_fine == pytest.approx(4.0, rel=0.15)
+    assert np.max(np.abs(T_blind / exact(t_blind) - 1.0)) > 0.5
+    assert np.all(np.diff(T) < 0.0) and T[-1] > T_base
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        line = np.geomspace(5.0, t_end, 200)
+        ax.semilogx(line, exact(line), label='Closed form')
+        k = np.unique(np.searchsorted(t, np.geomspace(10.0, t_end, 25)))
+        ax.semilogx(t[k], T[k], 'o', ms=5, mfc='none', label='next_step')
+        ax.semilogx(t_blind[1:], T_blind[1:], 's', ms=5, label='next_step, impact not known')
+        ax.set_xlabel('Time since the impact [yr]')
+        ax.set_ylabel('Temperature [K]')
+        ax.minorticks_off()
+        fig.legend(loc='outside upper center', ncols=3, fontsize=8)
+        return fig
+
+    validation_plot(figure, 'interior_energetics_timestep_impact')
+
+
 class TestImpactAndBolscaleClampsTogether:
     """Verify the step when a giant impact and a stellar-scaling edge compete.
 

@@ -170,6 +170,20 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`maximum`**: The timestep is always `params.dt.maximum`. Useful for
   steady-state runs.
 
+A giant impact starts the step control again, as at the start of a run. The first
+`params.dt.window` + 3 steps after the impact take `params.dt.initial`, the
+controller compares no row from before the impact, and the `params.dt.minimum_rel`
+part of the smallest step, like the step of the `proportional` method, counts the
+time from the impact. The reason is the flux: the interior keeps the atmospheric
+flux of a row over the whole next step, and a freshly melted surface radiates about
+$10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
+puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
+$10\,\mathrm{yr}$ removes 0.4 % of this heat, and a step of $3200\,\mathrm{yr}$
+removes 1.4 times this heat. Do not set `params.dt.initial` above about
+$100\,\mathrm{yr}$ in a run with giant impacts. The
+[validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
+gives the error of this rule.
+
 All methods enforce `params.dt.minimum` (which holds except where atmospheric
 escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
 landing steps, and other caps, among them growth, evection, bolometric clamp,

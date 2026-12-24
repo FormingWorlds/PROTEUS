@@ -85,11 +85,14 @@ class TimeStepParams:
         growth, evection, bolometric clamp, the final-time cap, solver retries,
         mushy-zone limiting, and impact landing steps, can go lower.
     minimum_rel: float
-        Minimum relative time-step size [dimensionless].
+        Minimum relative time-step size [dimensionless]. The floor of a step
+        is dtfloor = ``minimum + minimum_rel * t``, where t is the model time,
+        or the time since the last giant impact.
     maximum: float
         Maximum time-step size [yr].
     initial: float
-        Initial time-step size [yr].
+        Time-step size [yr] of the first ``window + 3`` rows after the first
+        2 yr of a run, and after each giant impact.
     starspec: float
         Maximum interval at which to recalculate the stellar spectrum [yr].
     starinst: float
@@ -97,7 +100,8 @@ class TimeStepParams:
     method: str
         Time-stepping method. Choices: 'proportional', 'adaptive', 'maximum'.
     propconst: float
-        Proportionality constant (proportional method).
+        Proportionality constant (proportional method): a step is the model
+        time, or the time since the last giant impact, divided by it.
     atol: float
         Absolute tolerance on time-step size (adaptive method) [yr].
     rtol: float
@@ -114,10 +118,8 @@ class TimeStepParams:
     max_growth_factor: float
         Cap on the dt growth ratio between consecutive steps [dimensionless].
         Bounds dtswitch / dtprev, preventing large jumps that can wedge the
-        interior solver; 0 (default) disables the cap. After a step that
-        landed on a giant impact, dtprev is the larger of that step and
-        ``min(dtfloor, last step that did not land on an impact)``, or
-        dtfloor when there is no such step.
+        interior solver; 0 (default) disables the cap. The step that lands
+        on a giant impact does not count as dtprev.
     maximum_rel: float
         Time-fraction allowance added to ``dt.maximum`` on every step
         [dimensionless]. The effective per-step cap is the sum
@@ -141,9 +143,9 @@ class TimeStepParams:
         (``a_fe_max_mantle``, melt-redox tracker) allowed between two
         consecutive steps [dimensionless]. The next step is capped at
         ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of
-        the last step extrapolated at its own rate, and not below
-        ``minimum + minimum_rel * Time``. Applies only while both of the
-        last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under
+        the last step extrapolated at its own rate, and not below dtfloor
+        (see ``minimum_rel``). Applies only while both of the last two
+        steps tested a cell (``a_fe_max_mantle > 0``), i.e. under
         ``planet.fO2_source = "from_mantle_redox"`` with
         ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the
         cap.
@@ -205,9 +207,8 @@ class TimeStepParams:
         impact. Such a step is otherwise clamped only to the time left
         before the impact, which after a long quiescent phase can
         itself be large. With the ceiling set, a reaching step longer
-        than ``max(impact_maximum, dtfloor)`` (dtfloor = dt.minimum +
-        dt.minimum_rel * Time) is cut to an equal fraction of the time
-        left; later steps are evaluated again, and the step that lands
+        than ``max(impact_maximum, dtfloor)`` (see ``minimum_rel``) is
+        cut to an equal fraction of the time left; later steps are evaluated again, and the step that lands
         is no longer than ``max(impact_maximum, dtfloor)``. Set to 0
         (default) to disable. Independent of this setting, the step
         that lands on an impact can be shorter than dtfloor, a step
