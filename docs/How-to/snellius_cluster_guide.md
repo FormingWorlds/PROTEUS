@@ -39,7 +39,7 @@ The smallest job on the `rome` partition is 1/8 of a node (16 cores and 28 GiB),
 | `max_mem` per case | Cases on a node | The charge follows |
 |---|---|---|
 | up to 1.75 GB | 128 | the cores |
-| 6 GB, for a run with AGNI, Aragog and Zalmoxis ([peak about 5 GiB](usage_memory.md)) | 37 at most | the memory |
+| 6 GB, for a run with AGNI, Aragog and Zalmoxis ([memory examples](usage_memory.md)) | 37 at most | the memory |
 
 See [Dispatching the grid with Slurm](usage_grids.md#with-slurm) for the other settings.
 

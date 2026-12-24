@@ -66,7 +66,7 @@ Anything written to `output/` will then be stored inside the `/scratch` partitio
 
 ## Resource limits
 
-A run with AGNI, Aragog and Zalmoxis needs about 5 GiB of memory at its peak, so ask for 6 GB. [Memory of a run](usage_memory.md) gives measured values and 3 variables that lower them.
+For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. [Measure the peak](usage_memory.md) before you choose a limit for the grid.
 Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to a maximum of 10 days on the "regular" node partition.
 The parallel and GPU partitions are limited to 5 and 3 days respectively; they should be avoided since PROTEUS will not benefit from these.
 

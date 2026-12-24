@@ -1,28 +1,31 @@
 # Memory of a run
 
-A run that needs more memory than you ask for can be stopped by the cluster. This page helps you to choose the limit, shows 3 environment variables that lower the need on Linux, and explains what the memory report of a cluster contains.
+**Set the memory limit above the peak of your run.** A cluster can stop a job even if it exceeds the limit for only a few seconds. For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. [Measure your own run](#measure-your-own-run) before you start a grid.
 
 ## How much memory a run needs
 
-A run with AGNI, Aragog and Zalmoxis needs about 5 GiB at its peak. **Set the limit above the peak**, for example at 6 GB: a job that passes its limit for a moment can be stopped.
+With one copy of each PALEOS table per process, the 601-step example below peaks at 3446 MiB (3.37 GiB). The run uses 1 core of an AMD EPYC 7713 under Linux, AGNI with 64 spectral bands and 50 levels, Aragog, CALLIOPE and Zalmoxis. More bands, species or levels can change the memory requirement.
 
-The peak lasts a few seconds, during an update of the interior structure. Between the updates the run stays at a lower level, the plateau. The table gives resident memory, which is all memory that the process holds in RAM:
+All runs in the table use the [same 3 glibc variables](#lower-the-memory-with-3-variables). In the reference runs, the structure solver and other readers keep separate copies. With one copy, the readers share the same data and PROTEUS releases the text tables after use.
 
-- **Rows** is the number of steps that the line covers, from the start of the run. Each step is 1 row of `runtime_helpfile.csv`.
-- **Peak** is the highest value in these steps.
-- **Plateau** is the lowest and the highest value at the end of a step, from row 7 on. The last column gives the part of it that is [anonymous memory](#what-your-cluster-counts).
+| Earth masses | Steps | Copies | Peak [MiB] | Resident range [MiB] | Anonymous range [MiB] |
+|---|---|---|---|---|---|
+| 1 | 51 | Separate | 4673 | 3619 to 3939 | 3151 to 3471 |
+| 1 | 51 | Separate, repeat | 4724 | 3710 to 3997 | 3244 to 3531 |
+| 1 | 51 | One | 3210 | 2976 to 3063 | 2510 to 2597 |
+| 10 | 51 | Separate | 4543 | 3728 to 3822 | 3258 to 3352 |
+| 10 | 51 | One | 3267 | 3051 to 3150 | 2585 to 2683 |
+| 1 | 26 | Separate, before a stop | 4573 | 3766 to 3841 | 3298 to 3373 |
+| 1 | 26 | One, before a stop | 3105 | 2876 to 2960 | 2410 to 2494 |
+| 1 | 25 | Separate, after resume | 4563 | 3731 to 3847 | 3264 to 3380 |
+| 1 | 25 | One, after resume | 2913 | 2687 to 2815 | 2221 to 2349 |
+| 1 | 601 | One | 3446 | 3015 to 3400 | 2547 to 2931 |
 
-| Run | Rows | Peak [MiB] | Plateau [MiB] | Anonymous part of the plateau [MiB] |
-|---|---|---|---|---|
-| 1 Earth mass | 601 | 5101 | 4120 to 4460 | 3654 to 3992 |
-| 1 Earth mass | 51 | 4808 | 4028 to 4137 | 3564 to 3673 |
-| 10 Earth masses | 51 | 4930 | 4118 to 4257 | 3653 to 3792 |
-| 1 Earth mass, first 16 rows of the run with 51 | 16 | 4761 | 4058 to 4111 | 3594 to 3647 |
-| 1 Earth mass, with the 3 variables below | 16 | 4409 | 3631 to 3707 | 3164 to 3240 |
+The peak is the highest resident memory that the kernel records. It includes the final output after the last step. The ranges cover the end of each step from step 7 of each process. Each step writes 1 row of `runtime_helpfile.csv`. Resident memory is the memory of the process in RAM. The [anonymous part](#what-your-cluster-counts) includes the arrays that hold the tables.
 
-The memory grows slowly with the length of the run. Two runs of one configuration can also differ: over its first 51 rows, the run of 601 rows had a peak of 4952 MiB, 144 MiB above the run in the second line. All runs used Zalmoxis 26.12.10, AGNI with 64 spectral bands and 50 levels, and CALLIOPE, on 1 core of an AMD EPYC 7713 under Linux.
+The 2 runs with separate copies at 1 Earth mass peak at 4673.3 and 4723.5 MiB over 51 steps. At 10 Earth masses, the first atmosphere solve reaches its time limit at different iterations. Both retries converge, but the output values differ.
 
-A run with other modules, more bands or more species needs another amount, so [measure 1 run](#measure-your-own-run) of your own set-up before you start many.
+Allow room for a structure update after a restart. In the example, the first update that reads the tables raises resident memory by 251 MiB. The largest recorded rise in the uninterrupted runs with one copy is 20 MiB.
 
 ## Lower the memory with 3 variables
 
@@ -36,7 +39,12 @@ export MALLOC_MMAP_THRESHOLD_=262144
 
 The `_` at the end of the last 2 names is part of the name.
 
-The last 2 lines of the table cover the same 16 steps without and with the variables: the peak is about 350 MiB lower and the plateau about 400 MiB. In these 16 rows of `runtime_helpfile.csv` every column is equal to the last bit, except `runtime`, the wall time.
+At 1 Earth mass with separate copies of the tables, the first 16 steps give the following comparison. The peak through step 16 falls from 4760.6 to 4409.4 MiB. All columns of `runtime_helpfile.csv` match except `runtime`, the wall time.
+
+| glibc options | Peak through step 16 [MiB] | Resident range, steps 7 to 16 [MiB] | Anonymous range, steps 7 to 16 [MiB] |
+|---|---|---|---|
+| Defaults | 4761 | 4058 to 4111 | 3594 to 3647 |
+| The 3 variables | 4409 | 3631 to 3707 | 3164 to 3240 |
 
 The 3 variables control `malloc`, the function of the C library that gives memory to a program:
 
@@ -48,15 +56,33 @@ By default glibc raises the last 2 limits while the program runs, and large tabl
 
 ## Measure your own run
 
-- **Any Linux system:** `/usr/bin/time -v proteus start --offline -c <config.toml>`. The line `Maximum resident set size` gives the peak of the largest process in KiB.
-- **Slurm:** `sacct -j <jobid> --format=JobID,JobName%24,MaxRSS,ReqMem,State` after the job ends. Read `MaxRSS` on the line of the job step that ran your case. `ReqMem`, on the line of the job, is the memory of the whole job; in a [parameter grid](usage_grids.md#with-slurm) compare with `max_mem`, the memory of 1 case. Slurm can sample the memory at intervals, so it can miss a short peak.
-- **HTCondor:** `condor_history <jobid> -limit 1 -af MemoryUsage RequestMemory` after the job ends. `MemoryUsage` is sampled and can miss the peak: for the 2 runs of 51 rows it was 3634 and 3793 MiB, the level of the anonymous memory on the plateau.
+On Linux, use GNU time to record peak resident memory in KiB. Look for `Maximum resident set size`.
+
+```console
+/usr/bin/time -v proteus start --offline -c <config.toml>
+```
+
+On Slurm, read `MaxRSS` on the line for the job step that ran the case. In a [parameter grid](usage_grids.md#with-slurm), compare it with `max_mem` per case. The job line gives the memory request for the job in `ReqMem`.
+
+```console
+sacct -j <jobid> --format=JobID,JobName%24,MaxRSS,ReqMem,State
+```
+
+On HTCondor, read the report for the whole job. If it runs several cases in sequence, the report does not give a value for each case.
+
+```console
+condor_history <jobid> -limit 1 -af MemoryUsage RequestMemory
+```
 
 ## What your cluster counts
 
-A process holds 2 kinds of memory. Its anonymous memory has no file behind it: tables, arrays and other data of the program. Its file pages are parts of files, such as program libraries, which the processes on a node can share. For the runs above the file pages are about 465 MiB.
+Anonymous memory has no file behind it. File pages hold parts of files such as program libraries. Processes on the same node can share these pages. The [proportional set size](https://docs.kernel.org/filesystems/proc.html) (PSS) divides each shared page equally among the processes that use it.
 
-Slurm counts them in different ways. `MaxRSS` is the largest value of 1 task in a job step, and the plugin that collects it decides what is in it. This command shows the plugin and the options of your cluster:
+- Habrok counts the memory that the kernel charges to the task, including the file cache. This can exceed the resident memory of the process.
+- Snellius uses `UsePss` and samples proportional memory every 30 s. It can miss a short peak.
+- On norma, HTCondor reports `MemoryUsage` for the job. For the 601-step run with one copy it reports 2920 MiB. The process reaches 3446 MiB of resident memory.
+
+Slurm reports the largest value for any one task in a job step as `MaxRSS`. Check the local settings before you compare clusters.
 
 ```console
 scontrol show config | grep -i JobAcctGather
@@ -65,13 +91,13 @@ scontrol show config | grep -i JobAcctGather
 | Plugin | Option | What `MaxRSS` contains |
 |---|---|---|
 | `jobacct_gather/cgroup` | none | All memory that the kernel charges to the task, file pages included |
-| `jobacct_gather/cgroup` | `no_file_cache` | The same without the file pages; a short peak can be missed (cgroup v2 only) |
-| `jobacct_gather/linux` | none | The resident memory of all processes of the task; a shared page counts once per process |
+| `jobacct_gather/cgroup` | `no_file_cache` | Excludes the file cache and can miss short peaks (cgroup v2 only) |
+| `jobacct_gather/linux` | none | Sum of the resident memory of all processes in the task, with shared pages counted once per process |
 | `jobacct_gather/linux` | `UsePss` | The same, but the processes that share a page divide it between them |
 | `jobacct_gather/linux` | `NoShared` | The resident memory without file pages and shared memory |
 
-The [Slurm manual](https://slurm.schedmd.com/slurm.conf.html) describes the options.
+The [Slurm manual](https://slurm.schedmd.com/slurm.conf.html) describes the options. With [cgroup v2](https://slurm.schedmd.com/cgroup_v2.html), Slurm can use the kernel peak counter when it includes the file cache.
 
-The limit works in another way than the report. Many clusters limit a job through a cgroup, a group of processes that the Linux kernel limits together. At the limit the kernel first frees what it can, such as file pages that it can read again, and [stops a process when that is not enough](https://docs.kernel.org/admin-guide/cgroup-v2.html). It cannot free anonymous memory on a node without swap space, so at least the anonymous memory of the peak must fit.
+The report alone does not tell you when the cluster will stop your job. Many clusters use a cgroup to limit the memory of several processes together. At the limit the kernel first frees what it can, such as file pages that it can read again, and [stops a process when that is not enough](https://docs.kernel.org/admin-guide/cgroup-v2.html). It cannot free anonymous memory on a node without swap space, so at least the anonymous memory of the peak must fit.
 
-With many runs in 1 job, as in a [parameter grid](usage_grids.md#with-slurm), each run needs its own anonymous memory, while the file pages can be shared.
+In a [parameter grid](usage_grids.md#with-slurm), each process needs space for its own tables. The processes can share file pages.
