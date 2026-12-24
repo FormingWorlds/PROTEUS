@@ -286,6 +286,7 @@ def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
     assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
     assert hf_row['outgas_converged'] == 0.0
     assert {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'} == left
+    assert {e: hf_row[f'{e}_kg_liquid'] for e in 'HCNSO'} == left
 
 
 @settings(max_examples=60, deadline=None, derandomize=True)
