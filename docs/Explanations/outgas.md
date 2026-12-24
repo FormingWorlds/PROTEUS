@@ -111,7 +111,7 @@ The escape step lowers the element totals. The sections below explain the mass t
 
 **Question.** Which escape rate does a step use, when the rate changes while the step runs?
 
-**Short answer.** `escape.step_rate = "end"` (the default) takes the rate at the end of the step. `escape.step_rate = "mean"` takes the mean of the rates at the start and at the end, which is much closer for a long step.
+**Short answer.** `escape.step_rate = "end"` (the default) takes the rate at the end of the step. `escape.step_rate = "mean"` takes the mean of the rates at the start and at the end. The mean is much closer when the star changes the rate and the step is shorter than the time in which the rate changes.
 
 **The rule.** A step of length $\Delta t$ \[s\] asks for the mass
 
@@ -119,24 +119,30 @@ $$m = \Delta t\,\frac{r_\mathrm{start} + r_\mathrm{end}}{2},$$
 
 with the escape rates $r$ \[kg s$^{-1}$\]. The rate $r_\mathrm{start}$ is the one that the row before reports. With `escape.reservoir = "pxuv"` each element has its own mean rate. Otherwise the code takes the mean of the bulk rate and shares the mass by the composition of the reservoir. The columns `esc_rate_*` always hold the rate at the end of the step, so with `"mean"` this rate times $\Delta t$ is not the mass that the step lost. That mass is in `esc_step_kg`.
 
-**Example.** Let the rate fall as $e^{-t/\tau}$. The end rate then loses a fraction $\Delta t/(2\tau)$ too little, and the mean loses $\Delta t^2/(12\tau^2)$ too much. For $\Delta t = 0.1\,\tau$ this is 5 % against 0.08 %.
+**Example.** Let the rate fall as $e^{-t/\tau}$. The end rate then loses a fraction $\Delta t/(2\tau)$ too little, and the mean loses $\Delta t^2/(12\tau^2)$ too much. For $\Delta t = 0.1\,\tau$ this is 5 % against 0.08 %. Both laws hold for a step that resolves the rate, so for $\Delta t$ well below $\tau$. One step of $5\,\tau$ loses 97 % too little with the end rate and 153 % too much with the mean.
 
 **Limits.**
 
-- The step cap acts on the mean, as `esc_clamp_frac` does. If the rate falls to 0 within the step, the step still loses half of its first rate.
-- Escape runs before the climate solve, so its rate uses the atmosphere of the row before. The mean removes the error of the changing star, not the error of this delay. If the atmosphere changes fast, the error of the mean therefore falls only in proportion to the step, not with its square.
+- The step cap and `esc_clamp_frac` use the mean. The limit on the next step (`escape_dt_limit`) uses the end rate, the newest one.
+- The mean assumes that the rate changes smoothly within the step. If the rate falls to 0 early in the step, the step still loses half of its first rate. Above a step of about $3.6\,\tau$, the mean is further from the right mass than the end rate.
+- Escape runs before the climate solve, so its rate uses the star of its own row and the atmosphere of the row before. The error of the mean falls with the square of the step only if the star alone changes the rate. If the atmosphere changes the rate too, the error of both settings falls in proportion to the step.
+- This delay of 1 row is larger with the mean. The end rate uses an atmosphere that is half a step older than the middle of the step, and the mean uses one that is a full step older. If the atmosphere alone changes the rate, the error of the mean is therefore 2 times that of the end rate. If both make the rate fall, the mean is the better choice only while the star changes the rate more than 3 times as fast as the atmosphere does.
 
 **Where this is checked.** [The error of the escaped mass falls with the square of the step](../Validation/escape/step_rate.md#the-error-of-the-escaped-mass-falls-with-the-square-of-the-step). [The escape rate over a long step](../Tutorials/escape_step_rate.md) runs a planet with both rates.
 
 #### Steps that use the end rate alone
 
-The mean needs 2 rates of the same atmosphere. The column `esc_rate_state` says which atmosphere the rate of a row belongs to: 0 for no rate, 1 for an atmosphere that exchanges gas with the mantle, 2 for an atmosphere over a frozen mantle or under a closed crust. With `"mean"`, a step uses its end rate alone if the row before does not have its own state, 1 or 2:
+The mean needs 2 rates of the same atmosphere. The column `esc_rate_state` says which atmosphere the rate of a row belongs to: 0 for no rate, 1 for an atmosphere that exchanges gas with the mantle, 2 for an atmosphere over a frozen mantle or under a closed crust. With `"mean"`, a step uses its end rate alone if the state of the row before is 0 or differs from the state of the step:
 
 - the first step with escape
 - a step that ends with a giant impact, because the planet before the impact is another planet
-- a step on which the mantle freezes or melts again
-- a step after a row without a rate: escape was refused below the mass threshold, or no atmosphere column was there
-- the first step after a resume from a helpfile without this column.
+- a step on which the mantle freezes or melts again, or the crust closes or opens
+- a step after a row without a rate: the gas was below the mass threshold, or no atmosphere column was there
+- the first step after a resume from a helpfile without the column `esc_rate_state`, or without one of the `esc_rate_*` columns (the second case gives a warning).
+
+A rate of 0 from an atmosphere above the mass threshold is a rate, and it counts in the mean. A negative rate of 1 element counts as 0. A rate that is not a finite number at the end of the step removes no mass, and the next step uses its end rate alone. In the row before, such a rate stops the run.
+
+After each step with the mean, the code checks the mass that left the planet. For each element and for their sum, this mass must lie between the losses at the 2 rates. Only the step cap, or an element that runs out, can make it smaller. A mass outside these bounds stops the run.
 
 ### The mass threshold of a thin atmosphere
 

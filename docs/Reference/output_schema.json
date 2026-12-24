@@ -30432,11 +30432,11 @@
           "condition": "escape.module = \"zephyrus\""
         },
         {
-          "file": "src/proteus/escape/step_rate.py",
+          "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
         {
-          "file": "src/proteus/escape/wrapper.py",
+          "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
       ],
@@ -31521,7 +31521,13 @@
       "file": "src/proteus/escape/step_rate.py",
       "kind": "read",
       "reason": "dynamic key k",
-      "function": "_read_rates"
+      "function": "start_rates"
+    },
+    {
+      "file": "src/proteus/escape/step_rate.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "mean_rates"
     },
     {
       "file": "src/proteus/escape/wrapper.py",

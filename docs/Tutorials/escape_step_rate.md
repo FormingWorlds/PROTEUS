@@ -32,9 +32,11 @@ The parts that matter here are:
 [escape]
     module    = "zephyrus"
     step_rate = "mean"
+    [escape.zephyrus]
+        scheme = "el"            # energy-limited escape
 ```
 
-The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and only the star changes the escape rate. A planet that cools also changes its atmosphere, which adds an error that the mean rate does not remove ([limits of the rule](../Explanations/outgas.md#the-escape-rate-over-a-step)).
+The heat capacity of the mantle is a million times too large on purpose. The mantle then stays molten, and only the star changes the escape rate. A planet that cools also changes its atmosphere. This adds an error that is 2 times larger with the mean rate than with the end rate ([limits of the rule](../Explanations/outgas.md#the-escape-rate-over-a-step)).
 
 ## Step 2: run the planet 3 times
 
@@ -139,5 +141,5 @@ The error of the mean rate comes mostly from the first step, from 40 to 60 Myr: 
 ## Step 6: try it yourself
 
 - Set the step to 1.0e7 yr with both rules. The error of the end rate falls to 1.0 %, about half. The error of the mean rate falls to 0.08 %, about a quarter.
-- Set `escape.reservoir = "pxuv"`. Each element then has its own mean rate.
+- Set `scheme = "dispatcher"` in `[escape.zephyrus]`, together with `reservoir = "pxuv"` in `[escape]`. The other escape scheme, `"el"`, does not accept this reservoir. Each element then has its own mean rate. The dispatcher is another escape model, so make its own reference with short steps.
 - Add a giant impact (see [Giant impacts with a partial re-melt](giant_impact_remelt.md)). The step that ends with the impact uses the end rate alone.

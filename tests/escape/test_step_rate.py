@@ -124,13 +124,14 @@ def test_the_error_of_the_escaped_mass_has_order_two_in_the_step(validation_plot
     """A rate r0 exp(-t/tau) over 1 step of 0.01 to 1 tau against its integral.
 
     The trapezoid rule errs by dt^2 / (12 tau^2), within 1 % up to 0.3 tau, with slope 2 in
-    dt; the end rate errs by dt / (2 tau) with slope 1. Both slopes hold within 0.05.
+    dt; the end rate errs by dt / (2 tau) with slope 1. Both slopes hold within 0.05. A step
+    of 5 tau does not resolve the rate: +153.39 % for the mean, -96.61 % for the end rate.
     """
     r0, tau = 1.0e6, 1.0e6
     x = np.geomspace(0.01, 1.0, 9)
-    exact = r0 * tau * -np.expm1(-x) * secs_per_year
 
-    def error(step_rate):
+    def error(step_rate, x=x):
+        exact = r0 * tau * -np.expm1(-x) * secs_per_year
         lost = [_escaped(step_rate, lambda t: r0 * np.exp(-t / tau), [0.0, d * tau]) for d in x]
         return np.array(lost) / exact - 1.0
 
@@ -140,6 +141,9 @@ def test_the_error_of_the_escaped_mass_has_order_two_in_the_step(validation_plot
     np.testing.assert_allclose(mean[short], x[short] ** 2 / 12.0, rtol=1e-2)
     assert np.polyfit(np.log(x), np.log(mean), 1)[0] == pytest.approx(2.0, abs=0.05)
     assert np.polyfit(np.log(x), np.log(-end), 1)[0] == pytest.approx(1.0, abs=0.05)
+    coarse = np.array([5.0])
+    assert error('mean', coarse)[0] == pytest.approx(1.5339, abs=1e-4)
+    assert error('end', coarse)[0] == pytest.approx(-0.9661, abs=1e-4)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -159,6 +163,26 @@ def test_the_error_of_the_escaped_mass_has_order_two_in_the_step(validation_plot
         return fig
 
     validation_plot(figure, 'escape_step_rate_order')
+
+
+@pytest.mark.parametrize('star, air', [(1.0, 0.0), (0.8, 0.2), (0.6, 0.4), (0.0, 1.0)])
+@pytest.mark.physics_invariant
+def test_the_mean_doubles_the_error_of_the_one_row_delay_of_the_atmosphere(star, air):
+    """A rate exp(-star t - air t'), t' the time of the row before, over 100 steps of 1 e-fold.
+
+    To first order in dt the end rate errs by (air - star) dt / 2 and the mean by air dt, both
+    within 2e-4 here. The mean is the worse one from star = 3 air on down.
+    """
+    r0, times, dt = 1.0e6, np.linspace(0.0, 1.0e6, 101), 1.0e4
+
+    def rate(t):
+        return r0 * np.exp(-(star * t + air * (t - dt)) / 1.0e6)
+
+    exact = r0 * 1.0e6 * -np.expm1(-1.0) * secs_per_year
+    end, mean = (_escaped(s, rate, times) / exact - 1.0 for s in ('end', 'mean'))
+    assert end == pytest.approx(0.005 * (air - star), abs=2e-4)
+    assert mean == pytest.approx(0.01 * air, abs=2e-4)
+    assert (abs(mean) < abs(end)) == (star > 3.0 * air)
 
 
 _RATE = st.one_of(st.just(0.0), st.floats(min_value=1.0e-3, max_value=1.0e12))

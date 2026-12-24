@@ -726,7 +726,8 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     esc_step_kg = float(esc_step_kg)
 
     # A step whose escape ends with a zero rate can still have lost mass before its end.
-    if m_atm <= 0.0 or max(esc_rate, esc_step_kg) <= 0.0 or not m_elements > 0.0:
+    no_escape = esc_rate <= 0.0 and esc_step_kg <= 0.0
+    if m_atm <= 0.0 or no_escape or not m_elements > 0.0:
         # No atmosphere, no active escape, or an unreadable element atmosphere:
         # reservoirs stay as-is.
         log.info('Crystallized mantle: volatile exchange frozen, reservoirs preserved')
