@@ -559,43 +559,39 @@ def test_run_atmosphere_carries_near_a_surface_that_moves_on_its_own(
 
 
 @pytest.mark.physics_invariant
-def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_forms(tmp_path):
-    """The converged solve had no skin, so the record holds no offset, and the carried rows keep
-    their input T_surf when a saturation skin forms. T_magma 2 K away still ends the carry."""
-    atmos_o, hf_row = _atmos(), _row(T_magma=1672.0) | {'boundary_layer_thickness': 0.0}
-    kw = {'surface_d': 'saturation'}
-    _run(atmos_o, hf_row, _solve(13.66) | {'T_surf': 1672.0}, tmp_path, **kw)
-    hf_row |= {'boundary_layer_thickness': D_SKIN, 'T_magma': 1670.0}
-    T_surf_in, F_atm = [], []
-    for _ in range(4):
-        T_surf_in.append(hf_row['T_surf'])
-        _run(atmos_o, hf_row, _solve(214.0, False, T_magma=1670.0), tmp_path, **kw)
-        F_atm.append(hf_row['F_atm'])
-    assert T_surf_in == [1672.0] * 4
-    assert F_atm == [13.66] * 3 + [214.0]
-
-
-@pytest.mark.physics_invariant
 @pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
-@pytest.mark.parametrize('F_ok, n_carried', [(190.0, 5), (210.0, 3)])
-def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_vanishes(
-    tmp_path, F_ok, n_carried, resumed
+@pytest.mark.parametrize(
+    'old_d, old_k, d, k, carry',
+    [
+        (0.0, 0.0, 1.0, 2.0, False),
+        (0.01, 2.0, 0.0, 0.0, False),
+        (0.01, 2.0, 0.02, 2.0, False),
+        (0.01, 2.0, 0.01, 1.0, False),
+        (0.01, 2.0, 0.01, 2.0, True),
+        (0.0, 0.0, 0.0, 0.0, True),
+    ],
+    ids=['forms', 'vanishes', 'thicker', 'less-conductive', 'same-skin', 'no-skin'],
+)
+def test_a_rejected_solve_needs_the_same_saturation_skin(
+    tmp_path, resumed, old_d, old_k, d, k, carry
 ):
-    """The skin of the converged solve holds T_surf F d/k = 0.95 or 1.05 K below T_magma. When it
-    vanishes, T_surf jumps to a T_magma that stands still, and only the jump of more than 1 K ends
-    the carry after 3 solves, live and after a resume."""
-    atmos_o, hf_row, kw = _atmos(), _row(T_magma=1672.0), {'surface_d': 'saturation'}
-    _run(atmos_o, hf_row, _solve(F_ok, T_magma=1672.0), tmp_path, **kw)
-    assert hf_row['T_surf'] == pytest.approx(1672.0 - F_ok * D_SKIN / K_SKIN, rel=1e-12)
+    """The surface drop [K] must carry the written heat flux through the present skin."""
+    atmos_o, row = _atmos(), _row(T_magma=2000.0)
+    row.update(boundary_layer_thickness=old_d, boundary_layer_conductivity=old_k)
+    initial = _solve(200.0, T_magma=2000.0)
+    initial['T_surf'] = 2000.0 - (200.0 * old_d / old_k if old_d else 0.0)
+    _run(atmos_o, row, initial, tmp_path, surface_d='saturation')
     if resumed:
         rows, atmos_o = atmos_o.committed, _atmos()
         atmos_o.committed = rows
-    hf_row['boundary_layer_thickness'] = 0.0
-    written = []
-    for _ in range(5):
-        _run(atmos_o, hf_row, _solve(60.0, False) | {'T_surf': 1672.0}, tmp_path, **kw)
-        written.append((hf_row['F_atm'], hf_row['T_surf']))
-    assert written == [(F_ok, 1672.0)] * n_carried + [(60.0, 1672.0)] * (5 - n_carried)
+    row.update(T_magma=1999.0, boundary_layer_thickness=d, boundary_layer_conductivity=k)
+    rejected = _solve(40.0, False, T_magma=1999.0)
+    rejected['T_surf'] = 1999.0 - (40.0 * d / k if d else 0.0)
+    _run(atmos_o, row, rejected, tmp_path, surface_d='saturation')
+    assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(200.0)
+    assert row['atm_fluxes_carried'] == int(carry)
+    assert row['F_atm'] == pytest.approx(200.0 if carry else 40.0)
+    assert row['T_surf'] == pytest.approx(1999.0 - (row['F_atm'] * d / k if d else 0.0))
 
 
 @pytest.mark.physics_invariant
@@ -732,6 +728,14 @@ def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, then, no
         _run(atmos_o, hf_row, _solve(123.1), tmp_path)
     hf_row |= now
     _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
+    if then is None:
+        assert not atmos_o.fluxes_converged
+    else:
+        record = atmos_o.fluxes_converged
+        assert record['F_atm'] == pytest.approx(_FLUX_ROW['F_atm'] if resumed else 123.1)
+        assert record['n_impacts'] == then.get('n_impacts_applied', 0)
+        assert record['bol_scale'] == then.get('bol_scale', 1)
+        assert record['lid'] == int(then.get('lid_weight', 0) > 0)
     own = _solve(1.7)
     for key in ('F_atm', 'F_olr', 'F_sct', 'T_surf'):
         assert hf_row[key] == pytest.approx(own[key], rel=1e-12)
@@ -1128,7 +1132,10 @@ def test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours(
             )
             own.append(abs(row['F_atm'] / reference - 1.0))
             written.append(abs(hf_row['F_atm'] / reference - 1.0))
-            assert 0.0 < hf_row['T_surf'] < row['T_magma']
+            expected = row['T_surf']
+            if hf_row['atm_fluxes_carried']:
+                expected = row['T_magma'] - (before['T_magma'] - before['T_surf'])
+            assert hf_row['T_surf'] == pytest.approx(expected, abs=1e-9)
 
     own, written = np.array(own), np.array(written)
     assert len(own) == 90
