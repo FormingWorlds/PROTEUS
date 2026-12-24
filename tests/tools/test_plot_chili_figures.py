@@ -111,7 +111,8 @@ def test_figure_6_draws_the_o2_fugacity_of_the_run_at_its_magma_temperature(
         assert _hex(line.get_color()) == '#000000'
     zero = [ln for ln in ax_rel.lines if list(ln.get_ydata()) == [0, 0]][0]
     assert (_hex(zero.get_color()), zero.get_linestyle()) == ('#000000', '--')
-    assert chili_tool._iw_fischer11(2000.0) == pytest.approx(-7.1498, abs=1e-4)
+    # 0 GPa polynomial of Table S2 of Fischer et al. (2011); the table itself gives -7.52
+    assert chili_tool._iw_fischer11(2000.0) == pytest.approx(-7.6498, abs=1e-4)
     assert chili_tool._iw_oneill02(2000.0) == pytest.approx(-7.4078, abs=1e-4)
 
 
