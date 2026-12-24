@@ -147,12 +147,31 @@ def test_dispatcher_settings_are_checked_by_zephyrus_at_load():
     assert el.zephyrus.efficiency == pytest.approx(0.0, abs=1e-15)
     ok = Escape(module='zephyrus', zephyrus=Zephyrus(hydrostatic_levels_max=800))
     assert ok.zephyrus.hydrostatic_levels_max == 800
-    # The text 'false' is true in Python, so only a real bool is taken.
-    for bad in ('false', 0, None, float('nan')):
+
+
+def test_the_energy_limit_takes_only_a_bool():
+    """The text 'false' and the number 0 are refused, since a cast would misread the text.
+
+    ``test_bool_fields.py`` tests the same for a value from a TOML file.
+    """
+    from proteus.config._escape import Zephyrus
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
+    @hypothesis.given(st.booleans() | st.integers() | st.floats() | st.text() | st.none())
+    @hypothesis.example('false')
+    @hypothesis.example(0)
+    def check(value):
+        chosen = Zephyrus(bolometric_limit=value)
+        if isinstance(value, bool):
+            assert Escape(module='zephyrus', zephyrus=chosen).zephyrus.bolometric_limit is value
+            return
         with pytest.raises(ValueError, match='bolometric_limit must be True or False'):
-            Escape(module='zephyrus', zephyrus=Zephyrus(bolometric_limit=bad))
-    off = Escape(module='zephyrus', zephyrus=Zephyrus(bolometric_limit=False))
-    assert off.zephyrus.bolometric_limit is False
+            Escape(module='zephyrus', zephyrus=chosen)
+
+    check()
 
 
 def test_hill_clamp_frac_rejects_values_outside_unit_interval():
