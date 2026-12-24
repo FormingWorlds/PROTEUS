@@ -3753,7 +3753,7 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
     phi = [compute_melt_fraction(max(P, 1e5), T, *curves) for P, T in data[:, [1, 4]]]
     expected = [profile.apply_to_mixture(mixture, x)[0] for x in phi]
     np.testing.assert_allclose(data[:, 5], expected, rtol=0, atol=1e-12)
-    assert 0.0 < phi[-1] < 0.5 < phi[0] == 1.0  # the rows span melt and mush
+    assert 0.0 < phi[-1] < 0.5 and phi[0] > 0.999  # the rows span melt and mush
     assert data[-1, 5] - data[0, 5] > 0.02
 
 

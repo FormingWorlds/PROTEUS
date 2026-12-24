@@ -11,11 +11,12 @@ import logging
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
+pytest.importorskip('hypothesis')
 pytest.importorskip('zalmoxis')
 
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from zalmoxis.mixing import VolatileProfile, parse_layer_components
 
 from proteus.interior_struct.silicate_fraction import (

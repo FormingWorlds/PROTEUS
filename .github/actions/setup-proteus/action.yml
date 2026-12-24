@@ -796,6 +796,8 @@ runs:
       run: |
         set -euo pipefail
         python - <<'PY' 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
+        import sys
+
         from proteus.config import read_config_object
         from proteus.utils.data import download_sufficient_data, download_eos_dynamic
 
@@ -806,6 +808,8 @@ runs:
                 cfg = read_config_object(cfg_path)
                 if cfg_path.endswith('aragog_janus.toml'):
                     cfg.atmos_clim.module = 'agni'
+                elif sys.platform == 'linux':  # the H2O and H2 tables of a wet mantle
+                    cfg.interior_struct.zalmoxis.dry_mantle = False
                 download_sufficient_data(cfg)
             except Exception as exc:
                 print(f'warning: download_sufficient_data({cfg_path}) -> {exc}')

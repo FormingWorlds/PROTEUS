@@ -347,6 +347,7 @@ jobs:
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
+              tests/interior_struct/test_slow_silicate_fraction.py
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
