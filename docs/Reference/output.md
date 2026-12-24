@@ -1332,6 +1332,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/step_rate.py::start_rates`: `dynamic key k`
 - `src/proteus/escape/step_rate.py::mean_rates`: `dynamic key k`
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
+- `src/proteus/escape/wrapper.py::run_escape`: `dynamic key k`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)

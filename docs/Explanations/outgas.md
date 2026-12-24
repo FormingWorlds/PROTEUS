@@ -125,7 +125,7 @@ with the escape rates $r$ \[kg s$^{-1}$\]. The rate $r_\mathrm{start}$ is the on
 
 - The step cap and `esc_clamp_frac` use the mean. The limit on the next step (`escape_dt_limit`) uses the end rate, the newest one.
 - The mean assumes that the rate changes smoothly within the step. If the rate falls to 0 early in the step, the step still loses half of its first rate. Above a step of about $3.6\,\tau$, the mean is further from the right mass than the end rate.
-- The error falls with the square of the step only if both rates use the state of their own time. The code computes the XUV flux of the star again when more than `params.dt.starinst` (100 yr by default) has passed since the last time, so a shorter step can use an older flux. The atmosphere is always older, as the next section shows.
+- The error falls with the square of the step only if both rates use the state of their own time. The code computes the XUV flux of the star again when more than `params.dt.starinst` (100 yr by default) has passed since the last time, so a shorter step can use an older flux. A step that ends where `star.bol_scale` starts or stops always gets a new flux. The atmosphere is always older, as the next section shows.
 
 **Where this is checked.** [The error of the escaped mass falls with the square of the step](../Validation/escape/step_rate.md#the-error-of-the-escaped-mass-falls-with-the-square-of-the-step). [The escape rate over a long step](../Tutorials/escape_step_rate.md) runs a planet with both rates.
 
@@ -141,7 +141,7 @@ $$E_\mathrm{end} = \frac{(a - s)\,h}{2}, \qquad E_\mathrm{mean} = \frac{a\,(h + 
 
 A negative value means that the planet loses too little. Both errors fall in proportion to the steps. If the atmosphere alone changes the rate, the error of the mean is $1 + p/h$ times that of the end rate, so 2 times for equal steps. If both make the rate fall, the mean is closer only for $s > (2 + p/h)\,a$, so for equal steps only while the star changes the rate more than 3 times as fast as the atmosphere does. At $s = a$ the 2 parts of the end-rate error cancel. If one of the 2 makes the rate rise, compare the sizes of the 2 errors.
 
-**Example.** The rate falls by 1 % within a step, and the step before had the same length. If the star causes this, the end rate loses 0.5 % too little and the mean is right to 0.001 %. If the atmosphere causes it, the end rate loses 0.5 % too much and the mean 1 % too much.
+**Example.** The rate falls as an exponential, as in the section above, by 1 % within a step. The step before had the same length. If the star causes this, the end rate loses 0.5 % too little and the mean 0.001 % too much. If the atmosphere causes it, the end rate loses 0.5 % too much and the mean 1 % too much.
 
 **Limits.** The laws hold for a smooth change that the steps resolve, with an XUV flux computed at both ends. If a climate solve fails, the ZEPHYRUS dispatcher reads the atmosphere of an even earlier row, and the delay is longer.
 
@@ -166,9 +166,9 @@ A step uses its end rate alone if the state of the row before is 0 or differs fr
 - a step whose atmosphere is below the mass threshold, or that has no atmosphere column, and the step after it. This also holds with `escape.reservoir = "bulk"`, where the melt can feed escape without an atmosphere
 - the first step after a resume from a helpfile without the column `esc_rate_state`, `esc_rate_total` or the rate of an element (with a warning).
 
-A rate of 0 from an atmosphere above the mass threshold is a rate, and it counts in the mean. A negative rate of 1 element counts as 0. A rate that is not a finite number at the end of the step removes no mass, and the next step uses its end rate alone. In the row before, such a rate stops the run.
+A rate of 0 from an atmosphere above the mass threshold is a rate, and it counts in the mean. A negative rate of 1 element counts as 0. A rate that is not a finite number at the end of the step removes no mass, and the next step uses its end rate alone. If the row before holds such a rate and the step would use it, the run stops.
 
-After each step with the mean, the code compares the mass that each element lost with the mass that the 2 rates ask for: the mean of its own 2 rates with `"pxuv"`, otherwise its share of the mean bulk loss. It also compares their sum with the escape ledger. Only the step cap, or an element that runs out, can make a loss smaller. Another mass stops the run ([`check_mean_loss`](../Reference/api/escape_step_rate.md)).
+After each step with the mean, the code compares the mass that each element lost with the mass that the 2 rates ask for: the mean of its own 2 rates with `"pxuv"`, otherwise its share of the mean bulk loss. It also compares their sum with the escape ledger. Only the step cap, or an element that runs out, can make a loss smaller. A difference larger than round-off stops the run ([`check_mean_loss`](../Reference/api/escape_step_rate.md)).
 
 **Where this is checked.** `tests/escape/test_step_rate.py` checks the choice of the rate and the mass. The tests of accretion, the dispatcher and the main loop check that an impact, a missing atmosphere column and a skipped escape step leave no rate. No test checks the order of escape and the crust.
 

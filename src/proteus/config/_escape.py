@@ -318,9 +318,10 @@ class Escape:
         mean falls with the square of the step if the star alone changes the rate and the
         steps resolve that change. If the atmosphere changes the rate too, "end" can be
         closer. A step uses its end rate alone if the row before has no rate of the same
-        atmosphere: the first escape step, a step with a giant impact, a step without an
-        atmosphere and the one after it, and a step on which the mantle froze or before
-        which it melted or the crust closed or opened.
+        atmosphere. This holds for the first escape step, a step with a giant impact and a
+        step on which the mantle froze. It also holds for a step without an atmosphere and
+        the one after it, and for the step after the mantle melted or the crust closed or
+        opened.
     step_max_frac: float
         Largest share of the escapable reservoir a single step may remove. The
         bulk rate is sized without reference to how much mass remains, so over

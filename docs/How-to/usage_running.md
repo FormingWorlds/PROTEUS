@@ -65,7 +65,7 @@ A restart therefore uses the saved limit from the last complete snapshot.
 The first step uses this limit even if you change the escape settings at restart.
 Zero means that escape sets no limit, for example because its rate at the end of the last step was 0 or because no mass could leave. If the column is absent, PROTEUS warns and uses zero.
 
-With `escape.step_rate = "mean"`, the first step after a restart uses the escape rate of the last row, as a run without a stop does. If the helpfile lacks the column `esc_rate_state`, `esc_rate_total` or the rate of an element, PROTEUS warns, fills the column with zeros and uses the end rate alone for that step ([The escape rate over a step](../Explanations/outgas.md#the-escape-rate-over-a-step)).
+With `escape.step_rate = "mean"`, the first step after a restart uses the escape rate of the last row if it belongs to the same atmosphere, as a run without a stop does. If the helpfile lacks the column `esc_rate_state`, `esc_rate_total` or the rate of an element, PROTEUS warns, fills the column with zeros and uses the end rate alone for that step ([The escape rate over a step](../Explanations/outgas.md#the-escape-rate-over-a-step)).
 
 ### Resuming a run with star-planet tides
 

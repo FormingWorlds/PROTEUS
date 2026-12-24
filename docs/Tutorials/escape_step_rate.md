@@ -96,7 +96,8 @@ The first line is the reference with steps of 1 Myr. Steps this short make the c
 With steps of 20 Myr, the end rate loses 1.8 % too little and the mean rate 0.3 % too much.
 The mean loses too much because the rate falls on a curve that lies below the straight line between the 2 rates.
 
-The energy-limited rate is proportional to the XUV flux of the star. The rate divided by this flux therefore shows what the planet and its atmosphere change:
+The energy-limited rate is proportional to the XUV flux of the star. The rate divided by this flux therefore shows what the planet and its atmosphere change.
+This code compares the smallest and the largest value of each between 40 and 205 Myr:
 
 ```python
 run = runs['mean'][runs['mean']['Time'].between(4.0e7, 2.05e8)]
@@ -107,6 +108,8 @@ print(f"star {100 * (flux.min() / flux.max() - 1):.0f} %, planet {100 * (planet.
 ```text
 star -28 %, planet 0.6 %
 ```
+
+The smallest flux is 28 % below the largest one, and the rate per flux varies by only 0.6 %, so here the star sets the change of the rate.
 
 ## Step 4: check one step by hand
 

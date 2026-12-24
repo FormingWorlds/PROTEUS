@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the mass that escape takes in the steps of a PROTEUS run (`src/proteus/escape/step_rate.py`) when the escape rate changes while a step runs, for example because the star fades. The tests prescribe 2 rates with a known integral: one falls exponentially, the other falls on a straight line until escape stops. They compare the escaped mass of the code with this integral. If this part is wrong, the mass of the atmosphere depends on the length of the steps. The rule itself is in [The escape rate over a step](../../Explanations/outgas.md#the-escape-rate-over-a-step).
+This page checks the mass that escape takes in the steps of a PROTEUS run (`src/proteus/escape/step_rate.py`) when the escape rate changes while a step runs, for example because the star fades. The tests prescribe 2 rates with a known integral: one falls exponentially, the other falls on a straight line until escape stops. They compare the escaped mass of the code with this integral. An error in the loss of each step adds up and changes when the planet loses its atmosphere. Each case gives the expected result, a plot and the tolerance under **Test details**. The rule itself is in [The escape rate over a step](../../Explanations/outgas.md#the-escape-rate-over-a-step).
 
 ## The error of the escaped mass falls with the square of the step
 
@@ -28,9 +28,9 @@ This page checks the mass that escape takes in the steps of a PROTEUS run (`src/
 
 ## A rate that falls to 0 on a straight line gives the exact mass
 
-**Why this check exists.** Escape can stop during a step. The end rate is then 0, but the planet lost gas before escape stopped. A code that takes no loss from a step with an end rate of 0 misses this gas.
+**Why this check exists.** The escape rate can reach 0 at the end of a step. The planet still lost gas during the step. A code that takes no loss from a step with an end rate of 0 misses this gas.
 
-**What it tests.** The rate falls on a straight line from $r_0$ = 10$^6$ kg s$^{-1}$ to 0 over $T$ = 0.1 Myr. The test runs 5 steps of different lengths and reads the escaped mass.
+**What it tests.** The rate falls on a straight line from $r_0$ = 10$^6$ kg s$^{-1}$ to 0 over $T$ = 0.1 Myr. The test runs 5 steps of different lengths and reads the escaped mass. The last step ends when the rate reaches 0. If escape stops earlier within a step, the mean loses too much, because it still takes half of the first rate; this case does not test that.
 
 **How we know the right answer.** The area under the line is $r_0\,T/2$. The mean of 2 rates gives this area exactly, whatever the lengths of the steps are.
 
@@ -39,7 +39,7 @@ This page checks the mass that escape takes in the steps of a PROTEUS run (`src/
 ![Escape rate that falls on a straight line to zero, with the mass that each step takes at its end rate and at the mean rate](../../assets/validation/escape_step_rate_linear.svg#only-light){ width="80%" }
 ![Escape rate that falls on a straight line to zero, with the mass that each step takes at its end rate and at the mean rate](../../assets/validation/escape_step_rate_linear_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time and the y-axis the escape rate. The solid line is the prescribed rate, so the area under it is the exact mass. Each horizontal line is the rate that the code used for one step: the mass of the step divided by its length. The mean rates cross the solid line in the middle of each step, so the areas above and below the line cancel. The end rates lie below the line, and the last one is 0. The test passes when the sum over the 5 steps equals the exact mass.
+**How to read the plot.** The x-axis is the time in Myr and the y-axis the escape rate in 10$^6$ kg s$^{-1}$. The solid line is the prescribed rate, so the area under it is the exact mass. Each horizontal line is the rate that the code used for one step: the mass of the step divided by its length. The mean rates cross the solid line in the middle of each step, so the areas above and below the line cancel. The end rates lie below the line, and the last one is 0. The mass of a step is the height of its horizontal line times its length in time. The test passes when the 5 masses with the mean add up to the exact mass, and those with the end rate miss it by more than 10 %.
 
 ??? info "Test details"
     - Reference: integral of a straight line (analytical).
