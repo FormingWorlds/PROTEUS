@@ -12,7 +12,6 @@ from proteus.escape.step_rate import (
     NO_RATE,
     RATE_EXCHANGING,
     RATE_FROZEN,
-    RATE_KEYS,
     check_mean_loss,
     mean_rates,
     start_rates,
@@ -464,7 +463,7 @@ def run_escape(
     if not has_air(hf_row, threshold):
         hf_row['esc_rate_state'] = NO_RATE
     mean = mean_rates(hf_row, start)
-    end = {k: float(hf_row.get(k, 0.0)) for k in RATE_KEYS}  # a request of 0 clears the row
+    end = dict(hf_row)  # a request of 0 clears the rates of the row
 
     log.info(f'Bulk escape rate = {hf_row["esc_rate_total"]:.2e} kg s-1')
 
