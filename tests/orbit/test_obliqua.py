@@ -2275,7 +2275,12 @@ def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
 
 
 @pytest.mark.parametrize(
-    'bounds,expected', [((0, 0), (-485, 664)), ((-3000, 3000), (-3000, 3000))]
+    'bounds,expected',
+    [
+        ((0, 0), (-485, 664)),
+        ((-3000, 3000), (-3000, 3000)),
+        ((-3000, 'none'), (-3000, 664)),
+    ],
 )
 def test_integer_bounds_only_widen_a_star_call(
     monkeypatch, tmp_path, _high_k_range_table, bounds, expected
