@@ -4565,7 +4565,7 @@
       "default": "\"PALEOS:MgSiO3\"",
       "choices": null,
       "bounds": null,
-      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc. With dry_mantle = false every component must be MgSiO3: the volatiles dissolve in molten silicate, and PROTEUS supports a wet mantle for no other silicate.",
+      "description": "EOS for the mantle layer. Format: \"<source>:<material>\". Tabulated: \"PALEOS:MgSiO3\" (default), \"PALEOS-2phase:MgSiO3\", \"Seager2007:MgSiO3\", \"WolfBower2018:MgSiO3\". Analytic: \"Analytic:MgSiO3\", \"Analytic:MgFeSiO3\", etc. With module = \"zalmoxis\" and dry_mantle = false every component must be MgSiO3: the volatiles dissolve in molten silicate, and PROTEUS supports a wet mantle for no other silicate.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 1,

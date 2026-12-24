@@ -133,9 +133,9 @@ class Zalmoxis:
         Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3",
         "Seager2007:MgSiO3", "WolfBower2018:MgSiO3".
         Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc.
-        With dry_mantle = false every component must be MgSiO3: the
-        volatiles dissolve in molten silicate, and PROTEUS supports a wet
-        mantle for no other silicate.
+        With module = "zalmoxis" and dry_mantle = false every component
+        must be MgSiO3: the volatiles dissolve in molten silicate, and
+        PROTEUS supports a wet mantle for no other silicate.
     ice_layer_eos: str or None
         Must be 'none': PROTEUS has no model for an ice or water layer. A run
         normally starts with a molten planet, and the energetics and the
