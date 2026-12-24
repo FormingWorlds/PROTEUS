@@ -190,7 +190,7 @@ class ToyRun:
         )
         handler.interior_o = self.interior = SimpleNamespace(
             structure_stale=False,
-            structure_T_core=None,
+            structure_core_table=None,
             zalmoxis_fail_count=0,
             write_structure_stale=lambda *a: None,
             impact_reset=False,
@@ -336,7 +336,11 @@ def test_the_core_takes_the_temperature_of_its_boundary_at_the_new_pressure(
     assert run.row['T_cmb'] == pytest.approx(T_cmb, rel=1e-12)
     assert run.row['T_cmb_node'] == pytest.approx(T_cmb, rel=1e-12)
     assert run.row['T_cmb'] > 1.05 * toy_temperature(P_before, S_MOLTEN)
-    assert run.interior.structure_T_core == pytest.approx(T_cmb, rel=5e-3)
+    # the table starts at the CMB of the impact solve; its first slope goes on below
+    P, T = run.interior.structure_core_table
+    T_solved = T[0] + (T[1] - T[0]) / (P[1] - P[0]) * (run.row['P_cmb'] - P[0])
+    assert run.row['P_cmb'] < P[0]
+    assert T_solved == pytest.approx(T_cmb, rel=5e-3)
 
 
 @pytest.mark.physics_invariant
@@ -447,7 +451,7 @@ def test_a_failed_solve_after_an_impact_is_repeated_at_each_new_time(
     assert run.interior.zalmoxis_fail_count == 1  # not twice at one time
 
     if resume:
-        run.interior.structure_T_core = None
+        run.interior.structure_core_table = None
         run.interior.zalmoxis_fail_count = 0
     failures = run.interior.zalmoxis_fail_count
     run.row['Time'] += 100.0
