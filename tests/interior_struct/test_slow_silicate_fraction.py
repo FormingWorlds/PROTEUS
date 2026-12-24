@@ -142,10 +142,9 @@ def _figure(powers):
             time / 1e6, np.round(power / 1e12, 1), style, color=color, mfc='none', label=label
         )
     ax.set(xlabel='time [Myr]', ylabel='radiogenic power [TW]')
-    fig.legend(loc='outside upper center', frameon=False)
+    legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False)
     fig.canvas.draw()
-    legend = fig.legends[0].get_window_extent()
-    assert (
-        not legend.overlaps(ax.get_tightbbox()) and fig.bbox.width > legend.x1 > legend.x0 > 0
-    )
+    box = legend.get_window_extent()
+    assert box.y0 >= ax.bbox.y1 and box.y1 <= fig.bbox.y1
+    assert fig.bbox.width > box.x1 > box.x0 > 0
     return fig
