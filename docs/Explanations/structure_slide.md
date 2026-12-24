@@ -48,6 +48,31 @@ The surface pressure adds the same amount at each depth because of the hydrostat
 
 A run of the planet GJ 9827 d (3 Earth masses) with a melt fraction of 0.304 takes a step of 100,000 yr, some time after a solve. The position is $q = 0.69$. Against the last solve, the surface pressure is 0.12 GPa higher, the CMB pressure 0.88 GPa higher, the planet radius 11.1 km smaller and the core radius 1.1 km smaller.
 
+## How often the structure must be solved
+
+Which value of `update_dw_comp_abs` keeps the error small when the grid moves? Use 0.025 in place of the default 0.05:
+
+```toml
+[interior_struct.zalmoxis]
+slide_between_updates = true
+update_dw_comp_abs = 0.025
+```
+
+A solve then starts when the dissolved water or hydrogen has changed by 2.5 % since the last one. The grid repeats the contraction of the last interval, and a shorter interval is a better guide to the next one.
+
+The setting was tested on 2 planets with steps of 100,000 yr, against runs with a structure solve in each step:
+
+| Planet and window | Setting | Largest error at the CMB | Largest error at the surface | Structure solves |
+|---|---:|---:|---:|---:|
+| GJ 9827 d, 1.25 Myr | 0.05 | 1.4 K | 0.8 K | 3 |
+| GJ 9827 d, 1.25 Myr | 0.025 | 0.9 K | 0.8 K | 5 |
+| 1 Earth mass at 1 au, 1 Myr | 0.05 | 1.2 K | 0.25 K | 1 |
+| 1 Earth mass at 1 au, 1 Myr | 0.025 | 0.6 K | 0.25 K | 2 |
+
+**Cost.** One structure solve took 60 to 110 s on 1 processor core. That is about the time of a whole step of the GJ 9827 d run, and 1/8 of a step of the other run.
+
+The smaller value does not repair everything. The first step after the option goes on has the same error with both values. The escaped mass has an error of 0.15 to 0.37 % in this step, also with both values. Other planets were not tested.
+
 ## Limits
 
 The contraction waits or stops in 4 cases:
@@ -77,7 +102,7 @@ The output column `step_dE_compression_J` compares the layers by node number and
 
 **Try it.** [The interior grid between two structure updates](../Tutorials/structure_slide.md) runs a planet with a grid that moves, a grid that stays, and a solve in each step.
 
-**Where this is checked.** [The interior grid between two structure updates](../Validation/interior_struct/slide.md).
+**Where this is checked.** [The interior grid between two structure updates](../Validation/interior_struct/slide.md). The errors of the table above come from [the case with 2 coupled runs](../Validation/interior_struct/slide.md#the-temperatures-of-2-coupled-runs-follow-runs-with-a-solve-in-each-step).
 
 [^cite-zhangrogers2022]: J. Zhang, L. A. Rogers, *[Thermal Evolution and Magnetic History of Rocky Planets](https://doi.org/10.3847/1538-4357/ac8e65)*, The Astrophysical Journal, 938, 131, 2022. [SciX](https://scixplorer.org/abs/2022ApJ...938..131Z/abstract).
 [^cite-pipernofarhat2000]: S. Piperno, C. Farhat, *[Design of Efficient Partitioned Procedures for the Transient Solution of Aeroelastic Problems](https://doi.org/10.1080/12506559.2000.10511480)*, Revue Européenne des Éléments Finis, 9, 655-680, 2000.

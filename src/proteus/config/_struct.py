@@ -240,7 +240,9 @@ class Zalmoxis:
         so all of the contraction enters the energy budget in the step after
         the next one. True needs the zalmoxis structure with
         `update_interval > 0`, and the aragog interior with
-        `scalar_gravity_override = false`.
+        `scalar_gravity_override = false`. Use `update_dw_comp_abs = 0.025`
+        with it: with the default 0.05 the temperature at the core-mantle
+        boundary of 2 test planets was up to 1.4 K off, with 0.025 up to 0.9 K.
     mesh_max_shift: float
         Maximum fractional radius shift per structure update.
     mesh_convergence_interval: float

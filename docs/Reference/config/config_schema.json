@@ -4901,7 +4901,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step after the next one. True needs the zalmoxis structure with `update_interval > 0`, and the aragog interior with `scalar_gravity_override = false`.",
+      "description": "Move the interior grid in each step between two structure updates. The surface pressure moves the pressure of all layers, and the contraction of the last interval goes on with the global melt fraction, at most twice. False keeps the grid of the last update, so all of the contraction enters the energy budget in the step after the next one. True needs the zalmoxis structure with `update_interval > 0`, and the aragog interior with `scalar_gravity_override = false`. Use `update_dw_comp_abs = 0.025` with it: with the default 0.05 the temperature at the core-mantle boundary of 2 test planets was up to 1.4 K off, with 0.025 up to 0.9 K.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 6,
