@@ -519,7 +519,7 @@ def test_calliope_target_reaches_the_solver_for_an_active_noble_gas():
 
 
 def _drawing_solver(target, opts, **kwargs):
-    """CALLIOPE stand-in whose root moves with the global RNG, as a cold start does."""
+    """CALLIOPE stand-in whose root moves with the global RNG, as from a random start."""
     x0 = np.random.uniform(low=-1.0, high=1.0)
     return {'P_surf': 250.0 * (1.0 + 1e-9 * x0), 'H2O_bar': 200.0 * (1.0 + 1e-9 * x0)}
 
@@ -541,10 +541,10 @@ def test_calliope_result_does_not_depend_on_the_caller_rng(warm):
     """Two CALLIOPE solves from the same helpfile row give the same surface
     pressure whatever state the caller left the global RNG in.
 
-    CALLIOPE draws its cold-start guess (Time < 1, or any active noble gas)
-    and every restart guess from the global ``np.random``, and its converged
-    root moves within the solver tolerance with that guess, so the wrapper
-    seeds the draw.
+    CALLIOPE draws random starts from the global ``np.random`` when its root
+    search finds no start or the solve from that start does not converge. The
+    root moves within the solver tolerance with the draw, so the wrapper seeds
+    the stream.
     """
     config, rows = _cold_start_config(), []
     with (
@@ -630,10 +630,10 @@ def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
-    """CALLIOPE's cold-start guess helper consumes the global NumPy stream,
-    which the seed in calc_surface_pressures controls. A solver that stops
-    drawing from that stream fails the smoke test instead: a private unseeded
-    generator fails its first half, a self-seeded start its negative control."""
+    """The random starts of CALLIOPE consume the global NumPy stream, which the
+    seed in calc_surface_pressures controls. CALLIOPE draws them when its root
+    search finds no start or the solve from that start does not converge. The
+    smoke test switches that search off to reach them in a real solve."""
     from calliope.solve import get_initial_pressures
 
     target = {'H': 1.2e20, 'C': 1.0e20, 'N': 1.0e18, 'S': 1.0e18}
