@@ -10010,7 +10010,7 @@
           "value": 2
         }
       ],
-      "description": "Maximum number of iterations before giving up.",
+      "description": "Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is 200. No time limit acts.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 5,
