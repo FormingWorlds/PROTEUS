@@ -528,8 +528,7 @@ def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
     _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
     T_magma = 1672.0 + sign * moved
     written = [_reject(atmos_o, hf_row, T_magma, tmp_path) for _ in range(n_carried + 1)]
-    assert written[:-1] == [13.66] * n_carried
-    assert written[-1] == 214.0
+    assert written == [13.66] * n_carried + [214.0]
     assert (hf_row['atm_fluxes_carried'], hf_row['atm_converged']) == (0, -1)
 
 
@@ -566,10 +565,13 @@ def test_run_atmosphere_carries_no_long_gap_over_a_skin_that_forms(tmp_path):
     kw = {'surface_d': 'saturation'}
     _run(atmos_o, hf_row, _solve(13.66) | {'T_surf': 1672.0}, tmp_path, **kw)
     hf_row |= {'boundary_layer_thickness': D_SKIN, 'T_magma': 1670.0}
-    for F_row in (13.66, 13.66, 13.66, 214.0):
-        assert hf_row['T_surf'] == 1672.0
+    T_surf_in, F_atm = [], []
+    for _ in range(4):
+        T_surf_in.append(hf_row['T_surf'])
         _run(atmos_o, hf_row, _solve(214.0, False, T_magma=1670.0), tmp_path, **kw)
-        assert hf_row['F_atm'] == pytest.approx(F_row, rel=1e-12)
+        F_atm.append(hf_row['F_atm'])
+    assert T_surf_in == [1672.0] * 4
+    assert F_atm == [13.66] * 3 + [214.0]
 
 
 @pytest.mark.physics_invariant
