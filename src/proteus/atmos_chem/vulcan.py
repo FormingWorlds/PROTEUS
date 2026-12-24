@@ -14,6 +14,7 @@ from proteus.atmos_chem.common import chem_csv_name, escape_atom_fluxes, snapsho
 from proteus.atmos_chem.vulcan_agni import VULCAN_TMP_FLOOR
 from proteus.atmos_chem.vulcan_network import CHEM_SUFFIX, NETWORK_FILES
 from proteus.atmos_clim.common import read_atmosphere_data
+from proteus.config._atmos_chem import VULCAN_RTOL_RANGE
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
     AU,
@@ -693,8 +694,7 @@ def run_vulcan(
     vcfg.flux_atol = config.atmos_chem.vulcan.flux_atol  # actinic flux (photons cm-2 s-1 nm-1)
     vcfg.rtol = config.atmos_chem.vulcan.rtol  # relative tolerance for adjusting the stepsize
     vcfg.post_conden_rtol = config.atmos_chem.vulcan.post_conden_rtol
-    vcfg.rtol_min = 0.02
-    vcfg.rtol_max = 2.5
+    vcfg.rtol_min, vcfg.rtol_max = VULCAN_RTOL_RANGE
     vcfg.use_adapt_rtol = True
     vcfg.pos_cut = 0
     vcfg.nega_cut = -1.0

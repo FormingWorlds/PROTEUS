@@ -7,6 +7,9 @@ from attrs.validators import ge, gt, in_, le, lt
 
 from ._converters import none_if_none
 
+# Lowest and highest step tolerance `rtol` that VULCAN adapts to during a run
+VULCAN_RTOL_RANGE = (0.02, 2.5)
+
 
 def valid_use_vm_mol(instance, attribute, value):
     """Refuse the upwind molecular-diffusion scheme, which VULCAN aborts on."""
@@ -190,7 +193,7 @@ class Vulcan:
     flux_atol : float
         Absolute tolerance on the actinic flux [photons cm-2 s-1 nm-1].
     rtol : float
-        Relative tolerance of the solver step size at the start. During the run VULCAN lowers it, to 0.02 at the lowest, while the element totals change by more than 0.05 %, and raises it, to 2.5 at most, while they stay fixed. A larger value takes longer steps and lets the element ratios of the column drift.
+        Largest relative error of a solver step, at the start of the run. VULCAN lowers it while the element totals change by more than 0.05 %, and raises it slowly while they stay fixed, within 0.02 to 2.5. A larger value takes longer steps and lets the element ratios of the column drift.
     post_conden_rtol : float
         Relative tolerance used once condensation stops.
     couple_agni : bool
@@ -231,7 +234,9 @@ class Vulcan:
     mtol: float = field(default=1e-22, validator=gt(0))
     mtol_conv: float = field(default=1e-20, validator=gt(0))
     flux_atol: float = field(default=1.0, validator=gt(0))
-    rtol: float = field(default=0.1, validator=(gt(0), le(2.5)))
+    rtol: float = field(
+        default=0.1, validator=(ge(VULCAN_RTOL_RANGE[0]), le(VULCAN_RTOL_RANGE[1]))
+    )
     post_conden_rtol: float = field(default=0.1, validator=gt(0))
     couple_agni: bool = field(default=False)
     agni_call_frq: int = field(default=0, validator=ge(0))
