@@ -99,7 +99,10 @@ def test_the_mantle_gains_the_volatile_mass_that_the_gas_loses(
     from proteus.interior_energetics.wrapper import update_planet_mass
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
     from proteus.utils.constants import M_earth, element_list
+    from proteus.utils.data import download_zalmoxis_eos_for_config
 
+    # The wet mantle reads the PALEOS water table, which the shared CI data set does not hold.
+    download_zalmoxis_eos_for_config(_config(LAWS[0]))
     with np.load(STATE) as stored:
         state = dict(stored)
     start = json.loads(str(state['row']))
