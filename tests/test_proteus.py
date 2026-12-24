@@ -4597,6 +4597,27 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
 
 
+@pytest.mark.parametrize('dt', [100.0, 100.0 / 2**8, 1.1e-3])
+def test_the_time_advance_keeps_short_steps_near_ten_gyr(tmp_path, dt):
+    """At a model time of 1e10 yr, each of 10 short steps keeps its length to the float
+    spacing (1.9e-6 yr), and every row gets its own snapshot name."""
+    from types import SimpleNamespace
+
+    from proteus.utils.helper import format_subyear_time
+
+    p = _make_proteus_instance(tmp_path)
+    p.hf_row = {'Time': 1.0e10, 'age_star': 1.0e10 + 1.0e7}
+    p.interior_o = SimpleNamespace(dt=dt)
+    times = [p.hf_row['Time']]
+    for _ in range(10):
+        p._advance_to_step_end(float('inf'))
+        times.append(p.hf_row['Time'])
+    spacing = np.spacing(1.0e10)
+    assert np.diff(times) == pytest.approx(dt, rel=0, abs=spacing)
+    assert len({format_subyear_time(t) for t in times}) == 11
+    assert p.hf_row['age_star'] - times[-1] == pytest.approx(1.0e7, rel=0, abs=10 * spacing)
+
+
 def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
     """A complete run calls the continuum warning before the first iteration and after the last,
     and the JANUS band-count warning once, before the first, each with the config of the run."""
