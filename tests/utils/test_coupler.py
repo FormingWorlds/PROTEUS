@@ -7388,12 +7388,11 @@ def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(
     assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
 
 
-def _check_with_stub(monkeypatch, tmp_path, exc):
-    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
-    # a file without variables and without a digest
-    empty = types.SimpleNamespace(
-        variables={}, set_auto_maskandscale=id, set_auto_chartostring=id, close=lambda: None
-    )
+def _check_with_stub(monkeypatch, tmp_path, exc, **parts):
+    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub.
+    With ``exc`` None the file opens, without variables and attributes except for ``parts``."""
+    empty = dict(variables={}, ncattrs=list, set_auto_maskandscale=id, close=MagicMock())
+    empty = types.SimpleNamespace(**{**empty, 'set_auto_chartostring': id, **parts})
     dataset = MagicMock(side_effect=exc, return_value=empty)
     monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
     (tmp_path / '30_atm.nc').write_bytes(b'x')
@@ -7441,10 +7440,28 @@ def test_the_check_script_prints_both_lines_after_a_clean_open(
 ):
     """A file that opens and closes cleanly ends the check script with exit 0 after the import
     line and the open line, in that order."""
-    _check_with_stub(monkeypatch, tmp_path, None)
+    dataset = _check_with_stub(monkeypatch, tmp_path, None)
     assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is True
+    dataset.return_value.close.assert_called_once_with()
     printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
     assert printed == [coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED]
+
+
+def test_a_digest_that_cannot_be_read_is_damage_and_not_an_old_file(
+    monkeypatch, tmp_path, _snapshot_check_in_process
+):
+    """netCDF4 raises AttributeError for an attribute that is in the file and cannot be read, as
+    for one that is absent. The check refuses the file: only a file that names no digest passes
+    without one."""
+
+    def lost(name):
+        raise AttributeError("NetCDF: Can't open HDF5 attribute")
+
+    names = ['description', 'content_sha256']
+    _check_with_stub(monkeypatch, tmp_path, None, ncattrs=lambda: names, getncattr=lost)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
 
 
 @pytest.mark.parametrize(
