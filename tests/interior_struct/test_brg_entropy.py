@@ -17,6 +17,8 @@ import attrs
 import numpy as np
 import pytest
 
+from proteus.accretion.wrapper import IMPACT_CONFIG_FIELDS
+from proteus.config import read_config, read_config_object
 from proteus.config._struct import Struct, Zalmoxis
 from proteus.interior_struct import brg_entropy as brg
 from proteus.interior_struct import zalmoxis as zmod
@@ -32,6 +34,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 LOGGER = 'fwl.proteus.interior_struct'
 MAIN_KEY = 'P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=PALEOS-MgSiO3-0123456789ab'
 MAIN_GEN = '_gen=26-12-10-aaaaaaaaaaaa'
+
+
+def _key(option, p_max=3.5e11):
+    """Key of P-S tables of ``option`` up to ``p_max`` [Pa], made by an earlier generator."""
+    base = MAIN_KEY.replace('3.500000e+11', f'{p_max:.6e}')
+    return base + ('' if option == 'paleos' else f'_brg={option}') + MAIN_GEN
 
 
 @pytest.fixture
@@ -97,9 +105,8 @@ def test_config_option_refuses_every_other_value():
 
 def test_config_options_are_the_ones_of_zalmoxis():
     """The config accepts the same names and default as the installed Zalmoxis."""
-    pytest.importorskip('zalmoxis.eos.paleos_overlay')
     # A new instance of the module holds the default, also after a run in this process.
-    spec = importlib.util.find_spec('zalmoxis.eos.paleos_overlay')
+    spec = pytest.importorskip('zalmoxis.eos.paleos_overlay').__spec__
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     field = attrs.fields(Zalmoxis).brg_entropy
@@ -120,6 +127,9 @@ def test_a_new_run_takes_the_config_option(tmp_path, overlay, option, caplog):
 
 @pytest.mark.parametrize('resume', [False, True])
 @pytest.mark.parametrize(
+    'option, before', [('paleos', 'debye893'), ('debye893', 'paleos')], ids=['file', 'shift']
+)
+@pytest.mark.parametrize(
     'module, eos, energetics',
     [
         ('spider', 'PALEOS:MgSiO3', 'spider'),
@@ -129,17 +139,16 @@ def test_a_new_run_takes_the_config_option(tmp_path, overlay, option, caplog):
     ids=['spider_structure', 'other_mantle_eos', 'dummy_modules'],
 )
 def test_a_run_without_paleos_tables_takes_the_config_option(
-    tmp_path, overlay, monkeypatch, module, eos, energetics, resume
+    tmp_path, overlay, monkeypatch, module, eos, energetics, option, before, resume
 ):
     """A run that makes no PALEOS P-S tables still sets the config option, so that nothing is
     left of an earlier run of the process, and it runs with a Zalmoxis without the option."""
-    overlay.set_brg_entropy('debye893')
-    config = _config('paleos', module=module, eos=eos, energetics=energetics, resume=resume)
-    assert brg.select_brg_entropy(config, str(tmp_path)) == 'paleos'
-    assert brg.selected_brg_entropy() == 'paleos'
+    overlay.set_brg_entropy(before)
+    config = _config(option, module=module, eos=eos, energetics=energetics, resume=resume)
+    assert brg.select_brg_entropy(config, str(tmp_path)) == option
+    assert brg.selected_brg_entropy() == option
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
-    config = _config(module=module, eos=eos, energetics=energetics, resume=resume)
-    assert brg.select_brg_entropy(config, str(tmp_path)) == 'debye893'
+    assert brg.select_brg_entropy(config, str(tmp_path)) == option
 
 
 @pytest.mark.physics_invariant
@@ -169,6 +178,27 @@ def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, 
     assert ('Resumed run keeps' in caplog.text) is warns
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('kept, other', [('debye893', 'paleos'), ('paleos', 'debye893')])
+def test_kept_tables_set_the_entropy_also_for_another_mantle_eos(
+    tmp_path, overlay, kept, other
+):
+    """A resumed run reads its PALEOS tables also when the config now names another mantle EOS:
+    it keeps their entropy, and tables of the other entropy stop it."""
+    run_eos, shared = tmp_path / 'data' / 'spider_eos', tmp_path / 'shared'
+    _seed_tables(run_eos, _key(kept))
+    _seed_tables(shared, _key(other, p_max=3.8e11))
+    config = _config(other, resume=True, eos='WolfBower2018:MgSiO3')
+    assert brg.select_brg_entropy(config, str(tmp_path)) == kept == overlay.get_brg_entropy()
+    brg.check_table_brg_entropy(config, str(run_eos))
+    with pytest.raises(RuntimeError, match=f'{shared} hold brg_entropy = {other!r}'):
+        brg.check_table_brg_entropy(config, str(shared))
+
+
+@pytest.mark.parametrize(
+    'module, energetics',
+    [('zalmoxis', 'dummy'), ('zalmoxis', 'boundary'), ('dummy', 'aragog')],
+)
 @pytest.mark.parametrize(
     'line, expected',
     [
@@ -179,25 +209,41 @@ def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, 
     ],
     ids=['shift', 'file', 'record_without_the_field', 'no_record'],
 )
-def test_resume_without_tables_reads_the_run_record(tmp_path, overlay, line, expected):
-    """A resumed run without P-S tables (dummy energetics) follows ``init_coupler.toml``; no
-    record or one without the field means the PALEOS entropy."""
+def test_resume_without_tables_reads_the_run_record(
+    tmp_path, overlay, line, expected, module, energetics
+):
+    """A resumed run without P-S tables, because its energetics needs none or because they are
+    gone, follows ``init_coupler.toml``; no record or one without the field means ``paleos``."""
     if line is not None:
         _write_record(tmp_path, line)
     assert brg.recorded_brg_entropy(str(tmp_path)) == expected
-    config = _config('debye893', resume=True, module='dummy')
+    config = _config('debye893', resume=True, module=module, energetics=energetics)
     assert (
         brg.select_brg_entropy(config, str(tmp_path)) == expected == overlay.get_brg_entropy()
     )
 
 
-def test_a_broken_run_record_stops_the_resume(tmp_path, overlay):
-    """A record that does not parse gives no entropy: the resume stops and names the file."""
-    _write_record(tmp_path, 'brg_entropy = [')
-    config = _config('debye893', resume=True, module='dummy')
-    with pytest.raises(RuntimeError, match='init_coupler.toml does not parse'):
+@pytest.mark.parametrize(
+    'text, reason',
+    [
+        ('brg_entropy = [', 'does not parse'),
+        ('interior_struct = 3', 'interior_struct = 3'),
+        ('interior_struct.zalmoxis = []', 'interior_struct.zalmoxis = []'),
+        ('interior_struct.zalmoxis.brg_entropy = "debye"', "brg_entropy = 'debye'"),
+        ('interior_struct.zalmoxis.brg_entropy = ["paleos"]', "brg_entropy = ['paleos']"),
+        ('interior_struct.zalmoxis.brg_entropy = nan', 'brg_entropy = nan'),
+    ],
+    ids=['syntax', 'section', 'subsection', 'unknown_name', 'list', 'nan'],
+)
+def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, reason):
+    """A record without a readable entropy stops the resume with the file and the field."""
+    (tmp_path / 'init_coupler.toml').write_text(text)
+    config = _config('debye893', resume=True, energetics='dummy')
+    with caplog.at_level(logging.WARNING, logger=LOGGER), pytest.raises(RuntimeError) as found:
         brg.select_brg_entropy(config, str(tmp_path))
-    assert overlay.calls == []
+    assert str(tmp_path / 'init_coupler.toml') in str(found.value)
+    assert reason in str(found.value)
+    assert overlay.calls == [] and caplog.text == ''
 
 
 def test_the_tables_win_over_the_run_record(tmp_path):
@@ -219,9 +265,8 @@ def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, mon
 
 
 def test_a_resume_that_needs_the_option_names_only_the_update(tmp_path, monkeypatch):
-    """A resumed run with tables of the shift needs a Zalmoxis with the option; the message
-    does not offer ``paleos``, because the run keeps the entropy of its tables. For a new run
-    it does."""
+    """Only the message for a new run offers ``paleos``: a resumed run keeps the entropy of its
+    tables."""
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
     _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
     with pytest.raises(RuntimeError, match='needs a Zalmoxis') as resumed:
@@ -285,35 +330,61 @@ def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch)
 @pytest.mark.parametrize('same_generator', [True, False])
 @pytest.mark.parametrize('option', ['debye893', 'paleos'])
 def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
-    tmp_path, monkeypatch, caplog, same_generator, option
+    tmp_path, monkeypatch, caplog, overlay, same_generator, option
 ):
-    """Tables rebuilt for a new planet mass carry the option of the process; when their
-    generator is another one, a warning says that the solidus can change."""
+    """Tables rebuilt for a new planet mass are made with the option of the run and carry it in
+    their key; when their generator is another one, a warning says that the solidus can change."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    monkeypatch.setattr(zmod, 'selected_brg_entropy', lambda: option)
+    overlay.set_brg_entropy(option)
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
     old = key if same_generator else key.partition('_gen=')[0] + MAIN_GEN
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _seed_tables(run_eos, old)
+    used = []
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         _, bounds, _, new_key = _generate_tables_stubbed(
-            tmp_path, monkeypatch, resume=True, mass_tot=1.2
+            tmp_path,
+            monkeypatch,
+            resume=True,
+            mass_tot=1.2,
+            on_build=lambda: used.append(overlay.get_brg_entropy()),
         )
-    bounds.assert_called_once()
+    assert used == [option]
+    assert bounds.call_args.kwargs['P_range'] == (1e5, pytest.approx(3.8e11))
     assert (run_eos / '.cache_info.txt').read_text() == new_key
     assert ('_brg=debye893' in new_key) is (option == 'debye893')
     assert ('another table generator' in caplog.text) is not same_generator
 
 
+def test_kept_tables_of_the_new_mass_are_no_new_generator(
+    tmp_path, monkeypatch, caplog, overlay
+):
+    """The run and the shared folder hold tables of 2 planet masses from 1 earlier generator:
+    the resume takes the shared ones for the new mass, and no warning names a new generator."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    shared = tmp_path / 'cache' / 'set'
+    _seed_tables(tmp_path / 'run' / 'data' / 'spider_eos', _key('debye893'))
+    _seed_tables(shared, _key('debye893', p_max=3.8e11))
+    (tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
+    overlay.set_brg_entropy('debye893')
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        out, bounds, *_ = _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=True, mass_tot=1.2
+        )
+    bounds.assert_not_called()
+    assert out['eos_dir'] == str(shared)
+    assert 'tables of the new planet mass' not in caplog.text
+
+
 @pytest.mark.physics_invariant
 def test_kept_tables_of_the_other_entropy_stop_the_run(tmp_path, monkeypatch, overlay):
-    """A resumed run whose kept tables hold another entropy than the process uses stops: the
-    structure and the energetics would read 2 entropies in 1 run."""
+    """A resumed run stops when its kept tables hold another entropy than the process uses."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
-    _seed_tables(tmp_path / 'run' / 'data' / 'spider_eos', key)
+    run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(run_eos, key)
     out, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
-    assert out['eos_dir'] == str(tmp_path / 'run' / 'data' / 'spider_eos')
+    assert out['eos_dir'] == str(run_eos)
     overlay.set_brg_entropy('paleos')
     with pytest.raises(
         RuntimeError, match="hold brg_entropy = 'debye893', the run uses 'paleos'"
@@ -321,18 +392,60 @@ def test_kept_tables_of_the_other_entropy_stop_the_run(tmp_path, monkeypatch, ov
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
 
 
-def _write_table(path, phases):
-    """Write a synthetic PALEOS table on 12 nodes, with the entropies of PALEOS v2 at 4 of them."""
+def test_a_stopped_build_leaves_the_pointer_on_the_tables_of_the_run(
+    tmp_path, monkeypatch, overlay
+):
+    """A build in the shared cache that stops after an impact leaves the run on its earlier
+    tables; the next attempt builds the new ones and moves the pointer."""
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    run = str(tmp_path / 'run')
+
+    def _stop():
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=True, mass_tot=1.2, on_build=_stop
+        )
+    assert zmod.read_ps_cache_pointer(run) == first['eos_dir']
+    second, bounds, *_ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=True, mass_tot=1.2
+    )
+    bounds.assert_called_once()
+    assert zmod.read_ps_cache_pointer(run) == second['eos_dir'] != first['eos_dir']
+
+
+def test_tables_whose_key_cannot_be_written_are_an_error(tmp_path, monkeypatch, overlay):
+    """The key names the entropy of the tables; when it cannot be written, the build stops and
+    names the folder."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    full = MagicMock(side_effect=OSError(28, 'No space left on device'))
+    monkeypatch.setattr(zmod, '_atomic_write_text', full)
+    folder = tmp_path / 'run' / 'data' / 'spider_eos'
+    folder.mkdir(parents=True)
+    with pytest.raises(RuntimeError, match=f'{folder}.*No space left on device'):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    full.assert_called_once()
+
+
+def _write_table(path, phases, cp_0=1100.0):
+    """Write a synthetic PALEOS table on 12 nodes, with the entropies of PALEOS v2 at 4 of them.
+
+    On node (i, j) in pressure and temperature, cp is ``cp_0`` + 40 i + 25 j [J/kg/K] and nabla_ad
+    is 0.2 + 0.01 i + 0.004 j.
+    """
     entropy = np.array(
         [[1930.3, 2700.0, 2900.0], [1527.3, 2280.0, 2480.0], [1380.0, 2136.6, 2360.0], [1300.0, 2040.0, 2205.9]]
     )  # fmt: skip
     lines = [
         '# P [Pa], T [K], rho [kg/m3], u [J/kg], s, cp, cv [J/kg/K], alpha [1/K], nabla_ad, phase'
     ]
-    for log_p, row, phase in zip((9.5, 10.5, 11.0, 11.3), entropy, phases):
-        for log_t, s in zip((3.0, 3.3, 3.4), row):
-            state = (10**log_p, 10**log_t, 4500.0, 1.0e6, s, 1100.0, 1050.0, 2.0e-5, 0.2, phase)
-            lines.append(' '.join(map(str, state)))
+    for i, (log_p, phase) in enumerate(zip((9.5, 10.5, 11.0, 11.3), phases)):
+        for j, log_t in enumerate((3.0, 3.3, 3.4)):
+            cp, nabla = cp_0 + 40 * i + 25 * j, 0.2 + 0.01 * i + 0.004 * j
+            state = (10**log_p, 10**log_t, 4500.0, 1.0e6, entropy[i, j], cp, 1050.0, 2.0e-5)
+            lines.append(' '.join(map(str, (*state, nabla, phase))))
     path.write_text('\n'.join(lines) + '\n')
 
 
@@ -340,7 +453,7 @@ def _write_table(path, phases):
 def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
     """The initial adiabat gets a higher heat capacity and a smaller adiabatic gradient with the
     shift, by one factor (nabla_ad = alpha P / (rho cp)); pyroxene, iron and ``paleos`` keep the
-    values of the files."""
+    values of the files, and both are linear in log P and log T between the nodes."""
     overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
     keys = ('T_cmb', 'T_surf_accr', 'U_differentiated', 'U_undifferentiated', 'Delta_T_accretion',
             'Delta_T_differentiation', 'Delta_T_adiabat')  # fmt: skip
@@ -354,8 +467,13 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
         _write_table(
             tmp_path / 'mgsio3_unified.dat', ['solid-en'] + 2 * ['solid-brg'] + ['solid-ppv']
         )
-        _write_table(tmp_path / 'paleos_iron.dat', 4 * ['solid-epsilon'])
+        _write_table(tmp_path / 'paleos_iron.dat', 4 * ['solid-epsilon'], cp_0=800.0)
 
+    # Pyroxene, the 4 corners of a bridgmanite cell, post-perovskite; last a point in the cell.
+    nodes = [(0, 0), (1, 0), (1, 1), (2, 0), (2, 1), (3, 2)]
+    log_p, log_t = (9.5, 10.5, 11.0, 11.3), (3.0, 3.3, 3.4)
+    points = [(log_p[i], log_t[j]) for i, j in nodes] + [(10.65, 3.18)]
+    weights = np.array([0.7 * 0.4, 0.7 * 0.6, 0.3 * 0.4, 0.3 * 0.6])
     found = {}
     for option in ('paleos', 'debye893'):
         monkeypatch.setattr(overlay, '_selected', option)
@@ -364,20 +482,21 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
                 tmp_path, monkeypatch, 'PALEOS:MgSiO3', None, None, config_edit=_accretion
             )
         call = state.call_args.kwargs
-        points = [(10**9.5, 1000.0), (10**10.5, 1000.0), (10**11.3, 10**3.4)]
-        points += [(10**10.5, 10**3.3), (10**10.75, 10**3.15)]
         names = ('nabla_ad_func', 'cp_silicate_func', 'cp_iron_func')
-        found[option] = np.array([[call[name](p, t) for p, t in points] for name in names])
-    np.testing.assert_allclose(found['paleos'], [5 * [0.2], 5 * [1100.0], 5 * [1100.0]])
-    gradient, heat, iron = found['debye893'] / found['paleos']
-    np.testing.assert_allclose((gradient * heat)[:4], 1.0, rtol=1e-12)
-    # The shift depends on temperature only: linear in log T between 2 nodes.
-    for value in (gradient, heat):
-        assert value[4] == pytest.approx((value[1] + value[3]) / 2, rel=1e-9)
-        assert abs(value[1] / value[3] - 1) > 1e-3
+        found[option] = np.array(
+            [[call[name](10**p, 10**t) for p, t in points] for name in names]
+        )
+        inside, corners = found[option][:, -1], found[option][:, 1:5]
+        np.testing.assert_allclose(inside, corners @ weights, rtol=1e-9)
+    i, j = np.array([*nodes, (1.3, 0.6)]).T
+    index = 40 * i + 25 * j
+    expected = [0.2 + 0.01 * i + 0.004 * j, 1100 + index, 800 + index]
+    np.testing.assert_allclose(found['paleos'], expected, rtol=1e-9)
+    gradient, heat, iron = (found['debye893'] / found['paleos'])[:, :-1]
+    np.testing.assert_allclose(gradient * heat, 1.0, rtol=1e-12)
     np.testing.assert_allclose(iron, 1.0, rtol=1e-12)
     assert heat[0] == pytest.approx(1.0, rel=1e-12)
-    assert 1.005 < heat[1] < 1.02 and 1.0005 < heat[2] < heat[1]
+    assert 1.005 < heat[1] < 1.02 and 1.0005 < heat[5] < heat[1]
 
 
 def _record_order(p, order):
@@ -388,7 +507,7 @@ def _record_order(p, order):
         return 'paleos'
 
     p._require_paleos_tables = MagicMock(side_effect=lambda: order.append('require'))
-    return patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select)
+    return patch.object(brg, 'select_brg_entropy', _select)
 
 
 def test_a_new_run_chooses_before_the_tables_and_the_first_solve(tmp_path):
@@ -430,45 +549,77 @@ def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
     assert order == ['unpack', ('select', str(tmp_path)), 'require']
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('local', [None, MAIN_KEY + MAIN_GEN], ids=['no_marker', 'file_key'])
-def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, local):
-    """The resume reads the table folder of the run. When this folder names another entropy
-    than the one that the run chose (here from a shared folder), it stops before a solve."""
+def _resume_with(tmp_path, overlay, entropy, eos='PALEOS:MgSiO3'):
+    """Resume a Zalmoxis and Aragog run in ``tmp_path`` that chose ``entropy``, without its mesh
+    file; return what start() raised and the table folder of the first interior step."""
     p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
+    struct, folders = p.config.interior_struct, []
+    struct.module, struct.zalmoxis.mantle_eos = 'zalmoxis', eos
+
+    def _select(config, output_dir):
+        overlay.set_brg_entropy(entropy)
+        return entropy
+
+    with (
+        patch.object(brg, 'select_brg_entropy', _select),
+        patch.object(type(p), '_resync_zalmoxis_mesh'),
+    ):
+        raised = harness._resume_through_first_interior_step(
+            p, lambda dirs, *a, **k: folders.append(dirs.get('spider_eos_dir'))
+        )
+    return raised, folders
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('keyed', [False, True])
+def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, keyed):
+    """A resume stops before the first interior step when the tables of the run hold another
+    entropy than the run uses. PALEOS tables without a key hold the entropy of the files; static
+    tables of another mantle EOS have no key and no entropy to check."""
     folder = tmp_path / 'data' / 'spider_eos'
-    folder.mkdir(parents=True, exist_ok=True)
-    if local is not None:
-        (folder / '.cache_info.txt').write_text(local)
-    struct = p.config.interior_struct
-    struct.module, struct.zalmoxis.mantle_eos = 'zalmoxis', 'PALEOS:MgSiO3'
-
-    def _choose(entropy):
-        def _select(config, output_dir):
-            overlay.set_brg_entropy(entropy)
-            return entropy
-
-        return patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select)
-
-    def _refused(entropy):
-        with _choose(entropy):
-            found = harness._resume_through_first_interior_step(p, lambda *a, **k: None)
-        return isinstance(found, RuntimeError) and 'must read one entropy' in str(found)
-
-    assert _refused('debye893')
-    assert not _refused('paleos')
-    # The static tables of another mantle EOS lie in the same folder, without a key.
-    struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
-    assert not _refused('debye893')
+    _seed_tables(folder, _key('paleos'))
+    if not keyed:
+        (folder / '.cache_info.txt').unlink()
+    assert _resume_with(tmp_path, overlay, 'paleos') == (None, [str(folder)])
+    raised, folders = _resume_with(tmp_path, overlay, 'debye893')
+    assert 'must read one entropy' in str(raised) and folders == []
+    other = _resume_with(tmp_path, overlay, 'debye893', eos='WolfBower2018:MgSiO3')
+    if keyed:
+        assert 'must read one entropy' in str(other[0]) and other[1] == []
+    else:
+        assert other == (None, [str(folder)])
 
 
-def test_a_resume_records_the_entropy_that_it_keeps(tmp_path):
+@pytest.mark.parametrize('shared', [False, True])
+def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared):
+    """A folder without phase boundaries names no entropy: the resume goes on, with the shared
+    tables of the run when there are some."""
+    folder, cache = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
+    folder.mkdir(parents=True)
+    if shared:
+        _seed_tables(cache, _key('debye893'))
+        (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
+    expected = str(cache if shared else folder)
+    assert _resume_with(tmp_path, overlay, 'debye893') == (None, [expected])
+
+
+def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
     """``init_coupler.toml`` of a resume names the entropy of the run, not the one of the
     config, so the next resume without P-S tables keeps it too."""
-    p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
-    p.config.write.side_effect = lambda path, overrides=None: Path(path).write_text(
-        str(overrides['interior_struct.zalmoxis.brg_entropy'])
-    )
-    with _record_order(p, []):
+    written = read_config_object(Path(harness.__file__).parents[1] / 'input' / 'dummy.toml')
+    p, record = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _write_record(tmp_path, 'brg_entropy = "paleos"\n' + record)
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+
+    def _write(path, overrides):
+        real = {k: v for k, v in overrides.items() if k not in IMPACT_CONFIG_FIELDS}
+        written.write(path, real)
+
+    p.config.write.side_effect = _write
+    with patch.object(type(p), '_resync_zalmoxis_mesh'):
         assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
-    assert (tmp_path / 'init_coupler.toml').read_text() == 'paleos'
+    path = tmp_path / 'init_coupler.toml'
+    assert read_config(path)['interior_struct']['zalmoxis']['brg_entropy'] == 'paleos'
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos' == overlay.get_brg_entropy()
+    assert p.config.interior_struct.zalmoxis.brg_entropy == 'debye893'
