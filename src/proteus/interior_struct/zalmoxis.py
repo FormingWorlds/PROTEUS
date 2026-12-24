@@ -3053,7 +3053,8 @@ def generate_spider_tables(config: Config, outdir: str):
     RuntimeError
         When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``,
         when the kept tables of a resumed run hold another bridgmanite entropy than the run,
-        or when the key of new tables cannot be written.
+        when a build gives no solidus or no liquidus, or when the key of new tables cannot be
+        written.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3253,6 +3254,11 @@ def generate_spider_tables(config: Config, outdir: str):
             **lowt_kw,
         )
 
+        if not holds_ps_tables(gen_dir):
+            raise RuntimeError(
+                f'P-S table build with no solidus or no liquidus for the key {cache_key}: the '
+                'PALEOS tables give the entropy of both phases at fewer than 2 pressures'
+            )
         # Publish staged tables into the shared cache with atomic renames.
         if gen_dir != spider_eos_dir:
             _publish_ps_tables(gen_dir, spider_eos_dir)
