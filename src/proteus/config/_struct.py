@@ -252,12 +252,12 @@ class Zalmoxis:
     equilibrate_tol: float
         Equilibration convergence tolerance.
     dry_mantle: bool
-        Structure EOS assumes a dry mantle. Set False for
-        melt-fraction-aware dissolved-volatile mixing in the mantle
-        density (per-shell volatile profile); the dissolved mass then
-        stays inside the interior mass target and inside the mass that
-        core_frac refers to. False needs a mantle_eos with one component:
-        a mixture (a "+" in mantle_eos) is refused when the config loads.
+        True assumes a dry mantle. With false, the H2O and H2 that the
+        outgassing dissolves change the density of each mantle shell,
+        by its local melt fraction; the dissolved mass then stays inside
+        the interior mass target and inside the mass that core_frac
+        refers to. False needs a mantle_eos with one component: a mixture
+        (a "+" in mantle_eos) is refused when the config loads.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the
