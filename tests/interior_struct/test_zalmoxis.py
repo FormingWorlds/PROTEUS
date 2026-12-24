@@ -5849,13 +5849,13 @@ def digest_table(tmp_path, monkeypatch):
 def test_data_digest_reads_an_old_table_once_until_it_changes(digest_table, swap):
     """A table that is 1 s old is read once. New content of the same size and modification time
     is read again: a new file by its inode, a file written in place by its later change time."""
-    digest_table.age = 10**9
+    digest_table.age = 10**9 + (swap == 'rewrite')
     first = digest_table.digest()
     assert first == hashlib.sha1(b'1 2 3').hexdigest()
     assert digest_table.digest() == first and digest_table.reads == 1
     if swap:
         digest_table.write('1 2 4', replace=swap == 'replace')
-        digest_table.age -= swap == 'rewrite'
+        digest_table.age = 10**9
         assert digest_table.digest() == hashlib.sha1(b'1 2 4').hexdigest()
         assert digest_table.reads == 2
 
