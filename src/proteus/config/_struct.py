@@ -254,7 +254,7 @@ class Zalmoxis:
     dry_mantle: bool
         True assumes a dry mantle. With false, the H2O and H2 that the
         outgassing dissolves change the density of each mantle shell,
-        by its local melt fraction; the dissolved mass then stays inside
+        by its local melt fraction. The dissolved mass then stays inside
         the interior mass target and inside the mass that core_frac
         refers to. False needs a mantle_eos with one component: a mixture
         (a "+" in mantle_eos) is refused when the config loads.

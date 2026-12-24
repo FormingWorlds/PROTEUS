@@ -1637,7 +1637,7 @@ def _zalmoxis_jax_structure_viable(
     if mantle.get('format') == 'paleos_unified':
         return bool(mantle.get('eos_file'))
     return mantle.get('format') == 'paleos_api' or all(
-        mantle.get(phase, {}).get('format') in ('paleos', 'paleos_api_2phase')
+        (mantle.get(phase) or {}).get('format') in ('paleos', 'paleos_api_2phase')
         for phase in ('solid_mantle', 'melted_mantle')
     )
 
@@ -3336,10 +3336,10 @@ def zalmoxis_solver(
         Radii ``r_arr`` [m], ascending, and temperatures ``T_arr`` [K]. With ``use_jax = true``
         they give the mantle temperature in place of ``temperature_function``, on the JAX path
         of Zalmoxis and on its numpy fallback; with ``use_jax = false`` only the callable is
-        read. When JAX takes the solve (:func:`_zalmoxis_jax_structure_viable` for the core
-        and the silicate, :func:`_volatile_profile_jax_viable` for a mantle with dissolved
-        volatiles), Zalmoxis gets neither the callable nor the density seed and the central
-        pressure of the last solve, so a restarted run repeats the solve bit for bit.
+        read. When JAX takes a solve with these arrays (:func:`_zalmoxis_jax_structure_viable`
+        for the core and the silicate, :func:`_volatile_profile_jax_viable` for a mantle with
+        dissolved volatiles), Zalmoxis gets neither the callable nor the density seed and the
+        central pressure of the last solve, so a restarted run repeats the solve bit for bit.
     temperature_mode_override : str or None, optional
         Local override for ``config.planet.temperature_mode``. Lets callers
         force a different structure-solve mode without mutating the shared
@@ -3461,11 +3461,8 @@ def zalmoxis_solver(
     # A solve that JAX takes with temperature_arrays gets no callable and, below, no density
     # seed: the seed is in process memory, so a restarted run would solve from another start.
     _use_jax_active = bool(config_params.get('use_jax'))
-    _layers = (
-        config.interior_struct.zalmoxis.core_eos,
-        mantle_eos,
-        config.interior_struct.zalmoxis.ice_layer_eos,
-    )
+    zc = config.interior_struct.zalmoxis
+    _layers = (zc.core_eos, mantle_eos, zc.ice_layer_eos)
     _jax_viable = _zalmoxis_jax_structure_viable(mat_dicts, *_layers)
     # Surface a JAX->numpy fallback once from the PROTEUS side (see helper).
     if _use_jax_active and not _jax_viable:
@@ -3489,8 +3486,10 @@ def zalmoxis_solver(
         )
     elif temperature_function is not None:
         log.debug(
-            'Structure-solve T source: external temperature_function '
-            '(consumed by the numpy path).'
+            'Structure-solve T source: %s.',
+            'temperature_arrays'
+            if _use_jax_active and temperature_arrays is not None
+            else 'external temperature_function',
         )
     else:
         log.debug(

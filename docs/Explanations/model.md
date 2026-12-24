@@ -262,8 +262,9 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
-- Dissolved H$_2$O and H$_2$ change the mantle density, but with CALLIOPE a run dissolves no H$_2$ (see [Dissolved water and hydrogen](../Reference/config/interior.md#dissolved-water-and-hydrogen)). No test compares the dissolved H$_2$ in the structure with that of the outgassing over a coupled run.
-- `dry_mantle = false` needs a mantle of 1 silicate: a mixture (a `+` in `mantle_eos`) is refused when the configuration loads.
+- Dissolved H$_2$O and H$_2$ change the mantle density. CALLIOPE dissolves no H$_2$ in PROTEUS, atmodeller can dissolve both (see [Dissolved water and hydrogen](../Reference/config/interior.md#dissolved-water-and-hydrogen)).
+- No test compares the mass of dissolved H$_2$ in the structure with the mass that the outgassing calculates over a coupled run.
+- `dry_mantle = false` needs a mantle of 1 silicate. A mixture (a `+` in `mantle_eos`) is refused when the configuration loads.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
