@@ -6,7 +6,9 @@ Which reactions decide the sulfur gases of the atmosphere, and does the choice c
 - **Why CS$_2$ changes.** Hydrogen atoms destroy CS$_2$ through CS$_2$ + H → SH + CS. The 2025 network makes this 40 times faster at 1000 K, close to the rate that shock tubes measure, and the 2024 network makes it too slow. High up, the 2025 network also forms CS$_2$ from S + HCS.
 - **Why CH$_2$ changes.** The 2024 network removes CH$_2$ with NH$_2$ + CH$_2$ → NH$_3$ + CH. In cold gas its computed rate is about a million times what collisions allow. The 2025 network leaves this reaction out.
 
-How large is the effect? Mixing ratios in two reduced atmospheres, with the 2024 → 2025 network:
+## How large is the effect?
+
+Mixing ratios in two reduced atmospheres, with the 2024 → 2025 network:
 
 | Atmosphere | Pressure | CS$_2$ | CH$_2$ | C$_2$H$_4$ |
 |---|---|---|---|---|
@@ -18,6 +20,8 @@ How large is the effect? Mixing ratios in two reduced atmospheres, with the 2024
 Here IW$-$4 means an oxygen fugacity 4 log10 units below the iron-wüstite buffer. Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) makes the second one.
 
 In oxidised gas the choice hardly matters. At IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. This comparison needs `atmos_chem.vulcan.rtol = 0.1`: with the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network.
+
+## Sources and checks
 
 [The two sulfur networks of PROTEUS](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#the-two-sulfur-networks-of-proteus) in the VULCAN documentation lists the reactions, their sources and the known limits.
 
