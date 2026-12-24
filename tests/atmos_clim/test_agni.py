@@ -49,7 +49,7 @@ from proteus.atmos_clim.agni import (
     init_agni_atmos,
     write_atmos_ncdf,
 )
-from proteus.atmos_clim.common import Atmos_t
+from proteus.atmos_clim.common import Atmos_t, get_spfile_path
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
@@ -923,9 +923,6 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     sflux.write_text('400.0 1.0\n500.0 2.0\n', encoding='utf-8')
 
     fwl_dir = tmp_path / 'fwl'
-    fwl_dir.mkdir(parents=True, exist_ok=True)
-    base_sf = fwl_dir / 'Honeyside.sf'
-    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
 
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
@@ -936,12 +933,15 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     config.atmos_clim.spectral_group = 'Honeyside'
     config.atmos_clim.spectral_bands = '16'
     config.atmos_clim.spectral_cache = str(cache_dir)
+    base_sf = Path(get_spfile_path(str(fwl_dir), config))
+    base_sf.parent.mkdir(parents=True)
+    base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
+    base_sf.with_suffix('.sf_k').write_bytes(b'opacity')
 
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
-    monkeypatch.setattr(agni_mod, 'require_spfile_path', lambda *_a, **_k: str(base_sf))
     # The fake AGNI runs no SOCRATES tool, and tmp_path can be longer than they read
     monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', 10**4)
 
@@ -973,6 +973,121 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         base_sf=base_sf,
         sflux=sflux,
     )
+
+
+@pytest.mark.parametrize(
+    'layout',
+    ['regular', 'hard_links', 'linked_files', 'link_chain', 'linked_folder', 'two_names'],
+)
+def test_agni_receives_the_real_spectral_pair_under_the_configured_cache_key(
+    monkeypatch, tmp_path, layout
+):
+    """AGNI receives the resolved path while the cache uses the configured name.
+
+    In ``two_names`` each link spells the folder in a different letter case. On a
+    case-sensitive file system a hard link gives the opacity file its second path.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    # fwl-io refuses a folder link that leaves the data root
+    folder = Path(ctx.dirs['fwl']) / 'original'
+    # Another file name than the configured one, so the key shows which name it uses
+    source = folder / 'other.sf'
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if layout in ('regular', 'hard_links'):
+        source = ctx.base_sf
+        if layout == 'hard_links':
+            folder.mkdir()
+            for path in (ctx.base_sf, configured_k):
+                (folder / path.name).hardlink_to(path)
+    elif layout == 'linked_folder':
+        source = folder / ctx.base_sf.name
+        ctx.base_sf.parent.rename(folder)
+        ctx.base_sf.parent.symlink_to(folder)
+    else:
+        folder.mkdir()
+        ctx.base_sf.rename(source)
+        configured_k.rename(source_k)
+        if layout == 'two_names':
+            other_k = folder.with_name('ORIGINAL') / source_k.name
+            if not other_k.exists():
+                other_k.parent.mkdir()
+                other_k.hardlink_to(source_k)
+            source_k = other_k
+        for path, target in ((ctx.base_sf, source), (configured_k, source_k)):
+            if layout == 'link_chain':
+                # Two relative links, each in another folder than its target
+                middle = folder.with_name('middle') / target.name
+                middle.parent.mkdir(exist_ok=True)
+                middle.symlink_to(os.path.relpath(target, middle.parent))
+                target = os.path.relpath(middle, path.parent)
+            path.symlink_to(target)
+        assert (configured_k.resolve().parent == folder) is (layout != 'two_names')
+
+    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+
+    assert ctx.fake_agni.last_setup_args[2] == str(source.resolve())
+    assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
+    assert (cache / f'{key}.sf').is_file()
+
+
+@pytest.mark.parametrize(
+    'defect',
+    ['missing', 'dangling', 'split', 'no_neighbour', 'linked_neighbour', 'only_opacity_linked'],
+)
+def test_agni_rejects_an_incomplete_or_mismatched_spectral_pair(monkeypatch, tmp_path, defect):
+    """Setup stops unless both resolved files are regular files side by side.
+
+    It stops even though the cache holds the prepared pair, because the next update of
+    the stellar spectrum in the same run reads the pair without the cache.
+    """
+    cache = tmp_path / 'cache'
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    cache.mkdir()
+    for suffix in ('', '_k'):
+        (cache / f'{key}.sf{suffix}').write_text('cached')
+    source = tmp_path / 'original.sf'
+    source_k = source.with_suffix('.sf_k')
+    configured_k = ctx.base_sf.with_suffix('.sf_k')
+    if defect not in ('missing', 'only_opacity_linked'):
+        ctx.base_sf.rename(source)
+        ctx.base_sf.symlink_to(source)
+
+    if defect == 'missing':
+        configured_k.unlink()
+    elif defect == 'dangling':
+        configured_k.unlink()
+        configured_k.symlink_to(source_k)
+    elif defect == 'linked_neighbour':
+        source_k.symlink_to(configured_k)
+    else:
+        if defect == 'split':
+            source_k.write_bytes(b'different opacity')
+        # Without a neighbour, both files are real and in one folder, but do not match
+        name = 'other.sf_k' if defect == 'no_neighbour' else 'other/original.sf_k'
+        other = tmp_path / name
+        other.parent.mkdir(exist_ok=True)
+        configured_k.rename(other)
+        configured_k.symlink_to(other)
+
+    missing = defect in ('missing', 'dangling')
+    error = FileNotFoundError if missing else ValueError
+    message = f'Missing opacity file at {configured_k}. '
+    if not missing:
+        message = (
+            f'{ctx.base_sf} and {configured_k} resolve to {ctx.base_sf.resolve()} and '
+            f'{configured_k.resolve()}, which are not a matching pair of regular files '
+            'in one folder. Put real copies of both files in one folder.'
+        )
+    with pytest.raises(error) as exc:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert str(exc.value).startswith(message)
+    assert missing or str(exc.value) == message
+    assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '20'
+    assert ctx.fake_agni.last_setup_args is None
 
 
 @pytest.mark.unit
