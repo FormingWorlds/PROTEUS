@@ -178,12 +178,13 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     source = last_converged_row(converged)
     in_a_row = np.arange(len(rows)) - source
     np.testing.assert_array_equal(rows['atm_levels_stale'], in_a_row)
-    # the other carried rows: solves in a row that AGNI rejected after a converged one, up to 3,
-    # or up to 30 while the row before carried and T_magma is within 1 K of the converged row
-    T_magma, expected = rows['T_magma'].to_numpy(), []
+    # the other carried rows: solves in a row that AGNI rejected after a converged one, up to 3, or
+    # up to 30 while all rows since it carried and both temperatures are within 1 K of its row
+    T, expected = rows[['T_magma', 'T_surf']].to_numpy(), []
     for r in np.flatnonzero(~converged & (source >= 0)):
-        near = abs(T_magma[r] - T_magma[source[r]]) <= W.ATMOS_REJECTED_NEAR_DT
-        near = near and r - 1 in expected
+        start = [T[r, 0], T[r - 1, 1]]  # under a skin, a solve starts from the last T_surf
+        near = np.all(np.abs(start - T[source[r]]) <= W.ATMOS_REJECTED_NEAR_DT)
+        near = near and set(range(source[r] + 1, r)) <= set(expected)
         limit = W.ATMOS_REJECTED_NEAR_MAX if near else W.ATMOS_REJECTED_CARRY_MAX
         if r in filled or in_a_row[r] <= limit:
             expected.append(r)
@@ -214,7 +215,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
         assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # the planet cools on every row from the converged row before the first filled one
-    assert np.all(np.diff(T_magma[FILLED_LOOPS[0] - 1 :]) < 0.0)
+    assert np.all(np.diff(T[FILLED_LOOPS[0] - 1 :, 0]) < 0.0)
 
     # The plot holds only values that are exact by construction: the T_magma of a coupled run
     # differs between platforms by more than the stored-plot tolerance.
