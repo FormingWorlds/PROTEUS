@@ -510,8 +510,8 @@ solve can be far off. From the fourth rejected solve in a row to the 30th
 
 - the $T_\mathrm{magma}$ and the $T_\mathrm{surf}$ from which AGNI starts the solve are both at
   most 1 K (`ATMOS_REJECTED_NEAR_DT`) from the values in the row of the last converged solve. The
-  surface can move while $T_\mathrm{magma}$ stands still: the `boundary` interior steps it by its
-  own equation, and a skin can form or vanish;
+  `boundary` interior advances the surface temperature independently, so it can
+  change while the magma temperature stays constant;
 - all rows since that solve took the stored fluxes too. Once a row has kept its own flux, this
   flux has changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 

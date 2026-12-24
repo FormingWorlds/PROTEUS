@@ -222,10 +222,10 @@ def rejected_row_carries(
     A solve that ends before it converges can miss the flux at the top by a factor of 2 and
     more, while the flux of the last converged solve is still close for a few rows, and for
     more rows while ``T_magma`` and ``T_surf`` hardly move. Both count, because the boundary
-    interior steps ``T_surf`` on its own, and a skin can form after the converged solve. A
-    rejected row with its own flux has changed the mantle, so it ends the longer carry until
-    a solve converges. Under a live lid the conductance between the melt and the surface can
-    change by orders of magnitude in 1 step, so the last flux can be far off.
+    interior steps ``T_surf`` on its own. When a rejected row uses its own flux, it changes
+    the mantle and ends the longer carry until a solve converges. Under a live lid the
+    conductance between the melt and the surface can change by orders of magnitude in
+    1 step, so the last flux can be far off.
 
     Parameters
     ----------
