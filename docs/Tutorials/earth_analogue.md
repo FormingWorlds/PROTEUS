@@ -141,6 +141,30 @@ assert (rows["Q_radio_W"] > 0).all()
 np.testing.assert_allclose(rows["F_radio"] * area, rows["Q_radio_W"], rtol=1e-9, atol=0)
 ```
 
+### Weigh the water in the mantle
+
+The Zalmoxis structure of this config has a mantle of dry rock.
+Set `dry_mantle = false` in the section `[interior_struct.zalmoxis]` to put the dissolved water into it, and start the run again; PROTEUS then also downloads the tables of H$_2$O and H$_2$ (about 0.4 GB).
+The structure file then holds the [silicate mass fraction](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of each node in its sixth column.
+Integrate the density over the mantle with and without this fraction; the difference is the mass of the dissolved water.
+The file is there when the first atmosphere solve starts.
+
+```python
+import numpy as np
+
+path = "output/tutorial_earth/data/zalmoxis_output.dat"
+r, _, rho, _, _, silicate = np.loadtxt(path, unpack=True)
+shell = 4 * np.pi * r**2 * rho
+mantle = np.trapezoid(shell, r)
+water = mantle - np.trapezoid(shell * silicate, r)
+print(f"mantle {mantle:.3e} kg, dissolved water {water:.2e} kg, {100 * water / mantle:.2f} %")
+```
+
+The output is `mantle 4.030e+24 kg, dissolved water 4.18e+21 kg, 0.10 %`.
+This is the water that 4.7 $\times$ 10$^{20}$ kg of hydrogen makes, 4.2 $\times$ 10$^{21}$ kg: almost all of it is in the melt at the start.
+Aragog takes 0.10 % less radiogenic heat for it.
+With `dry_mantle = true` the sixth column is 1 and the block prints 0.00 %.
+
 ### Heat fluxes and temperatures
 
 After the run completes, generate plots:
