@@ -97,8 +97,8 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 - each law takes the partial pressure of the species in the atmosphere; the CO, CH$_4$ and N$_2$ laws also take the surface pressure;
 - the CO$_2$ law also takes the temperature `seal_Tmagma_close` of the solve that closed the seal; the N$_2$ and S$_2$ laws take that temperature and its IW offset `fO2_shift_IW_derived` (IW: the iron-wüstite oxygen buffer);
 - CO, CH$_4$ and the noble gases have a floor only where the matching `outgas.calliope.include_*` option is on;
-- below $10^{-20}$ bar, where the CALLIOPE S$_2$ law returns 0, the S$_2$ floor follows the same square-root law of Gaillard et al. (2022)[^cite-gaillard2022] in its partial pressure, so it stays continuous;
-- H$_2$, O$_2$, SO$_2$, H$_2$S and NH$_3$ have no law, so their floor is 0;
+- the S$_2$ law of Gaillard et al. (2022)[^cite-gaillard2022] is a square root in the partial pressure at any pressure, so the S$_2$ floor falls to 0 without a step;
+- O$_2$, SO$_2$, H$_2$S and NH$_3$ have no law, so their floor is 0. The floor of H$_2$ is also 0, and the config refuses the seal together with a law of [`outgas.calliope.solubility_H2`](h2_melt.md);
 - with `outgas.calliope.solubility = false` every floor is 0, and the held mass decays at the rate $\lambda_i$ of the next section;
 - without trapping (the default) the reservoir is the melt, $R_i = M_\mathrm{melt}$, because the CALLIOPE solve dissolves volatiles in the melt only. At closure each held mass therefore equals its floor;
 - with front trapping (`outgas.trap_mode = "front"`) the reservoir also counts the solid formed since closure ([The reservoir with front trapping](#the-reservoir-with-front-trapping)). The volcanic rate $k_i$ takes the same reservoir.

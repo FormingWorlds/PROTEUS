@@ -348,6 +348,7 @@ jobs:
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
+              tests/interior_struct/test_slow_structure_h2.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           - shard: zalmoxis-coupled
@@ -356,6 +357,7 @@ jobs:
             files: >-
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
+              tests/interior_struct/test_slow_structure_h2.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # The Linux tests cover AGNI with Aragog, the skin flux balance,

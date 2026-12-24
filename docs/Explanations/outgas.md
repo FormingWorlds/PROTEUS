@@ -228,6 +228,8 @@ CALLIOPE and atmodeller give their own element masses. The atmodeller module tak
 
 **Short answer.** With CALLIOPE not by default. The setting `outgas.calliope.solubility_H2` names a law that dissolves H$_2$ in the melt. On a hydrogen-rich planet this can lower the surface pressure by more than half and leave a more oxidised gas. [Hydrogen dissolved in the melt](h2_melt.md) explains the laws, their effect and their limits.
 
+**Where this is checked.** [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md).
+
 ## Hydrogen and silicate melt: the binodal
 
 **Question.** Hot hydrogen and silicate melt can mix completely. Does PROTEUS include that?

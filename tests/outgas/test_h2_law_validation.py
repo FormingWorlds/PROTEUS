@@ -144,3 +144,5 @@ def test_the_simulated_law_gives_the_solution_of_its_equations(p_h2, p, T, ppmw)
     from calliope.solubility import SolubilityH2
 
     assert SolubilityH2('basalt_gilmore26')(p_h2, p, T) == pytest.approx(ppmw, rel=1e-8)
+    # the law without the simulations misses each pin
+    assert abs(SolubilityH2('basalt_chaudhari25')(p_h2, p, T) / ppmw - 1.0) > 0.2
