@@ -1123,7 +1123,11 @@ def test_a_file_with_the_old_buffer_key_loads_with_one_warning(tmp_path, loader,
 
     from proteus import Proteus
     from proteus.config import read_config, read_config_object
-    from proteus.inference.inference import _reject_bad_config
+
+    if loader == 'inference':
+        pytest.importorskip('torch')
+        pytest.importorskip('botorch')
+        from proteus.inference.inference import _reject_bad_config
 
     text = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
     text = text.replace('path = "auto"', f'path = "{tmp_path / "out"}"')
