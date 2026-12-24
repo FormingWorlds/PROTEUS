@@ -1,0 +1,27 @@
+# Nakayama et al. (2019), MNRAS 488, 1580, DOI 10.1093/mnras/stz1812, Fig. 1 (p. 3), isothermal line
+# Water mass at which ice VI or VII appears at the ocean base, in oceans of 1.37e21 kg (their Table 3), against surface temperature
+# 2026-12-24, figlab: vector paths with the drawn ticks, and 600 dpi pixels with the detected ticks; linear interpolation
+# Largest difference of the 2 reads: 0.3 %
+curve,T_K,M_ocean_vector,M_ocean_pixels
+isothermal,276,25.33,25.25
+isothermal,282,27.52,27.43
+isothermal,288,30.52,30.46
+isothermal,294,33.77,33.66
+isothermal,300,37.24,37.14
+isothermal,306,41.07,40.96
+isothermal,312,45.14,45.02
+isothermal,318,49.62,49.53
+isothermal,324,54.34,54.23
+isothermal,330,59.55,59.47
+isothermal,336,65.11,65.02
+isothermal,342,71.12,71.01
+isothermal,348,77.68,77.58
+isothermal,354,84.61,84.49
+isothermal,360,87.44,87.35
+isothermal,366,90.17,90.11
+isothermal,372,92.99,92.91
+isothermal,378,95.85,95.76
+isothermal,384,98.84,98.76
+isothermal,390,101.9,101.8
+isothermal,396,105,104.9
+isothermal,398,106.1,106

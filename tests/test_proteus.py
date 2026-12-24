@@ -4121,7 +4121,7 @@ def _expected_pass(struct, n, last):
         'update_planet_mass',
         'check_planet_mass' if dummy_init else '',
         'assert_mass_conservation assert_surface_pressure_consistency warn_dry_gravity',
-        'update_surface_skin run_atmosphere _check_atmosphere_deadlock',
+        'update_surface_skin run_atmosphere report_water_layer _check_atmosphere_deadlock',
         '_end_init_stage_if_due assert_gravity_follows_mass',
         'CreateHelpfileFromDict' if first else 'ExtendHelpfile',
         'check_fo2_warnings',
@@ -4156,6 +4156,7 @@ _FRESH_TARGETS = _COMMON_TARGETS + [
     'proteus.outgas.fo2_warnings.check_fo2_warnings',
     'proteus.outgas.fo2_warnings.summarise_trace_oxygen',
     'proteus.outgas.trapping.run_trapping',
+    'proteus.outgas.water_layer.report_water_layer',
     'proteus.outgas.wrapper.desiccated_after_trapping',
     'proteus.proteus.Proteus._advance_to_step_end',
     'proteus.proteus.Proteus._check_atmosphere_deadlock',
@@ -5894,6 +5895,42 @@ def test_solvus_override_restores_the_magma_ocean_state(tmp_path):
     assert committed['T_surf'] == pytest.approx(checkpoint['T_surf'], rel=1e-12)
     assert committed['P_surf'] == pytest.approx(checkpoint['P_surf'], rel=1e-12)
     assert committed['R_int'] == pytest.approx(checkpoint['R_int'], rel=1e-12)
+
+
+@pytest.mark.unit
+def test_the_water_report_reads_the_boundary_of_the_atmosphere_step(tmp_path):
+    """The report of ocean and ice runs after each atmosphere step on the boundary that the
+    step used, here the solvus, and gets one record of warnings for the whole run. A start
+    begins with an empty record, also when an earlier start of the same object warned."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibility=True)
+    p.water_warned = {'ice'}
+    seen = {'atmosphere': [], 'report': []}
+    records = []
+
+    def _fake_run_interior(*args, **kwargs):
+        args[3].update(R_solvus=0.9 * args[3]['R_int'], T_solvus=3700.0, P_solvus=2.0e10)
+
+    def _boundary(row):
+        return [row[key] for key in ('Time', 'T_surf', 'P_surf', 'R_int')]
+
+    def _fake_run_atmosphere(*args, **kwargs):
+        seen['atmosphere'].append(_boundary(args[8]))
+        if len(seen['atmosphere']) == 3:
+            raise _StopAfterAtmosphereCall
+
+    def _fake_report(config, row, warned):
+        assert config is p.config and row is p.hf_row
+        records.append(set(warned))
+        seen['report'].append(_boundary(row))
+        warned.add('deep')
+
+    with patch('proteus.outgas.water_layer.report_water_layer', side_effect=_fake_report):
+        _run_resumed_loop_until_stop(
+            p, _make_resume_checkpoint_df(), _fake_run_interior, _fake_run_atmosphere
+        )
+    assert seen['report'] == seen['atmosphere'][:2]
+    assert seen['report'][0][1:3] == pytest.approx([3700.0, 2.0e5], rel=1e-12)
+    assert records == [set(), {'deep'}]
 
 
 @pytest.mark.unit
