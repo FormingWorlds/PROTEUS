@@ -1053,32 +1053,33 @@ def _lost_header(damaged, members):
     damaged[second.offset : second.offset_data] = bytes(second.offset_data - second.offset)
 
 
-def _lost_second_header(damaged, members):
-    """The second header of the first file became zeros; its first header is whole."""
-    damaged[members[0].offset_data - 512 : members[0].offset_data] = bytes(512)
-
-
-def _lost_second_header_and_end(damaged, members):
-    """The same in an archive that ends with the last byte of its last complete file."""
-    _lost_second_header(damaged, members[-2:])
-    del damaged[members[-1].offset_data + 1024 :]
-
-
 def _changed_header(damaged, members):
-    """One byte of the header of the last file changed, so its checksum is wrong."""
+    """One byte of the first header of the last file changed, so its checksum is wrong."""
     damaged[members[-1].offset + 3] ^= 0xFF
+
+
+def _lost_name_header(damaged, members):
+    """The second header of the last file, which holds its name, became zeros. Its first
+    header and its data are whole."""
+    damaged[members[-1].offset_data - 512 : members[-1].offset_data] = bytes(512)
+
+
+def _changed_records(damaged, members):
+    """The extra records between the two headers of the last file cannot be read."""
+    damaged[members[-1].offset + 512] = ord('Z')
 
 
 @pytest.mark.parametrize('use', _USES)
 @pytest.mark.parametrize(
-    'damage', [_lost_header, _lost_second_header, _lost_second_header_and_end, _changed_header]
+    'damage', [_lost_header, _changed_header, _lost_name_header, _changed_records]
 )
 def test_an_archive_damaged_before_its_end_is_refused_and_kept(tmp_path, use, damage):
-    """Data lost in the middle are no stopped append: files after that place exist only in the
-    archive. Every use stops with an error that names the archive and changes no byte of it.
+    """Data after the damaged place are no stopped append: they can be the only copy of a file,
+    the last one included. Every use stops with an error that names the archive and changes no
+    byte of it.
 
-    Discrimination: tarfile reads such an archive without an error up to the damaged place, and
-    a full unpack then removes the only copy of the files after it.
+    Discrimination: tarfile takes most such places for the end of the archive, and a full
+    unpack then removes the only copy of the files after them.
     """
     data_dir = tmp_path / 'data'
     _, damaged = _damaged_archive(data_dir, damage)
@@ -1091,9 +1092,29 @@ def test_an_archive_damaged_before_its_end_is_refused_and_kept(tmp_path, use, da
     assert (data_dir / '9p000_int.nc').read_bytes() == b'new'
 
 
+def test_a_stop_inside_an_archived_tar_file_is_repaired(tmp_path):
+    """The file that the stopped append was writing is a tar file itself. The headers in its
+    data are no later files of the archive, so the repair cuts it off and the loose copy stays.
+    """
+    data_dir = tmp_path / 'data'
+    files, full, _ = _stopped_append(tmp_path / 'inner' / 'data')
+    data_dir.mkdir()
+    (data_dir / 'old.tar').write_bytes(full)
+    archive_mod.create(str(data_dir))
+    tar = data_dir / 'data.tar'
+    tar.write_bytes(tar.read_bytes()[: len(full) // 2])
+    (data_dir / 'old.tar').write_bytes(full)
+
+    archive_mod.append(str(data_dir))
+
+    assert _tar_contents(tar) == {'old.tar': full}
+    assert os.listdir(data_dir) == ['data.tar']
+
+
 def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch):
-    """A loose snapshot is removed only after the archive that holds it was flushed to disk, so
-    a crash of the machine cannot take both copies."""
+    """A loose snapshot is removed only after the archive that holds it and the name of the
+    archive in its folder were flushed to disk, so a crash of the machine cannot take both
+    copies."""
     data_dir = tmp_path / 'data'
     data_dir.mkdir()
     for name in ('1p000_int.nc', '2p000_int.nc'):
@@ -1102,8 +1123,9 @@ def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch)
     fsync, remove = os.fsync, archive_mod.safe_rm
 
     def flushed(fd):
-        same = os.path.samestat(os.fstat(fd), os.stat(data_dir / 'data.tar'))
-        calls.append(('fsync', same, len(_tar_contents(data_dir / 'data.tar'))))
+        paths = [data_dir / 'data.tar', data_dir]
+        names = [p.name for p in paths if os.path.samestat(os.fstat(fd), os.stat(p))]
+        calls.append(('fsync', names, len(_tar_contents(paths[0]))))
         return fsync(fd)
 
     monkeypatch.setattr(archive_mod.os, 'fsync', flushed)
@@ -1112,7 +1134,8 @@ def test_the_archive_is_on_disk_before_the_loose_files_go(tmp_path, monkeypatch)
     )
     archive_mod.archive_old(str(data_dir), 1e9)
 
-    assert calls == [('fsync', True, 2), ('remove',), ('remove',)]
+    flushes = [('fsync', ['data.tar'], 2), ('fsync', ['data'], 2)]
+    assert calls == [*flushes, ('remove',), ('remove',)]
     assert [p.name for p in data_dir.iterdir()] == ['data.tar']
 
 

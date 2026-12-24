@@ -11,7 +11,6 @@ import os
 import signal
 import subprocess
 import sys
-import tarfile
 import time
 
 import pytest
@@ -36,7 +35,8 @@ def test_a_signal_during_the_append_costs_no_snapshot(tmp_path, stop):
     """The process is stopped after the archive grew by at least 40 MB of 160 MB. The resume
     then unpacks, the next append works, and all 11 snapshots have their bytes.
 
-    Discrimination: the stop leaves a file cut inside the archive, which tarfile cannot read.
+    The stop leaves an archive without the zero blocks at its end, in nearly every case cut
+    inside a file, which tarfile cannot read.
     """
     data = tmp_path / 'data'
     data.mkdir()
@@ -60,8 +60,9 @@ def test_a_signal_during_the_append_costs_no_snapshot(tmp_path, stop):
     assert 'finished' not in child.communicate(timeout=30)[0]
     assert child.returncode == (-signal.SIGKILL if stop == signal.SIGKILL else 143)
     assert before < tar.stat().st_size < before + 16 * 10**7
-    with pytest.raises(tarfile.ReadError), tarfile.open(tar) as stopped:
-        stopped.getmembers()
+    with open(tar, 'rb') as stopped:
+        stopped.seek(-1024, os.SEEK_END)
+        assert any(stopped.read())
 
     archive_mod.extract_latest(str(data))
     archive_mod.archive_old(str(data), 1e9)

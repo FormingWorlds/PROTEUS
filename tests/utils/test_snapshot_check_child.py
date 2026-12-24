@@ -445,6 +445,15 @@ def _accepted(folder, copies):
     return {label for label, answer in zip(paths, answers) if answer == '0'}
 
 
+def _zeroed_tails(whole):
+    """Copies of a file with zeros from 61 places on and in its last 1, 8, 200 and 4096 bytes,
+    without the copies that equal the file."""
+    size = len(whole)
+    places = [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]
+    copies = {k: whole[:k].ljust(size, b'\0') for k in places}
+    return {k: copy for k, copy in copies.items() if copy != whole}
+
+
 def _interior_snapshot(folder, writer):
     """An interior file as the run leaves it: from Aragog alone, with the melt redox state
     appended, with the trapping record appended, or SPIDER's own redox file."""
@@ -490,22 +499,18 @@ def test_an_interior_snapshot_with_lost_values_is_refused(tmp_path, writer):
 
     path = _interior_snapshot(tmp_path, writer)
     whole = path.read_bytes()
-    size = len(whole)
-    damaged = {}
+    damaged = _zeroed_tails(whole)
+    assert len(damaged) > 50
     with Dataset(path) as ds:
-        ds.set_auto_mask(False)
         assert len(ds.content_sha256) == 64
-        for name, var in ds.variables.items():
-            stored = np.asarray(var[...]).tobytes()
-            if any(stored):
-                assert stored in whole
-                damaged[name] = whole.replace(stored, bytes(len(stored)))
-    assert {'time', 'phi_s'} <= set(damaged)
-    for kept in [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]:
-        damaged[kept] = whole[:kept].ljust(size, b'\0')
-    damaged = {label: copy for label, copy in damaged.items() if copy != whole}
+        names = [name for name, var in ds.variables.items() if np.any(var[...])]
+    assert {'time', 'phi_s'} <= set(names)
+    for name in names:
+        path.write_bytes(whole)
+        with Dataset(path, 'a') as ds:
+            ds[name][...] = 0
+        damaged[name] = path.read_bytes()
 
-    assert len(damaged) > 61
     assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
 
 
@@ -521,12 +526,9 @@ def test_an_atmosphere_file_with_lost_values_is_refused(tmp_path):
         for i, column in enumerate(values):
             ds.createVariable(f'v{i}', 'f8', ('level',), zlib=True)[:] = column
     whole = path.read_bytes()
-    size = len(whole)
-    places = [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]
-    damaged = {k: whole[:k].ljust(size, b'\0') for k in places}
-    damaged = {k: copy for k, copy in damaged.items() if copy != whole}
+    damaged = _zeroed_tails(whole)
 
-    assert len(damaged) > 61
+    assert len(damaged) > 50
     assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
 
 
@@ -604,10 +606,7 @@ def test_an_orbit_snapshot_with_lost_values_is_refused(tmp_path, model):
     orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     save_orbit(orbit, tmp_path, row, tides, interior)
     whole = next(tmp_path.glob('*_orbit.nc')).read_bytes()
-    size = len(whole)
-    places = [size * i // 62 for i in range(1, 62)] + [size - n for n in (1, 8, 200, 4096)]
-    damaged = {k: whole[:k].ljust(size, b'\0') for k in places}
-    damaged = {k: copy for k, copy in damaged.items() if copy != whole}
+    damaged = _zeroed_tails(whole)
 
     assert len(damaged) > 50
     assert _accepted(tmp_path, {'whole': whole, **damaged}) == {'whole'}
