@@ -50,9 +50,9 @@ A dummy atmosphere needs no atmosphere snapshot.
 
 ### Entropy tables on resume
 
-A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since. PROTEUS then logs a warning with both table keys.
-The entropy of bridgmanite follows the same rule: a run started with one value of `interior_struct.zalmoxis.brg_entropy` keeps it, and a warning says so when the configuration names the other value. A run started before this setting existed keeps the entropy of the PALEOS files (`"paleos"`). To change the entropy, start a new run.
-A giant impact needs tables for the new planet mass. They keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step.
+A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since. At its next structure solve PROTEUS compares the key of the tables with the key that the present settings give, and logs a warning with both when they differ. A run without a structure solve after the resume logs none.
+The entropy of bridgmanite follows the same rule: a run started with one value of `interior_struct.zalmoxis.brg_entropy` keeps it, and a warning says so when the configuration names the other value. PROTEUS reads the value from the key of the tables or, in a run without these tables, from `init_coupler.toml`. A run that names no value keeps the entropy of the PALEOS files (`"paleos"`). To change the entropy, start a new run.
+When a giant impact raises the upper pressure of the tables, PROTEUS makes new tables. They keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step.
 
 ### Time step limits on resume
 

@@ -144,18 +144,19 @@ liquidus at the binding depth.
     the interior solver uses for its melt fraction. Where those tables come
     from depends on the structure module:
 
-    - `"zalmoxis"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
+    - `"zalmoxis"` or `"dummy"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
       with a liquidus derived from the PALEOS curve based on
       Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021], and
       Aragog builds its phase-property tables from PALEOS too. The solid tables hold the
       entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects.
-      `interior_struct.melting_dir` is not used. A mixture (a `+` in
+      `interior_struct.melting_dir` does not change the solve; Aragog with the
+      `"dummy"` structure still needs a value for it. A mixture (a `+` in
       `mantle_eos`) follows its MgSiO$_3$ component, so a mixture with
       `PALEOS:MgSiO3` gets the tables of a `PALEOS:MgSiO3` mantle; a PALEOS
       mixture without an MgSiO$_3$ component gets the MgSiO$_3$ two-phase
       tables of its PALEOS family.
-    - `"spider"` and `"dummy"`, or `"zalmoxis"` when no PALEOS table set is
+    - `"spider"`, or `"zalmoxis"` and `"dummy"` when no PALEOS table set is
       generated, which includes a mixture whose MgSiO$_3$ component is not
       PALEOS (for example `"WolfBower2018:MgSiO3:0.9+PALEOS:H2O:0.1"`): the
       tables come from FWL_DATA (SPIDER also falls back to its own lookup

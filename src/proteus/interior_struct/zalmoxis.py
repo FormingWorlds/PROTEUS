@@ -34,6 +34,7 @@ from proteus.data import (
 )
 from proteus.interior_struct.brg_entropy import (
     AS_IN_FILE,
+    check_table_brg_entropy,
     paleos_overlay,
     selected_brg_entropy,
 )
@@ -3076,6 +3077,7 @@ def generate_spider_tables(config: Config, outdir: str):
             dropped,
         )
         if resumed is not None:
+            check_table_brg_entropy(resumed['eos_dir'])
             return resumed
 
     lowt_on = config.interior_struct.zalmoxis.lowt_extension is True
@@ -4078,9 +4080,7 @@ def zalmoxis_solver(
                     _valid = np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
                     if np.sum(_valid) < 10:
                         return None
-                    _interp = LinearNDInterpolator(
-                        np.column_stack([_lp[_valid], _lt[_valid]]), _cp[_valid]
-                    )
+                    _interp = LinearNDInterpolator((_lp[_valid], _lt[_valid]), _cp[_valid])
 
                     def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
                         if P_Pa <= 0 or T_K <= 0:
