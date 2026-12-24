@@ -8,11 +8,16 @@ accept a valid value and refuse an invalid one at construction.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
+from proteus.config import read_config_object
 from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+INPUT = Path(__file__).resolve().parents[2] / 'input'
 
 # Options that must be strictly positive: tolerances, timesteps [s], step counts,
 # particle radius [cm].
@@ -44,6 +49,17 @@ def test_vulcan_positive_options_refuse_zero_and_negative(name):
     for bad in (0, -small):
         with pytest.raises(ValueError, match=name):
             Vulcan(**{name: bad})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('example', ['all_options.toml', 'planets/mercury.toml'])
+def test_vulcan_step_tolerance_defaults_to_one_tenth(example):
+    """At 0.1 the elements of the column drift by less than 1 % in the default run (5 % at
+    0.9). The 2 example files that list every option repeat it, and a set value is kept."""
+    assert Vulcan().rtol == pytest.approx(0.1)
+    shipped = read_config_object(INPUT / example)
+    assert shipped.atmos_chem.vulcan.rtol == Vulcan().rtol
+    assert Vulcan(rtol=0.9).rtol == pytest.approx(0.9)
 
 
 @pytest.mark.unit
