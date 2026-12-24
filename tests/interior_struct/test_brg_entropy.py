@@ -220,11 +220,16 @@ def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, mon
 
 def test_a_resume_that_needs_the_option_names_only_the_update(tmp_path, monkeypatch):
     """A resumed run with tables of the shift needs a Zalmoxis with the option; the message
-    does not offer ``paleos``, because the run keeps the entropy of its tables."""
+    does not offer ``paleos``, because the run keeps the entropy of its tables. For a new run
+    it does."""
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
     _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
-    with pytest.raises(RuntimeError, match='update fwl-zalmoxis$'):
+    with pytest.raises(RuntimeError, match='needs a Zalmoxis') as resumed:
         brg.select_brg_entropy(_config('paleos', resume=True), str(tmp_path))
+    with pytest.raises(RuntimeError, match='needs a Zalmoxis') as fresh:
+        brg.select_brg_entropy(_config('debye893'), str(tmp_path))
+    assert str(resumed.value).endswith('update fwl-zalmoxis')
+    assert str(fresh.value).endswith("or set brg_entropy = 'paleos'")
 
 
 def test_the_missing_module_is_reported_as_none(monkeypatch):
