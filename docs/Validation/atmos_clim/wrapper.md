@@ -4,7 +4,7 @@
 
 This page checks what PROTEUS does when the atmosphere returns fluxes that cannot set the energy balance of the planet. The atmosphere model AGNI computes the fluxes of one column of atmosphere, from the surface to the top, with the radiative transfer code SOCRATES, band by band across the spectrum. Where SOCRATES returns a flux that is not a number, AGNI stores 1 W m$^{-2}$ in its place (the fill value). Without a check, the interior then takes a heat flux that no radiation produced. We call such a column an unusable column; a column at the fill value is one kind.
 
-Validation means that we run the code on a case where we know the right answer and check that the code gives it. Case 1 gives the real AGNI a failed steam column and checks the fluxes of the row. Case 2 is a coupled run that shows the effect on the planet. Both are tests in the slow tier of the test suite. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+Validation means that we run the code on a case where we know the right answer and check that the code gives it. Case 1 gives the real AGNI a failed steam column and checks the fluxes of the row. Case 2 is a coupled run that shows the effect on the planet. Both are tests in the slow tier of the test suite. Case 3 takes stored solves that did not converge and checks the flux that PROTEUS writes for them; it runs in the unit tier. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 The mechanism is explained in [The coupling loop](../../Explanations/coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
@@ -45,10 +45,31 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 ![Net flux of each row relative to the last converged solve, and the count of unusable columns, per row of the coupled run](../../assets/validation/atmos_clim_carried_flux_coupled.svg#only-light){ width="80%" }
 ![Net flux of each row relative to the last converged solve, and the count of unusable columns, per row of the coupled run](../../assets/validation/atmos_clim_carried_flux_coupled_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the row of the run; the grey bands mark the loops with the filled column. The top panel is $F_\mathrm{atm}$ of each row divided by $F_\mathrm{atm}$ of the last converged row up to it. A converged row is 1 by construction, and the test asserts 1 on each carried row; a rejected row with its own flux can lie off 1. The bottom panel is the count of unusable columns since the last converged solve; the dashed line is the stop at 3, and the cross marks the loop where the run stops before it writes a row. $T_\mathrm{magma}$ is not plotted, because it differs between computers by more than the plot comparison allows; the test asserts its fall.
+**How to read the plot.** The x-axis is the row of the run; the grey bands mark the loops with the filled column. The top panel is $F_\mathrm{atm}$ of each row divided by $F_\mathrm{atm}$ of the last converged row up to it. A converged row is 1 by construction, and the test asserts 1 on each carried row; a rejected row that keeps its own flux can lie off 1. The bottom panel is the count of unusable columns since the last converged solve; the dashed line is the stop at 3, and the cross marks the loop where the run stops before it writes a row. $T_\mathrm{magma}$ is not plotted, because it differs between computers by more than the plot comparison allows; the test asserts its fall.
 
 ??? info "Test details"
     - Reference: the recorded $F_\mathrm{atm}$ of the last converged row (exact); $T_\mathrm{magma}$ falls from row 7 to the last row; no Aragog call fails, so no interior step keeps its previous state; the miss of each checked call is at most the bound of the check; the stop at the third unusable column since the last converged row.
     - Tolerance: relative 1e-12 for the carried flux. The Aragog calls at $t = 0$ span no time, so the closure check does not cover them.
     - Test id: `tests/atmos_clim/test_slow_carried_flux_coupled.py::test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns`
     - Command: `pytest -m slow tests/atmos_clim/test_slow_carried_flux_coupled.py --validation-plots`
+
+## A solve that did not converge writes a flux close to its converged neighbours
+
+**Why this check exists.** AGNI finds the temperature profile by iteration. When it reaches the iteration limit in all 3 attempts, PROTEUS rejects the solve. The column can still look usable, with a net flux at the top that is far from balance. In 1 stored run of a planet that cools at 16 W m$^{-2}$, 3 rejected solves gave about 7 W m$^{-2}$, and the interior lost heat at less than half of the true rate in the next step.
+
+**What it tests.** The data are the rows around 90 rejected solves of 26 stored runs: the last converged row, the rejected rows, and the next converged row. These runs kept the own flux of each rejected solve, so the file holds that flux. The test gives the rows to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. That is the flux of the last converged solve for the first 3 rejected solves in a row, and the own flux after that.
+
+**How we know the right answer.** The converged rows on both sides give the reference: $F_\mathrm{atm}$ between them, linear in time. The error is the relative difference from this reference. It is an estimate, because the planet of the stored run cooled with the own fluxes between these rows.
+
+**Why it matters.** $F_\mathrm{atm}$ is the heat that the interior loses in the next step.
+
+![Error of the written flux against the error of the own flux for 90 rejected solves](../../assets/validation/atmos_clim_rejected_solve_flux.svg#only-light){ width="80%" }
+![Error of the written flux against the error of the own flux for 90 rejected solves](../../assets/validation/atmos_clim_rejected_solve_flux_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Each circle is 1 rejected solve. The x-axis is the error of its own flux and the y-axis the error of the flux that PROTEUS writes, both on a log scale. A pass means that every circle lies below the dashed line at 0.15. Circles below the dotted line are solves where the carried flux is closer than the own one. The circles on the right are the reason for the rule: 25 own fluxes are off by more than 0.25, the largest by 5.9. Circles above the dotted line are the cost: there the own flux was closer, and the carried flux is off by up to 0.12. Circles on the line kept their own flux, as the fourth or a later rejected solve in a row, or have 2 equal errors.
+
+??? info "Test details"
+    - Reference: linear interpolation in time between the converged rows on both sides (`tests/data/atmos_clim/rejected_solves.csv`).
+    - Tolerance: relative 0.15 for each of the 90 rows. The largest error of a carried flux in the data is 0.122.
+    - Test id: `tests/atmos_clim/test_nonphysical_column.py::test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours`
+    - Command: `pytest tests/atmos_clim/test_nonphysical_column.py -k neighbours --validation-plots`

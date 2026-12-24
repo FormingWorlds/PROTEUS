@@ -791,7 +791,7 @@ def test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours(
 ):
     """Validation on 90 rejected solves of 26 stored runs. The reference is F_atm between the
     converged rows on both sides, linear in time. The written flux stays within 15 % of it,
-    where the solve's own flux is off by over 25 % in 25 rows and by up to a factor of 6."""
+    where the solve's own flux is off by over 25 % in 25 rows and by over 500 % at most."""
     data = pd.read_csv(
         Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'rejected_solves.csv', comment='#'
     )
@@ -831,10 +831,19 @@ def test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours(
 
         fig, ax = plt.subplots(figsize=(6.4, 4.2))
         lo, hi = 1e-5, 20.0
-        ax.loglog([lo, hi], [lo, hi], ls=':', lw=1.2, color='C7', label='equal errors')
+        ax.loglog(
+            [lo, hi],
+            [lo, hi],
+            ls=':',
+            lw=1.2,
+            alpha=0.6,
+            color=plt.rcParams['text.color'],
+            label='equal errors',
+        )
         ax.axhline(REJECTED_FLUX_RTOL, ls='--', lw=1.2, color='C1', label='test limit')
         ax.loglog(own, written, 'o', ms=4, mfc='none', color='C0', label='rejected solve')
         ax.set(xlim=(lo, hi), ylim=(lo, 1.0))
+        ax.minorticks_off()
         ax.set_xlabel('error of the own flux of the solve')
         ax.set_ylabel('error of the written flux')
         fig.legend(loc='outside upper center', ncols=3, fontsize=8)

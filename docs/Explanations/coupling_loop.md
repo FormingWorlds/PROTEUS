@@ -356,8 +356,8 @@ never combined with the pressure, temperature, gravity or composition of a
 rejected structure; the quantities derived from the radius, such as
 $\rho_\mathrm{obs}$ and the transit depth, are computed from the carried value.
 Fluxes and surface state are not carried with the levels: the coupling advances
-on them, and the deadlock detector above needs to see them stop moving. The one
-exception is a column that cannot set the energy balance (next section).
+on them, and the deadlock detector above needs to see them stop moving. They have
+their own rule (next section).
 
 The record of converged levels is not written to the output files, so a resumed
 run starts without one. If the first solve of such a run is rejected, it falls
@@ -383,10 +383,10 @@ never comes back on its own.
 
 ## Fluxes from a column that cannot set the energy balance
 
-What does the run do when the atmosphere returns fluxes that are not usable?
-The row then takes the fluxes of the last converged solve, and the run stops at the
-third such column since that solve. Here a converged solve is one whose column is also
-usable.
+What does the run do when the atmosphere returns fluxes that are not usable, or when its
+solver does not converge? The row then takes the fluxes of the last converged solve, and the
+run stops at the third unusable column since that solve. Here a converged solve is one whose
+column is also usable.
 
 AGNI returns a column: the atmosphere from the surface to the top, with its fluxes.
 It computes them with SOCRATES, a radiative transfer code, band by band across the
@@ -428,8 +428,20 @@ For an unusable column:
   unusable column since the last converged solve (`ATMOS_NONPHYSICAL_MAX` in
   `atmos_clim/wrapper.py`), and at once when no converged solve exists.
 
-A rejected column that passes the check keeps its own fluxes. This includes a column
-with a negative $F_\mathrm{atm}$.
+### What a rejected row takes
+
+A solve that ends at the iteration limit can miss the net flux at the top by a factor of
+2 and more, also when its column passes the check above. The interior would then lose heat at a
+wrong rate for a whole step. So a rejected column takes the fluxes and the surface of the
+last converged solve too, with 3 exceptions, in which it keeps its own:
+
+- **after 3 rejected solves in a row** (`ATMOS_REJECTED_CARRY_MAX`), because the state can
+  have moved too far from the last converged one;
+- **before the first converged solve** of a run;
+- **under a live lid**. In 1 step, a lid that grows can cut the heat that reaches the surface
+  by orders of magnitude, and the last converged flux is then far above what the lid carries.
+
+A rejected row does not count towards the stop with status 22 at the third unusable column.
 
 Four helpfile columns record the outcome, so a carried row is identifiable from the
 output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
@@ -443,15 +455,18 @@ the adaptive time step does not grow. Where the controller would grow it, the ne
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
 shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
-run. A rejected row with its own fluxes is checked like a converged one.
+run. A rejected row that keeps its own fluxes is treated like a converged one.
 
 ### Limits
 
-- The record of the last converged solve has no age limit. After a long run of rejected
-  solves with their own fluxes, an unusable column takes the fluxes of a converged solve
+- For an unusable column, the record of the last converged solve has no age limit. After a
+  long run of rejected solves with their own fluxes, it takes the fluxes of a converged solve
   from many rows back, although the planet has changed since then.
-- Nothing clears the record at a giant impact. The first unusable column after an impact
-  can take the fluxes of a solve from before it.
+- Nothing clears the record at a giant impact. If the first solves after an impact are
+  rejected or unusable, up to 3 rows take the fluxes from before it.
+- Where the solve missed only the convergence limit, its own flux can be closer than the
+  carried one. In 90 rejected solves of stored runs, this held for 34 of the 79 carried
+  rows. The largest error was 12 % for a carried flux and 590 % for an own flux.
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve

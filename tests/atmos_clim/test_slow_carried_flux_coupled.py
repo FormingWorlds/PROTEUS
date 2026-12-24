@@ -165,16 +165,16 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     assert sorted(returned) == [loop for loop in FILLED_LOOPS if loop <= stop]
     assert all(reason.startswith('64 longwave') for reason in returned.values())
 
-    carried = [r for r in FILLED_LOOPS if r < len(rows)]
-    for r in range(len(rows)):
-        assert rows.at[r, 'atm_fluxes_carried'] == int(r in carried)
-        assert np.isfinite(rows.at[r, 'F_atm']) and rows.at[r, 'F_atm'] > 0.0
+    filled = [r for r in FILLED_LOOPS if r < len(rows)]
+    carried = np.flatnonzero(rows['atm_fluxes_carried'] == 1).tolist()
+    assert set(filled) <= set(carried)  # any other carried row is a solve that AGNI rejected
+    assert np.all(np.isfinite(rows['F_atm']) & (rows['F_atm'] > 0.0))
     dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
         source = max(i for i in range(r) if converged[i])
         assert rows.at[r, 'atm_converged'] == -1
         assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
-        assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in carried)
+        assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in filled)
         # the hold: the step after a carried row does not grow beyond the larger of the
         # previous step and the step floor
         if r < len(dt):
