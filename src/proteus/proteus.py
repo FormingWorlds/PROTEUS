@@ -1502,8 +1502,7 @@ class Proteus:
                 # gc.collect() already called inside update_structure_from_interior()
 
             # Only the initial state and new P-S tables need the text tables of the mantle.
-            if self.config.interior_struct.module == 'zalmoxis':
-                release_mantle_text_tables()
+            release_mantle_text_tables()
 
             ############### / INTERIOR AND STRUCTURE
             # Trapping, outgassing and the atmosphere read the gravity column below.
