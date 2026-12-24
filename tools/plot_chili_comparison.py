@@ -991,8 +991,8 @@ def plot_fig4(intercomp, pe, NS):
 
 # ── Fig 6: fO2 vs temperature ────────────────────────────────────────
 def _iw_fischer11(T):
-    """Fischer et al. (2011) IW buffer: log10(fO2/bar)."""
-    return 6.94059 - 28180.8 / T
+    """Fischer et al. (2011) IW buffer at 1 bar: log10(fO2/bar), T in K (Table S2 polynomial)."""
+    return 6.44059 - 28180.8 / T
 
 
 def _iw_oneill02(T):
