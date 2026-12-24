@@ -704,17 +704,28 @@ def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, na
     with pytest.raises(HelpfileFormatError, match='duplicate') as error:
         read_helpfile_table(path)
     assert f'{path}, line {line}:' in str(error.value)
-    assert name in str(error.value)
+    assert str(error.value).endswith(f'duplicate column {name!r}')
 
 
 @pytest.mark.unit
 def test_literal_helpfile_suffix_is_a_distinct_column(tmp_path):
     """A literal .1 suffix does not imply a duplicate name."""
     path = tmp_path / 'runtime_helpfile.csv'
-    path.write_text('Time R_int R_int.1\n1 2 3\n')
+    path.write_text('  Time   R_int R_int.1  \n1 2 3\n')
     table = read_helpfile_table(path)
     assert list(table) == ['Time', 'R_int', 'R_int.1']
     assert table.iloc[0].tolist() == [1, 2, 3]
+
+
+@pytest.mark.unit
+def test_helpfile_distinguishes_unnamed_fields_and_long_names(tmp_path):
+    """Blank fields take positional names and a long name retains its final character."""
+    path = tmp_path / 'runtime_helpfile.csv'
+    name = 'x' * 131072
+    path.write_text(f'Time\t\t\t{name}A\t{name}B\n1\t2\t3\t4\t5\n')
+    table = read_helpfile_table(path)
+    assert list(table) == ['Time', 'Unnamed: 1', 'Unnamed: 2', name + 'A', name + 'B']
+    assert table.iloc[0].tolist() == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.unit
@@ -749,6 +760,7 @@ def test_tab_only_line_reads_as_a_row_of_nan(tmp_path):
         (b'  \n\t\n', 0, 'line 2: no header'),
         (b'a\tb\n', 1, 'line 1: 0 data rows'),
         (b'a b c\n"x 3 4\n5 6 7\n', 0, None),
+        (b'a "b\n1 2\n', 0, None),
         (b'a b\n1 2\n3 \xff\n', 0, 'line 3: not UTF-8'),
         (b'a\tb\n\t\t\n1\t2\n', 0, 'line 2: 3 fields'),
         (b'a\tb\n1\t2\n \t \n', 0, 'lines 1 to 3'),
@@ -763,12 +775,14 @@ def test_tab_only_line_reads_as_a_row_of_nan(tmp_path):
         (b'a\tb\n1\t2\t3\n4\t5\n6\x007\t8\n', 0, 'line 4: a NUL'),
         (b'a\tb\n1\t2\t3\n4\t5', 0, 'line 2: 3 fields'),
         (b'a\tb', 0, 'line 1: the file does not end with a newline'),
+        (b'Time\tR_int\tR_int', 0, 'line 1: the file does not end with a newline'),
     ],
     ids=[
         'empty',
         'whitespace',
         'header-only',
         'unbalanced-quote',
+        'unbalanced-header-quote',
         'not-utf8',
         'tab-row-too-long',
         'tab-text',
@@ -783,6 +797,7 @@ def test_tab_only_line_reads_as_a_row_of_nan(tmp_path):
         'nul-after-ragged',
         'ragged-before-cut',
         'header-without-newline',
+        'cut-inside-a-column-name',
     ],
 )
 def test_unreadable_helpfile_raises_one_error_naming_file_and_line(
@@ -1144,6 +1159,15 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
         # frame extends without a key gap.
         extended = ExtendHelpfile(hf, {**hf.iloc[-1].to_dict(), 'T_cmb_node': 4321.0})
         assert extended['T_cmb_node'].iloc[-1] == pytest.approx(4321.0)
+
+
+@pytest.mark.unit
+def test_helpfile_without_seed_fallback_keeps_the_seed(tmp_path):
+    """A missing outcome leaves the stored seed mass and temperature intact."""
+    _write_drifted_helpfile(tmp_path, ['O_seed_fallback'])
+    history = ReadHelpfileFromCSV(tmp_path)
+    assert (history['O_seed_fallback'] == 0).all()
+    assert (history[['O_kg_seed', 'T_O_seed']] > 0).all().all()
 
 
 @pytest.mark.unit

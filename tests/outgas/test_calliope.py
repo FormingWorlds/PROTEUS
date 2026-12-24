@@ -840,6 +840,7 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     cfg = _cold_start_config()
     cfg.planet.fO2_source = source
     row = _surface_pressure_hf_row()
+    row['O_seed_fallback'] = 0.0
     first = np.nextafter(250.0, 0.0)
     result = {'P_surf': first, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
     if fallback is not None:
@@ -856,6 +857,7 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
     assert row['P_surf'].hex() == first.hex()
     warn.assert_not_called()
+    assert row['O_seed_fallback'] == 0
 
 
 @pytest.mark.parametrize(
@@ -911,6 +913,7 @@ def test_retry_preserves_solver_error(error_type):
 def test_retry_reports_fallback():
     """Identify a fallback after the longer search and keep its pressure."""
     row = _surface_pressure_hf_row()
+    row['O_seed_fallback'] = 0.0
     with (
         patch(
             'proteus.outgas.calliope.equilibrium_atmosphere',
@@ -926,6 +929,7 @@ def test_retry_reports_fallback():
     assert solve.call_count == 2
     assert 'fallback' in warn.call_args.args[0]
     assert warn.call_args.args[1] == 1000
+    assert row['O_seed_fallback'] == 0
 
 
 def test_temperature_floor_warns_once_before_the_first_guess():
@@ -1035,10 +1039,12 @@ def test_oxygen_seed_fallback_survives_conserving_solves(seed_at, retry, fallbac
             'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O',
             return_value=conserved,
         ) as inverse,
+        patch('proteus.outgas.calliope.log.warning') as warn,
     ):
         run_outgassing({}, cfg, row, initial=True)
         assert row['O_seed_fallback'] == (-1 if fallback else 0)
         run_outgassing({}, cfg, row, initial=False)
     assert solve.call_count == len(attempts)
+    assert not any('returned a fallback' in call.args[0] for call in warn.call_args_list)
     assert inverse.call_args.args[0]['O'] == row['O_kg_seed'] == seed['O_kg_total']
     assert row['O_seed_fallback'] == (-1 if fallback else 0)
