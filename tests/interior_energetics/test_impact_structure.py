@@ -254,15 +254,31 @@ def test_other_modules_keep_the_structure_of_the_impact_solve(energetics, struct
 
 
 @pytest.mark.physics_invariant
-def test_a_structure_off_the_interior_temperature_stops_the_run(monkeypatch, tmp_path):
-    """When the solves do not take up the interior temperature the run stops with interior status
-    21, after the largest number of solves, instead of going on with a wrong radius."""
+@pytest.mark.parametrize('part', ['mantle', 'core', 'nan core'])
+def test_a_structure_off_the_interior_temperature_stops_the_run(monkeypatch, tmp_path, part):
+    """When the solves do not take up the temperature of the mantle or of the core the run stops
+    with interior status 21, after the largest number of solves, instead of going on with a
+    wrong radius."""
     import proteus.utils.helper as helper
 
     status = []
     monkeypatch.setattr(helper, 'UpdateStatusfile', lambda dirs, code: status.append(code))
     run = ToyRun(monkeypatch, tmp_path, remelted(0.3))
-    monkeypatch.setattr(im, 'temperature_misfit', lambda *a: 2.0 * im.IMPACT_T_RTOL)
+    if part == 'mantle':
+        monkeypatch.setattr(im, 'temperature_misfit', lambda *a: 2.0 * im.IMPACT_T_RTOL)
+    else:  # a core temperature that no solve reaches, or none at all
+        factor = np.nan if part == 'nan core' else 1.0 + 2.0 * im.IMPACT_T_RTOL
+        carry = im.carry_cmb_temperature
+
+        def drift(config, hf_row, *args):
+            carry(config, hf_row, *args)
+            hf_row['T_cmb'] = T_last[0] = T_last[0] * factor
+
+        T_last = [run.row['T_cmb']]
+        monkeypatch.setattr(im, 'carry_cmb_temperature', drift)
+        # A row without a usable T_cmb gives the core table the deepest mantle temperature
+        table = 'proteus.interior_energetics.wrapper._structure_core_table'
+        monkeypatch.setattr(table, lambda *a, **k: 5000.0)
     with pytest.raises(RuntimeError, match='does not take the temperature'):
         run.impact()
     assert status == [21]

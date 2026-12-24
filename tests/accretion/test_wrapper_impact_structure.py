@@ -223,7 +223,10 @@ class ToyRun:
 
     def impact(self):
         """Apply the impact, then the structure update of the same iteration."""
-        apply_impact(self.handler, _impact_event(M_impactor=0.5 * M_earth))
+        masses = {'M_target_before': 1.0, 'M_impactor': 0.5, 'M_merged_after': 1.5}
+        event = _impact_event(**{key: m * M_earth for key, m in masses.items()})
+        apply_impact(self.handler, event)
+        assert self.handler.config.planet.mass_tot == pytest.approx(1.5, rel=1e-12)
         self.update()
 
     def update(self):

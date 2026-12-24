@@ -1,11 +1,12 @@
-"""Structure of a planet after a giant impact, at the temperature of its re-melted mantle.
+"""Structure of a planet after a giant impact, at the temperature of its re-melted interior.
 
 The structure solve of an impact puts the whole mantle on the molten adiabat, or on a linear
-temperature guess, before the re-melt decides which part of the mantle melts. The interior
-solver keeps the entropy of each cell and gives the cell the same share of the mantle mass in
-the grown planet. :func:`carry_to_structure` moves the stored profiles there, and
+temperature guess, before the re-melt decides which part of the mantle melts, and its core has
+the temperature from before the impact. The interior solver keeps the entropy of each cell and
+gives the cell the same share of the mantle mass in the grown planet.
+:func:`carry_to_structure` and :func:`carry_cmb_temperature` move the stored state there, and
 :func:`settle_structure_after_impact` solves the structure again until it has the temperature
-of these cells.
+of this state.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Mean relative difference of the structure and interior temperatures that needs no new solve.
+# Relative temperature difference of the structure and the interior that needs no new solve.
 IMPACT_T_RTOL = 5.0e-3
 
 # Largest number of structure solves after one impact, besides the solve that adds its mass.
@@ -105,6 +106,30 @@ def follow_structure(dirs: dict, config: Config, hf_row: dict, interior_o: Inter
         carry_to_structure(dirs, config, hf_row, interior_o)
 
 
+def carry_cmb_temperature(config: Config, hf_row: dict, entropy_eos, S_node: float) -> None:
+    """Move the temperature of the core-mantle boundary to the CMB pressure of the row.
+
+    The boundary node of Aragog keeps its entropy when the planet grows. The core temperature
+    follows the node, as at the next interior solve, except for ``core_bc = 'core_module'``,
+    whose core keeps its own temperature.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    hf_row : dict
+        Current helpfile row with ``P_cmb`` [Pa]; ``T_cmb`` and ``T_cmb_node`` [K] are replaced.
+    entropy_eos : aragog.eos.entropy.EntropyEOS
+        Tables of the mantle, for ``T(P, S)``.
+    S_node : float
+        Entropy of the boundary node [J kg-1 K-1].
+    """
+    T_node = float(entropy_eos.temperature(hf_row['P_cmb'], S_node))
+    if config.interior_energetics.aragog.core_bc != 'core_module':
+        hf_row['T_cmb'] += T_node - hf_row['T_cmb_node']
+    hf_row['T_cmb_node'] = T_node
+
+
 def temperature_misfit(outdir: str, interior_o: Interior_t) -> float:
     """Mean relative difference [1] of the structure temperature and the cell temperature.
 
@@ -121,13 +146,13 @@ def temperature_misfit(outdir: str, interior_o: Interior_t) -> float:
 def settle_structure_after_impact(
     dirs: dict, config: Config, hf_row: dict, interior_o: Interior_t
 ) -> None:
-    """Solve the structure of an impact at the temperature of the re-melted mantle.
+    """Solve the structure of an impact at the temperature of the re-melted planet.
 
-    Called after the re-melt, for the Aragog interior on a Zalmoxis structure. The structure
-    that the impact solve left is kept where its temperature agrees with the re-melted cells
-    (``IMPACT_T_RTOL``), as after a full re-melt of a run that starts on the super-liquidus
-    adiabat. The state after the impact then becomes the reference of the structure-update
-    triggers.
+    Called after the re-melt, for the Aragog interior on a Zalmoxis structure. There is at
+    least one new solve, because the core of the impact solve has the temperature from before
+    the impact. The solves end when the temperatures of the mantle and of the core that the
+    last one used agree with the interior on the solved structure (``IMPACT_T_RTOL``). The
+    state after the impact then becomes the reference of the structure-update triggers.
 
     A failed solve keeps the last accepted structure and the ``T_magma`` and ``Phi_global``
     references from before the impact, so that a run with structure updates solves again in
@@ -140,7 +165,8 @@ def settle_structure_after_impact(
     config : Config
         Model configuration.
     hf_row : dict
-        Current helpfile row, after the re-melt; the structure columns change in place.
+        Current helpfile row, after the re-melt; the structure columns, ``T_cmb`` and
+        ``T_cmb_node`` change in place.
     interior_o : Interior_t
         Interior state after the re-melt; its profiles move to the final structure.
 
@@ -161,29 +187,43 @@ def settle_structure_after_impact(
     ):
         return
 
-    refs = {key: hf_row[key] for key in ('struct_ref_T_magma', 'struct_ref_Phi')}
-    for n_solve in range(IMPACT_MAX_SOLVES + 1):
+    solver = interior_o.aragog_solver
+    eos = solver.entropy_eos
+    if eos is not None:
+        # The solver still has the mesh from before the impact, and so has T_cmb_node.
+        P_mesh = float(solver._P_basic_flat[0])
+        S_node = eos.entropy_at_temperature(P_mesh, hf_row['T_cmb_node'])
+
+    def move_to_structure():
         carry_to_structure(dirs, config, hf_row, interior_o)
-        misfit = temperature_misfit(dirs['output'], interior_o)
-        log.info(
-            '    structure after the impact: %d new solve(s), temperature differs from the '
-            're-melted mantle by %.2g (mean)',
-            n_solve,
-            misfit,
-        )
-        if misfit <= IMPACT_T_RTOL:
-            _commit_structure_refs(hf_row)
-            return
-        if n_solve == IMPACT_MAX_SOLVES:
-            break
+        if eos is not None:
+            carry_cmb_temperature(config, hf_row, eos, S_node)
+
+    refs = {key: hf_row[key] for key in ('struct_ref_T_magma', 'struct_ref_Phi')}
+    move_to_structure()
+    for n_solve in range(1, IMPACT_MAX_SOLVES + 1):
+        T_core = hf_row['T_cmb']
         update_structure_from_interior(dirs, config, hf_row, interior_o, force=True)
         if interior_o.structure_stale:
             hf_row.update(refs)
             log.warning('    no new solve after the impact: the last structure stays')
             return
+        move_to_structure()
+        mantle = temperature_misfit(dirs['output'], interior_o)
+        core = abs(T_core / hf_row['T_cmb'] - 1.0)
+        log.info(
+            '    structure after the impact, solve %d: temperature differs from the re-melted '
+            'planet by %.2g in the mantle (mean) and %.2g in the core',
+            n_solve,
+            mantle,
+            core,
+        )
+        if mantle <= IMPACT_T_RTOL and core <= IMPACT_T_RTOL:
+            _commit_structure_refs(hf_row)
+            return
     UpdateStatusfile(dirs, 21)
     raise RuntimeError(
         f'The structure after the impact at t = {hf_row["Time"]:.4e} yr does not take the '
-        f'temperature of the re-melted mantle: {misfit:.2g} (mean) after {n_solve} solves, '
-        f'limit {IMPACT_T_RTOL:.2g}'
+        f'temperature of the re-melted planet: after {n_solve} solves the mantle differs by '
+        f'{mantle:.2g} (mean) and the core by {core:.2g}, limit {IMPACT_T_RTOL:.2g}'
     )

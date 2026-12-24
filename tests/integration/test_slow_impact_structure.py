@@ -4,11 +4,12 @@ Source: ``proteus.interior_energetics.impact_structure`` through
 ``proteus.accretion.wrapper.apply_impact``. A planet of 1 Earth mass with a cooled mantle takes
 3 impacts that melt 10 %, 30 % and all of its mantle. After each one the structure is compared
 with an independent solution of hydrostatic balance on a mass grid
-(``tests/helpers/_mass_grid_structure.py``) with the same equation of state tables, at the
-temperature of the re-melted entropy.
+(``tests/helpers/_mass_grid_structure.py``) with the same equation of state tables and surface
+pressure, at the temperature of the re-melted entropy and with the core at ``T_cmb`` of the row.
 
 Contract clauses checked:
-  - R_int agrees within 0.1 % and P_cmb within 1 %, for partial and full re-melts
+  - R_int and R_core agree within 0.1 % and P_cmb within 1 %, for partial and full re-melts
+  - T_cmb of the row is the temperature of the lowest cells at the CMB pressure of the row
   - the structure on the fully molten mantle misses R_int by more, after a partial re-melt
   - the interior profiles are on the structure of the row, and the triggers of the next
     structure update start from it
@@ -118,6 +119,7 @@ def _reference(config, row, interior_o, S):
     return mass_grid_structure(
         m_core=float(row['M_core']),
         m_mantle=float(row['M_int']) - float(row['M_core']),
+        surface_pressure=1.0e5 * float(row['P_surf']),
         core_density=density(struct.core_eos),
         mantle_density=density(struct.mantle_eos),
         core_temperature=lambda P: np.interp(P, P_core, T_core),
@@ -149,6 +151,7 @@ def impacts(tmp_path_factory):
                 'radius': np.asarray(interior_o.radius).copy(),
                 'pres': np.asarray(interior_o.pres).copy(),
                 'temp': np.asarray(interior_o.temp).copy(),
+                'T_base': float(solver.entropy_eos.temperature(row['P_cmb'], S[0])),
                 'reference': _reference(runner.config, row, interior_o, S),
                 'molten': _reference(runner.config, row, interior_o, molten),
             }
@@ -159,13 +162,15 @@ def impacts(tmp_path_factory):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, validation_plot):
-    """R_int within 0.1 % and P_cmb within 1 % of the independent solution on the re-melted
-    entropy, for melted shares of 0.1, 0.3 and 1. The structure of a fully molten mantle, which
+    """R_int and R_core within 0.1 % and P_cmb within 1 % of the independent solution on the
+    re-melted entropy, for melted shares of 0.1, 0.3 and 1. The structure of a fully molten mantle, which
     the impact solve starts from, misses R_int by more than 0.4 % at 0.1 and 0.3."""
     for case in impacts:
         row, ref = case['row'], case['reference']
         assert row['R_int'] == pytest.approx(ref['R_int'], rel=1e-3)
+        assert row['R_core'] == pytest.approx(ref['R_core'], rel=1e-3)
         assert row['P_cmb'] == pytest.approx(ref['P_cmb'], rel=1e-2)
+        assert row['T_cmb'] == pytest.approx(case['T_base'], rel=5e-3)
         assert np.max(case['radius']) == pytest.approx(row['R_int'], rel=1e-9)
         assert row['struct_ref_time'] == row['Time']
         if case['f'] < 1.0:
