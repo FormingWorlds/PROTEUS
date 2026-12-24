@@ -190,14 +190,15 @@ def follow_response(
     -------
         lost : float or None
             Energy that the orbit and the spin lost [J], None for a step that kept the Love
-            numbers of the call or has no length
+            numbers of the call or has no length. A second tidal call within the step
+            replaces them (``advance_with_response``).
         response : ResponseTable or None
             Loss of the planet, ``tides_o.response`` where it exists and no impact came after
             it; None for a step that kept the Love numbers, so a later step samples the
             interior that it follows
     """
     interaction = tides_o.get(primary='planet', perturber='star')
-    modes = interaction.nmk
+    love, lost = interaction.LNk, []
     sma = hf_row['semimajorax']
     spin, mean_motion = (2 * np.pi / hf_row[key] for key in ('axial_period', 'orbital_period'))
     # The period of the tidal call keeps a static mode static. An impact changes the orbit
@@ -209,11 +210,15 @@ def follow_response(
 
     def outdated(path):
         motions = np.append(mean_motion, np.sqrt(grav_param / path[1] ** 3))
-        return response_outdated(np.append(spin, path[0]), motions, modes)
+        return response_outdated(np.append(spin, path[0]), motions, interaction.nmk)
 
-    def check_path(_, step):
+    def add_path_loss(row, step):
+        lost.append(_mechanical_loss(row, step[0]))
+
+    def check_path(row, step):
         if outdated(step[0]):
             raise _ResponseOutdated
+        add_path_loss(row, step)
 
     if not outdated((spin, sma)):
         kept = dict(hf_row)
@@ -223,27 +228,38 @@ def follow_response(
             pass
         else:
             hf_row.update(kept)
-            return None, None
+            return (None if interaction.LNk is love else sum(lost)), None
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
     # An impact melts the mantle after the interior step that sampled the response
     response = None if interior_o.impact_reset else tides_o.response
     response = response or planet_response(present, dirs, interior_o, config, interaction.nmk)
-    lost = []
+    lost.clear()
 
     def add_loss(_, step):
         _check_conserved(_, step)
         lost.append(-step[1][2])
 
-    follow = () if response is None else (response, grav_param, add_loss)
+    follow = (None, None, add_path_loss)
+    if response is not None:
+        follow = (response, grav_param, add_loss)
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
-    return (sum(lost) if response is not None and interior_o.dt else None), response
+    known = response is not None or interaction.LNk is not love
+    return (sum(lost) if known and interior_o.dt else None), response
 
 
 class _ResponseOutdated(Exception):
     """The Love numbers of the last tidal call do not hold at an accepted point."""
+
+
+def _mechanical_loss(row, path):
+    """Energy [J] that spin and orbit lose over the path of ``sp1d`` at constant ``C_int``."""
+    (spin_0, spin), (sma_0, sma) = path[:, [0, -1]]
+    spin_gain = row['C_int'] * (spin - spin_0) * (spin + spin_0) / 2
+    orbit_gain = const_G * row['M_int'] * row['M_star'] * (sma - sma_0) / (2 * sma * sma_0)
+    return -(spin_gain + orbit_gain)
 
 
 def _check_conserved(_, step):
