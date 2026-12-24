@@ -1523,6 +1523,15 @@ def GetHelpfileKeys():
     keys.append('ocean_maxdepth')       # maximum depth of oceans [m]
     for s in gas_list:
         keys.append(s + '_ocean')       # ocean surface density [kg m-2]
+    keys.append('P_gas')                 # weight of the gas above the condensed layers, P_surf less their weight; 0 when water_state is 0 [bar]
+    keys.append('H_kg_ocean')            # H in the liquid ocean, part of H_kg_atm [kg]
+    keys.append('O_kg_ocean')            # O in the liquid ocean, part of O_kg_atm [kg]
+    keys.append('H_kg_ice')              # H in the ice below the ocean or directly under the gas, part of H_kg_atm [kg]
+    keys.append('O_kg_ice')              # O in the ice below the ocean or directly under the gas, part of O_kg_atm [kg]
+    keys.append('P_ice_top')             # pressure at the top of the ice, 0 without ice [Pa]
+    keys.append('T_ice_top')             # temperature at the top of the ice, 0 without ice [K]
+    keys.append('D_ice_layer')           # thickness of the ice, 0 without ice [m]
+    keys.append('water_state')           # condensed water: 0 not evaluated, 1 none, 2 ocean only, 3 ice below an ocean, 4 ice directly under the gas [1]
 
     # Diagnostic variables
     keys.append('wtg_surf')             # Weak temperature gradient parameter at the surface [1]
@@ -2042,6 +2051,16 @@ _DIAGNOSTIC_KEYS = (
     'n_fe_metal_mantle',
     'n_fe_metal_step_mantle',
     'tau_metal_mantle',
+    # Split of the condensed water (outgas/water_layer.py): written each step, never read.
+    'P_gas',
+    'H_kg_ocean',
+    'O_kg_ocean',
+    'H_kg_ice',
+    'O_kg_ice',
+    'P_ice_top',
+    'T_ice_top',
+    'D_ice_layer',
+    'water_state',
 )
 
 

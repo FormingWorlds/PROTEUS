@@ -562,6 +562,12 @@ class Outgas:
         Parameters for the LavAtmos rock-vapour module.
     lid_seal: LidSeal
         Volatiles held in the melt under a closed crust, and their leak.
+    water_layer: str
+        Report of the ocean and the high-pressure ice in the condensed water. 'report'
+        splits the condensed water of AGNI after each atmosphere step, writes 9 columns to
+        the helpfile (`P_gas` to `water_state`) and warns once when ice would form; no other
+        result of the run changes. 'off' leaves these columns at 0. See
+        [Ocean and high-pressure ice](https://proteus-framework.org/PROTEUS/Explanations/water_layer.html).
     """
 
     module: str = field(
@@ -627,6 +633,7 @@ class Outgas:
     atmodeller: Atmodeller = field(factory=Atmodeller, validator=_atmodeller_keys_known)
     lavatmos: Lavatmos = field(factory=Lavatmos)
     lid_seal: LidSeal = field(factory=LidSeal)
+    water_layer: str = field(default='report', validator=validators.in_(('off', 'report')))
 
     # LavAtmos / silicate coupling is opt-in: default to disabled.
     vapourise: bool = field(default=False)

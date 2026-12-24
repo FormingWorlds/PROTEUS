@@ -144,6 +144,7 @@ planetary surface conditions.
 | `D_const_S2` | float | `0.0` | Crystal/melt partition coefficient of S2 \[1\], D = w_solid / w_liquid. Must be >= 0.0. |
 | `D_const_SO2` | float | `0.0` | Crystal/melt partition coefficient of SO2 \[1\], D = w_solid / w_liquid. Must be >= 0.0. |
 | `D_const_H2S` | float | `0.0` | Crystal/melt partition coefficient of H2S \[1\], D = w_solid / w_liquid. Must be >= 0.0. |
+| `water_layer` | str | `"report"` | Report of the ocean and the high-pressure ice in the condensed water. 'report' splits the condensed water of AGNI after each atmosphere step, writes 9 columns to the helpfile (`P_gas` to `water_state`) and warns once when ice would form; no other result of the run changes. 'off' leaves these columns at 0. See [Ocean and high-pressure ice](https://proteus-framework.org/PROTEUS/Explanations/water_layer.html). Choices: `"off"`, `"report"`. |
 | `vapourise` | bool | `false` | Enable rock vapourisation via LavAtmos/ThermoEngineLite. Requires `LAVA_DIR` and `FC_DIR` to be set; see the optional modules installation guide. LavAtmos parameters are set in `outgas.lavatmos`. |
 <!-- END GENERATED: config-table [outgas] -->
 

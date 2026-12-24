@@ -1141,6 +1141,7 @@
         "interior_energetics",
         "interior_struct",
         "main loop",
+        "outgas",
         "plot",
         "utils"
       ],
@@ -30709,7 +30710,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30724,7 +30727,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30739,7 +30744,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30754,7 +30761,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30769,7 +30778,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30784,7 +30795,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30799,7 +30812,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30814,7 +30829,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30829,7 +30846,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30844,7 +30863,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30859,7 +30880,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30874,7 +30897,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30889,7 +30914,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30904,7 +30931,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30919,7 +30948,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30934,7 +30965,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30949,7 +30982,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30964,7 +30999,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30979,7 +31016,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -30994,7 +31033,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31009,7 +31050,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31024,7 +31067,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31039,7 +31084,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31054,7 +31101,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31069,7 +31118,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31084,7 +31135,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31099,7 +31152,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31114,7 +31169,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31129,7 +31186,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31144,7 +31203,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31159,7 +31220,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31174,7 +31237,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31189,7 +31254,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31204,7 +31271,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31219,7 +31288,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31234,7 +31305,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31249,7 +31322,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31264,7 +31339,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31279,7 +31356,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31294,7 +31373,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31309,7 +31390,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31324,7 +31407,9 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -31337,6 +31422,143 @@
         {
           "file": "src/proteus/atmos_clim/agni.py",
           "condition": "atmos_clim.module = \"agni\""
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "P_gas",
+      "unit": "bar",
+      "description": "weight of the gas above the condensed layers, P_surf less their weight; 0 when water_state is 0",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "H_kg_ocean",
+      "unit": "kg",
+      "description": "H in the liquid ocean, part of H_kg_atm",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_ocean",
+      "unit": "kg",
+      "description": "O in the liquid ocean, part of O_kg_atm",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "H_kg_ice",
+      "unit": "kg",
+      "description": "H in the ice below the ocean or directly under the gas, part of H_kg_atm",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_ice",
+      "unit": "kg",
+      "description": "O in the ice below the ocean or directly under the gas, part of O_kg_atm",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "P_ice_top",
+      "unit": "Pa",
+      "description": "pressure at the top of the ice, 0 without ice",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_ice_top",
+      "unit": "K",
+      "description": "temperature at the top of the ice, 0 without ice",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "D_ice_layer",
+      "unit": "m",
+      "description": "thickness of the ice, 0 without ice",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "water_state",
+      "unit": "1",
+      "description": "condensed water: 0 not evaluated, 1 none, 2 ocean only, 3 ice below an ocean, 4 ice directly under the gas",
+      "group": "Climate quantities",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/water_layer.py",
+          "condition": "always"
         }
       ],
       "consumers": [],

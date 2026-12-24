@@ -298,6 +298,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
+        self.water_warned = set()  # Warnings that report_water_layer has logged
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -803,6 +804,9 @@ class Proteus:
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.trapping import run_trapping
 
+        #    ocean and ice in the condensed water
+        from proteus.outgas.water_layer import report_water_layer
+
         #    outgassing
         from proteus.outgas.wrapper import (
             calc_target_elemental_inventories,
@@ -912,6 +916,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
+        self.water_warned = set()
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1721,6 +1726,7 @@ class Proteus:
                     self.hf_row,
                     write_data=is_snapshot,
                 )
+                report_water_layer(self.config, self.hf_row, self.water_warned)
             finally:
                 # Restore the overridden hf_row values even if the atmosphere
                 # step raises, so a caught exception cannot leave the row in

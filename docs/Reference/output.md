@@ -208,7 +208,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, plot, utils |
+| `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `T_magma` | `K` | global outgassing temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "zalmoxis" | atmos_clim, interior_chem, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `lid_weight` | `1` | weight of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics, outgas |
 | `lid_conductance` | `W m-2 K-1` | conductance of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
@@ -1273,49 +1273,58 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `P_surf_clim` | `bar` | total surface pressure, after rainout | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
 | `ocean_areacov` | `1` | ocean surface-area fraction | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
 | `ocean_maxdepth` | `m` | maximum depth of oceans | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" |   |
-| `H2O_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `CO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `O2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `H2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `CH4_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `CO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `N2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `NH3_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `S2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `SO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `H2S_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `He_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Ne_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Ar_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Kr_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Xe_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `SiO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `SiO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Si_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Na_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `K_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Ti_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `TiO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `TiO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Mg_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `MgO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Al_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `HAlO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `SiH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `SiH4_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Fe_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `FeO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `FeO2H2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `CaO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `NaOH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Ca_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `KOH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `V_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Mg2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `VO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `AlO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `Na2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `NaO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
+| `H2O_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `CO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `O2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `H2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `CH4_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `CO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `N2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `NH3_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `S2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `SO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `H2S_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `He_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Ne_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Ar_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Kr_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Xe_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `SiO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `SiO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Si_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Na_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `K_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Ti_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `TiO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `TiO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Mg_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `MgO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Al_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `HAlO2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `SiH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `SiH4_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Fe_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `FeO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `FeO2H2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `CaO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `NaOH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Ca_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `KOH_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `V_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Mg2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `VO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `AlO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `Na2_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `NaO_ocean` | `kg m-2` | ocean surface density | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
+| `P_gas` | `bar` | weight of the gas above the condensed layers, P_surf less their weight; 0 when water_state is 0 | `outgas/water_layer.py` | always |   |
+| `H_kg_ocean` | `kg` | H in the liquid ocean, part of H_kg_atm | `outgas/water_layer.py` | always |   |
+| `O_kg_ocean` | `kg` | O in the liquid ocean, part of O_kg_atm | `outgas/water_layer.py` | always |   |
+| `H_kg_ice` | `kg` | H in the ice below the ocean or directly under the gas, part of H_kg_atm | `outgas/water_layer.py` | always |   |
+| `O_kg_ice` | `kg` | O in the ice below the ocean or directly under the gas, part of O_kg_atm | `outgas/water_layer.py` | always |   |
+| `P_ice_top` | `Pa` | pressure at the top of the ice, 0 without ice | `outgas/water_layer.py` | always |   |
+| `T_ice_top` | `K` | temperature at the top of the ice, 0 without ice | `outgas/water_layer.py` | always |   |
+| `D_ice_layer` | `m` | thickness of the ice, 0 without ice | `outgas/water_layer.py` | always |   |
+| `water_state` | `1` | condensed water: 0 not evaluated, 1 none, 2 ocean only, 3 ice below an ocean, 4 ice directly under the gas | `outgas/water_layer.py` | always |   |
 
 ### Diagnostic variables
 

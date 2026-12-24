@@ -9585,6 +9585,25 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.water_layer",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"report\"",
+      "choices": [
+        "off",
+        "report"
+      ],
+      "bounds": null,
+      "description": "Report of the ocean and the high-pressure ice in the condensed water. 'report' splits the condensed water of AGNI after each atmosphere step, writes 9 columns to the helpfile (`P_gas` to `water_state`) and warns once when ice would form; no other result of the run changes. 'off' leaves these columns at 0. See [Ocean and high-pressure ice](https://proteus-framework.org/PROTEUS/Explanations/water_layer.html).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.vapourise",
       "toml_section": "outgas",
       "class": "Outgas",
