@@ -388,7 +388,7 @@ def test_noble_gases_stripped_completely_leave_no_negative_total():
         assert max(out[g] for g in nobles) <= 1e-12 * max(gases.values())
 
 
-def _frozen_pxuv_config():
+def _frozen_pxuv_config(step_rate='end'):
     from types import SimpleNamespace
 
     return SimpleNamespace(
@@ -396,11 +396,68 @@ def _frozen_pxuv_config():
             module='zephyrus',
             uses_dispatcher=True,
             effective_reservoir='pxuv',
-            step_rate='end',
+            step_rate=step_rate,
             step_max_frac=0.25,
         ),
         outgas=SimpleNamespace(mass_thresh=1e10, prevent_desaturation=False),
     )
+
+
+@pytest.mark.physics_invariant
+def test_a_frozen_atmosphere_loses_the_mean_rate_of_each_volatile_element():
+    """Each volatile element of a frozen atmosphere loses the mean of its 2 rates.
+
+    Physical scenario: 1e19 kg of water with 1e17 kg of NaOH and 1e19 kg of SiO vapour over a
+    frozen mantle, with rates of H, O and Si that change from 3, 1 and 9 to 1, 5 and 0 (1e6
+    kg/s) over 1e3 yr, then 2 steps that ask for more H than the water holds. The first step
+    takes 2 and 3 of H and O and no Si; the second takes all the H of the water, and the third
+    leaves the H of the NaOH and does not stop the run. Totals, gases and the escaped mass agree.
+    """
+    from unittest.mock import patch
+
+    from proteus.escape.step_rate import RATE_FROZEN
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import secs_per_year
+
+    row = _frozen_row({'H2O': 1.0e19, 'NaOH': 1.0e17, 'SiO': 1.0e19})
+    in_vapour = 1.0e17 * element_mmw['H'] / eval_gas_mmw('NaOH')
+    row['H_kg_atm'] += in_vapour
+    row['H_kg_total'] += in_vapour
+    row['Si_kg_atm'] = row['Si_kg_total'] = 6.0e18
+    row.update({f'esc_rate_{e}': 0.0 for e in element_list}, esc_rate_state=RATE_FROZEN)
+    row.update(esc_rate_total=13.0e6, esc_rate_H=3.0e6, esc_rate_O=1.0e6, esc_rate_Si=9.0e6)
+    span = 1.0e3 * secs_per_year
+    gone = 0.0
+    fast = {'H': 7.6e7, 'O': 5.0e6}
+    steps = (({'H': 1.0e6, 'O': 5.0e6}, {'H': 2.0e6, 'O': 3.0e6}), (fast, None), (fast, None))
+    for end, mean in steps:
+        before = {e: row[f'{e}_kg_total'] for e in element_list}
+
+        def fake(config, hf_row, atmos_o=None, dt=0.0, _end=end):
+            hf_row.update({f'esc_rate_{e}': _end.get(e, 0.0) for e in element_list})
+            hf_row['esc_rate_total'] = sum(_end.values())
+
+        with patch('proteus.escape.dispatcher.run_dispatcher', side_effect=fake):
+            run_escape(_frozen_pxuv_config('mean'), row, dt=1.0e3, atmosphere_only=True)
+        apply_frozen_debit(row)
+        lost = {e: before[e] - row[f'{e}_kg_total'] for e in element_list}
+        gone += row['esc_step_kg']
+        if mean is not None:
+            assert row['esc_clamp_frac'] == pytest.approx(
+                5.0e6
+                * span
+                / (row['H2O_kg_atm'] + row['O2_kg_atm'] + in_vapour + 5.0e6 * span),
+                rel=1e-3,
+            )
+            assert lost['H'] == pytest.approx(mean['H'] * span, rel=1e-6)
+            assert lost['O'] == pytest.approx(mean['O'] * span, rel=1e-6)
+        assert lost['Si'] == 0.0
+        assert row['esc_step_kg'] == pytest.approx(lost['H'] + lost['O'], rel=1e-6)
+    assert row['H_kg_total'] == pytest.approx(in_vapour, rel=1e-6)
+    assert row['H2O_kg_atm'] == pytest.approx(0.0, abs=1e6)
+    assert row['O2_kg_atm'] == pytest.approx(row['O_kg_atm'], rel=1e-9)
+    assert row['NaOH_kg_atm'] == pytest.approx(1.0e17, rel=1e-15)
+    assert row['esc_kg_cumulative'] == pytest.approx(gone, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

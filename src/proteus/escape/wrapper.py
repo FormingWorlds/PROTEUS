@@ -13,7 +13,7 @@ from proteus.escape.step_rate import (
     RATE_EXCHANGING,
     RATE_FROZEN,
     check_mean_loss,
-    loss_rates,
+    mean_rates,
     start_rates,
 )
 from proteus.utils.constants import (
@@ -242,14 +242,15 @@ def limit_escape_step(
         clear_escape_rates(hf_row)
         return 0.0
 
+    thin = escapable <= 0.0 or escapable < min_thresh
     if requested <= 0.0:
-        # A rate of 0 is the start rate of the next step; a step of length 0 has no rate.
-        state = hf_row.get('esc_rate_state', NO_RATE) if dt > 0.0 else NO_RATE
+        # The next step can start from a rate of 0, but not from absent gas or a step of length 0.
+        state = NO_RATE if thin or not dt > 0.0 else hf_row.get('esc_rate_state', NO_RATE)
         clear_escape_rates(hf_row)
         hf_row['esc_rate_state'] = state
         return 0.0
 
-    if escapable <= 0.0 or escapable < min_thresh:
+    if thin:
         # calc_new_elements declines the debit below the same threshold. A clamp
         # fraction here would shorten the next step for a loss of nothing.
         clear_escape_rates(hf_row)
@@ -450,7 +451,7 @@ def run_escape(
 
     hf_row['esc_rate_state'] = state  # a module without a rate sets it to NO_RATE
     run_escape_module(config, hf_row, dirs, dt, stellar_track, atmosphere_only, atmos_o)
-    rates = loss_rates(hf_row, start)
+    mean = mean_rates(hf_row, start)
 
     log.info(f'Bulk escape rate = {hf_row["esc_rate_total"]:.2e} kg s-1')
 
@@ -485,11 +486,10 @@ def run_escape(
         min_thresh=threshold,
         config=config,
         elements=elements,
-        rates=rates,
+        rates=mean,
     )
-    if rates is not hf_row:
-        ends = (requested_loss(r, dt, elements) for r in (start, hf_row))
-        check_mean_loss(esc_step_kg, *ends, hf_row['esc_clamp_frac'], max_frac)
+    if esc_step_kg <= 0.0:
+        mean = None  # the row holds the rates of a step without a loss
 
     from proteus.outgas.trapping import unreachable_mass
 
@@ -512,14 +512,19 @@ def run_escape(
         config=config,
         elements=elements,
         parts=parts,
-        rates=rates,
+        rates=mean,
     )
+
+    # What escape can take of each element, for the check of the mean rates.
+    reach = {e: min(kg, max(0.0, before[e] - locked[e])) for e, kg in held.items()}
 
     # A frozen atmosphere loses each element from its own gases.
     clear_frozen_debit(hf_row)
     if frozen_pxuv:
         solvevol_target = plan_frozen_debit(hf_row, solvevol_target)
-        parts = {e: (kg, 0.0) for e, kg in hf_row['_esc_frozen_atm_kg']['applied_kg'].items()}
+        plan = hf_row['_esc_frozen_atm_kg']
+        parts = {e: (kg, 0.0) for e, kg in plan['applied_kg'].items()}
+        reach = {e: min(kg, plan['held_kg'].get(e, 0.0)) for e, kg in reach.items()}
 
     # store new elemental inventories, once the shares pass their check
     check_escape_shares(before, locked, parts, esc_step_kg)
@@ -565,7 +570,12 @@ def run_escape(
 
     # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value.
     hf_row['esc_step_kg'] = removed_kg
-    check_reported_loss(hf_row, dt, max_frac, before_kg, elements, rates)
+    check_reported_loss(hf_row, dt, max_frac, before_kg, elements, mean)
+    if mean is not None:
+        lost_kg = {e: share for e, (share, _) in parts.items()}
+        ends = (element_losses(r, dt, reservoir, held, elements) for r in (start, hf_row))
+        clamp = hf_row['esc_clamp_frac']
+        check_mean_loss(removed_kg, lost_kg, *ends, reach, before_kg, clamp, max_frac)
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
 
@@ -890,6 +900,16 @@ def escaping_fractions(rates: dict, reservoir: str, res: dict, M_vols: float) ->
         total = sum(positive.values())
         return {e: (r / total if total > 0 else 0.0) for e, r in positive.items()}
     return {e: (res[e] / M_vols if M_vols > 0 else 0.0) for e in res}
+
+
+def element_losses(
+    rates: dict, dt: float, reservoir: str, held: dict, elements: list[str] | None = None
+) -> dict:
+    """Mass of each element [kg] that ``rates`` ask for over ``dt`` [yr], before the cap, from
+    the element masses ``held`` [kg]; ``elements`` as for :func:`requested_loss`."""
+    asked = requested_loss(rates, dt, elements)
+    shares = escaping_fractions(rates, reservoir, held, sum(held.values()))
+    return {e: asked * share for e, share in shares.items()}
 
 
 def calc_new_elements(

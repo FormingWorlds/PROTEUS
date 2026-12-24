@@ -29,7 +29,11 @@ import logging
 
 import numpy as np
 
-from proteus.outgas.common import VOLATILE_ELEMENT_STOICH, set_element_ratios
+from proteus.outgas.common import (
+    VOLATILE_ELEMENT_STOICH,
+    element_masses_from_species,
+    set_element_ratios,
+)
 from proteus.utils.constants import (
     element_list,
     element_mmw,
@@ -199,6 +203,7 @@ def plan_frozen_debit(hf_row: dict, target: dict) -> dict:
         'Time': float(hf_row.get('Time', 0.0)),
         'kg': new_kg,
         'applied_kg': applied,
+        'held_kg': element_masses_from_species(species),
         'graphite_kg': graphite,
     }
     return out

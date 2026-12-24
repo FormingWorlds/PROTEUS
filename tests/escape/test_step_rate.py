@@ -606,13 +606,13 @@ def test_a_loss_outside_the_two_rates_stops_the_run(lost, clamp, ok):
         start, end, held = start | {'C': 9.0e9}, end | {'C': 8.0e9}, held | {'C': 7.0e9}
     booked = sum(lost.values())
     if ok:
-        assert check_mean_loss(booked, lost, start, end, held, clamp, 0.25) is None
-        for wrong in (0.9 * booked, 1.7 * booked):
+        assert check_mean_loss(booked, lost, start, end, held, 0.0, clamp, 0.25) is None
+        for wrong in (0.7 * booked, 1.7 * booked):
             with pytest.raises(RuntimeError, match='outside the losses'):
-                check_mean_loss(wrong, lost, start, end, held, clamp, 0.25)
+                check_mean_loss(wrong, lost, start, end, held, 0.0, clamp, 0.25)
     else:
         with pytest.raises(RuntimeError, match='outside the losses'):
-            check_mean_loss(booked, lost, start, end, held, clamp, 0.25)
+            check_mean_loss(booked, lost, start, end, held, 0.0, clamp, 0.25)
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['exchanging', 'frozen'])

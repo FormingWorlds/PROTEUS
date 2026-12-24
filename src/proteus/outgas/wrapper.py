@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.escape.common import mass_threshold
+from proteus.escape.step_rate import NO_RATE
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas import fo2_start
@@ -855,6 +856,7 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     for k in expected_keys():
         if k not in EMPTY_ATMOSPHERE_KEPT_KEYS and not k.endswith(held):
             hf_row[k] = 0.0
+    hf_row['esc_rate_state'] = NO_RATE  # the last rate belongs to the gas that is gone
     clear_seal(hf_row)  # a sealed rest below the mass threshold leaves with the atmosphere
     for n, total in totals.items():
         if not np.isfinite(total):
