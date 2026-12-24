@@ -7897,12 +7897,13 @@ def test_chemistry_target_without_response_writes_helpfile(tmp_path):
     assert not list((tmp_path / 'data').glob('*_orbit.nc'))
 
 
+@pytest.mark.parametrize('star', [False, True])
 @pytest.mark.parametrize(
     'stop, write_mod',
     [(1, 1), (5, 1), (5, 3), (None, 2)],
     ids=['initial', 'later', 'between', 'normal'],
 )
-def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
+def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, star):
     """Only a normal stop writes the final orbit between scheduled snapshots."""
     import netCDF4 as nc
 
@@ -7916,8 +7917,11 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
     from proteus.utils.helper import format_subyear_time
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
-    p.config.orbit.planet_satellite_model = 'ps1d'
-    p.config.orbit.satellite.include_satellite = True
+    p.config.orbit.star_planet_model = 'sp1d' if star else None
+    p.config.orbit.planet_satellite_model = None if star else 'ps1d'
+    p.config.orbit.perturber = 'star' if star else 'satellite'
+    p.config.orbit.satellite.include_satellite = not star
+    pairs = [('planet', 'star')] if star else [('planet', 'satellite'), ('satellite', 'planet')]
 
     p.config.orbit.module = 'obliqua'
 
@@ -7925,7 +7929,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         """Mark the discarded trial with a different heating rate and spectrum."""
         p.interior_o.phi = np.array([0.5])
         p.interior_o.tides = np.array([1e-7])
-        for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
+        for pair in pairs:
             response = p.tides_o.add(*pair)
             response.nmk = np.array([[2, 2, 1]])
             response.sigma = np.array([1e-5])
@@ -7933,7 +7937,7 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
         p.tides_o.dt_yr = 0.5
         if p.loops['total'] == stop:
             p.tides_o.dt_yr = 0.25
-            p.tides_o.get('satellite', 'planet').LNk *= 2
+            p.tides_o.get(*pairs[-1]).LNk *= 2
             p.interior_o.tides *= 2
             raise OxygenTraceSpent(0.0, 1.0)
 
@@ -7963,5 +7967,5 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
     with nc.Dataset(paths[-1]) as ds:
         assert ds.Time == times[-1]
         assert ds.dt_yr == pytest.approx(0.5)
-        assert ds['satellite_imag'][0] == pytest.approx(-0.01)
+        assert ds['planet_imag' if star else 'satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)

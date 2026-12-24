@@ -1211,3 +1211,57 @@ def test_radau_budget_for_a_long_stationary_orbit():
         )
     assert [call.args[3] for call in integrate.call_args_list] == ['Radau']
     np.testing.assert_array_equal(result.y[0], np.full(result.t.size, 0.5))
+
+
+@pytest.mark.physics_invariant
+def test_star_response_retry_uses_the_planet_period(monkeypatch):
+    """A missing harmonic refreshes the star response at the accepted planet orbit.
+
+    The refresh sees the Kepler period of the accepted planet orbit, not the
+    stale period of the row or a satellite period, and the widest harmonic range.
+    """
+    from proteus.orbit import hansen, wrapper
+    from proteus.orbit.common import advance_with_response
+    from proteus.utils.constants import AU, M_earth, M_sun, const_G
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.91, 0.95]))
+    # a = 0.05 AU and 0.1 M_sun separate a**1.5 from a and the stale period of 1 s.
+    start = dict(
+        semimajorax=0.05 * AU,
+        eccentricity=0.92,
+        M_star=0.1 * M_sun,
+        M_planet=M_earth,
+        orbital_period=1.0,
+    )
+    row, original, dt = dict(start), dict(start), 0.5
+    config = cast(
+        Any,
+        SimpleNamespace(orbit=SimpleNamespace(obliqua=SimpleNamespace(k_min=-10, k_max=12))),
+    )
+    refreshes, trials = [], []
+
+    def refresh(accepted, cfg, dirs, tides, interior):
+        """Record the period and harmonics sent to Obliqua."""
+        options = cfg.orbit.obliqua
+        refreshes.append((accepted['orbital_period'], options.k_min, options.k_max))
+
+    def solve(trial, tides, dt, cfg):
+        """Fail the first trial on a missing harmonic, then damp e by 0.01."""
+        trials.append(dt)
+        if len(trials) == 1:
+            raise hansen.HansenResponseError('Missing harmonic')
+        trial['eccentricity'] -= 0.01
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    advance_with_response(solve, 'star', start, row, Tides_t(), dt, config, {}, None)
+    period = 2 * np.pi * np.sqrt((0.05 * AU) ** 3 / (const_G * (0.1 * M_sun + M_earth)))
+    assert len(refreshes) == 1 and trials == [dt, dt]
+    assert refreshes[0][0] == pytest.approx(period, rel=1e-12)
+    assert abs(refreshes[0][0] - 1.0) > 1e5  # the stale period would pass unchanged
+    low, high = hansen.kmin_kmax_for_e(0.95)
+    assert refreshes[0][1:] == (min(low, -10), max(high, 12))
+    assert row['eccentricity'] == pytest.approx(0.91, abs=1e-14)
+    assert start == original
+    assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == (-10, 12)
