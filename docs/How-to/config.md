@@ -81,7 +81,7 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Set `config_version = "3.3"` in each configuration file.
+Set `config_version = "3.4"` in each configuration file.
 PROTEUS refuses other versions because an omitted setting can change the result.
 It treats a missing version as 3.0.
 The table lists the relevant defaults.
@@ -93,6 +93,7 @@ The table lists the relevant defaults.
 | 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
 | 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
+| 3.4 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
 
 By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
 The first output row can have another offset if the starting temperature differs.
@@ -111,7 +112,7 @@ To repeat a result of the 2024 network, set `"SNCHO_2024"`. The migration tools 
 
 ### Translate a configuration file
 
-Use this command for versions 3.0 through 3.2.
+Use this command for versions 3.0 through 3.3.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
@@ -119,12 +120,17 @@ python tools/migrate_config_v3.py old.toml -o new.toml
 
 The tool preserves explicit settings that PROTEUS reads.
 For omitted settings it writes the defaults of the input version, except for the gas continuum.
-For example, a 3.1 file can receive both spectral settings and `planet.fO2_source = "user_constant"`.
-A 3.2 file receives only the oxygen setting if absent.
+For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"` and `atmos_clim.agni.psurf_thresh = 0.1`.
+A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the unused keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`.
 It preserves comments except those on the lines it removes.
+
+!!! warning "Transparent pressure limit in version 3.4"
+    The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.
+
+    New files use 0.0001 bar by default. Between 0.0001 and 0.1 bar this can change the [heat loss](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit), and a cold steam atmosphere with rainout and oceans can stop the run; `psurf_thresh = 0.1` avoids this below 0.1 bar. AGNI needs a limit above 0. The other atmosphere modules do not read it. Check that `atmos_clim.p_top` leaves room for the [pressure grid](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent) before you remove `psurf_thresh` to use the default.
 
 !!! warning "Results of AGNI runs change with version 3.2"
     Both migration tools print a notice after `Wrote` for an AGNI or grid file from before 3.2 that omits `atmos_clim.continua`. They leave the key unset. AGNI includes the [gas continuum](../Explanations/model.md#the-gas-continuum) by default when it uses a spectral file. Set `atmos_clim.continua = false` only for a comparison.
@@ -139,7 +145,7 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 ### Resume a run
 
 1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
-2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and version 3.3 implies `from_O_budget`. In all four versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
+2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and versions 3.3 and 3.4 imply `from_O_budget`. In all these versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
 3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
 4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 
