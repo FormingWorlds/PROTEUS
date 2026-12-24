@@ -28,7 +28,7 @@ On a planet with 1 Earth ocean of H, carbon gases carry the pressure. There the 
 
 H$_2$ that dissolves takes H out of the gas but no O. With a fixed oxygen budget, the O that is left makes the gas more oxidised. For both planets above, the oxygen fugacity (fO$_2$) at 4000 K is 10 times higher with `"basalt_gilmore26"`.
 
-The oxygen budget itself comes from a first solve with the same law in a [reference state](fo2_start.md): a fully molten mantle at 2173 K. In that state each law gives the same fO$_2$, IW$-$2 here. Later in a run the melt holds less H$_2$ than in the reference state, because it is colder and less of it is left. The gas is then a little more reduced than without the law. The temperature at which the sign changes depends on the melt fraction and on the element budgets. In the [tutorial](../Tutorials/h2_melt.md) it is 2275 K, where 72 % of the mantle is molten.
+PROTEUS makes the oxygen budget with the same law, in a [reference state](fo2_start.md): a fully molten mantle at 2173 K. Each law gives the same fO$_2$ there, IW$-$2 here, so each law has its own oxygen budget. Later in a run the melt holds less H$_2$ than in the reference state, because it is colder and less of it is left. The gas is then a little more reduced than without the law. The temperature at which the sign changes depends on the melt fraction and on the element budgets. In the [tutorial](../Tutorials/h2_melt.md) it is 2275 K, where 72 % of the mantle is molten.
 
 ## Where the dissolved hydrogen counts
 

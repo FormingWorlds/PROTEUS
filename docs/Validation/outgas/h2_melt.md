@@ -9,19 +9,21 @@ How much hydrogen leaves the atmosphere when the magma ocean dissolves H$_2$, an
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes` | Mass balance; the law of the config | 2 planets with 3 settings, from 4000 K to 1700 K | 2026-12-24 |
+| `tests/outgas/test_h2_law_validation.py::test_the_simulated_law_gives_the_solution_of_its_equations` | Independent 40-digit solution of the equations in CALLIOPE | `"basalt_gilmore26"` at 4 states | 2026-12-24 |
 | `tests/interior_struct/test_slow_structure_h2.py::test_the_mantle_gains_the_volatile_mass_that_the_gas_loses` | Mass balance | Structure solve of 1 hydrogen-rich state, without and with a law | 2026-12-24 |
 
 ## The melt holds the H$_2$ of the law and every budget closes { #budgets-close }
 
 **Why this check exists.** The config names the law, but CALLIOPE computes the dissolved mass. If the name did not reach CALLIOPE, all H$_2$ would stay in the gas and the run would look normal. If PROTEUS dropped the dissolved H$_2$ from a budget, the planet would lose hydrogen.
 
-**What it tests.** A mantle with the mass and the gravity of the Earth cools from 4000 K to 1700 K in 8 states. It is fully molten down to 2173 K and then freezes to a melt fraction of 0.1. The test solves the path with each of the 3 settings of the law, for 1 Earth ocean of H and for 5000 ppmw (parts per million by weight of the mantle) of H. The first solve makes the oxygen budget. The later solves keep it and start from the state before, as in a run. In each of the 48 states:
+**What it tests.** The mantle of an Earth-mass planet, 4.03 $\times$ 10$^{24}$ kg at a gravity of 9.81 m s$^{-2}$, cools from 4000 K to 1700 K in 8 states. It is fully molten down to 2173 K and then freezes to a melt fraction of 0.1. The test solves the path with each of the 3 settings of the law, for 1 Earth ocean of H and for 5000 ppmw (parts per million by weight of the mantle) of H. The first solve makes the oxygen budget. The later solves keep it and start from the state before, as in a run. One more path with `"basalt_gilmore26"` puts half of the dissolved H$_2$ into the solid when the freezing starts, and the solid must keep it. In each of the 56 states:
 
 - gas, melt and solid together must hold the budget of H, C, N, S and O from the start of the path;
 - the H of each of them must be the H of the species that are there;
+- the total H$_2$ must be the sum of its masses in gas, melt and solid;
 - the dissolved H$_2$ must be the content of the law, at the H$_2$ pressure, the total pressure and the temperature of that state, times the melt mass.
 
-The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen budget is made for a fully molten mantle at 2173 K. In that state of the path the gas must have the fO$_2$ of the config, IW$-$2. In the hotter states it must be more oxidised than without H$_2$ in the melt, and in the colder, partly frozen states more reduced. At 4000 K the hydrogen-rich planet must lose more than half of its surface pressure.
+The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen budget is made for a fully molten mantle at 2173 K. In that state of the path the gas must have the fO$_2$ of the config with each law, 2 log units below the iron-wüstite buffer (IW$-$2). In the hotter states it must be more oxidised than without H$_2$ in the melt, and in the colder, partly frozen states more reduced. At 4000 K the hydrogen-rich planet must lose more than half of its surface pressure.
 
 **How we know the right answer.** The budgets follow from mass balance alone. For `"basalt_chaudhari25"` the test takes the 0.0515 ppmw per bar of Chaudhari et al. (2025)[^cite-chaudhari2025] directly. For `"basalt_gilmore26"`, which adds the simulations of Gilmore & Stixrude (2026)[^cite-gilmore2026], it takes the function of CALLIOPE, so this check shows that the chemistry uses the law and not that the law is right. A second test compares the function at 4 states with a 40-digit solution of its equations that does not use the code of CALLIOPE. The page of CALLIOPE compares it with the data. The sign of the fO$_2$ change follows from the oxygen balance: H$_2$ that dissolves takes no O with it, so the O that is left oxidises the gas.
 
@@ -43,7 +45,7 @@ The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen b
 
 ??? info "Test details"
     - Reference: mass balance of H, C, N, S and O; `calliope.solubility.SolubilityH2` at the pressures of the same row; the sign of the oxygen balance.
-    - Tolerance: 10$^{-9}$ of each element budget; 10$^{-9}$ on the dissolved H$_2$; 10$^{-4}$ on the H of the species, because CALLIOPE and PROTEUS round the molar masses apart by up to 6 $\times$ 10$^{-5}$; 10$^{-6}$ dex on the fO$_2$ of the reference state. In the other states the fO$_2$ with `"basalt_gilmore26"` differs from the one without a law by more than 0.01 dex. The root tolerance of the solve is 10$^{-10}$. The 4 states of the simulated law agree within 10$^{-8}$.
+    - Tolerance: 10$^{-9}$ of each element budget; 10$^{-12}$ on the stored totals of the elements and of H$_2$; 10$^{-9}$ on the dissolved H$_2$; 10$^{-4}$ on the H of the species, because CALLIOPE and PROTEUS round the molar masses apart by up to 6 $\times$ 10$^{-5}$; 10$^{-6}$ dex on the fO$_2$ of the reference state. In the other states the fO$_2$ with `"basalt_gilmore26"` differs from the one without a law by more than 0.01 dex. The root tolerance of the solve is 10$^{-10}$. The 4 states of the simulated law agree within 10$^{-8}$.
     - Pressure of the hydrogen-rich planet at 4000 K: $P_\mathrm{none} > 1.03\,P_\mathrm{basalt} > 2\,P_\mathrm{basalt+DFT}$.
     - Test ids: `tests/outgas/test_h2_law_validation.py::test_the_melt_holds_the_h2_of_the_law_and_every_budget_closes` and `::test_the_simulated_law_gives_the_solution_of_its_equations`
     - Command: `pytest tests/outgas/test_h2_law_validation.py -m reference_pinned`
@@ -52,7 +54,7 @@ The test also checks the sign of 2 effects of `"basalt_gilmore26"`. The oxygen b
 
 **Why this check exists.** The structure module Zalmoxis has no volume for the H$_2$ of a CALLIOPE law. PROTEUS therefore leaves this H$_2$ out of the melt density, but its mass must still count. If the mass were left out too, the planet would lose it. If it were counted twice, the planet would be too heavy.
 
-**What it tests.** The state is a stored Earth-mass planet with a molten mantle at 4182 K. It has 10 000 ppmw of H and a reduced oxygen budget. CALLIOPE splits the volatiles without a law and with `"basalt_gilmore26"`, at the same element budgets, and Zalmoxis solves the structure of both. The core mass is fixed, as in a run after its start. The test asserts that:
+**What it tests.** The state is a stored Earth-mass planet with a molten mantle at 4182 K. It has 10 000 ppmw of H. The test gives it the oxygen budget of an offset of IW$-$2. CALLIOPE splits the volatiles without a law and with `"basalt_gilmore26"`, at the same element budgets, and Zalmoxis solves the structure of both. The core mass is fixed, as in a run after its start. The test asserts that:
 
 - the interior and the atmosphere add up to 1 Earth mass in both solves;
 - the melt gains the mass that the atmosphere loses, and the mantle gains the same mass;
@@ -72,7 +74,7 @@ Only 75 % of the mass that moves is H$_2$. The rest is mainly water, because the
 <figcaption>Change of the gas, melt and mantle mass when the law is switched on.</figcaption>
 </figure>
 
-**How to read the plot.** The left bar is the mass that the atmosphere loses when the law acts, and the middle bar is the mass that the melt gains; both come from CALLIOPE. The right bar is the gain of the mantle mass in the structure solve of Zalmoxis. The 3 bars must have the same height. The plot rounds them to 0.1 $\times$ 10$^{21}$ kg; the test compares the masses themselves.
+**How to read the plot.** The left bar is the mass that the atmosphere loses when the law acts, and the middle bar is the mass that the melt gains; both come from CALLIOPE. The right bar is the gain of the mantle mass in the structure solve of Zalmoxis. The 3 bars must have the same height. The plot rounds them to 10$^{21}$ kg; the test compares the masses themselves.
 
 **Known limit.** The test does not check the radius. Without a volume for the H$_2$ the radius is too small ([Hydrogen dissolved in the melt](../../Explanations/h2_melt.md#where-the-dissolved-hydrogen-counts)).
 

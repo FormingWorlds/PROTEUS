@@ -89,11 +89,12 @@ In each row gas, melt and solid together hold the H that the planet has. The pla
 
 The IW offset compares the oxygen fugacity of the gas with the iron-wüstite (IW) buffer, in powers of 10 (dex). A higher offset is a more oxidised gas. The column of H in dissolved H$_2$ leaves out the H that is dissolved as water.
 
-First check that both runs reached the melt fraction of 0.01 at which the configuration stops them. Then compare the first saved state at or below each melt fraction. The 2 runs reach a melt fraction at different temperatures, so the block prints both states:
+The block first checks that both runs reached the melt fraction of 0.01 at which the configuration stops them. It then compares the first saved state at or below each melt fraction. The 2 runs reach a melt fraction at different temperatures, so the block prints both states:
 
 ```python
 for name, run in (('with', melt), ('none', gas)):
     end = run.iloc[-1]
+    assert end['Phi_global'] <= 0.01, f'{name}: the run stopped before the mantle was solid'
     print(f"{name:>5}: melt fraction {end['Phi_global']:.4f} after {end['Time']:.0f} yr")
 print('  law  melt fraction  T_magma [K]  H in dissolved H2  P_surf [bar]  IW offset')
 for phi in (1.0, 0.9, 0.5, 0.2, 0.05):
@@ -156,6 +157,7 @@ Start each experiment from the original configuration, change the values in `inp
 
 ## How to add another law
 
-1. Add the law to CALLIOPE: its equation in `SolubilityH2` and its name in `H2_LAWS`, both in `calliope/solubility.py`, with a test against data.
-2. Add the name to the choices of `solubility_H2` in `src/proteus/config/_outgas.py`, and describe the law there.
-3. Add the name to `LAWS` in `tests/outgas/test_h2_law_validation.py`, and make the plots again with `pytest tests/outgas/test_h2_law_validation.py --validation-plots`. [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md) shows what the test checks.
+1. Add the law to CALLIOPE: its equation in `SolubilityH2` and its name in `H2_LAWS` in `calliope/solubility.py`, and the pressures and temperatures of its data in `H2_RANGES` in `calliope/solve.py`. Test it against the data.
+2. Raise the lowest CALLIOPE version in `pyproject.toml` to the release with the law.
+3. Add the name to the choices of `solubility_H2` in `src/proteus/config/_outgas.py`, describe the law there, and run `python tools/generate_config_reference.py`.
+4. Add the name with a label and a marker to `LAWS` in `tests/outgas/test_h2_law_validation.py`, and make the plots again with `pytest tests/outgas/test_h2_law_validation.py --validation-plots`. [Validation: hydrogen dissolved in the melt](../Validation/outgas/h2_melt.md) shows what the test checks.
