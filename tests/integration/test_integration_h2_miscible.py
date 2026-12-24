@@ -51,7 +51,7 @@ def _leg(output, stop_time, resume):
 def test_a_miscible_run_goes_on_and_keeps_its_marks_after_a_resume(tmp_path):
     """The stored flags are unchanged after the resume, and the state ends as the melt cools."""
     first, warned = _leg(tmp_path / 'run', 1.0e3, resume=False)
-    assert first['H2_miscible'].iloc[0] == 0.0 and first['H2_miscible'].iloc[-1] == 1.0
+    assert first['H2_miscible'].iloc[[0, -1]].tolist() == [0.0, 1.0]
     assert first['P_surf'].iloc[-1] > 2.0e4
     assert len(warned) == 1
 
@@ -59,6 +59,6 @@ def test_a_miscible_run_goes_on_and_keeps_its_marks_after_a_resume(tmp_path):
     assert len(warned) == 1
     np.testing.assert_array_equal(both['H2_miscible'][: len(first)], first['H2_miscible'])
     after = both.iloc[len(first) :]
-    assert after['H2_miscible'].iloc[0] == 1.0 and after['H2_miscible'].iloc[-1] == 0.0
+    assert after['H2_miscible'].iloc[[0, -1]].tolist() == [1.0, 0.0]
     assert (np.diff(after['H2_miscible']) <= 0.0).all()  # the cooling run leaves it once
     assert after['T_magma'].iloc[-1] < after['T_magma'].iloc[0]
