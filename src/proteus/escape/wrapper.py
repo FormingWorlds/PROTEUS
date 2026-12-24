@@ -12,6 +12,7 @@ from proteus.escape.step_rate import (
     NO_RATE,
     RATE_EXCHANGING,
     RATE_FROZEN,
+    RATE_KEYS,
     check_mean_loss,
     mean_rates,
     start_rates,
@@ -161,10 +162,10 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
 
 def has_air(hf_row: dict, min_thresh: float) -> bool:
     """Whether the atmosphere holds at least ``min_thresh`` [kg], above 0, and every element
-    mass in it is finite and not negative."""
-    air = np.array([float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list])
-    valid = np.all(np.isfinite(air) & (air >= 0.0))
-    return bool(valid and air.sum() > 0.0 and air.sum() >= min_thresh)
+    mass in it is finite and not negative. The sum is that of :func:`escapable_mass`."""
+    air = [float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list]
+    total = sum(air)
+    return bool(np.isfinite(total) and min(air) >= 0.0 and total > 0.0 and total >= min_thresh)
 
 
 def clear_escape_rates(hf_row: dict) -> None:
@@ -463,6 +464,7 @@ def run_escape(
     if not has_air(hf_row, threshold):
         hf_row['esc_rate_state'] = NO_RATE
     mean = mean_rates(hf_row, start)
+    end = {k: float(hf_row.get(k, 0.0)) for k in RATE_KEYS}  # a request of 0 clears the row
 
     log.info(f'Bulk escape rate = {hf_row["esc_rate_total"]:.2e} kg s-1')
 
@@ -584,7 +586,7 @@ def run_escape(
         gas_kg = plan['held_kg'] if frozen_pxuv else None
         reach, size = loss_limits(before, locked, held, gas_kg)
         lost_kg = {e: share for e, (share, _) in parts.items()}
-        ends = tuple(element_losses(r, dt, reservoir, held) for r in (start, hf_row))
+        ends = tuple(element_losses(r, dt, reservoir, held) for r in (start, end))
         cap = max_frac * sum(held.values())
         check_mean_loss(removed_kg, lost_kg, ends, reach, size, cap)
     if removed_kg > 0.0:

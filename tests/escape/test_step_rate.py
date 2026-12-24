@@ -396,7 +396,8 @@ def test_gas_that_returns_after_a_bare_step_escapes_at_its_end_rate(bare_rate, b
 @pytest.mark.parametrize('bare_rate', [2.0e6, 0.0], ids=['rate', 'rate_zero'])
 @pytest.mark.parametrize(
     'air_kg',
-    [9.0e14, 0.0, np.nan, np.inf, {'H': -1.0e18}],
+    [{f'{e}_kg_atm': s * kg for e, s in SHARES.items()} for kg in (9e14, 0.0, np.nan, np.inf)]
+    + [{'H_kg_atm': -1.0e18}],
     ids=['thin', 'empty', 'nan', 'inf', 'negative_h'],
 )
 @pytest.mark.physics_invariant
@@ -406,9 +407,7 @@ def test_a_melt_that_feeds_escape_gives_no_start_rate_without_an_atmosphere(bare
     config, hf = _planet()
     config.escape.reservoir = 'bulk'
     _seed(hf, 1.0e7)
-    if not isinstance(air_kg, dict):
-        air_kg = {e: share * air_kg for e, share in SHARES.items()}
-    hf.update({f'{e}_kg_atm': kg for e, kg in air_kg.items()})
+    hf.update(air_kg)
     span = 1.0e4 * secs_per_year
     assert _step(config, hf, bare_rate, 1.0e4) == pytest.approx(bare_rate * span, rel=1e-9)
     assert hf['esc_rate_total'] == bare_rate

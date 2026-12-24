@@ -76,9 +76,9 @@ def check_mean_loss(
     """Check that a step took the mean of the losses at its start and end rates.
 
     Each element must lose the mean of its two losses in ``ends``, scaled down where their sum
-    exceeds ``cap``, or all that escape can reach of it. The booked mass must equal the sum of
-    the element losses. The slack for round-off is 1 kg plus 1e-12 of the mass that the loss
-    was subtracted from plus 1e-9 of the loss.
+    exceeds ``cap``, or all that escape can reach of it; an element outside ``reach`` must lose
+    nothing. The booked mass must equal the sum of the element losses. The slack for round-off
+    is 1 kg plus 1e-14 (45 machine epsilons) of the inventory plus 1e-9 of the loss.
 
     Parameters
     ----------
@@ -101,18 +101,22 @@ def check_mean_loss(
     RuntimeError
         If an element or the booked mass misses its value, or one of them is not finite.
     """
-    asked = {e: 0.5 * (kg + ends[1][e]) for e, kg in ends[0].items()}
+
+    def slack(inventory_kg, loss_kg):
+        return 1.0 + 1e-14 * inventory_kg + 1e-9 * abs(loss_kg)
+
+    asked = {e: 0.5 * kg + 0.5 * ends[1][e] for e, kg in ends[0].items()}
     kept = min(1.0, cap / max(sum(asked.values()), 1e-300))
-    for e, most in reach.items():
-        due = min(kept * asked[e], most)
+    for e in {**reach, **lost}:
+        due = min(kept * asked[e], reach[e]) if e in reach else 0.0
         gone = lost.get(e, 0.0)
-        if not abs(gone - due) <= 1.0 + 1e-12 * size[e] + 1e-9 * abs(due):
+        if not abs(gone - due) <= slack(size.get(e, 0.0), due):
             raise RuntimeError(
                 f'Escape took {gone:.6e} kg of {e} on this step, but the mean of its start '
                 f'and end rates gives {due:.6e} kg.'
             )
     total = max(sum(lost.values()), 0.0)
-    if not abs(booked_kg - total) <= 1.0 + 1e-12 * sum(size.values()) + 1e-9 * total:
+    if not abs(booked_kg - total) <= slack(sum(size.values()), total):
         raise RuntimeError(
             f'Escape booked {booked_kg:.6e} kg on this step, but the elements lost '
             f'{total:.6e} kg at the mean of the start and end rates.'
