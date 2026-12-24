@@ -63,8 +63,8 @@ def test_vulcan_step_tolerance_defaults_to_one_tenth(example):
 
 @pytest.mark.unit
 def test_vulcan_step_tolerance_of_a_file_is_kept():
-    """A config file that sets the step tolerance keeps it, over all finite positive values;
-    zero, negative, NaN and infinite values are refused."""
+    """A config file that sets the step tolerance keeps it, up to 2.5, the largest value that
+    VULCAN adapts to. Zero, negative, NaN and larger values are refused."""
     hypothesis = pytest.importorskip('hypothesis')
     floats = hypothesis.strategies.floats
     raw = read_config(INPUT / 'dummy.toml')
@@ -78,9 +78,11 @@ def test_vulcan_step_tolerance_of_a_file_is_kept():
     @hypothesis.example(rtol=float('inf'))
     @hypothesis.example(rtol=float('nan'))
     @hypothesis.example(rtol=0.0)
-    @hypothesis.given(rtol=floats())
+    @hypothesis.example(rtol=2.5)
+    @hypothesis.example(rtol=2.6)
+    @hypothesis.given(rtol=floats() | floats(0.0, 2.5))
     def check(rtol):
-        if 0 < rtol < float('inf'):
+        if 0 < rtol <= 2.5:
             assert load(rtol) == rtol
         else:
             with pytest.raises(ValueError, match='rtol'):
