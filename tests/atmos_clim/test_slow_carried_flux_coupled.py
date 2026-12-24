@@ -83,10 +83,11 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     out = Path(short.name) / 'out'
 
     real_run_agni = A.run_agni
-    returned = {}
+    returned, solved = {}, {}
 
     def filled(atmos, loops_total, dirs, config, hf_row, write_data=True):
         atmos, res = real_run_agni(atmos, loops_total, dirs, config, hf_row, write_data)
+        solved[loops_total] = bool(res['agni_converged']) and loops_total not in FILLED_LOOPS
         if loops_total in FILLED_LOOPS:
             n_band = np.asarray(atmos.band_u_lw).shape[1]
             fill = float(A.jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
@@ -157,6 +158,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     hf = ReadHelpfileFromCSV(str(out))
     rows = hf.reset_index(drop=True)
     converged = rows['atm_converged'].to_numpy() == 1
+    assert converged.tolist() == [solved[loop] for loop in range(len(rows))]
     # the expected stop: the third filled loop since the last converged row before it
     count, stop = 0, None
     for loop in range(FILLED_LOOPS[-1] + 1):
@@ -176,13 +178,15 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     # the other carried rows: the first 3 solves in a row that AGNI rejected, after a converged one
     source = last_converged_row(converged)
     in_a_row = np.arange(len(rows)) - source
+    np.testing.assert_array_equal(rows['atm_levels_stale'], in_a_row)
     rejected = ~converged & (source >= 0) & (in_a_row <= ATMOS_REJECTED_CARRY_MAX)
     assert carried == np.flatnonzero(rejected | rows.index.isin(filled)).tolist()
     assert np.all(np.isfinite(rows['F_atm']) & (rows['F_atm'] > 0.0))
     dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
         assert rows.at[r, 'atm_converged'] == -1
-        assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source[r], 'F_atm'], rel=1e-12)
+        for key in ('F_atm', 'F_olr', 'F_sct', 'bond_albedo'):
+            assert rows.at[r, key] == pytest.approx(rows.at[source[r], key], rel=1e-12)
         assert rows.at[r, 'atm_nonphysical_iters'] == sum(source[r] < i <= r for i in filled)
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
     log_text = (out / 'proteus_00.log').read_text()

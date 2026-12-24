@@ -508,12 +508,13 @@ _LID = {'lid_weight': 1.0, 'lid_conductance': 0.2, 'lid_T_base': 1600.0, 'lid_T_
         ({}, _LID),
         (_LID, {'lid_weight': 0.0}),
         (_LID, {'lid_conductance': 0.02}),
+        (_LID | {'lid_weight': 0.1}, {}),
         ({'n_impacts_applied': 1}, {'n_impacts_applied': 2}),
         ({'bol_scale': 1.0}, {'bol_scale': 0.0}),
         ({'bol_scale': 1.0}, {'bol_scale': 0.65}),
         ({'bol_scale': 0.65}, {'bol_scale': 1.0}),
     ],
-    ids='no-record lid-forms lid-goes lid-stays impact star-off star-dims star-back'.split(),
+    ids='no-record lid-forms lid-goes lid-thickens lid-stays impact star-off star-dims star-back'.split(),
 )
 def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, then, now, resumed):
     """A rejected column keeps its own fluxes, and the run goes on, before the first converged
@@ -587,15 +588,19 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
 def test_run_atmosphere_carries_again_after_a_converged_solve_in_the_new_state(
     tmp_path, state, resumed
 ):
-    """After an impact or a new scaling of the star, one converged solve makes the record fit
-    the planet again: the next rejected solve takes its flux, also when a resume reads it from
-    the committed row."""
-    atmos_o, hf_row = _atmos(), _row() | state
-    hf_all = None
+    """After an impact or a new scaling of the star, a rejected solve keeps its own flux. One
+    converged solve then makes the record fit the planet again: the next rejected solve takes
+    its flux, also when a resume reads it from the committed rows."""
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(123.1), tmp_path)
+    old = dict(hf_row)
+    hf_row |= state
+    _run(atmos_o, hf_row, _solve(2.1, converged=False), tmp_path)
+    assert hf_row['F_atm'] == pytest.approx(2.1, rel=1e-12)
+    _run(atmos_o, hf_row, _solve(244.0), tmp_path)
+    hf_all = pd.DataFrame([old, hf_row])
     if resumed:
-        hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1} | state])
-    else:
-        _run(atmos_o, hf_row, _solve(244.0), tmp_path)
+        atmos_o = _atmos()
     _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
     assert hf_row['F_atm'] == pytest.approx(244.0, rel=1e-12)
     assert hf_row['atm_fluxes_carried'] == 1
