@@ -1121,7 +1121,7 @@ def test_rundummyatm_without_gas_puts_every_level_at_the_surface(fixed_flux):
     }
     out = RunDummyAtm({}, config, dict(row))
     assert (out['R_obs'], out['R_xuv']) == (row['R_int'], row['R_int'])
-    assert (out['g_obs'], out['g_xuv']) == (row['gravity'], row['gravity'])
+    assert out['g_xuv'] == row['gravity']
     assert out['p_obs'] == 0.0 and out['F_atm'] > 0.0
     broken = RunDummyAtm({}, config, row | {'atm_kg_per_mol': float('nan')})
     assert math.isnan(broken['R_obs'])

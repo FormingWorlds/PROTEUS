@@ -259,11 +259,18 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
         hf_row[e + '_kg_total'] = solvevol_target[e]
 
 
+def _has_elements(gas: str, target: dict, mass_thresh: float) -> bool:
+    """Whether no element of ``gas`` besides O has a budget [kg] below ``mass_thresh`` [kg]."""
+    return not any(e in gas and target[e] < mass_thresh for e in vol_element_list if e != 'O')
+
+
 def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | None:
     """
     Construct initial guess for CALLIOPE.
 
-    Returns None for time=0, otherwise returns a dictionary of partial pressures.
+    Returns None, for a cold start, at Time < 1 yr, with a noble gas, and when H2O, CO2, N2
+    or S2 is at 0 bar in the row while the planet holds its element: CALLIOPE starts from
+    these 4 pressures. Otherwise returns a dictionary of partial pressures.
 
     Parameters
     ----------
@@ -302,41 +309,33 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         log.debug('    noble gas active; providing None for a full cold start')
         return None
 
-    # Dictionary of partial pressures [bar] for H2O, CO2, N2, S2
-    p_guess = {}
-
-    # Use previous value from hf_row
+    # Previous pressures [bar]; a gas without its elements starts at 0
     log.debug('    using previous partial pressures from hf_row')
+    p_guess = {}
     for s in vol_list:
-        p_guess[s] = hf_row[f'{s}_bar']
-
-    # Check if elemental inventory is zero => guess zero pressure
-    for s in vol_list:
-        # check if any of the elements are zero in the planet
-        is_zero = False
-        for e in vol_element_list:
-            if e == 'O':  # Oxygen is set by fO2, so we skip it here (const_fO2)
-                continue
-            if (e in s) and (target[e] < mass_thresh):  # kg
-                is_zero = True
-                break
-
-        # if any of the elements are zero, set guess to zero
-        if is_zero:
-            p_guess[s] = 0.0
-            log.debug('    %s: guess set to zero' % s)
+        present = _has_elements(s, target, mass_thresh)
+        p_guess[s] = hf_row[f'{s}_bar'] if present else 0.0
+        if present and s in ('H2O', 'CO2', 'N2', 'S2') and p_guess[s] == 0.0:
+            log.debug('    %s returns from 0 bar; providing None for a cold start', s)
+            return None
 
     return p_guess
 
 
-def flag_included_volatiles(guess: dict, config: Config) -> dict:
+def flag_included_volatiles(guess: dict | None, target: dict, config: Config) -> dict:
     """
     Determine which volatiles are included in the outgassing calculation
 
+    A gas takes part when the config includes it and, after a first solve, the planet holds
+    its elements. Its earlier pressure does not count, so a gas returns with its elements.
+
     Parameters
     ----------
-    guess : dict
-        Dictionary containing the guess for the surface pressures [bar]
+    guess : dict | None
+        Guess for the surface pressures [bar]; None for a cold start, which leaves the
+        choice to the config.
+    target : dict
+        Dictionary containing the target elemental inventories [kg]
     config : Config
         Configuration object
 
@@ -358,10 +357,8 @@ def flag_included_volatiles(guess: dict, config: Config) -> dict:
     if guess is None:
         return p_included
 
-    # Check if partial pressure is zero => do not include volatile
     for s in vol_list:
-        if s != 'O2':
-            p_included[s] = p_included[s] and (guess[s] > 0.0)
+        p_included[s] = p_included[s] and _has_elements(s, target, config.outgas.mass_thresh)
 
     return p_included
 
@@ -464,7 +461,7 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     p_guess = construct_guess(hf_row, target, config.outgas.mass_thresh)
 
     # check if gas is included or not
-    p_incl = flag_included_volatiles(p_guess, config)
+    p_incl = flag_included_volatiles(p_guess, target, config)
     if fO2_source == 'from_O_budget' and p_guess is not None:
         p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])
 
