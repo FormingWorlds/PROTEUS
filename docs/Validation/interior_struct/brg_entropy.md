@@ -40,7 +40,7 @@ In a run, `src/proteus/interior_struct/brg_entropy.py` sets the option before th
 - At each temperature the solid line stays closer to 0 than the dotted line at its largest distance.
 - At 1300 K the dotted line goes further from 0 than 15 mW m$^{-2}$.
 
-The false flux is largest at the node at 12.3 GPa:
+The false flux is negative, downwards, and largest at the node at 12.3 GPa:
 
 | Temperature (K) | `debye893` (mW m$^{-2}$) | `paleos` (mW m$^{-2}$) |
 |---:|---:|---:|
@@ -48,7 +48,7 @@ The false flux is largest at the node at 12.3 GPa:
 | 700 | -5.1 | -13.4 |
 | 1300 | -6.2 | -20.6 |
 
-**Known limit.** The false flux is smaller, not 0, because the entropy still drops a little at 12 GPa. It grows when the mesh cells get smaller: -7.6 mW m$^{-2}$ at 1300 K with 161 nodes.
+**Known limit.** The false flux is smaller, not 0, because the entropy still drops a little at 12 GPa. Its size grows with a finer mesh: 7.6 mW m$^{-2}$ at 1300 K with 161 nodes, against 6.2 mW m$^{-2}$ with 81.
 
 ??? info "Test details"
     - Reference: Fourier's law, 0 at uniform temperature.
@@ -84,8 +84,8 @@ The false flux is largest at the node at 12.3 GPa:
 The unit tests in `tests/interior_struct/test_brg_entropy.py` check that:
 
 - a new run and a resumed run use the intended entropy, and a resume records the entropy it keeps;
-- a resume stops on tables of the other entropy, on an incomplete table folder and on a broken run record;
-- a table build that stops leaves the earlier tables of the run as they were;
+- a resume passes over an incomplete table folder, and stops when no recorded folder is complete, when the recorded shared folder is gone, on tables of the other entropy and on a broken run record that it needs;
+- the run keeps its earlier tables when a build is interrupted, lacks a file or cannot write its key, when the new folder cannot be moved, and when SIGTERM or SIGKILL ends the job just before or after this move;
 - the tables of the 2 options have different keys;
 - the heat capacity and the adiabatic gradient of the initial state of an accreted planet follow the option.
 
