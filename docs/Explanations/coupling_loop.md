@@ -179,8 +179,12 @@ flux of a row over the whole next step, and a freshly melted surface radiates ab
 $10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
 puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
 $10\,\mathrm{yr}$ removes 0.4 % of this heat, and a step of $3200\,\mathrm{yr}$
-removes 1.4 times this heat. Do not set `params.dt.initial` above about
-$100\,\mathrm{yr}$ in a run with giant impacts. The
+removes 1.4 times this heat. A partial re-melt under a thin atmosphere is more
+sensitive: in the tutorial
+[giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md) the
+surface radiates $9 \times 10^5\,\mathrm{W\,m^{-2}}$ after the impact, and a step of
+$100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
+`params.dt.initial` to about $10\,\mathrm{yr}$ in such a run. The
 [validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
 gives the error of this rule.
 

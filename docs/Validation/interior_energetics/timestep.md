@@ -6,7 +6,7 @@ This page checks the length of the time steps that PROTEUS takes after a giant i
 PROTEUS computes the heat flux of the atmosphere once per row and keeps it over the whole next step of the interior.
 An impact melts the outer mantle, and the hot surface then loses heat several hundred times faster than before the impact.
 A step that is too long keeps this high flux for too long and takes too much heat out of the mantle.
-Validation here means that we run the real step control on a case with a known answer, and check that the temperature follows this answer within a stated tolerance.
+Validation here means that we run the real step control on a case with a known answer, and compare the temperature with this answer.
 If this part of the code is wrong, the magma ocean of an impact disappears in one step.
 
 **Terms of this page.**
@@ -18,7 +18,7 @@ If this part of the code is wrong, the magma ocean of an impact disappears in on
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/interior_energetics/test_timestep.py::test_the_cooling_after_an_impact_follows_the_closed_form` | Analytical solution of $C\,\mathrm{d}\theta/\mathrm{d}t = -A F_0 (\theta/\theta_0)^4$ | The steps of `next_step` for 100 kyr after an impact, with the flux of each row kept over the next step. The temperature stays within 1 % of the closed form at each row, and the error falls by a factor of 4 (within 15 %) when the steps are 4 times smaller. | 2026-12-24 |
+| `tests/interior_energetics/test_timestep.py::test_the_cooling_after_an_impact_follows_the_closed_form` | Analytical solution of $C\,\mathrm{d}\theta/\mathrm{d}t = -A F_0 (\theta/\theta_0)^4$ | The steps of `next_step` for 100 kyr after an impact, with the flux of each row kept over the next step. The temperature differs from the closed form by less than 1 % at each row, and the error falls by a factor of 4 (tolerance 15 %) when the steps are 4 times smaller. | 2026-12-24 |
 
 ## Cooling after an impact against the closed form
 
@@ -33,10 +33,10 @@ If this part of the code is wrong, the magma ocean of an impact disappears in on
 ![Temperature after an impact against the closed form](../../assets/validation/interior_energetics_timestep_impact.svg#only-light){ width="80%" }
 ![Temperature after an impact against the closed form](../../assets/validation/interior_energetics_timestep_impact_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the time since the impact in yr, on a logarithmic scale, and the y-axis the temperature of the reservoir in K. The line is the closed form. The circles are rows of the run with the steps of `next_step`; only some rows are drawn. The squares are the rows of the same run when the step control gets no information on the impact. A pass means that the circles lie on the line.
+**How to read the plot.** The x-axis is the time since the impact in yr, on a logarithmic scale, and the y-axis the temperature of the reservoir in K. The line is the closed form. The circles are rows of the run with the steps of `next_step`; only some rows are drawn. The squares are the rows of the same run when the step control gets no information on the impact. They lie at 940 K, below $T_\mathrm{b}$: the first step alone removes more heat than the reservoir holds above $T_\mathrm{b}$, and the flux is then zero. A pass means that the circles lie on the line.
 
 ??? info "Test details"
     - Reference: the closed form above.
-    - Tolerance: 1 % in temperature at each row (measured 0.5 %), and a ratio of 4 within 15 % between the errors at 1 and 1/4 of the step sizes, the ratio of a first-order method.
+    - Tolerance: 1 % in temperature at each row (measured 0.5 %). The errors at 1 and 1/4 of the step sizes have a ratio of 4, the ratio of a first-order method, with a tolerance of 15 %.
     - Test id: `tests/interior_energetics/test_timestep.py::test_the_cooling_after_an_impact_follows_the_closed_form`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_timestep.py --validation-plots`

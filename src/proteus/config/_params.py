@@ -207,10 +207,11 @@ class TimeStepParams:
         impact. Such a step is otherwise clamped only to the time left
         before the impact, which after a long quiescent phase can
         itself be large. With the ceiling set, a reaching step longer
-        than ``max(impact_maximum, dtfloor)`` (see ``minimum_rel``) is
-        cut to an equal fraction of the time left; later steps are evaluated again, and the step that lands
-        is no longer than ``max(impact_maximum, dtfloor)``. Set to 0
-        (default) to disable. Independent of this setting, the step
+        than ``max(impact_maximum, dtfloor)`` (see ``minimum_rel``) is cut to
+        an equal fraction of the time left; later steps are evaluated again,
+        and the step that lands is no longer than
+        ``max(impact_maximum, dtfloor)``. Set to 0 (default) to
+        disable. Independent of this setting, the step
         that lands on an impact can be shorter than dtfloor, a step
         ending at most 1e-3 yr short of an impact is extended onto it
         (unless the step already reaches stop.time.maximum), and an
