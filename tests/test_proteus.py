@@ -5762,6 +5762,9 @@ def test_each_step_knows_where_the_volatile_exchange_stops(
     _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
     assert seen == pytest.approx(expected, rel=1e-15)
     assert '_Phi_frozen_below' not in p.hf_all.columns
+    # Each step of the start-up solves the outgassing, also below `phi_crit`.
+    p.crystallized, p.init_stage = False, True
+    assert p._frozen_below() == pytest.approx(-1.0, rel=1e-15)
 
 
 def _run_resumed_loop_until_stop(
