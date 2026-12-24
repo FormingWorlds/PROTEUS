@@ -477,6 +477,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'outgas.calliope.nguess',
         'outgas.calliope.nsolve',
         'outgas.calliope.p_guess_max',
+        'outgas.calliope.solubility_H2',
         'outgas.h2_binodal',
         'outgas.lavatmos.P_melt',
         'outgas.lavatmos.T_min',

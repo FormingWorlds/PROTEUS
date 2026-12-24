@@ -315,8 +315,8 @@ def test_lid_seal_refuses_a_derived_phi_open_at_or_above_one():
     assert _seal(phi_close=0.95, phi_open=phi_open).phi_open_value == phi_open
 
 
-def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
-    """A wet Zalmoxis mantle is refused under the Zalmoxis structure and ignored otherwise."""
+def test_lid_seal_refuses_an_h2_law_and_a_wet_zalmoxis_mantle():
+    """The leak has no H2 equilibrium; the wet mantle counts only with the Zalmoxis structure."""
     from types import SimpleNamespace
 
     from proteus.config._config import lid_seal_requirements
@@ -338,6 +338,10 @@ def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
         ),
     )
     assert lid_seal_requirements(inst, None, None) is None
+    inst.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
+    with pytest.raises(ValueError, match='solubility_H2 = "basalt_gilmore26": the leak'):
+        lid_seal_requirements(inst, None, None)
+    inst.outgas.calliope.solubility_H2 = 'none'
     bare = SimpleNamespace(
         outgas=SimpleNamespace(), interior_energetics=SimpleNamespace(module='spider')
     )
