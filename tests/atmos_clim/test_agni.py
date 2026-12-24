@@ -3369,11 +3369,11 @@ def _clocked_solver(step_seconds, converges_at, calls):
 )
 def test_solve_energy_result_does_not_depend_on_the_clock(monkeypatch, converges_at, expected):
     """A solve ends on the same step for the same reason on a clock that stands still, on one
-    that jumps by 1e6 s, and on a slow machine with 31 s per step. A solve that never converges
-    ends on the step limit in each of the 3 attempts."""
+    that jumps by 1e300 s, more than any finite limit, and on a slow machine with 31 s per step.
+    A solve that never converges ends on the step limit in each of the 3 attempts."""
     clocks = {
         'still': lambda step: 0.0,
-        'jump': lambda step: 1e6 if step == 3 else 0.0,
+        'jump': lambda step: 1e300 if step == 3 else 0.0,
         'slow': lambda step: 31.0,
     }
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
