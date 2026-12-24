@@ -143,17 +143,19 @@ def test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem(
         exchanged, _ = flux(state, melt[::-1], between)
         assert exchanged[1] == pytest.approx(law.max(), abs=0.1)
         assert law.max() > max(law[0], law[-1]) + 300.0
+        assert law.max() - at_mean > 0.1
         assert not found[[0, 2]].any() and not exchanged[[0, 2]].any()
         for pair in ONE_SIDE:
             one_side, part = flux(state, pair, np.linspace(*pair, 16385))
             solution = part.min() if pair[0] < pair[1] else part.max()
-            assert one_side == pytest.approx([0.0, solution, 0.0], abs=0.1)
+            assert one_side[1] == pytest.approx(solution, abs=0.1)
+            assert not one_side[[0, 2]].any()
             assert abs(part[0] - part[-1]) > 100.0
         clear, _ = flux(state, [melt[0], 1.0 + 1e-3], between)
         assert not clear.any()
         assert law[0] > 1000.0
     grid = np.linspace(0.6, 1.0, 161)
-    curve = flux(state, melt, grid)[1]
+    curve = flux(state, melt, np.resize(grid, between.size))[1][: grid.size]  # 1 compilation
 
     def figure():
         import matplotlib.pyplot as plt

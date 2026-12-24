@@ -237,6 +237,7 @@ def test_separation_never_heats_the_clear_magma_of_a_coupled_run(tool, planet, v
         record['largest temperature difference'], rel=1e-3
     )
     assert cells.excess.max() <= 0.1
+    assert face.excess.max() < 0.0
     assert not cells.missing.any()
     assert face.missing.max() > 1000.0
     assert cells.rise[1:].max() < 0.0

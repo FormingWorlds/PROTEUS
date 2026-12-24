@@ -51,7 +51,7 @@ Both versions of the law read the melt and crystal properties from the same tabl
 ??? info "Test details"
     - Reference: the lowest value of the flux law at 16,385 melt fractions between the 2 cells, 1649.8816 and 1582.4343 W m$^{-2}$; with the melt fractions exchanged the highest value, which the test takes from the law.
     - Tolerance: 0.1 W m$^{-2}$ for the flux between the cells, exactly 0 at the outer faces, $10^{-9}$ for the melt fractions of the cells.
-    - Discrimination: in the 2 states the law at the mean melt fraction gives more than 300 W m$^{-2}$ above the reference. With the melt fractions exchanged the mean is close to the reference (1 W m$^{-2}$), and there a flux that takes the lower value of the law at the 2 cells, or that exchanges the cells, fails. On 1 side of the peak a flux that always takes the peak fails.
+    - Discrimination: in the 2 states the law at the mean melt fraction gives more than 300 W m$^{-2}$ above the reference. With the melt fractions exchanged the mean is close to the reference (1.2 and 0.2 W m$^{-2}$ below it), and there a flux that takes the lower value of the law at the 2 cells, or that exchanges the cells, fails. On 1 side of the peak a flux that always takes the peak fails.
     - Data: `tests/data/separation_flux/two_cells.npz`, written by `tools/verification/separation_flux/two_cells.py`.
     - Test id: `tests/interior_energetics/test_separation_flux_validation.py::test_the_flux_at_the_deposit_is_the_solution_of_the_two_cell_problem`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_separation_flux_validation.py --validation-plots`
