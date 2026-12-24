@@ -4,7 +4,8 @@ A solid mantle column with a set surface flux and no core heat cools from 400 K.
 alone: no convection, melt, radionuclides or tides.
 
 Invariants checked:
-- the heat that leaves the column is the integral of rho Cp dT over the PALEOS solid table;
+- the heat that leaves the column is the integral of Cp dT over the PALEOS solid table, times
+  the mass of each cell;
 - at each level the temperature follows the entropy of the PALEOS solid table.
 
 The test builds the full tables, so it runs in the slow nightly tier. It fails when a PALEOS
@@ -66,11 +67,12 @@ def _column(folder):
 def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     tmp_path, monkeypatch, validation_plot
 ):
-    """A solid mantle that loses 40 W/m2 cools from 400 K to 160-250 K in 7e5 yr.
+    """A solid mantle that loses 40 W/m2 cools from 400 K to 184-266 K in 7e5 yr.
 
-    The heat that leaves equals the integral of rho Cp dT over the PALEOS solid rows within
-    0.2 % every 0.02 Myr, and at these times the temperature of each level is that of the
-    PALEOS rows at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and 7.5 K above.
+    The heat that leaves equals the integral of Cp dT over the PALEOS solid rows, times the mass
+    of each cell, within 0.2 % every 0.02 Myr. At these times the temperature of each level is
+    that of the PALEOS rows at its entropy, within 0.1 K below 11.8 GPa, 1.7 K to 113 GPa and
+    7.5 K above.
     With the temperatures that Aragog returns the heat agrees within 0.5 %. Tables without the
     states below 297 K begin at 309 K at the pressure of the top level, 1.8 GPa. The run on them
     stops when the top level of the first run cools to that temperature.
@@ -99,7 +101,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     T_axis = np.linspace(100.0, 500.0, 4001)
     at_start = np.abs(T_axis - T_START).argmin()
     solver = _column(tmp_path / 'cold')
-    P, volume = np.ravel(solver._P_stag_flat), np.ravel(solver._volume_flat)
+    P, mass = np.ravel(solver._P_stag_flat), np.ravel(solver._mass_flat)
     S_rows = rows('s')
     solver.set_initial_entropy(S_rows[:, at_start])
     solver.solve()
@@ -111,12 +113,12 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     T_rows = np.array([np.interp(s, s_rows, T_axis) for s, s_rows in zip(S, S_rows)])
     tol = np.select([P < 11.8e9, P < 113e9], [0.1, 1.7], 7.5)
     assert (np.abs(T - T_rows).max(axis=1) < tol).all()
-    assert 160.0 < T[:, -1].min() and T[:, -1].max() < 260.0
+    assert 180.0 < T[:, -1].min() and T[:, -1].max() < 270.0
 
-    # Heat content per level above 100 K [J/m3], on T_axis
-    rho_cp = rows('rho') * rows('cp')
+    # Heat content per level above 100 K [J/kg], on T_axis
+    cp = rows('cp')
     dT = T_axis[1] - T_axis[0]
-    content = np.cumsum((rho_cp[:, 1:] + rho_cp[:, :-1]) / 2, axis=1) * dT
+    content = np.cumsum((cp[:, 1:] + cp[:, :-1]) / 2, axis=1) * dT
     content = np.column_stack([np.zeros(P.size), content])
     area = 4.0 * np.pi * 6.371e6**2
     out = FLUX * area * t * Julian_year
@@ -124,7 +126,7 @@ def test_a_cold_solid_column_loses_the_heat_of_the_paleos_table(
     def lost(temperature):
         """Heat [J] that the column has lost at each time, from its temperatures [K]."""
         kept = np.array([np.interp(T_i, T_axis, c) for T_i, c in zip(temperature, content)])
-        return volume @ (content[:, [at_start]] - kept)
+        return mass @ (content[:, [at_start]] - kept)
 
     lost_rows = lost(T_rows)
     np.testing.assert_allclose(lost_rows[1:], out[1:], rtol=2e-3)
