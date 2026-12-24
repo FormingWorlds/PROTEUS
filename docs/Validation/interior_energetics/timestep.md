@@ -40,3 +40,26 @@ If this part of the code is wrong, the magma ocean of an impact disappears in on
     - Tolerance: 1 % in temperature at each row (measured 0.5 %). The errors at 1 and 1/4 of the step sizes have a ratio of 4, the ratio of a first-order method, with a tolerance of 15 %.
     - Test id: `tests/interior_energetics/test_timestep.py::test_the_cooling_after_an_impact_follows_the_closed_form`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_timestep.py --validation-plots`
+
+## A coupled planet after an impact, with 4 times smaller steps
+
+**Why this check exists.** The reservoir of the first case has one temperature. In a planet, the mantle freezes from below while the surface cools, the core adds heat, and the step control also reads the melt fraction. No closed form covers this.
+
+**What it tests.** A planet of 1 Earth mass with the Aragog interior, the `dummy` structure and the `dummy` atmosphere cools for 96 kyr. From this state we continue it in 3 runs. In each of them an impactor of 0.1 Earth masses hits at 100 kyr and melts the outer 30 % of the mantle. This adds $5.3 \times 10^{30}$ J and raises `T_magma` from 1707 to 4000 K. The surface then radiates $1.8 \times 10^5$ W m$^{-2}$. The first run uses a step control that does not know of the impact, the second one uses `next_step`. The third one uses `next_step` with 4 times smaller values of `initial`, `minimum`, `minimum_rel`, `atol`, `rtol` and `mushy_maximum` in `params.dt`.
+
+**How we know the right answer.** We take the run with the smallest steps as the reference. The difference between the second and the third run shows how much of the result comes from the step size.
+
+| Time after the impact | Impact not known | `next_step` | Steps 4 times smaller | `next_step` against the smaller steps |
+|---|---|---|---|---|
+| 1 kyr | 2766 K, 0.409 | 3234 K, 0.420 | 3249 K, 0.420 | $-$0.5 %, +0.0 % |
+| 10 kyr | 1823 K, 0.313 | 1857 K, 0.326 | 1861 K, 0.328 | $-$0.2 %, $-$0.4 % |
+| 100 kyr | 1371 K, 0.071 | 1381 K, 0.073 | 1400 K, 0.072 | $-$1.4 %, +0.5 % |
+
+Each cell gives `T_magma` and the melt fraction `Phi_global`, linear in time between the rows.
+
+**Why it matters.** Without knowledge of the impact, the first step after it is 1117 yr long, 0.8 times the step before the impact, and it removes 59 % of the heat of the impact. `T_magma` is then 484 K too low at 1 kyr. With `next_step`, the first step is 10 yr long and removes 0.5 % of the heat. The run takes 111 steps for the 104 kyr after the impact, against 65 without knowledge of the impact and 401 with the smaller steps.
+
+??? info "Test details"
+    - Reference: the run with 4 times smaller steps.
+    - Tolerance: 2 % in `T_magma` and in `Phi_global` at 1, 10 and 100 kyr. The comparison is not an automated test, because the 3 runs and their common start take 12 minutes of computing time.
+    - Configuration: the $f = 0.3$ case of the tutorial [giant impacts with a partial re-melt](../../Tutorials/giant_impact_remelt.md), with the impact at $10^5$ yr, `atmos_clim.dummy.gamma = 0.668` and `params.dt` with `initial = 10`, `minimum = 100`, `maximum = 1e7`, `atol = 0.04`, `rtol = 0.11` and `mushy_maximum = 4000`.
