@@ -64,7 +64,7 @@ from proteus.utils.constants import (
 )
 
 
-def _restored_fwl_logger():
+def _undo_logger_setup():
     """Undo the logger setup that Proteus.start() leaves behind for later tests."""
     logger = logging.getLogger('fwl')
     level, handlers, hook = logger.level, list(logger.handlers), sys.excepthook
@@ -79,14 +79,14 @@ def _restored_fwl_logger():
 @pytest.fixture(autouse=True)
 def _restore_fwl_logger():
     """Restore the logger after a test that starts a run."""
-    yield from _restored_fwl_logger()
+    yield from _undo_logger_setup()
 
 
 @pytest.fixture(scope='module', autouse=True)
 def _restore_fwl_logger_of_module():
     """Restore the logger after a module whose own fixture starts a run: pytest sets that
     fixture up before `_restore_fwl_logger`, which then takes the changed logger as the old one."""
-    yield from _restored_fwl_logger()
+    yield from _undo_logger_setup()
 
 
 @pytest.fixture(autouse=True)
