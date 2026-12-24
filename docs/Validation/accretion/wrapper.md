@@ -69,7 +69,7 @@ This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact:
 1. The accreted rock `M_accreted_rock` equals the impact mass to a relative 1e-12. A rock without the impactor oxygen is short by 1e-3 of the impact mass, far outside this tolerance.
 2. `M_volatile_change` changes across the impact by less than 1e-3 of the impactor oxygen. With the oxygen booked as a volatile, it changes by all of it.
 
-With the impactor oxygen booked as a volatile, the same run gives an accreted rock of 5.966028e22 kg (the impact mass less its oxygen), a change of `M_volatile_change` of 5.972e19 kg and a change of `O_kg_total` of only -2.96e16 kg.
+With the impactor oxygen booked as a volatile, the same run gives an accreted rock of 5.966028e22 kg (the impact mass less its oxygen), a change of `M_volatile_change` of 5.972e19 kg and a change of `O_kg_total` of only -5.19e17 kg.
 
 **How we know the right answer.** The answer is the booking rule of the model, not a published result. Both bookings conserve mass: with the oxygen booked as a volatile, `M_volatile_change` holds it and the structure solve still receives the full impact mass. The rule changes 2 things. The core takes `interior_struct.core_frac` of the impactor oxygen with the rest of the rock, and the desiccation baseline `M_vol_initial` gets no credit for oxygen that the next call replaces. The core share is the model rule for an impactor with the core fraction of the target, not a result of the literature.
 
