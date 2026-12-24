@@ -228,13 +228,15 @@ def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(
 
 @pytest.mark.parametrize('offline', [True, False])
 def test_the_table_is_fetched_only_online(offline, tmp_path):
-    """An offline run reads the table in place; an online run asks fwl-io for the file first."""
+    """An offline run reads the table in place; an online run asks fwl-io for the file first.
+    Both do this once: fwl-io hashes the 240 MB on each call, 0.4 s for each row with water."""
+    warned = set()
     with (
         patch('proteus.data.fetch_dataset_file') as fetch,
         patch('proteus.data.dataset_dir', return_value=tmp_path),
         patch.object(wl, 'read_water_table', return_value='table') as read,
     ):
-        assert wl._load_table(offline, set()) == 'table'
+        assert [wl._load_table(offline, warned) for _ in range(3)] == ['table'] * 3
     read.assert_called_once_with(str(tmp_path / 'paleos_water_eos_table_pt.dat'))
     calls = [call.args for call in fetch.call_args_list]
     assert calls == ([] if offline else [('interior.eos.paleos_h2o', wl.WATER_TABLE)])
