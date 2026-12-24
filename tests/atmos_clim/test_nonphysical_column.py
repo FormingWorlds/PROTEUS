@@ -6,7 +6,9 @@ wiring through ``run_atmosphere``: such a column takes F_atm, F_olr, F_sct and
 the albedo of the last converged solve, the surface keeps the offset of the
 recorded skin solve, and the run stops at the ``ATMOS_NONPHYSICAL_MAX``-th such
 column since the last converged solve, or at once when no converged solve exists
-to carry from. The restore of a resume is checked against the live run.
+to carry from. A rejected column without such a fault carries for the first
+``ATMOS_REJECTED_CARRY_MAX`` solves in a row, not under a live lid. The restore of a
+resume is checked against the live run.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -16,6 +18,7 @@ Testing standards:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -31,6 +34,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 FILL = 1.0  # AGNI FILL_FINITE_FLUX at the AGNI version PROTEUS pins
 D_SKIN, K_SKIN = 0.01, 2.0  # m, W m-1 K-1
+REJECTED_FLUX_RTOL = 0.15  # largest relative error of the flux written on a rejected solve
 
 
 # ---------------------------------------------------------------------------
@@ -366,15 +370,15 @@ def test_run_atmosphere_carries_the_same_surface_live_and_after_a_resume(tmp_pat
 
 def test_run_atmosphere_writes_the_count_and_the_carried_mark(tmp_path):
     """The count and the mark of a carried row reach the row, where the time step
-    and a resume read them: a rejected column with its own fluxes keeps the count
-    and is not marked, a flagged column raises the count and is marked."""
+    and a resume read them: a flagged column raises the count and is marked, a rejected
+    column that carries keeps the count and is marked."""
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (0, 0)
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
     assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (1, 1)
     _run(atmos_o, hf_row, _solve(500.0, converged=False), tmp_path)
-    assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (1, 0)
+    assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (1, 1)
     assert hf_row['atm_converged'] == -1
 
 
@@ -456,15 +460,47 @@ def test_run_atmosphere_keeps_the_input_surface_under_a_fixed_surface(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
-def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_physical_column(tmp_path):
-    """A rejected column with usable fluxes keeps its own."""
+def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
+    """A rejected solve that lost over half of the flux writes the last converged flux, with
+    the surface at the offset of that solve. The fourth in a row keeps its own flux, does not
+    count as a flagged column and leaves the record; a converged solve starts the count again."""
+    atmos_o, hf_row = _atmos(), _row(T_magma=1667.88)
+    _run(atmos_o, hf_row, _solve(16.066, T_magma=1667.88), tmp_path)
+    offset = 16.066 * D_SKIN / K_SKIN
+    for F_own, T_magma, F_row in (
+        (6.823, 1669.19, 16.066),
+        (7.177, 1668.68, 16.066),
+        (7.164, 1668.55, 16.066),
+        (6.9, 1668.40, 6.9),
+    ):
+        hf_row['T_magma'] = T_magma
+        _run(atmos_o, hf_row, _solve(F_own, False, T_magma=T_magma), tmp_path)
+        assert hf_row['F_atm'] == pytest.approx(F_row, rel=1e-12)
+        assert hf_row['F_olr'] == pytest.approx(F_row + 20.0, rel=1e-12)
+        assert hf_row['atm_fluxes_carried'] == int(F_row != F_own)
+        assert hf_row['atm_converged'] == -1
+        if F_row != F_own:
+            assert hf_row['T_surf'] == pytest.approx(T_magma - offset, rel=1e-12)
+    assert atmos_o.nonphysical_iters == 0
+    assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(16.066, rel=1e-12)
+    _run(atmos_o, hf_row, _solve(16.053), tmp_path)
+    _run(atmos_o, hf_row, _solve(6.9, False), tmp_path)
+    assert hf_row['F_atm'] == pytest.approx(16.053, rel=1e-12)
+
+
+@pytest.mark.parametrize('case', ['no-record', 'live-lid'])
+def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, case):
+    """A rejected column keeps its own fluxes, and the run goes on, before the first converged
+    solve of a run and under a live lid, whose conductance sets the flux it can carry."""
     atmos_o, hf_row = _atmos(), _row()
-    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
-    _run(atmos_o, hf_row, _solve(460.7, converged=False), tmp_path)
-    assert hf_row['F_atm'] == pytest.approx(460.7, rel=1e-12)
-    assert hf_row['atm_converged'] == -1
-    # and does not replace the record of the last converged solve
-    assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(243.93, rel=1e-12)
+    if case == 'live-lid':
+        _run(atmos_o, hf_row, _solve(123.1), tmp_path)
+        hf_row |= {'lid_weight': 1.0, 'lid_conductance': 0.2}
+        hf_row |= {'lid_T_base': 1600.0, 'lid_T_node': 1700.0}
+    _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path)
+    assert hf_row['F_atm'] == pytest.approx(1.7, rel=1e-12)
+    assert (hf_row['atm_converged'], hf_row['atm_fluxes_carried']) == (-1, 0)
+    assert atmos_o.nonphysical_iters == 0
 
 
 def test_run_atmosphere_stops_at_once_without_a_converged_solve(tmp_path):
@@ -580,11 +616,13 @@ def test_restore_atmos_counts_reads_both_counts(row, expected):
 
 
 @pytest.mark.parametrize(
-    ('kind', 'expected'), [('filled', 1.0e3), ('rejected', 1.6e3)], ids=['carried', 'own']
+    ('kind', 'expected'),
+    [('filled', 1.0e3), ('rejected', 1.0e3), ('fourth-rejected', 1.6e3)],
 )
 def test_the_time_step_reads_the_mark_the_atmosphere_writes(tmp_path, kind, expected):
     """The row that run_atmosphere writes, committed and read by next_step: a carried
     row holds dt, a rejected row with its own fluxes lets it grow."""
+    n = 4 if kind == 'fourth-rejected' else 1
     from proteus.interior_energetics.timestep import next_step
     from tests.interior_energetics.test_timestep import (
         _make_config,
@@ -595,14 +633,15 @@ def test_the_time_step_reads_the_mark_the_atmosphere_writes(tmp_path, kind, expe
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     out = _solve(-130.0, False, FILLED) if kind == 'filled' else _solve(243.93, False)
-    _run(atmos_o, hf_row, out, tmp_path)
+    for _ in range(n):
+        _run(atmos_o, hf_row, out, tmp_path)
     hf_all = _make_hf_all(n_rows=12, dt_prev=1.0e3)
     hf_all.loc[hf_all.index[-1], 'atm_fluxes_carried'] = hf_row['atm_fluxes_carried']
     config = _make_config(hysteresis_iters=0, mushy_maximum=0.0)
     step_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
     dt = next_step(config, {}, step_row, hf_all, 1.0, interior_o=_make_interior_o())
     assert dt == pytest.approx(expected, rel=1e-9)
-    assert hf_row['atm_fluxes_carried'] == int(kind == 'filled')
+    assert hf_row['atm_fluxes_carried'] == int(n == 1)
 
 
 def test_run_atmosphere_records_the_fluxes_of_a_module_without_the_check(tmp_path):
@@ -663,9 +702,10 @@ def _play(atmos_o, hf_row, steps, tmp, hf_all=None):
 @pytest.mark.physics_invariant
 def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
-    physical row equals its solve; a flagged row carries the last converged
-    F_atm and is marked; the run stops exactly when there is nothing to carry or
-    at the limit, counted since the last converged physical solve."""
+    physical row equals its solve; a flagged row, and a rejected one of the first 3 solves
+    in a row, carries the last converged F_atm and is marked; the run stops exactly when a
+    flagged row has nothing to carry or at the limit, counted since the last converged
+    physical solve."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
@@ -677,9 +717,11 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     def check(kinds, fluxes):
         tmp = tmp_path_factory.mktemp('seq')
         atmos_o, hf_row = _atmos(), _row()
-        last_ok, streak = None, 0
+        last_ok, streak, since = None, 0, 0
         for kind, F in zip(kinds, fluxes):
             bad = kind.startswith('bad')
+            since = 0 if kind == 'ok' else since + 1
+            carried = bad or (kind == 'rejected' and last_ok is not None and since <= 3)
             out = _solve_of(kind, F, hf_row['T_magma'])
             if bad:
                 streak += 1
@@ -691,12 +733,12 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
                 streak = 0  # only a converged physical solve resets the count
             _run(atmos_o, hf_row, out, tmp)
             assert np.isfinite([hf_row[k] for k in ('F_atm', 'F_olr', 'F_sct', 'T_surf')]).all()
-            assert hf_row['atm_fluxes_carried'] == int(bad)
+            assert hf_row['atm_fluxes_carried'] == int(carried)
             if kind == 'ok':
                 last_ok = F
                 assert (hf_row['F_atm'], hf_row['atm_converged']) == (F, 1)
             else:
-                assert hf_row['F_atm'] == (last_ok if bad else F)
+                assert hf_row['F_atm'] == (last_ok if carried else F)
                 assert hf_row['atm_converged'] == -1
 
     check()
@@ -735,3 +777,67 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
                 )
 
     check()
+
+
+# ---------------------------------------------------------------------------
+# Stored rows of runs: the flux that a rejected solve writes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_rejected_solve_writes_a_flux_near_its_converged_neighbours(
+    tmp_path, validation_plot
+):
+    """Validation on 90 rejected solves of 26 stored runs. The reference is F_atm between the
+    converged rows on both sides, linear in time. The written flux stays within 15 % of it,
+    where the solve's own flux is off by over 25 % in 25 rows and by up to a factor of 6."""
+    data = pd.read_csv(
+        Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'rejected_solves.csv', comment='#'
+    )
+    own, written = [], []
+    for _, gap in data.groupby('gap', sort=False):
+        atmos_o, hf_row = _atmos(), _row()
+        before, after = gap.iloc[0], gap.iloc[-1]
+        for _, row in gap.iloc[:-1].iterrows():
+            out = {
+                'F_atm': row['F_atm'],
+                'F_olr': row['F_olr'],
+                'F_sct': row['F_sct'],
+                'albedo': row['bond_albedo'],
+                'T_surf': row['T_surf'],
+                'agni_converged': row['atm_converged'] == 1,
+                'atm_nonphysical': '',
+            }
+            hf_row['T_magma'] = row['T_magma']
+            _run(atmos_o, hf_row, out, tmp_path)
+            if row['atm_converged'] == 1:
+                continue
+            reference = np.interp(
+                row['Time'], [before['Time'], after['Time']], [before['F_atm'], after['F_atm']]
+            )
+            own.append(abs(row['F_atm'] / reference - 1.0))
+            written.append(abs(hf_row['F_atm'] / reference - 1.0))
+            assert 0.0 < hf_row['T_surf'] < row['T_magma']
+
+    own, written = np.array(own), np.array(written)
+    assert len(own) == 90
+    assert written.max() < REJECTED_FLUX_RTOL
+    assert np.sum(own > 0.25) == 25
+    assert own.max() > 5.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        lo, hi = 1e-5, 20.0
+        ax.loglog([lo, hi], [lo, hi], ls=':', lw=1.2, color='C7', label='equal errors')
+        ax.axhline(REJECTED_FLUX_RTOL, ls='--', lw=1.2, color='C1', label='test limit')
+        ax.loglog(own, written, 'o', ms=4, mfc='none', color='C0', label='rejected solve')
+        ax.set(xlim=(lo, hi), ylim=(lo, 1.0))
+        ax.set_xlabel('error of the own flux of the solve')
+        ax.set_ylabel('error of the written flux')
+        fig.legend(loc='outside upper center', ncols=3, fontsize=8)
+        return fig
+
+    validation_plot(figure, 'atmos_clim_rejected_solve_flux')
