@@ -489,22 +489,15 @@ def muscles(star_name: str | None, download_all: bool, list_stars: bool):
 )
 def phoenix(FeH: float, alpha: float, teff: float | None):
     """Download PHOENIX grid ZIP for the nearest allowed (FeH, alpha) point. See https://proteus-framework.org/PROTEUS/data.html#using-a-phoenix-synthetic-spectrum for more information."""
-    from .utils.data import download_phoenix
-    from .utils.phoenix_helper import phoenix_to_grid
+    from mors.phoenix import phoenix_to_grid
 
-    grid = phoenix_to_grid(FeH=FeH, alpha=alpha, Teff=teff)
-    ok = download_phoenix(alpha=grid['alpha'], FeH=grid['FeH'])
-    if not ok:
-        raise click.ClickException(
-            f'Failed to download PHOENIX grid for [Fe/H]={grid["FeH"]:+.1f}, '
-            f'[alpha/M]={grid["alpha"]:+.1f}.'
-        )
-    else:
-        click.secho(
-            f'Downloaded PHOENIX grid for [Fe/H]={grid["FeH"]:+.1f}, '
-            f'[alpha/M]={grid["alpha"]:+.1f}.',
-            fg='green',
-        )
+    from .utils.data import download_phoenix
+
+    FeH, alpha = phoenix_to_grid(FeH, alpha, () if teff is None else (teff,))
+    label = f'PHOENIX grid for [Fe/H]={FeH:+.1f}, [alpha/M]={alpha:+.1f}'
+    if not download_phoenix(alpha=alpha, FeH=FeH):
+        raise click.ClickException(f'Failed to download {label}.')
+    click.secho(f'Downloaded {label}.', fg='green')
 
 
 @click.command()
@@ -1292,13 +1285,11 @@ def _download_default_phoenix() -> None:
     star set-up of an offline run, so a failed download is a warning here.
     """
     from .utils.data import download_phoenix
-    from .utils.phoenix_helper import phoenix_to_grid
 
     click.secho('[+] Downloading the PHOENIX grid of the default star...', fg='blue')
-    grid = phoenix_to_grid(FeH=0.0, alpha=0.0)
-    label = f'[Fe/H]={grid["FeH"]:+.1f}, [alpha/M]={grid["alpha"]:+.1f}'
+    label = '[Fe/H]=+0.0, [alpha/M]=+0.0'
     try:
-        ok = download_phoenix(alpha=grid['alpha'], FeH=grid['FeH'])
+        ok = download_phoenix(alpha=0.0, FeH=0.0)
     except OSError as exc:
         click.echo(exc)
         ok = False

@@ -122,21 +122,17 @@ def main(manifest: Path = MANIFEST) -> int:
     except (OSError, ValueError) as exc:
         print(f'::error::{exc}')
         return 1
+    from mors.data import phoenix_data_dir
+
     from proteus.config import read_config_object
-    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
     from proteus.utils.data import GetFWLData, download_phoenix
-    from proteus.utils.phoenix_helper import phoenix_param
 
     mors = read_config_object('input/all_options.toml').star.mors
-    base = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=GetFWLData())
-    grid = base / (
-        f'FeH{phoenix_param(mors.phoenix_FeH, kind="FeH")}'
-        f'_alpha{phoenix_param(mors.phoenix_alpha, kind="alpha")}'
-    )
+    grid = phoenix_data_dir(mors.phoenix_FeH, mors.phoenix_alpha, GetFWLData())
     apply_window(
         win,
         grid,
-        base,
+        grid.parent,
         lambda force: download_phoenix(
             FeH=mors.phoenix_FeH, alpha=mors.phoenix_alpha, force=force
         ),

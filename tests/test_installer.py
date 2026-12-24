@@ -1959,8 +1959,6 @@ class TestEssentialData:
         """The essential branch downloads the PHOENIX grid at the default star's
         [Fe/H] and [alpha/M], read from the config defaults, so a changed default
         star fails here rather than at an offline first run."""
-        from proteus.utils.phoenix_helper import phoenix_to_grid
-
         star = _default_star()
         assert star.module == 'mors'
         assert star.mors.spectrum_source == 'phoenix'
@@ -1974,10 +1972,6 @@ class TestEssentialData:
         feh = float(words[words.index('--feh') + 1])
         alpha = float(words[words.index('--alpha') + 1])
         assert (feh, alpha) == (star.mors.phoenix_FeH, star.mors.phoenix_alpha)
-        # The grid the CLI fetches is the one the default star snaps to.
-        assert phoenix_to_grid(FeH=feh, alpha=alpha) == phoenix_to_grid(
-            FeH=star.mors.phoenix_FeH, alpha=star.mors.phoenix_alpha
-        )
 
     def test_essential_set_keeps_its_other_downloads(self):
         """The PHOENIX line joins the 4 other downloads, each with a warn fall-back,

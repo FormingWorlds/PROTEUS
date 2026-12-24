@@ -534,7 +534,7 @@ class Proteus:
         """Update the stellar quantities and the spectrum when their time intervals have passed.
 
         A star with an evolution track also gets a new spectrum when its Teff or log g has changed
-        by more than the limits of `StarLight.outdated`. The stellar quantities are updated with
+        by more than the limits of `mors.StarLight.outdated`. The stellar quantities are updated with
         each new spectrum, so `F_ins` is the total of that spectrum times `bol_scale`.
 
         The row keeps the times of the last updates and the star age and distance of the
@@ -559,8 +559,8 @@ class Proteus:
         new_spectrum = self.star_wl is None or held > self.config.params.dt.starspec
         if not new_spectrum and self.star_light is not None:
             new_spectrum = self.star_light.outdated(
-                self.hf_row['star_spec_age'], self.hf_row['age_star']
-            )
+                self.hf_row['star_spec_age'] / 1e6, self.hf_row['age_star'] / 1e6
+            )  # MORS takes ages in Myr
 
         # Stellar quantities are also updated when the time-step is clamped.
         if (

@@ -9,15 +9,16 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.observe.common import read_spectrum
-from proteus.star.phoenix import MASS_LIM, phoenix_grid, phoenix_params
-from proteus.star.photosphere import StarLight
+from proteus.star.phoenix import MASS_LIM, phoenix_params
 from proteus.utils.constants import AU, M_sun, R_sun, const_sigma, ergcm2stoWm2
-from proteus.utils.data import RELOCATE_HINT
+from proteus.utils.data import RELOCATE_HINT, GetFWLData
 from proteus.utils.helper import status_on_error
 
 log = logging.getLogger('fwl.' + __name__)
 
 if TYPE_CHECKING:
+    from mors import StarLight
+
     from proteus import Proteus
     from proteus.config import Config
 
@@ -217,61 +218,78 @@ def init_star(handler: Proteus):
             )
         else:
             handler.stellar_track = mors.BaraffeTrack(Mstar)
-        handler.star_light = _init_star_light(handler, Mstar, star_modern_path)
+        handler.star_light = _init_star_light(handler, star_modern_path)
 
 
-def _init_star_light(handler: Proteus, mass: float, path: str | None) -> StarLight:
+def _phoenix_grid(handler: Proteus, teffs):
+    """PHOENIX spectra for a star with the effective temperatures `teffs` [K] on its track.
+
+    Missing spectra are downloaded, unless PROTEUS runs offline.
+    """
+    import mors
+
+    mors_cfg, offline = handler.config.star.mors, handler.config.params.offline
+    try:
+        return mors.LoadPhoenixGrid(
+            mors_cfg.phoenix_FeH,
+            mors_cfg.phoenix_alpha,
+            teffs,
+            data_root=GetFWLData(),
+            download=not offline,
+        )
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f'{exc} Each star with an evolution track needs these spectra. {RELOCATE_HINT}'
+        ) from exc
+
+
+def _init_star_light(handler: Proteus, path: str | None) -> StarLight:
     """Prepare the light of the star from its spectrum today, and copy that to `-1.sflux`.
 
     Parameters
     ----------
     handler : Proteus
         Proteus object instance, with its stellar track
-    mass : float
-        Stellar mass of the track [M_sun]
     path : str | None
         File with the spectrum today at 1 au; None takes it from PHOENIX
 
     Returns
     -------
-    StarLight
+    mors.StarLight
         Spectrum of the star at any age
     """
+    import mors
+
     track, mors_cfg = handler.stellar_track, handler.config.star.mors
+    age_now = mors_cfg.age_now * 1e3  # Gyr to Myr
     backup = os.path.join(handler.directories['output/data'], '-1.sflux')
     teffs = track.Tracks['Teff'] if mors_cfg.tracks == 'spada' else track.track['Teff']
 
     if path is not None:
         log.info(f'Using stellar spectrum file: {path}')
         shutil.copyfile(path, backup)
-        grid = phoenix_grid(handler, teffs)
-        wl, fl = read_spectrum(path)
-    else:
-        params = phoenix_params(handler, stellar_track=track)
-        grid = phoenix_grid(handler, np.append(teffs, params['Teff']))
-        wl, fl = grid.spectrum(params['Teff'], params['logg'])
-        fl *= (params['radius'] * R_sun / AU) ** 2
-        header = (
-            '# PHOENIX spectrum scaled to 1 AU\n'
-            '# Teff={Teff:.1f} K, log g={logg:.3f}, radius={radius:.4f} R_sun\n'
-            '# WL(nm)\tFlux(erg/cm^2/s/nm) at 1 AU'
-        ).format(**params)
-        data = np.column_stack([wl, fl])
-        np.savetxt(backup, data, header=header, comments='', fmt='%.8e', delimiter='\t')
+        return mors.StarLight(
+            track, _phoenix_grid(handler, teffs), age_now, *read_spectrum(path)
+        )
 
-    own_values = (mors_cfg.phoenix_Teff, mors_cfg.phoenix_radius, mors_cfg.phoenix_log_g)
-    return StarLight(
-        track,
-        mors_cfg.tracks,
-        mass,
-        mors_cfg.age_now * 1e9,
-        grid,
-        wl,
-        fl,
-        calibrated=(
-            path is None and own_values == (None, None, None) and grid.FeH == grid.alpha == 0
-        ),
-    )
+    params = phoenix_params(handler, stellar_track=track)
+    grid = _phoenix_grid(handler, np.append(teffs, params['Teff']))
+    today = ()
+    if (mors_cfg.phoenix_Teff, mors_cfg.phoenix_radius, mors_cfg.phoenix_log_g) != (None,) * 3:
+        # Values that are not those of the track: MORS does not compare this light with the track
+        wl, fl = grid.spectrum(params['Teff'], params['logg'])
+        today = (wl, fl * (params['radius'] * R_sun / AU) ** 2)
+    light = mors.StarLight(track, grid, age_now, *today)
+
+    header = (
+        '# PHOENIX spectrum scaled to 1 AU\n'
+        '# Teff={Teff:.1f} K, log g={logg:.3f}, radius={radius:.4f} R_sun\n'
+        '# WL(nm)\tFlux(erg/cm^2/s/nm) at 1 AU'
+    ).format(**params)
+    own = light.wl <= light.wl_black_body
+    data = np.column_stack([light.wl[own], light.fl_now[own]])
+    np.savetxt(backup, data, header=header, comments='', fmt='%.8e', delimiter='\t')
+    return light
 
 
 def get_new_spectrum(t_star: float, config: Config, star_light: StarLight | None = None):
@@ -303,7 +321,7 @@ def get_new_spectrum(t_star: float, config: Config, star_light: StarLight | None
 
         return generate_spectrum(config.star.dummy.Teff, get_star_radius(config))
 
-    return star_light.spectrum(t_star)
+    return star_light.spectrum(t_star / 1e6)  # MORS takes the age in Myr
 
 
 def scale_spectrum_to_toa(fl_arr, sep: float):

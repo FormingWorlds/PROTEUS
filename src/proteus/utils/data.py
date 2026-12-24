@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import os
 import subprocess as sp
-import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +22,6 @@ from proteus.utils.helper import (
     safe_rm,
     twophase_registry_key,
 )
-from proteus.utils.phoenix_helper import phoenix_param
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -221,13 +219,7 @@ def download_spectral_files(name: str | None = None, bands: str | None = None):
 
 
 def download_phoenix(*, alpha: float = 0.0, FeH: float = 0.0, force: bool = False) -> bool:
-    """Fetch one PHOENIX grid through fwl-io and unpack it.
-
-    The dataset holds one zip archive per ([Fe/H], [alpha/M]) pair. Only the
-    archive for the requested pair is fetched and verified against the registry
-    checksum; the other archives of the record are not downloaded. The archive
-    is unpacked into ``FeH<FeH>_alpha<alpha>/`` inside the dataset directory
-    and kept beside it.
+    """Fetch and unpack one PHOENIX grid with MORS, below the ``FWL_DATA`` folder of PROTEUS.
 
     Parameters
     ----------
@@ -243,55 +235,13 @@ def download_phoenix(*, alpha: float = 0.0, FeH: float = 0.0, force: bool = Fals
     bool
         True if the unpacked grid is on disk.
     """
-    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir, fetch_dataset_file
+    from mors import DownloadPhoenix
 
-    feh_str = phoenix_param(FeH, kind='FeH')
-    alpha_str = phoenix_param(alpha, kind='alpha')
-    zip_name = f'FeH{feh_str}_alpha{alpha_str}_phoenixMedRes_R05000.zip'
-    lte_glob = 'LTE_T*_phoenixMedRes_R05000.txt'
-
-    fwl_data = GetFWLData()
-    base_dir = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=fwl_data)
-    grid_dir = base_dir / f'FeH{feh_str}_alpha{alpha_str}'
-
-    if force:
-        safe_rm(str(grid_dir))
-        safe_rm(str(base_dir / zip_name))
-    elif any(grid_dir.glob(lte_glob)):
-        return True
-
-    log.info(f'Fetching PHOENIX grid [Fe/H]={FeH:+0.1f}, [alpha/M]={alpha:+0.1f}: {zip_name}')
     try:
-        zip_path = fetch_dataset_file(STELLAR_SPECTRA_PHOENIX, zip_name, data_root=fwl_data)
-    except KeyError:
-        log.error(f'No PHOENIX grid archive named {zip_name} in the dataset registry')
-        return False
+        DownloadPhoenix(FeH, alpha, force=force, data_root=GetFWLData())
     except Exception as exc:  # noqa: BLE001 - the caller reports the failed download
-        log.error(f'Failed to fetch PHOENIX grid {zip_name}: {exc}')
+        log.error(f'No PHOENIX spectra for [Fe/H]={FeH:+0.1f}, [alpha/M]={alpha:+0.1f}: {exc}')
         return False
-
-    # Unpack next to the final directory and rename, so an interrupted
-    # extraction is never mistaken for a complete grid.
-    partial_dir = grid_dir.with_name(grid_dir.name + '.partial')
-    safe_rm(str(partial_dir))
-    partial_dir.mkdir(parents=True, exist_ok=True)
-
-    log.info(f'Unpacking PHOENIX zip: {zip_path.name} -> {grid_dir}')
-    try:
-        with zipfile.ZipFile(zip_path, 'r') as zf:
-            zf.extractall(partial_dir)
-    except zipfile.BadZipFile as exc:
-        log.error(f'PHOENIX archive {zip_path.name} cannot be unpacked: {exc}')
-        safe_rm(str(partial_dir))
-        return False
-
-    if not any(partial_dir.glob(lte_glob)):
-        log.error(f'Extraction completed but LTE files not found where expected: {partial_dir}')
-        safe_rm(str(partial_dir))
-        return False
-
-    safe_rm(str(grid_dir))
-    partial_dir.rename(grid_dir)
     return True
 
 
