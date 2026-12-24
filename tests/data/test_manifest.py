@@ -74,7 +74,7 @@ PALEOS_2PHASE_RECORD = '25242964'
 PALEOS_UNIFIED_RECORD = '24929219'
 CHABRIER_RECORD = '19135021'
 LOOKUP_WOLF_BOWER_2018_1TPA_RECORD = '19473625'
-MELTING_MONTEUX_PLUS600_RECORD = '15728091'
+MELTING_MONTEUX_PLUS600_RECORD = '25570486'
 MELTING_MONTEUX_MINUS600_RECORD = '15728138'
 MELTING_WOLF_BOWER_2018_RECORD = '15728072'
 
@@ -361,12 +361,14 @@ def test_registries_pin_committed_checksums():
     assert set(chabrier) == {'EOS_Chabrier2021_HHe.tar.gz'}
     assert chabrier['EOS_Chabrier2021_HHe.tar.gz'] == 'md5:18ce96ed0526d4ade283807a7da2e091'
     assert len(lookup) == 14, 'the Wolf-Bower lookup-table record ships 14 files'
-    assert set(monteux_plus600) == {'liquidus.dat', 'solidus.dat'}
+    assert monteux_plus600 == {
+        'liquidus.dat': 'md5:e70660c7ff400609fc3ed442ea0eac84',
+        'solidus.dat': 'md5:7d652243d6b167a323ba5886fdde5d21',
+    }, 'record 15728091 holds the same two files with the names exchanged'
     assert set(monteux_minus600) == {'liquidus.dat', 'solidus.dat'}
     assert set(melting_wolf_bower) == {'liquidus.dat', 'solidus.dat'}
     assert lookup['thermal_exp_melt.dat'] == 'md5:f2983441e654c4d4285f9a0e563247da'
     assert lookup['density_melt.dat'] == 'md5:8aaa37a5ac723e248895e0e6eb609046'
-    assert monteux_plus600['solidus.dat'] == 'md5:e70660c7ff400609fc3ed442ea0eac84'
     assert monteux_minus600['solidus.dat'] == 'md5:6d48d841639c06f61a872656fc9a5b11'
     assert melting_wolf_bower['solidus.dat'] == 'md5:66b297a120c79e7e58de5761ac40f4c4'
     assert solar['sun.txt'] == 'md5:6e4b6540d952cf3c01a3bd0511aa6c10'
