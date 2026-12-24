@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 # Helpers
 
 
-def _write_spectrum_file(path: Path, wl=(100.0, 200.0), fl=(1.0, 2.0)) -> None:
+def _write_spectrum_file(path: Path, wl=(100.0, 1200.0), fl=(1.0, 2.0)) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(path, np.column_stack([np.array(wl), np.array(fl)]))
 
@@ -186,9 +186,9 @@ def test_init_star_source_none_uses_muscles_when_solar_missing(tmp_path, star_da
     arr = np.loadtxt(backup)
     assert np.allclose(arr[:, 1], np.array([30.0, 40.0]))
     # Discrimination: the wavelength column is preserved verbatim from the
-    # MUSCLES file (100, 200 nm), and the row count matches the source. A
+    # MUSCLES file (100, 1200 nm), and the row count matches the source. A
     # regression that built a zero-flux fallback grid would fail both pins.
-    assert np.allclose(arr[:, 0], np.array([100.0, 200.0]))
+    assert np.allclose(arr[:, 0], np.array([100.0, 1200.0]))
     assert arr.shape == (2, 2)
 
 
@@ -366,11 +366,11 @@ def test_init_star_star_path_override_is_used(tmp_path, star_data):
     backup = tmp_path / 'out' / 'data' / '-1.sflux'
     arr = np.loadtxt(backup)
     assert np.allclose(arr[:, 1], np.array([111.0, 222.0]))
-    # Discrimination: the override path's wavelength axis (100, 200 nm from
+    # Discrimination: the override path's wavelength axis (100, 1200 nm from
     # _write_spectrum_file) is preserved verbatim. A regression that
     # silently fell through to the catalogue dispatch (which has no file on
     # disk in this test) would either raise or produce a different grid.
-    assert np.allclose(arr[:, 0], np.array([100.0, 200.0]))
+    assert np.allclose(arr[:, 0], np.array([100.0, 1200.0]))
 
 
 @pytest.mark.unit
