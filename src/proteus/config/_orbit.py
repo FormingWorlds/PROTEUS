@@ -148,6 +148,38 @@ class ObliquaFluid:
 OBLIQUA_TWO_PHASE_SOLVERS = ('solid1d-mush', 'solid1d-mush-relax', 'fluid1d-relax')
 
 
+def obliqua_indices(instance, attribute, value):
+    """Use non-empty lists of distinct integers for ``orbit.obliqua.n`` (degrees of at least 2)
+    and ``orbit.obliqua.m`` (orders from 0 to the largest degree, inclusive).
+    """
+    # On assignment attrs validates the proposed list before it replaces the stored one.
+    n = value if attribute.name == 'n' else instance.n
+    m = value if attribute.name == 'm' else instance.m
+    for name, indices, minimum in (('n', n, 2), ('m', m, 0)):
+        if (
+            not isinstance(indices, list)
+            or not indices
+            or any(type(i) is not int or i < minimum for i in indices)
+        ):
+            raise ValueError(
+                f'orbit.obliqua.{name} = {indices!r} must be a non-empty list of '
+                f'distinct integers >= {minimum}'
+            )
+        seen = set()
+        for i in indices:
+            if i in seen:
+                raise ValueError(
+                    f'orbit.obliqua.{name} = {indices!r} contains repeated {i}. '
+                    'Use each integer only once.'
+                )
+            seen.add(i)
+    if max(m) > max(n):
+        raise ValueError(
+            f'orbit.obliqua.m = {m!r} must contain orders <= {max(n)} '
+            f'for orbit.obliqua.n = {n!r}'
+        )
+
+
 @define
 class Obliqua:
     """Obliqua tides module.
@@ -171,9 +203,9 @@ class Obliqua:
         Liquidus viscosity [Pa s].
     visc_sus : float
         Solidus viscosity [Pa s].
-    n : int
+    n : list of int
         Power of the radial factor (r/a)^n.
-    m : int
+    m : list of int
         Tidal harmonic (m=2 semidiurnal, m=1 diurnal).
     k_min : int
         Minimum Fourier index in mean anomaly (adaptive spectrum).
@@ -216,8 +248,8 @@ class Obliqua:
     visc_lus: float = field(default=5e5, validator=gt(0))
     visc_sus: float = field(default=5e5, validator=gt(0))
 
-    n: list = field(default=[2])
-    m: list = field(default=[0, 2])
+    n: list = field(factory=lambda: [2], validator=obliqua_indices)
+    m: list = field(factory=lambda: [0, 2], validator=obliqua_indices)
 
     k_min: Union[int, Literal['none']] = field(default='none')
     k_max: Union[int, Literal['none']] = field(default='none')

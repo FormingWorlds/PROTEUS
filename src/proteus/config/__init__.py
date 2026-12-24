@@ -13,9 +13,11 @@ from typing import Literal, Union
 import attr
 import cattrs
 from cattrs.errors import AttributeValidationNote, IterableValidationNote
+from cattrs.gen import make_dict_structure_fn, override
 
 from ._config import Config, valid_config_version
 from ._interior import _STEP_CAP_FIELDS
+from ._orbit import Obliqua
 from .orphans import (
     UnknownConfigKeyError,
     field_path_kind,
@@ -81,6 +83,11 @@ converter.register_structure_hook(float, structure_float)
 converter.register_structure_hook(bool | None, structure_optional_bool)
 converter.register_structure_hook(float | str, structure_float_or_str)
 converter.register_structure_hook(float | int, structure_number)
+# Keep the original value for the validator. Structuring a list splits a string into letters.
+_raw_indices = override(struct_hook=lambda value, _: value)
+converter.register_structure_hook(
+    Obliqua, make_dict_structure_fn(Obliqua, converter, n=_raw_indices, m=_raw_indices)
+)
 
 
 def _is_explicit_zero(value: object) -> bool:

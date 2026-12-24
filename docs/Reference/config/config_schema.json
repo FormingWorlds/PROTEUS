@@ -14836,6 +14836,19 @@
       "doc": "Reject 235U/U + 238U/U above 1 (both mass ratios, kg/kg)."
     },
     {
+      "validator": "obliqua_indices",
+      "module": "_orbit.py",
+      "attached_to": [
+        "orbit.obliqua.m",
+        "orbit.obliqua.n"
+      ],
+      "touches": [
+        "m",
+        "n"
+      ],
+      "doc": "Use non-empty lists of distinct integers for ``orbit.obliqua.n`` (degrees of at least 2) and ``orbit.obliqua.m`` (orders from 0 to the largest degree, inclusive)."
+    },
+    {
       "validator": "_atmodeller_keys_known",
       "module": "_outgas.py",
       "attached_to": [
