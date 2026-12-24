@@ -2537,16 +2537,22 @@ def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interi
     assert p.agni_deadlock_count == 1
 
 
-@pytest.mark.parametrize('nonphysical_iters, count', [(0.0, 0), (1.0, 3)])
+@pytest.mark.parametrize(
+    'nonphysical_iters, stale_iters, count',
+    [(0.0, 3, 0), (0.0, 4, 3), (0.0, 30, 3), (1.0, 1, 3)],
+)
 def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
-    tmp_path, nonphysical_iters, count
+    tmp_path, nonphysical_iters, stale_iters, count
 ):
-    """A rejected solve repeats the last converged F_atm because the row carries it, so the
-    repeat does not show that the solver is stuck. A column that cannot set the energy balance
-    still counts."""
+    """A rejected solve repeats the last converged F_atm because the row carries it, so in the
+    first 3 rejected rows the repeat does not show that the solver is stuck. From the fourth on,
+    T_magma and Phi_global that do not change by 1 bit do. A column that cannot set the energy
+    balance counts at once."""
     row = {'F_atm': 240.0, 'T_magma': 3000.0, 'Phi_global': 1.0}
     carried = {'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': nonphysical_iters}
-    p = _make_deadlock_proteus(tmp_path, hf_all=pd.DataFrame([row]), hf_row=row | carried)
+    p = _make_deadlock_proteus(
+        tmp_path, hf_all=pd.DataFrame([row]), hf_row=row | carried, stale_iters=stale_iters
+    )
     p.agni_deadlock_count = 2
     if count:
         with pytest.raises(RuntimeError, match='deadlock'):
@@ -2554,6 +2560,25 @@ def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
     else:
         p._check_atmosphere_deadlock()
     assert p.agni_deadlock_count == count
+
+
+@pytest.mark.physics_invariant
+def test_check_atmosphere_deadlock_lets_a_long_carried_gap_run(tmp_path):
+    """30 rows that carry the same F_atm while T_magma falls by 1e-5 K per row are not stuck:
+    the interior moves, so the counter stays at 0 and the run goes on."""
+    row = {'F_atm': 13.66, 'Phi_global': 0.0575, 'atm_fluxes_carried': 1.0}
+    row |= {'atm_nonphysical_iters': 0.0}
+    T_magma = 1671.96 - 1.0e-5 * np.arange(31)
+    for n in range(1, 31):
+        p = _make_deadlock_proteus(
+            tmp_path,
+            hf_all=pd.DataFrame([row | {'T_magma': T_magma[n - 1]}]),
+            hf_row=row | {'T_magma': T_magma[n]},
+            stale_iters=n,
+        )
+        p.agni_deadlock_count = 2
+        p._check_atmosphere_deadlock()
+        assert p.agni_deadlock_count == 0
 
 
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):
