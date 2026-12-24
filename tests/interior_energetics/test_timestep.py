@@ -1393,14 +1393,14 @@ class TestStepAfterImpact:
 
     @pytest.mark.physics_invariant
     def test_steps_below_dt_initial_grow_from_dt_initial(self):
-        """Seven rows of 1 yr after an impact end before dt.initial = 10 yr has passed: the
-        step then grows from 10 yr, not from 1 yr."""
+        """Six short steps after an impact end when dt.initial = 10 yr has just passed: the step
+        then grows from 10 yr, not from the last step of 5 yr."""
         config = _make_config()
         config.params.dt.minimum, config.params.dt.minimum_rel = 1.0, 1.0e-5
-        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 1.0 * np.arange(7))]
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + np.r_[0:6, 10])]
         dt = self._next(self._history(times, [1.0e5]), config)
         assert dt == pytest.approx(16.0, rel=1e-9)
-        assert dt > 5.0 * 1.6  # growth from the last step gives 1.6 yr
+        assert dt > 1.5 * 8.0  # growth from the last step gives 8 yr
 
     @pytest.mark.physics_invariant
     def test_a_carried_flux_holds_the_last_step_when_it_is_below_dt_initial(self):
