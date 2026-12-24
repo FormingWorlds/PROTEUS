@@ -309,6 +309,9 @@ def test_radius_event():
     radius = np.repeat([7400000.0, 7491705.0, 7461838.0, 7435996.0], [5, 4, 5, 3])
     frame = pd.DataFrame(dict(R_int=radius, Phi_global=1.0))
     assert suite.event_index(18, frame) == 9
+    # A fall right after a larger rise counts at its own step.
+    rise = np.where(np.arange(17) == 6, 7.45e6, np.where(np.arange(17) > 6, 7.44e6, 7.4e6))
+    assert suite.event_index(18, frame.assign(R_int=rise)) == 7
     # Neither a constant radius nor a larger planet is the event.
     for other in (7.4e6, np.sort(radius)):
         with pytest.raises(ValueError, match='usable event for case 18'):
@@ -2665,10 +2668,11 @@ def test_stop_boundaries(case, code, change, expected):
         assert _outcome(suite.check_end, rows, case, code, stop) == 'accepted'
 
 
-def test_case_18_requires_preparation(tmp_path):
-    """Case 18 starts with a search for its event."""
-    args = ['submit', '--ref', 'HEAD', '--host', 'habrok', '--case', '18']
-    assert 18 in suite.EVENTS
+@pytest.mark.parametrize('case', [10, 11, 15, 18, 20, 21])
+def test_late_case_requires_preparation(tmp_path, case):
+    """A case around a late event starts with a search for that event."""
+    args = ['submit', '--ref', 'HEAD', '--host', 'habrok', '--case', str(case)]
+    assert case in suite.EVENTS
     assert '--prepare' in _outcome(suite.main, [*args, '--ledger', str(tmp_path / 'week01')])
     assert not list(tmp_path.iterdir())
 
