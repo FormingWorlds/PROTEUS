@@ -58,7 +58,7 @@ LOST = {
         'AGNI failed at a frozen interior before the stop': 'agni_deadlock_count',
         'an initial row reached phi_crit, or an impact added no rock': 'crystallized',
         '2 impacts (last bits of the mass), 1 without rock in the first year (orbit)': 'config',
-        'SPIDER: dummy structure, refused structure update, mesh change goes on': 'directories',
+        'SPIDER: a mesh change goes on at the stop': 'directories',
         'the stop came between the 2 confirmations of params.stop.strict': 'finished_prev',
         'params.out.dt_write_rel > 0': 'last_write_time',
         'star_planet_model = "sp1d", or no readable orbit snapshot': 'tides_o',
@@ -172,10 +172,12 @@ def test_every_state_attribute_of_a_run_is_on_one_list():
 
 
 def test_the_scan_sees_each_way_to_write_an_attribute():
-    """Count direct and indexed writes and each name bound for setattr, with a value that is
-    not spelled out in ``<>``. Ignore reads, locals, other objects and setattr(*args)."""
+    """Count defaults in a class body, direct and indexed writes and each name bound for
+    setattr, with a value that is not spelled out in ``<>``. Ignore reads, locals, other objects and setattr(*args)."""
     writes = """
 class Proteus:
+    n: int = 0
+    o, p = 1, [unread for unread in ()]
     def step(self, handler):
         self.a = 1
         self.interior_o.b[0][1] = self.unread
@@ -211,8 +213,11 @@ def g(interior_o, handler):
         ('Interior_t', 'm'),
         ('Interior_t', '<name>'),
         ('Interior_t', '<*more>'),
+        ('Proteus', 'n'),
+        ('Proteus', 'o'),
+        ('Proteus', 'p'),
     }
     others = (
-        'class Other:\n    def f(self, *a):\n        self.x = other.y = 1\n        setattr(*a)'
+        'class Other:\n    y = 1\n    def f(self, *a):\n        self.x = other.y = 1\n        setattr(*a)'
     )
     assert _state_writes(others) == set()
