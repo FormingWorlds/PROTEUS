@@ -1254,7 +1254,7 @@ def GetHelpfileKeys():
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
         'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
-        'M_mantle',         # dry mass of mantle [kg]
+        'M_mantle',         # mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false) [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
         'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]

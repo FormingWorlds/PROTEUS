@@ -502,9 +502,9 @@ Which radius and core pressure does the planet have right after a giant impact?
 Hot rock and hot iron are less dense than cold ones, so the structure must have the temperature of the interior solver.
 With Zalmoxis and Aragog, PROTEUS therefore solves the structure again after the re-melt:
 
-1. PROTEUS adds the rock of the impactor and solves the structure at the new mass. The melted share is not applied yet: with `planet.temperature_mode = "liquidus_super"` this solve takes a fully molten mantle and the core temperature from before the impact, with the other modes a linear temperature guess.
+1. PROTEUS adds the rock of the impactor and solves the structure at the new mass. The melted share is not applied yet: with `planet.temperature_mode = "liquidus_super"` this solve takes a fully molten mantle and the core temperature from before the impact. With the other modes it takes the initial temperature profile of the mode (isothermal, linear or adiabatic), and not the temperature of the interior.
 2. The re-melt raises the outermost cells that hold the share $f$ of the mantle mass.
-3. The interior moves to the new structure, as at every [structure update](#structure-interior-coupling): each share of the mantle mass keeps its entropy, and the temperature follows from this entropy at the new, higher pressure. The core takes the temperature of the core-mantle boundary, with `core_bc = "core_module"` only when the boundary is hotter.
+3. The interior moves to the new structure, as at every [structure update](#structure-interior-coupling): each share of the mantle mass keeps its entropy (of the mantle volume with `mass_coordinates = false`, see the limits below), and the temperature follows from this entropy at the new, higher pressure. The core takes the temperature of the core-mantle boundary, with `core_bc = "core_module"` only when the boundary is hotter.
 4. PROTEUS solves the structure at the temperature of the interior and repeats step 3.
 5. Step 4 repeats until the temperatures that the solve used are within 0.5 % of those of the interior, at the top of the core and in the mantle (the relative difference in each cell without its sign, as a mean over the mantle mass).
 
@@ -515,7 +515,7 @@ With $f = 1$ it has 7592 km after 1 new solve, because the core is about 1230 K 
 
 Limits:
 
-- **Number of solves.** The run stops with an error when a new solve fails, or when the temperatures still differ by more than 0.5 % after 3 new solves. The last structure then belongs to a planet with another temperature.
+- **Number of solves.** The run stops with an error when a new solve fails, or when the temperatures still differ by more than 0.5 % after 3 new solves. The last structure then belongs to a planet with another temperature. The status is `Error (Interior model)`, as for every error of the structure or the interior solver during an impact; a missing data file gives `Error (generic case, or configuration issue)`.
 - **Mesh in radius.** With `interior_energetics.aragog.mass_coordinates = false`, Aragog carries the entropy to a new structure by the share of the mantle volume and not of its mass, at each structure update. The melted share of the new planet is then not exactly $f$.
 - **Surface pressure.** The solves take the surface pressure from before the impact, because outgassing comes later in the time step.
 - **Other modules.** The dummy structure takes no temperature profile, so it needs no new solve. SPIDER and the boundary interior cannot apply an impact.

@@ -95,6 +95,7 @@ FILE_CONDITIONS = {
 # Wrapper functions that run only under one module option; writes elsewhere
 # in shared wrapper files are unconditional at this granularity.
 FUNCTION_CONDITIONS = {
+    ('accretion/wrapper.py', 'apply_due_impacts'): 'giant impact',
     ('escape/wrapper.py', 'run_zephyrus'): 'escape.module = "zephyrus"',
     ('escape/wrapper.py', 'run_dummy'): 'escape.module = "dummy"',
     **{
