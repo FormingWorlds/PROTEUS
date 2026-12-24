@@ -9,6 +9,7 @@ See docs/How-to/testing.md for the test standards.
 
 from __future__ import annotations
 
+import re
 import tomllib
 
 import pytest
@@ -127,8 +128,8 @@ def test_obliqua_indices_reject_invalid_values(config_minimal, tmp_path, field, 
     [
         ('n', [2, 1], '>= 2'),
         ('m', [0, 3], '<= 2'),
-        ('n', [3, 2, 3], 'repeated 3'),
-        ('m', [0, 2, 0], 'repeated 0'),
+        ('n', [4, 3, 2, 3, 5], 'repeated 3.'),
+        ('m', [1, 0, 0, 2], 'repeated 0.'),
     ],
 )
 def test_obliqua_indices_reject_invalid_modes(config_minimal, tmp_path, field, values, reason):
@@ -139,12 +140,12 @@ def test_obliqua_indices_reject_invalid_modes(config_minimal, tmp_path, field, v
         read_config_object(path)
     assert f'orbit.obliqua.{field} = {values!r}' in str(error.value)
     assert reason in str(error.value)
-    with pytest.raises(ValueError, match=reason):
+    with pytest.raises(ValueError, match=re.escape(reason)):
         Obliqua(**{field: values})
 
 
 def test_obliqua_indices_are_independent(config_minimal):
-    """Edits to the raw input must not change a validated config."""
+    """Each config owns its lists, whether it uses defaults or values from a file."""
     raw = read_config(config_minimal)
     indices = {'n': [2, 3], 'm': [3]}
     raw['orbit']['obliqua'] = indices
@@ -161,16 +162,12 @@ def test_obliqua_indices_are_independent(config_minimal):
 def test_obliqua_indices_on_assignment():
     """Changing either list must leave a degree for every order."""
     options = Obliqua(n=[3, 2], m=[3])
-    with pytest.raises(ValueError) as error:
+    message = 'orbit.obliqua.m = [3] must contain orders <= 2 for orbit.obliqua.n = [2]'
+    with pytest.raises(ValueError, match=re.escape(message)):
         options.n = [2]
-    assert 'orbit.obliqua.m = [3] must contain orders <= 2 for orbit.obliqua.n = [2]' in str(
-        error.value
-    )
-    with pytest.raises(ValueError) as error:
+    message = 'orbit.obliqua.m = [4] must contain orders <= 3 for orbit.obliqua.n = [3, 2]'
+    with pytest.raises(ValueError, match=re.escape(message)):
         options.m = [4]
-    assert 'orbit.obliqua.m = [4] must contain orders <= 3 for orbit.obliqua.n = [3, 2]' in str(
-        error.value
-    )
     assert options.n == [3, 2]
     assert options.m == [3]
 
@@ -195,9 +192,9 @@ def test_obliqua_indices_reach_wrapper_unchanged(config_minimal):
         options = _obliqua_module_cfg(cfg)
         assert options['n'] == n
         assert options['m'] == m
-        with pytest.raises(ValueError, match=f'repeated {m[0]}'):
+        with pytest.raises(ValueError, match=rf'repeated {m[0]}\.'):
             cfg.orbit.obliqua.m = [*m, m[0]]
-        with pytest.raises(ValueError, match=f'repeated {n[0]}'):
+        with pytest.raises(ValueError, match=rf'repeated {n[0]}\.'):
             cfg.orbit.obliqua.n = [*n, n[0]]
 
     check()
