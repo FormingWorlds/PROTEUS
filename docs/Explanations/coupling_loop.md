@@ -341,6 +341,40 @@ by tracking consecutive iterations where:
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
 
+## When does AGNI treat the atmosphere as transparent?
+
+In a transparent atmosphere, radiation from the surface reaches space without absorption or scattering by gas. PROTEUS compares the surface pressure with `atmos_clim.agni.psurf_thresh` in bar. The default limit is 0.0001 bar, or 10 Pa. It sets where the solver changes its treatment of radiation. The opacity of a particular gas can still matter at that pressure.
+
+- Below the limit AGNI turns off gas opacity and scattering. It places the bottom of the model column at 1.1 times the top pressure.
+- At or above the limit AGNI uses the full column. If the pressure rises back to the limit, PROTEUS allocates the column again to restore opacity.
+- PROTEUS rejects a configuration if the full grid cannot fit between the top pressure and the pressure limit. It also checks both boundaries when AGNI builds the grid. Lower `atmos_clim.p_top` or increase the limit.
+
+In a full column, AGNI samples the grid edge nearest to the observation pressure `atmos_clim.p_obs` when you set it to a number. If the requested pressure exceeds the surface pressure, the reported radius `R_obs` is the surface radius. The output `p_obs` still gives the requested pressure in bar.
+
+At 10 Pa a steam column with a transparent surface temperature of 800 K gives 7.79% less outward flux when gas absorption is included. This difference depends on composition, irradiation and temperature.
+
+**Where this is checked.** See [Gas opacity near the transparent limit](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
+
+### Set the limit below the escape stop
+
+With `params.stop.escape.enabled = true`, a run can end once the surface pressure is at or below `p_stop` in bar. PROTEUS checks this after the atmosphere solve of each step, except in the first steps, which bring the modules into balance. Keep `psurf_thresh` below `p_stop`:
+
+- **Limit below the stop.** The run ends before AGNI turns off gas opacity. A single step can still cross both pressures, for example when the atmosphere empties at desiccation. That row is transparent, and it is the last one.
+- **Limit above the stop.** The run goes on between the two pressures without gas opacity. PROTEUS does not warn about this order.
+- **Stop held back.** `params.stop.time.minimum` (1000 yr by default) and `params.stop.iters.minimum` delay the end of the run, and `params.stop.strict = true` needs 2 rows in sequence. The pressure can then fall below the limit before the run ends.
+
+Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. A mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar. For a lower `p_stop`, lower `outgas.mass_thresh` too.
+
+Three short runs show these cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
+
+| `p_stop` \[bar\] | `psurf_thresh` \[bar\] | `mass_thresh` \[kg\] | Start \[bar\] | Result |
+|---|---|---|---|---|
+| 0.001 | 0.0001 | 10$^{12}$ | 0.00104 | The run ends at 0.00099 bar with [status 15](../Reference/output.md#status-codes). Every row has a full column. |
+| 0.001 | 0.0001 | 10$^{16}$ | 0.00207 | The pressure stays at 0.00202 bar, because escape removes nothing more (`esc_step_kg` is 0). The run does not reach `p_stop`. |
+| 0.0001 | 0.001 | 10$^{12}$ | 0.00101 | Below 0.001 bar the column is transparent. From the last full row to the first transparent row, `T_surf` falls from 1926 to 1718 K and `F_atm` rises by 8.5%. |
+
+**Where this is checked.** `test_escape_stop_and_transparent_limit` in `tests/atmos_clim/test_agni.py` gives a falling pressure to the AGNI update and to the stop check. It checks which rows are transparent and which row ends the run.
+
 ## Levels from a rejected atmosphere solve
 
 A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. A step on which escape does not run writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, and flag columns. These diagnostics start a run at -1, so they also read -1 under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads them in the same way.

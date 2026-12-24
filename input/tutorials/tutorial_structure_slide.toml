@@ -1,7 +1,7 @@
 # Tutorial docs/Tutorials/structure_slide.md: an Earth-mass planet from a partly molten start, with Zalmoxis,
 # Aragog and CALLIOPE, steps of 25 yr and a 300 yr ceiling for the structure updates, to 1500 yr; star,
 # orbit, atmosphere, escape and chemistry are dummy modules.
-config_version = "3.3"
+config_version = "3.4"
 
 [params.out]
 path = "tutorial_structure_slide"
