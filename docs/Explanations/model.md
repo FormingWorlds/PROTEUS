@@ -282,22 +282,25 @@ where $w_\mathrm{l}$ and $w_\mathrm{s}$ are the mass fractions in the melt and i
 
 $$M_\mathrm{held} = M_\mathrm{mantle}\,\left[\Phi\,w_\mathrm{l} + (1 - \Phi)\,w_\mathrm{s}\right],$$
 
-with the mantle mass $M_\mathrm{mantle}$ and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
+with the mantle mass $M_\mathrm{mantle}$ in kg and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
 
-$\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % would hold 50 % too much water.
+$\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % at the same melt share would hold 50 % too much water.
 
 PROTEUS therefore sets the mass fractions from the structure itself:
 
 1. The booked masses $M_\mathrm{l}$ and $M_\mathrm{s}$ are the volatile masses of the melt and of the solid in the output row. A melt that shrinks in the step keeps its mass fraction, so its booked mass shrinks with it; the outgassing of the same step takes the rest.
-2. PROTEUS estimates $\Phi$ from the temperature that it hands to the solve, the pressures of the last structure and the melting curves. Without a temperature profile it takes `Phi_global`.
+2. PROTEUS estimates $\Phi$ from the temperature that it hands to the solve, the pressures of the last structure and the melting curves. Without a temperature profile or an earlier structure it takes `Phi_global`.
 3. The mass fractions are $w_\mathrm{l} = M_\mathrm{l}/(\Phi M_\mathrm{mantle})$ and $w_\mathrm{s} = M_\mathrm{s}/((1 - \Phi) M_\mathrm{mantle})$.
-4. After the solve, PROTEUS computes $M_\mathrm{held}$ of each species from the shells. If it is more than 1 % off the booked mass, PROTEUS solves the structure again with the $\Phi$ and $M_\mathrm{mantle}$ of this solve.
+4. After the solve, PROTEUS takes $\Phi$ and $M_\mathrm{mantle}$ from the shells of the solved mantle and computes the mass of each species that the melt holds and that the solid holds. If one of them is wrong by more than 1 % of the booked mass of the species, PROTEUS solves the structure again with the $\Phi$ and $M_\mathrm{mantle}$ of this solve.
 
 Limits of the rule:
 
-- **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase, and the log gives a warning. The structure solve stops with an error when both phases are full.
-- **Number of solves.** The solve stops with an error when the held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
-- **Concentration.** Where the melt share of the structure differs from `Phi_global`, the mass fraction in the melt of the structure differs from the solubility value by the same factor.
+- **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase, and the log gives a warning. The solve ends with an error when the booked mass is larger than the room in both phases.
+- **Number of solves.** The solve ends with an error when a held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
+- **Concentration.** The mass fraction in the melt of the structure is the solubility value times the melt mass of the interior module over the melt mass of the structure. In a structure with twice the melt it is half.
+- **Resolution.** The melt fraction is known at the levels of the structure (`num_levels`). A melt layer thinner than 1 shell counts with the mean of the 2 levels around it.
+- **Density of a light volatile.** The check counts the mass fractions. Where a volatile has the low density of a gas, Zalmoxis gives it a small weight in the density of the shell. There the density belongs to less volatile mass than the check counts.
+- **Rock mixtures.** A mantle with more than 1 rock component (a `+` in `mantle_eos`) cannot be wet: PROTEUS refuses such a configuration.
 
 **Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
 

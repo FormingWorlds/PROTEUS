@@ -254,7 +254,8 @@ class Zalmoxis:
         melt-fraction-aware dissolved-volatile mixing in the mantle
         density (per-shell volatile profile); the dissolved mass then
         stays inside the interior mass target and inside the mass that
-        core_frac refers to.
+        core_frac refers to. A wet mantle needs a mantle_eos of 1
+        component.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the
