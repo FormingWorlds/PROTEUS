@@ -78,6 +78,7 @@ def test_run_escape_dummy():
 
     Physical scenario: Planet with constant bulk escape rate (e.g., 1e5 kg/s).
     Validates that dummy escape rate is assigned and elements are updated correctly.
+    The module has no energy budget, so the one of an earlier module is cleared.
     """
     from proteus.escape.wrapper import run_escape
 
@@ -106,6 +107,8 @@ def test_run_escape_dummy():
         'Mg_kg_atm': 1e16,  # Atmospheric Mg
         'Fe_kg_atm': 1e17,  # Atmospheric Fe
         'Na_kg_atm': 1e15,  # Atmospheric Na
+        'esc_energy_ratio': 2.5,  # as left by a boil-off step before a restart
+        'esc_limit_interior': 4.0e4,
     }
 
     # Call run_escape
@@ -113,6 +116,7 @@ def test_run_escape_dummy():
 
     # Verify escape rate matches dummy rate
     assert hf_row['esc_rate_total'] == pytest.approx(1e5, rel=1e-8)
+    assert hf_row['esc_energy_ratio'] == hf_row['esc_limit_interior'] == 0.0
 
     # Verify element inventories were updated (should be reduced)
     assert hf_row['H_kg_total'] < 1e21  # H should decrease
