@@ -1890,6 +1890,77 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
     assert gaps[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
 
 
+@pytest.mark.parametrize('struct', ['zalmoxis', 'spider', 'dummy'])
+def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
+    """Each step releases the mantle text tables after its structure update, which can read
+    them, and before the atmosphere loads its own tables; without Zalmoxis nothing is released."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    order = []
+    stop = _stop_on_second_atmosphere_call()
+
+    def atmosphere(*args, **kwargs):
+        order.append('atmosphere')
+        stop()
+
+    with (
+        patch(
+            'proteus.interior_energetics.wrapper.update_structure_from_interior',
+            side_effect=lambda *a, **k: order.append('structure'),
+        ),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: order.append('release'),
+        ),
+    ):
+        _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), atmosphere)
+
+    step = ['structure', 'release', 'atmosphere'] if struct == 'zalmoxis' else ['atmosphere']
+    assert order[-2 * len(step) :] == 2 * step
+    assert order.count('release') == (2 if struct == 'zalmoxis' else 0)
+
+
+def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
+    """The first atmosphere solve is in the init stage, so each step from the first one on
+    releases the tables after its interior solve, which can read them, and before the
+    outgassing, which the atmosphere follows."""
+    from proteus.interior_energetics import wrapper
+
+    steps = []
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 0
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
+
+    def note(name):
+        steps.append((name, wrapper.run_interior.call_count, p.init_stage))
+
+    def outgas(hf_row, step):
+        note('outgas')
+        return _write_post_outgas_row(hf_row, step, vapour=False)
+
+    with (
+        patch.object(p, '_solve_structure_baseline_if_needed'),
+        patch('proteus.interior_struct.zalmoxis.set_core_target_at_init_end'),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: note('release'),
+        ),
+    ):
+        _run_main_loop_recording_mass(p, stop_at_loop=6, rows=[], row_writer=outgas)
+    assert len(steps) == 2 * 6
+    assert steps == [
+        (name, solves, solves < 5) for solves in range(1, 7) for name in ('release', 'outgas')
+    ]
+
+
 @pytest.mark.unit
 def test_finished_run_saves_the_final_copy_after_the_final_snapshot(tmp_path):
     """The last row of a finished run gets its copy once its _int.nc is on disk.
