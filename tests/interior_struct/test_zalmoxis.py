@@ -24,6 +24,10 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+from proteus.interior_energetics.common import (
+    _SPIDER_EOS_MELTING_CURVES,
+    _SPIDER_EOS_PHASE_FILES,
+)
 from proteus.interior_struct.zalmoxis import (
     compute_structure_mass_desync,
     dissolved_h2_mass,
@@ -4122,34 +4126,8 @@ def test_read_ps_cache_pointer_returns_recorded_path_even_if_missing(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Shared PROTEUS_PS_CACHE_DIR concurrency primitives (atomic publish + marker)
+# Shared PROTEUS_PS_CACHE_DIR publication (one atomic rename per file)
 # ---------------------------------------------------------------------------
-
-
-def test_atomic_write_text_publishes_complete_and_overwrites(tmp_path):
-    """The atomic marker writer replaces the target in one rename and leaves no
-    temporary file behind, whether the target is new or already present.
-
-    Discrimination: after writing, the destination directory must contain
-    exactly the target (no stray .tmp-* files); a non-atomic implementation
-    that wrote in place or left its scratch file would fail the count. The
-    overwrite case pins that a stale marker is fully replaced, not appended
-    to, so a second run's key does not concatenate onto the first.
-    """
-    from proteus.interior_struct.zalmoxis import _atomic_write_text
-
-    dest = tmp_path / '.cache_info.txt'
-    _atomic_write_text(str(dest), 'P_max-1p0e13_nP-200_nS-200')
-    assert dest.read_text() == 'P_max-1p0e13_nP-200_nS-200'
-
-    # Overwrite with a different key: content is replaced, not appended
-    _atomic_write_text(str(dest), 'P_max-2p0e13_nP-400_nS-400')
-    assert dest.read_text() == 'P_max-2p0e13_nP-400_nS-400'
-
-    # No scratch files leaked into the directory
-    leftovers = [p.name for p in tmp_path.iterdir() if p.name.startswith('.tmp-')]
-    assert leftovers == []
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['.cache_info.txt']
 
 
 def test_publish_ps_tables_moves_all_and_overwrites_existing(tmp_path):
@@ -4969,6 +4947,7 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 
 
 _UNIFIED = object()
+_PS_FILES = _SPIDER_EOS_PHASE_FILES + _SPIDER_EOS_MELTING_CURVES
 
 
 def _generate_tables_stubbed(
@@ -4981,7 +4960,7 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
-    curves=('solidus_P-S.dat', 'liquidus_P-S.dat'),
+    files=_PS_FILES,
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
@@ -4989,7 +4968,7 @@ def _generate_tables_stubbed(
 
     ``entry`` replaces the registry entry at run time (None removes it),
     ``melt_calls`` records melting-curve setup calls, ``on_build`` is
-    called when the phase-boundary build starts, and ``curves`` are the files that it writes."""
+    called when the phase-boundary build starts, and ``files`` are the files that it writes."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -5023,7 +5002,7 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        for name in curves:
+        for name in files:
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     bounds = MagicMock(side_effect=_write_bounds)
@@ -5058,7 +5037,7 @@ def _generate_tables_stubbed(
 def _seed_tables(eos_dir, marker):
     eos_dir.mkdir(parents=True, exist_ok=True)
     (eos_dir / '.cache_info.txt').write_text(marker)
-    for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+    for name in _PS_FILES:
         (eos_dir / name).write_text('OLD')
 
 
@@ -5554,7 +5533,7 @@ def _lowt_stubbed_run(
         from pathlib import Path
 
         Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+        for name in _PS_FILES:
             (Path(kw['output_dir']) / name).write_text('NEW')
 
     tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables

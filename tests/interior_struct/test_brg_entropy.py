@@ -21,10 +21,12 @@ import pytest
 from proteus.accretion.wrapper import IMPACT_CONFIG_FIELDS
 from proteus.config import read_config, read_config_object
 from proteus.config._struct import Struct, Zalmoxis
+from proteus.interior_energetics.common import _SPIDER_EOS_PHASE_FILES
 from proteus.interior_struct import brg_entropy as brg
 from proteus.interior_struct import zalmoxis as zmod
 from tests import test_proteus as harness
 from tests.interior_struct.test_zalmoxis import (
+    _PS_FILES,
     _generate_tables_stubbed,
     _run_gate_solver,
     _seed_tables,
@@ -63,12 +65,17 @@ def _config(
     module='zalmoxis',
     eos='PALEOS:MgSiO3',
     energetics='aragog',
+    start='isentropic',
+    melt_model='linear',
 ):
     return SimpleNamespace(
+        planet=SimpleNamespace(temperature_mode=start),
         interior_struct=SimpleNamespace(
             module=module, zalmoxis=SimpleNamespace(brg_entropy=option, mantle_eos=eos)
         ),
-        interior_energetics=SimpleNamespace(module=energetics),
+        interior_energetics=SimpleNamespace(
+            module=energetics, boundary=SimpleNamespace(melt_model=melt_model)
+        ),
         params=SimpleNamespace(resume=resume),
     )
 
@@ -152,6 +159,31 @@ def test_a_run_without_paleos_tables_takes_the_config_option(
     assert brg.select_brg_entropy(config, str(tmp_path)) == option
 
 
+@pytest.mark.parametrize(
+    'run, reader',
+    [
+        ({'eos': 'WolfBower2018:MgSiO3'}, {'start': 'liquidus_super'}),
+        ({'eos': 'RTPress100TPa:MgSiO3'}, {'start': 'liquidus_super'}),
+        ({'module': 'dummy', 'energetics': 'boundary'}, {'melt_model': 'adiabat'}),
+    ],
+    ids=['wolf_bower_start', 'rtpress_start', 'boundary_adiabat'],
+)
+def test_a_reader_without_paleos_ps_tables_keeps_the_entropy(
+    tmp_path, overlay, monkeypatch, run, reader
+):
+    """The first adiabat of ``liquidus_super`` comes from the PALEOS pair for any mantle EOS, and
+    the boundary energetics takes its adiabat from the PALEOS table. A resume then keeps the
+    recorded entropy, and a Zalmoxis without the option stops the run."""
+    _write_record(tmp_path, 'brg_entropy = "paleos"')
+    folder = str(tmp_path)
+    assert brg.select_brg_entropy(_config(resume=True, **run, **reader), folder) == 'paleos'
+    assert brg.select_brg_entropy(_config(resume=True, **run), folder) == 'debye893'
+    monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
+    assert brg.select_brg_entropy(_config(**run), folder) == 'debye893'
+    with pytest.raises(RuntimeError, match='needs a Zalmoxis'):
+        brg.select_brg_entropy(_config(**run, **reader), folder)
+
+
 @pytest.mark.physics_invariant
 def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, overlay, caplog):
     """Tables whose key names no option hold the PALEOS entropy: the resumed run stays on it
@@ -191,9 +223,9 @@ def test_kept_tables_set_the_entropy_also_for_another_mantle_eos(
     _seed_tables(shared, _key(other, p_max=3.8e11))
     config = _config(other, resume=True, eos='WolfBower2018:MgSiO3')
     assert brg.select_brg_entropy(config, str(tmp_path)) == kept == overlay.get_brg_entropy()
-    brg.check_table_brg_entropy(config, str(run_eos))
+    brg.check_table_brg_entropy(str(run_eos))
     with pytest.raises(RuntimeError, match=f'{shared} hold brg_entropy = {other!r}'):
-        brg.check_table_brg_entropy(config, str(shared))
+        brg.check_table_brg_entropy(str(shared))
 
 
 @pytest.mark.parametrize(
@@ -230,14 +262,25 @@ def test_resume_without_tables_reads_the_run_record(
         ('brg_entropy = [', 'does not parse'),
         ('interior_struct = 3', 'holds 3'),
         ('interior_struct.zalmoxis = []', 'holds []'),
+        ('interior_struct = "debye893"', "holds 'debye893'"),
+        ('interior_struct.zalmoxis = "paleos"', "holds 'paleos'"),
         ('interior_struct.zalmoxis.brg_entropy = "debye"', "holds 'debye'"),
         ('interior_struct.zalmoxis.brg_entropy = ["paleos"]', "holds ['paleos']"),
         ('interior_struct.zalmoxis.brg_entropy = nan', 'holds nan'),
     ],
-    ids=['syntax', 'section', 'subsection', 'unknown_name', 'list', 'nan'],
+    ids=[
+        'syntax',
+        'section',
+        'subsection',
+        'name_as_section',
+        'name_as_subsection',
+        'unknown_name',
+        'list',
+        'nan',
+    ],  # fmt: skip
 )
 def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, reason):
-    """A record without a readable entropy stops the resume with the file and the field."""
+    """A broken record stops the resume with its path and the parse error or the wrong value."""
     (tmp_path / 'init_coupler.toml').write_text(text)
     config = _config('debye893', resume=True, energetics='dummy')
     with caplog.at_level(logging.WARNING, logger=LOGGER), pytest.raises(RuntimeError) as found:
@@ -356,7 +399,35 @@ def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
     assert bounds.call_args.kwargs['P_range'] == (1e5, pytest.approx(3.8e11))
     assert (run_eos / '.cache_info.txt').read_text() == new_key
     assert ('_brg=debye893' in new_key) is (option == 'debye893')
-    assert ('another table generator' in caplog.text) is not same_generator
+    new, before = (text.partition('_gen=')[2] for text in (new_key, MAIN_GEN))
+    warned = [r.getMessage() for r in caplog.records if 'table generator' in r.getMessage()]
+    assert len(warned) == (0 if same_generator else 1)
+    assert same_generator or f'another table generator ({new}, before {before})' in warned[0]
+
+
+@pytest.mark.parametrize('new_generator', [True, False])
+def test_the_generator_before_an_impact_is_the_one_of_the_last_tables(
+    tmp_path, monkeypatch, caplog, overlay, new_generator
+):
+    """After an impact that moved the run to shared tables, its folder still holds the tables of
+    the first mass. The next impact compares its generator with the one of the shared tables."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
+    base, _, current = key.partition('_gen=')
+    first, last = base + MAIN_GEN, base + '_gen=' + current
+    if new_generator:
+        first, last = last, first
+    shared, data = tmp_path / 'cache' / 'set', tmp_path / 'run' / 'data'
+    _seed_tables(data / 'spider_eos', first)
+    _seed_tables(shared, last.replace('3.500000e+11', '3.800000e+11'))
+    (data / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        _, bounds, *_ = _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=True, mass_tot=1.4
+        )
+    bounds.assert_called_once()
+    warned = f'({current}, before {MAIN_GEN.partition("=")[2]})' in caplog.text
+    assert warned is new_generator is ('another table generator' in caplog.text)
 
 
 def test_kept_tables_of_the_new_mass_are_no_new_generator(
@@ -402,14 +473,10 @@ def test_a_stopped_build_leaves_the_pointer_on_the_tables_of_the_run(
     tables; the next attempt builds the new ones and moves the pointer."""
     monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
     first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    run = str(tmp_path / 'run')
-
-    def _stop():
-        raise KeyboardInterrupt
-
+    run, stop = str(tmp_path / 'run'), MagicMock(side_effect=KeyboardInterrupt)
     with pytest.raises(KeyboardInterrupt):
         _generate_tables_stubbed(
-            tmp_path, monkeypatch, resume=True, mass_tot=1.2, on_build=_stop
+            tmp_path, monkeypatch, resume=True, mass_tot=1.2, on_build=stop
         )
     assert zmod.read_ps_cache_pointer(run) == first['eos_dir']
     second, bounds, *_ = _generate_tables_stubbed(
@@ -419,46 +486,146 @@ def test_a_stopped_build_leaves_the_pointer_on_the_tables_of_the_run(
     assert zmod.read_ps_cache_pointer(run) == second['eos_dir'] != first['eos_dir']
 
 
+def _table_sets(folder):
+    """Every table set under ``folder``: the text of its files, by folder."""
+    markers = sorted(folder.rglob('.cache_info.txt'))
+    return {
+        str(m.parent): [(m.parent / n).read_text() for n in (m.name, *_PS_FILES)]
+        for m in markers
+    }
+
+
+def _full_disk(monkeypatch, name):
+    """Let each write of a file whose name starts with ``name`` in the Zalmoxis wrapper fail
+    after the file is open, that is, after an existing file is empty."""
+
+    def _open(path, mode='r', **kwargs):
+        file = open(path, mode, **kwargs)
+        if Path(path).name.startswith(name) and mode == 'w':
+            file.close()
+            raise OSError(28, 'No space left on device')
+        return file
+
+    monkeypatch.setattr(zmod, 'open', _open, raising=False)
+
+
 @pytest.mark.parametrize('shared', [True, False])
-@pytest.mark.parametrize('curves', [(), ('solidus_P-S.dat',), ('liquidus_P-S.dat',)])
-def test_a_build_without_both_phase_boundaries_is_not_kept(
-    tmp_path, monkeypatch, overlay, shared, curves
+@pytest.mark.parametrize(
+    'missing',
+    [
+        ('solidus_P-S.dat', 'liquidus_P-S.dat'),
+        ('solidus_P-S.dat',),
+        ('liquidus_P-S.dat',),
+        ('temperature_solid.dat',),
+        _SPIDER_EOS_PHASE_FILES,
+        'the_key',
+    ],
+    ids=['curves', 'solidus', 'liquidus', 'one_property', 'properties', 'key'],
+)
+def test_an_incomplete_build_leaves_the_tables_of_the_run(
+    tmp_path, monkeypatch, overlay, shared, missing
 ):
-    """Zalmoxis writes no curve where the PALEOS tables give too few entropies. The run stops
-    then, and no folder has a key or a pointer that offers these tables to another run."""
+    """Zalmoxis writes no curve or no property where the PALEOS tables give too few entropies,
+    and a disk can be full. A build after an impact then stops, the run keeps its earlier tables
+    with their key, no other run finds the new ones, and the next attempt builds them."""
     if shared:
         monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
     else:
         monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-        (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
-    with pytest.raises(RuntimeError, match='no solidus or no liquidus'):
-        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, curves=curves)
-    assert not list(tmp_path.rglob('.cache_info.txt'))
-    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
-    assert not list((tmp_path / 'cache').rglob('*_P-S.dat'))
-    out, bounds, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    before, data = _table_sets(tmp_path), tmp_path / 'run' / 'data'
+    assert list(before) == [first['eos_dir']]
+    with monkeypatch.context() as broken:
+        files, error = _PS_FILES, OSError
+        if missing == 'the_key':
+            _full_disk(broken, '.cache_info.txt')
+        else:
+            files, error = [n for n in _PS_FILES if n not in missing], RuntimeError
+        with pytest.raises(error, match=missing[0] if error is RuntimeError else 'No space'):
+            _generate_tables_stubbed(tmp_path, broken, resume=True, mass_tot=1.2, files=files)
+    assert _table_sets(tmp_path) == before
+    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None, 3.5e11) == first
+    out, bounds, _, key = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=True, mass_tot=1.2
+    )
     bounds.assert_called_once()
-    assert zmod.holds_ps_tables(out['eos_dir'])
+    after = _table_sets(tmp_path)
+    assert after[out['eos_dir']][0] == key and len(after) == 1 + shared
+    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None, 3.8e11) == out
+    assert not [p for p in tmp_path.rglob('.gen-*')]
+    assert [p.name for p in data.iterdir()] == [
+        zmod.PS_CACHE_POINTER_NAME if shared else 'spider_eos'
+    ]
 
 
-def test_tables_whose_key_cannot_be_written_are_an_error(tmp_path, monkeypatch, overlay):
-    """The key names the entropy of the tables; when it cannot be written, the build stops and
-    names the folder."""
+def test_new_tables_that_cannot_move_leave_the_tables_of_the_run(
+    tmp_path, monkeypatch, overlay
+):
+    """When the new folder cannot take the place of the old one, the old one comes back."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    full = MagicMock(side_effect=OSError(28, 'No space left on device'))
-    monkeypatch.setattr(zmod, '_atomic_write_text', full)
-    folder = tmp_path / 'run' / 'data' / 'spider_eos'
-    folder.mkdir(parents=True)
-    with pytest.raises(RuntimeError, match=f'{folder}.*No space left on device'):
-        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    full.assert_called_once()
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    before, rename = _table_sets(tmp_path), os.rename
+
+    def _refuse(source, target):
+        if Path(source).name == 'new':
+            raise PermissionError(13, 'Permission denied')
+        rename(source, target)
+
+    monkeypatch.setattr(zmod.os, 'rename', _refuse)
+    with pytest.raises(PermissionError):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, mass_tot=1.2)
+    assert _table_sets(tmp_path) == before and first['eos_dir'] in before
+
+
+def test_shared_tables_get_their_key_last(tmp_path, monkeypatch, overlay):
+    """Another run trusts a shared folder as soon as it has a key, so the key moves last."""
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    moved, replace = [], os.replace
+
+    def _record(source, target):
+        moved.append(Path(target).name)
+        replace(source, target)
+
+    monkeypatch.setattr(zmod.os, 'replace', _record)
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert sorted(moved[: len(_PS_FILES)]) == sorted(_PS_FILES)
+    assert moved[len(_PS_FILES) :] == ['.cache_info.txt', zmod.PS_CACHE_POINTER_NAME]
+
+
+def test_a_run_that_reuses_shared_tables_records_them(tmp_path, monkeypatch, overlay):
+    """A new run that finds its tables in the shared cache builds none and gets a pointer."""
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    pointer = tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME
+    pointer.unlink()
+    second, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_not_called()
+    tables.assert_not_called()
+    assert second == first and pointer.is_file() and pointer.read_text() == first['eos_dir']
+    # A shared folder that lost a file is no reuse.
+    Path(first['eos_dir'], 'density_melt.dat').unlink()
+    _, bounds, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_called_once()
+
+
+def test_a_pointer_that_cannot_be_written_is_reported(tmp_path, monkeypatch, overlay, caplog):
+    """The run goes on with its new shared tables, keeps the earlier pointer whole and says
+    that a resume does not find the new ones."""
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    first, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    _full_disk(monkeypatch, zmod.PS_CACHE_POINTER_NAME)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        second, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, mass_tot=1.2)
+    found = zmod.read_ps_cache_pointer(str(tmp_path / 'run'))
+    assert found == first['eos_dir'] != second['eos_dir']
+    assert second['eos_dir'] in caplog.text and 'No space left on device' in caplog.text
 
 
 def _write_table(path, phases, cp_0=1100.0):
     """Write a synthetic PALEOS table on 12 nodes, with the entropies of PALEOS v2 at 4 of them.
 
     On node (i, j) in pressure and temperature, cp is ``cp_0`` + 40 i + 25 j [J/kg/K] and nabla_ad
-    is 0.2 + 0.01 i + 0.004 j.
+    is 0.2 + 0.01 i + 0.004 j + 0.003 i j.
     """
     entropy = np.array(
         [[1930.3, 2700.0, 2900.0], [1527.3, 2280.0, 2480.0], [1380.0, 2136.6, 2360.0], [1300.0, 2040.0, 2205.9]]
@@ -468,17 +635,25 @@ def _write_table(path, phases, cp_0=1100.0):
     ]
     for i, (log_p, phase) in enumerate(zip((9.5, 10.5, 11.0, 11.3), phases)):
         for j, log_t in enumerate((3.0, 3.3, 3.4)):
-            cp, nabla = cp_0 + 40 * i + 25 * j, 0.2 + 0.01 * i + 0.004 * j
+            cp, nabla = cp_0 + 40 * i + 25 * j, 0.2 + 0.01 * i + 0.004 * j + 0.003 * i * j
             state = (10**log_p, 10**log_t, 4500.0, 1.0e6, entropy[i, j], cp, 1050.0, 2.0e-5)
             lines.append(' '.join(map(str, (*state, nabla, phase))))
     path.write_text('\n'.join(lines) + '\n')
 
 
+def _debye_cv(theta, T):
+    """Heat capacity of a Debye solid of MgSiO3 [J/kg/K]; 5 atoms and 0.100387 kg per mole."""
+    x = np.linspace(1e-6, theta / T, 20001)
+    integral = np.trapezoid(x**4 * np.exp(x) / np.expm1(x) ** 2, x)
+    return 9 * 5 * 8.314462618 / 0.100387 * (T / theta) ** 3 * integral
+
+
 @pytest.mark.physics_invariant
 def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
-    """The initial adiabat gets a higher heat capacity and a smaller adiabatic gradient with the
-    shift, by one factor (nabla_ad = alpha P / (rho cp)); pyroxene, iron and ``paleos`` keep the
-    values of the files, and both are linear in log P and log T between the nodes."""
+    """With the shift the heat capacity of bridgmanite and post-perovskite rises by the difference
+    of 2 Debye solids at each temperature, and the adiabatic gradient falls by the same factor
+    (nabla_ad = alpha P / (rho cp)). Pyroxene, iron and ``paleos`` keep the values of the files.
+    Between the nodes the gradient is bilinear in log P and log T."""
     overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
     keys = ('T_cmb', 'T_surf_accr', 'U_differentiated', 'U_undifferentiated', 'Delta_T_accretion',
             'Delta_T_differentiation', 'Delta_T_adiabat')  # fmt: skip
@@ -512,16 +687,20 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
             [[call[name](10**p, 10**t) for p, t in points] for name in names]
         )
         inside, corners = found[option][:, -1], found[option][:, 1:5]
-        np.testing.assert_allclose(inside, corners @ weights, rtol=1e-9)
-    i, j = np.array([*nodes, (1.3, 0.6)]).T
+        assert inside[0] == pytest.approx(corners[0] @ weights, rel=1e-9)
+        assert (corners[1:].min(axis=1) < inside[1:]).all()
+        assert (inside[1:] < corners[1:].max(axis=1)).all()
+    i, j = np.array(nodes).T
     index = 40 * i + 25 * j
-    expected = [0.2 + 0.01 * i + 0.004 * j, 1100 + index, 800 + index]
-    np.testing.assert_allclose(found['paleos'], expected, rtol=1e-9)
+    expected = [0.2 + 0.01 * i + 0.004 * j + 0.003 * i * j, 1100 + index, 800 + index]
+    np.testing.assert_allclose(found['paleos'][:, :-1], expected, rtol=1e-9)
     gradient, heat, iron = (found['debye893'] / found['paleos'])[:, :-1]
     np.testing.assert_allclose(gradient * heat, 1.0, rtol=1e-12)
     np.testing.assert_allclose(iron, 1.0, rtol=1e-12)
     assert heat[0] == pytest.approx(1.0, rel=1e-12)
-    assert 1.005 < heat[1] < 1.02 and 1.0005 < heat[5] < heat[1]
+    rise = [_debye_cv(893.0, 10 ** log_t[k]) - _debye_cv(1000.0, 10 ** log_t[k]) for k in j[1:]]
+    np.testing.assert_allclose(heat[1:] - 1.0, np.array(rise) / expected[1][1:], rtol=1e-6)
+    assert 10.0 < rise[0] < 15.0 and 1.0 < rise[4] < rise[1] < rise[0]
 
 
 def _record_order(p, order):
@@ -567,12 +746,10 @@ def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
     p = harness._make_proteus_instance(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     order = []
-    unpack = patch(
-        'proteus.proteus.archive.extract_latest', side_effect=lambda d: order.append(d)
-    )
+    unpack = patch('proteus.proteus.archive.extract_latest', side_effect=order.append)
     harness._resume_with_patches(p, harness._make_hf_df(), _record_order(p, order), unpack)
     unpacked, *later = order
-    assert os.path.samefile(unpacked, tmp_path / 'data')
+    assert (tmp_path / 'data').samefile(unpacked)
     assert later == [('select', str(tmp_path)), 'require']
 
 
@@ -587,13 +764,12 @@ def _resume_with(tmp_path, overlay, entropy, eos='PALEOS:MgSiO3'):
         overlay.set_brg_entropy(entropy)
         return entropy
 
-    with (
+    raised = harness._resume_through_first_interior_step(
+        p,
+        lambda dirs, *a, **k: folders.append(dirs.get('spider_eos_dir')),
         patch.object(brg, 'select_brg_entropy', _select),
         patch.object(type(p), '_resync_zalmoxis_mesh'),
-    ):
-        raised = harness._resume_through_first_interior_step(
-            p, lambda dirs, *a, **k: folders.append(dirs.get('spider_eos_dir'))
-        )
+    )
     return raised, folders
 
 
@@ -601,43 +777,67 @@ def _resume_with(tmp_path, overlay, entropy, eos='PALEOS:MgSiO3'):
 @pytest.mark.parametrize('keyed', [False, True])
 def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, keyed):
     """A resume stops before the first interior step when the tables of the run hold another
-    entropy than the run uses. PALEOS tables without a key hold the entropy of the files; static
-    tables of another mantle EOS have no key and no entropy to check."""
+    entropy than the run uses, whatever mantle EOS the config names now. Static tables have no
+    key and no entropy to check."""
     folder = tmp_path / 'data' / 'spider_eos'
     _seed_tables(folder, _key('paleos'))
     if not keyed:
         (folder / '.cache_info.txt').unlink()
     assert _resume_with(tmp_path, overlay, 'paleos') == (None, [str(folder)])
-    raised, folders = _resume_with(tmp_path, overlay, 'debye893')
-    assert 'must read one entropy' in str(raised) and folders == []
-    other = _resume_with(tmp_path, overlay, 'debye893', eos='WolfBower2018:MgSiO3')
-    if keyed:
-        assert 'must read one entropy' in str(other[0]) and other[1] == []
-    else:
-        assert other == (None, [str(folder)])
+    for eos in ('PALEOS:MgSiO3', 'WolfBower2018:MgSiO3'):
+        raised, folders = _resume_with(tmp_path, overlay, 'debye893', eos=eos)
+        if keyed:
+            assert 'must read one entropy' in str(raised) and folders == []
+        else:
+            assert (raised, folders) == (None, [str(folder)])
+
+
+def test_a_resume_reads_the_first_complete_folder_of_the_run(tmp_path):
+    """The folder of the run comes before the shared one, for the tables and for the entropy that
+    their key names; one that lacks a file is passed over. A run without a folder has none."""
+    run, shared = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
+    run.parent.mkdir()
+    (run.parent / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
+    assert zmod.restored_ps_tables(str(tmp_path)) is None
+    _seed_tables(run, _key('paleos'))
+    _seed_tables(shared, _key('debye893'))
+    assert zmod.restored_ps_tables(str(tmp_path)) == str(run)
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos'
+    (run / 'heat_capacity_melt.dat').unlink()
+    assert zmod.restored_ps_tables(str(tmp_path)) == str(shared)
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
 
 
 @pytest.mark.parametrize('shared', [False, True])
-def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared):
-    """A folder without phase boundaries names no entropy: the resume goes on, with the shared
-    tables of the run when there are some, and these must hold its entropy."""
+@pytest.mark.parametrize('missing', [_PS_FILES, ('solidus_P-S.dat',), ('density_melt.dat',)])
+def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared, missing):
+    """The resume passes over a folder without all its files, also when it has a key: it takes the
+    shared tables of the run, which must hold its entropy, or stops with the missing files."""
     folder, cache = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
-    folder.mkdir(parents=True)
+    _seed_tables(folder, _key('paleos'))
+    for name in missing:
+        (folder / name).unlink()
     if shared:
         _seed_tables(cache, _key('debye893'))
         (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
-    expected = str(cache if shared else folder)
-    assert _resume_with(tmp_path, overlay, 'debye893') == (None, [expected])
-    raised, _ = _resume_with(tmp_path, overlay, 'paleos')
-    assert isinstance(raised, RuntimeError) is shared
+    raised, folders = _resume_with(tmp_path, overlay, 'debye893')
+    if shared:
+        assert (raised, folders) == (None, [str(cache)])
+        raised, _ = _resume_with(tmp_path, overlay, 'paleos')
+        assert 'must read one entropy' in str(raised)
+    else:
+        assert isinstance(raised, RuntimeError) and folders == []
+        assert str(folder) in str(raised) and missing[0] in str(raised)
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
-    """``init_coupler.toml`` of a resume names the entropy of the run, not the one of the
-    config, so the next resume without P-S tables keeps it too."""
+    """``init_coupler.toml`` of a resume names the entropy of the tables of the run, not the one of
+    the config or of the earlier record, so the next resume keeps it when the tables are gone."""
     written = read_config_object(Path(harness.__file__).parents[1] / 'input' / 'dummy.toml')
     p, record = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
-    _write_record(tmp_path, 'brg_entropy = "paleos"\n' + record)
+    _write_record(tmp_path, 'brg_entropy = "debye893"\n' + record)
+    folder = tmp_path / 'data' / 'spider_eos'
+    _seed_tables(folder, _key('paleos'))
     p.config.interior_struct.module = 'zalmoxis'
     p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
 
@@ -648,6 +848,7 @@ def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
     p.config.write.side_effect = _write
     with patch.object(type(p), '_resync_zalmoxis_mesh'):
         assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
+    (folder / '.cache_info.txt').unlink()
     path = tmp_path / 'init_coupler.toml'
     assert read_config(path)['interior_struct']['zalmoxis']['brg_entropy'] == 'paleos'
     assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos' == overlay.get_brg_entropy()
