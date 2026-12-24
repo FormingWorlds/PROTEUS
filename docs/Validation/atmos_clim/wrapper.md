@@ -82,7 +82,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 **What it tests.** The test gives the 13 stored solves to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. The stored $T_\mathrm{magma}$ contains the swings, so the test cannot use it. It lowers $T_\mathrm{magma}$ by 0.019 K per row, which is the stored change in the first step after the converged solve, the only step that ran at the converged flux. After 13 rows, $T_\mathrm{magma}$ has moved by 0.24 K, so each row must take the flux of the last converged solve.
 
-**How we know the right answer.** The same planet also ran from a start whose temperature above the liquidus was larger by a factor of 1 + 10$^{-6}$. That run had 2 gaps, of 9 and 7 rejected solves, and converged again after each of them. The 4 converged rows next to these gaps lie between 1672 and 1680 K, on both sides of the swings. They follow 1 straight line $F_\mathrm{atm}(T_\mathrm{magma})$ within 1 %: the converged flux depends on the present magma temperature, and not on the path to it. The value of this line at the $T_\mathrm{magma}$ of each row is the reference.
+**How we know the right answer.** The same planet also ran from a start whose temperature above the liquidus was larger by a factor of 1 + 10$^{-6}$. That run had 2 gaps, of 9 and 7 rejected solves, and converged again after each of them. The 4 converged rows next to these gaps lie between 1672 and 1680 K, on both sides of the swings. All 4 follow 1 straight line $F_\mathrm{atm}(T_\mathrm{magma})$ to better than 1 %. So the converged flux depends on the present magma temperature, and not on the path that the planet took to it through 7 to 9 steps with wrong fluxes. The value of this line at the $T_\mathrm{magma}$ of each row is the reference.
 
 **Why it matters.** The interior loses $F_\mathrm{atm}$ in the next step. A wrong flux of 214 W m$^{-2}$ removes in 1 step about 16 times the heat that the planet loses, and a negative one heats it.
 
@@ -95,6 +95,6 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 ??? info "Test details"
     - Reference: the least-squares line $F_\mathrm{atm}(T_\mathrm{magma})$ through the 4 converged rows next to the 2 gaps of the perturbed run (`tests/data/atmos_clim/rejected_solves.csv`, gaps `ray-g4_b-off-p1`).
-    - Tolerance: relative 0.05 for each of the 13 rows; the largest error is 0.026. The 4 converged rows must lie within 0.01 of the line.
+    - Tolerance: relative 0.05 for each of the 13 rows; the largest error is 0.026. The 4 converged rows must lie on the line to 0.01.
     - Test id: `tests/atmos_clim/test_nonphysical_column.py::test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma`
     - Command: `pytest tests/atmos_clim/test_nonphysical_column.py -k long_gap_writes --validation-plots`

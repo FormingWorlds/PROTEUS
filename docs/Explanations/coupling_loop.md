@@ -467,14 +467,14 @@ $T_\mathrm{magma}$, so the last converged flux is then still close, and the flux
 solve can be far off. From the fourth rejected solve in a row to the 30th, a row takes the stored
 fluxes when 2 conditions hold:
 
-- $T_\mathrm{magma}$ is within 1 K (`ATMOS_REJECTED_NEAR_DT`) of its value at the last converged
-  solve;
+- $T_\mathrm{magma}$ is at most 1 K (`ATMOS_REJECTED_NEAR_DT`) from its value at the last
+  converged solve;
 - the row before took the stored fluxes too. Once a row has kept its own flux, this flux has
-  changed the mantle, and a $T_\mathrm{magma}$ that comes back within 1 K does not undo that.
+  changed the mantle, and a $T_\mathrm{magma}$ that comes back does not undo that.
 
 The run log has 1 warning at the start of a gap, with both fluxes, and 1 at its end. The limits of
 1 K and 30 solves are choices. In 140 stored runs, we followed the converged flux from 18,596 rows
-for up to 30 rows, as long as $T_\mathrm{magma}$ stayed within 1 K. The largest change of the flux
+for up to 30 rows, until $T_\mathrm{magma}$ had moved by more than 1 K. The largest change of the flux
 in such a window was 1.0 % in the median, and at most 23 % in 99 % of the windows. The flux more
 than doubled in 35 windows, all with less than 13 W m$^{-2}$ at the start: near the energy balance,
 $F_\mathrm{atm}$ is a small difference between 2 large fluxes.
