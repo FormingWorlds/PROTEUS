@@ -70,7 +70,7 @@ condor_history <jobid> -limit 1 -af MemoryUsage RequestMemory
 
 A control group (cgroup) lets the Linux kernel track and limit the memory of a group of processes. File pages hold parts of files such as program libraries. Processes on the same node can share these pages. The [proportional set size](https://docs.kernel.org/filesystems/proc.html) (PSS) divides each shared page equally among the processes that use it.
 
-- Habrok counts the memory that the kernel charges to the task, including the file cache. This can exceed the resident memory of the process.
+- Habrok counts the memory that the kernel charges to the task, file pages included. This can exceed the resident memory of the process.
 - Snellius samples PSS every 30 s with the Slurm option `UsePss`. It can miss a short peak.
 - On the norma nodes of the Kapteyn cluster, HTCondor reports `MemoryUsage` for the job. For the 601-step run it reports 2920 MiB. The process reaches 3446 MiB of resident memory.
 
@@ -83,12 +83,12 @@ scontrol show config | grep -i JobAcctGather
 | Plugin | Option | What `MaxRSS` contains |
 |---|---|---|
 | `jobacct_gather/cgroup` | none | All memory that the kernel charges to the task, file pages included |
-| `jobacct_gather/cgroup` | `no_file_cache` | Excludes the file cache and can miss short peaks (cgroup v2 only) |
+| `jobacct_gather/cgroup` | `no_file_cache` | The same without file pages; it can miss short peaks (cgroup v2 only) |
 | `jobacct_gather/linux` | none | Sum of the resident memory of all processes in the task, with shared pages counted once per process |
 | `jobacct_gather/linux` | `UsePss` | The same, but the processes that share a page divide it between them |
 | `jobacct_gather/linux` | `NoShared` | The resident memory without file pages and shared memory |
 
-The [Slurm manual](https://slurm.schedmd.com/slurm.conf.html) describes the options. With [cgroup v2](https://slurm.schedmd.com/cgroup_v2.html), Slurm can use the kernel peak counter when it includes the file cache.
+The [Slurm manual](https://slurm.schedmd.com/slurm.conf.html) describes the options. With [cgroup v2](https://slurm.schedmd.com/cgroup_v2.html), Slurm can use the kernel peak counter when it includes file pages.
 
 ### When a cluster stops a job
 
