@@ -53,16 +53,15 @@ def _lost_before_end(rest, size: int) -> bool:
     leaves the start of one file there, or zeros. A complete file, or data that follow a block
     without a header, show that the damage is older than the last append.
     """
-    if _header(rest.read(tarfile.BLOCKSIZE)) is None:
-        return any(rest.read())
-    while block := rest.read(tarfile.BLOCKSIZE):
-        info = _header(block)
-        if info:
-            # a file fills whole blocks, so one cut inside its last block is not complete
-            blocks = math.ceil(info.size / tarfile.BLOCKSIZE)
-            if rest.tell() + blocks * tarfile.BLOCKSIZE <= size:
-                return True
-    return False
+    while info := _header(rest.read(tarfile.BLOCKSIZE)):
+        # a file fills whole blocks, so one cut inside its last block is not complete
+        end = rest.tell() + math.ceil(info.size / tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
+        if end > size:
+            return False
+        if info.type != tarfile.XHDTYPE:
+            return True
+        rest.seek(end)  # the records before the header with the name of the file
+    return any(map(any, iter(lambda: rest.read(2**20), b'')))
 
 
 def _drop_cut_tail(tar: str) -> None:
@@ -134,6 +133,7 @@ def _move_into_tar(dir: str, files: list[str]) -> str:
         for f in files:
             tar_file.add(f, arcname=os.path.basename(f), filter=changed)
     _fsync(tar)
+    _fsync(dir, best_effort=True)
     for f in files:
         if f != tar:
             safe_rm(f)
