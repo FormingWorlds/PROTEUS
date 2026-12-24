@@ -8,11 +8,17 @@ accept a valid value and refuse an invalid one at construction.
 
 from __future__ import annotations
 
+import math
+from pathlib import Path
+
 import pytest
 
+from proteus.config import read_config, structure_config
 from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+INPUT = Path(__file__).resolve().parents[2] / 'input'
 
 # Options that must be strictly positive: tolerances, timesteps [s], step counts,
 # particle radius [cm].
@@ -26,7 +32,6 @@ _POSITIVE = (
     'mtol',
     'mtol_conv',
     'flux_atol',
-    'rtol',
     'post_conden_rtol',
     'r_p',
     'agni_T_rtol',
@@ -44,6 +49,47 @@ def test_vulcan_positive_options_refuse_zero_and_negative(name):
     for bad in (0, -small):
         with pytest.raises(ValueError, match=name):
             Vulcan(**{name: bad})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('example', ['all_options.toml', 'planets/mercury.toml'])
+def test_vulcan_step_tolerance_defaults_to_one_tenth(example):
+    """VULCAN starts with a step tolerance of 0.1, which the 2 example files that list every
+    option repeat."""
+    assert Vulcan().rtol == pytest.approx(0.1)
+    shipped = read_config(INPUT / example)
+    assert shipped['atmos_chem']['vulcan']['rtol'] == pytest.approx(Vulcan().rtol, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_vulcan_step_tolerance_stays_in_the_range_of_vulcan():
+    """A config that sets the step tolerance keeps it from 0.02 to 2.5, the range in which
+    VULCAN adapts it. Every other value, NaN and infinity included, is refused."""
+    hypothesis = pytest.importorskip('hypothesis')
+    floats = hypothesis.strategies.floats
+    raw = read_config(INPUT / 'dummy.toml')
+
+    def load(rtol):
+        chem = {'module': 'vulcan', 'vulcan': {'rtol': rtol}}
+        return structure_config(raw | {'atmos_chem': chem}, 'dummy.toml').atmos_chem.vulcan.rtol
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=50)
+    @hypothesis.example(rtol=0.9)
+    @hypothesis.example(rtol=float('inf'))
+    @hypothesis.example(rtol=float('nan'))
+    @hypothesis.example(rtol=math.nextafter(0.02, 0.0))
+    @hypothesis.example(rtol=0.02)
+    @hypothesis.example(rtol=2.5)
+    @hypothesis.example(rtol=math.nextafter(2.5, 3.0))
+    @hypothesis.given(rtol=floats() | floats(0.0, 3.0))
+    def check(rtol):
+        if 0.02 <= rtol <= 2.5:
+            assert load(rtol) == rtol
+        else:
+            with pytest.raises(ValueError, match='rtol'):
+                load(rtol)
+
+    check()
 
 
 @pytest.mark.unit
@@ -100,21 +146,56 @@ def test_atmos_chem_offline_mode_requires_a_module():
     assert AtmosChem(module='none', mode='none').mode is None
 
 
-@pytest.mark.unit
-def test_atmos_chem_photo_off_refused_only_for_the_vulcan_sncho_network():
-    """VULCAN has no SNCHO network without photochemistry, so that combination is refused
-    by name; without photochemistry CHO and NCHO are accepted, and so is SNCHO when the
+@pytest.mark.parametrize('network', ['SNCHO', 'SNCHO_2024'])
+def test_atmos_chem_photo_off_refused_for_each_vulcan_sulfur_network(network):
+    """VULCAN has its sulfur networks only with photochemistry, so each of them is refused
+    by name without it; with photochemistry it is accepted, and also without it when the
     module is not VULCAN, as the network then goes unused."""
-    with pytest.raises(ValueError, match="photo_on = false is not available with .*'SNCHO'"):
-        AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network='SNCHO'))
-    for network in ('CHO', 'NCHO'):
-        chem = AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network=network))
-        assert chem.photo_on is False
-    assert (
-        AtmosChem(module='dummy', photo_on=False, vulcan=Vulcan(network='SNCHO')).photo_on
-        is False
-    )
-    assert AtmosChem(module='vulcan', photo_on=True, vulcan=Vulcan(network='SNCHO')).photo_on
+    vulcan = Vulcan(network=network)
+    with pytest.raises(
+        ValueError, match=f"photo_on = false is not available with .*'{network}'"
+    ):
+        AtmosChem(module='vulcan', photo_on=False, vulcan=vulcan)
+    assert AtmosChem(module='vulcan', photo_on=True, vulcan=vulcan).photo_on is True
+    assert AtmosChem(module='dummy', photo_on=False, vulcan=vulcan).photo_on is False
+
+
+@pytest.mark.parametrize('network', ['CHO', 'NCHO'])
+def test_atmos_chem_photo_off_accepted_for_the_networks_without_sulfur(network):
+    """CHO and NCHO have a file without photochemistry, so photo_on = false is accepted;
+    a name that VULCAN has no network for is refused whatever photo_on is."""
+    chem = AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network=network))
+    assert (chem.photo_on, chem.vulcan.network) == (False, network)
+    with pytest.raises(ValueError, match='network'):
+        Vulcan(network=f'{network}_2024')
+
+
+def test_atmos_chem_network_accepts_four_names_and_nothing_else():
+    """Over text and values of a wrong type, only the four network names pass, and the sulfur
+    networks need photochemistry; the default is SNCHO, the network of 2025."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    names = ('CHO', 'NCHO', 'SNCHO', 'SNCHO_2024')
+    near = ('sncho', 'SNCHO_2025', 'SNCHO ', '', 'none')
+    wrong = st.one_of(st.none(), st.booleans(), st.integers(), st.floats(), st.text())
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(value=st.sampled_from(names + near) | wrong, photo_on=st.booleans())
+    def check(value, photo_on):
+        if value not in names:
+            with pytest.raises(ValueError, match='network'):
+                Vulcan(network=value)
+            return
+        vulcan = Vulcan(network=value)
+        if photo_on or 'S' not in value:
+            chem = AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+            assert (chem.vulcan.network, chem.photo_on) == (value, photo_on)
+        else:
+            with pytest.raises(ValueError, match=f"photo_on = false.*'{value}'"):
+                AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+
+    check()
+    assert (Vulcan().network, Vulcan().use_condense) == ('SNCHO', False)
 
 
 @pytest.mark.unit

@@ -3,9 +3,12 @@ from __future__ import annotations
 import math
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, lt
+from attrs.validators import ge, gt, in_, le, lt
 
 from ._converters import none_if_none
+
+# Lowest and highest step tolerance `rtol` that VULCAN adapts to during a run
+VULCAN_RTOL_RANGE = (0.02, 2.5)
 
 
 def valid_use_vm_mol(instance, attribute, value):
@@ -46,10 +49,11 @@ def valid_mode(instance, attribute, value):
 
 
 def valid_photo_on(instance, attribute, value):
-    """Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."""
-    if instance.module == 'vulcan' and instance.vulcan.network == 'SNCHO' and not value:
+    """Refuse `photo_on = false` with the sulfur networks: VULCAN has them only with photochemistry."""
+    network = instance.vulcan.network
+    if instance.module == 'vulcan' and network in ('SNCHO', 'SNCHO_2024') and not value:
         raise ValueError(
-            "atmos_chem.photo_on = false is not available with the VULCAN network 'SNCHO', "
+            f"atmos_chem.photo_on = false is not available with the VULCAN network '{network}', "
             'which VULCAN has only with photochemistry; use CHO or NCHO without it'
         )
 
@@ -151,7 +155,7 @@ class Vulcan:
     escape_bc : bool
         Upper boundary condition. If true, each atom in the network leaves the top layer at the PROTEUS escape rate; requires fix_surf = true. If false, no gas crosses the top.
     network : str
-        Chemical network. Options: CHO, NCHO, SNCHO.
+        Chemical network, named by its elements. Options: CHO, NCHO, SNCHO (the 2025 version), SNCHO_2024 (the 2024 version of SNCHO). The results in one run folder must come from one network.
     save_frames : bool
         Save simulation state as plots.
     yconv_cri : float
@@ -169,7 +173,7 @@ class Vulcan:
     use_vz : bool
         Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`.
     use_condense : bool
-        Include condensation of every gas that the selected network can condense.
+        Include condensation of every gas that the selected network can condense: sulfur with SNCHO_2024, sulfur and water with SNCHO, none with NCHO and CHO. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.
     use_settling : bool
         Include gravitational settling of the condensate particles. Has an effect only with `use_condense`.
     r_p : float
@@ -189,7 +193,7 @@ class Vulcan:
     flux_atol : float
         Absolute tolerance on the actinic flux [photons cm-2 s-1 nm-1].
     rtol : float
-        Relative tolerance for adjusting the solver step size.
+        Largest relative error of a solver step, at the start of the run. VULCAN lowers it while the element totals change by more than 0.05 %, and raises it slowly while they stay fixed, within 0.02 to 2.5. A larger value takes longer steps and lets the element ratios of the column drift.
     post_conden_rtol : float
         Relative tolerance used once condensation stops.
     couple_agni : bool
@@ -211,7 +215,7 @@ class Vulcan:
     )
     fix_surf: bool = field(default=False)
     escape_bc: bool = field(default=False, validator=valid_escape_bc)
-    network: str = field(default='SNCHO', validator=in_(('CHO', 'NCHO', 'SNCHO')))
+    network: str = field(default='SNCHO', validator=in_(('CHO', 'NCHO', 'SNCHO', 'SNCHO_2024')))
     save_frames: bool = field(default=False)
     yconv_cri: float = field(default=0.05)
     slope_cri: float = field(default=1e-4)
@@ -230,7 +234,9 @@ class Vulcan:
     mtol: float = field(default=1e-22, validator=gt(0))
     mtol_conv: float = field(default=1e-20, validator=gt(0))
     flux_atol: float = field(default=1.0, validator=gt(0))
-    rtol: float = field(default=0.9, validator=gt(0))
+    rtol: float = field(
+        default=0.1, validator=(ge(VULCAN_RTOL_RANGE[0]), le(VULCAN_RTOL_RANGE[1]))
+    )
     post_conden_rtol: float = field(default=0.1, validator=gt(0))
     couple_agni: bool = field(default=False)
     agni_call_frq: int = field(default=0, validator=ge(0))
@@ -253,7 +259,7 @@ class AtmosChem:
     times : str | list[float] | dict[str, list[float] | bool]
         Snapshots to run the chemistry on, with `mode = 'offline'` or `proteus offchem`. Options: end (the final state), all (every atmosphere snapshot), a list of times [yr], each selecting the first helpfile row at or after it, or a table of helpfile keys, each with a list of values in the unit of that column, such as `{Time = [1e2, 1e3], Phi_global = [0.01], T_surf = [1500]}`; each value selects every helpfile row at which its column reaches or crosses it, and `end = true` in the table adds the final state. With a list or a table, the run also writes an atmosphere snapshot at each target row; the chemistry of a target uses the latest atmosphere snapshot at or before its row.
     photo_on : bool
-        Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry.
+        Use photochemistry. Required with the VULCAN networks SNCHO and SNCHO_2024, which VULCAN has only with photochemistry.
     Kzz_on : bool
         Use Kzz.
     Kzz_const : float

@@ -56,6 +56,9 @@ def run_chemistry(
     ----------
         RuntimeError
             If the chemistry model fails at a snapshot.
+        ValueError
+            If a stored VULCAN result at another time comes from another network
+            (`check_stored_networks`); nothing is cleared or run then.
     """
 
     log.info('Running atmospheric chemistry...')
@@ -98,6 +101,10 @@ def run_chemistry(
         log.warning('No snapshots to run atmospheric chemistry on')
         return None
     log.info(f'    Using {module} module at {len(times)} snapshot(s)')
+    if module == 'vulcan':
+        from proteus.atmos_chem.vulcan_network import check_stored_networks
+
+        check_stored_networks(config, os.path.join(dirs['output'], 'data'), replaced=times)
 
     shutil.rmtree(dirs['output/offchem'], ignore_errors=True)
     os.makedirs(dirs['output/offchem'])

@@ -14,7 +14,7 @@ PROTEUS can run the [VULCAN](https://github.com/FormingWorlds/VULCAN) chemical k
 | `"offline"` | Runs at `atmos_chem.times` once the simulation stops on a termination criterion; not after a fatal error | Runs at `atmos_chem.times` |
 | `"online"` | Rejected when the config is loaded: not yet implemented | Rejected |
 
-`proteus offchem` runs the chemistry whatever the mode, so a finished run can be postprocessed with other chemistry settings (for example another network, or photochemistry off) without running the evolution again:
+`proteus offchem` runs the chemistry with both modes, `"none"` and `"offline"`, so a finished run can be postprocessed with other chemistry settings (for example [another network](#chemical-network-atmos_chemvulcannetwork), or photochemistry off) without running the evolution again:
 
 ```console
 proteus offchem -c [cfgfile]
@@ -46,6 +46,44 @@ With a list or a table, the run writes an atmosphere snapshot, and the helpfile,
 
 The chemistry of a snapshot uses the stellar spectrum that the climate of that snapshot used. A new spectrum is written every `params.dt.starspec` years, so set that interval short enough for the targets you choose.
 
+### Chemical network: `atmos_chem.vulcan.network`
+
+The network is the list of gases and reactions that VULCAN solves. Each option is named by its elements and selects one file in the `thermo/` folder of VULCAN:
+
+| `network` | Elements | File with photochemistry | File with `photo_on = false` |
+|---|---|---|---|
+| `"SNCHO"` (default) | H, C, N, O, S | `SNCHO_photo_network_2025.txt` | none, refused when the config is loaded |
+| `"SNCHO_2024"` | H, C, N, O, S | `SNCHO_photo_network.txt` | none, refused when the config is loaded |
+| `"NCHO"` | H, C, N, O | `NCHO_photo_network.txt` | `NCHO_thermo_network.txt` |
+| `"CHO"` | H, C, O | `CHO_photo_network.txt` | `CHO_thermo_network.txt` |
+
+Use `"SNCHO"` for new work and `"SNCHO_2024"` to repeat a result that was made with the 2024 file. [Which sulfur network the chemistry uses](../Explanations/chemical_networks.md) gives the difference and its size.
+
+**One run folder holds the results of one network.** VULCAN writes its network file into each `data/<time>_chem.nc`. PROTEUS compares that record with the config and stops, before it removes or writes a result, when they differ:
+
+- `proteus start -r` with `mode = "offline"` checks every stored result.
+- `proteus offchem`, and the chemistry at the end of a run, check the results that they keep. A result that they compute again can come from any network.
+- A result without a record comes from an older PROTEUS version and counts as a result of `"SNCHO_2024"`.
+- The check compares the names of the files. It does not see an edit inside a network file.
+
+The message names the file and its network. When all kept results have the same network, it also names the option that continues with it.
+
+To change the network of a whole run folder, set the new `network` and run `proteus offchem` with `times` that cover every stored result, for example `times = "all"`. If this stops half-way, the folder holds both networks until the same command has finished.
+
+To compare two networks, copy the run folder and give the copy its own `params.out.path` and `network`; the tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) shows this.
+
+### Condensation: `atmos_chem.vulcan.use_condense`
+
+Condensation is off by default. With `use_condense = true` VULCAN condenses each gas for which the network has a condensation reaction: water (H$_2$O) and sulfur (S$_8$) with `"SNCHO"`, sulfur alone with `"SNCHO_2024"`, and no gas with `"NCHO"` and `"CHO"`. The log names the gases.
+
+VULCAN condenses only from a model time of 10$^{10}$ s (about 300 years) on. To see whether it acted, read the attribute `model_time_s` of `data/<time>_chem.nc`. A run that settles or reaches its step limit before that time condenses nothing.
+
+Nothing goes back: the water that VULCAN condenses does not reach the ocean, the interior, the helpfile or the climate of the evolution.
+
+Do not use the water, or the gases that it makes, above a layer that is cold enough to condense water. [What happens to water in a cold layer](../Explanations/chemical_networks.md#what-happens-to-water-in-a-cold-layer) gives the reason and an example.
+
+[Condensation and rainout](https://proteus-framework.org/VULCAN/Explanations/condensation.html) in the VULCAN documentation gives the growth rate and the saturation pressures.
+
 ### Initial composition: `atmos_chem.vulcan.ini_mix`
 
 VULCAN integrates from an initial composition to a steady state, and the initial composition changes how many steps it needs to converge.
@@ -57,6 +95,12 @@ VULCAN integrates from an initial composition to a steady state, and the initial
 | `"previous"` | The result of the latest earlier chemistry snapshot, interpolated to new pressure grid | `atmos_chem.vulcan.fix_surf = true` |
 
 `"previous"` is meant for `times = "all"` or a list, where consecutive snapshots are close in time and in composition, to help convergence.
+
+### When the chemistry does not settle
+
+VULCAN has a limit of 30,000 steps. When the mixing ratios still change there, the log of PROTEUS holds the warning `did not reach a settled steady state`. The result is written, but it is a state on the way and not an answer.
+
+A run that cannot settle shows early: the line `Elapsed time` in the log hardly grows over thousands of steps. A cold atmosphere with nitrogen and sulfur can do this, because one rate of the two sulfur networks is far too fast at low temperature ([limits of the 2025 file](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#limits-of-the-2025-file)). Then try the other sulfur network in a copy of the run folder.
 
 ### Bottom boundary condition
 
@@ -111,7 +155,7 @@ Snapshot times in file names use the sub-year form of the other snapshots: `12p3
 | `data/<time>_chem.nc` | VULCAN NetCDF output of one snapshot, in CGS units |
 | `offchem/<module>_<time>.csv` | Table of one snapshot, from the top of the atmosphere down. |
 | `offchem/<module>.csv` | Copy of the table at the latest snapshot processed |
-| `data/<time>_chematm.nc` | With `couple_agni`, the AGNI climate solved with the chemistry of that snapshot |
+| `data/<time>_chematm.nc` | With `couple_agni`, the AGNI climate solved with the chemistry of that snapshot. A later result at the same time without `couple_agni` removes it |
 | `offchem/mix.*`, `offchem/evo.*` | VULCAN's plots of the mixing ratios and their evolution |
 
 Each chemistry call first clears `offchem/` (and its VULCAN input files), while the `data/*_chem.nc` files are kept. The chemistry plot (`plots/plot_chem_atmosphere.*`) shows the latest chemistry snapshot.
@@ -167,7 +211,7 @@ proteus offchem -g output/<grid folder> --slurm   # write a Slurm job array inst
 
 The chemistry behaviour is further controlled by settings under `[atmos_chem]` and `[atmos_chem.vulcan]` in the configuration file. Key options include:
 
-- `atmos_chem.vulcan.network`: Chemical network to use (`"CHO"`, `"NCHO"`, or `"SNCHO"`; VULCAN has SNCHO only with photochemistry)
+- `atmos_chem.vulcan.network`: [Chemical network](#chemical-network-atmos_chemvulcannetwork) to use (`"SNCHO"`, `"SNCHO_2024"`, `"NCHO"` or `"CHO"`)
 - `atmos_chem.photo_on`: Enable photochemistry
 - `atmos_chem.Kzz_on`: Enable eddy diffusion mixing
 

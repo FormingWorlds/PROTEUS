@@ -572,7 +572,7 @@ config_version = "3.4"
 
     [atmos_chem.vulcan]
         # Setup
-        network               = "CHO"      # chemical network: CHO | NCHO | SNCHO
+        network               = "CHO"      # chemical network: CHO | NCHO | SNCHO | SNCHO_2024
         ini_mix               = "outgas"     # initial mixing ratios: profile | outgas ("previous" is no longer accepted)
         fix_surf              = true        # hold surface mixing ratios fixed
         make_funs             = true         # generate reaction network functions
@@ -595,7 +595,7 @@ config_version = "3.4"
         mtol                  = 1e-22        # ignore species below this VMR in the step error
         mtol_conv             = 1e-20        # ignore species below this VMR in the convergence test
         flux_atol             = 1.0          # actinic flux tolerance [photons/s/cm2/nm]
-        rtol                  = 0.9          # relative tolerance for the step size
+        rtol                  = 0.1          # largest step error at the start, 0.02 to 2.5; VULCAN adapts it
         post_conden_rtol      = 0.1          # relative tolerance once condensation stops
 
 

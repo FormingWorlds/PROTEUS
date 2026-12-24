@@ -48,6 +48,23 @@ def test_member_names_without_and_with_archive(tmp_path):
     assert not (tmp_path / '10_int.nc').exists()
 
 
+def test_read_members_gives_the_last_copy_and_unpacks_nothing(tmp_path):
+    """Read the newest archived content of each asked name, in order of the names, without a
+    write to the folder; no names need no archive, and a name it lacks raises KeyError."""
+    assert list(archive_mod.read_members(str(tmp_path), set())) == []
+    for content in (b'first', b'second'):
+        (tmp_path / '10_chem.nc').write_bytes(content)
+        (tmp_path / '5_chem.nc').write_bytes(b'early')
+        archive_mod.update(str(tmp_path))
+    before = {p.name: p.stat().st_mtime_ns for p in tmp_path.iterdir()}
+
+    read = list(archive_mod.read_members(str(tmp_path), {'5_chem.nc', '10_chem.nc'}))
+    assert read == [('10_chem.nc', b'second'), ('5_chem.nc', b'early')]
+    with pytest.raises(KeyError, match='20_chem.nc'):
+        list(archive_mod.read_members(str(tmp_path), {'20_chem.nc'}))
+    assert {p.name: p.stat().st_mtime_ns for p in tmp_path.iterdir()} == before
+
+
 def test_archive_exists_returns_false_when_no_tar(tmp_path, caplog):
     """A directory with no `<basename>.tar` returns False and logs a
     warning unless ignore_warnings is True. Discrimination against a

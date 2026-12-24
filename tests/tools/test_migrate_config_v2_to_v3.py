@@ -174,7 +174,6 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_chem.vulcan.mtol_conv',
         'atmos_chem.vulcan.post_conden_rtol',
         'atmos_chem.vulcan.r_p',
-        'atmos_chem.vulcan.rtol',
         'atmos_chem.vulcan.runtime',
         'atmos_chem.vulcan.st_factor',
         'atmos_chem.vulcan.use_condense',
@@ -753,6 +752,15 @@ def test_tmagma_tides_step_override_reproduces_hardcoded_2_0_cap():
         mig.OVERRIDES['interior_energetics.tmagma_tides_step']
         < v3_defaults['interior_energetics.tmagma_tides_step']
     )
+
+
+def test_vulcan_step_tolerance_override_keeps_the_2_0_value():
+    """2.0 ran VULCAN with a step tolerance of 0.9, 9 times the default. A translated config
+    states this value."""
+    flat, _ = _translate(_minimal_spider_v2())
+    assert flat['atmos_chem.vulcan.rtol'] == pytest.approx(0.9)
+    v3_defaults, _ = _v3()
+    assert v3_defaults['atmos_chem.vulcan.rtol'] == pytest.approx(0.1)
 
 
 def _translate(v2_dict):
