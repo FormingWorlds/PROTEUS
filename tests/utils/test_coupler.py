@@ -6327,6 +6327,8 @@ _BELOW = {
     'floor-rc': '{floor}rc1',
     'floor-dev': '{floor}.dev3',
     'dev-build': '0.0.0.dev0',
+    # Serves the Monteux+600 record with the exchanged file names.
+    'exchanged-monteux-curves': '26.12.19',
 }
 _AT_OR_ABOVE = {
     'floor': '{floor}',
