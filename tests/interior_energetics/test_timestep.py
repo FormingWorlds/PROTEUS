@@ -1408,12 +1408,13 @@ class TestStepAfterImpact:
         assert dt > 200.0  # a comparison across the impact shortens the step
 
     def test_each_impact_starts_the_control_again(self):
-        """A second impact 50 yr after the first gives a new window of 10 yr steps, and a
-        third impact 4 yr ahead is landed on."""
-        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 10.0 * np.arange(6))]
-        hf_all = self._history(times, [1.0e5, 1.0e5 + 50.0])
+        """A second impact, after 8 steps of 220 yr since the first, gives a new window of 10 yr
+        steps, and a third impact 4 yr ahead is landed on."""
+        times = [*(1.0e5 + 5.0e3 * np.arange(-10, 0)), *(1.0e5 + 220.0 * np.arange(9))]
+        assert self._next(self._history(times, [1.0e5])) > 100.0
+        hf_all = self._history(times, [1.0e5, times[-1]])
         assert self._next(hf_all) == pytest.approx(10.0, rel=1e-12)
-        assert self._next(hf_all, t_next_impact=1.0e5 + 54.0) == pytest.approx(4.0, rel=1e-9)
+        assert self._next(hf_all, t_next_impact=times[-1] + 4.0) == pytest.approx(4.0, rel=1e-9)
 
     @pytest.mark.parametrize('method', ['adaptive', 'proportional', 'maximum'])
     def test_a_short_landing_step_does_not_limit_the_growth(self, method):
