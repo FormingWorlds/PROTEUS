@@ -5,7 +5,7 @@ Which reactions decide the sulfur gases of the atmosphere, and does the choice c
 - **What is new.** The 2025 network adds 26 reactions, among them the chemistry of thioformaldehyde (H$_2$CS), and it splits C$_3$H$_4$ into its two isomers.
 - **Why CS$_2$ changes.** The reactions of H$_2$CS tie CS and CS$_2$ to methane (CH$_4$). In gas colder than about 1300 K, CO turns into CH$_4$ too slowly, so CH$_4$ stays below its equilibrium. The exact temperature depends on the pressure and the mixing. In the 2025 network CS$_2$ follows it down; in the 2024 network CS$_2$ stays in equilibrium with CO until it freezes in. Higher up, the same reactions and S + HCS → CS$_2$ + H make new CS$_2$.
 - **Why CH$_2$ changes.** The 2024 network removes CH$_2$ with NH$_2$ + CH$_2$ → NH$_3$ + CH. In cold gas its computed rate is about a million times what collisions allow. The 2025 network leaves this reaction out.
-- **How we know.** Runs with single reactions switched off show both causes. Without the reactions of H$_2$CS, the 2025 network gives the CS$_2$ of the 2024 network at 1 bar. Without NH$_3$ + CH, the 2024 network gives the CH$_2$ of the 2025 network to about 10 %, and its C$_2$H$_4$ to 1 %.
+- **How we know.** Runs with single reactions switched off show both causes. Without the reactions of H$_2$CS, the 2025 network gives the CS$_2$ of the 2024 network at 1 bar, to 3 % in both atmospheres of the table below. Without NH$_3$ + CH, the 2024 network gives the CH$_2$ of the 2025 network to about 10 %, and its C$_2$H$_4$ to 1 %.
 
 The 2025 network also makes the loss CS$_2$ + H → SH + CS 40 times faster at 1000 K. In the 2 atmospheres below this changes CS$_2$ by about 5 % or less.
 
@@ -49,6 +49,6 @@ When the condensation does start, VULCAN does not conserve a main gas that conde
 
 [The two sulfur networks of PROTEUS](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#the-two-sulfur-networks-of-proteus) in the VULCAN documentation lists the reactions, their sources and the known limits.
 
-**Known limit.** Both networks hold S + CN → N + CS, whose reverse is far too fast in cold gas. In the hot atmosphere of the table, a run of the 2025 network with this reaction turned around gave 4 % more CS$_2$ and 50 times less CN at 1 microbar.
+**Known limit.** Both networks hold S + CN → N + CS, whose reverse is far too fast in cold gas. In the hot atmosphere of the table, a run of the 2025 network with this reaction turned around gave 7 % more CS$_2$ and 50 times less CN at 1 microbar.
 
 **Where this is checked.** VULCAN tests the loss of CS$_2$ against the shock tube rate in [CS2 is lost to hydrogen at the measured rate](https://proteus-framework.org/VULCAN/Validation/chemical_rates.html#cs2-is-lost-to-hydrogen-at-the-measured-rate).
