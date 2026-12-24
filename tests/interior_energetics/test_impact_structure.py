@@ -161,9 +161,8 @@ def test_a_structure_off_the_interior_temperature_stops_the_run(
 
     def core_miss(config, hf_row, *args):
         write(config, hf_row, *args)
-        run.interior.structure_T_core = (1.0 + (miss if part == 'core' else 0.0)) * hf_row[
-            'T_cmb'
-        ]
+        T_core = (1.0 + (miss if part == 'core' else 0.0)) * hf_row['T_cmb']
+        run.interior.structure_core_table = np.array([[0.0, 1.0e13], [T_core, T_core]])
 
     monkeypatch.setattr(wrapper, 'write_melt_state', core_miss)
     mantle_miss = abs(miss) if part == 'mantle' else 0.0

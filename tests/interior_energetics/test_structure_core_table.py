@@ -181,10 +181,10 @@ def test_a_core_past_its_table_gets_one_solve_on_the_table_of_its_own_structure(
     assert tables[0][0][-1] < 0.95 * REFUSED['P_center'] < tables[1][0][-1]
     assert interior_o.zalmoxis_fail_count == refusals - 1
     assert interior_o.structure_stale is (refusals == 2)
-    if refusals == 1:  # the temperature that the second table gives at the CMB of the row
-        T_used = np.interp(row['P_cmb'], *want)
-        assert interior_o.structure_T_core == pytest.approx(T_used, rel=1e-12)
-        assert interior_o.structure_T_core > 1.02 * 4300.0
+    if refusals == 1:
+        assert interior_o.structure_core_table is tables[1]
+    else:
+        assert interior_o.structure_core_table is None
     assert row['R_int'] == pytest.approx(6.36e6 if refusals == 1 else 6.371e6, rel=1e-12)
     assert row['R_core'] == pytest.approx(ROW['R_core'], rel=1e-12)
 

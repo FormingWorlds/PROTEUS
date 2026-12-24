@@ -1173,9 +1173,10 @@ class Proteus:
 
                 restore_dissolved_target(self.config, self.hf_all)
 
-            # A helpfile older than the structure references takes its last row as the reference
+            # A helpfile older than the structure references takes its last row as the
+            # reference; a 0 in the last row alone asks for the repeat of a failed solve.
             last = self.hf_all.index[-1]
-            if not self.hf_all.iloc[-1].get('struct_ref_T_magma', 0.0) > 0:
+            if not np.any(np.asarray(self.hf_all.get('struct_ref_T_magma', 0.0)) > 0):
                 state = self.hf_all.loc[last, ['Time', 'T_magma', 'Phi_global']].to_numpy()
                 self.hf_all.loc[last, list(_STRUCT_REF_KEYS)] = state
 

@@ -358,6 +358,7 @@ def _dirs_hf_with_composition_delta():
         'T_magma': 3000.0,
         'Phi_global': 0.80,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         'gravity': 9.81,
         'M_mantle': 4.0e24,
         'H2O_kg_liquid': 8.0e21,  # / M_mantle -> w_new = 2.0e-3
@@ -857,7 +858,8 @@ def _capture_solver_kwargs(config, interior_o):
         'Time': 1100.0,
         'T_magma': 2600.0,
         'Phi_global': 0.3,
-        'R_int': 6.371e6,
+        'R_int': interior_o.radius.max(),
+        'R_core': interior_o.radius.min(),
         'gravity': 9.81,
     }
     with (
@@ -2361,6 +2363,7 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
         'T_magma': 3000.0,
         'Phi_global': 0.8,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         'gravity': 9.81,
         'M_int': 5.972e24,
     }
@@ -6402,6 +6405,7 @@ def _dtmagma_scenario():
         'T_magma': 2800.0,
         'Phi_global': 0.80,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         # a solve writes R_int and M_int; a stub solve that leaves M_int keeps this one
         'M_int': 5.972e24,
         'gravity': 9.81,
