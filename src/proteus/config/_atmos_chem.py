@@ -46,7 +46,7 @@ def valid_mode(instance, attribute, value):
 
 
 def valid_photo_on(instance, attribute, value):
-    """Refuse the sulfur networks of VULCAN without photochemistry, which VULCAN does not have."""
+    """Refuse `photo_on = false` with the sulfur networks: VULCAN has them only with photochemistry."""
     network = instance.vulcan.network
     if instance.module == 'vulcan' and network in ('SNCHO', 'SNCHO_2024') and not value:
         raise ValueError(
@@ -170,7 +170,7 @@ class Vulcan:
     use_vz : bool
         Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`.
     use_condense : bool
-        Include condensation of every gas that the selected network can condense, water included. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.
+        Include condensation of every gas that the selected network can condense: sulfur with SNCHO_2024, sulfur and water with SNCHO, none with NCHO and CHO. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.
     use_settling : bool
         Include gravitational settling of the condensate particles. Has an effect only with `use_condense`.
     r_p : float

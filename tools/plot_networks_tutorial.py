@@ -51,7 +51,9 @@ def make_profiles(run_dirs: list[Path], out_path: Path) -> Figure:
     ax.set_xlabel('Volume mixing ratio')
     ax.set_ylabel('Pressure [bar]')
     handles = [Line2D([], [], color=c, label=latexify(g)) for g, c in zip(GASES, colours)]
-    handles += [Line2D([], [], color=style_neutral(0.5), ls=s, label=n) for n, s in STYLES.items()]
+    handles += [
+        Line2D([], [], color=style_neutral(0.5), ls=s, label=n) for n, s in STYLES.items()
+    ]
     fig.legend(handles=handles, loc='outside right center', frameon=False)
     fig.savefig(out_path)
     return fig

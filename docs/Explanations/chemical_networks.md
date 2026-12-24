@@ -3,26 +3,52 @@
 Which reactions decide the sulfur gases of the atmosphere, and does the choice change the result? VULCAN has two networks for H, C, N, O and S. PROTEUS uses the one of 2025 by default (`network = "SNCHO"`) and keeps the one of 2024 as `"SNCHO_2024"`. The main gases do not depend on the choice. Carbon disulfide (CS$_2$) and hydrocarbon radicals such as CH$_2$ do.
 
 - **What is new.** The 2025 network adds 26 reactions, among them the chemistry of thioformaldehyde (H$_2$CS), and it splits C$_3$H$_4$ into its two isomers.
-- **Why CS$_2$ changes.** Hydrogen atoms destroy CS$_2$ through CS$_2$ + H → SH + CS. The 2025 network makes this 40 times faster at 1000 K, close to the rate that shock tubes measure, and the 2024 network makes it too slow. High up, the 2025 network also forms CS$_2$ from S + HCS.
+- **Why CS$_2$ changes.** The reactions of H$_2$CS tie CS and CS$_2$ to methane (CH$_4$). In gas colder than about 1300 K, CO turns into CH$_4$ too slowly, so CH$_4$ stays below its equilibrium. The exact temperature depends on the pressure and the mixing. In the 2025 network CS$_2$ follows it down; in the 2024 network CS$_2$ stays in equilibrium with CO until it freezes in. Higher up, the same reactions and S + HCS → CS$_2$ + H make new CS$_2$.
 - **Why CH$_2$ changes.** The 2024 network removes CH$_2$ with NH$_2$ + CH$_2$ → NH$_3$ + CH. In cold gas its computed rate is about a million times what collisions allow. The 2025 network leaves this reaction out.
+- **How we know.** Runs with single reactions switched off show both causes. Without the reactions of H$_2$CS, the 2025 network gives the CS$_2$ of the 2024 network at 1 bar. Without NH$_3$ + CH, the 2024 network gives the CH$_2$ of the 2025 network to about 10 %, and its C$_2$H$_4$ to 1 %.
+
+The 2025 network also makes the loss CS$_2$ + H → SH + CS 40 times faster at 1000 K. In the 2 atmospheres below this changes CS$_2$ by about 5 % or less.
 
 ## How large is the effect?
 
-Mixing ratios in two reduced atmospheres, with the 2024 → 2025 network:
+In reduced gas, CS$_2$ changes by a factor of 4 to 6. Reduced means little oxygen: IW$-$4 is an oxygen fugacity 4 log10 units below that of the iron-wüstite buffer (IW). The table gives mixing ratios in two such atmospheres, with the 2024 → 2025 network:
 
 | Atmosphere | Pressure | CS$_2$ | CH$_2$ | C$_2$H$_4$ |
 |---|---|---|---|---|
-| Hot: surface at 1424 K and 281 bar, IW$-$5 | 1 bar | 4.3 × 10$^{-6}$ → 1.0 × 10$^{-6}$ | below 10$^{-20}$ | 4.3 × 10$^{-8}$, unchanged |
+| Hot: surface at 1424 K and 281 bar, IW$-$5 | 1 bar | 4.3 × 10$^{-6}$ → 1.0 × 10$^{-6}$ | below 10$^{-20}$ | 4.3 × 10$^{-8}$ in both |
 | | 1 microbar | 4.4 × 10$^{-6}$ → 1.3 × 10$^{-6}$ | 5.9 × 10$^{-13}$ → 4.0 × 10$^{-13}$ | 1.2 × 10$^{-7}$ → 7.6 × 10$^{-8}$ |
-| Tutorial: surface at 1987 K and 105 bar, IW$-$4 | 1 bar | 2.1 × 10$^{-11}$ → 3.8 × 10$^{-12}$ | below 10$^{-20}$ | 2.1 × 10$^{-10}$, unchanged |
+| Tutorial: surface at 1987 K and 105 bar, IW$-$4 | 1 bar | 2.1 × 10$^{-11}$ → 3.8 × 10$^{-12}$ | below 10$^{-20}$ | 2.1 × 10$^{-10}$ in both |
 | | 1 microbar | 2.1 × 10$^{-11}$ → 8.3 × 10$^{-11}$ | 2.5 × 10$^{-15}$ → 1.0 × 10$^{-9}$ | 6.3 × 10$^{-9}$ → 5.0 × 10$^{-9}$ |
 
-Here IW$-$4 means an oxygen fugacity 4 log10 units below the iron-wüstite buffer. Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) makes the second one.
+Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two chemical networks](../Tutorials/chemical_networks.md) makes the second one.
 
-In oxidised gas the choice hardly matters. At IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. This comparison needs `atmos_chem.vulcan.rtol = 0.1`: with the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network.
+In oxidised gas the choice hardly matters for the stable gases. The test case is IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom:
+
+- With the default star, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of the 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
+- With the solar spectrum of the tutorial, all of them act. The same gases agree within 4 % up to 1 microbar. The radicals CH$_2$ and CH$_3$ differ more: CH$_3$ is up to 500 times lower with the 2025 network, at a mixing ratio near 10$^{-15}$.
+
+This comparison needs `atmos_chem.vulcan.rtol = 0.1`. With the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network. With 0.1 the drift is 3 % or less.
+
+## What happens to water in a cold layer?
+
+Water condenses in 2 models, one after the other. AGNI rains out the water above saturation when it solves the climate of the snapshot (`atmos_clim.agni.rainout`). VULCAN starts from the gas that is left, and its vertical mixing carries water from below into the cold layer again. With `use_condense = true` and the 2025 network, VULCAN can condense this water, but only from a model time of 10$^{10}$ s on.
+
+One column shows the size of the effect. It has 10 % water at the surface (895 K, 2.2 bar) and 202 K at 1 mbar.
+
+| State | Water at 1 mbar |
+|---|---|
+| Start, after the rain of AGNI | 0.2 %, at saturation |
+| VULCAN without condensation (2024 network), 10$^8$ s | 8.8 %, 39 times saturation |
+| VULCAN with `use_condense = true` (2025 network), 2 × 10$^8$ s | 8.8 % |
+
+Both runs stopped at the limit of 30,000 steps, before the condensation starts. So VULCAN undoes the rain of AGNI in this column.
+
+When the condensation does start, VULCAN does not conserve a main gas that condenses. It holds the gas density of each layer fixed. Where water condenses, the other gases of that layer fill the gap. Where the ice is mixed into warmer layers and evaporates, the excess gas is removed. In a test of the same column with condensation from the start, 23 % of the water was gone after 8 × 10$^5$ s, and only 2 kg m$^{-2}$ of it was ice.
 
 ## Sources and checks
 
 [The two sulfur networks of PROTEUS](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#the-two-sulfur-networks-of-proteus) in the VULCAN documentation lists the reactions, their sources and the known limits.
+
+**Known limit.** Both networks hold S + CN → N + CS, whose reverse is far too fast in cold gas. In the hot atmosphere of the table, a run of the 2025 network with this reaction turned around gave 4 % more CS$_2$ and 50 times less CN at 1 microbar.
 
 **Where this is checked.** VULCAN tests the loss of CS$_2$ against the shock tube rate in [CS2 is lost to hydrogen at the measured rate](https://proteus-framework.org/VULCAN/Validation/chemical_rates.html#cs2-is-lost-to-hydrogen-at-the-measured-rate).

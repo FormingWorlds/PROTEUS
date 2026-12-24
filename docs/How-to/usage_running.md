@@ -47,7 +47,7 @@ proteus start --resume -c <config.toml>
 PROTEUS selects the last helpfile row with readable interior and atmosphere snapshots.
 The dummy and boundary interiors need no interior snapshot.
 A dummy atmosphere needs no atmosphere snapshot.
-With automatic VULCAN chemistry, the stored chemistry results must come from the [network](usage_postprocessing.md#chemical-network-atmos_chemvulcannetwork) of the configuration; the start stops otherwise and leaves the folder as it is.
+With automatic VULCAN chemistry (`atmos_chem.mode = "offline"`), the stored chemistry results must come from the [network](usage_postprocessing.md#chemical-network-atmos_chemvulcannetwork) of the configuration; the start stops otherwise and leaves the folder as it is.
 
 ### Time step limits on resume
 

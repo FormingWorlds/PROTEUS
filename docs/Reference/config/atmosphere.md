@@ -239,7 +239,7 @@ steady-state mixing ratios from a chemical reaction network.
 | `conv_step` | int | `100` | Steady state - maximum number of solver steps the test period reaches back. Must be > 0. |
 | `use_vm_mol` | bool | `false` | Use the upwind scheme for molecular diffusion. Must be false, because VULCAN does not support it yet. |
 | `use_vz` | bool | `false` | Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`. |
-| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense, water included. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it. |
+| `use_condense` | bool | `false` | Include condensation of every gas that the selected network can condense: sulfur with SNCHO_2024, sulfur and water with SNCHO, none with NCHO and CHO. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it. |
 | `use_settling` | bool | `false` | Include gravitational settling of the condensate particles. Has an effect only with `use_condense`. |
 | `r_p` | float | `0.005` | Default radius of every condensate particle \[cm\]. Must be > 0. |
 | `runtime` | float | `1e+22` | Maximum integrated model time \[s\]. Must be > 0. |
@@ -274,7 +274,7 @@ Cross-field constraints enforced when the config file loads:
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
-- Refuse the sulfur networks of VULCAN without photochemistry, which VULCAN does not have.
+- Refuse `photo_on = false` with the sulfur networks: VULCAN has them only with photochemistry.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
 - surface_d and surface_k are each a positive number, or both 'saturation'.
 - Reject enabling this option when the dummy atmos_clim module is selected.

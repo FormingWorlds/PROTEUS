@@ -11339,7 +11339,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include condensation of every gas that the selected network can condense, water included. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.",
+      "description": "Include condensation of every gas that the selected network can condense: sulfur with SNCHO_2024, sulfur and water with SNCHO, none with NCHO and CHO. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14025,7 +14025,7 @@
         "module",
         "vulcan.network"
       ],
-      "doc": "Refuse the sulfur networks of VULCAN without photochemistry, which VULCAN does not have."
+      "doc": "Refuse `photo_on = false` with the sulfur networks: VULCAN has them only with photochemistry."
     },
     {
       "validator": "valid_aerosols_enabled",

@@ -12,7 +12,7 @@ The network is the list of gases and reactions that VULCAN solves. [Which sulfur
 - `FWL_DATA` and `RAD_DIR` set.
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
-Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
+Run the commands from the PROTEUS folder. The paths below use the default `output/` folder; with a [relocated output root](../How-to/usage_running.md#relocating-the-output-root), change them. Run the Python blocks in one Python session, in the order of the steps.
 The planet run took 66 minutes on a busy workstation and each chemistry run about 2 minutes, all on 1 thread.
 
 ## Step 1: the configuration
@@ -42,7 +42,7 @@ The output goes to `output/tutorial_chemical_networks/`.
 ## Step 3: copy the run for the second network
 
 One run folder holds the results of one network, so the 2024 network gets a copy of the run.
-The block copies the folder and writes a configuration that points to the copy:
+The block copies the folder and writes a configuration that points to the copy. `output/tutorial_networks_2024` must not exist yet:
 
 ```python
 import shutil
@@ -67,6 +67,8 @@ Run them one after the other. VULCAN writes the compiled network into its own fo
 
 Each run writes `offchem/vulcan.csv`, a table of the mixing ratios from the top of the atmosphere down, and `data/<time>_chem.nc`, which also records the network file.
 
+Before you compare, look into `offchem.log` of both folders. If it holds the warning `did not reach a settled steady state`, see [When the chemistry does not settle](../How-to/usage_postprocessing.md#when-the-chemistry-does-not-settle). Both runs print `Temperatures exceed the valid range of Gibbs free energy.`: above 2.5 × 10$^{-8}$ bar the column is colder than 200 K, where the Gibbs energies of VULCAN start. The pressures compared below lie deeper.
+
 ## Step 5: compare the gases
 
 ```python
@@ -80,8 +82,9 @@ runs = {
 
 
 def at(table, gas, bar):
-    """Mixing ratio of a gas at a pressure [bar], interpolated between the logarithms."""
-    return 10 ** np.interp(np.log10(bar * 1e5), np.log10(table['p']), np.log10(table[gas]))
+    """Mixing ratio of a gas at a pressure [bar], between the logarithms; NaN outside the column."""
+    x, xp, fp = np.log10(bar * 1e5), np.log10(table['p']), np.log10(table[gas])
+    return 10 ** np.interp(x, xp, fp, left=np.nan, right=np.nan)
 
 
 print('gas     1 bar: 2024     2025    1e-6 bar: 2024     2025')
@@ -105,8 +108,9 @@ C2H4        2.12e-10 2.12e-10          6.28e-09 4.96e-09
 
 The abundant gases agree. The rare ones do not, and each difference has a reaction behind it:
 
-- **CS$_2$ at 1 bar** falls by a factor of 6. The 2025 network exchanges CS$_2$ with SH and CS much faster, so CS$_2$ follows the falling temperature further up before it freezes in.
-- **CS$_2$ at 1 microbar** rises by a factor of 4, because the 2025 network makes it there from S + HCS.
+- **CS$_2$ at 1 bar** falls by a factor of 6. The 2025 network has reactions of thioformaldehyde (H$_2$CS) that tie CS$_2$ to methane, and methane stays below its equilibrium in gas colder than about 1300 K.
+- **CS$_2$ at 1 microbar** rises by a factor of 4. Two additions of the 2025 network make it there: the reactions of H$_2$CS and S + HCS → CS$_2$ + H.
+- **CH$_3$ at 1 microbar** falls by 30 %, because S + CH$_3$ → H$_2$CS + H uses it up. The fall is much larger at 0.2 mbar.
 - **CH$_2$ at 1 microbar** rises from 10$^{-15}$ to 10$^{-9}$. The 2024 network removes it with NH$_2$ + CH$_2$ → NH$_3$ + CH, at a rate far above what collisions allow in cold gas. The 2025 network leaves that reaction out.
 
 ## Step 6: plot the gases
@@ -124,6 +128,16 @@ The lines of H$_2$S lie on top of each other. For CS$_2$, CH$_2$ and CH$_3$ the 
 
 ## What to try next
 
-- Set `times = "all"` in both configurations to follow the difference along the cooling of the planet. Each snapshot takes one VULCAN run.
-- Set `outgas.fO2_shift_IW = 2` and run the planet again. Which gases still depend on the network in oxidised gas?
-- Ask for the 2024 network in the first run folder at another time, for example with `times = [1e3]`. PROTEUS stops and names the option that continues with the stored network.
+- **Follow the cooling.** Set `times = "all"` in both configurations and run Step 4 again. Each snapshot takes one VULCAN run.
+- **Try oxidised gas.** Copy the first configuration, give the copy a new `params.out.path`, set `outgas.fO2_shift_IW = 2` and repeat the steps with new folder names. Which gases still depend on the network? A second start in the same folder would delete the first results.
+- **Meet the check.** Set `network = "SNCHO_2024"` and `times = [1e3]` in the first configuration and run `proteus offchem`. PROTEUS stops and names the option that continues with the stored network. Set both keys back.
+
+## How to add a network
+
+A new option needs a network file that VULCAN can read, in its `thermo/` folder, and 3 entries in PROTEUS. The option `"SNCHO_2024"` shows each of them:
+
+1. `NETWORK_FILES` in `src/proteus/atmos_chem/vulcan_network.py` gives the file for each value of `photo_on`. The check of the stored results uses the same table.
+2. The validator of `network` in `src/proteus/config/_atmos_chem.py` lists the name. `valid_photo_on` refuses `photo_on = false` for a network that has no file for it.
+3. `network_settings` in `src/proteus/atmos_chem/vulcan.py` gives the elements, the gases to plot and the gases that scatter light.
+
+If the file has a condensation reaction, `CHEM_CONDENSATE_DENSITY` in `src/proteus/utils/constants.py` must hold the density of that condensate. Then run `pytest tests/atmos_chem tests/config/test_atmos_chem_validators.py` and this comparison with the new name.
