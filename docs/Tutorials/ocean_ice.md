@@ -42,8 +42,7 @@ The dummy interior has 1 temperature for the whole planet, so the planet does no
 proteus start --offline -c input/tutorials/tutorial_ocean_ice.toml
 ```
 
-The output goes to `output/tutorial_ocean_ice/`.
-On the first row with ice the log has this warning, 1 time in the run:
+The output goes to `output/tutorial_ocean_ice/`. On the first row with ice the log has this warning, and it does not come again in the same run:
 
 ```text
 Ice would form below the ocean: 1.33e+22 kg, 17.3 km thick, from 3 GPa and 431 K. PROTEUS only reports this ice: the interior, the outgassing and the heat flow do not see it.
@@ -74,13 +73,13 @@ first row with ice: 0.74 Myr, sea surface 335.8 K, ice from 3.00 GPa and 431 K, 
 last row: 1.50 Myr, sea surface 279.1 K, ice from 1.16 GPa and 309 K, 144.5 km thick
 ```
 
-The ice starts at the rock, where the pressure is highest.
-The rows are up to 0.1 Myr apart, so the first row with ice already has a thick layer.
+The ice starts at the rock.
+The pressure is highest there, and because the rows are up to 0.11 Myr apart, the first row with ice already has a thick layer.
 When the sea surface cools, the top of the ice moves up to a lower pressure and the ice becomes thicker.
 
 ## Step 4: compare the ocean and the ice
 
-The columns hold the hydrogen and the oxygen of each layer. The water of a layer is their sum:
+The columns hold the hydrogen and the oxygen of each layer, so the water of a layer is the sum of 2 columns:
 
 ```python
 ocean = h['H_kg_ocean'] + h['O_kg_ocean']
