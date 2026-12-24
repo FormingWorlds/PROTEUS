@@ -219,12 +219,14 @@ def test_the_table_request_reads_the_option_of_the_process(tmp_path, monkeypatch
     monkeypatch.setattr(zmod, 'selected_brg_entropy', fake.get_brg_entropy)
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
-    _, _, _, plain = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     marker = tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt'
-    assert marker.read_text() == plain.replace('_gen=', '_brg=debye893_gen=')
-    fake.set_brg_entropy('paleos')
-    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    assert marker.read_text() == plain
+    written = {}
+    for option in ('debye893', 'paleos'):
+        fake.set_brg_entropy(option)
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        written[option] = marker.read_text()
+    assert '_brg' not in written['paleos']
+    assert written['debye893'] == written['paleos'].replace('_gen=', '_brg=debye893_gen=')
 
 
 def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch):
