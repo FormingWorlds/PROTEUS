@@ -434,6 +434,75 @@ The radius `R_int` rises by 211 km and the pressure at the core-mantle boundary 
 At the higher pressure the same entropy gives less melt in the deep mantle, so `Phi_global` falls although the impact adds heat.
 The next row has the same radius: PROTEUS solves the structure again when the mantle has cooled or crystallised enough ([when the structure updates](../Explanations/model.md#structure-interior-coupling)).
 
+## Step 8: a mantle that holds water
+
+In Steps 1 to 7 the dissolved water does not change the density of the mantle.
+With `interior_struct.zalmoxis.dry_mantle = false` it does: Zalmoxis then puts the dissolved water into the mantle and solves the structure with it ([the dissolved mass in the structure](../Explanations/model.md#the-dissolved-mass-in-the-structure)).
+An impact is a hard case for this step, because the mantle grows and its melt fraction changes in one row, while the mass of the dissolved water stays that of the output table.
+
+The block below takes the configuration of Step 7 and changes 3 settings.
+CALLIOPE computes how much of each volatile dissolves in the melt, and the planet starts with 1000 ppm of its mass as hydrogen.
+
+```python
+cfg['params']['out']['path'] = os.path.join(out, 'zalmoxis_wet')
+cfg['outgas']['module'] = 'calliope'
+cfg['planet']['elements']['H_budget'] = 1000.0
+cfg['interior_struct']['zalmoxis']['dry_mantle'] = False
+with open(os.path.join(out, 'zalmoxis_wet.toml'), 'w') as file:
+    file.write(tomlkit.dumps(cfg))
+```
+
+```console
+proteus start --offline -c output/tutorial_remelt/zalmoxis_wet.toml > output/tutorial_remelt/zalmoxis_wet.txt 2>&1
+```
+
+The run took 42 minutes on one core of a cluster node.
+Every structure solve writes one line that compares the dissolved mass in the solved mantle with that of the output table; `0.01` means 1 %.
+Read these lines from the impact on:
+
+```python
+with open(os.path.join(out, 'zalmoxis_wet.txt')) as file:
+    lines = file.read().split('Giant impact at')[1].splitlines()
+for line in lines:
+    if 'after the impact' in line or 'Dissolved volatiles in the structure' in line:
+        print(line.split(']')[-1].strip())
+t = pd.read_csv(os.path.join(out, 'zalmoxis_wet', 'runtime_helpfile.csv'), sep=r'\s+')
+i = int(t.index[t['Time'] == 1000.0][0])
+print(
+    t.loc[[i - 1, i, i + 1], ['Time', 'M_int', 'R_int', 'H2O_kg_liquid', 'Phi_global']].to_string(
+        float_format=lambda v: f'{v:.6g}'
+    )
+)
+```
+
+On our run this printed:
+
+```text
+Dissolved volatiles in the structure: 0.06 off the booked mass at a melt share of 1.0000 (0.9433 expected)
+Dissolved volatiles in the structure: 3.4e-08 off the booked mass at a melt share of 1.0000 (1.0000 expected)
+Dissolved volatiles in the structure: 2.6e-07 off the booked mass at a melt share of 1.0000 (1.0000 expected)
+Dissolved volatiles in the structure: 0.0082 off the booked mass at a melt share of 0.9320 (0.9398 expected)
+structure after the impact, solve 1: temperature differs from the re-melted planet by 0.0099 in the mantle (mean) and 0.0019 in the core
+Dissolved volatiles in the structure: 4.1e-05 off the booked mass at a melt share of 0.9378 (0.9378 expected)
+structure after the impact, solve 2: temperature differs from the re-melted planet by 0.00099 in the mantle (mean) and 0.00012 in the core
+Dissolved volatiles in the structure: 0.0011 off the booked mass at a melt share of 0.9370 (0.9381 expected)
+Dissolved volatiles in the structure: 0.0015 off the booked mass at a melt share of 0.9367 (0.9381 expected)
+Dissolved volatiles in the structure: 0.001 off the booked mass at a melt share of 0.9367 (0.9376 expected)
+Dissolved volatiles in the structure: 0.0019 off the booked mass at a melt share of 0.9341 (0.9359 expected)
+      Time       M_int       R_int  H2O_kg_liquid  Phi_global
+24 988.036   5.958e+24 6.72559e+06    3.47505e+22    0.944734
+25    1000 6.55451e+24 6.92695e+06    3.49256e+22    0.938994
+26 1010.01 6.55001e+24 6.92695e+06    3.49234e+22    0.939328
+```
+
+The first 3 lines belong to the impact itself, whose solves take a fully molten mantle.
+Before a solve, PROTEUS estimates the molten share of the mantle from the last structure: here 0.9433.
+The solve had a molten share of 1, so its mantle held 1/0.9433 = 1.06 times the dissolved mass of the output table, and the limit is 1 %.
+PROTEUS then solved again with the molten share of that solve, and the difference is only a rounding error.
+All later solves, with the temperature of the re-melted mantle, agree within 1 % at once: the 2 after the impact and the 4 updates while the planet cools.
+
+The planet of this step has another mass of volatiles and another outgassing module than that of Step 7, so do not read the difference between the 2 radii as the effect of the water alone.
+
 ## Summary
 
 - Set `accretion.remelt = "computed"` and give each impact an `f_melt` between 0 and 1, or use `"full"` for a whole-mantle re-melt.
@@ -441,6 +510,7 @@ The next row has the same radius: PROTEUS solves the structure again when the ma
 - A partial re-melt can lower `Phi_global` when the re-melted top was already molten; read the temperature and the heat as well.
 - Accretion runs need the Aragog or the dummy interior, and a structure module other than SPIDER.
 - With the Zalmoxis structure and Aragog, the radius after an impact is that of the re-melted mantle.
+- With `dry_mantle = false`, the dissolved mass in the solved mantle agrees with the output table within 1 %, also after an impact.
 
 The validation cases are on the pages [partial giant-impact re-melt](../Validation/interior_energetics/remelt.md) and [structure after a giant impact](../Validation/interior_energetics/impact_structure.md).
 
