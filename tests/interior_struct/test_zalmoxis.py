@@ -736,6 +736,51 @@ def test_validate_zalmoxis_output_schema_skips_when_hf_row_unset(tmp_path):
     assert hf_row_no_mass['M_int'] == pytest.approx(0.0, abs=1e-12)
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('columns', 'fraction', 'usable'),
+    [
+        (5, None, True),
+        (6, 1.0, True),
+        (6, 0.9, True),
+        (4, None, False),
+        (7, 0.9, False),
+        (6, 0.0, False),
+        (6, -0.1, False),
+        (6, 1.0000001, False),
+        (6, float('nan'), False),
+        (6, float('inf'), False),
+    ],
+)
+def test_the_mesh_file_has_5_columns_or_a_silicate_fraction(
+    tmp_path, columns, fraction, usable
+):
+    """Both readers take a file of 5 columns and one with a silicate mass fraction in (0, 1] in
+    column 6, and refuse every other shape and fraction, also on a single node."""
+    from proteus.interior_struct.zalmoxis import (
+        validate_zalmoxis_output_schema,
+        zalmoxis_mesh_gaps,
+    )
+
+    path = tmp_path / 'zalmoxis_output.dat'
+    r_top, mantle = _write_synthetic_zalmoxis_output(str(path))
+    rows = np.loadtxt(path)
+    data = np.column_stack([rows, np.full((len(rows), 2), 0.95)])[:, :columns]
+    if fraction is not None:
+        data[40, 5] = fraction
+    np.savetxt(path, data, fmt='%.17e')
+    row = {'R_int': r_top, 'R_core': rows[0, 0], 'M_int': mantle + 1.94e24, 'M_core': 1.94e24}
+
+    if usable:
+        validate_zalmoxis_output_schema(str(path), row)
+        assert zalmoxis_mesh_gaps(str(path), row)[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
+    else:
+        assert zalmoxis_mesh_gaps(str(path), row) is None
+        with pytest.raises(RuntimeError, match='unexpected shape|silicate mass fraction'):
+            validate_zalmoxis_output_schema(str(path), row)
+
+
 def _write_mesh_bounds(path, r_first, r_last, n=6):
     """Write a 5-column mesh file whose radius runs from r_first to r_last."""
     r = np.linspace(r_first, r_last, n)
@@ -3655,6 +3700,55 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path,
     # Structure scalars from the converged solve stay bounded either way.
     assert 0.0 < hf_row['M_core'] < hf_row['M_int']
     assert 0.0 < cmb_radius < hf_row['R_int']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('species', [(), ('H2O',), ('H2O', 'H2')], ids=['dry', 'water', 'both'])
+def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
+    tmp_path, monkeypatch, species
+):
+    """Column 6 of the mesh file is the silicate fraction of the mixture whose density the
+    solve takes, at the pressure and temperature of the row; a dry mantle gives 1. The last
+    row, a padded node with P = 0, is taken at the surface pressure."""
+    from zalmoxis.mixing import compute_melt_fraction, parse_layer_components
+
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    model = _plausible_model_results()
+    model['temperature'] = np.linspace(6500.0, 3000.0, len(model['radii']))
+    model['pressure'][-1] = 0.0
+    row = {'M_mantle': 4.0e24, 'Phi_global': 0.8}
+    row |= {f'{s}_kg_liquid': m for s, m in zip(species, (1.6e23, 3.2e22))}
+    row |= {f'{s}_kg_solid': m for s, m in zip(species, (2.0e21, 1.0e20))}
+    curves = (lambda P: 2500.0 if P > 0 else 0.0, lambda P: 5000.0 if P > 0 else 1.0)
+    monkeypatch.setattr(
+        zalmoxis_wrapper, 'load_zalmoxis_solidus_liquidus_functions', lambda *a: curves
+    )
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        None,
+        None,
+        main_results=model,
+        dry_mantle=not species,
+        hf_extra=row,
+        real_melting_curves=True,
+    )
+    data = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
+    assert data.shape[1] == 6
+    profile = main_mock.call_args.kwargs['volatile_profile']
+    if not species:
+        assert profile is None
+        np.testing.assert_array_equal(data[:, 5], 1.0)
+        return
+    mixture = parse_layer_components(main_mock.call_args.args[0]['layer_eos_config']['mantle'])
+    assert len(mixture.components) == 1 + len(species)
+    phi = [compute_melt_fraction(max(P, 1e5), T, *curves) for P, T in data[:, [1, 4]]]
+    expected = [profile.apply_to_mixture(mixture, x)[0] for x in phi]
+    np.testing.assert_allclose(data[:, 5], expected, rtol=0, atol=1e-12)
+    assert 0.0 < phi[-1] < 0.5 < phi[0] == 1.0  # the rows span melt and mush
+    assert data[-1, 5] - data[0, 5] > 0.02
 
 
 def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, monkeypatch):
