@@ -201,7 +201,7 @@ The last 2 columns are 0 without escape and for every other escape rate. Where t
 - **Slow losers lose their gas too fast, by up to 2 orders of magnitude.** The limit adds the power of the star and of the interior. But starlight does not reach the deepest layers, and only the interior can lift the gas there. In the sub-Neptune of Tang et al. (2024)[^cite-tang2024] the interior pays for a rate 28 to 186 times below the one that starlight pays for. Compare `esc_rate_total` with `esc_limit_interior` to find such a planet: a rate far above the column rests on the starlight.
 - **The heat for the lift stays in the interior.** The interior cools by the flux that it radiates, and the limit counts the same heat for the lift again. The planet therefore stays hot for too long.
 
-**Where this is checked.** [Boil-off stops at the power at hand](../Validation/escape/energy.md#boil-off-stops-at-the-power-at-hand).
+**Where this is checked.** [Boil-off stops at the power at hand](../Validation/escape/energy.md#boil-off-stops-at-the-power-at-hand) and [a coupled run loses its gas over decades](../Validation/escape/energy.md#a-coupled-run-loses-its-gas-over-decades).
 
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
