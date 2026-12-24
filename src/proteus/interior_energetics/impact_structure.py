@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Relative rms difference of the structure and interior temperatures that needs no new solve.
+# Mean relative difference of the structure and interior temperatures that needs no new solve.
 IMPACT_T_RTOL = 5.0e-3
 
 # Largest number of structure solves after one impact, besides the solve that adds its mass.
@@ -106,14 +106,16 @@ def follow_structure(dirs: dict, config: Config, hf_row: dict, interior_o: Inter
 
 
 def temperature_misfit(outdir: str, interior_o: Interior_t) -> float:
-    """Relative rms difference [1] of the structure temperature and the cell temperature.
+    """Mean relative difference [1] of the structure temperature and the cell temperature.
 
-    The mean is weighted with the mass of the cells.
+    The mean of the absolute difference, weighted with the mass of the cells. The temperature
+    jumps at the melt front of a partial re-melt, where the levels of the structure cannot
+    follow it; an rms would count this one cell as much as all others together.
     """
     radius, temp = np.loadtxt(mesh_path(outdir), usecols=(0, 4), unpack=True)
     middle = 0.5 * (interior_o.radius[:-1] + interior_o.radius[1:])
     miss = np.interp(middle, radius, temp) / interior_o.temp - 1.0
-    return float(np.sqrt(np.average(miss**2, weights=interior_o.mass)))
+    return float(np.average(np.abs(miss), weights=interior_o.mass))
 
 
 def settle_structure_after_impact(
@@ -165,7 +167,7 @@ def settle_structure_after_impact(
         misfit = temperature_misfit(dirs['output'], interior_o)
         log.info(
             '    structure after the impact: %d new solve(s), temperature differs from the '
-            're-melted mantle by %.2g (rms)',
+            're-melted mantle by %.2g (mean)',
             n_solve,
             misfit,
         )
@@ -182,6 +184,6 @@ def settle_structure_after_impact(
     UpdateStatusfile(dirs, 21)
     raise RuntimeError(
         f'The structure after the impact at t = {hf_row["Time"]:.4e} yr does not take the '
-        f'temperature of the re-melted mantle: {misfit:.2g} (rms) after {n_solve} solves, '
+        f'temperature of the re-melted mantle: {misfit:.2g} (mean) after {n_solve} solves, '
         f'limit {IMPACT_T_RTOL:.2g}'
     )

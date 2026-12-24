@@ -166,9 +166,10 @@ def test_a_structure_file_that_does_not_fit_the_row_is_refused(tmp_path, case, e
 
 
 @pytest.mark.physics_invariant
-def test_the_misfit_is_the_mass_weighted_rms_of_the_relative_difference(tmp_path):
-    """Two cells with 3 and 1 parts of the mass, 1 % and 5 % colder than the structure at
-    3000 K: rms sqrt((3 x 0.01^2 + 0.05^2) / 4), not the plain mean of the two."""
+def test_the_misfit_is_the_mass_weighted_mean_of_the_absolute_difference(tmp_path):
+    """Two cells with 3 and 1 parts of the mass, 1 % colder and 5 % hotter than the structure at
+    3000 K: (3 x 0.01 + 0.05) / 4 = 0.02. The signed mean, -0.005, and the plain mean of the
+    two, 0.03, fall outside."""
     (tmp_path / 'data').mkdir()
     table, _ = structure(3.5e6, 7.0e6, 6000.0, 4100.0)
     table[:, 4] = 3000.0
@@ -176,13 +177,32 @@ def test_the_misfit_is_the_mass_weighted_rms_of_the_relative_difference(tmp_path
     state = SimpleNamespace(
         radius=np.array([3.5e6, 6.0e6, 7.0e6]),
         mass=np.array([3.0, 1.0]),
-        temp=3000.0 / np.array([1.01, 1.05]),
+        temp=3000.0 / np.array([1.01, 0.95]),
     )
-    misfit = im.temperature_misfit(str(tmp_path), state)
-    assert misfit == pytest.approx(np.sqrt((3 * 0.01**2 + 0.05**2) / 4), rel=1e-12)
-    assert abs(misfit - np.sqrt((0.01**2 + 0.05**2) / 2)) > 5e-3
+    assert im.temperature_misfit(str(tmp_path), state) == pytest.approx(0.02, rel=1e-12)
     state.temp = np.array([3000.0, 3000.0])
     assert im.temperature_misfit(str(tmp_path), state) == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_the_cell_at_the_melt_front_asks_for_no_new_solve(tmp_path):
+    """1 of 79 cells of equal mass, at the jump of the temperature, is 10 % off: the misfit is
+    0.10 / 79 = 0.0013, below the limit. An rms, 0.10 / sqrt(79) = 0.011, exceeds the limit, and
+    more solves do not remove it. A miss of 1 % in every cell asks for a solve."""
+    (tmp_path / 'data').mkdir()
+    table, _ = structure(3.5e6, 7.0e6, 6000.0, 4100.0)
+    table[:, 4] = 3000.0
+    write_structure(tmp_path, table)
+    miss = np.zeros(79)
+    miss[70] = 0.10
+    state = SimpleNamespace(
+        radius=np.linspace(3.5e6, 7.0e6, 80), mass=np.ones(79), temp=3000.0 / (1.0 + miss)
+    )
+    misfit = im.temperature_misfit(str(tmp_path), state)
+    assert misfit == pytest.approx(0.10 / 79, rel=1e-9)
+    assert misfit < im.IMPACT_T_RTOL < 0.10 / np.sqrt(79)
+    state.temp = np.full(79, 3000.0 / 1.01)
+    assert im.temperature_misfit(str(tmp_path), state) > im.IMPACT_T_RTOL
 
 
 @pytest.mark.parametrize(
