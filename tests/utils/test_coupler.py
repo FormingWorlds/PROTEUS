@@ -6286,9 +6286,12 @@ def fwl_io_current(monkeypatch):
 
 @pytest.fixture
 def vulcan_with_networks(tmp_path_factory, monkeypatch):
-    """A VULCAN whose thermo folder holds the network file, for a start check not about it."""
+    """A VULCAN whose thermo folder holds the network files, for a start check not about them."""
+    from proteus.atmos_chem.vulcan_network import NETWORK_FILES
+
     thermo = tmp_path_factory.mktemp('thermo')
-    (thermo / 'CHO_photo_network.txt').touch()
+    for name in NETWORK_FILES.values():
+        (thermo / name).touch()
     paths = types.SimpleNamespace(THERMO_DIR=str(thermo))
     monkeypatch.setitem(sys.modules, 'vulcan', types.SimpleNamespace(paths=paths))
     monkeypatch.setitem(sys.modules, 'vulcan.paths', paths)
@@ -6533,12 +6536,14 @@ def test_vulcan_problem_reads_a_real_config_in_every_mode(mode):
 @pytest.mark.parametrize('has_network', [False, True])
 @pytest.mark.usefixtures('vulcan_with_networks')
 def test_vulcan_problem_names_the_clone_install_without_network_files(has_network):
-    """A VULCAN at its floor but without its thermo data (the PyPI wheel) fails the start
-    check with the network path and tools/get_vulcan.sh; with the data it passes."""
+    """A VULCAN without the network file that the config selects (the PyPI wheel, or a clone
+    older than the file) fails the start check with the path and tools/get_vulcan.sh, before
+    the evolution runs; with the file it passes."""
     from proteus.doctor import PASS
     from proteus.utils.coupler import vulcan_problem
 
-    network = os.path.join(sys.modules['vulcan.paths'].THERMO_DIR, 'CHO_photo_network.txt')
+    thermo = sys.modules['vulcan.paths'].THERMO_DIR
+    network = os.path.join(thermo, 'SNCHO_photo_network_2025.txt')  # the default
     if not has_network:
         os.remove(network)
     config = MagicMock()

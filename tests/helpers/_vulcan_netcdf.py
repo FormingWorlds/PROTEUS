@@ -78,3 +78,11 @@ def write_vulcan_netcdf(
                 list(atom_loss), dtype=object
             )
             put('atom_loss', ('atom',), list(atom_loss.values()))
+
+
+def write_network_result(path, network: str | None) -> None:
+    """Write a two-gas result whose record is the path of `network`, or without a record."""
+    layers = vulcan_layers()
+    x_gas = np.full((len(layers['p']), 2), 0.5)
+    record = network and f'/any/install/VULCAN/thermo/{network}'
+    write_vulcan_netcdf(str(path), layers, ['H2', 'H2O'], x_gas, network=record)

@@ -11,7 +11,6 @@ import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import numpy as np
 import pytest
 
 from proteus.atmos_chem.vulcan_network import (
@@ -20,7 +19,7 @@ from proteus.atmos_chem.vulcan_network import (
     stored_networks,
 )
 from proteus.utils import archive
-from tests.helpers._vulcan_netcdf import vulcan_layers, write_vulcan_netcdf
+from tests.helpers._vulcan_netcdf import write_network_result
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -38,10 +37,7 @@ def _config(network='SNCHO', photo_on=True):
 def _store(data_dir, name, network):
     """Write a VULCAN result called `name` whose record is the path of `network`, or none."""
     data_dir.mkdir(exist_ok=True)
-    layers = vulcan_layers()
-    x_gas = np.full((len(layers['p']), 2), 0.5)
-    record = network and f'/any/install/VULCAN/thermo/{network}'
-    write_vulcan_netcdf(str(data_dir / name), layers, ['H2', 'H2O'], x_gas, network=record)
+    write_network_result(data_dir / name, network)
 
 
 def test_each_sulfur_option_selects_its_own_file():
@@ -98,6 +94,7 @@ def test_a_result_of_another_network_stops_and_names_the_option(
         assert str(data / '100p000_chem.nc') in text
         assert (record or OLD) in text
         assert ('names no network' in text) is (record is None)
+        assert ('`proteus extract-archives`' in text) is archived
     assert sorted(p.name for p in data.iterdir()) == before
 
 
@@ -108,7 +105,7 @@ def test_a_file_of_no_option_asks_to_move_the_results(tmp_path):
     with pytest.raises(ValueError, match='my_network.txt.*No option selects that file') as err:
         check_stored_networks(_config(), str(tmp_path / 'data'))
     assert 'atmos_chem.vulcan.network' not in str(err.value)
-    assert 'move the 1 _chem.nc file(s)' in str(err.value)
+    assert 'the 1 _chem.nc file(s) of other networks' in str(err.value)
 
 
 def test_a_loose_result_counts_before_its_archived_copy(tmp_path):
@@ -125,44 +122,62 @@ def test_a_loose_result_counts_before_its_archived_copy(tmp_path):
     check_stored_networks(_config(), str(data))
 
 
+@pytest.mark.parametrize('archived', [False, True], ids=['loose', 'archived'])
+def test_a_damaged_result_can_be_computed_again(tmp_path, archived):
+    """A result that is cut off, as after a full disk, is not opened when the caller replaces
+    it, so the new calculation can start. A damaged result that stays still stops the check."""
+    data = tmp_path / 'data'
+    _store(data, '250p000_chem.nc', NEW)
+    (data / '10p000_chem.nc').write_bytes((data / '250p000_chem.nc').read_bytes()[:100])
+    if archived:
+        archive.create(str(data))
+
+    check_stored_networks(_config(), str(data), replaced=[10.0])
+    with pytest.raises(OSError, match='NetCDF'):
+        check_stored_networks(_config(), str(data), replaced=[250.0])
+
+
 def test_the_check_stops_exactly_for_a_kept_result_of_another_network():
     """Over any set of stored results, times computed again and options, the check stops when a
-    result that stays comes from another file than the selected one. The option it names then
-    passes for that result, so following the message continues the run."""
+    result that stays comes from another file than the selected one. When the results that stay
+    come from one file of an option, the message names that option and it passes; else it names
+    none, so no advice leads from one refusal to the next."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
-    times = [1.0, 12.32, 500.0, 1.0e6]
+    names = {1.0: '1p000', 12.32: '12p320', 500.0: '500p000', 1.0e6: '1000000p000'}
+    times = st.sampled_from(list(names))
     records = st.sampled_from([*NETWORK_FILES.values(), None, 'my_network.txt'])
 
     @hypothesis.settings(derandomize=True, deadline=None, max_examples=200)
     @hypothesis.given(
-        stored=st.dictionaries(st.sampled_from(times), records),
-        replaced=st.sets(st.sampled_from(times)),
+        stored=st.dictionaries(times, records),
+        replaced=st.sets(times),
         key=st.sampled_from(sorted(NETWORK_FILES)),
     )
     def check(stored, replaced, key):
-        names = {1.0: '1p000', 12.32: '12p320', 500.0: '500p000', 1.0e6: '1000000p000'}
-        files = {f'{names[t]}_chem.nc': record for t, record in sorted(stored.items())}
-        other = [
-            f'{names[t]}_chem.nc'
+        kept = {
+            f'{names[t]}_chem.nc': record
             for t, record in sorted(stored.items())
-            if t not in replaced and (record or OLD) != NETWORK_FILES[key]
-        ]
+            if t not in replaced
+        }
+        other = [n for n, record in kept.items() if (record or OLD) != NETWORK_FILES[key]]
         with patch(
-            'proteus.atmos_chem.vulcan_network.stored_networks', return_value=files
+            'proteus.atmos_chem.vulcan_network.stored_networks', return_value=kept
         ) as reader:
-            try:
+            if not other:
                 check_stored_networks(_config(*key), 'data', replaced)
-                message = None
-            except ValueError as exc:
-                message = str(exc)
-            assert (message is not None) is bool(other)
-            assert not other or f'move the {len(other)} _chem.nc file(s)' in message
-            named = message and re.search(r"network = '(\w+)' and \S+ = (true|false)", message)
-            if named:
-                first = re.search(r'data/(\S+_chem.nc)', message)[1]
-                assert first == other[0]
-                reader.return_value = {first: files[first]}
-                check_stored_networks(_config(named[1], named[2] == 'true'), 'data')
+            else:
+                with pytest.raises(ValueError, match=f'data/{other[0]} ') as err:
+                    check_stored_networks(_config(*key), 'data', replaced)
+                text = str(err.value)
+                assert f'the {len(other)} _chem.nc file(s) of other networks' in text
+                named = re.search(r"network = '(\w+)' and \S+ = (true|false)", text)
+                networks = {record or OLD for record in kept.values()}
+                if len(networks) == 1 and networks <= set(NETWORK_FILES.values()):
+                    check_stored_networks(_config(named[1], named[2] == 'true'), 'data')
+                else:
+                    assert named is None
+            skipped = {f'{names[t]}_chem.nc' for t in replaced}
+            assert set(reader.call_args_list[0].kwargs['skip']) == skipped
 
     check()

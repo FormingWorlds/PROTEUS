@@ -36,8 +36,10 @@ import pytest
 
 from proteus.atmos_chem.common import chem_csv_name
 from proteus.atmos_chem.dummy import _ALL_SPECIES
+from proteus.atmos_chem.vulcan_network import stored_networks
 from proteus.atmos_chem.wrapper import run_chemistry
-from tests.helpers._vulcan_netcdf import vulcan_layers, write_vulcan_netcdf
+from proteus.utils.helper import format_subyear_time
+from tests.helpers._vulcan_netcdf import write_network_result
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -205,16 +207,8 @@ def test_run_chemistry_keeps_the_results_of_one_network_in_a_run_folder(tmp_path
     """A stored result of the 2024 network at 10 yr stops a call with the 2025 network at
     250 yr, before offchem is cleared or VULCAN runs; the same call at 10 and 250 yr
     replaces that result, so it runs both times."""
-    layers = vulcan_layers()
-    x_gas = np.full((len(layers['p']), 2), 0.5)
     (tmp_path / 'data').mkdir()
-    write_vulcan_netcdf(
-        str(tmp_path / 'data' / '10p000_chem.nc'),
-        layers,
-        ['H2', 'H2O'],
-        x_gas,
-        network='/any/install/VULCAN/thermo/SNCHO_photo_network.txt',
-    )
+    write_network_result(tmp_path / 'data' / '10p000_chem.nc', 'SNCHO_photo_network.txt')
     old = tmp_path / 'offchem' / 'vulcan_10p000.csv'
     old.parent.mkdir()
     old.write_text('x')
@@ -231,6 +225,40 @@ def test_run_chemistry_keeps_the_results_of_one_network_in_a_run_folder(tmp_path
         run_chemistry(_dirs(tmp_path), _make_config('vulcan', [10.0, 250.0]), hf_all)
 
     assert [time for time, _ in calls] == [10.0, 250.0]
+
+
+def test_the_same_call_finishes_a_change_of_network_that_failed_half_way(tmp_path):
+    """A change from the 2024 to the 2025 network at 10 and 250 yr fails at 250 yr, so the
+    folder holds both networks. A call at another time then stops and names no option, since
+    none fits both results; the first call again replaces them all."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ('10p000_chem.nc', '250p000_chem.nc'):
+        write_network_result(data / name, 'SNCHO_photo_network.txt')
+    fail_at = [250.0]
+    run, _ = _fake_backend(tmp_path, fail_at)
+
+    def run_vulcan(dirs, config, row, network_compiled):
+        if not run(dirs, config, row):
+            return False
+        name = f'{format_subyear_time(row["Time"])}_chem.nc'
+        write_network_result(data / name, 'SNCHO_photo_network_2025.txt')
+        return True
+
+    def call(*times):
+        run_chemistry(_dirs(tmp_path), _make_config('vulcan', list(times)), hf_all)
+
+    hf_all = _helpfile([0.0, 10.0, 100.0, 250.0])
+    with patch('proteus.atmos_chem.vulcan.run_vulcan', side_effect=run_vulcan):
+        with pytest.raises(RuntimeError, match='failed at t=2.500e'):
+            call(10.0, 250.0)
+        assert len(set(stored_networks(str(data)).values())) == 2
+        with pytest.raises(ValueError, match='from 2 networks') as err:
+            call(100.0)
+        assert 'network = ' not in str(err.value)
+        fail_at.clear()
+        call(10.0, 250.0)
+    assert set(stored_networks(str(data)).values()) == {'SNCHO_photo_network_2025.txt'}
 
 
 def test_run_chemistry_failed_snapshot_stops_the_sequence(tmp_path):

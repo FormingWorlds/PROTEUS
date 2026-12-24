@@ -149,7 +149,7 @@ def test_atmos_chem_network_accepts_four_names_and_nothing_else():
                 AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
 
     check()
-    assert Vulcan().network == 'SNCHO'
+    assert (Vulcan().network, Vulcan().use_condense) == ('SNCHO', False)
 
 
 @pytest.mark.unit

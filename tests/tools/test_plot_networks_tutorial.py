@@ -8,7 +8,9 @@ tool reads. The figure is drawn on the Agg backend and its axes are read back.
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
+from unittest.mock import patch
 
 import matplotlib
 
@@ -59,13 +61,16 @@ def test_profiles_draw_each_gas_dashed_for_2024_and_solid_for_2025(runs, tmp_pat
         np.testing.assert_allclose(a.get_ydata(), [1e-6, 1e-3, 1.0], rtol=1e-6)
     assert ax.yaxis_inverted()
     labels = [text.get_text() for text in fig.legends[0].get_texts()]
-    assert labels[-2:] == ['network of 2024', 'network of 2025'] and len(labels) == 6
+    assert labels[-2:] == ['network of 2024', 'network of 2025']
+    assert [re.sub('[^A-Z0-9]', '', gas) for gas in labels[:-2]] == ['H2S', 'CS2', 'CH3', 'CH2']
 
 
 def test_command_line_writes_the_named_figure(runs, tmp_path, capsys):
     """The command draws the 2 folders in the given order into the named file."""
     out = tmp_path / 'figure.png'
-    tool.main([str(runs[0]), str(runs[1]), '--output', str(out)])
+    with patch.object(tool, 'make_profiles', wraps=tool.make_profiles) as draw:
+        tool.main([str(runs[0]), str(runs[1]), '--output', str(out)])
 
+    draw.assert_called_once_with([runs[0], runs[1]], out)
     assert out.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
     assert str(out) in capsys.readouterr().out

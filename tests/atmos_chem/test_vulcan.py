@@ -1554,6 +1554,25 @@ def test_run_vulcan_hands_the_snapshot_climate_to_vulcan_when_coupled(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('coupled', [False, True], ids=['uncoupled', 'coupled'])
+def test_an_uncoupled_result_removes_the_coupled_climate_of_an_earlier_one(tmp_path, coupled):
+    """The climate in data/<time>_chematm.nc belongs to the composition it was solved with, so
+    an uncoupled result at the same time removes it. The climate at another time stays, as does
+    the file of a coupled run, which SnapshotClimate writes."""
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.couple_agni = coupled
+    (tmp_path / 'data').mkdir()
+    climate, other = (tmp_path / 'data' / f'{t}p000_chematm.nc' for t in (700, 100))
+    climate.write_text('climate of an earlier result')
+    other.write_text('climate at another time')
+    with patch('proteus.atmos_chem.vulcan_agni.SnapshotClimate'):
+        result, _, _ = _run(tmp_path, config, _make_mock_hf_row(year=700.0))
+
+    assert result is True
+    assert (climate.exists(), other.exists()) == (coupled, True)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'coupled, runtime, dt_max',
     [(True, 1e22, 1e11), (True, 1e14, 1e10), (False, 1e22, 1e18)],
