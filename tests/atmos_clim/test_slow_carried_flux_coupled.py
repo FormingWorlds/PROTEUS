@@ -67,6 +67,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     the third filled column since the last converged row."""
     from proteus import Proteus
     from proteus.atmos_clim import agni as A
+    from proteus.atmos_clim.wrapper import ATMOS_REJECTED_CARRY_MAX
     from proteus.interior_energetics.aragog import AragogRunner
     from proteus.utils.coupler import ReadHelpfileFromCSV
     from proteus.utils.data import download_phoenix
@@ -167,7 +168,11 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
 
     filled = [r for r in FILLED_LOOPS if r < len(rows)]
     carried = np.flatnonzero(rows['atm_fluxes_carried'] == 1).tolist()
-    assert set(filled) <= set(carried)  # any other carried row is a solve that AGNI rejected
+    # the other carried rows: the first 3 solves in a row that AGNI rejected, after a converged one
+    first = np.flatnonzero(converged)[0]
+    streak = rows['atm_levels_stale'].to_numpy()
+    rejected = ~converged & (streak <= ATMOS_REJECTED_CARRY_MAX) & (rows.index > first)
+    assert carried == sorted(set(filled) | set(np.flatnonzero(rejected).tolist()))
     assert np.all(np.isfinite(rows['F_atm']) & (rows['F_atm'] > 0.0))
     dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
@@ -175,12 +180,6 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         assert rows.at[r, 'atm_converged'] == -1
         assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
         assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in filled)
-        # the hold: the step after a carried row does not grow beyond the larger of the
-        # previous step and the step floor
-        if r < len(dt):
-            dt_cfg = p.config.params.dt
-            floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
-            assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
     log_text = (out / 'proteus_00.log').read_text()
     assert not errors, f'Aragog calls that failed: {errors}'
@@ -190,7 +189,15 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     reads = {r: last[r + 1] for r in range(len(rows))}
     held = [r for r, intent in reads.items() if intent.startswith('hold')]
     assert held and set(held) <= set(carried)  # holds occur, and only on carried rows
-    assert all(reads[r].startswith(('hold', 'slow down')) for r in carried)
+    # the static and the initial steps at the start of the run read no fluxes; after them, the
+    # step after a carried row is at most the larger of the previous step and the step floor
+    adaptive = [r for r in carried if not reads[r].startswith(('static', 'initial'))]
+    assert set(filled) <= set(adaptive)
+    assert all(reads[r].startswith(('hold', 'slow down')) for r in adaptive)
+    dt_cfg = p.config.params.dt
+    for r in (r for r in adaptive if r < len(dt)):
+        floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
+        assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # the planet cools on every row from the converged row before the first filled one
     T_magma = rows['T_magma'].to_numpy()
     assert np.all(np.diff(T_magma[FILLED_LOOPS[0] - 1 :]) < 0.0)

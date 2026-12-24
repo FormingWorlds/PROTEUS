@@ -336,7 +336,9 @@ by tracking consecutive iterations where:
 
 - The atmosphere solver did not converge
 - The interior state has not changed (within machine precision)
-- The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$)
+- The atmospheric flux is unchanged (relative tolerance $< 10^{-6}$). A rejected row that
+  [takes the flux of the last converged solve](#what-a-rejected-row-takes) repeats this flux by
+  itself, so it does not count
 
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
@@ -432,16 +434,20 @@ For an unusable column:
 
 A solve that ends at the iteration limit can miss the net flux at the top by a factor of
 2 and more, also when its column passes the check above. The interior would then lose heat at a
-wrong rate for a whole step. So a rejected column takes the fluxes and the surface of the
-last converged solve too, with 4 exceptions, in which it keeps its own:
+wrong rate for a whole step. So a rejected column takes the fluxes of the last converged
+solve too, with the surface by the rule above. It keeps its own fluxes and surface in 5 cases:
 
-- **after 3 rejected solves in a row** (`ATMOS_REJECTED_CARRY_MAX`), because the state can
-  have moved too far from the last converged one;
+- **after 3 solves in a row without convergence** (`ATMOS_REJECTED_CARRY_MAX`; a solve with an
+  unusable column counts too), because the state can have moved too far from the last
+  converged one;
 - **before the first converged solve** of a run;
 - **after a giant impact**, until a solve converges again, because the stored fluxes belong to
   the colder planet before the impact;
-- **under a live lid**. In 1 step, a lid that grows can cut the heat that reaches the surface
-  by orders of magnitude, and the last converged flux is then far above what the lid carries.
+- **under a live lid, and when the last converged solve had one that is gone**. In 1 step, a
+  lid can change the heat that reaches the surface by orders of magnitude, and the last
+  converged flux is then far from what the new surface passes;
+- **when the scaling of the star has changed** (`star.bol_scale`), because the stored fluxes
+  belong to another starlight.
 
 A rejected row does not count towards the stop with status 22 at the third unusable column.
 
@@ -469,6 +475,9 @@ run. A rejected row that keeps its own fluxes is treated like a converged one.
 - Where the solve missed only the convergence limit, its own flux can be closer than the
   carried one. In 90 rejected solves of stored runs, this held for 34 of the 79 carried
   rows. The largest error was 12 % for a carried flux and 590 % for an own flux.
+- The carried fluxes belong to the starlight of the recorded solve. The slow change of the
+  star since then is not in them, so $F_\mathrm{atm}$ can miss the difference in absorbed
+  light, 7 % of $F_\mathrm{atm}$ in one stored row.
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve

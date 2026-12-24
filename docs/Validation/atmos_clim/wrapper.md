@@ -55,7 +55,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 ## A solve that did not converge writes a flux close to its converged neighbours
 
-**Why this check exists.** AGNI finds the temperature profile by iteration. When it reaches the iteration limit in all 3 attempts, PROTEUS rejects the solve. The column can still look usable, with a net flux at the top that is far from balance. In 1 stored run of a planet that cools at 16 W m$^{-2}$, 3 rejected solves gave about 7 W m$^{-2}$, and the interior lost heat at less than half of the true rate in the next step.
+**Why this check exists.** AGNI finds the temperature profile by iteration. When it reaches the iteration limit in all 3 attempts, PROTEUS rejects the solve. The column can still look usable, with a net flux at the top that is far from balance. In 1 stored run of a planet that cools at 16 W m$^{-2}$, 3 rejected solves gave about 7 W m$^{-2}$, and in the next step the interior lost heat at less than half of the rate that the converged rows on both sides give.
 
 **What it tests.** The data are the rows around 90 rejected solves of 26 stored runs: the last converged row, the rejected rows, and the next converged row. These runs kept the own flux of each rejected solve, so the file holds that flux. The test gives the rows to `run_atmosphere` in their order, with the stored output in place of the AGNI call, and reads the $F_\mathrm{atm}$ that PROTEUS writes. That is the flux of the last converged solve for the first 3 rejected solves in a row, and the own flux after that.
 
@@ -67,6 +67,8 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 ![Error of the written flux against the error of the own flux for 90 rejected solves](../../assets/validation/atmos_clim_rejected_solve_flux_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** Each circle is 1 rejected solve. The x-axis is the error of its own flux and the y-axis the error of the flux that PROTEUS writes, both on a log scale. A pass means that every circle lies below the dashed line at 0.15. Circles below the dotted line are solves where the carried flux is closer than the own one. The circles on the right are the reason for the rule: 25 own fluxes are off by more than 0.25, the largest by 5.9. Circles above the dotted line are the cost: there the own flux was closer, and the carried flux is off by up to 0.12. Circles on the line kept their own flux, as the fourth or a later rejected solve in a row, or have 2 equal errors.
+
+**Known limit.** Only 3 of the 90 solves are the third in a row, so these data do not set the limit of 3 sharply: the largest error is 10 % when only 2 solves in a row take the carried flux, 12 % with 3, and 18 % with 4.
 
 ??? info "Test details"
     - Reference: linear interpolation in time between the converged rows on both sides (`tests/data/atmos_clim/rejected_solves.csv`).
