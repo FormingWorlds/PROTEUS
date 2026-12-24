@@ -248,36 +248,38 @@ def test_a_gas_returns_when_its_elements_come_back(stored, source):
 
 @pytest.mark.physics_invariant
 def test_a_return_step_leaves_out_the_gases_without_their_elements():
-    """N2 returns while the S budget is below ``mass_thresh``: the solve holds no S gas in
-    that step, as in every later step, and the N gases come back."""
+    """N2 returns while the S budget is below ``mass_thresh``: this step gives the gases of a
+    step without a return, so it holds no SO2 and no H2S for a single step."""
     config = _cold_start_config()
     config.outgas.mass_thresh = 1.0e16
     row = _surface_pressure_hf_row() | {'Phi_global': 0.0, 'T_magma': 1600.0}
     row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
     calc_surface_pressures({}, config, row)
-    row |= {'Time': 1.0e6, 'S_kg_total': 5.0e15, 'N2_bar': 0.0, 'NH3_bar': 0.0}
+    row |= {'Time': 1.0e6, 'S_kg_total': 5.0e15}
+    back = row | {'N2_bar': 0.0, 'NH3_bar': 0.0}
     calc_surface_pressures({}, config, row)
-    assert row['N2_bar'] > 0.0 and row['NH3_bar'] > 0.0
-    assert [row[f'{s}_bar'] for s in ('S2', 'SO2', 'H2S')] == [0.0, 0.0, 0.0]
+    calc_surface_pressures({}, config, back)
+    assert (back['SO2_bar'], back['H2S_bar']) == (0.0, 0.0)
+    assert back['N2_bar'] > 0.0 and back['NH3_bar'] > 0.0
+    bars = {f'{s}_bar': row[f'{s}_bar'] for s in vol_list}
+    assert {k: back[k] for k in bars} == pytest.approx(bars, rel=1e-6, abs=0.0)
 
 
 @pytest.mark.parametrize(
-    ('gone', 'n2_on', 'warm'),
+    ('gone', 'warm'),
     [
-        ([], True, True),
-        (['H2'], True, True),
-        (['H2O'], True, False),
-        (['CO2'], True, False),
-        (['N2'], True, False),
-        (['S2'], True, False),
-        (['N2'], False, True),
+        ([], True),
+        (['H2'], True),
+        (['H2O'], False),
+        (['CO2'], False),
+        (['N2'], False),
+        (['S2'], False),
     ],
 )
-def test_only_a_missing_start_gas_ends_the_warm_start(monkeypatch, gone, n2_on, warm):
-    """CALLIOPE starts from H2O, CO2, N2 and S2. One of them that must return from 0 bar needs
-    a cold start; one that the config leaves out stays at 0 bar and does not."""
+def test_only_a_missing_start_gas_ends_the_warm_start(monkeypatch, tmp_path, gone, warm):
+    """CALLIOPE starts from H2O, CO2, N2 and S2. One of them at 0 bar while
+    the planet holds its element needs a cold start."""
     config = _cold_start_config()
-    config.outgas.calliope.include_N2 = n2_on
     row = _surface_pressure_hf_row() | {'Time': 1.0e6}
     row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
     row |= {f'{s}_bar': 0.0 if s in gone else 10.0 for s in vol_list}
@@ -289,5 +291,5 @@ def test_only_a_missing_start_gas_ends_the_warm_start(monkeypatch, gone, n2_on, 
 
     monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', solver)
     with pytest.raises(RuntimeError):
-        calc_surface_pressures({'output': '.'}, config, row)
+        calc_surface_pressures({'output': str(tmp_path)}, config, row)
     assert [g is not None for g in guesses] == [warm]

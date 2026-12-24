@@ -75,15 +75,15 @@ def test_update_wtg_surf_is_0_without_gas_and_grows_with_a_lighter_gas():
     parameter is 0 and the run goes on. With gas it follows the inverse square root of the
     molar mass, and a NaN molar mass stays visible."""
     row = {'axial_period': 86400.0, 'T_surf': 300.0, 'R_int': 6.371e6}
-    wtg = {}
-    for mmw in (0.0, 0.002, 0.032, float('nan')):
+
+    def wtg(mmw):
         hf_row = row | {'atm_kg_per_mol': mmw}
         atmos_wrapper.update_wtg_surf(hf_row)
-        wtg[mmw] = hf_row['wtg_surf']
-    values = list(wtg.values())
-    assert values[0] == 0.0
-    assert values[1] == pytest.approx(4.0 * values[2], rel=1e-12) and values[2] > 0.0
-    assert math.isnan(values[3])
+        return hf_row['wtg_surf']
+
+    assert wtg(0.0) == 0.0
+    assert wtg(0.002) == pytest.approx(4.0 * wtg(0.032), rel=1e-12) and wtg(0.032) > 0.0
+    assert math.isnan(wtg(float('nan')))
 
 
 @pytest.mark.physics_invariant
