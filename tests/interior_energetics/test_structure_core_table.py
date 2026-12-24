@@ -166,12 +166,11 @@ def test_a_core_past_its_table_gets_one_solve_on_the_table_of_its_own_structure(
         tables.append(core_temperature_arrays)
         if len(tables) <= refusals:
             raise CoreTableRangeError('core past the table', _refused_result())
-        hf_row.update(M_int=5.972e24, M_int_target=5.972e24, R_int=6.36e6)
+        hf_row.update(M_int=5.972e24, M_int_target=5.972e24, R_int=6.36e6, P_cmb=1.6e11)
         return (3.504e6, 'mesh.dat')
 
     with (
         patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=solve),
-        patch('proteus.interior_energetics.wrapper.np.savetxt'),
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
@@ -182,8 +181,46 @@ def test_a_core_past_its_table_gets_one_solve_on_the_table_of_its_own_structure(
     assert tables[0][0][-1] < 0.95 * REFUSED['P_center'] < tables[1][0][-1]
     assert interior_o.zalmoxis_fail_count == refusals - 1
     assert interior_o.structure_stale is (refusals == 2)
+    if refusals == 1:  # the temperature that the second table gives at the CMB of the row
+        T_used = np.interp(row['P_cmb'], *want)
+        assert interior_o.structure_T_core == pytest.approx(T_used, rel=1e-12)
+        assert interior_o.structure_T_core > 1.02 * 4300.0
     assert row['R_int'] == pytest.approx(6.36e6 if refusals == 1 else 6.371e6, rel=1e-12)
     assert row['R_core'] == pytest.approx(ROW['R_core'], rel=1e-12)
+
+
+def _without_a_core(case):
+    """Refused result that gives no core for a second table."""
+    result = _refused_result()
+    if case == 'missing':
+        del result['core']
+    elif case == 'none':
+        result['core'] = None
+    elif case == 'empty':
+        result['core'] = {}
+    elif case == 'nan pressure':
+        result['core']['P'][-1] = np.nan
+    elif case == 'no fit':  # the pressure rises outward, which no Gaussian core has
+        result['core']['P'][-1] = 5.0e11
+    return result
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', ['missing', 'none', 'empty', 'nan pressure', 'no fit'])
+def test_a_refused_structure_without_a_usable_core_is_a_failed_solve(tmp_path, case):
+    """When the refused structure gives no core for a second table, the solve counts as failed:
+    the previous structure stays, one failure is counted and no other error stops the run."""
+    from unittest.mock import patch
+
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+
+    config, dirs, interior_o, row = _re_solve_case(tmp_path)
+    error = CoreTableRangeError('core past the table', _without_a_core(case))
+    with patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=error) as solver:
+        _update_from_refs(dirs, config, row, interior_o, 0.0, 2000.0, 0.8)
+    assert solver.call_count == 1
+    assert interior_o.zalmoxis_fail_count == 1 and interior_o.structure_stale is True
+    assert (row['R_int'], row['R_core']) == (6.371e6, ROW['R_core'])
 
 
 @pytest.mark.physics_invariant

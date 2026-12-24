@@ -1194,7 +1194,7 @@ def GetHelpfileKeys():
         'struct_core_T_used',       # 1 when the last Zalmoxis solve set its core temperature from the core temperature table, else 0 [1]
         'struct_core_T_excess',     # largest distance of a core node of that solve beyond the core temperature table, as a fraction of its pressure range [1]
         'struct_ref_time',          # time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition [yr]
-        'struct_ref_T_magma',       # T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition [K]
+        'struct_ref_T_magma',       # T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition; 0 while a failed solve after an impact is not yet repeated [K]
         'struct_ref_Phi',           # Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition [1]
         'struct_ref_w_H2O_liquid',  # dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
         'struct_ref_w_H2_liquid',   # dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]

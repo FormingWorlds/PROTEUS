@@ -23,30 +23,28 @@ MAX_CORE_T_EXCESS = 0.1
 
 
 class CoreTableRangeError(RuntimeError):
-    """The core of a solved structure lies past its core temperature table.
-
-    Parameters
-    ----------
-    message : str
-        What was refused.
-    model_results : dict
-        Zalmoxis result that was refused.
-    """
+    """Zalmoxis result whose core lies past its core temperature table, kept for a refit."""
 
     def __init__(self, message, model_results):
         super().__init__(message)
         self.model_results = model_results
 
     @property
-    def structure(self) -> dict:
-        """``M_core`` [kg], ``R_core`` [m], ``P_cmb`` and ``P_center`` [Pa] of the refused result."""
-        core = self.model_results['core']
-        return {
+    def structure(self) -> dict | None:
+        """``M_core`` [kg], ``R_core`` [m], ``P_cmb`` and ``P_center`` [Pa] of the refused result.
+
+        None where the result has no core, or a value of it is not finite.
+        """
+        core = self.model_results.get('core')
+        if not core:
+            return None
+        row = {
             'M_core': float(self.model_results['cmb_mass']),
             'R_core': float(core['r'][-1]),
             'P_cmb': float(core['P'][-1]),
             'P_center': float(self.model_results['pressure'][0]),
         }
+        return row if all(map(math.isfinite, row.values())) else None
 
 
 def core_temperature_table(profiles, t_anchor, n=CORE_T_POINTS):

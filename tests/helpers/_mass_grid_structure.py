@@ -72,7 +72,7 @@ def mass_grid_structure(
         T = mantle_temperature(share, P)
         rho_c = 0.5 * (rho_c + core_density(P_c, core_temperature(P_c)))
         rho_m = 0.5 * (rho_m + mantle_density(P, T))
-        if abs(r[-1] / last - 1.0) < 1e-9 if last else False:
+        if last and abs(r[-1] / last - 1.0) < 1e-9:
             break
         last = r[-1]
     else:

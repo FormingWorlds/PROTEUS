@@ -61,7 +61,7 @@ def remelt_core_module(
     if pending is None:
         pending = {'t_pre': float(t_core_pre), 'budget': solver._core_module_budget}
         interior_o._core_refit_pending = pending
-    pending['t_new'] = t_core
+    pending['t_impact'], pending['t_new'] = float(t_core_pre), t_core
     log.info(
         '    core temperature %.1f K -> %.1f K (basal mantle %.1f K); refit at the next solve',
         t_core_pre,
@@ -69,6 +69,20 @@ def remelt_core_module(
         t_basal,
     )
     return t_core
+
+
+def lift_core_again(hf_row: dict, interior_o) -> None:
+    """Repeat the lift of the last re-melt at the ``P_cmb`` [Pa] of a later structure solve.
+
+    Nothing happens without a pending core refit, that is without ``core_module``.
+    """
+    pending = getattr(interior_o, '_core_refit_pending', None)
+    if pending is None:
+        return
+    solver, s_ic = interior_o.aragog_solver, interior_o._last_entropy
+    t_core = remelt_core_module(hf_row, interior_o, solver, pending['t_impact'], float(s_ic[0]))
+    solver.set_initial_core_temperature(t_core)
+    solver.set_initial_entropy(s_ic)
 
 
 def refit_core_at_reset(hf_row: dict, interior_o, solver) -> None:

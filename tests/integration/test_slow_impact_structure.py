@@ -11,8 +11,8 @@ Contract clauses checked:
   - R_int and R_core agree within 0.1 % and P_cmb within 1 %, for partial and full re-melts
   - T_cmb of the row is the temperature of the lowest cells at the CMB pressure of the row
   - the structure on the fully molten mantle misses R_int by more, after a partial re-melt
-  - the interior profiles are on the structure of the row, and the triggers of the next
-    structure update start from it
+  - pressure and temperature of the interior profiles are those of the reference at the same
+    share of the mantle mass, and the triggers of the next structure update start from the row
 """
 
 from __future__ import annotations
@@ -96,8 +96,14 @@ def _impact(row, f_melt):
     )
 
 
-def _reference(config, row, interior_o, S):
-    """Mass-grid structure of the planet of ``row`` with the cell entropies ``S``."""
+def _middle_shares(mass):
+    """Share of the mantle mass [1] below the middle of each cell, from the cell masses [kg]."""
+    return (np.cumsum(mass) - 0.5 * mass) / np.sum(mass)
+
+
+def _reference(config, row, interior_o, middle, S):
+    """Mass-grid structure of the planet of ``row`` whose mantle has the entropy ``S`` at the
+    mass shares ``middle``."""
     from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
 
     struct = config.interior_struct.zalmoxis
@@ -112,8 +118,6 @@ def _reference(config, row, interior_o, S):
             P, T, mix, materials, *curves, cache, mushy_zone_factors=factors
         )
 
-    edges = np.concatenate(([0.0], np.cumsum(interior_o.mass))) / np.sum(interior_o.mass)
-    middle = 0.5 * (edges[1:] + edges[:-1])
     P_core, T_core = _structure_core_table(config, interior_o, row)
     table = interior_o.aragog_solver.entropy_eos
     return mass_grid_structure(
@@ -137,6 +141,8 @@ def impacts(tmp_path_factory):
     # Cool the mantle to one entropy: the solver then takes its state from _last_entropy
     solver._solution = None
     interior_o._last_entropy = np.full(solver._r_stag_flat.size, S_COOLED)
+    # The solver takes no step here, so its cells keep the mass shares they have now
+    middle = _middle_shares(np.asarray(interior_o.mass))
     results = []
     for f_melt in F_MELT:
         apply_impact(runner, _impact(runner.hf_row, f_melt))
@@ -149,22 +155,57 @@ def impacts(tmp_path_factory):
                 'row': row,
                 'S': S,
                 'radius': np.asarray(interior_o.radius).copy(),
+                'middle': _middle_shares(np.asarray(interior_o.mass)),
+                'mass': np.asarray(interior_o.mass).copy(),
                 'pres': np.asarray(interior_o.pres).copy(),
                 'temp': np.asarray(interior_o.temp).copy(),
                 'T_base': float(solver.entropy_eos.temperature(row['P_cmb'], S[0])),
-                'reference': _reference(runner.config, row, interior_o, S),
-                'molten': _reference(runner.config, row, interior_o, molten),
+                'reference': _reference(runner.config, row, interior_o, middle, S),
+                'molten': _reference(runner.config, row, interior_o, middle, molten),
             }
         )
     return results
+
+
+def _figure(impacts):
+    """Radius against the reference for each impact; temperature profile of the first one."""
+    import matplotlib.pyplot as plt
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(8, 4), layout='constrained')
+    offset = {
+        key: [100 * (c[key]['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
+        for key in ('row', 'molten')
+    }
+    labels, case = [f'{c["f"]:g}' for c in impacts], impacts[0]
+    band = left.axhspan(-0.1, 0.1, alpha=0.3)
+    (code,) = left.plot(labels, offset['row'], 'o', color='C0')
+    (molten,) = left.plot(labels, offset['molten'], 's--', color='C1', mfc='none')
+    share = np.linspace(0, 1, 81)
+    curves = {}
+    for key, style in (('reference', {'color': 'C2'}), ('molten', {'color': 'C1', 'ls': '--'})):
+        T, P = (np.interp(share, case[key]['share'], case[key][name]) for name in 'TP')
+        (curves[key],) = right.plot(T, P / 1e9, **style)
+    right.plot(case['temp'][::2], case['pres'][::2] / 1e9, 'o', ms=3, color='C0')
+    right.invert_yaxis()
+    left.set(xlabel='Melted share of the mantle', ylabel='Radius offset (%)')
+    right.set(xlabel='Temperature (K)', ylabel='Pressure (GPa)')
+    fig.legend(
+        [code, curves['reference'], molten, band],
+        ['PROTEUS', 'Reference', 'Molten mantle', 'Tolerance'],
+        loc='outside upper center',
+        ncols=4,
+        frameon=False,
+    )
+    return fig
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, validation_plot):
     """R_int and R_core within 0.1 % and P_cmb within 1 % of the independent solution on the
-    re-melted entropy, for melted shares of 0.1, 0.3 and 1. The structure of a fully molten mantle, which
-    the impact solve starts from, misses R_int by more than 0.4 % at 0.1 and 0.3."""
+    re-melted entropy, for melted shares of 0.1, 0.3 and 1. The interior profiles agree with it
+    within 1 % of P_cmb in pressure and 0.5 % in temperature (mean over the mass). A fully molten
+    mantle, which the impact solve starts from, misses R_int by more than 0.4 % at 0.1 and 0.3."""
     for case in impacts:
         row, ref = case['row'], case['reference']
         assert row['R_int'] == pytest.approx(ref['R_int'], rel=1e-3)
@@ -172,32 +213,14 @@ def test_the_structure_after_an_impact_is_that_of_the_remelted_mantle(impacts, v
         assert row['P_cmb'] == pytest.approx(ref['P_cmb'], rel=1e-2)
         assert row['T_cmb'] == pytest.approx(case['T_base'], rel=5e-3)
         assert np.max(case['radius']) == pytest.approx(row['R_int'], rel=1e-9)
+        assert np.sum(case['mass']) == pytest.approx(row['M_mantle'], rel=2e-3)
+        assert row['M_mantle'] == pytest.approx(row['M_int'] - row['M_core'], rel=1e-12)
+        P, T = (np.interp(case['middle'], ref['share'], ref[key]) for key in ('P', 'T'))
+        np.testing.assert_allclose(case['pres'], P, rtol=0.0, atol=1e-2 * ref['P_cmb'])
+        T_miss = np.average(np.abs(case['temp'] / T - 1.0), weights=case['mass'])
+        assert T_miss < 5e-3
         assert row['struct_ref_time'] == row['Time']
         if case['f'] < 1.0:
             assert case['molten']['R_int'] / row['R_int'] - 1.0 > 4e-3
 
-    def figure():
-        import matplotlib.pyplot as plt
-
-        fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4), layout='constrained')
-        labels = [f'{c["f"]:g}' for c in impacts]
-        miss = [100 * (c['row']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
-        molten = [100 * (c['molten']['R_int'] / c['reference']['R_int'] - 1) for c in impacts]
-        left.axhspan(-0.1, 0.1, alpha=0.2, label='Tolerance')
-        left.plot(labels, miss, 'o', label='PROTEUS')
-        left.plot(labels, molten, 's', mfc='none', label='All molten')
-        left.set_xlabel('Melted share of the mantle')
-        left.set_ylabel(r'$R_\mathrm{int}$ minus reference (%)')
-        case = impacts[0]
-        for name, style in (('reference', '-'), ('molten', '--')):
-            ref = case[name]
-            right.plot(ref['T'], ref['P'] / 1e9, style, label=name)
-        right.plot(case['temp'], case['pres'] / 1e9, 'o', ms=3, label='PROTEUS')
-        right.invert_yaxis()
-        right.set_xlabel('Temperature (K)')
-        right.set_ylabel('Pressure (GPa)')
-        for ax in (left, right):
-            ax.legend()
-        return fig
-
-    validation_plot(figure, 'accretion_impact_structure')
+    validation_plot(lambda: _figure(impacts), 'accretion_impact_structure')
