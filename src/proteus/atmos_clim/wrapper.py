@@ -59,7 +59,7 @@ ATMOS_NONPHYSICAL_MAX = 3
 # Rejected solves in a row that take the fluxes of the last converged one, at any T_magma.
 ATMOS_REJECTED_CARRY_MAX = 3
 
-# The same limit while T_magma, or a T_surf of its own, is within ATMOS_REJECTED_NEAR_DT [K].
+# The same limit while T_magma and T_surf stay within ATMOS_REJECTED_NEAR_DT [K].
 ATMOS_REJECTED_NEAR_MAX = 30
 ATMOS_REJECTED_NEAR_DT = 1.0
 
@@ -212,11 +212,11 @@ def rejected_row_carries(record: dict, hf_row: dict, hf_all, rejected: int) -> b
 
     A solve that ends before it converges can miss the flux at the top by a factor of 2 and
     more, while the flux of the last converged solve is still close for a few rows, and for
-    more rows while the temperature that drives the column hardly moves. This is ``T_magma``
-    under a skin and ``T_surf`` otherwise, which the boundary interior and the mixed layer step
-    on their own. A rejected row with its own flux has changed the mantle, so it ends the longer
-    carry until a solve converges. Under a live lid the conductance between the melt and the
-    surface can change by orders of magnitude in 1 step, so the last flux can be far off.
+    more rows while ``T_magma`` and ``T_surf`` hardly move. Both count, because the boundary
+    interior steps ``T_surf`` on its own, and a skin can form after the converged solve. A
+    rejected row with its own flux has changed the mantle, so it ends the longer carry until
+    a solve converges. Under a live lid the conductance between the melt and the surface can
+    change by orders of magnitude in 1 step, so the last flux can be far off.
 
     Parameters
     ----------
@@ -235,17 +235,19 @@ def rejected_row_carries(record: dict, hf_row: dict, hf_all, rejected: int) -> b
     bool
         False without a record of the same `_flux_regime` and under a live lid. Otherwise
         True for the first ``ATMOS_REJECTED_CARRY_MAX`` solves in a row, and up to
-        ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and the
-        temperature is within ``ATMOS_REJECTED_NEAR_DT`` of the record.
+        ``ATMOS_REJECTED_NEAR_MAX`` when all rows since the converged one carried and both
+        temperatures are within ``ATMOS_REJECTED_NEAR_DT`` of the record.
     """
     if lid_acts(hf_row) or not _flux_regime(hf_row).items() <= record.items():
         return False
     if rejected <= ATMOS_REJECTED_CARRY_MAX:
         return True
-    driver = 'T_magma' if 'surface_offset' in record else 'T_surf'
-    near = abs(hf_row[driver] - record[driver]) <= ATMOS_REJECTED_NEAR_DT
-    unbroken = (hf_all['atm_fluxes_carried'].iloc[1 - rejected :] == 1.0).all()
-    return rejected <= ATMOS_REJECTED_NEAR_MAX and near and bool(unbroken)
+    near = all(
+        abs(hf_row[key] - record[key]) <= ATMOS_REJECTED_NEAR_DT
+        for key in ('T_magma', 'T_surf')
+    )
+    carried = hf_all['atm_fluxes_carried'].tail(rejected - 1) == 1.0
+    return bool(rejected <= ATMOS_REJECTED_NEAR_MAX and near and carried.all())
 
 
 def _fluxes_from_rows(hf_all, config: Config) -> dict:
@@ -286,8 +288,8 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
         if effective_surf_state(config, row) == 'skin':
             rec['surface_offset'] = row['T_magma'] - row['T_surf']
         rec = {key: float(val) for key, val in rec.items()}
-        usable = all(np.isfinite([*rec.values(), row['T_surf']]))
-        if usable and row['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
+        usable = all(np.isfinite(list(rec.values())))
+        if usable and rec['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
             return rec
     return {}
 
@@ -325,7 +327,7 @@ def carry_converged_fluxes(
     hf_row : dict
         Current helpfile row, read for ``T_magma`` and the surface input.
     hf_all : pandas.DataFrame or None
-        Committed rows, read only when the record is empty.
+        Committed rows, read when the record is empty and from the fourth rejected solve on.
     config : Config
         Configuration, read for the surface state of this step.
     dirs : dict
@@ -350,10 +352,11 @@ def carry_converged_fluxes(
         atmos_o.fluxes_converged = _flux_regime(hf_row) | {
             key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
         }
-        T_magma, T_surf = (float(hf_row[key]) for key in ('T_magma', 'T_surf'))
+        T_magma = float(hf_row['T_magma'])
+        T_surf = float(atm_output.get('T_surf', hf_row['T_surf']))
         atmos_o.fluxes_converged |= {'T_magma': T_magma, 'T_surf': T_surf}
         if 'T_surf' in atm_output and skin:
-            atmos_o.fluxes_converged['surface_offset'] = T_magma - float(atm_output['T_surf'])
+            atmos_o.fluxes_converged['surface_offset'] = T_magma - T_surf
         return False
 
     atmos_o.converged = False
