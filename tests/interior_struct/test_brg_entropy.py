@@ -7,6 +7,8 @@ started with, because the entropies in its snapshots match only the tables of th
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -17,6 +19,7 @@ import pytest
 from proteus.config._struct import Struct, Zalmoxis
 from proteus.interior_struct import brg_entropy as brg
 from proteus.interior_struct import zalmoxis as zmod
+from tests import test_proteus as harness
 from tests.interior_struct.test_zalmoxis import (
     _generate_tables_stubbed,
     _run_gate_solver,
@@ -30,34 +33,32 @@ MAIN_KEY = 'P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=PALEOS-MgSiO
 MAIN_GEN = '_gen=26-12-10-aaaaaaaaaaaa'
 
 
-class _Overlay:
-    """Stand-in for ``zalmoxis.eos.paleos_overlay`` that records the option."""
-
-    def __init__(self, option='debye893'):
-        self.option = option
-        self.calls = []
-
-    def set_brg_entropy(self, option):
-        self.calls.append(option)
-        self.option = option
-
-    def get_brg_entropy(self):
-        return self.option
-
-
 @pytest.fixture
 def overlay(monkeypatch):
-    """The process option of a fake Zalmoxis, left at its default."""
-    fake = _Overlay()
+    """The process option of a fake Zalmoxis, left at its default; ``calls`` lists each choice."""
+    calls = []
+    fake = SimpleNamespace(
+        calls=calls,
+        set_brg_entropy=calls.append,
+        get_brg_entropy=lambda: calls[-1] if calls else 'debye893',
+    )
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: fake)
     return fake
 
 
-def _config(option='debye893', *, resume=False, module='zalmoxis', eos='PALEOS:MgSiO3'):
+def _config(
+    option='debye893',
+    *,
+    resume=False,
+    module='zalmoxis',
+    eos='PALEOS:MgSiO3',
+    energetics='aragog',
+):
     return SimpleNamespace(
         interior_struct=SimpleNamespace(
             module=module, zalmoxis=SimpleNamespace(brg_entropy=option, mantle_eos=eos)
         ),
+        interior_energetics=SimpleNamespace(module=energetics),
         params=SimpleNamespace(resume=resume),
     )
 
@@ -112,16 +113,28 @@ def test_a_new_run_takes_the_config_option(tmp_path, overlay, option, caplog):
     assert caplog.text == ''
 
 
+@pytest.mark.parametrize('resume', [False, True])
 @pytest.mark.parametrize(
-    'module, eos',
-    [('spider', 'PALEOS:MgSiO3'), ('zalmoxis', 'WolfBower2018:MgSiO3')],
-    ids=['spider_structure', 'other_mantle_eos'],
+    'module, eos, energetics',
+    [
+        ('spider', 'PALEOS:MgSiO3', 'spider'),
+        ('zalmoxis', 'WolfBower2018:MgSiO3', 'aragog'),
+        ('dummy', 'PALEOS:MgSiO3', 'dummy'),
+    ],
+    ids=['spider_structure', 'other_mantle_eos', 'dummy_modules'],
 )
-def test_a_run_without_paleos_tables_sets_nothing(tmp_path, overlay, module, eos):
-    """Without a PALEOS mantle the process option stays, and the config value returns."""
-    config = _config('paleos', module=module, eos=eos)
+def test_a_run_without_paleos_tables_takes_the_config_option(
+    tmp_path, overlay, monkeypatch, module, eos, energetics, resume
+):
+    """A run that makes no PALEOS P-S tables still sets the config option, so that nothing is
+    left of an earlier run of the process, and it runs with a Zalmoxis without the option."""
+    overlay.set_brg_entropy('debye893')
+    config = _config('paleos', module=module, eos=eos, energetics=energetics, resume=resume)
     assert brg.select_brg_entropy(config, str(tmp_path)) == 'paleos'
-    assert overlay.calls == [] and brg.selected_brg_entropy() == 'debye893'
+    assert brg.selected_brg_entropy() == 'paleos'
+    monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
+    config = _config(module=module, eos=eos, energetics=energetics, resume=resume)
+    assert brg.select_brg_entropy(config, str(tmp_path)) == 'debye893'
 
 
 @pytest.mark.physics_invariant
@@ -138,9 +151,7 @@ def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, ove
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('config_option, warns', [('paleos', True), ('debye893', False)])
-def test_resume_keeps_the_shift_of_its_tables(
-    tmp_path, overlay, monkeypatch, config_option, warns, caplog
-):
+def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, warns, caplog):
     """Tables of the shift in the shared cache keep a resumed run on the shift; a warning comes
     only when the config names the other entropy."""
     shared = tmp_path / 'cache' / 'set'
@@ -171,10 +182,12 @@ def test_resume_without_tables_reads_the_run_record(tmp_path, overlay, line, exp
         _write_record(tmp_path, line)
     assert brg.recorded_brg_entropy(str(tmp_path)) == expected
     config = _config('debye893', resume=True, module='dummy')
-    assert brg.select_brg_entropy(config, str(tmp_path)) == expected == overlay.option
+    assert (
+        brg.select_brg_entropy(config, str(tmp_path)) == expected == overlay.get_brg_entropy()
+    )
 
 
-def test_the_tables_win_over_the_run_record(tmp_path, overlay):
+def test_the_tables_win_over_the_run_record(tmp_path):
     """A record that a stopped restart rewrote does not change the entropy of the tables."""
     _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + MAIN_GEN)
     _write_record(tmp_path, 'brg_entropy = "debye893"')
@@ -190,6 +203,15 @@ def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, mon
     assert brg.select_brg_entropy(_config('paleos'), str(tmp_path)) == 'paleos'
     with pytest.raises(RuntimeError, match="update fwl-zalmoxis or set brg_entropy = 'paleos'"):
         brg.select_brg_entropy(_config('debye893'), str(tmp_path))
+
+
+def test_a_resume_that_needs_the_option_names_only_the_update(tmp_path, monkeypatch):
+    """A resumed run with tables of the shift needs a Zalmoxis with the option; the message
+    does not offer ``paleos``, because the run keeps the entropy of its tables."""
+    monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
+    with pytest.raises(RuntimeError, match='update fwl-zalmoxis$'):
+        brg.select_brg_entropy(_config('paleos', resume=True), str(tmp_path))
 
 
 def test_the_missing_module_is_reported_as_none(monkeypatch):
@@ -213,16 +235,14 @@ def test_the_cache_key_names_the_shift_and_leaves_the_file_entropy_unnamed():
     assert shifted == plain.replace('_gen=', '_brg=debye893_gen=')
 
 
-def test_the_table_request_reads_the_option_of_the_process(tmp_path, monkeypatch):
+def test_the_table_request_reads_the_option_of_the_process(tmp_path, monkeypatch, overlay):
     """The key of a table request follows the option that the process uses, not the config."""
-    fake = _Overlay('debye893')
-    monkeypatch.setattr(zmod, 'selected_brg_entropy', fake.get_brg_entropy)
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
     marker = tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt'
+    marker.parent.mkdir(parents=True)
     written = {}
     for option in ('debye893', 'paleos'):
-        fake.set_brg_entropy(option)
+        overlay.set_brg_entropy(option)
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
         written[option] = marker.read_text()
     assert '_brg' not in written['paleos']
@@ -263,6 +283,22 @@ def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
     bounds.assert_called_once()
     assert (run_eos / '.cache_info.txt').read_text() == new_key and '_brg' not in new_key
     assert ('another table generator' in caplog.text) is not same_generator
+
+
+@pytest.mark.physics_invariant
+def test_kept_tables_of_the_other_entropy_stop_the_run(tmp_path, monkeypatch, overlay):
+    """A resumed run whose kept tables hold another entropy than the process uses stops: the
+    structure and the energetics would read 2 entropies in 1 run."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
+    _seed_tables(tmp_path / 'run' / 'data' / 'spider_eos', key)
+    out, *_ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
+    assert out['eos_dir'] == str(tmp_path / 'run' / 'data' / 'spider_eos')
+    overlay.set_brg_entropy('paleos')
+    with pytest.raises(
+        RuntimeError, match="hold brg_entropy = 'debye893', the run uses 'paleos'"
+    ):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
 
 
 def _write_table(path, phases):
@@ -319,26 +355,63 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
     assert 1.005 < heat[1] < 1.02 and 1.0005 < heat[2] < heat[1]
 
 
-def test_the_choice_comes_before_the_tables_and_the_first_solve(tmp_path):
-    """A new run chooses before the table check and the solve; a resume chooses after the
-    unpacking and before the table check, and records what it chose."""
-    from tests.test_proteus import _make_hf_df, _make_proteus_instance, _resume_with_patches
-
-    p = _make_proteus_instance(tmp_path)
-    (tmp_path / 'data').mkdir(exist_ok=True)
-    order = []
-    p._require_paleos_tables = MagicMock(side_effect=lambda: order.append('require'))
+def _record_order(p, order):
+    """Patch the choice of the entropy and the table check of ``p`` to add their names to ``order``."""
 
     def _select(config, output_dir):
         order.append(('select', output_dir))
         return 'paleos'
 
-    with (
-        patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select),
-        patch(
-            'proteus.proteus.archive.extract_latest',
-            side_effect=lambda d: order.append('unpack'),
-        ),
-    ):
-        _resume_with_patches(p, _make_hf_df())
+    p._require_paleos_tables = MagicMock(side_effect=lambda: order.append('require'))
+    return patch('proteus.interior_struct.brg_entropy.select_brg_entropy', _select)
+
+
+def test_a_new_run_chooses_before_the_tables_and_the_first_solve(tmp_path):
+    """A new run chooses the entropy once, before the table check and the structure solve."""
+    p = harness._make_proteus_instance(tmp_path)
+    p.directories.update(
+        {k: str(tmp_path / k) for k in ('output/observe', 'output/offchem', 'output/plots')}
+    )
+    p.config.interior_energetics.flux_guess, p.config.star.age_ini = 100.0, 0.1
+    order = []
+
+    def _solve(*args, **kwargs):
+        order.append('solve')
+        raise harness._StopAfterMeshRestore
+
+    with ExitStack() as stack:
+        for target in harness._START_PATCHES:
+            stack.enter_context(patch(target))
+        stack.enter_context(patch('proteus.proteus.CleanDir'))
+        stack.enter_context(
+            patch('proteus.interior_energetics.wrapper.solve_structure', _solve)
+        )
+        stack.enter_context(_record_order(p, order))
+        with pytest.raises(harness._StopAfterMeshRestore):
+            p.start(resume=False, offline=True)
+    assert order == [('select', str(tmp_path)), 'require', 'solve']
+
+
+def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
+    """A resume chooses the entropy after the archive is unpacked, because the choice reads the
+    tables of the run, and before the table check."""
+    p = harness._make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    order = []
+    unpack = patch(
+        'proteus.proteus.archive.extract_latest', side_effect=lambda d: order.append('unpack')
+    )
+    harness._resume_with_patches(p, harness._make_hf_df(), _record_order(p, order), unpack)
     assert order == ['unpack', ('select', str(tmp_path)), 'require']
+
+
+def test_a_resume_records_the_entropy_that_it_keeps(tmp_path):
+    """``init_coupler.toml`` of a resume names the entropy of the run, not the one of the
+    config, so the next resume without P-S tables keeps it too."""
+    p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
+    p.config.write.side_effect = lambda path, overrides=None: Path(path).write_text(
+        str(overrides['interior_struct.zalmoxis.brg_entropy'])
+    )
+    with _record_order(p, []):
+        assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
+    assert (tmp_path / 'init_coupler.toml').read_text() == 'paleos'
