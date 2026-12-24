@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-from copy import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -11,19 +10,12 @@ from scipy.optimize import brentq
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import (
     Tides_t,
+    advance_with_response,
     kmin_kmax_for_m0_mirror,
     run_adaptive_orbit_substeps,
     solve_ivp,
 )
-from proteus.orbit.hansen import (
-    HANSEN_LIMIT,
-    HansenResponseError,
-    check_hansen_eccentricity,
-    get_all_m_hansen,
-    kmin_kmax_for_e,
-    response_bounds,
-    response_covers,
-)
+from proteus.orbit.hansen import hansen_for_response
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
 from proteus.utils.constants import R_earth, const_G, secs_per_year
 from proteus.utils.helper import UpdateStatusfile
@@ -215,43 +207,6 @@ def _flush_fine_evection_csv(
     tides_o.fine_csv_last_t_yr = float(t_abs_yr[keep][-1])
 
 
-def _satellite_hansen(e, kmin, kmax, spectra, orbit):
-    """Check the supplied harmonics before the order-zero mirror fills the negative side.
-
-    Each entry in spectra pairs one body's modes with its checked grid intervals.
-    """
-    if 0.9 < e <= HANSEN_LIMIT and orbit.module == 'obliqua' and orbit.perturber == 'satellite':
-        check_hansen_eccentricity(e, response_bounds())
-        if not all(
-            response_covers(e, body, orbit.obliqua.m, checked) for body, checked in spectra
-        ):
-            raise HansenResponseError(f'Incomplete tidal response at eccentricity {e}')
-    return get_all_m_hansen(e, 2, kmin, kmax)
-
-
-def _advance_satellite(solve, start, row, tides, dt, config, dirs, interior, *args, **kwargs):
-    """Retry once from the accepted satellite orbit if a trial exceeds the forecast.
-
-    Obliqua uses the current interior, the last accepted orbit and the
-    widest supported harmonic range. The time step is in years.
-    """
-    try:
-        return solve(row, tides, dt, config, *args, **kwargs)
-    except HansenResponseError:
-        from proteus.orbit.wrapper import _update_tides, update_period_sat
-
-        wide = copy(config)
-        wide.orbit = copy(config.orbit)
-        options = wide.orbit.obliqua = copy(config.orbit.obliqua)
-        low, high = kmin_kmax_for_e(response_bounds()[1])
-        options.k_min = min(low, options.k_min) if isinstance(options.k_min, int) else low
-        options.k_max = max(high, options.k_max) if isinstance(options.k_max, int) else high
-        accepted = start.copy()
-        update_period_sat(accepted)
-        _update_tides(accepted, wide, dirs, tides, copy(interior))
-    return solve(row, tides, dt, config, *args, **kwargs)
-
-
 def evolve_orbit_satellite(
     hf_row: dict,
     config: Config,
@@ -310,8 +265,16 @@ def evolve_orbit_satellite(
     elif model == 'ps1d':
         # Define the integrator: ps1d
         def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            _advance_satellite(
-                ps1d, accepted_row, hf_row, tides_o, dt_yr, config, dirs, interior_o
+            advance_with_response(
+                ps1d,
+                'satellite',
+                accepted_row,
+                hf_row,
+                tides_o,
+                dt_yr,
+                config,
+                dirs,
+                interior_o,
             )
             return None
 
@@ -364,8 +327,9 @@ def evolve_orbit_satellite(
             fine_sink = [] if (in_band or might_cross_target) else None
 
             # Run the Planet-Satellite-1D model with evection resonance
-            _advance_satellite(
+            advance_with_response(
                 ps1d_evec,
+                'satellite',
                 accepted_row,
                 hf_row,
                 tides_o,
@@ -776,7 +740,7 @@ def ps1d(hf_row, tides_o, dt, config):
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -811,7 +775,7 @@ def ps1d(hf_row, tides_o, dt, config):
         E_s = n_mm * (p['M_p'] / p['M_s']) * (p['R_s'] / a) ** 5
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
         sigma_0 = -s_arr * n_mm
@@ -1074,7 +1038,7 @@ def ps1d_evec(
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
         I_s = (const_G * p['M_p'] ** 2 * p['R_s'] ** 5) / a**6
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -1114,7 +1078,7 @@ def ps1d_evec(
         J2 = p['J_struc'] * (Omega_p / Omega_b) ** 2
         dw_J2 = 1.5 * J2 * n_mm * (p['R_p'] / a) ** 2 / (1.0 - e_safe**2) ** 2
 
-        k, X_all = _satellite_hansen(e_safe, kmin, kmax, spectra, config.orbit)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
 
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)

@@ -1359,7 +1359,8 @@ class Interior:
     """Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the
     mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude
     [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat
-    flux only with trans_mixing = true; kappah_floor does not apply to it.
+    flux only with trans_mixing = true; kappah_floor does not apply to it. It does not act on
+    the trapped volatiles yet: outgas.trap_mixing mixes them with the thermal eddy diffusivity.
     SPIDER: -eddy_diffusivity_chemical (1.0 default)."""
 
     # Constant-properties mode (SPIDER -use_const_properties parity).
