@@ -72,7 +72,7 @@ def test_regime_input(path):
         assert not stop.time.enabled and not stop.escape.enabled and not stop.strict
     if case and not chili:
         assert cfg.star.age_ini == pytest.approx({10: 9.998, 11: 0.998}.get(case, 0.01))
-        assert cfg.params.dt.starspec == pytest.approx(1.99e6 if case == 11 else 1e9)
+        assert cfg.params.dt.starspec == pytest.approx(5e5 if case == 11 else 1e9)
         assert not cfg.interior_struct.zalmoxis.dry_mantle
         assert stop.escape.p_stop == pytest.approx(1e-3)
         assert cfg.planet.elements.Xe_mode == 'solar'
@@ -1044,6 +1044,15 @@ def test_control_event_time(tmp_path, monkeypatch):
     assert suite.prepare(tomllib.loads(CASES[10].read_text()), 10) == 6
 
 
+def test_the_control_of_case_11_holds_one_new_spectrum():
+    """The control must pass the first new spectrum by a full step and end before the second."""
+    dt = read_config_object(CASES[11]).params.dt
+    # PROTEUS writes the first spectrum at 1 yr and a new one when it is older than starspec.
+    latest = 1 + dt.starspec + dt.mushy_maximum
+    assert latest == pytest.approx(504001)
+    assert latest + dt.mushy_maximum < suite.CONTROL_END[11] < 2 * dt.starspec
+
+
 @pytest.mark.parametrize('case', sorted(suite.EVENTS))
 def test_control_configuration(case, tmp_path, monkeypatch):
     """Read the control configuration of each late case with the reader of PROTEUS."""
@@ -1055,7 +1064,7 @@ def test_control_configuration(case, tmp_path, monkeypatch):
         stop = read_config_object(path).params.stop
         assert not stop.iters.enabled and stop.time.enabled
         # The controls of 10, 11, 15 and 18 end shortly after their events.
-        end = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 4e3}.get(case, 5e9)
+        end = {10: 2.1e6, 11: 5.2e5, 15: 6e3, 18: 4e3}.get(case, 5e9)
         assert stop.time.maximum == pytest.approx(end)
         return None, 99
 
