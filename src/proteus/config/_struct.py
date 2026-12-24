@@ -6,7 +6,7 @@ from attrs import define, field
 from attrs.validators import ge, gt, in_, le, lt
 
 from proteus.utils.constants import PALEOS_EOS_PREFIXES, TDEP_EOS_PREFIXES
-from proteus.utils.helper import eos_components, is_mgsio3
+from proteus.utils.helper import can_be_wet
 
 from ._converters import none_if_none
 
@@ -109,8 +109,7 @@ def valid_zalmoxis(instance, attribute, value):
         )
 
     wet = instance.module == 'zalmoxis' and not instance.zalmoxis.dry_mantle
-    components = eos_components(mantle_eos)
-    if wet and not (len(components) == 1 and is_mgsio3(components[0])):
+    if wet and not can_be_wet(mantle_eos):
         raise ValueError(
             f'`interior_struct.zalmoxis.mantle_eos = "{mantle_eos}"` cannot be combined with '
             '`interior_struct.zalmoxis.dry_mantle = false`: a wet mantle needs 1 component, and '

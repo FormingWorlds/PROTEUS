@@ -7,7 +7,7 @@ import math
 from typing import TYPE_CHECKING
 
 from proteus.utils.constants import noble_gases, vol_element_list
-from proteus.utils.helper import eos_components, is_mgsio3
+from proteus.utils.helper import can_be_wet
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -149,7 +149,6 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
     zalmoxis = struct.module == 'zalmoxis'
     if zalmoxis and not struct.zalmoxis.dry_mantle:
         return False
-    can_be_wet = zalmoxis and all(map(is_mgsio3, eos_components(struct.zalmoxis.mantle_eos)))
     dissolved = sum(
         float(hf_row.get(f'{e}_kg_{r}', 0.0))
         for e in (*vol_element_list, *noble_gases)
@@ -166,7 +165,7 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
         100.0 * dissolved / float(hf_row['M_int']),
         ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '
         'density; it cannot be combined with outgas.lid_seal.enabled.'
-        if can_be_wet
+        if zalmoxis and can_be_wet(struct.zalmoxis.mantle_eos)
         else '',
     )
     return True

@@ -70,6 +70,12 @@ def is_mgsio3(component: str) -> bool:
     return component.partition(':')[2].startswith('MgSiO3')
 
 
+def can_be_wet(mantle_eos: str) -> bool:
+    """Whether a Zalmoxis mantle can hold dissolved volatiles: 1 component, and it is MgSiO3."""
+    components = eos_components(mantle_eos)
+    return len(components) == 1 and is_mgsio3(components[0])
+
+
 def energetics_eos_key(mantle_eos: str) -> str | None:
     """Registry key of the EOS whose melting curves and P-S tables a mantle uses.
 

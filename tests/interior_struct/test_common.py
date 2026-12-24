@@ -211,7 +211,7 @@ def test_the_dry_gravity_warning_names_the_wet_option_only_where_it_loads(
     """The warning advises ``dry_mantle = false`` exactly for the mantles that the config
     accepts with it. For each other mantle it still gives the share and the direction."""
     wet = Zalmoxis(mantle_eos=mantle_eos, dry_mantle=False)
-    with nullcontext() if can_be_wet else pytest.raises(ValueError, match='a wet mantle needs 1 component'):
+    with nullcontext() if can_be_wet else pytest.raises(ValueError, match='needs 1 component'):
         Struct(module='zalmoxis', zalmoxis=wet)
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
         config = _structure('zalmoxis', mantle_eos=mantle_eos)
