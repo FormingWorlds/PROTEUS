@@ -651,7 +651,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
     frame.loc[frame.index[-1], key] = remaining or 0
-    limit = {3: 123.125, 5: 0.0125}.get(remaining, 0.0)
+    limit = {3: 370.0 / 3.0, 5: 0.0125}.get(remaining, 0.0)
     frame.loc[frame.index[-1], 'escape_dt_limit'] = limit
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
@@ -4192,7 +4192,7 @@ def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
     assert p.finished_both is True
 
 
-@pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
+@pytest.mark.parametrize('fraction, saved', [(0.0, 0.0), (0.2, 100.0), (0.75, 25.0)])
 def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
     """Escape uses the interior duration even if the row ends on an impact."""
     from types import SimpleNamespace
@@ -4207,7 +4207,9 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         """Use a capped step before the impact to expose a stale limit."""
         calls.append((row['Time'], dt))
         request = fraction if row['Time'] == impact else 0.5
-        interior_o.escape_dt_limit = escape_dt_limit(request, dt, max_frac=0.25)
+        interior_o.escape_dt_limit = escape_dt_limit(
+            request, 1.0 - min(request, 0.25), dt, max_frac=0.25
+        )
 
     with (
         patch(
@@ -4226,7 +4228,7 @@ def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
         )
     assert calls == [(400.0, 100.0), (impact, 100.0)]
     assert impact - calls[0][0] != calls[1][1]
-    assert p.hf_row['escape_dt_limit'] == saved
+    assert p.hf_row['escape_dt_limit'] == pytest.approx(saved, rel=1e-12, abs=0.0)
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):

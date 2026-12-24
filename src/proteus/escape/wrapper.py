@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -245,64 +246,61 @@ def limit_escape_step(
 
     frac = requested / escapable
     hf_row['esc_clamp_frac'] = frac
-    if frac <= max_frac:
-        return requested
-
     allowed = max_frac * escapable
-    log.warning(
-        'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
-        '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
-        requested,
-        frac,
-        escapable,
-        allowed,
-        max_frac,
-    )
-    return allowed
+    # A step sized on the cap asks for it within the round-off of the model time, no excess.
+    if frac > max_frac * (1.0 + 1e-4):
+        log.warning(
+            'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
+            '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
+            requested,
+            frac,
+            escapable,
+            allowed,
+            max_frac,
+        )
+    return min(requested, allowed)
 
 
 def escape_dt_limit(
-    clamp_frac: float,
+    requested: float,
+    left: float,
     dt: float,
     max_frac: float = ESCAPE_STEP_MAX_FRAC,
 ) -> float:
-    """Return the largest next step [yr] that would not repeat this overshoot.
+    """Longest next step [yr] on which the present escape rate stays within the cap.
 
-    The cap bounds the loss on the step that overshot, but leaves the step
-    length that produced it unchanged, so the same rate asks for the same
-    excess again. Shortening the next step by the overshoot ratio brings the
-    request back to the cap, measured against the reservoir the step started
-    from.
+    The step of length ``dt`` asked for the mass ``requested``, so the rate is
+    ``requested / dt``. It takes the share ``max_frac`` of the mass that is left in::
 
-    That step then removes ``max_frac`` of that reservoir, so measured against
-    what remains an unchanged rate settles at ``max_frac / (1 - max_frac)``,
-    still above the cap. The cap therefore keeps binding and the step keeps
-    shortening while the rate holds, which runs a reservoir down over many
-    steps rather than emptying it in one. The step stops shortening at the
-    floor set by ``escape.step_dt_floor_frac``.
+        dt_limit = max_frac * left / (requested / dt)
+
+    The limit also holds after a small request: without it, the next step can be as long as
+    ``params.dt.minimum`` and ask for many times the reservoir. A weak loss gives a limit far
+    above any step. :func:`proteus.interior_energetics.timestep.next_step` applies the floor of
+    ``escape.step_dt_floor_frac``.
 
     Parameters
     ----------
-        clamp_frac : float
-            Requested loss as a fraction of the escapable reservoir, as
-            recorded by :func:`limit_escape_step`.
-        dt : float
-            Length of the step that produced the request [yr].
-        max_frac : float
-            Largest share of the reservoir one step may remove.
+    requested : float
+        Mass that the rate asked for over ``dt``, before the cap [kg].
+    left : float
+        Escapable mass left after the step [kg].
+    dt : float
+        Length of the step that made the request [yr].
+    max_frac : float
+        Largest share of the reservoir one step may remove, above 0 and at most 1 [1].
 
     Returns
     -------
-        dt_limit : float
-            Step length that places the same rate at ``max_frac`` of the
-            reservoir this step drew on [yr]. Infinite when the request was
-            within the cap, so no limit applies.
+    dt_limit : float
+        Longest next step [yr], infinite without a loss. Never 0, which the helpfile stores
+        for no limit: an empty reservoir gives the smallest normal float.
     """
-    if not np.isfinite(clamp_frac) or clamp_frac <= max_frac:
+    if not np.all(np.isfinite([requested, left, dt])) or requested <= 0.0 or dt <= 0.0:
         return float('inf')
-    if not np.isfinite(dt) or dt <= 0.0:
-        return float('inf')
-    return dt * max_frac / clamp_frac
+    return max(
+        float(dt) * (float(max_frac) * float(left) / float(requested)), sys.float_info.min
+    )
 
 
 def run_escape_module(
@@ -378,8 +376,8 @@ def run_escape(
             off on a step on which trapping returned mass to the melt, and on a
             step whose capped loss is 0.
         interior_o : Interior_t | None
-            Interior state. When given, its ``escape_dt_limit`` is set so a
-            capped step shortens the next one; see :func:`escape_dt_limit`.
+            Interior state. When given, its ``escape_dt_limit`` is set, the longest
+            next step at this rate; see :func:`escape_dt_limit`.
         atmos_o : Atmos_t | None
             Atmosphere state holding the last converged column, which the
             ZEPHYRUS dispatcher reads.
@@ -465,20 +463,14 @@ def run_escape(
         elements=elements,
     )
 
-    # Ask the interior for a shorter next step when the cap bound this one, so
-    # the same rate stops re-requesting the same excess. Set on every call, so
-    # a step that stays within the cap clears any limit left by an earlier one.
-    if interior_o is not None:
-        interior_o.escape_dt_limit = escape_dt_limit(
-            float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
-        )
-
     from proteus.outgas.trapping import unreachable_mass
 
     before_kg = readable_total(hf_row)
     before = {e: float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list}
     locked = {e: unreachable_mass(hf_row, e, config) for e in element_list}
     parts: dict = {}
+    key = reservoir_key(reservoir)
+    held = {e: reservoir_mass(hf_row, e, key, config) for e in elements or element_list}
 
     # calculate new elemental inventories from loss over duration `dt`
     floor = esc_step_kg > 0.0 and not (atmosphere_only or trapping_returned_mass(hf_row))
@@ -547,6 +539,15 @@ def run_escape(
     check_reported_loss(hf_row, dt, max_frac, before_kg, elements)
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
+
+    # The shares, not removed_kg, tell a small loss from none: the planet totals round it off.
+    # A share is negative where a total was raised to its unreachable mass.
+    if interior_o is not None:
+        lost = any(share > 0.0 for share, _ in parts.values())
+        asked = requested_loss(hf_row, dt, elements) if lost else 0.0
+        gone = {e: max(0.0, share) + deleted for e, (share, deleted) in parts.items()}
+        left = sum(max(0.0, kg - gone.get(e, 0.0)) for e, kg in held.items())
+        interior_o.escape_dt_limit = escape_dt_limit(asked, left, dt, max_frac=max_frac)
 
 
 def check_reported_loss(
