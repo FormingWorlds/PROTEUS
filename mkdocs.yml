@@ -122,6 +122,7 @@ nav:
           - Burial ledger for remelting (burial_ledger.py): Validation/outgas/burial_ledger.md
           - Solid-phase volatile trapping (trapping.py): Validation/outgas/trapping.md
           - Pore-melt drainage of the layer scheme (layer_drainage.py): Validation/outgas/layer_drainage.md
+          - Mixing of the mush with the ocean (layer_mixing.py): Validation/outgas/layer_mixing.md
           - Per-node record of the layer scheme (node_record.py): Validation/outgas/node_record.md
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
