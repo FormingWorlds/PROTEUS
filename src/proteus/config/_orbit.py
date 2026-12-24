@@ -165,6 +165,7 @@ def obliqua_indices(instance, attribute, value):
                 f'orbit.obliqua.{name} = {indices!r} must be a non-empty list of '
                 f'distinct integers >= {minimum}'
             )
+        # A repeat counts the same tidal work twice in the adaptive spectrum.
         seen = set()
         for i in indices:
             if i in seen:
