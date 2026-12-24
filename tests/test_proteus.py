@@ -2584,15 +2584,18 @@ def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
     ],
     ids=['t-magma-falls', 'melt-freezes', 'moves-once', 'frozen'],
 )
+@pytest.mark.parametrize('interior', ['aragog', 'boundary'])
 def test_check_atmosphere_deadlock_over_a_long_carried_gap(
-    tmp_path, moving, change, moves, counts
+    tmp_path, moving, change, moves, counts, interior
 ):
     """Rows that carry the same F_atm while T_magma falls by 1e-5 K per row, or the melt fraction by
     1e-12, are not stuck: the counter stays at 0 and the run goes on. When neither moves, the count
     starts at the fourth row and stops the run at the third in a row; 1 change starts it again."""
     row = {'F_atm': 13.66, 'T_magma': 1671.96, 'Phi_global': 0.0575}
     row |= {'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': 0.0}
+    row['T_surf'] = 1550.0
     p = _make_deadlock_proteus(tmp_path, hf_all=pd.DataFrame([row]), hf_row=dict(row))
+    p.config.interior_energetics.module = interior
     for n, count in enumerate(counts, start=1):
         p.atmos_o.levels_stale_iters = n
         p.hf_row = p.hf_all.iloc[-1].to_dict()
@@ -2605,6 +2608,25 @@ def test_check_atmosphere_deadlock_over_a_long_carried_gap(
         assert p.agni_deadlock_count == count
         p.hf_all = pd.DataFrame([p.hf_row])
     assert row[moving] - p.hf_row[moving] == pytest.approx(change * len(moves), rel=1e-3)
+
+
+@pytest.mark.parametrize('interior', ['aragog', 'spider', 'dummy'])
+def test_check_atmosphere_deadlock_ignores_the_surface_of_the_atmosphere_solve(
+    tmp_path, interior
+):
+    """Only the boundary interior steps T_surf itself. For the others, T_surf of a rejected row can
+    be the unconverged surface of AGNI: a frozen mantle still counts while it jumps by 5 K."""
+    row = {'F_atm': 13.66, 'T_magma': 1671.96, 'Phi_global': 0.0575, 'T_surf': 1550.0}
+    p = _make_deadlock_proteus(
+        tmp_path, hf_all=pd.DataFrame([row]), hf_row=row | {'T_surf': 1555.0}, stale_iters=4
+    )
+    p.config.interior_energetics.module = interior
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 1
+    # control: the same jump counts as motion for the interior that steps T_surf itself
+    p.config.interior_energetics.module = 'boundary'
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 0
 
 
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):

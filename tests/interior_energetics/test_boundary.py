@@ -35,11 +35,13 @@ magma ocean states to solid interiors.
 from __future__ import annotations
 
 import os
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import attrs
 import numpy as np
+import pandas as pd
 import pytest
 from _adiabat_mesh import (
     ADIABAT_DLNTDP,
@@ -2924,3 +2926,58 @@ def test_viscosity_phi_defaults_to_global_and_top_needs_the_adiabat(
     mock_config.interior_energetics.boundary.viscosity_phi = 'top'
     with pytest.raises(ValueError, match='adiabat'):
         _make_runner(mock_config, tmp_path, _adiabat_interior(1), 'linear')
+
+
+# =============================================================================
+# Tests: the check for a stuck coupling while the solid mantle hardly cools
+# =============================================================================
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'F_atm, n_rows, stops', [(13.0, 30, False), (0.0, 6, True)], ids=['cools', 'stuck']
+)
+def test_a_cooling_surface_over_a_solid_mantle_is_not_a_stuck_coupling(
+    mock_config, mock_dirs, mock_hf_row, mock_interior, mock_atmos, F_atm, n_rows, stops
+):
+    """A solid mantle of 1e22 Pa s passes so little heat that T_magma keeps every bit over 1 yr
+    steps, while a carried flux of 13 W m-2 cools the surface. Rejected atmosphere solves must
+    not stop this run. Without a flux nothing moves, and the sixth rejected row stops it."""
+    from proteus.proteus import AGNI_DEADLOCK_MAX, Proteus
+
+    mock_config.interior_energetics.module = 'boundary'
+    mock_config.interior_energetics.const_log10visc = 22.0
+    mock_interior.ic = 2
+    row = mock_hf_row | {'T_magma': 1400.0, 'T_surf': 1400.0, 'Phi_global': 0.0}
+    row |= {'F_atm': F_atm, 'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': 0.0}
+    run = SimpleNamespace(
+        config=mock_config,
+        directories=mock_dirs,
+        atmos_o=SimpleNamespace(converged=False, levels_stale_iters=0),
+        atmos_stall_enabled=False,
+        agni_deadlock_count=0,
+        agni_deadlock_max=AGNI_DEADLOCK_MAX,
+    )
+    surface = [row['T_surf']]
+    with (
+        patch('proteus.interior_energetics.boundary.next_step', return_value=1.0),
+        patch('proteus.proteus.UpdateStatusfile') as status,
+        pytest.raises(RuntimeError, match='deadlock') if stops else nullcontext(),
+    ):
+        for n in range(1, n_rows + 1):
+            run.hf_all = pd.DataFrame([row])
+            runner = BoundaryRunner(
+                mock_config, mock_dirs, row, run.hf_all, mock_interior, mock_atmos
+            )
+            time, output = runner.run_solver(row, mock_interior, mock_dirs)
+            run.hf_row = row = row | output | {'Time': time}
+            run.atmos_o.levels_stale_iters = n
+            surface.append(row['T_surf'])
+            Proteus._check_atmosphere_deadlock(run)
+
+    assert row['T_magma'] == 1400.0
+    assert len(surface) == n_rows + 1
+    assert status.called == stops
+    assert run.agni_deadlock_count == (AGNI_DEADLOCK_MAX if stops else 0)
+    drops = -np.diff(surface)
+    assert np.all(drops == 0.0) if stops else np.all(drops > 1.0e-6)
