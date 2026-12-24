@@ -13,11 +13,12 @@ import copy
 import importlib
 import itertools
 
+import cattrs
 import pytest
 import tomlkit
 from helpers import PROTEUS_ROOT
 
-from proteus.config import read_config, read_config_object
+from proteus.config import converter, read_config, read_config_object
 from proteus.config._atmos_chem import AtmosChem, Vulcan
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -320,3 +321,33 @@ def test_switching_molecular_diffusion_off_is_refused_while_particles_settle():
     chem.vulcan.use_settling = False
     chem.moldiff_on = False
     assert chem.moldiff_on is False
+
+
+def test_only_booleans_without_the_refused_combination_build_a_vulcan_section():
+    """Over TOML values of any type for the 3 settings, the section builds exactly when all are
+    booleans and settling particles have molecular diffusion; it then holds them as written."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    value = (
+        st.booleans() | st.integers(-1, 2) | st.floats() | st.sampled_from(['true', 'none', ''])
+    )
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(condense=value, settling=value, diffusion=value)
+    @hypothesis.example(condense=True, settling=True, diffusion=0)
+    def check(condense, settling, diffusion):
+        flags = (condense, settling, diffusion)
+        section = {
+            'module': 'vulcan',
+            'moldiff_on': diffusion,
+            'vulcan': {'use_condense': condense, 'use_settling': settling},
+        }
+        if all(isinstance(f, bool) for f in flags) and flags != (True, True, False):
+            chem = converter.structure(section, AtmosChem)
+            read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
+            assert read == flags
+        else:
+            with pytest.raises(cattrs.ClassValidationError):
+                converter.structure(section, AtmosChem)
+
+    check()
