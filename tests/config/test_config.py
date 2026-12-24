@@ -3541,10 +3541,12 @@ def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
     so a shipped config with ``lowt_extension = true`` stops at start-up."""
     paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
     assert 'tutorial_fo2_start' in {path.stem for path in paths}
-    zalmoxis = {
-        p.stem: read_config(p).get('interior_struct', {}).get('zalmoxis') for p in paths
-    }
-    assert [n for n, z in zalmoxis.items() if (z or {}).get('lowt_extension')] == []
+
+    def asks(path):
+        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
+        return (zalmoxis or {}).get('lowt_extension', False)
+
+    assert [str(path) for path in paths if asks(path)] == []
 
 
 @pytest.mark.unit
