@@ -5396,6 +5396,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -5405,7 +5409,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -5547,6 +5550,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -5823,6 +5830,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -5832,7 +5843,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -5971,6 +5981,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6247,6 +6261,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -6256,7 +6274,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -6395,6 +6412,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -6687,6 +6708,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -6696,7 +6721,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -6851,6 +6875,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7132,6 +7160,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7141,7 +7173,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -7280,6 +7311,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7556,6 +7591,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7565,7 +7604,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -7704,6 +7742,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -7980,6 +8022,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -7989,7 +8035,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -8128,6 +8173,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8404,6 +8453,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -8413,7 +8466,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -8552,6 +8604,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -8828,6 +8884,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -8837,7 +8897,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -8976,6 +9035,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9252,6 +9315,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -9261,7 +9328,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -9400,6 +9466,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -9676,6 +9746,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -9685,7 +9759,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -9824,6 +9897,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/trapping.py",
@@ -10100,6 +10177,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -10266,6 +10347,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -10543,6 +10628,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -10709,6 +10798,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -10986,6 +11079,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -11152,6 +11249,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -11429,6 +11530,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -11595,6 +11700,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -11872,6 +11981,10 @@
           "condition": "outgas.vapourise = true"
         },
         {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/trapping.py",
           "condition": "always"
         },
@@ -12038,6 +12151,10 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        },
+        {
+          "file": "src/proteus/outgas/trap_bookkeeping.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -12300,7 +12417,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -12678,7 +12794,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -13056,7 +13171,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -13458,7 +13572,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -13860,7 +13973,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -14262,7 +14374,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -14664,7 +14775,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -15042,7 +15152,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -15420,7 +15529,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -15822,7 +15930,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16200,7 +16307,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16602,7 +16708,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -16980,7 +17085,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -17358,7 +17462,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -17736,7 +17839,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18138,7 +18240,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18516,7 +18617,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -18894,7 +18994,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -19272,7 +19371,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -19650,7 +19748,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20052,7 +20149,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20430,7 +20526,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -20832,7 +20927,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -21210,7 +21304,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -21588,7 +21681,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -21966,7 +22058,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -22344,7 +22435,6 @@
         }
       ],
       "consumers": [
-        "outgas",
         "plot"
       ],
       "consumers_possible": []
