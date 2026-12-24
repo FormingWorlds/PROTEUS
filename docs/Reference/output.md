@@ -24,7 +24,7 @@ output/<run_name>/
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
-        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
+        <time>_orbit.nc     # Tidal state and orbit substep (sp1d, ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
@@ -40,32 +40,45 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
-PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
-The star-planet model `sp1d` writes no orbit snapshot.
+The orbit snapshot supplies the tidal response, heat source, melt fraction and orbit substep for the first step after a restart.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format once the tidal responses are available.
+
+- For [star-planet tides](../How-to/usage_running.md#resuming-a-run-with-star-planet-tides) (`orbit.star_planet_model = 'sp1d'` and `orbit.perturber = 'star'`), the file holds the response of the planet to the star. The star has no tidal response in this model.
+- For [satellite tides](../How-to/usage_running.md#resuming-a-run-with-a-satellite) (`orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`), the file holds the response of the planet to the satellite and that of the satellite to the planet.
+
 NetCDF checks the Fletcher32 checksum of each array chunk on read.
 If the check fails, PROTEUS treats the snapshot as damaged.
 The check can miss damage that affects both the data and the checksum.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
-See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
 
-| Attribute | Meaning |
-|---|---|
-| `model`, `module` | Satellite orbit model and tidal response module |
-| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
-| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
-| `active` | 1 when the evection resonance filter is on, otherwise 0 |
-| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
-| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+In the tables, *all* means `sp1d`, `ps1d` and `ps1d_evec`.
+*Satellite* means `ps1d` and `ps1d_evec`.
+Only `ps1d_evec` uses the evection filter and the fine samples, so only its snapshot stores them.
 
-| Array | Meaning |
-|---|---|
-| `nmk` | Degree, order and frequency index for each mode |
-| `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |
-| `planet_real`, `planet_imag`, `satellite_real`, `satellite_imag` | Real and imaginary parts of the dimensionless Love numbers per mode |
-| `phi`, `tides` | Melt fraction and tidal heating in W/kg per interior cell |
-| `ecc_history`, `band_history` | Pairs of time in years and eccentricity, and the last two relative distances from resonance |
+| Attribute | Models | Meaning |
+|---|---|---|
+| `model`, `module` | All | Orbit model and tidal response module |
+| `Time`, `axial_period` | All | Time (yr) and planetary spin period (s) |
+| `dt_yr` | All | Adaptive orbit substep (yr), or -1 if unset |
+| `semimajorax`, `eccentricity` | `sp1d` | Planetary semi-major axis (m) and eccentricity |
+| `semimajorax_sat`, `eccentricity_sat` | Satellite | Satellite semi-major axis (m) and eccentricity |
+| `axial_period_sat`, `evection_angle` | Satellite | Satellite spin period (s) and evection angle (rad) |
+| `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | `ps1d_evec` | Last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | `ps1d_evec` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | `ps1d_evec` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | `ps1d_evec` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+
+| Array | Models | Meaning |
+|---|---|---|
+| `nmk` | All | Degree, order and frequency index for each mode |
+| `phi`, `tides` | All | Melt fraction and tidal heating (W/kg) per interior cell |
+| `planet_sigma` | All | Forcing frequencies on the planet (rad/s) |
+| `planet_real`, `planet_imag` | All | Real and imaginary parts of the planet's dimensionless Love numbers per mode |
+| `satellite_sigma` | Satellite | Forcing frequencies on the satellite (rad/s) |
+| `satellite_real`, `satellite_imag` | Satellite | Real and imaginary parts of the satellite's dimensionless Love numbers per mode |
+| `ecc_history` | `ps1d_evec` | Recent pairs of time (yr) and satellite eccentricity |
+| `band_history` | `ps1d_evec` | Up to 2 relative distances from resonance |
 
 ## Status codes
 
@@ -1331,6 +1344,11 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
+- `src/proteus/orbit/resume.py::_coordinate_error`: `dynamic key key`
+- `src/proteus/orbit/resume.py::save_orbit`: `dynamic key key`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key k`
+- `src/proteus/orbit/resume.py::_read`: `dynamic key spec.eccentricity`
+- `src/proteus/orbit/resume.py::restore_orbit`: `dynamic key spec.eccentricity`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)

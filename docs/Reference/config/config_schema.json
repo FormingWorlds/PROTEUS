@@ -2806,7 +2806,7 @@
       "default": "\"none\"",
       "choices": null,
       "bounds": null,
-      "description": "Minimum Fourier index in mean anomaly (adaptive spectrum).",
+      "description": "Lowest harmonic index k of the response. With \"none\", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2822,7 +2822,7 @@
       "default": "\"none\"",
       "choices": null,
       "bounds": null,
-      "description": "Maximum Fourier index in mean anomaly (adaptive spectrum).",
+      "description": "Highest harmonic index k of the response. With \"none\", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14593,6 +14593,17 @@
         "star.mors.tracks"
       ],
       "doc": "ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks."
+    },
+    {
+      "validator": "spectrum_matches_perturber",
+      "module": "_config.py",
+      "attached_to": [
+        "orbit"
+      ],
+      "touches": [
+        "orbit"
+      ],
+      "doc": "The planet's tidal spectrum must be forced by the body whose orbit it evolves."
     },
     {
       "validator": "spider_struct_needs_mass_from_interior",
