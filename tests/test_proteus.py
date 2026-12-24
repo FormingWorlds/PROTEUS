@@ -2563,22 +2563,31 @@ def test_check_atmosphere_deadlock_and_a_carried_flux_on_a_frozen_interior(
 
 
 @pytest.mark.physics_invariant
-def test_check_atmosphere_deadlock_lets_a_long_carried_gap_run(tmp_path):
-    """30 rows that carry the same F_atm while T_magma falls by 1e-5 K per row are not stuck:
-    the interior moves, so the counter stays at 0 and the run goes on."""
-    row = {'F_atm': 13.66, 'Phi_global': 0.0575, 'atm_fluxes_carried': 1.0}
-    row |= {'atm_nonphysical_iters': 0.0}
-    T_magma = 1671.96 - 1.0e-5 * np.arange(31)
+@pytest.mark.parametrize(
+    'moving, change, n_stop',
+    [('T_magma', 1.0e-5, None), ('Phi_global', 1.0e-12, None), ('T_magma', 0.0, 6)],
+    ids=['t-magma-falls', 'melt-freezes', 'frozen'],
+)
+def test_check_atmosphere_deadlock_over_a_long_carried_gap(tmp_path, moving, change, n_stop):
+    """30 rows that carry the same F_atm while T_magma falls by 1e-5 K per row, or the melt
+    fraction by 1e-12, are not stuck: the counter stays at 0 and the run goes on. When neither
+    moves, the count starts at the fourth row, and the run stops at the sixth."""
+    row = {'F_atm': 13.66, 'T_magma': 1671.96, 'Phi_global': 0.0575}
+    row |= {'atm_fluxes_carried': 1.0, 'atm_nonphysical_iters': 0.0}
+    p = _make_deadlock_proteus(tmp_path, hf_all=pd.DataFrame([row]), hf_row=row)
+    counts = []
     for n in range(1, 31):
-        p = _make_deadlock_proteus(
-            tmp_path,
-            hf_all=pd.DataFrame([row | {'T_magma': T_magma[n - 1]}]),
-            hf_row=row | {'T_magma': T_magma[n]},
-            stale_iters=n,
-        )
-        p.agni_deadlock_count = 2
+        p.atmos_o.levels_stale_iters = n
+        p.hf_row = row | {moving: row[moving] - n * change}
+        if n == n_stop:
+            with pytest.raises(RuntimeError, match='deadlock'):
+                p._check_atmosphere_deadlock()
+            break
         p._check_atmosphere_deadlock()
-        assert p.agni_deadlock_count == 0
+        counts.append(p.agni_deadlock_count)
+        p.hf_all = pd.DataFrame([p.hf_row])
+    assert counts == ([0] * 30 if n_stop is None else [0, 0, 0, 1, 2])
+    assert (p.hf_row[moving] < row[moving]) == (change > 0.0)
 
 
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):

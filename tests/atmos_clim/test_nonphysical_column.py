@@ -139,7 +139,7 @@ def test_nonphysical_column_allows_a_negative_net_flux(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _config(surf_state='skin', surface_d=D_SKIN):
+def _config(surf_state='skin', surface_d=D_SKIN, interior='aragog'):
     """Config with the fields ``run_atmosphere`` reads for an AGNI call."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -151,7 +151,7 @@ def _config(surf_state='skin', surface_d=D_SKIN):
             surface_d=surface_d,
             surface_k=K_SKIN,
         ),
-        interior_energetics=SimpleNamespace(module='aragog'),
+        interior_energetics=SimpleNamespace(module=interior),
     )
 
 
@@ -202,15 +202,18 @@ def _solve(F_atm, converged=True, nonphysical='', T_magma=4086.7, F_olr=None):
     }
 
 
-def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, surf_state='skin', surface_d=D_SKIN):
-    """One ``run_atmosphere`` call that returns ``out`` as the AGNI output."""
+def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, **config):
+    """One ``run_atmosphere`` call that returns ``out`` as the AGNI output. Without ``hf_all``, the
+    committed rows are those of the earlier calls with this struct."""
+    if hf_all is None and atmos_o.committed:
+        hf_all = pd.DataFrame(atmos_o.committed)
     with (
         patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_, **__: a),
         patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, dict(out))),
     ):
         atmos_wrapper.run_atmosphere(
             atmos_o,
-            _config(surf_state, surface_d),
+            _config(**config),
             {'output': str(tmp_path)},
             {'total': 5},
             [1.0],
@@ -219,12 +222,14 @@ def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, surf_state='skin', surface
             hf_all,
             hf_row,
         )
+    atmos_o.committed.append(dict(hf_row))
 
 
 def _atmos():
     """Fresh atmosphere struct, as at the start of a run or a resume."""
     atmos_o = Atmos_t()
     atmos_o._atm = object()
+    atmos_o.committed = []
     return atmos_o
 
 
@@ -367,9 +372,8 @@ def test_run_atmosphere_carries_the_same_surface_live_and_after_a_resume(tmp_pat
             atmos_o = _atmos()
         row = dict(hf_row, boundary_layer_thickness=D_SKIN, T_magma=4070.0, T_surf=T_input)
         hf_all = pd.DataFrame([committed]) if resumed else None
-        _run(
-            atmos_o, row, _solve(-130.0, False, FILLED), tmp_path, hf_all, 'skin', 'saturation'
-        )
+        out = _solve(-130.0, False, FILLED)
+        _run(atmos_o, row, out, tmp_path, hf_all, surface_d='saturation')
         surfaces.append(row['T_surf'])
         assert row['F_atm'] == pytest.approx(243.93, rel=1e-12)
     assert surfaces == [T_input, T_input]
@@ -500,9 +504,10 @@ def test_run_atmosphere_carries_over_3_rejected_columns_in_a_row(tmp_path):
 
 
 def _reject(atmos_o, hf_row, T_magma, tmp_path, F_own=214.0, hf_all=None):
-    """One rejected solve with its own flux F_own at T_magma; returns the flux of the row."""
+    """Reject a solve at T_magma [K] with its own flux F_own [W m-2]; return the F_atm of the row."""
     hf_row['T_magma'] = T_magma
-    _run(atmos_o, hf_row, _solve(F_own, False, T_magma=T_magma), tmp_path, hf_all=hf_all)
+    out = _solve(F_own, False, T_magma=T_magma, F_olr=F_own + 7466.0)
+    _run(atmos_o, hf_row, out, tmp_path, hf_all=hf_all)
     return hf_row['F_atm']
 
 
@@ -528,75 +533,125 @@ def test_run_atmosphere_carries_up_to_30_rejected_columns_near_the_record(
 
 
 @pytest.mark.physics_invariant
-def test_run_atmosphere_does_not_carry_again_when_t_magma_comes_back(tmp_path):
-    """Once a rejected row has kept its own flux, that flux has changed the mantle: T_magma back
-    within 1 K does not bring the recorded flux back, live and after a resume. The next
-    converged solve starts a new record."""
+@pytest.mark.parametrize('interior, n_carried', [('aragog', 30), ('boundary', 3)])
+def test_run_atmosphere_carries_near_the_temperature_that_drives_the_column(
+    tmp_path, interior, n_carried
+):
+    """Without a skin, AGNI starts from T_surf. The boundary interior steps T_surf by its own
+    equation, so a T_surf 1.5 K from the converged solve ends the carry after 3 solves although
+    T_magma stands still. Any other interior sets T_surf to T_magma."""
     atmos_o, hf_row = _atmos(), _row(T_magma=1672.0)
-    _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
-    rows = [dict(hf_row)]
-    path = [1671.98, 1671.96, 1671.94, 1671.92, 1668.55, 1671.90]
+    hf_row['T_surf'] = 1672.0
+    kw = {'surf_state': 'fixed', 'interior': interior}
+    _run(atmos_o, hf_row, _solve(13.66) | {'T_surf': 1672.0}, tmp_path, **kw)
     written = []
-    for T_magma in path:
-        written.append(_reject(atmos_o, hf_row, T_magma, tmp_path))
-        rows.append(dict(hf_row))
-    assert written == [13.66] * 4 + [214.0] * 2
+    for _ in range(n_carried + 1):
+        hf_row['T_surf'] = 1670.5
+        out = _solve(214.0, False) | {'T_surf': 1670.5 if interior == 'boundary' else 1672.0}
+        _run(atmos_o, hf_row, out, tmp_path, **kw)
+        written.append(hf_row['F_atm'])
+    assert written == pytest.approx([13.66] * n_carried + [214.0], rel=1e-12)
+    assert hf_row['T_surf'] == out['T_surf']
 
-    resumed, hf_row = _atmos(), dict(rows[-2])
-    atmos_wrapper.restore_atmos_counts(resumed, hf_row)
-    F_atm = _reject(resumed, hf_row, path[-1], tmp_path, hf_all=pd.DataFrame(rows[:-1]))
-    assert F_atm == 214.0
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+@pytest.mark.parametrize(
+    'steps, written',
+    [
+        ([(1671.9, 'r')] * 4 + [(1668.5, 'r'), (1671.9, 'r')], 'ccccoo'),
+        ([(1671.9, 'r')] * 3 + [(1670.9, 'r'), (1671.9, 'u'), (1671.9, 'r')], 'cccoco'),
+        ([(1671.9, 'r'), (1671.9, 'dim'), (1671.9, 'r'), (1671.9, 'r')], 'coco'),
+        ([(1671.9, 'r'), (1671.9, 'u')] + [(1671.9, 'r')] * 4, 'cccccc'),
+    ],
+    ids=['t-magma-back', 'unusable-column', 'star-back', 'unbroken'],
+)
+def test_run_atmosphere_does_not_carry_again_after_a_row_with_its_own_flux(
+    tmp_path, steps, written, resumed
+):
+    """Once a rejected row has kept its own flux (o), that flux has changed the mantle. From the
+    fourth rejected solve on, neither a T_magma back within 1 K, nor a carried row (c) of an
+    unusable column, nor the star back at its scaling brings the recorded flux back, live and
+    after a resume at any row. An unusable column alone does not end the carry."""
+    atmos_o, hf_row = _atmos(), _row(T_magma=1672.0) | {'bol_scale': 1.0}
+    _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
+    marks = ''
+    for T_magma, kind in steps:
+        if resumed:
+            rows = atmos_o.committed
+            atmos_o, hf_row = _atmos(), dict(rows[-1])
+            atmos_o.committed = rows
+            atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
+        hf_row |= {'T_magma': T_magma, 'bol_scale': 0.65 if kind == 'dim' else 1.0}
+        out = _solve(214.0, False, FILLED if kind == 'u' else '', T_magma=T_magma)
+        _run(atmos_o, hf_row, out, tmp_path)
+        assert hf_row['F_atm'] == pytest.approx(
+            13.66 if hf_row['atm_fluxes_carried'] else 214.0
+        )
+        marks += 'c' if hf_row['atm_fluxes_carried'] else 'o'
+    assert marks == written
 
     _run(atmos_o, hf_row, _solve(13.60, T_magma=1671.9), tmp_path)
     assert [_reject(atmos_o, hf_row, 1671.88, tmp_path) for _ in range(5)] == [13.60] * 5
 
 
 @pytest.mark.physics_invariant
-def test_a_resume_in_a_long_gap_continues_as_the_live_run(tmp_path):
-    """A gap of 33 rejected solves at 0.02 K per row, resumed after each of its rows from values
-    rounded to 11 digits: the count and T_magma of the last converged row come back, so every
-    later row holds the flux and the mark of the live run."""
-    n, keys = 33, ('F_atm', 'T_surf', 'atm_fluxes_carried', 'atm_levels_stale')
-    T_magma = 1672.123456789012 - 0.0186 * np.arange(1, n + 1)
+@pytest.mark.parametrize(
+    'step, n_carried', [(0.0186, 30), (-0.0186, 30), (0.06, 16), (-0.06, 16)]
+)
+def test_a_resume_in_a_long_gap_continues_as_the_live_run(tmp_path, step, n_carried):
+    """A gap of 33 rejected solves at 0.0186 K per row (30 rows carry) and 0.06 K per row (16 rows
+    lie within 1 K of the converged solve), resumed after each of its rows: the count and T_magma
+    of the last converged row come back, so every later row equals the live run."""
+    n, fluxes = 33, ('F_atm', 'F_olr', 'F_sct', 'bond_albedo')
+    keys = (*fluxes, 'T_surf', 'atm_fluxes_carried', 'atm_levels_stale')
+    T_ok = 1672.123456789012
+    T_magma = T_ok - step * np.arange(1, n + 1)
     own = np.where(np.arange(n) % 2, -134.0, 214.0)
-    atmos_o, hf_row = _atmos(), _row(T_magma=1672.123456789012)
-    _run(atmos_o, hf_row, _solve(13.66, T_magma=hf_row['T_magma']), tmp_path)
-    live = [dict(hf_row)]
+    atmos_o, hf_row = _atmos(), _row(T_magma=T_ok)
+    _run(atmos_o, hf_row, _solve(13.66, T_magma=T_ok), tmp_path)
     for T, F in zip(T_magma, own):
         _reject(atmos_o, hf_row, T, tmp_path, F)
-        live.append(dict(hf_row))
-    assert [row['F_atm'] for row in live[1:]] == [13.66] * 30 + own[30:].tolist()
+    live = pd.DataFrame(atmos_o.committed)
+    for key in fluxes:
+        assert (live[key].iloc[1 : n_carried + 1] == live[key].iloc[0]).all()
+        assert not np.isclose(live[key].iloc[n_carried + 1 :], live[key].iloc[0]).any()
+    assert live['F_atm'].iloc[n_carried + 1 :].tolist() == own[n_carried:].tolist()
 
-    stored = pd.DataFrame(live).map(lambda x: float('%.10e' % x))
     for k in range(1, n + 1):
-        atmos_o, hf_row = _atmos(), stored.iloc[k - 1].to_dict()
+        atmos_o, hf_row = _atmos(), live.iloc[k - 1].to_dict()
         atmos_wrapper.restore_atmos_counts(atmos_o, hf_row)
         for r in range(k, n + 1):
-            _reject(atmos_o, hf_row, T_magma[r - 1], tmp_path, own[r - 1], stored.iloc[:k])
-            assert [hf_row[key] for key in keys] == pytest.approx(
-                [live[r][key] for key in keys], rel=1e-9
-            )
+            _reject(atmos_o, hf_row, T_magma[r - 1], tmp_path, own[r - 1], live.iloc[:r])
+            assert [hf_row[key] for key in keys] == live.loc[r, list(keys)].tolist()
 
 
 def test_run_atmosphere_logs_the_start_and_the_end_of_a_gap(tmp_path, caplog):
-    """The substitution of the fluxes is logged once at the start of a gap and once at its end,
-    with the flux of the row, for a gap that a converged solve ends and for one that ends when
-    T_magma has moved too far."""
+    """The substitution of the fluxes gives 1 warning at the start of a gap and 1 at its end, with
+    the flux of the row, for a gap that a converged solve ends and for one that ends when T_magma
+    has moved too far. The rows inside are logged at debug level, an unusable column always as a
+    warning."""
     atmos_o, hf_row = _atmos(), _row(T_magma=1672.0)
-    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.wrapper'):
+    with caplog.at_level('DEBUG', logger='fwl.proteus.atmos_clim.wrapper'):
         _run(atmos_o, hf_row, _solve(13.66, T_magma=1672.0), tmp_path)
         for n in range(12):
             _reject(atmos_o, hf_row, 1672.0 - 0.02 * n, tmp_path)
         _run(atmos_o, hf_row, _solve(13.4, T_magma=1671.8), tmp_path)
-        for T_magma in (1671.7, 1671.6, 1671.5, 1668.0, 1667.0):
+        _reject(atmos_o, hf_row, 1671.7, tmp_path)
+        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+        for T_magma in (1671.5, 1668.0, 1667.0):
             _reject(atmos_o, hf_row, T_magma, tmp_path)
-    lines = [r.getMessage() for r in caplog.records if 'F_atm' in r.getMessage()]
-    starts = [x for x in lines if '214 -> ' in x]
-    ends = [x for x in lines if 'no longer carried' in x]
-    assert len(lines) == 4 and [x in starts for x in lines] == [True, False, True, False]
-    assert '-> 13.66 ' in starts[0] and '-> 13.4 ' in starts[1]
-    assert 'after 12 ' in ends[0] and '13.4 ' in ends[0]
-    assert 'after 3 ' in ends[1] and '214 ' in ends[1]
+    logged = [
+        (r.levelname, r.getMessage()) for r in caplog.records if 'F_atm' in r.getMessage()
+    ]
+    assert [level for level, _ in logged] == [
+        *['WARNING', *['DEBUG'] * 11, 'WARNING'],
+        *['WARNING', 'WARNING', 'DEBUG', 'WARNING'],
+    ]
+    assert all('214 -> 13.66 ' in x for _, x in logged[:12])
+    assert 'after 12 ' in logged[12][1] and '13.4 ' in logged[12][1]
+    assert '214 -> 13.4 ' in logged[13][1] and FILLED in logged[14][1]
+    assert 'after 3 ' in logged[16][1] and '214 ' in logged[16][1]
 
 
 _LID = {'lid_weight': 1.0, 'lid_conductance': 0.2, 'lid_T_base': 1600.0, 'lid_T_node': 1700.0}
@@ -866,8 +921,8 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
     physical row equals its solve; a flagged row, and a rejected one of the first 3 solves
     in a row, carries the last converged F_atm and is marked, and so does a rejected one up to
-    the limit (6 here) after a marked row with T_magma within 1 K of the converged solve; the
-    run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
+    the limit (6 here) when all rows since the converged solve are marked and T_magma is within
+    1 K of that solve; the run stops exactly when a flagged row has nothing to carry or at the limit, counted since the
     last converged physical solve."""
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
@@ -886,14 +941,15 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     def check(kinds, fluxes, temps):
         tmp = tmp_path_factory.mktemp('seq')
         atmos_o, hf_row = _atmos(), _row()
-        last_ok, T_ok, streak, since, marked = None, math.nan, 0, 0, False
+        last_ok, T_ok, streak, since, unbroken = None, math.nan, 0, 0, True
         for kind, F, T_magma in zip(kinds, fluxes, temps):
             hf_row['T_magma'] = T_magma
             bad = kind.startswith('bad')
             since = 0 if kind == 'ok' else since + 1
-            near = since <= 6 and marked and abs(T_magma - T_ok) <= 1.0
+            near = since <= 6 and unbroken and abs(T_magma - T_ok) <= 1.0
             carried = kind == 'rejected' and last_ok is not None and (since <= 3 or near)
-            carried = marked = bad or carried
+            carried = bad or carried
+            unbroken = kind == 'ok' or (unbroken and carried)
             out = _solve_of(kind, F, hf_row['T_magma'])
             if bad:
                 streak += 1
@@ -954,18 +1010,21 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
     check()
 
 
-@pytest.mark.parametrize('T_magma', [math.nan, math.inf, -math.inf])
-def test_run_atmosphere_carries_no_long_gap_at_a_t_magma_that_is_not_finite(tmp_path, T_magma):
-    """A T_magma that is not finite is not near the last converged one, on either side of the
-    comparison: the fourth rejected solve keeps its own flux."""
-    for T_ok, T_now in ((4000.0, T_magma), (T_magma, 4000.0), (T_magma, T_magma)):
-        atmos_o, hf_row = _atmos(), _row()
-        hf_row['T_magma'] = T_ok
-        _run(atmos_o, hf_row, _solve(13.66, T_magma=4000.0), tmp_path, surf_state='mixed')
-        for F_row in (13.66, 13.66, 13.66, 214.0):
-            hf_row['T_magma'] = T_now
-            _run(atmos_o, hf_row, _solve(214.0, False), tmp_path, surf_state='mixed')
-            assert hf_row['F_atm'] == F_row
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize('key', ['T_magma', 'T_surf'])
+def test_a_temperature_that_is_not_finite_is_not_near_the_record(key, bad):
+    """A T_magma (under a skin) or T_surf (without one) that is not finite, on either side of the
+    comparison, ends the carry after the third rejected solve. 2 equal finite values do not."""
+    hf_all = pd.DataFrame({'atm_fluxes_carried': [0.0] + [1.0] * 3})
+    record = atmos_wrapper._flux_regime({}) | {'T_magma': 4000.0, 'T_surf': 4000.0}
+    record |= {'surface_offset': 0.0} if key == 'T_magma' else {}
+    row = {'T_magma': 4000.0, 'T_surf': 4000.0}
+    carries = atmos_wrapper.rejected_row_carries
+    assert carries(record, row, hf_all, 4)
+    for then, now in ((4000.0, bad), (bad, 4000.0), (bad, bad)):
+        args = (record | {key: then}, row | {key: now}, hf_all)
+        assert [carries(*args, n) for n in (3, 4)] == [True, False]
 
 
 # ---------------------------------------------------------------------------
@@ -989,6 +1048,15 @@ def _stored_solve(row):
         'agni_converged': row['atm_converged'] == 1,
         'atm_nonphysical': '',
     }
+
+
+def _replay(rows, T_magma, tmp_path):
+    """F_atm [W m-2] that PROTEUS writes for the stored solves in ``rows`` at ``T_magma`` [K]."""
+    atmos_o, hf_row = _atmos(), _row()
+    for T, (_, row) in zip(T_magma, rows.iterrows()):
+        hf_row['T_magma'] = T
+        _run(atmos_o, hf_row, _stored_solve(row), tmp_path)
+    return [row['F_atm'] for row in atmos_o.committed]
 
 
 @pytest.mark.reference_pinned
@@ -1055,11 +1123,7 @@ def test_the_stored_hot_gap_keeps_its_own_fluxes_from_the_fourth_row(tmp_path):
     converged state at once, so the recorded flux covers 3 rows and no more. It would be 36 %
     too high at the end of the gap."""
     gap = _stored_rows()['tl76-f2-new:6']
-    atmos_o, hf_row, written = _atmos(), _row(), []
-    for _, row in gap.iloc[:-1].iterrows():
-        hf_row['T_magma'] = row['T_magma']
-        _run(atmos_o, hf_row, _stored_solve(row), tmp_path)
-        written.append(hf_row['F_atm'])
+    written = _replay(gap.iloc[:-1], gap['T_magma'], tmp_path)
     F_ok = gap['F_atm'].iloc[0]
     assert written == [F_ok] * 4 + gap['F_atm'].iloc[4:-1].tolist()
     assert len(written) == 15
@@ -1087,13 +1151,13 @@ def test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma(
     gap = data[_LONG_GAPS[0]]
     T_ok, F_ok = gap['T_magma'].iloc[0], gap['F_atm'].iloc[0]
     # the first rejected row has cooled for 1 step under the last converged flux
-    T_magma = T_ok + (gap['T_magma'].iloc[1] - T_ok) * np.arange(len(gap))
-    atmos_o, hf_row, written = _atmos(), _row(), []
-    for T, (_, row) in zip(T_magma, gap.iterrows()):
-        hf_row['T_magma'] = T
-        _run(atmos_o, hf_row, _stored_solve(row), tmp_path)
-        written.append(hf_row['F_atm'])
+    n = np.arange(len(gap))
+    T_magma = T_ok + (gap['T_magma'].iloc[1] - T_ok) * n
+    written = _replay(gap, T_magma, tmp_path)
     reference = np.polyval(line, T_magma - T_mean)
+    # all rejected rows are cooler than the coolest reference row, by at most 0.24 K
+    assert 0.0 < twin['T_magma'].min() - T_magma[1:].max() < 0.02
+    assert twin['T_magma'].min() - T_magma.min() < 0.24
     error = np.abs(np.array(written) / reference - 1.0)
     own_error = np.abs(gap['F_atm'].to_numpy() / reference - 1.0)
     assert written == [F_ok] * 14
@@ -1104,7 +1168,6 @@ def test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma(
         import matplotlib.pyplot as plt
 
         fig, (top, bot) = plt.subplots(2, 1, figsize=(6.4, 5.4), sharex=True)
-        n = np.arange(len(gap))
         top.plot(n[1:], gap['F_atm'].iloc[1:], 's', ms=5, mfc='none', color='C1')
         top.plot(n, written, 'o', ms=5, color='C0')
         top.plot(n, reference, '-', lw=1.2, color=plt.rcParams['text.color'])
@@ -1115,7 +1178,7 @@ def test_a_long_gap_writes_the_flux_of_the_converged_rows_at_the_same_t_magma(
         bot.set(xlabel='solves since the last converged one', ylabel='error [%]')
         bot.set(ylim=(0.3, 1.0e4), xlim=(-0.6, 13.6))
         bot.minorticks_off()
-        handles = [*top.lines[:2], top.lines[2], bot.lines[2]]
+        handles = [*top.lines[:3], bot.lines[2]]
         labels = ['own flux of the solve', 'written flux', 'reference', 'test limit']
         fig.legend(handles, labels, loc='outside upper center', ncols=4, fontsize=8)
         return fig
