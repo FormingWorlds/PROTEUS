@@ -3781,8 +3781,7 @@ def test_validate_module_versions_checks_vulcan_floor(tmp_path, caplog, installe
 
     config = _all_dummy_modules_config()
     config.interior_energetics.module = 'dummy'
-    config.atmos_chem.module = 'vulcan'
-    config.atmos_chem.mode = 'offline'
+    config.atmos_chem = _real_atmos_chem('vulcan', 'offline')
     spec = {'fwl-vulcan': Requirement('fwl-vulcan>=26.10.14')}
     version = PackageNotFoundError('fwl-vulcan') if installed is None else None
     with (

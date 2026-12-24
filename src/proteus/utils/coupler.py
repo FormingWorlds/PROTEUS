@@ -204,8 +204,8 @@ def vulcan_problem(config: Config) -> str | None:
     """Return what is wrong with VULCAN and its fix, when the config uses VULCAN.
 
     The check is the doctor's: VULCAN missing, or below the ``fwl-vulcan`` floor in
-    ``pyproject.toml``. A VULCAN without the network files of its git clone (the PyPI
-    wheel) fails too. It holds in every ``atmos_chem.mode``, since ``proteus offchem`` runs
+    ``pyproject.toml``. A VULCAN without the network file that the config selects (the PyPI
+    wheel, or a clone older than the file) fails too. It holds in every ``atmos_chem.mode``, since ``proteus offchem`` runs
     VULCAN whatever the mode is; ``validate_module_versions`` calls it only when the run does.
     """
     if config.atmos_chem.module != 'vulcan':
@@ -219,7 +219,10 @@ def vulcan_problem(config: Config) -> str | None:
         )
     from vulcan.paths import THERMO_DIR
 
-    network = os.path.join(THERMO_DIR, 'CHO_photo_network.txt')
+    from proteus.atmos_chem.vulcan_network import NETWORK_FILES
+
+    selected = NETWORK_FILES[config.atmos_chem.vulcan.network, config.atmos_chem.photo_on]
+    network = os.path.join(THERMO_DIR, selected)
     if not os.path.isfile(network):
         return (
             f'VULCAN network file not found: {network}. VULCAN reads its data from its git '

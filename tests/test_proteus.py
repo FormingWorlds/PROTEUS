@@ -278,7 +278,7 @@ def test_resume_keeps_the_network_of_the_stored_chemistry(
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     p.config.atmos_chem.module, p.config.atmos_chem.mode = module, mode
     p.config.atmos_chem.vulcan.network, p.config.atmos_chem.photo_on = network, True
-    (tmp_path / 'init_coupler.toml').write_text('config of the stopped run')
+    (tmp_path / 'status').write_text('status of the stopped run')
 
     def files():
         return {f: f.read_bytes() for f in tmp_path.rglob('*') if f.is_file()}

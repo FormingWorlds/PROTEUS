@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -11,7 +12,7 @@ import numpy as np
 # Import PROTEUS
 from proteus.atmos_chem.common import chem_csv_name, escape_atom_fluxes, snapshot_star_file
 from proteus.atmos_chem.vulcan_agni import VULCAN_TMP_FLOOR
-from proteus.atmos_chem.vulcan_network import NETWORK_FILES
+from proteus.atmos_chem.vulcan_network import CHEM_SUFFIX, NETWORK_FILES
 from proteus.atmos_clim.common import read_atmosphere_data
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
@@ -393,7 +394,7 @@ def run_vulcan(
     vulcan_stem = f'vulcan_{format_subyear_time(year)}'
     vulcan_csv = chem_csv_name('vulcan', year)
     vulcan_cdf_dst = os.path.join(
-        dirs['output'], 'data', format_subyear_time(year) + '_chem.nc'
+        dirs['output'], 'data', format_subyear_time(year) + CHEM_SUFFIX
     )
     log.debug(
         'VULCAN at t=%.3e yr writes %s and offchem/%s'
@@ -766,6 +767,8 @@ def run_vulcan(
         return False
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
+    if not coupled:  # the climate of an earlier coupled result belongs to its composition
+        Path(vulcan_cdf_dst.replace(CHEM_SUFFIX, '_chematm.nc')).unlink(missing_ok=True)
 
     # Write the result as CSV, in a human-readable format
     csv_file = os.path.join(vulcan_out, vulcan_csv)
