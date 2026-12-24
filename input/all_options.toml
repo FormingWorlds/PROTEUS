@@ -637,6 +637,7 @@ config_version = "3.4"
     mass_thresh               = 1e16         # minimum volatile mass threshold [kg]
     h2_binodal                = false        # H2 binodal partitioning; true is rejected at config load (not production ready)
     vapourise                 = false        # include rock vapour species
+    water_layer               = "report"     # report | off; split the condensed water of AGNI into ocean and high-pressure ice, in the output only
 
     # Shared solver parameters (calliope + atmodeller)
     T_floor                   = 700.0        # outgassing temperature floor [K]; clamped from below
