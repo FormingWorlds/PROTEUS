@@ -49,7 +49,7 @@ def main(argv=None) -> int:
         )
     head = (
         '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
+        f'PROTEUS commit {a.commit}, aragog {a.aragog}, CALLIOPE {a.calliope}.\n'
         '# The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; '
         'each with the seal on and off.\n'
         '# Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] '

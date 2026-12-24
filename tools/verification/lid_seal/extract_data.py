@@ -36,7 +36,7 @@ def main(argv=None) -> int:
     k = closing_row(seal)
     head = (
         '# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), '
-        f'PROTEUS commit {a.commit}, aragog commit {a.aragog}, CALLIOPE {a.calliope}.\n'
+        f'PROTEUS commit {a.commit}, aragog {a.aragog}, CALLIOPE {a.calliope}.\n'
     )
     c = seal.iloc[k]
     keep = ['Time', 'Phi_global', 'M_mantle', 'R_int', 'gravity', 'T_magma']

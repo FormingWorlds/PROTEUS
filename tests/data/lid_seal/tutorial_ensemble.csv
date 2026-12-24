@@ -1,4 +1,4 @@
-# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), PROTEUS commit 752ebf505, aragog commit 26.12.21, CALLIOPE 26.12.23 with the CO law in ppmw CO.
+# Tutorial input/tutorials/tutorial_lid_seal.toml (docs/Tutorials/lid_seal.md), PROTEUS commit 752ebf505, aragog 26.12.21, CALLIOPE 26.12.23 with the CO law in ppmw CO.
 # The printed run and 5 starts whose planet.delta_T_super differs by dT [K]; each with the seal on and off.
 # Closing time [yr] of the seal run, H2O in the atmosphere at 140 kyr [kg] of the seal and the open run.
 run,dT,t_close,seal_atm,open_atm
