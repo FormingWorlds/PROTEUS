@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +116,7 @@ def test_agni_transparency_pairs(validation_plot):
 @pytest.mark.skipif(
     os.environ.get('RUNNER_OS') == 'macOS', reason='The macOS runners hold no PHOENIX spectrum'
 )
-def test_live_steam_column_matches_its_stored_row(tmp_path):
+def test_live_steam_column_matches_its_stored_row():
     """AGNI solves steam at 0.01 bar above an 800 K reference with the default limit and gives
     the stored flux of the full column, 1501.6 W/m2. Without opacity it is 7805.1 W/m2."""
     spec = importlib.util.spec_from_file_location('solve_pairs', SOLVER)
@@ -123,9 +124,11 @@ def test_live_steam_column_matches_its_stored_row(tmp_path):
     spec.loader.exec_module(pairs)
     stored = pd.read_csv(PAIRS).set_index(['gas', 'reference_K', 'pressure_bar'])
     stored = stored.loc[('H2O', 800, 0.01)]
-    run, star = pairs.prepare('H2O', 800.0, tmp_path, offline=True)
-    run.hf_row['T_magma'] = stored.magma_K
-    T_surf, flux, residual, tolerance, bound = pairs.solve(run, star, 0.01, Agni().psurf_thresh)
+    with tempfile.TemporaryDirectory() as out:  # SOCRATES reads paths of at most 132 bytes
+        run, star = pairs.prepare('H2O', 800.0, out, offline=True)
+        run.hf_row['T_magma'] = stored.magma_K
+        solved = pairs.solve(run, star, 0.01, Agni().psurf_thresh)
+    T_surf, flux, residual, tolerance, bound = solved
     assert residual < tolerance and bound
     assert flux == pytest.approx(stored.F_Wm2_full, abs=FLUX_ATOL)
     # The skin conducts 200 W/m2 per K of difference between the magma and the surface.
