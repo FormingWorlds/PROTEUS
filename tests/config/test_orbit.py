@@ -1,4 +1,4 @@
-"""Tests for ``proteus.config._orbit``: the Obliqua fluid1d-relax options.
+"""Tests for ``proteus.config._orbit``: the Obliqua tidal modes and fluid1d-relax options.
 
 Covers the whole-column fluid model ``module_fluid = 'fluid1d-relax'`` and its options under
 ``orbit.obliqua.fluid``. The melt bulk modulus is no Obliqua option: it comes per layer from
@@ -9,8 +9,11 @@ See docs/How-to/testing.md for the test standards.
 
 from __future__ import annotations
 
+import tomllib
+
 import pytest
 
+from proteus.config import read_config, read_config_object, structure_config
 from proteus.config._orbit import Obliqua, ObliquaFluid, ObliquaSolid
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -87,3 +90,89 @@ def test_fluid1d_relax_options_accept_valid_values():
     assert f.visc_fluid == pytest.approx(1e9, rel=1e-12)
     assert f.n_sub == 1
     assert f != ObliquaFluid()  # stored, not replaced by the defaults
+
+
+@pytest.mark.parametrize('field', ['n', 'm'])
+@pytest.mark.parametrize(
+    'literal',
+    [
+        '"none"',
+        '"2"',
+        '2',
+        '[]',
+        '["none"]',
+        '[2, true]',
+        '[2.0]',
+        '[-1]',
+        '[nan]',
+        '[inf]',
+        '[[2]]',
+    ],
+)
+def test_obliqua_indices_reject_invalid_values(config_minimal, tmp_path, field, literal):
+    """Report the original value before a string can become a list of characters."""
+    path = tmp_path / 'orbit.toml'
+    path.write_text(config_minimal.read_text() + f'\n[orbit.obliqua]\n{field} = {literal}\n')
+    value = tomllib.loads(f'x = {literal}')['x']
+    with pytest.raises(ValueError) as error:
+        read_config_object(path)
+    assert f'orbit.obliqua.{field}' in str(error.value)
+    assert repr(value) in str(error.value)
+    assert 'list' in str(error.value) and 'integer' in str(error.value)
+    with pytest.raises(ValueError, match=rf'orbit\.obliqua\.{field}'):
+        Obliqua(**{field: value})
+
+
+@pytest.mark.parametrize(
+    'field, values, reason',
+    [
+        ('n', [2, 1], '>= 2'),
+        ('m', [0, 3], '<= 2'),
+        ('n', [3, 2, 3], 'repeated 3'),
+        ('m', [0, 2, 0], 'repeated 0'),
+    ],
+)
+def test_obliqua_indices_reject_invalid_modes(field, values, reason):
+    """An unsupported order disappears and a repeated mode counts its power twice."""
+    with pytest.raises(ValueError) as error:
+        Obliqua(**{field: values})
+    assert f'orbit.obliqua.{field}' in str(error.value)
+    assert repr(values) in str(error.value)
+    assert reason in str(error.value)
+
+
+def test_obliqua_indices_on_assignment():
+    """Changing either list must leave a degree for every order."""
+    options = Obliqua(n=[3, 2], m=[3])
+    with pytest.raises(ValueError, match='orbit.obliqua.n'):
+        options.n = [2]
+    with pytest.raises(ValueError, match='orbit.obliqua.m'):
+        options.m = [4]
+    assert options.n == [3, 2]
+    assert options.m == [3]
+
+
+def test_obliqua_indices_reach_wrapper_unchanged(config_minimal):
+    """Each order needs at least one matching degree. Both lists retain their order."""
+    from proteus.orbit.obliqua import _obliqua_module_cfg
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.given(data=st.data())
+    @hypothesis.settings(deadline=None)
+    def check(data):
+        n = data.draw(st.lists(st.integers(2, 100), min_size=1, unique=True))
+        m = data.draw(st.lists(st.integers(0, max(n)), min_size=1, unique=True))
+        raw = read_config(config_minimal)
+        raw['orbit']['obliqua'] = {'n': n.copy(), 'm': m.copy()}
+        cfg = structure_config(raw, config_minimal)
+        options = _obliqua_module_cfg(cfg)
+        assert options['n'] == n
+        assert options['m'] == m
+        with pytest.raises(ValueError, match=f'repeated {m[0]}'):
+            cfg.orbit.obliqua.m = [*m, m[0]]
+        with pytest.raises(ValueError, match=f'repeated {n[0]}'):
+            cfg.orbit.obliqua.n = [*n, n[0]]
+
+    check()
