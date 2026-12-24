@@ -4115,14 +4115,12 @@ def zalmoxis_solver(
                     if not eos_file or not os.path.isfile(eos_file):
                         return None
                     table = load_paleos_all_properties(eos_file)
-                    _lp, _lt = np.meshgrid(
-                        table['unique_log_p'], table['unique_log_t'], indexing='ij'
-                    )
                     _cp = table['cp']
-                    _valid = np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
-                    if np.sum(_valid) < 10:
+                    i, j = np.nonzero(np.isfinite(_cp) & (_cp > 0) & (_cp < 5000))
+                    if i.size < 10:
                         return None
-                    _interp = LinearNDInterpolator((_lp[_valid], _lt[_valid]), _cp[_valid])
+                    _nodes = table['unique_log_p'][i], table['unique_log_t'][j]
+                    _interp = LinearNDInterpolator(_nodes, _cp[i, j])
 
                     def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
                         if P_Pa <= 0 or T_K <= 0:

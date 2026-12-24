@@ -118,27 +118,14 @@ def recorded_brg_entropy(output_dir: str) -> str:
 
 
 def select_brg_entropy(config: Config, output_dir: str) -> str:
-    """Set the bridgmanite entropy of this process and return it.
+    """Set the bridgmanite entropy of this process, ``'debye893'`` or ``'paleos'``; return it.
 
-    Parameters
-    ----------
-    config : Config
-        Configuration; ``interior_struct.zalmoxis.brg_entropy`` holds for a new run.
-    output_dir : str
-        The run output directory. A resumed run keeps its :func:`recorded_brg_entropy`, with
-        one WARNING when the config names the other one.
+    A run takes ``interior_struct.zalmoxis.brg_entropy`` of ``config``. A resume that reads
+    PALEOS MgSiO3 tables or keeps P-S tables with a key takes the :func:`recorded_brg_entropy`
+    of ``output_dir`` and logs a WARNING when the config names the other one.
 
-    Returns
-    -------
-    str
-        ``'debye893'`` or ``'paleos'``. A run that has no PALEOS P-S tables and solves no
-        PALEOS structure takes the config value, also on a resume.
-
-    Raises
-    ------
-    RuntimeError
-        When a run with PALEOS tables needs ``'debye893'`` and the installed Zalmoxis does
-        not have it, or when the run record that must name the entropy is broken.
+    RuntimeError when the record that a resume needs is broken, or when a run that reads PALEOS
+    tables needs ``'debye893'`` and the installed Zalmoxis does not have it.
     """
     option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.

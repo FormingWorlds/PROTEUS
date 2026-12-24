@@ -54,6 +54,17 @@ def tables(tmp_path_factory):
     return found
 
 
+def _labelled(fig, ax, ylabel):
+    """The figure with its axis labels and the legend below the pressure label."""
+    ax.set_xlabel('Pressure [GPa]')
+    ax.set_ylabel(ylabel)
+    legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
+    fig.tight_layout()
+    fig.canvas.draw()  # places the legend
+    assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0
+    return fig
+
+
 def _conduction(eos, temperature, n_nodes=81):
     """Pressure [Pa] and conductive flux [W/m2] of Aragog at the inner basic nodes of a mantle
     of uniform temperature [K], on a mesh uniform in mass coordinate."""
@@ -110,13 +121,7 @@ def test_a_mantle_of_uniform_temperature_conducts_almost_no_heat(tables, validat
         ax.plot([], [], ':', color=ink, label='paleos')
         for y in (-8.0, 8.0):
             ax.axhline(y, color=ink, alpha=0.5, lw=0.8, label='limit' if y > 0 else None)
-        ax.set_xlabel('Pressure [GPa]')
-        ax.set_ylabel(r'Conductive flux [mW m$^{-2}$]')
-        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
-        fig.tight_layout()
-        fig.canvas.draw()  # places the legend
-        assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0
-        return fig
+        return _labelled(fig, ax, r'Conductive flux [mW m$^{-2}$]')
 
     validation_plot(figure, 'interior_struct_brg_entropy_conduction')
 
@@ -152,12 +157,6 @@ def test_aragog_reads_the_solidus_at_the_written_solidus(tables, validation_plot
             ax.plot(P[largest] / 1e9, e[largest], label=name)
         ax.axhline(5.0, color=plt.rcParams['text.color'], alpha=0.5, lw=0.8, label='limit')
         ax.set_xscale('log')
-        ax.set_xlabel('Pressure [GPa]')
-        ax.set_ylabel('Solidus error [K]')
-        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
-        fig.tight_layout()
-        fig.canvas.draw()  # places the legend
-        assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0
-        return fig
+        return _labelled(fig, ax, 'Solidus error [K]')
 
     validation_plot(figure, 'interior_struct_brg_entropy_solidus')

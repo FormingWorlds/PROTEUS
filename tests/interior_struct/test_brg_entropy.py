@@ -84,7 +84,7 @@ def _config(
 
 def _write_record(tmp_path, line):
     """Write an ``init_coupler.toml`` with ``line`` in its Zalmoxis table."""
-    text = f'config_version = "3.3"\n[interior_struct.zalmoxis]\nmantle_eos = "PALEOS:MgSiO3"\n{line}\n'
+    text = f'config_version = "3.4"\n[interior_struct.zalmoxis]\nmantle_eos = "PALEOS:MgSiO3"\n{line}\n'
     (tmp_path / 'init_coupler.toml').write_text(text)
 
 
@@ -129,7 +129,7 @@ def test_config_options_are_the_ones_of_zalmoxis():
 def test_a_new_run_takes_the_config_option(tmp_path, overlay, option, caplog):
     """A new run sets the config option, also in a folder with tables of an earlier run, and its
     log names the option once, without a warning."""
-    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893'))
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert brg.select_brg_entropy(_config(option), str(tmp_path)) == option
     assert overlay.calls == [option] and brg.selected_brg_entropy() == option
@@ -192,7 +192,7 @@ def test_a_reader_without_paleos_ps_tables_keeps_the_entropy(
 def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, overlay, caplog):
     """Tables whose key names no option hold the PALEOS entropy: the resumed run stays on it
     and says so, although the config asks for the shift."""
-    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + MAIN_GEN)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
     _write_record(tmp_path, 'lowt_extension = false')
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         kept = brg.select_brg_entropy(_config('debye893', resume=True), str(tmp_path))
@@ -206,7 +206,7 @@ def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, 
     """Tables of the shift in the shared cache keep a resumed run on the shift; a warning comes
     only when the config names the other entropy."""
     shared = tmp_path / 'cache' / 'set'
-    _seed_tables(shared, MAIN_KEY + '_brg=debye893' + MAIN_GEN)
+    _seed_tables(shared, _key('debye893'))
     (tmp_path / 'data').mkdir()
     (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
     with caplog.at_level(logging.WARNING, logger=LOGGER):
@@ -296,10 +296,10 @@ def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, r
 
 def test_the_tables_win_over_the_run_record(tmp_path):
     """A record that a stopped restart rewrote does not change the entropy of the tables."""
-    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + MAIN_GEN)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
     _write_record(tmp_path, 'brg_entropy = "debye893"')
     assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos'
-    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893'))
     assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
 
 
@@ -316,7 +316,7 @@ def test_a_resume_that_needs_the_option_names_only_the_update(tmp_path, monkeypa
     """Only the message for a new run offers ``paleos``: a resumed run keeps the entropy of its
     tables."""
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
-    _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893'))
     with pytest.raises(RuntimeError, match='needs a Zalmoxis') as resumed:
         brg.select_brg_entropy(_config('paleos', resume=True), str(tmp_path))
     with pytest.raises(RuntimeError, match='needs a Zalmoxis') as fresh:
