@@ -11536,7 +11536,7 @@
       "class": "Vulcan",
       "type": "float",
       "accepts_none": false,
-      "default": "0.9",
+      "default": "0.1",
       "choices": null,
       "bounds": [
         {
@@ -11544,7 +11544,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance for adjusting the solver step size.",
+      "description": "Relative tolerance for adjusting the solver step size. A larger value takes longer steps and lets the element ratios of the column drift.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

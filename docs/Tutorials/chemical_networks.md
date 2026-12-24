@@ -13,7 +13,7 @@ The network is the list of gases and reactions that VULCAN solves. [Which sulfur
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. The paths below use the default `output/` folder; with a [relocated output root](../How-to/usage_running.md#relocating-the-output-root), change them. Run the Python blocks in one Python session, in the order of the steps.
-The planet run took 66 minutes on a busy workstation and each chemistry run about 2 minutes, all on 1 thread.
+The planet run took 66 minutes on a busy workstation and each chemistry run 2 to 3 minutes, all on 1 thread.
 
 ## Step 1: the configuration
 
@@ -100,9 +100,9 @@ gas     1 bar: 2024     2025    1e-6 bar: 2024     2025
 H2          7.46e-01 7.46e-01          7.46e-01 7.46e-01
 CO          1.95e-01 1.95e-01          1.95e-01 1.95e-01
 H2S         2.93e-05 2.93e-05          2.65e-05 2.64e-05
-CS2         2.14e-11 3.84e-12          2.06e-11 8.29e-11
+CS2         2.14e-11 3.84e-12          2.05e-11 8.29e-11
 CH3         1.24e-11 1.24e-11          1.51e-08 1.06e-08
-CH2         1.52e-22 1.52e-22          2.52e-15 1.02e-09
+CH2         1.51e-22 1.51e-22          2.51e-15 1.02e-09
 C2H4        2.12e-10 2.12e-10          6.28e-09 4.96e-09
 ```
 

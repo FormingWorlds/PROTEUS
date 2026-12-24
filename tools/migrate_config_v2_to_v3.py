@@ -254,6 +254,8 @@ OVERRIDES = {
     # 2.0 always ran VULCAN with vertical advection at updraft_const; the 3.0
     # default turns it off, which would drop a nonzero 2.0 updraft.
     'atmos_chem.vulcan.use_vz': True,
+    # 2.0 ran VULCAN with this step tolerance; the 3.0 default of 0.1 takes shorter steps.
+    'atmos_chem.vulcan.rtol': 0.9,
     # 2.0 finite-differenced the AGNI jacobian at every step; the 3.0 default
     # updates it with Broyden's method in between.
     'atmos_clim.agni.broyden': False,

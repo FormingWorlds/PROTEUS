@@ -190,7 +190,7 @@ class Vulcan:
     flux_atol : float
         Absolute tolerance on the actinic flux [photons cm-2 s-1 nm-1].
     rtol : float
-        Relative tolerance for adjusting the solver step size.
+        Relative tolerance for adjusting the solver step size. A larger value takes longer steps and lets the element ratios of the column drift.
     post_conden_rtol : float
         Relative tolerance used once condensation stops.
     couple_agni : bool
@@ -231,7 +231,7 @@ class Vulcan:
     mtol: float = field(default=1e-22, validator=gt(0))
     mtol_conv: float = field(default=1e-20, validator=gt(0))
     flux_atol: float = field(default=1.0, validator=gt(0))
-    rtol: float = field(default=0.9, validator=gt(0))
+    rtol: float = field(default=0.1, validator=gt(0))
     post_conden_rtol: float = field(default=0.1, validator=gt(0))
     couple_agni: bool = field(default=False)
     agni_call_frq: int = field(default=0, validator=ge(0))
