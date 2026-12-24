@@ -2376,7 +2376,6 @@ def _plausible_model_results(n: int = 60) -> dict:
         'temperature': temperature,
         'mass_enclosed': mass_enclosed,
         'cmb_mass': float(mass_enclosed[cmb_index]),
-        'core_mantle_mass': float(mass_enclosed[cmb_index]),
         'converged': True,
         'converged_pressure': True,
         'converged_density': True,
@@ -2663,7 +2662,7 @@ def test_a_core_mass_above_every_node_stops_the_structure_solve(tmp_path, monkey
     than the mantle fraction) leaves no node for the CMB and raises with both masses."""
     model = _plausible_model_results()
     top = float(model['mass_enclosed'][-1])
-    model['cmb_mass'] = model['core_mantle_mass'] = top * (1.0 + 1e-3)
+    model['cmb_mass'] = top * (1.0 + 1e-3)
     with pytest.raises(RuntimeError, match='no node reaches the core mass') as err:
         _run_gate_solver(
             tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
@@ -2677,7 +2676,7 @@ def _with_core_arrays(model, frac, node=55):
     at ``frac`` of that cell in radius, pressure and gravity. Returns the CMB point (r, P, g)."""
     r, m, P, g = (model[k] for k in ('radii', 'mass_enclosed', 'pressure', 'gravity'))
     cmb_mass = float(m[node - 1] + frac * (m[node] - m[node - 1]))
-    model['cmb_mass'] = model['core_mantle_mass'] = cmb_mass
+    model['cmb_mass'] = cmb_mass
     point = tuple(float(a[node - 1] + frac * (a[node] - a[node - 1])) for a in (r, P, g))
     model['core'] = {
         'r': np.r_[r[:node], point[0]],

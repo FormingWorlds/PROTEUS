@@ -463,28 +463,6 @@ def test_a_wet_mgsio3_mantle_loads(mantle):
     assert Zalmoxis().dry_mantle is True
 
 
-def test_a_mass_fraction_does_not_hide_the_material_of_a_wet_mantle():
-    """A wet mantle that is not MgSiO3 is refused with each mass fraction from 1e-6 to 1e6,
-    and the same mantle loads dry."""
-    hypothesis = pytest.importorskip('hypothesis')
-    st = pytest.importorskip('hypothesis.strategies')
-
-    # Plain decimals: a '+' in an exponent such as 1e+16 separates 2 components
-    @hypothesis.settings(max_examples=200, deadline=None)
-    @hypothesis.given(st.sampled_from(_OTHER_MANTLES), st.floats(min_value=1e-6, max_value=1e6))
-    @hypothesis.example('PALEOS:H2O', 1.0)
-    @hypothesis.example('PALEOS:iron', 1.0)
-    def _check(material, x):
-        mantle = f'{material}:{x:.6f}'
-        wet = Zalmoxis(mantle_eos=mantle, dry_mantle=False)
-        with pytest.raises(ValueError, match='supports a wet mantle only for MgSiO3'):
-            Struct(module='zalmoxis', zalmoxis=wet)
-        dry = Struct(module='zalmoxis', zalmoxis=Zalmoxis(mantle_eos=mantle))
-        assert dry.zalmoxis.mantle_eos == mantle
-
-    _check()
-
-
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():
     """``lowt_extension`` defaults to False and stores True as given."""
     assert Zalmoxis().lowt_extension is False

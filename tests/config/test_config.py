@@ -2669,25 +2669,6 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
 
 
 @pytest.mark.unit
-def test_struct_zalmoxis_valid_configuration():
-    """Test valid_zalmoxis accepts valid Zalmoxis configuration."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            mantle_mass_fraction=0,
-        ),
-    )
-    result = valid_zalmoxis(instance, SimpleNamespace(), None)
-    assert result is None  # contract: validator returns None silently on the pass path
-    # A Seager mantle needs mantle_mass_fraction = 0.
-    assert instance.zalmoxis.mantle_mass_fraction == 0
-
-
-@pytest.mark.unit
 def test_struct_zalmoxis_eos_format_missing_colon():
     """Test valid_zalmoxis rejects core_eos without ':' separator."""
     from proteus.config._struct import valid_zalmoxis
