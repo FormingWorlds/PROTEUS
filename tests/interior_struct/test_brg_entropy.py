@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -322,6 +323,8 @@ def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch)
     for text in ('T_NEW = 893.0', 'T_NEW = 912.0'):
         source.write_text(text)
         names.append(identity())
+    source.write_text('T_NEW = 893.0')
+    assert identity() == names[0]
     monkeypatch.setattr(zmod, 'paleos_overlay', lambda: None)
     names.append(identity())
     assert len(set(names)) == 3 and all('-' in name for name in names)
@@ -565,10 +568,12 @@ def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
     (tmp_path / 'data').mkdir(exist_ok=True)
     order = []
     unpack = patch(
-        'proteus.proteus.archive.extract_latest', side_effect=lambda d: order.append('unpack')
+        'proteus.proteus.archive.extract_latest', side_effect=lambda d: order.append(d)
     )
     harness._resume_with_patches(p, harness._make_hf_df(), _record_order(p, order), unpack)
-    assert order == ['unpack', ('select', str(tmp_path)), 'require']
+    unpacked, *later = order
+    assert os.path.samefile(unpacked, tmp_path / 'data')
+    assert later == [('select', str(tmp_path)), 'require']
 
 
 def _resume_with(tmp_path, overlay, entropy, eos='PALEOS:MgSiO3'):
@@ -615,7 +620,7 @@ def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, keyed)
 @pytest.mark.parametrize('shared', [False, True])
 def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared):
     """A folder without phase boundaries names no entropy: the resume goes on, with the shared
-    tables of the run when there are some."""
+    tables of the run when there are some, and these must hold its entropy."""
     folder, cache = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
     folder.mkdir(parents=True)
     if shared:
@@ -623,6 +628,8 @@ def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared
         (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
     expected = str(cache if shared else folder)
     assert _resume_with(tmp_path, overlay, 'debye893') == (None, [expected])
+    raised, _ = _resume_with(tmp_path, overlay, 'paleos')
+    assert isinstance(raised, RuntimeError) is shared
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
