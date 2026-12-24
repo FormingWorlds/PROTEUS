@@ -495,8 +495,8 @@ A resume reads back the 2 counts, so each job of a chain keeps them.
 
 ### Time step and energy-balance stop on a carried row
 
-On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
-the adaptive time step does not grow. Where the controller would grow it, the next step
+After the static and initial steps, a row that takes the fluxes of the last converged
+solve (`atm_fluxes_carried` = 1) prevents the adaptive controller from requesting growth. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time, or the time since the last giant impact) if that
 is larger. The step can still

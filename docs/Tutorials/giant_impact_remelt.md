@@ -113,8 +113,14 @@ Each run writes its state at every time step as one row of the output table `run
 Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 7088 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` (10 yr here) and `params.dt.maximum` (100 yr here, to which the code adds the model time) bound the time step.
-The first steps of the run, and the first steps after the impact, take `params.dt.initial` (10 yr here): the hot surface loses heat fast, and the interior keeps the surface flux of a row over the whole next step ([coupling loop](../Explanations/coupling_loop.md)).
+The stop at solidification is off.
+The first 2 model years use 1 yr steps (`static`).
+After that, while the history has at most `params.dt.window` + 3 rows, the controller requests `params.dt.initial` (10 yr here).
+An impact starts this count again, including the impact row, even when a row carries an earlier atmospheric flux.
+The hot surface loses heat fast, and the interior keeps the surface flux of a row over the whole next step ([coupling loop](../Explanations/coupling_loop.md)).
+Only the later, dynamic steps use the floor set by `params.dt.minimum` (10 yr here) and `params.dt.minimum_rel`.
+The upper limit is `params.dt.maximum` (100 yr here) plus `params.dt.maximum_rel` times the model time.
+Other limits can still shorten a step, for example to reach the impact time.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
@@ -317,7 +323,9 @@ In this planet the re-melted outer 30 % of the mantle mass is already fully molt
 These hotter molten cells count for less in the average.
 Some deeper cells are not fully molten ($\phi < 1$); they now count for more, and the mean drops.
 These mass fractions alone do not tell us how the liquid mass changes.
-At 10 yr after the impact, the density of the re-melted cells is up to 5 % lower at $f = 0.3$ than at $f = 0$, and that of the deeper cells is the same within 0.03 %.
+In the first interior snapshots after the impact (1010 yr), no cell has a lower local melt fraction (`phi_s`) at $f = 0.3$ than at $f = 0$.
+The sum of `mass_s * phi_s` is nevertheless $3.298 \times 10^{24}$ kg at $f = 0.3$ and $3.338 \times 10^{24}$ kg at $f = 0$.
+At this time the density of the re-melted cells is up to 5 % lower at $f = 0.3$ than at $f = 0$, and that of the deeper cells is the same within 0.03 %.
 We expect a rise of `Phi_global` when the outer mantle is partly solid at the impact, because the re-melt then adds melt.
 This tutorial does not run that case.
 This mantle is 97 % molten before the impact (`Phi_global` 0.974 at 952 yr), so the effect of a partial re-melt shows in the heat and in `T_magma`, not in `Phi_global`.
