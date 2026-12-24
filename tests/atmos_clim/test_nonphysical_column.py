@@ -579,8 +579,10 @@ def test_run_atmosphere_carries_again_after_a_converged_solve_of_the_hot_planet(
     rejected solve takes its flux, also when a resume reads it from the committed row."""
     atmos_o, hf_row = _atmos(), _row()
     hf_row['n_impacts_applied'] = 1
-    hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1, 'n_impacts_applied': 1}])
-    if not resumed:
+    hf_all = None
+    if resumed:
+        hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1, 'n_impacts_applied': 1}])
+    else:
         _run(atmos_o, hf_row, _solve(244.0), tmp_path)
     _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
     assert hf_row['F_atm'] == pytest.approx(244.0, rel=1e-12)
