@@ -31,6 +31,7 @@ _FROZEN_UNITS = {
 # Range of T'/T over the mass parcels of the core above which an update is reported.
 ENTROPY_SPREAD_MAX = 1.0e-2
 _MASS_NODES = 256
+_RADIUS_NODES = 513  # table of the enclosed mass
 
 
 def frozen_profile(interior_o) -> dict[str, float | None]:
@@ -251,7 +252,7 @@ def _parcels(old, new, q):
     at mass fractions ``q``, between two profiles of one core mass."""
 
     def radius(profiles):
-        r = np.linspace(0.0, profiles.r_cmb, 513)
+        r = np.linspace(0.0, profiles.r_cmb, _RADIUS_NODES)
         m = np.asarray(profiles.enclosed_mass(r), dtype=float)
         return np.interp(q * m[-1], m, r)
 

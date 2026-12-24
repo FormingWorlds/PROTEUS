@@ -685,28 +685,33 @@ def test_an_update_that_melts_the_inner_core_counts_its_entropy_of_fusion():
 LIMIT_CONTRACTION = 1e-4  # [K] on a rise of 9.955 K in 10 updates
 
 
-def _contract(steps=10, x_end=0.998, t_start=5315.0):
-    """Radius ratio, core temperature [K] of the code and exact core temperature [K] of a core
-    that contracts evenly to the radius ratio ``x_end`` in ``steps`` structure updates.
+def _exact_temperature(start, x, t_start):
+    """Exact temperature [K] at the core-mantle boundary of a liquid core with the start profile
+    ``start``, contracted evenly to the radius ratios ``x``.
 
     At fixed layer mass the density goes with x^-3 and the pressure with x^-4, so the integral
     of dP / rho of a layer is 4 (P / rho)(1/x - 1). The logarithm of the adiabat from the core-mantle
-    boundary inwards goes with 1/x. Constant entropy then gives ln(T'/T) = K (1/x - 1), with K
-    the mean of 4 alpha P / (rho c_p) - ln(shape) over the mass of the core."""
+    boundary inwards goes with 1/x. A convecting core keeps its total entropy, which gives
+    ln(T'/T) = K (1/x - 1), with K the mean of 4 alpha P / (rho c_p) - ln(shape) over its mass."""
+    r = np.linspace(0.0, start.r_cmb, 200_001)
+    mass = np.asarray(start.enclosed_mass(r))
+    compression = 4 * np.asarray(start.pressure(r)) / np.asarray(start.density(r))
+    layers = ALPHA / C_P * compression - np.log(np.asarray(start.adiabat(r, 1.0)))
+    K = np.trapezoid(layers, mass) / mass[-1]
+    return t_start * np.exp(K * (1 / x - 1))
+
+
+def _contract():
+    """Radius ratios, core temperatures [K] of the code and start profile of a core that
+    contracts evenly by 0.2 % in 10 structure updates."""
     from proteus.interior_energetics.aragog_core import carry_core_across_update
 
     solver, interior_o = _core_solver()
     start = solver._core_module_budget.profiles
     r_cmb, p_cmb, _ = GEOMETRY[0]
     p_cen = float(start.pressure(0.0))
-    r = np.linspace(0.0, start.r_cmb, 200_001)
-    mass = np.asarray(start.enclosed_mass(r))
-    compression = 4 * np.asarray(start.pressure(r)) / np.asarray(start.density(r))
-    K = np.trapezoid(
-        ALPHA / C_P * compression - np.log(np.asarray(start.adiabat(r, 1.0))), mass
-    )
-    x = np.linspace(1.0, x_end, steps + 1)
-    T = [t_start]
+    x = np.linspace(1.0, 0.998, 11)
+    T = [5315.0]
     for ratio in x[1:]:
         before = solver._core_module_budget, T[-1]
         solver._r_basic_flat = np.array([r_cmb * ratio, 3.5e6])
@@ -715,21 +720,7 @@ def _contract(steps=10, x_end=0.998, t_start=5315.0):
         row = {'P_center': p_cen * ratio**-4, 'M_core': M_CORE}
         carry_core_across_update(row, interior_o, solver, before)
         T.append(solver._T_core_init)
-    return x, np.array(T), t_start * np.exp(K / mass[-1] * (1 / x - 1))
-
-
-def _finer_parcels(monkeypatch, parcels, radii):
-    """Give the carry ``parcels`` mass parcels and ``radii`` points in its table of radii."""
-    import inspect
-
-    from proteus.interior_energetics import aragog_core
-
-    source = inspect.getsource(aragog_core._parcels)
-    assert source.count('513') == 1
-    space = {}
-    exec(source.replace('513', str(radii)), vars(aragog_core), space)
-    monkeypatch.setattr(aragog_core, '_parcels', space['_parcels'])
-    monkeypatch.setattr(aragog_core, '_MASS_NODES', parcels)
+    return x, np.array(T), start
 
 
 @pytest.mark.unit
@@ -739,20 +730,22 @@ def _finer_parcels(monkeypatch, parcels, radii):
 def test_a_core_that_contracts_evenly_heats_with_the_exact_law(monkeypatch, validation_plot):
     """10 updates to a radius ratio of 0.998 heat the core by 9.955 K. The code misses the exact
     law by less than 1e-4 K. With 4 times the mass parcels and 16 times the radii the miss falls
-    at least 5 times, so it comes from the grid of the code and not from its law. Without the
-    change of the adiabat shape the core is more than 0.1 K off."""
+    at least 5 times, so most of it comes from the grid of the code and not from its law. Without
+    the change of the adiabat shape the core is more than 0.1 K off."""
     from proteus.interior_energetics import aragog_core
 
-    x, T, exact = _contract()
+    x, T, start = _contract()
+    exact = _exact_temperature(start, x, T[0])
     assert exact[-1] - exact[0] == pytest.approx(9.955, abs=1e-3)
     assert np.abs(T - exact).max() < LIMIT_CONTRACTION
     with monkeypatch.context() as patched:
-        _finer_parcels(patched, 1024, 8193)
+        patched.setattr(aragog_core, '_MASS_NODES', 1024)
+        patched.setattr(aragog_core, '_RADIUS_NODES', 8193)
         fine = _contract()[1]
     assert np.abs(fine - exact)[-1] < np.abs(T - exact)[-1] / 5
-    parcels = aragog_core._parcels
+    ratio = aragog_core.isentropic_ratio
     with monkeypatch.context() as patched:
-        patched.setattr(aragog_core, '_parcels', lambda *a: (*parcels(*a)[:2], np.zeros(258)))
+        patched.setattr(aragog_core, 'isentropic_ratio', lambda *a: ratio(*a[:4]))
         no_shape = _contract()[1]
     assert abs(no_shape[-1] - exact[-1]) > 1000 * LIMIT_CONTRACTION
 
