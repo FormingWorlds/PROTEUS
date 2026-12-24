@@ -6367,6 +6367,22 @@ def test_a_computed_impact_without_a_fraction_stops_with_the_mode_named(monkeypa
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('cause', 'written'), [(KeyboardInterrupt(), []), (None, [21])])
+def test_a_stop_during_an_impact_is_not_an_interior_error(monkeypatch, cause, written):
+    """A user stop that a solver wraps in its own error keeps the status that the main loop
+    gives it (25); the same error without a stop is status 21. Both go on unchanged."""
+    from proteus.accretion import wrapper
+
+    seen, error = [], RuntimeError('solve ended')
+    error.__cause__ = cause
+    monkeypatch.setattr(wrapper, 'UpdateStatusfile', lambda dirs, code: seen.append(code))
+    with pytest.raises(RuntimeError) as caught, wrapper._interior_error_status({}):
+        raise error
+    assert caught.value is error
+    assert seen == written
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(('enabled', 'warns'), [(True, True), (False, False)])
 def test_a_partial_remelt_that_leaves_the_mantle_solid_warns(
     monkeypatch, caplog, enabled, warns
