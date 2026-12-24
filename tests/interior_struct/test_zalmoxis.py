@@ -3220,6 +3220,15 @@ def test_a_result_refused_for_the_core_table_stops_without_the_relaxed_retry(
             core_table=_CORE_TABLE,
         )
     assert '0.25 of the core temperature table' in str(exc.value)  # the excess of the result
+    # The error holds the core of the refused result, for a second core table
+    core = model['core']
+    assert exc.value.structure == {
+        'M_core': pytest.approx(model['cmb_mass'], rel=1e-15),
+        'R_core': pytest.approx(core['r'][-1], rel=1e-15),
+        'P_cmb': pytest.approx(core['P'][-1], rel=1e-15),
+        'P_center': pytest.approx(model['pressure'][0], rel=1e-15),
+    }
+    assert exc.value.structure['P_center'] > exc.value.structure['P_cmb'] > 0.0
 
 
 @pytest.mark.unit
