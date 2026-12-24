@@ -603,6 +603,10 @@ def init_agni_atmos(
     sets the guess profile when no file qualifies: the data folder has none, or with
     ``row_times`` no helpfile row has one.
 
+    Without a ``spectral_file`` in the config, the spectral and opacity files are checked
+    even when the prepared pair is in the cache, because the next update of the stellar
+    spectrum reads them without the cache.
+
     Parameters
     ----------
         dirs : dict
@@ -631,10 +635,13 @@ def init_agni_atmos(
     Raises
     ----------
         FileNotFoundError
-            The spectral file needs the stellar spectrum and ``star_file`` does not exist.
+            The spectral file is missing. Without a ``spectral_file`` in the config,
+            also when the stellar spectrum or the opacity file is missing.
         ValueError
-            The stellar spectrum goes into the spectral file and the path of
-            ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
+            Without a ``spectral_file`` in the config, the opacity file is not the
+            regular file beside the resolved spectral file. Also when AGNI inserts the
+            stellar spectrum and the path of ``io_dir/socstar.dat`` is longer than
+            ``SOCRATES_MAX_PATH`` bytes.
 
     """
 
@@ -675,7 +682,28 @@ def init_agni_atmos(
         if not os.path.isfile(star_file):
             UpdateStatusfile(dirs, 20)
             raise FileNotFoundError(f'No stellar spectrum at {star_file}')
-        input_sf = require_spfile_path(dirs, config)
+        # Julia copies links as links, so AGNI would write through the copy into the source.
+        base_sf = require_spfile_path(dirs, config)
+        input_sf = os.path.realpath(base_sf)
+        companion = base_sf + '_k'
+        if not os.path.isfile(companion):
+            UpdateStatusfile(dirs, 20)
+            raise FileNotFoundError(
+                f'Missing opacity file at {companion}. Restore the pair or fetch a '
+                'supported dataset with `proteus get spectral`.'
+            )
+        input_k = input_sf + '_k'
+        if (
+            os.path.islink(input_k)
+            or not os.path.isfile(input_k)
+            or not os.path.samefile(companion, input_k)
+        ):
+            UpdateStatusfile(dirs, 20)
+            raise ValueError(
+                f'{base_sf} and {companion} resolve to {input_sf} and '
+                f'{os.path.realpath(companion)}, which are not a matching pair of '
+                'regular files in one folder. Put real copies of both files in one folder.'
+            )
         input_star = star_file
 
         # The cache is consulted once the aerosol species are known, because they
@@ -765,7 +793,7 @@ def init_agni_atmos(
     # spectrum, and skip the insertion.
     if cache_candidate:
         key = cache_key(
-            input_sf,
+            base_sf,
             star_file,
             config.atmos_clim.spectral_group,
             config.atmos_clim.spectral_bands,
