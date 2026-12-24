@@ -468,6 +468,27 @@ def test_h2_miscible_follows_the_last_solve(result, flag):
         assert isinstance(hf_row['H2_miscible'], float)
 
 
+def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
+    """Steps of 1 run that enter, keep, leave and enter the state: 2 warnings, each with the
+    time, temperature, pressure and H2 share of the solve that begins it."""
+    hf_row = _surface_pressure_hf_row()
+    logged = []
+    for time, flag in ((10.0, 0), (20.0, 1), (30.0, 1), (40.0, 0), (50.0, 1)):
+        hf_row.update(Time=time, T_magma=3500.0 + time)
+        result = {'H2_miscible': flag, 'P_surf': 2.5e4 + time, 'H2_vmr': 0.031}
+        caplog.clear()
+        with (
+            caplog.at_level('WARNING', logger='fwl.proteus.outgas.calliope'),
+            patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result),
+        ):
+            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
+        logged.append([r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()])
+    assert [len(messages) for messages in logged] == [0, 1, 0, 0, 1]
+    for value in ('t = 20 yr', '3520 K', '25020 bar', '3.1 %'):
+        assert value in logged[1][0]
+    assert 't = 50 yr' in logged[4][0]
+
+
 # -----------------------------------------------------------------------
 # calc_surface_pressures :: element target passed to CALLIOPE
 # -----------------------------------------------------------------------

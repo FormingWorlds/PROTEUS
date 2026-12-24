@@ -64,14 +64,16 @@ def test_each_law_moves_h2_into_the_melt_and_closes_the_budgets(tmp_path):
 def test_the_oxygen_budget_path_gets_the_law_and_marks_a_miscible_state(tmp_path):
     """The O budget of a solve at IW-3 gives that offset back with the same melt H2. With 7.5
     wt% of H the gas is above 2 GPa, where H2 and melt mix above 3487 K: the flag is 1 at
-    3500 K and 0 at 3300 K."""
+    3500 K, 0 at 3300 K, and 0 at 3500 K with a third of the H, below 2 GPa."""
     hot = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3500.0, -3.0)
     back = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3500.0, -1.0, hot['O_kg_total'])
     assert back['fO2_shift_IW_derived'] == pytest.approx(-3.0, abs=1e-3)
     assert back['H2_kg_liquid'] == pytest.approx(hot['H2_kg_liquid'], rel=1e-3)
     cold = _solve(tmp_path, 'basalt_gilmore26', 3.0e23, 3300.0, -3.0)
     assert min(row['P_surf'] for row in (hot, back, cold)) > 2.0e4
-    assert [row['H2_miscible'] for row in (hot, back, cold)] == [1.0, 1.0, 0.0]
+    thin = _solve(tmp_path, 'basalt_gilmore26', 1.0e23, 3500.0, -3.0)
+    assert 1.0e4 < thin['P_surf'] < 2.0e4 and thin['H2_kg_liquid'] > 1e21
+    assert [row['H2_miscible'] for row in (hot, back, cold, thin)] == [1.0, 1.0, 0.0, 0.0]
 
 
 @pytest.mark.physics_invariant
