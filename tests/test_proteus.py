@@ -1895,7 +1895,8 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
 @pytest.mark.parametrize('struct', ['zalmoxis', 'spider', 'dummy'])
 def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
     """Each step releases the mantle text tables after its structure update, which can read
-    them, and before the atmosphere loads its own tables; without Zalmoxis nothing is released."""
+    them, and before the atmosphere loads its own tables. The interior solvers read them with
+    each structure module, but only Zalmoxis updates the structure here."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
     p.config.interior_struct.module = struct
     p.config.interior_struct.zalmoxis.update_interval = 1.0
@@ -1922,9 +1923,9 @@ def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, s
     ):
         _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), atmosphere)
 
-    step = ['structure', 'release', 'atmosphere'] if struct == 'zalmoxis' else ['atmosphere']
+    step = ['structure'] * (struct == 'zalmoxis') + ['release', 'atmosphere']
     assert order[-2 * len(step) :] == 2 * step
-    assert order.count('release') == (2 if struct == 'zalmoxis' else 0)
+    assert order.count('release') == 2
 
 
 def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
