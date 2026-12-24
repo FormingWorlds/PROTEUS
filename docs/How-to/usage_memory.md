@@ -2,7 +2,7 @@
 
 The peak is the highest resident memory the kernel records for a process. Resident memory is the part of the process in physical memory. **Set the memory limit above the peak.** A cluster can stop a job even if it exceeds the limit for only a few seconds.
 
-For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. Use the examples below to estimate the size of your job, then [measure your own run](#measure-your-own-run) before you start a grid.
+For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. Use the examples below to estimate how much memory you need. On Linux, check the [3 memory settings](#lower-the-memory-with-3-variables) before you [measure your own run](#measure-your-own-run). When you choose a limit for a grid, check [what your cluster counts](#what-your-cluster-counts).
 
 ## How much memory a run needs
 

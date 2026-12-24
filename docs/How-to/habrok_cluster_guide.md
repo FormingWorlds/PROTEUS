@@ -68,9 +68,9 @@ Anything written to `output/` will then be stored inside the `/scratch` partitio
 
 ## Resource limits
 
-For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. [Measure the peak](usage_memory.md#measure-your-own-run) before you choose a limit for the grid.
-Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to a maximum of 10 days on the "regular" node partition.
-The parallel and GPU partitions are limited to 5 and 3 days respectively; they should be avoided since PROTEUS will not benefit from these.
+For a first run with AGNI, Aragog and Zalmoxis, try 6 GB per case. If you use the [3 Linux memory settings](usage_memory.md#lower-the-memory-with-3-variables), include them in the job script before `proteus start`. [Measure the peak](usage_memory.md#measure-your-own-run) before you choose a limit for a parameter grid.
+
+Use the `regular` partition for PROTEUS. Habrok [limits job runtime](https://wiki.hpc.rug.nl/habrok/job_management/partitions) to 10 days on `regular`, 5 days on `parallel` and 3 days on `gpu`.
 
 ## Submitting jobs, and running grids of simulations
 

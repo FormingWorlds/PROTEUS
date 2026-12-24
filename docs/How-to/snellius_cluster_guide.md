@@ -36,12 +36,14 @@ This guide shows how to install PROTEUS on Snellius and choose the number of cas
 
 ## Running grids
 
-The smallest job on the `rome` partition is 1/8 of a node (16 cores and 28 GiB), and a job is charged for that share whether it uses it or not. Pack 16 cases into one job with `cores_per_job = 16` in the grid file. The memory of a case decides how many fit on a whole node of 224 GiB, and what you pay for:
+On the `rome` partition, the smallest allocation is 1/8 of a node (16 cores and 28 GiB). Snellius charges for that share even if you use less. Set `cores_per_job = 16` in the grid file to run 16 cases per job.
+
+A whole node has 224 GiB. The memory request per case determines how many cases fit and whether cores or memory set the charge.
 
 | `max_mem` per case | Cases on a node | The charge follows |
 |---|---|---|
 | up to 1.75 GB | 128 | the cores |
-| 6 GB, for a run with AGNI, Aragog and Zalmoxis ([memory examples](usage_memory.md)) | 37 at most | the memory |
+| 6 GB, for a first run with AGNI, Aragog and Zalmoxis ([memory examples](usage_memory.md#how-much-memory-a-run-needs)) | 37 at most | the memory |
 
 See [Dispatching the grid with Slurm](usage_grids.md#with-slurm) for the other settings.
 
