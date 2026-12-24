@@ -60,6 +60,12 @@ def test_regime_input(path):
     assert (atm.spectral_group, atm.spectral_bands) == (
         ('Dayspring', '48') if chili else ('Proudspire', '64')
     )
+    # The CHILI columns start at 1e-4 bar, so AGNI needs their protocol limit of 0.1 bar.
+    assert atm.agni.psurf_thresh == pytest.approx(0.1 if chili else 1e-4)
+    assert cfg.orbit.module == ('obliqua' if case in (19, 20) else None)
+    if case == 19:
+        tides = cfg.orbit.obliqua
+        assert (tides.module_solid, tides.module_fluid) == ('solid1d-relax', 'none')
     stop = cfg.params.stop
     assert stop.radeqm.enabled == (case in (1, 7, 8, 13, 14))
     if case == 1:
