@@ -162,7 +162,7 @@ proteus start -c input/tutorials/tutorial_earth_wet.toml
 
 The structure file then holds the [silicate mass fraction](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of each node in its sixth column.
 Integrate the density over the mantle with and without this fraction; the difference is the mass of the dissolved water.
-The file is there when the first atmosphere solve starts.
+The file is final when the initialisation ends and the first atmosphere solve starts.
 
 ```python
 import numpy as np
@@ -178,8 +178,8 @@ print(f"mantle {mantle:.3e} kg, dissolved water {water:.2e} kg, {100 * water / m
 The output is `mantle 4.030e+24 kg, dissolved water 4.18e+21 kg, 0.10 %`.
 This is the water that 4.7 $\times$ 10$^{20}$ kg of hydrogen makes, 4.2 $\times$ 10$^{21}$ kg: almost all of it is in the melt at the start.
 Aragog takes 0.10 % less radiogenic heat for it.
-This config keeps the first structure during the run, so the file gives the water at the start.
-In the file of the first run the sixth column is 1, and the block prints 0.00 %.
+This config keeps the structure from the end of the initialisation, so the file gives the water at the start.
+For the dry run, set `path` to `output/tutorial_earth/data/zalmoxis_output.dat`: the sixth column is 1, and the block prints 0.00 %.
 
 ### Heat fluxes and temperatures
 

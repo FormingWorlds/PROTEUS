@@ -3727,6 +3727,7 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
     row = {'M_mantle': 4.0e24, 'Phi_global': 0.8, 'P_surf': 3000.0}  # P_surf in bar
     row |= {f'{s}_kg_liquid': m for s, m in zip(species, (1.6e23, 3.2e22))}
     row |= {f'{s}_kg_solid': m for s, m in zip(species, (2.0e21, 1.0e20))}
+    # solidus and liquidus [K] of P [Pa]; a node taken at P = 0 would be fully molten
     curves = (
         lambda P: 1500.0 + 5e-9 * P if P > 0 else 0.0,
         lambda P: 4500.0 + 1e-8 * P if P > 0 else 1.0,

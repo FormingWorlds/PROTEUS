@@ -23,9 +23,9 @@ def silicate_mass_fraction(volatile_profile, pressure, temperature, melt_curves)
     """Silicate mass fraction of each mantle node, 1 minus the volatile fractions of its density.
 
     The fractions come from the profile that the density of the node takes, at the same melt
-    fraction, so both hold the same species. Zalmoxis then takes a volatile out of the density
-    where it is gas-like or does not mix with the melt. The mass fraction still counts it,
-    because the mass of the mantle includes all dissolved volatiles.
+    fraction, so both hold the same species. Zalmoxis then lowers the weight of a volatile in the
+    density where it is gas-like or does not mix with the melt. The full share is subtracted
+    here, because the mass of the mantle includes all dissolved volatiles.
 
     Parameters
     ----------

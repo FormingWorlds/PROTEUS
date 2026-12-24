@@ -130,8 +130,7 @@ def test_the_column_integrates_to_the_silicate_mass(caplog):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('sign', [-1.0, 1.0], ids=['too little', 'too much'])
 def test_a_silicate_mass_beyond_the_tolerance_is_logged(sign, caplog):
-    """The warning starts between 0.45 % and 0.55 %, on both sides, and gives the difference in
-    percent."""
+    """A difference of 0.45 % is silent and one of 0.55 % is logged with its sign."""
     r, rho, f, mass = _shell(0.0)
     with caplog.at_level(logging.WARNING):
         check_silicate_mass(r, rho, f, mass / (1.0 + sign * 4.5e-3), None, {})
@@ -143,8 +142,7 @@ def test_a_silicate_mass_beyond_the_tolerance_is_logged(sign, caplog):
 
 
 def test_a_budget_that_is_not_a_number_is_logged(caplog):
-    """A dissolved mass of NaN gives no difference to compare, which is logged as one beyond
-    the tolerance."""
+    """A dissolved mass of NaN gives NaN and 1 warning."""
     r, rho, f, mass = _shell(0.06)
     profile = _profile({'PALEOS:H2O': 0.06}, {'PALEOS:H2O': 0.06})
     with caplog.at_level(logging.WARNING):

@@ -8323,7 +8323,7 @@ def _heat_content_probe(eos, P, vol, S0, Sf, n_quad=16):
         entropy_eos=eos,
         _P_stag_flat=np.asarray(P, dtype=float),
         _volume_flat=np.asarray(vol, dtype=float),
-        _mass_flat=eos.rho * np.asarray(vol, dtype=float),
+        _mass_flat=eos.rho * vol,
     )
     return EntropySolver._step_heat_content(carrier, S0, Sf, n_quad=n_quad)
 
