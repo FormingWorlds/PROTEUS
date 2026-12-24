@@ -55,6 +55,8 @@ upstream modules.
    [how much of the mantle an impact melts](model.md#how-much-of-the-mantle-an-impact-melts),
    and the tutorial [giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md)).
    The orbit takes the impact's change in semi-major axis and eccentricity.
+   PROTEUS recalculates the incident stellar flux on this row before escape and
+   the atmosphere use it, even within the usual `params.dt.starinst` interval.
    How molten a full re-melt leaves the mantle follows that initial condition:
    only `planet.temperature_mode = "liquidus_super"` is fully molten for any
    planet mass and melting curve. Runs only when an accretion module is
@@ -90,8 +92,10 @@ upstream modules.
    stellar mass, radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
    the instellation flux and XUV flux. The stellar spectrum is updated on a
-   separate, longer cadence controlled by `params.dt.starspec`. The helpfile
-   stores the times of the last updates and the star age and distance of the
+   separate, longer cadence controlled by `params.dt.starspec`. An impact
+   also updates the spectrum if the distance used to scale it changes.
+   Chemistry then reads the flux at the new orbit from the spectrum file.
+   The helpfile stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at
    the same rows as a run that goes through in one go.
@@ -167,10 +171,31 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
 
-- **`maximum`**: The timestep is always `params.dt.maximum`. Useful for
-  steady-state runs.
+- **`maximum`** requests `params.dt.maximum` for steady-state runs.
 
-All methods enforce `params.dt.minimum` (which holds except where atmospheric
+Before any of these methods applies, the first 2 model years use a step of
+1 yr (`static`). After that, while the history has at most `params.dt.window` + 3
+rows, the step is `params.dt.initial`, even on a row that carries the flux of an
+earlier solve. A giant impact starts this count again at the impact row.
+
+The controller compares no row from before the impact. The `params.dt.minimum_rel`
+part of the smallest step, like the step of the `proportional` method, counts the
+time from the impact. The reason is the flux: the interior keeps the atmospheric
+flux of a row over the whole next step, and a freshly melted surface radiates about
+$10^5\,\mathrm{W\,m^{-2}}$. For an impact of $0.1\,M_\oplus$ on $1\,M_\oplus$ that
+puts $5.3 \times 10^{30}\,\mathrm{J}$ into the mantle, a step of
+$10\,\mathrm{yr}$ removes 0.5 % of this heat, and a step of $3200\,\mathrm{yr}$
+removes 1.4 times this heat. A partial re-melt under a thin atmosphere is more
+sensitive: in the tutorial
+[giant impacts with a partial re-melt](../Tutorials/giant_impact_remelt.md) the
+surface radiates $9 \times 10^5\,\mathrm{W\,m^{-2}}$ after the impact, and a step of
+$100\,\mathrm{yr}$ removes 80 % of the heat of the re-melt. Set
+`params.dt.initial` to about $10\,\mathrm{yr}$ in such a run. The
+[validation of the time step after an impact](../Validation/interior_energetics/timestep.md)
+gives the error of this rule.
+
+After the static and initial steps, all methods apply `params.dt.minimum`
+(which holds except where atmospheric
 escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
 landing steps, and other caps, among them growth, evection, bolometric clamp,
 and the final-time cap, shorten the step; escape and the drain cap stop at
@@ -472,10 +497,11 @@ A resume reads back the 2 counts, so each job of a chain keeps them.
 
 ### Time step and energy-balance stop on a carried row
 
-On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
-the adaptive time step does not grow. Where the controller would grow it, the next step
+After the static and initial steps, a row that takes the fluxes of the last converged
+solve (`atm_fluxes_carried` = 1) prevents the adaptive controller from requesting growth. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time) if that is larger. The step can still
+`params.dt.minimum_rel` times the model time, or the time since the last giant impact) if that
+is larger. The step can still
 shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
 run. A rejected row with its own fluxes is checked like a converged one.
 

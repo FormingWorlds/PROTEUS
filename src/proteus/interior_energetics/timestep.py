@@ -478,6 +478,35 @@ def _estimate_bolscale(hf_all: pd.DataFrame, config: Config) -> float:
     return dt_bolscale
 
 
+def _since_last_impact(
+    hf_all: pd.DataFrame | None, time: float
+) -> tuple[pd.DataFrame | None, float]:
+    """
+    Rows and time since the last giant impact.
+
+    Parameters
+    ----------
+    hf_all : pd.DataFrame or None
+        Committed helpfile rows.
+    time : float
+        Model time [yr].
+
+    Returns
+    -------
+    rows : pd.DataFrame or None
+        The rows from the impact row on, or all rows without an impact.
+    elapsed : float
+        Time since the impact row [yr], or ``time`` without an impact.
+    """
+    if hf_all is None or 'n_impacts_applied' not in hf_all.columns:
+        return hf_all, time
+    count = hf_all['n_impacts_applied']
+    if not count.max() > 0:
+        return hf_all, time
+    rows = hf_all.iloc[count.argmax() :]  # the count never falls
+    return rows, time - float(rows['Time'].iloc[0])
+
+
 def next_step(
     config: Config,
     dirs: dict,
@@ -491,8 +520,17 @@ def next_step(
 
     Each attempt reads the last accepted count and proposes the count
     for the next step in ``interior_o.dt_hysteresis_next``. A slowdown
-    resets it to ``hysteresis_iters``, a hold leaves it unchanged and
-    a speed-up uses one count even if another limit shortens the step.
+    resets it to ``hysteresis_iters``, a hold leaves it unchanged,
+    a speed-up uses one count even if another limit shortens the step, and
+    a step of ``dt.initial`` clears it.
+
+    A giant impact starts the control again. From the impact row on, the
+    steps are ``dt.initial`` until the window has filled, the comparisons
+    read no row from before the impact, and the ``minimum_rel`` floor and the
+    proportional step count the time from the impact. The atmosphere of a
+    freshly melted surface radiates 1e5 W m-2 and more, and the interior holds
+    that flux over a step, so a step of the size before the impact would lose
+    the heat of the impact at once.
 
     Parameters
     -----------
@@ -526,6 +564,9 @@ def next_step(
     if interior_o is not None:
         interior_o.dt_hysteresis_next = hyst_remaining
 
+    hf_all, t_since_impact = _since_last_impact(hf_all, float(hf_row['Time']))
+    dtfloor = config.params.dt.minimum + config.params.dt.minimum_rel * t_since_impact
+
     # First years, use small step
     if hf_row['Time'] < 2.0:
         dtswitch = 1.0
@@ -533,6 +574,8 @@ def next_step(
 
     elif dt_window + 3 >= len(hf_all['Time']):
         dtswitch = config.params.dt.initial
+        if interior_o is not None:
+            interior_o.dt_hysteresis_next = 0
         log.info('Time-stepping intent: initial')
 
     else:
@@ -543,14 +586,18 @@ def next_step(
         # Proportional time-step calculation
         if config.params.dt.method == 'proportional':
             log.info('Time-stepping intent: proportional')
-            dtswitch = hf_row['Time'] / config.params.dt.propconst
+            dtswitch = t_since_impact / config.params.dt.propconst
 
         # Dynamic time-step calculation
         elif config.params.dt.method == 'adaptive':
+            dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
+            # A row that took its fluxes from the last converged solve cannot show that
+            # the flux settled, so the step starts from the last one and does not grow.
+            carried = (
+                'atm_fluxes_carried' in hf_all and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0
+            )
             # Try to maintain a minimum step size of dt_initial at first
-            if hf_row['Time'] > config.params.dt.initial:
-                dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
-            else:
+            if t_since_impact <= config.params.dt.initial and not carried:
                 dtprev = config.params.dt.initial
             log.debug('Previous step size: %.2e yr' % dtprev)
 
@@ -582,10 +629,7 @@ def next_step(
                     dt_sfinc,
                 )
 
-            # A row that took its fluxes from the last converged solve cannot show that
-            # the flux settled, so the step is held rather than grown on it.
-            carried = 'atm_fluxes_carried' in hf_all.columns
-            if speed_up and carried and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0:
+            if speed_up and carried:
                 dtswitch = dtprev
                 log.info(
                     'Time-stepping intent: hold (fluxes carried from the last converged solve)'
@@ -624,9 +668,7 @@ def next_step(
         # (proportional, adaptive, maximum); the static (Time < 2 yr) and
         # initial branches keep their explicit config value and are not
         # floored to dt.minimum before the retry scaling is applied.
-        dtminimum = config.params.dt.minimum  # absolute
-        dtminimum += config.params.dt.minimum_rel * hf_row['Time']  # allow small steps
-        dtswitch = max(dtswitch, dtminimum)
+        dtswitch = max(dtswitch, dtfloor)
 
     # Do not let the step repeat an escape overshoot at the same size. The limit
     # is the step that would have put the previous escape rate at the cap, so it
@@ -792,10 +834,7 @@ def next_step(
                 log.debug('a_Fe changed by %.2f%% over the last step', 100.0 * rel_change)
             if rel_change > 0.0:
                 dt_afe = dt_prev_afe * afe_target / rel_change
-                afe_floor = (
-                    config.params.dt.minimum + config.params.dt.minimum_rel * hf_row['Time']
-                )
-                dt_afe = max(dt_afe, afe_floor)
+                dt_afe = max(dt_afe, dtfloor)
                 if dtswitch > dt_afe:
                     log.info(
                         'Time-stepping: a_Fe cap active (a_Fe changed by %.2f%% over the '
@@ -819,18 +858,8 @@ def next_step(
     # margin (e.g. the 10 yr -> 100 yr jump that occasionally wedges
     # CVODE in Aragog at the molten-to-mushy transition).
     max_growth = float(config.params.dt.max_growth_factor)
-    dtfloor = config.params.dt.minimum + config.params.dt.minimum_rel * hf_row['Time']
     if max_growth > 0.0 and hf_all is not None and len(hf_all['Time']) >= 2:
         dt_prev_actual = float(hf_all['Time'].iloc[-1] - hf_all['Time'].iloc[-2])
-        # A landing step can be far below dtfloor; grow from dtfloor, or from the last
-        # step that did not land on an impact if that was shorter.
-        n_impacts = hf_all.get('n_impacts_applied')
-        if n_impacts is not None and n_impacts.iloc[-1] > n_impacts.iloc[-2]:
-            k = len(hf_all) - 2
-            while k > 0 and n_impacts.iloc[k] > n_impacts.iloc[k - 1]:
-                k -= 1
-            before = hf_all['Time'].iloc[k] - hf_all['Time'].iloc[k - 1] if k > 0 else dtfloor
-            dt_prev_actual = max(dt_prev_actual, min(dtfloor, before))
         if dt_prev_actual > 0.0:
             dt_capped = dt_prev_actual * max_growth
             if dtswitch > dt_capped:

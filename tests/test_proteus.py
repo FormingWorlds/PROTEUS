@@ -4844,7 +4844,8 @@ def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tm
     AGNI builds a new spectral file exactly when the spectrum changed."""
     changed = []
 
-    def _stellar_step():
+    def _stellar_step(*, impact_applied):
+        assert not impact_applied
         changed.append(len(changed) % 3 == 1)  # changes at the 2nd and 5th iteration
         return changed[-1]
 
@@ -4859,6 +4860,54 @@ def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tm
     assert len(changed) == p.loops['total'] >= 5
     assert told == changed
     assert told.count(True) == 2 and told[0] is False
+
+
+@pytest.mark.physics_invariant
+def test_the_impact_row_uses_the_stellar_flux_at_the_new_distance(tmp_path):
+    """Halving a circular orbit quadruples F_ins before escape, inside the update interval."""
+    from types import SimpleNamespace
+
+    from proteus.star.wrapper import update_instellation
+    from proteus.utils.constants import AU, R_sun
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    p.config.star.module = 'dummy'
+    p.config.star.dummy.Teff = 5772.0
+    p.config.star.bol_scale = 1.0
+    p.config.params.dt.starinst = 100.0
+    event = SimpleNamespace(time=1.0e9)
+    fluxes, updates = [], []
+
+    def apply(handler, is_snapshot):
+        """Apply one impact after initialisation, with no change of eccentricity."""
+        handler.interior_o.dt = 10.0
+        row = handler.hf_row
+        row.update(R_star=R_sun, semimajorax=AU, eccentricity=0.0)
+        if handler.loops['total'] >= 4:
+            row['semimajorax'] *= 0.5
+        return [event] if handler.loops['total'] == 4 else []
+
+    def escape():
+        """Record the incident flux [W m-2] and the last update time [yr]."""
+        fluxes.append(p.hf_row['F_ins'])
+        updates.append(p.hf_row['star_inst_time'])
+        return False
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.accretion.wrapper.init_accretion', return_value=[event]),
+        patch('proteus.accretion.wrapper.restore_accretion_state'),
+        patch('proteus.accretion.wrapper.apply_due_impacts', side_effect=apply),
+        patch(
+            'proteus.star.wrapper.update_stellar_quantities', side_effect=update_instellation
+        ),
+        patch.object(type(p), '_run_escape_step', side_effect=escape),
+        stop_at_loop=6,
+    )
+    assert len(fluxes) >= 6
+    assert 1300.0 < fluxes[3] < 1400.0
+    assert fluxes[4:6] == pytest.approx([4.0 * fluxes[3]] * 2, rel=1e-12)
+    assert updates[3] != updates[4] == updates[5]
 
 
 def test_the_main_loop_applies_due_impacts_before_the_escape_step(tmp_path):
@@ -7133,6 +7182,37 @@ def _stellar_proteus(tmp_path, starspec, starinst):
     p.interior_o = MagicMock(timestep_clamped=False)
     p.loops = {'total': 0}
     return p
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('ratio', [0.5, 1.0])
+def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(tmp_path, ratio):
+    """The spectrum read by chemistry scales with the inverse square of distance [m]."""
+    from proteus.atmos_chem.common import snapshot_star_file
+    from proteus.utils.constants import AU
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    p = _stellar_proteus(tmp_path, starspec=1e8, starinst=100.0)
+    p.directories['output'] = str(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    p.hf_row = ZeroHelpfileRow()
+    p.hf_row.update(Time=10.0, age_star=_AGE_INI_YR, semimajorax=AU, eccentricity=0.0)
+    wl, flux = _toy_spectrum(_AGE_INI_YR, p.config)
+    with (
+        patch('proteus.star.wrapper.get_new_spectrum', return_value=(wl, flux)),
+        patch('proteus.star.wrapper.update_stellar_quantities'),
+    ):
+        assert p._run_stellar_step()
+        p.loops['total'] = 1
+        p.hf_row.update(Time=20.0, semimajorax=ratio * AU)
+        changed = p._run_stellar_step(impact_applied=True)
+
+    saved = np.loadtxt(snapshot_star_file(str(tmp_path), 20.0))
+    np.testing.assert_allclose(saved[:, 1], flux / ratio**2, rtol=1e-8)
+    assert changed == (ratio != 1.0)
+    assert p.hf_row['star_spec_dist'] == pytest.approx(ratio * AU)
+    assert p.hf_row['star_spec_time'] == (20.0 if changed else 10.0)
 
 
 def _stellar_steps(p, rows, steps):

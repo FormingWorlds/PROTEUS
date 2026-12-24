@@ -80,24 +80,33 @@ class TimeStepParams:
     Attributes
     ----------
     minimum: float
-        Minimum absolute time-step size [yr]; escape and the drain cap stop at
+        Minimum absolute time-step size [yr] after the static and initial steps.
+        Escape and the drain cap stop at
         ``minimum * escape.step_dt_floor_frac``, and other caps, among them
         growth, evection, bolometric clamp, the final-time cap, solver retries,
         mushy-zone limiting, and impact landing steps, can go lower.
     minimum_rel: float
-        Minimum relative time-step size [dimensionless].
+        Minimum relative time-step size [dimensionless]. The floor of a step
+        is dtfloor = ``minimum + minimum_rel * t``, where t is the model time,
+        or the time since the last giant impact.
     maximum: float
         Maximum time-step size [yr].
     initial: float
-        Initial time-step size [yr].
+        Time-step size [yr] while there are at most ``window + 3`` rows, counted
+        from the start of the run (initialisation included) or from the row of the
+        last giant impact. This includes rows with carried fluxes. Steps in the
+        first 2 yr of model time are 1 yr.
     starspec: float
-        Maximum interval at which to recalculate the stellar spectrum [yr].
+        Interval between stellar spectrum updates [yr]. An impact also triggers
+        an update if the distance used to scale the spectrum changes.
     starinst: float
-        Maximum interval at which to recalculate instellation flux [yr].
+        Interval between instellation updates [yr]. A giant impact also triggers
+        an update on the impact row.
     method: str
         Time-stepping method. Choices: 'proportional', 'adaptive', 'maximum'.
     propconst: float
-        Proportionality constant (proportional method).
+        Proportionality constant (proportional method): a step is the model
+        time, or the time since the last giant impact, divided by it.
     atol: float
         Absolute tolerance on time-step size (adaptive method) [yr].
     rtol: float
@@ -114,10 +123,8 @@ class TimeStepParams:
     max_growth_factor: float
         Cap on the dt growth ratio between consecutive steps [dimensionless].
         Bounds dtswitch / dtprev, preventing large jumps that can wedge the
-        interior solver; 0 (default) disables the cap. After a step that
-        landed on a giant impact, dtprev is the larger of that step and
-        ``min(dtfloor, last step that did not land on an impact)``, or
-        dtfloor when there is no such step.
+        interior solver; 0 (default) disables the cap. The step that lands
+        on a giant impact does not count as dtprev.
     maximum_rel: float
         Time-fraction allowance added to ``dt.maximum`` on every step
         [dimensionless]. The effective per-step cap is the sum
@@ -141,9 +148,9 @@ class TimeStepParams:
         (``a_fe_max_mantle``, melt-redox tracker) allowed between two
         consecutive steps [dimensionless]. The next step is capped at
         ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of
-        the last step extrapolated at its own rate, and not below
-        ``minimum + minimum_rel * Time``. Applies only while both of the
-        last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under
+        the last step extrapolated at its own rate, and not below dtfloor
+        (see ``minimum_rel``). Applies only while both of the last two
+        steps tested a cell (``a_fe_max_mantle > 0``), i.e. under
         ``planet.fO2_source = "from_mantle_redox"`` with
         ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the
         cap.
@@ -205,11 +212,11 @@ class TimeStepParams:
         impact. Such a step is otherwise clamped only to the time left
         before the impact, which after a long quiescent phase can
         itself be large. With the ceiling set, a reaching step longer
-        than ``max(impact_maximum, dtfloor)`` (dtfloor = dt.minimum +
-        dt.minimum_rel * Time) is cut to an equal fraction of the time
-        left; later steps are evaluated again, and the step that lands
-        is no longer than ``max(impact_maximum, dtfloor)``. Set to 0
-        (default) to disable. Independent of this setting, the step
+        than ``max(impact_maximum, dtfloor)`` (see ``minimum_rel``) is cut to
+        an equal fraction of the time left; later steps are evaluated again,
+        and the step that lands is no longer than
+        ``max(impact_maximum, dtfloor)``. Set to 0 (default) to
+        disable. Independent of this setting, the step
         that lands on an impact can be shorter than dtfloor, a step
         ending at most 1e-3 yr short of an impact is extended onto it
         (unless the step already reaches stop.time.maximum), and an
