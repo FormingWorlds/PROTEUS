@@ -693,14 +693,17 @@ def test_helpfile_cut_at_any_byte_reads_whole_rows_or_refuses(tmp_path, line_end
         ('Time  R_int R_int', 1, 'R_int'),
         ('\nTime\tR_int\tR_int', 2, 'R_int'),
         ('\ufeffTime\tR_int\t"Time"', 1, 'Time'),
+        ('\ufeffTime\tR_int\tTime', 1, 'Time'),
+        ('"NA"\tNA\tR_int', 1, 'NA'),
         ('"Time" Time Time.1', 1, 'Time'),
     ],
 )
-def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, name):
+@pytest.mark.parametrize('ending', ['\n', '\r\n'], ids=['lf', 'crlf'])
+def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, name, ending):
     """Report the original duplicate before a reader can give it a numeric suffix."""
     path = tmp_path / 'runtime_helpfile.csv'
     sep = '\t' if '\t' in header else ' '
-    path.write_text(header + '\n' + sep.join(['1', '2', '3']) + '\n')
+    path.write_bytes((header + ending + sep.join(['1', '2', '3']) + ending).encode())
     with pytest.raises(HelpfileFormatError, match='duplicate') as error:
         read_helpfile_table(path)
     assert f'{path}, line {line}:' in str(error.value)
@@ -708,12 +711,23 @@ def test_duplicate_helpfile_columns_report_the_header(tmp_path, header, line, na
 
 
 @pytest.mark.unit
-def test_literal_helpfile_suffix_is_a_distinct_column(tmp_path):
-    """A literal .1 suffix does not imply a duplicate name."""
+@pytest.mark.parametrize(
+    'header, names',
+    [
+        ('  Time   R_int R_int.1  ', ['Time', 'R_int', 'R_int.1']),
+        ('Time\t""\t""', ['Time', 'Unnamed: 1', 'Unnamed: 2']),
+        ('"NA"\t"nan"\tTime', ['NA', 'nan', 'Time']),
+        ('"1"\t"1.0"\tTime', ['1', '1.0', 'Time']),
+        ('Time\tR_int\tR_int"', ['Time', 'R_int', 'R_int"']),
+    ],
+)
+def test_helpfile_preserves_distinct_column_names(tmp_path, header, names):
+    """Only empty names get positional labels, even if a name looks like a number or NaN."""
     path = tmp_path / 'runtime_helpfile.csv'
-    path.write_text('  Time   R_int R_int.1  \n1 2 3\n')
+    sep = '\t' if '\t' in header else ' '
+    path.write_text(header + '\n' + sep.join(['1', '2', '3']) + '\n')
     table = read_helpfile_table(path)
-    assert list(table) == ['Time', 'R_int', 'R_int.1']
+    assert list(table) == names
     assert table.iloc[0].tolist() == [1, 2, 3]
 
 
