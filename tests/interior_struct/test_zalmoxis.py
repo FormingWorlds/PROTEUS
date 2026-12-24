@@ -3724,7 +3724,7 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
     model = _plausible_model_results()
     model['temperature'] = np.linspace(6500.0, 3000.0, len(model['radii']))
     model['pressure'][-1] = 0.0
-    row = {'M_mantle': 4.0e24, 'Phi_global': 0.8}
+    row = {'M_mantle': 4.0e24, 'Phi_global': 0.8, 'P_surf': 3000.0}  # P_surf in bar
     row |= {f'{s}_kg_liquid': m for s, m in zip(species, (1.6e23, 3.2e22))}
     row |= {f'{s}_kg_solid': m for s, m in zip(species, (2.0e21, 1.0e20))}
     curves = (
@@ -3754,7 +3754,7 @@ def test_zalmoxis_solver_writes_the_silicate_fraction_of_its_density(
         return
     mixture = parse_layer_components(main_mock.call_args.args[0]['layer_eos_config']['mantle'])
     assert len(mixture.components) == 1 + len(species)
-    phi = [compute_melt_fraction(max(P, 1e5), T, *curves) for P, T in data[:, [1, 4]]]
+    phi = [compute_melt_fraction(max(P, 3e8), T, *curves) for P, T in data[:, [1, 4]]]
     expected = [profile.apply_to_mixture(mixture, x)[0] for x in phi]
     np.testing.assert_allclose(data[:, 5], expected, rtol=0, atol=1e-12)
     at_1_bar = [compute_melt_fraction(1e5, T, *curves) for T in data[:, 4]]
