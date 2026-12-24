@@ -696,13 +696,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # structure solve wrote, so the growth adds rock, not volatiles.
     _restore_volatile_budgets(hf_row, volatile_budgets)
 
-    # Apply the sized consequences to the whole-planet budgets and refresh
-    # the tracked-element total the budgets aggregate into.
-    _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
-
-    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
-    # which rebuilds the budgets from config this iteration.
-    if not getattr(handler, 'init_stage', False):
+    # Apply the sized consequences to the budgets and their total. The Zalmoxis and dummy targets
+    # follow the volatile change; not in the init stage, which rebuilds the budgets from config:
+    # there the budgets change after the last structure solve.
+    init_stage = getattr(handler, 'init_stage', False)
+    if not init_stage:
+        _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
         record_volatile_change(config, hf_row, net_volatiles)
 
     # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
@@ -711,7 +710,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     settled = settle_structure_after_impact(
         handler.directories, config, hf_row, handler.interior_o
     )
-    if settled and not getattr(handler, 'init_stage', False):
+    if init_stage:
+        _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
+    elif settled:
         # The first step solves the structure on the interior temperature once: this was it.
         handler._baseline_structure_done = True
     phi = float(hf_row.get('Phi_global', 1.0))

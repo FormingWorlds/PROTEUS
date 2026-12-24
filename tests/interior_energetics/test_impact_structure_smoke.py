@@ -135,7 +135,7 @@ def test_the_state_is_that_of_the_next_structure_update(remelted_planet):
     booked = {k: v for k, v in vars(interior).items() if k[0] == '_' or 'pending' in k}
     pending = dict(getattr(interior, '_core_refit_pending', {}))
     P_old = float(interior.pres[0])
-    trial, out = state_on_structure(config, row, interior)
+    out = state_on_structure(config, row, interior)
 
     np.testing.assert_equal(_values(solver), before)
     assert row == kept_row
@@ -150,7 +150,6 @@ def test_the_state_is_that_of_the_next_structure_update(remelted_planet):
     live = evaluate_molten_state(solver, row)
     for name in ('r_basic', 'P_stag', 'T_stag', 'phi_stag', 'visc_stag', 'mass_stag'):
         np.testing.assert_array_equal(getattr(out, name), getattr(live, name))
-    np.testing.assert_array_equal(trial.aragog_solver._S0, solver._S0)
     np.testing.assert_array_equal(out.T_basic, live.T_basic)
     if pending:
         assert interior._core_refit_pending is None and interior._core_impact_booked[0] > 0.0

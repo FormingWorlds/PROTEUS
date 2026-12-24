@@ -1379,15 +1379,15 @@ def _structure_core_table(
     return structure_core_table(config, hf_row, t_row if t_row > 0 else t_fallback)
 
 
-def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, table, **solve):
+def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, table, **solve) -> tuple:
     """Zalmoxis solve on the core ``table``, repeated once where the new core lies past it.
 
     A large change of the mantle temperature, as at a giant impact, moves the core to pressures
     that the structure of the row does not reach. The second table is the Gaussian core fitted
     to the refused structure, through the same temperature at the CMB; a refused structure that
     gives no such core is a failed solve. ``solve`` holds the other arguments of
-    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. The table of the solved structure
-    goes to ``interior_o.structure_core_table``.
+    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. Returns its two results and the
+    core table of the solved structure.
     """
     from proteus.interior_struct.core_temperature import CoreTableRangeError
     from proteus.interior_struct.zalmoxis import zalmoxis_solver
@@ -1395,16 +1395,16 @@ def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, interior_o, 
     try:
         solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
     except CoreTableRangeError as past:
-        if past.structure is None:
+        refused = past.structure
+        if refused is None:
             raise
         log.info('%s. Solving again on the core table of the refused structure.', past)
         try:
-            table = _structure_core_table(config, None, past.structure, t_anchor=table[1][0])
+            table = _structure_core_table(config, None, refused, t_anchor=table[1][0])
         except ValueError as unfit:
             raise past from unfit
         solved = zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **solve)
-    interior_o.structure_core_table = table
-    return solved
+    return *solved, table
 
 
 def _sample_adiabat_temperature_arrays(outdir: str, temperature_function):
@@ -3312,8 +3312,8 @@ def update_structure_from_interior(
     hf_row : dict
         Current runtime variables. Its ``struct_ref_*`` keys hold the state of the last
         structure update, which the triggers compare with; an update sets them to the
-        current state. A T_magma reference of 0 means that there is none; it stays 0 after a
-        failed solve, and the next time step then solves again.
+        current state. A T_magma reference of 0 means that a structure solve after an impact
+        failed; the first update at a later time settles this structure.
     interior_o : Interior_t
         Interior state with current T(r) on staggered nodes.
     force : bool, optional
@@ -3321,16 +3321,17 @@ def update_structure_from_interior(
         change-based trigger and solve the structure on the interior
         temperature. Used at the init/evolution boundary and after a giant
         impact, so dynamic and static runs share the same, self-consistent
-        structures there. An impact without an accepted structure sets it. Default False.
+        structures there. Default False.
     """
     last_struct_time = hf_row['struct_ref_time']
     last_Tmagma = hf_row['struct_ref_T_magma']
     last_Phi = hf_row['struct_ref_Phi']
 
-    # An impact whose solve failed has no reference: solve again at the next time.
-    no_reference = interior_o.structure_stale is True and last_Tmagma == 0.0
-    if no_reference and hf_row['Time'] > last_struct_time:
-        force = True
+    if last_Tmagma == 0.0 and hf_row['Time'] > last_struct_time:
+        from proteus.interior_energetics.impact_structure import settle_structure_after_impact
+
+        if settle_structure_after_impact(dirs, config, hf_row, interior_o):
+            return
 
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
         return
@@ -3531,11 +3532,10 @@ def update_structure_from_interior(
         import time as _zalmoxis_time
 
         _zalmoxis_wall_t0 = _zalmoxis_time.monotonic()
-        _cmb_radius, spider_mesh_file = _solve_on_core_table(
+        _cmb_radius, spider_mesh_file, core_table = _solve_on_core_table(
             config,
             outdir,
             hf_row,
-            interior_o,
             core_table,
             num_spider_nodes=num_spider_nodes,
             temperature_function=temperature_function,
@@ -3583,7 +3583,7 @@ def update_structure_from_interior(
         # refuses. A forced solve follows no cooling step: such a mesh is a failed solve, and it
         # has no earlier radius to compare with.
         _superliq = _use_superliquidus_adiabat_ic(config)
-        _grid_extent_up_step = _superliq and _eos_grid_extent_up_step(
+        _grid_extent_up_step = (_superliq or force) and _eos_grid_extent_up_step(
             _output_zalmoxis_path, hf_row
         )
         if force and _grid_extent_up_step:
@@ -3773,6 +3773,7 @@ def update_structure_from_interior(
         # It lives on interior_o (not hf_row) to stay out of the floats-only
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
+        interior_o.structure_core_table = core_table
         interior_o.write_structure_stale(dirs['output'])
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
@@ -3975,8 +3976,6 @@ def update_structure_from_interior(
                 )
 
     _commit_structure_refs(hf_row)
-    if interior_o.structure_stale and last_Tmagma == 0.0:
-        hf_row['struct_ref_T_magma'] = 0.0
 
     log.info(
         'Structure updated: R_int=%.3e m, gravity=%.3f m/s^2',

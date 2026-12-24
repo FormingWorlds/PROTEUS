@@ -3767,6 +3767,7 @@ def zalmoxis_solver(
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_temperature_arrays,
         )
+        _core_table_excess(model_results, core_temperature_arrays)
 
         radii = model_results['radii']
         density = model_results['density']

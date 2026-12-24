@@ -3811,13 +3811,23 @@ def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(
 @pytest.mark.physics_invariant
 def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(monkeypatch):
     """The init stage rebuilds the budgets from config after the impact, so the
-    delivered and stripped volatiles must not enter the anchor there; the next
-    structure solve then still finds the old dry mass plus the rock."""
+    delivered and stripped volatiles must not enter the anchor there. The structure
+    solves after the re-melt and the next one then still find the old dry mass
+    plus the rock, while the row holds the delivered and stripped mass."""
     from proteus.accretion.wrapper import apply_impact
+    from proteus.interior_energetics import impact_structure
     from proteus.utils.constants import M_earth
 
     solve = _converging_solve_structure()
     monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
+    solved = []
+
+    def settle(dirs, config, hf_row, interior_o):
+        solve(None, config, None, hf_row, None)
+        solved.append(hf_row['M_int'])
+        return True
+
+    monkeypatch.setattr(impact_structure, 'settle_structure_after_impact', settle)
     handler = _impact_handler(
         accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0)
     )
@@ -3825,13 +3835,17 @@ def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(monkeypatch):
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
     event = _impact_event()
     apply_impact(handler, event)
-    dry_at_impact = handler.hf_row['M_int']
+    rock = event.mass_delta - event.M_impactor * 1000.0 / 1.0e6
+    dry_at_impact = M_earth + rock - 5.0e21
+    assert solved == [pytest.approx(dry_at_impact, rel=1e-12)]
+    # half of the atmosphere is lost, which holds 4/5 of the hydrogen of both bodies
+    H_after = (1.0 - 0.5 * 0.8) * (5.0e21 + 1.0e-3 * event.M_impactor)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(H_after, rel=1e-12)
 
     # The init recompute restores the configured budget, then the structure re-solves.
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
     solve(None, handler.config, None, handler.hf_row, None)
     assert handler.hf_row['M_int'] == pytest.approx(dry_at_impact, rel=1e-12)
-    rock = event.mass_delta - event.M_impactor * 1000.0 / 1.0e6
     assert handler.hf_row.get('M_volatile_change', 0.0) == pytest.approx(0.0, abs=0.0)
     assert handler.config.planet.mass_tot == pytest.approx(1.0 + rock / M_earth, rel=1e-12)
 

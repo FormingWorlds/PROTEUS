@@ -374,14 +374,75 @@ On our run this printed:
 accretion.module = 'timeline' cannot run with interior_energetics.module = 'boundary': a giant impact re-melts the mantle and has to be applied where the timeline places it, but the boundary interior does not forward its interior state object to the time-stepper, so the step cannot be shortened to land on a scheduled impact. Use interior_energetics.module = 'aragog' (or 'dummy' for a test).
 ```
 
+## Step 7: the radius after the impact with a Zalmoxis structure
+
+The dummy structure of Steps 2 to 6 takes the radius from scaling laws, so the temperature of the mantle does not change it.
+The Zalmoxis structure solves the balance of pressure and gravity with the PALEOS EOS, and a hotter mantle then gives a larger planet.
+After an impact PROTEUS solves this structure until it has the temperature of the re-melted planet ([the structure of the planet after an impact](../Explanations/model.md#the-structure-of-the-planet-after-an-impact) explains the steps).
+
+The block below takes the $f = 0.3$ configuration of Step 2 and changes 2 settings.
+The structure module becomes Zalmoxis, with a core of 32.5 % of the planet mass.
+The initial condition becomes `"liquidus_super"`, a mantle that is fully molten at every depth.
+
+```python
+with open(runs['f03'], 'rb') as file:
+    cfg = tomllib.load(file)
+cfg['params']['out']['path'] = os.path.join(out, 'zalmoxis_f03')
+cfg['planet']['temperature_mode'] = 'liquidus_super'
+cfg['interior_struct'].update(module='zalmoxis', core_frac=0.325, core_frac_mode='mass')
+with open(os.path.join(out, 'zalmoxis_f03.toml'), 'w') as file:
+    file.write(tomlkit.dumps(cfg))
+```
+
+Run it in the second terminal, and keep what it prints in a file:
+
+```console
+proteus start --offline -c output/tutorial_remelt/zalmoxis_f03.toml > output/tutorial_remelt/zalmoxis_f03.txt 2>&1
+```
+
+The run took 24 minutes on one core of a cluster node.
+Then read the lines about the structure and the radius before and after the impact:
+
+```python
+with open(os.path.join(out, 'zalmoxis_f03.txt')) as file:
+    for line in file:
+        if 'structure after the impact' in line:
+            print(line.split(']')[-1].strip())
+t = pd.read_csv(os.path.join(out, 'zalmoxis_f03', 'runtime_helpfile.csv'), sep=r'\s+')
+i = int(t.index[t['Time'] == 1000.0][0])
+print(
+    t.loc[[i - 1, i, i + 1], ['Time', 'M_int', 'R_int', 'P_cmb', 'Phi_global']].to_string(
+        float_format=lambda v: f'{v:.6g}'
+    )
+)
+```
+
+On our run this printed:
+
+```text
+structure after the impact, solve 1: temperature differs from the re-melted planet by 0.01 in the mantle (mean) and 0.002 in the core
+structure after the impact, solve 2: temperature differs from the re-melted planet by 0.00067 in the mantle (mean) and 0.00011 in the core
+      Time       M_int       R_int       P_cmb  Phi_global
+24 992.346 5.61272e+24 6.57726e+06 1.19236e+11     0.93933
+25    1000   6.211e+24 6.78848e+06 1.31216e+11    0.934002
+26 1010.01 6.21507e+24 6.78848e+06 1.31216e+11    0.934355
+```
+
+The impact needed 2 new solves.
+The first one used a mantle temperature that was 1 % off that of the re-melted planet, more than the limit of 0.5 %; after the second one the difference is 0.07 %.
+The radius `R_int` rises by 211 km and the pressure at the core-mantle boundary `P_cmb` from 119 to 131 GPa.
+At the higher pressure the same entropy gives less melt in the deep mantle, so `Phi_global` falls although the impact adds heat.
+The next row has the same radius: PROTEUS solves the structure again when the mantle has cooled or crystallised enough ([when the structure updates](../Explanations/model.md#structure-interior-coupling)).
+
 ## Summary
 
 - Set `accretion.remelt = "computed"` and give each impact an `f_melt` between 0 and 1, or use `"full"` for a whole-mantle re-melt.
 - On the impact row, `f_remelt` gives the melt fraction applied and, on Aragog, `step_dE_impact_J` the heat the re-melt added (0 on the dummy interior).
 - A partial re-melt can lower `Phi_global` when the re-melted top was already molten; read the temperature and the heat as well.
 - Accretion runs need the Aragog or the dummy interior, and a structure module other than SPIDER.
+- With the Zalmoxis structure and Aragog, the radius after an impact is that of the re-melted mantle.
 
-The validation cases of the rule are on the [re-melt validation page](../Validation/interior_energetics/remelt.md).
+The validation cases are on the pages [partial giant-impact re-melt](../Validation/interior_energetics/remelt.md) and [structure after a giant impact](../Validation/interior_energetics/impact_structure.md).
 
 ## Next steps
 

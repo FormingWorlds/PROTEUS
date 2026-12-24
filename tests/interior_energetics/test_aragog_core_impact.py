@@ -142,13 +142,21 @@ def test_a_repeated_lift_starts_from_the_core_before_the_last_impact():
         assert (pending['t_pre'], pending['t_new']) == (5091.0, t_core)
         assert pending['budget'] is budget
         calls.clear()
+    # The core of a second impact is not colder after it than the 6100 K it had before it
+    remelt_core_module(dict(STRUCT), interior_o, solver, 6100.0, 3123.4)
+    lift_core_again(dict(STRUCT, P_cmb=1.2e11), interior_o)
+    assert calls == [('T_core', 6100.0), ('S', entropy)]
+    pending = interior_o._core_refit_pending
+    assert (pending['t_pre'], pending['t_new']) == (5091.0, 6100.0)
 
 
 def test_no_lift_is_repeated_without_a_pending_refit():
     """A core without its own temperature, or one that is refitted already, stays as it is."""
     interior_o = SimpleNamespace(aragog_solver=None, _core_refit_pending=None)
-    lift_core_again(dict(STRUCT), interior_o)
+    row = dict(STRUCT)
+    lift_core_again(row, interior_o)
     assert vars(interior_o) == {'aragog_solver': None, '_core_refit_pending': None}
+    assert row == STRUCT
 
 
 @pytest.mark.parametrize('bad', ['core', 'basal'])
