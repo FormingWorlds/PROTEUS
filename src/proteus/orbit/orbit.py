@@ -9,11 +9,12 @@ import numpy as np
 from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import (
     Tides_t,
+    advance_with_response,
     kmin_kmax_for_m0_mirror,
     run_adaptive_orbit_substeps,
     solve_ivp,
 )
-from proteus.orbit.hansen import get_all_m_hansen
+from proteus.orbit.hansen import hansen_for_response
 from proteus.orbit.parameterized import (
     run_parameterized_orbital_migration,
     update_orbital_energy_rate,
@@ -138,9 +139,13 @@ def evolve_orbit_star(
         return
 
     elif model == 'sp1d':
+        # The controller updates this row in place after each accepted substep.
+        accepted_row = hf_row
 
         def step_fn(hf_row, dt_yr, t_elapsed_yr):
-            sp1d(hf_row, tides_o, dt_yr, config)
+            advance_with_response(
+                sp1d, 'star', accepted_row, hf_row, tides_o, dt_yr, config, dirs, interior_o
+            )
             return None
 
         needs_c_planet = True
@@ -336,6 +341,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
 
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk_p)
     n_k = kmax - kmin + 1
+    spectra = ((nmk_p, set()),)
 
     def _dense_love(nmk, LNk, m_target):
         # Sparse-mode-safe (real tidal data need not have a row for every
@@ -375,7 +381,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         n_mm = np.sqrt(const_G * (p['M_p'] + p['M_s']) / a**3)
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
 
         X_0 = X_all[0]
@@ -405,7 +411,7 @@ def sp1d(hf_row, tides_o, dt, config: Config):
         E_p = n_mm * (p['M_s'] / p['M_p']) * (p['R_p'] / a) ** 5
         I_p = (const_G * p['M_s'] ** 2 * p['R_p'] ** 5) / a**6
 
-        k, X_all = get_all_m_hansen(e_safe, 2, kmin, kmax)
+        k, X_all = hansen_for_response(e_safe, kmin, kmax, spectra, config.orbit)
         s_arr = k.astype(float)
         sig_scale = max(1e-12, 1e-4 * n_mm)
         sigma_0 = -s_arr * n_mm

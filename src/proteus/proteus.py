@@ -644,7 +644,7 @@ class Proteus:
         return True
 
     def _save_orbit(self):
-        """Keep the satellite response with the snapshot for this helpfile row."""
+        """Keep the tidal response with the snapshot for this helpfile row."""
         from proteus.orbit.resume import save_orbit
 
         save_orbit(
