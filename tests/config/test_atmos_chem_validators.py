@@ -282,7 +282,7 @@ def without_module_imports(monkeypatch):
 def test_a_config_file_with_settling_needs_molecular_diffusion(
     tmp_path, without_module_imports, module
 ):
-    """VULCAN moves particles only together with molecular diffusion. Of the 8 combinations
+    """VULCAN applies the settling velocity only with molecular diffusion. Of the 8 combinations
     of condensation, settling and diffusion in a config file, the reader refuses the one with
     particles that cannot fall, with one message that names both keys; without VULCAN, or
     without condensation, the settings go unused and the file loads as written."""

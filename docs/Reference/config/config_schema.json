@@ -11370,7 +11370,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include gravitational settling of the condensate particles. Has an effect only with `use_condense`.",
+      "description": "Include gravitational settling of the condensate particles. Has an effect only with `use_condense`, and then needs `atmos_chem.moldiff_on = true`, because VULCAN ignores the settling velocity without molecular diffusion.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14029,6 +14029,19 @@
         "module"
       ],
       "doc": "Refuse coupled chemistry, and automatic chemistry without a module."
+    },
+    {
+      "validator": "valid_moldiff_on",
+      "module": "_atmos_chem.py",
+      "attached_to": [
+        "atmos_chem.moldiff_on"
+      ],
+      "touches": [
+        "module",
+        "vulcan.use_condense",
+        "vulcan.use_settling"
+      ],
+      "doc": "Refuse settling without molecular diffusion, where VULCAN ignores the settling velocity."
     },
     {
       "validator": "valid_photo_on",

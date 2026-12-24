@@ -54,6 +54,21 @@ def valid_photo_on(instance, attribute, value):
         )
 
 
+def valid_moldiff_on(instance, attribute, value):
+    """Refuse settling without molecular diffusion, where VULCAN ignores the settling velocity."""
+    if (
+        instance.module == 'vulcan'
+        and instance.vulcan.use_condense
+        and instance.vulcan.use_settling
+        and not value
+    ):
+        raise ValueError(
+            'atmos_chem.vulcan.use_settling = true needs atmos_chem.moldiff_on = true, because '
+            'VULCAN ignores the settling velocity without molecular diffusion; switch settling '
+            'off or molecular diffusion on'
+        )
+
+
 def _number(value) -> float:
     """A chemistry time or target value as a float; true and false are refused."""
     if isinstance(value, bool):
@@ -171,7 +186,7 @@ class Vulcan:
     use_condense : bool
         Include condensation of every gas that the selected network can condense.
     use_settling : bool
-        Include gravitational settling of the condensate particles. Has an effect only with `use_condense`.
+        Include gravitational settling of the condensate particles. Has an effect only with `use_condense`, and then needs `atmos_chem.moldiff_on = true`, because VULCAN ignores the settling velocity without molecular diffusion.
     r_p : float
         Default radius of every condensate particle [cm].
     runtime : float
@@ -282,5 +297,5 @@ class AtmosChem:
     photo_on: bool = field(default=True, validator=valid_photo_on)
     Kzz_on: bool = field(default=True)
     Kzz_const: float | str | None = field(default=None, converter=none_if_none)
-    moldiff_on: bool = field(default=True)
+    moldiff_on: bool = field(default=True, validator=valid_moldiff_on)
     updraft_const: float = field(default=0.0)
