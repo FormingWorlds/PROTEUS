@@ -557,6 +557,22 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
     assert hf_row['atm_nonphysical_iters'] == 1
 
 
+@pytest.mark.parametrize('resumed', [False, True], ids=['live', 'resumed'])
+def test_run_atmosphere_carries_again_after_a_converged_solve_of_the_hot_planet(
+    tmp_path, resumed
+):
+    """After an impact, one converged solve makes the record fit the planet again: the next
+    rejected solve takes its flux, also when a resume reads it from the committed row."""
+    atmos_o, hf_row = _atmos(), _row()
+    hf_row['n_impacts_applied'] = 1
+    hf_all = pd.DataFrame([_FLUX_ROW | {'atm_converged': 1, 'n_impacts_applied': 1}])
+    if not resumed:
+        _run(atmos_o, hf_row, _solve(244.0), tmp_path)
+    _run(atmos_o, hf_row, _solve(1.7, converged=False), tmp_path, hf_all=hf_all)
+    assert hf_row['F_atm'] == pytest.approx(244.0, rel=1e-12)
+    assert hf_row['atm_fluxes_carried'] == 1
+
+
 @pytest.mark.parametrize(
     'rows',
     [
