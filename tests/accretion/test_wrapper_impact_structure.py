@@ -10,8 +10,8 @@ Invariants:
   its core that of the core-mantle boundary at the new pressure,
 - radius and pressure agree with the planet solved directly on the re-melted entropy,
 - the row and the profiles hold one state, on the structure of the row,
-- the update after an impact compares with the state after the impact, and is accepted; after a
-  failed solve the next time settles the structure, also after a resume.
+- the update after an impact compares with the state after the impact, and is accepted; a failed
+  solve stops the run with status 21.
 
 See also:
 - docs/How-to/testing.md: Running, writing, and marking tests; coverage and CI

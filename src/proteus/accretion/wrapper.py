@@ -563,6 +563,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     follow the new mass at the configured core fraction. With the Zalmoxis or
     the dummy structure the delivered volatiles minus the stripped atmosphere
     are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
+    In the init stage ``apply_due_impacts`` sets this column back after the impacts.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
