@@ -1357,6 +1357,8 @@ class TestStepAfterImpact:
         after steps of 4000 yr, and the atmosphere then takes 1.32e5 W m-2 from a surface of
         radius 6.792e6 m. The interior holds that flux over the next step, which must lose
         less than 5 % of the heat; a step of 3200 yr loses 1.4 times the heat."""
+        from proteus.utils.constants import secs_per_year
+
         F_atm, radius, heat = 131858.0, 6.792e6, 5.33e30
         times = 790206.0 + 4.0e3 * np.arange(-11, 1)
         hf_all = self._history(times, [790206.0])
@@ -1364,7 +1366,7 @@ class TestStepAfterImpact:
         hf_all['Phi_global'] = [0.4] * 11 + [0.53]
 
         def lost(dt):
-            return F_atm * 4.0 * np.pi * radius**2 * dt * 3.15576e7 / heat
+            return F_atm * 4.0 * np.pi * radius**2 * dt * secs_per_year / heat
 
         dt = self._next(hf_all)
         assert 0.0 < lost(dt) < 0.05
@@ -1536,13 +1538,13 @@ def test_the_cooling_after_an_impact_follows_the_closed_form(validation_plot):
     know of the impact is off by over 50 %."""
     from proteus.config._params import TimeStepParams
     from proteus.interior_energetics.timestep import next_step
+    from proteus.utils.constants import secs_per_year
 
-    year = 3.15576e7  # s
     t_impact, t_end = 790206.0, 1.0e5  # yr
     T_before, T_after, T_base = 1797.0, 3713.0, 1700.0  # K
     heat, F_after, area = 5.33e30, 131858.0, 4.0 * np.pi * 6.792e6**2  # J, W m-2, m2
     capacity = heat / (T_after - T_before)  # J K-1
-    tau = capacity * (T_after - T_base) / (3.0 * F_after * area) / year
+    tau = capacity * (T_after - T_base) / (3.0 * F_after * area) / secs_per_year
 
     def exact(t):
         return T_base + (T_after - T_base) * (1.0 + np.asarray(t) / tau) ** (-1.0 / 3.0)
@@ -1560,16 +1562,14 @@ def test_the_cooling_after_an_impact_follows_the_closed_form(validation_plot):
         hf_all = _make_hf_all(n_rows=9, dt_prev=4.0e3, phi=0.4)
         hf_all['Time'] += t_impact - hf_all['Time'].iloc[-1]
         hf_all['F_atm'] = 200.0
-        hf_all['n_impacts_applied'] = 0.0
-        row = {**hf_all.iloc[-1], 'F_atm': F_after, 'n_impacts_applied': 1.0}
-        hf_all.iloc[-1] = row
-        if not knows_impact:
-            hf_all = hf_all.drop(columns='n_impacts_applied')
+        hf_all.loc[hf_all.index[-1], 'F_atm'] = F_after
+        if knows_impact:
+            hf_all['n_impacts_applied'] = [0.0] * 8 + [1.0]
         t, T = [0.0], [T_after]
         while t[-1] < t_end:
             row = hf_all.iloc[-1].to_dict()
             dt = next_step(config, {}, row, hf_all, 1.0, _make_interior_o())
-            T.append(T[-1] - row['F_atm'] * area * dt * year / capacity)
+            T.append(T[-1] - row['F_atm'] * area * dt * secs_per_year / capacity)
             t.append(t[-1] + dt)
             theta = max(T[-1] - T_base, 0.0) / (T_after - T_base)
             row |= {'Time': row['Time'] + dt, 'F_atm': F_after * theta**4}

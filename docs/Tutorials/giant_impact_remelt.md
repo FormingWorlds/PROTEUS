@@ -113,7 +113,7 @@ Each run writes its state at every time step as one row of the output table `run
 Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 7088 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) bound the time step.
+The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` (10 yr here) and `params.dt.maximum` (100 yr here, to which the code adds the model time) bound the time step.
 The first steps of the run, and the first steps after the impact, take `params.dt.initial` (10 yr here): the hot surface loses heat fast, and the interior keeps the surface flux of a row over the whole next step ([coupling loop](../Explanations/coupling_loop.md)).
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.

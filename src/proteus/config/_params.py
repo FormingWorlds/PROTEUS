@@ -91,8 +91,9 @@ class TimeStepParams:
     maximum: float
         Maximum time-step size [yr].
     initial: float
-        Time-step size [yr] of the first ``window + 3`` rows after the first
-        2 yr of a run, and after each giant impact.
+        Time-step size [yr] while there are at most ``window + 3`` rows, counted
+        from the start of the run (initialisation included) or from the row of the
+        last giant impact. Steps in the first 2 yr of model time are 1 yr.
     starspec: float
         Maximum interval at which to recalculate the stellar spectrum [yr].
     starinst: float

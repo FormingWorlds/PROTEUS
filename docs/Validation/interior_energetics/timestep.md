@@ -13,7 +13,7 @@ If this part of the code is wrong, the magma ocean of an impact disappears in on
 
 - Reservoir: a body with one temperature $T$ and a fixed heat capacity $C$, here a simple stand-in for the mantle.
 - $F$: the heat flux through the surface of area $A$, in W m$^{-2}$.
-- $\theta = T - T_\mathrm{b}$: the temperature above the base value $T_\mathrm{b}$ at which the flux is zero.
+- $\theta = T - T_\mathrm{b}$: the temperature above the base value $T_\mathrm{b}$, in K; $\theta_0$ is its value right after the impact. At $T_\mathrm{b}$ and below, the flux is zero.
 - $\tau$: the cooling time of the reservoir, in yr.
 
 | Test id | Reference | Scope | Last compared |

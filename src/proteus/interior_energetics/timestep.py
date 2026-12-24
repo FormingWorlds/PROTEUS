@@ -503,7 +503,7 @@ def _since_last_impact(
     count = hf_all['n_impacts_applied']
     if not count.max() > 0:
         return hf_all, time
-    rows = hf_all[count == count.max()]
+    rows = hf_all.iloc[count.argmax() :]  # the count never falls
     return rows, time - float(rows['Time'].iloc[0])
 
 
@@ -520,8 +520,9 @@ def next_step(
 
     Each attempt reads the last accepted count and proposes the count
     for the next step in ``interior_o.dt_hysteresis_next``. A slowdown
-    resets it to ``hysteresis_iters``, a hold leaves it unchanged and
-    a speed-up uses one count even if another limit shortens the step.
+    resets it to ``hysteresis_iters``, a hold leaves it unchanged,
+    a speed-up uses one count even if another limit shortens the step, and
+    a step of ``dt.initial`` clears it.
 
     A giant impact starts the control again. From the impact row on, the
     steps are ``dt.initial`` until the window has filled, the comparisons
@@ -573,6 +574,8 @@ def next_step(
 
     elif dt_window + 3 >= len(hf_all['Time']):
         dtswitch = config.params.dt.initial
+        if interior_o is not None:
+            interior_o.dt_hysteresis_next = 0
         log.info('Time-stepping intent: initial')
 
     else:
@@ -587,10 +590,10 @@ def next_step(
 
         # Dynamic time-step calculation
         elif config.params.dt.method == 'adaptive':
+            dtlast = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
             # Try to maintain a minimum step size of dt_initial at first
-            if t_since_impact > config.params.dt.initial:
-                dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
-            else:
+            dtprev = dtlast
+            if t_since_impact <= config.params.dt.initial:
                 dtprev = config.params.dt.initial
             log.debug('Previous step size: %.2e yr' % dtprev)
 
@@ -626,7 +629,7 @@ def next_step(
             # the flux settled, so the step is held rather than grown on it.
             carried = 'atm_fluxes_carried' in hf_all.columns
             if speed_up and carried and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0:
-                dtswitch = dtprev
+                dtswitch = dtlast
                 log.info(
                     'Time-stepping intent: hold (fluxes carried from the last converged solve)'
                 )
