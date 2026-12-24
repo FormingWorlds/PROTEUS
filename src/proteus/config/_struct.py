@@ -37,6 +37,13 @@ def valid_zalmoxis(instance, attribute, value):
     ice_layer_eos = instance.zalmoxis.ice_layer_eos
     mantle_mass_fraction = instance.zalmoxis.mantle_mass_fraction
 
+    if '+' in mantle_eos and not instance.zalmoxis.dry_mantle:
+        raise ValueError(
+            '`interior_struct.zalmoxis.dry_mantle = false` needs a `mantle_eos` of 1 component, '
+            f"got '{mantle_eos}': a mixture keeps its own fractions, so the structure would not "
+            'hold the dissolved volatiles.'
+        )
+
     # EOS format validation: must be "<source>:<material>"
     for name, eos_val in [('core_eos', core_eos), ('mantle_eos', mantle_eos)]:
         if ':' not in eos_val:

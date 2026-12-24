@@ -44,7 +44,6 @@ from proteus.interior_struct.held_volatiles import (
     booked_masses,
     expected_melt_share,
     held_error,
-    held_masses,
     melt_share,
     spread,
 )
@@ -3550,19 +3549,6 @@ def zalmoxis_solver(
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
 
-    # The mass fractions of the volatiles follow from the phase masses of this structure
-    held_target = None
-    if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
-        if found_phases is None:
-            found_phases = (
-                config_params['planet_mass'] - config_params['core_mass_target'],
-                expected_melt_share(
-                    outdir, hf_row, melt_funcs, temperature_function, temperature_arrays
-                ),
-            )
-        booked = booked_masses(volatile_profile, hf_row)
-        held_target = spread(volatile_profile, booked, *found_phases)
-
     # Temperature-source dispatch for this call. temperature_arrays can be
     # consumed only by the Zalmoxis JAX inner path, which requires a
     # JAX-capable EOS layout (a unified or 2-phase PALEOS mantle plus a
@@ -3614,6 +3600,21 @@ def zalmoxis_solver(
             'Structure-solve T source: internal %r mode dispatch.',
             config_params.get('temperature_mode'),
         )
+
+    # The mass fractions of the volatiles follow from the phase masses of this structure
+    booked = None
+    has_ice = config_params['layer_eos_config'].get('ice_layer') is not None
+    if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
+        booked = booked_masses(volatile_profile, hf_row)
+        if found_phases is None:
+            source = (None, temperature_arrays) if _drop_callable else (_tf_effective, None)
+            outside_core = config_params['planet_mass'] - config_params['core_mass_target']
+            ice_free = config_params['mantle_mass_fraction'] * config_params['planet_mass']
+            found_phases = (
+                ice_free if has_ice else outside_core,
+                expected_melt_share(outdir, hf_row, melt_funcs, *source),
+            )
+        spread(volatile_profile, booked, *found_phases)
 
     if config.interior_struct.zalmoxis.global_miscibility:
         from zalmoxis.solver import solve_miscible_interior
@@ -3982,12 +3983,29 @@ def zalmoxis_solver(
             float(temperature[-1]),
         )
 
-    if held_target is not None:
-        phases = (
-            mass_enclosed[-1] - cmb_mass,
-            melt_share(mass_enclosed, pressure, temperature, melt_funcs, cmb_mass),
+    # Mantle arrays from the CMB point; its density and temperature are the mantle side: those of
+    # the first mantle node within the mesh tolerance, else linear in r from the first 2 nodes
+    on_node = radii[cmb_index] - cmb_radius <= cmb_tol
+    first = cmb_index + on_node
+    w = (cmb_radius - radii[cmb_index]) / (radii[cmb_index + 1] - radii[cmb_index])
+
+    def _from_cmb(a, at_cmb=None):
+        a = np.asarray(a, dtype=float)
+        side = a[cmb_index] + (0.0 if on_node else w * (a[cmb_index + 1] - a[cmb_index]))
+        return np.r_[side if at_cmb is None else at_cmb, a[first:]]
+
+    if booked is not None:
+        # The volatiles are in the mantle layer, below an ice layer; a padded node has P = 0
+        mantle_top = core_mantle_mass if has_ice else mass_enclosed[-1]
+        levels = (
+            np.minimum(_from_cmb(mass_enclosed, cmb_mass), mantle_top),
+            np.maximum(
+                _from_cmb(pressure, cmb_pressure), config_params['target_surface_pressure']
+            ),
+            _from_cmb(temperature),
         )
-        miss = held_error(held_target, held_masses(volatile_profile, *phases))
+        phases = (mantle_top - cmb_mass, melt_share(*levels, melt_funcs))
+        miss = held_error(volatile_profile, booked, *phases)
         log.info(
             'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '
             '%.4f (%.4f expected)',
@@ -4237,17 +4255,6 @@ def zalmoxis_solver(
     hf_row['core_heatcap'] = 450.0 if cfg_heatcap == 'self' else float(cfg_heatcap)
 
     log.debug(f'Saving Zalmoxis output to {output_zalmoxis}')
-
-    # Mantle arrays from the CMB point; its density and temperature are the mantle side: those of
-    # the first mantle node within the mesh tolerance, else linear in r from the first 2 nodes
-    on_node = radii[cmb_index] - cmb_radius <= cmb_tol
-    first = cmb_index + on_node
-    w = (cmb_radius - radii[cmb_index]) / (radii[cmb_index + 1] - radii[cmb_index])
-
-    def _from_cmb(a, at_cmb=None):
-        a = np.asarray(a, dtype=float)
-        side = a[cmb_index] + (0.0 if on_node else w * (a[cmb_index + 1] - a[cmb_index]))
-        return np.r_[side if at_cmb is None else at_cmb, a[first:]]
 
     mantle_radii = _from_cmb(radii, cmb_radius)
     mantle_pressure = _from_cmb(pressure, cmb_pressure)
