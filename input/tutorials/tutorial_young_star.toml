@@ -2,7 +2,7 @@
 # A star of 1 solar mass evolves from 3 to 303 Myr; the planet and its other modules are dummy models.
 # Every option that is not set here takes its default (see all_options.toml).
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.out]
