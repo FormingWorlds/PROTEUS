@@ -499,6 +499,7 @@ Aragog then reports zero tidal power even if the orbit module supplies tidal rat
 With `heat_tidal = true`, Aragog uses the latest tidal rates during initialisation.
 These rates can give nonzero power even when a step lasts zero seconds and adds no energy.
 Each shell contributes its rate in W kg$^{-1}$ times its [heated mass](../Reference/output.md#heat-sources-in-aragog-and-spider) in kg.
+In a mantle with dissolved water, only the [silicate share](model.md#the-radiogenic-heat-of-a-wet-mantle) of that mass has radiogenic heat.
 At fixed shell volume, a rise in density increases this mass.
 The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) can then rise even as the rate per kilogram decays.
 

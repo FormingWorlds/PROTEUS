@@ -139,6 +139,12 @@ The helpfile column `M_dissolved_target` is the dissolved mass inside the target
 Between solves `M_int` is the interior module's integral of the last solved structure, so the value of that solve is taken off even while outgassing moves volatiles between the melt and the atmosphere.
 A run that resumes from a helpfile without `M_dissolved_target`, or with 0 in it, sets it from the inventories of its last row and logs a warning.
 
+**The radiogenic heat with a wet mantle**
+
+With `dry_mantle = false` each solve also gives the silicate mass fraction of every mantle node, column 6 of the [structure profile](../output.md#structure-profile).
+Aragog heats only this part of the mass with the decay of the radioactive isotopes (see [The radiogenic heat of a wet mantle](../../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle)).
+The solve logs a warning when the silicate mass of the profile differs by more than 0.5 % from the mantle mass less its dissolved volatiles.
+
 **The core mass that Zalmoxis returns**
 
 Zalmoxis writes 2 core masses:

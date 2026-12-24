@@ -31497,6 +31497,12 @@
       "function": "warn_dry_gravity"
     },
     {
+      "file": "src/proteus/interior_struct/silicate_fraction.py",
+      "kind": "read",
+      "reason": "dynamic key f'{species}_kg_{phase}'",
+      "function": "check_silicate_mass"
+    },
+    {
       "file": "src/proteus/observe/petitRADTRANS.py",
       "kind": "read",
       "reason": "dynamic key key",

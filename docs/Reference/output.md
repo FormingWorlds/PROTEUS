@@ -38,6 +38,25 @@ output/<run_name>/
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
 
+## Structure profile
+
+Zalmoxis writes the mantle profile that Aragog reads to `data/zalmoxis_output.dat`.
+The file is plain text without a header, with 1 row for each node from the core-mantle boundary to the surface.
+
+| Column | Unit | Range | Meaning |
+|---|---|---|---|
+| 1 | m | rises from row to row | Radius |
+| 2 | Pa | 0 and above | Pressure |
+| 3 | kg m$^{-3}$ | above 0 | Density, with the dissolved volatiles when `interior_struct.zalmoxis.dry_mantle = false` |
+| 4 | m s$^{-2}$ | above 0 | Gravity |
+| 5 | K | above 0 | Temperature of the structure solve |
+| 6 | 1 | above 0, at most 1 | [Silicate mass fraction](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of the density; 1 in a dry mantle |
+
+A file with columns 1 to 5 only is valid too: the dummy structure writes one, and a run stored with one still resumes.
+Aragog then takes a silicate mass fraction of 1.
+PROTEUS refuses a file with another number of columns or with a value of column 6 outside its range.
+A structure solve that writes such a file fails, and the run keeps the last valid structure.
+
 ## Orbit snapshots
 
 The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
@@ -1330,6 +1349,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
+- `src/proteus/interior_struct/silicate_fraction.py::check_silicate_mass`: `dynamic key f'{species}_kg_{phase}'`
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
@@ -1351,6 +1371,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
 Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
 The heated mass of a full shell is its density times its volume.
+With `interior_struct.zalmoxis.dry_mantle = false`, the radiogenic power of Aragog uses the [silicate share](../Explanations/model.md#the-radiogenic-heat-of-a-wet-mantle) of that mass.
 With an active [lid](../Explanations/lid_coupling.md), Aragog counts the fluid part of the top cell plus the lid mass in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
 
