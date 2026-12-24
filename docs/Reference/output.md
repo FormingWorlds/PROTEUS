@@ -268,10 +268,10 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_t_conv_over_t_rad` | `1` | convective vs radiative timescale ratio | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim |
+| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
-| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
+| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics |
 | `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
 | `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
@@ -422,7 +422,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `trap_frac_bound` | `1` | mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_substeps` | `1` | drainage attempts this step, including rejected sub-steps | `outgas/trap_bookkeeping.py` | always |   |
 | `trap_n_mush` | `1` | mush nodes of the whole mesh, layer scheme; 0 in the front scheme | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
-| `trap_kg_returned` | `kg` | volatile mass trapping returned to the melt this step, by remelting or by drainage | `outgas/trap_bookkeeping.py` | always | outgas |
+| `trap_kg_returned` | `kg` | volatile mass trapping returned to the melt this step, by remelting, drainage or mixing | `outgas/trap_bookkeeping.py` | always | outgas |
 | `trap_Phi_ocean` | `1` | melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it | `outgas/trap_bookkeeping.py`<br>`outgas/trapping.py` | always | outgas |
 
 ### Giant-impact accretion ledger
