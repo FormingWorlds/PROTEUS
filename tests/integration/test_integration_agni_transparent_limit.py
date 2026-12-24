@@ -159,7 +159,7 @@ def _make_runner(tmpdir: str, *, spectral_file, surf_greyalbedo: float):
     return runner
 
 
-def _make_hf_row(t_surf: float, p_surf: float = 1.0e-3):
+def _make_hf_row(t_surf: float, p_surf: float = 1.0e-5):
     """Build a helpfile row that drives AGNI into transparent mode.
 
     Parameters
@@ -507,3 +507,34 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
             assert output['F_olr'] < _grey_law(t_surf)
 
         _plot_olr(validation_plot, results, 'atmos_clim_agni_banded_blackbody')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE, reason='The pressure grid needs the Julia AGNI module'
+)
+def test_real_agni_grid_at_transparency_limit(tmp_path):
+    """At 10 Pa the full grid reaches both boundaries. Only lower pressures collapse."""
+    from proteus.atmos_clim.agni import deallocate_atmos
+
+    runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
+    dirs, cfg = runner.directories, runner.config
+    activate_julia(dirs, 0)
+    star = os.path.join(dirs['output'], 'data', '0.sflux')
+    for pressure in (np.nextafter(1e-4, 1), 1e-4, np.nextafter(1e-4, 0)):
+        row = _make_hf_row(800.0, pressure)
+        column = init_agni_atmos(dirs, cfg, row, star)
+        try:
+            column = update_agni_atmos(column, row, dirs, cfg)
+            assert bool(column.transparent) == bool(pressure < 1e-4)
+            assert np.all(np.diff(column.pl) > 0)
+            if column.transparent:
+                assert column.p_boa == pytest.approx(1.1 * column.p_toa, rel=1e-12)
+            else:
+                assert column.pl[0] == pytest.approx(
+                    1e5 * cfg.atmos_clim.p_top, rel=1e-12, abs=0
+                )
+                assert column.pl[-1] == pytest.approx(1e5 * pressure, rel=1e-12)
+        finally:
+            deallocate_atmos(column)
