@@ -125,12 +125,14 @@ def test_config_options_are_the_ones_of_zalmoxis():
 
 @pytest.mark.parametrize('option', ['debye893', 'paleos'])
 def test_a_new_run_takes_the_config_option(tmp_path, overlay, option, caplog):
-    """A new run sets the config option, also in a folder with tables of an earlier run."""
+    """A new run sets the config option, also in a folder with tables of an earlier run, and its
+    log names the option once, without a warning."""
     _seed_tables(tmp_path / 'data' / 'spider_eos', MAIN_KEY + '_brg=debye893' + MAIN_GEN)
-    with caplog.at_level(logging.WARNING, logger=LOGGER):
+    with caplog.at_level(logging.INFO, logger=LOGGER):
         assert brg.select_brg_entropy(_config(option), str(tmp_path)) == option
     assert overlay.calls == [option] and brg.selected_brg_entropy() == option
-    assert caplog.text == ''
+    lines = [(record.levelno, record.getMessage()) for record in caplog.records]
+    assert lines == [(logging.INFO, f'Bridgmanite entropy of the PALEOS tables: {option}')]
 
 
 @pytest.mark.parametrize('resume', [False, True])
@@ -230,7 +232,7 @@ def test_kept_tables_set_the_entropy_also_for_another_mantle_eos(
 
 @pytest.mark.parametrize(
     'module, energetics',
-    [('zalmoxis', 'dummy'), ('zalmoxis', 'boundary'), ('dummy', 'aragog')],
+    [('zalmoxis', 'dummy'), ('zalmoxis', 'boundary'), ('dummy', 'aragog'), ('dummy', 'spider')],
 )
 @pytest.mark.parametrize(
     'line, expected',
@@ -621,11 +623,11 @@ def test_a_pointer_that_cannot_be_written_is_reported(tmp_path, monkeypatch, ove
     assert second['eos_dir'] in caplog.text and 'No space left on device' in caplog.text
 
 
-def _write_table(path, phases, cp_0=1100.0):
+def _write_table(path, phases, cp_0=1100.0, gradient=None):
     """Write a synthetic PALEOS table on 12 nodes, with the entropies of PALEOS v2 at 4 of them.
 
     On node (i, j) in pressure and temperature, cp is ``cp_0`` + 40 i + 25 j [J/kg/K] and nabla_ad
-    is 0.2 + 0.01 i + 0.004 j + 0.003 i j.
+    is 0.2 + 0.01 i + 0.004 j + 0.003 i j, or the value of ``gradient`` for that node.
     """
     entropy = np.array(
         [[1930.3, 2700.0, 2900.0], [1527.3, 2280.0, 2480.0], [1380.0, 2136.6, 2360.0], [1300.0, 2040.0, 2205.9]]
@@ -636,6 +638,7 @@ def _write_table(path, phases, cp_0=1100.0):
     for i, (log_p, phase) in enumerate(zip((9.5, 10.5, 11.0, 11.3), phases)):
         for j, log_t in enumerate((3.0, 3.3, 3.4)):
             cp, nabla = cp_0 + 40 * i + 25 * j, 0.2 + 0.01 * i + 0.004 * j + 0.003 * i * j
+            nabla = (gradient or {}).get((i, j), nabla)
             state = (10**log_p, 10**log_t, 4500.0, 1.0e6, entropy[i, j], cp, 1050.0, 2.0e-5)
             lines.append(' '.join(map(str, (*state, nabla, phase))))
     path.write_text('\n'.join(lines) + '\n')
@@ -648,13 +651,9 @@ def _debye_cv(theta, T):
     return 9 * 5 * 8.314462618 / 0.100387 * (T / theta) ** 3 * integral
 
 
-@pytest.mark.physics_invariant
-def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
-    """With the shift the heat capacity of bridgmanite and post-perovskite rises by the difference
-    of 2 Debye solids at each temperature, and the adiabatic gradient falls by the same factor
-    (nabla_ad = alpha P / (rho cp)). Pyroxene, iron and ``paleos`` keep the values of the files.
-    Between the nodes the gradient is bilinear in log P and log T."""
-    overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+def _accretion_functions(tmp_path, monkeypatch, gradient=None):
+    """The gradient and the 2 heat capacities, functions of P [Pa] and T [K], that the solver
+    passes to the accretion start. ``gradient`` replaces nabla_ad at nodes of the mantle table."""
     keys = ('T_cmb', 'T_surf_accr', 'U_differentiated', 'U_undifferentiated', 'Delta_T_accretion',
             'Delta_T_differentiation', 'Delta_T_adiabat')  # fmt: skip
     thermal = dict.fromkeys(keys, 3000.0) | {'core_state': 'liquid'}
@@ -665,10 +664,43 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
         config.outgas.module, config.planet.fO2_source = 'calliope', 'user_constant'
         config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
         _write_table(
-            tmp_path / 'mgsio3_unified.dat', ['solid-en'] + 2 * ['solid-brg'] + ['solid-ppv']
+            tmp_path / 'mgsio3_unified.dat',
+            ['solid-en'] + 2 * ['solid-brg'] + ['solid-ppv'],
+            gradient=gradient,
         )
         _write_table(tmp_path / 'paleos_iron.dat', 4 * ['solid-epsilon'], cp_0=800.0)
 
+    with patch('zalmoxis.energetics.initial_thermal_state', return_value=thermal) as state:
+        _run_gate_solver(
+            tmp_path, monkeypatch, 'PALEOS:MgSiO3', None, None, config_edit=_accretion
+        )
+    names = ('nabla_ad_func', 'cp_silicate_func', 'cp_iron_func')
+    return [state.call_args.kwargs[name] for name in names]
+
+
+def test_the_accretion_gradient_falls_back_where_the_table_has_no_positive_value(
+    tmp_path, monkeypatch
+):
+    """A missing, zero or negative gradient in the table gives 0.3, and so does a state without a
+    logarithm. Outside the table the gradient is that of the nearest edge."""
+    overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
+    monkeypatch.setattr(overlay, '_selected', 'paleos')
+    gradient = {(0, 0): np.nan, (3, 0): 0.0, (3, 2): -0.1}
+    nabla_ad, *_ = _accretion_functions(tmp_path, monkeypatch, gradient)
+    states = [(10**9.5, 1e3), (10**11.3, 1e3), (10**11.3, 10**3.4), (0.0, 1e3), (1e10, 0.0)]
+    assert [nabla_ad(P, T) for P, T in states] == [0.3] * 5
+    edge = 0.2 + 0.01 + 0.004 * 2 + 0.003 * 2  # node (1, 2)
+    assert nabla_ad(10**10.5, 1e4) == pytest.approx(edge, rel=1e-9)
+    assert nabla_ad(10**8.0, 10**3.4) == pytest.approx(0.2 + 0.004 * 2, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
+    """With the shift the heat capacity of bridgmanite and post-perovskite rises by the difference
+    of 2 Debye solids at each temperature, and the adiabatic gradient falls by the same factor
+    (nabla_ad = alpha P / (rho cp)). Pyroxene, iron and ``paleos`` keep the values of the files.
+    Between the nodes the gradient is bilinear in log P and log T."""
+    overlay = pytest.importorskip('zalmoxis.eos.paleos_overlay')
     # Pyroxene, the 4 corners of a bridgmanite cell, post-perovskite; last a point in the cell.
     nodes = [(0, 0), (1, 0), (1, 1), (2, 0), (2, 1), (3, 2)]
     log_p, log_t = (9.5, 10.5, 11.0, 11.3), (3.0, 3.3, 3.4)
@@ -677,15 +709,8 @@ def test_the_accretion_state_follows_the_option(tmp_path, monkeypatch):
     found = {}
     for option in ('paleos', 'debye893'):
         monkeypatch.setattr(overlay, '_selected', option)
-        with patch('zalmoxis.energetics.initial_thermal_state', return_value=thermal) as state:
-            _run_gate_solver(
-                tmp_path, monkeypatch, 'PALEOS:MgSiO3', None, None, config_edit=_accretion
-            )
-        call = state.call_args.kwargs
-        names = ('nabla_ad_func', 'cp_silicate_func', 'cp_iron_func')
-        found[option] = np.array(
-            [[call[name](10**p, 10**t) for p, t in points] for name in names]
-        )
+        functions = _accretion_functions(tmp_path, monkeypatch)
+        found[option] = np.array([[f(10**p, 10**t) for p, t in points] for f in functions])
         inside, corners = found[option][:, -1], found[option][:, 1:5]
         assert inside[0] == pytest.approx(corners[0] @ weights, rel=1e-9)
         assert (corners[1:].min(axis=1) < inside[1:]).all()
