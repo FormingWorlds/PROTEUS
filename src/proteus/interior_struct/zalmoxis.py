@@ -12,6 +12,7 @@ import re
 import shutil
 import tempfile
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -2493,8 +2494,8 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     """Record a shared PS-cache table location for resume.
 
     Writes the absolute `cache_dir` into ``<outdir>/data`` under
-    :data:`PS_CACHE_POINTER_NAME`. Silent on I/O error: the pointer is a
-    resume convenience, not a correctness requirement for the current run.
+    :data:`PS_CACHE_POINTER_NAME`. An I/O error keeps the earlier pointer and is
+    logged at WARNING, because only a resume needs the pointer.
 
     Parameters
     ----------
@@ -2507,10 +2508,11 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     pointer = os.path.join(outdir, 'data', PS_CACHE_POINTER_NAME)
     try:
         os.makedirs(os.path.dirname(pointer), exist_ok=True)
-        with open(pointer, 'w') as f:
+        with open(pointer + '.tmp', 'w') as f:
             f.write(os.path.abspath(cache_dir))
-    except OSError:
-        pass
+        os.replace(pointer + '.tmp', pointer)
+    except OSError as exc:
+        log.warning('A resume cannot find the P-S tables in %s: no pointer: %s', cache_dir, exc)
 
 
 def read_ps_cache_pointer(outdir: str) -> str | None:
@@ -2543,10 +2545,42 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     return cache_dir or None
 
 
+def missing_ps_tables(eos_dir: str) -> list[str]:
+    """Files of a P-S table set, phase boundaries and properties, that ``eos_dir`` lacks."""
+    from proteus.interior_energetics.common import (
+        _SPIDER_EOS_MELTING_CURVES,
+        _SPIDER_EOS_PHASE_FILES,
+    )
+
+    names = _SPIDER_EOS_MELTING_CURVES + _SPIDER_EOS_PHASE_FILES
+    return [name for name in names if not os.path.isfile(os.path.join(eos_dir, name))]
+
+
 def holds_ps_tables(eos_dir: str) -> bool:
-    """Whether ``eos_dir`` has both P-S phase boundaries, which every table set needs."""
-    names = ('solidus_P-S.dat', 'liquidus_P-S.dat')
-    return all(os.path.isfile(os.path.join(eos_dir, name)) for name in names)
+    """Whether ``eos_dir`` has every file of a P-S table set."""
+    return not missing_ps_tables(eos_dir)
+
+
+def restored_ps_tables(outdir: str) -> str | None:
+    """Folder of the P-S tables that a resume of the run in ``outdir`` reads.
+
+    The folder of the run comes before the shared one of its pointer, and a folder that lacks
+    files, left by a stopped build, is passed over. None for a run without a table folder.
+
+    Raises
+    ------
+    RuntimeError
+        When the run has table folders but none has every file.
+    """
+    local = os.path.join(outdir, 'data', 'spider_eos')
+    folders = [d for d in (local, read_ps_cache_pointer(outdir)) if d and os.path.isdir(d)]
+    missing = {folder: missing_ps_tables(folder) for folder in folders}
+    if folders and all(missing.values()):
+        raise RuntimeError(
+            f'No complete P-S table set to resume on, missing files by folder: {missing}. '
+            'Restore the tables or start a new run'
+        )
+    return next((folder for folder in folders if not missing[folder]), None)
 
 
 # Kept-table directories already reported in this process.
@@ -2569,7 +2603,7 @@ def _resumed_ps_tables(
 
     Looks in the per-run ``data/spider_eos`` directory, then in the shared
     cache directory recorded by :func:`_write_ps_cache_pointer`, for a marker
-    with both phase-boundary files. A resumed run continues on these tables
+    with a complete table set. A resumed run continues on these tables
     even when its settings or the table generator changed, so it does not
     switch tables part way through its evolution. Tables built for another
     ``P_max``, that is another planet mass (an impact, or a resume before
@@ -2590,13 +2624,13 @@ def _resumed_ps_tables(
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
     dropped : list, optional
-        Receives the key of each table set not kept because of its ``P_max``.
+        Receives ``(P_max, key)`` of each table set not kept because of its ``P_max``.
 
     Returns
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
-        location holds a marker with both phase-boundary files.
+        location holds a marker with a complete table set.
     """
 
     candidates = [os.path.join(outdir, 'data', 'spider_eos')]
@@ -2625,7 +2659,7 @@ def _resumed_ps_tables(
                 p_max,
             )
             if dropped is not None:
-                dropped.append(stored)
+                dropped.append((float(built.group(1)), stored))
             continue
         if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
             _PS_RESUME_REPORTED.add(eos_dir)
@@ -2679,9 +2713,8 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
     Each entry is relocated with :func:`os.replace`, an atomic rename within
     one filesystem, so a concurrent reader of `dest_dir` sees each table
     either absent or complete, never half-written. Entries are published in
-    sorted order for deterministic behaviour; the caller writes the cache
-    marker only after this returns so the marker's presence implies every
-    table is in place.
+    sorted order for deterministic behaviour, the cache marker last, so the
+    marker's presence implies every table is in place.
 
     Parameters
     ----------
@@ -2691,36 +2724,63 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
         Shared cache directory to publish into; must exist.
     """
 
-    for name in sorted(os.listdir(src_dir)):
+    for name in sorted(os.listdir(src_dir), key=lambda n: (n == '.cache_info.txt', n)):
         os.replace(os.path.join(src_dir, name), os.path.join(dest_dir, name))
 
 
-def _atomic_write_text(path: str, text: str) -> None:
-    """Write `text` to `path` so readers never observe a partial file.
+@contextmanager
+def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool):
+    """Give an empty folder for a table build and put the complete set in ``eos_dir``.
 
-    The content is written to a uniquely named temporary file in the same
-    directory and then moved into place with :func:`os.replace`, an atomic
-    rename within one filesystem. Concurrent runs sharing the destination
-    therefore either see the previous file or a complete new one, never a
-    truncated write.
+    A build that stops, lacks a file or cannot write its key leaves ``eos_dir`` as it was.
 
     Parameters
     ----------
-    path : str
-        Destination file path.
-    text : str
-        Content to write.
-    """
+    eos_dir : str
+        Folder of the table set; its parent also holds the temporary build folder.
+    cache_key : str
+        Key of the set, written to ``.cache_info.txt``.
+    shared : bool
+        Whether other runs read ``eos_dir``. Their files are then replaced one by one, so no
+        reader finds the folder absent; the folder of 1 run is replaced as a whole.
 
-    dest_dir = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(prefix='.tmp-', dir=dest_dir)
-    try:
-        with os.fdopen(fd, 'w') as f:
-            f.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+    Yields
+    ------
+    str
+        The empty folder to build in.
+
+    Raises
+    ------
+    RuntimeError
+        When the build did not write all files of a set.
+    """
+    parent = os.path.dirname(eos_dir)
+    os.makedirs(parent, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix='.gen-', dir=parent, ignore_cleanup_errors=True
+    ) as tmp:
+        new, old = os.path.join(tmp, 'new'), os.path.join(tmp, 'old')
+        os.mkdir(new)
+        yield new
+        missing = missing_ps_tables(new)
+        if missing:
+            raise RuntimeError(
+                f'P-S table build without {", ".join(missing)} for the key {cache_key}: the '
+                'PALEOS tables give the entropy of a phase at too few pressures'
+            )
+        with open(os.path.join(new, '.cache_info.txt'), 'w') as f:
+            f.write(cache_key)
+        if shared:
+            _publish_ps_tables(new, eos_dir)
+            return
+        if os.path.isdir(eos_dir):
+            os.rename(eos_dir, old)
+        try:
+            os.rename(new, eos_dir)
+        except OSError:
+            if os.path.isdir(old):
+                os.rename(old, eos_dir)
+            raise
 
 
 def _key_part(text) -> str:
@@ -3053,8 +3113,7 @@ def generate_spider_tables(config: Config, outdir: str):
     RuntimeError
         When ``lowt_extension`` is on and the installed Zalmoxis has no ``solid_lowt_file``,
         when the kept tables of a resumed run hold another bridgmanite entropy than the run,
-        when a build gives no solidus or no liquidus, or when the key of new tables cannot be
-        written.
+        or when a build does not write every file of a table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3078,7 +3137,7 @@ def generate_spider_tables(config: Config, outdir: str):
             dropped,
         )
         if resumed is not None:
-            check_table_brg_entropy(config, resumed['eos_dir'])
+            check_table_brg_entropy(resumed['eos_dir'])
             return resumed
 
     lowt_on = config.interior_struct.zalmoxis.lowt_extension is True
@@ -3126,7 +3185,8 @@ def generate_spider_tables(config: Config, outdir: str):
             cache_key,
         )
     if dropped:
-        old, new = (k.partition('_gen=')[2] for k in (dropped[0], cache_key))
+        # The mass grows at an impact, so the last tables of the run have the highest P_max.
+        old, new = (k.partition('_gen=')[2] for k in (max(dropped)[1], cache_key))
         if old != new:
             log.warning(
                 'The P-S tables of the new planet mass come from another table generator '
@@ -3184,7 +3244,7 @@ def generate_spider_tables(config: Config, outdir: str):
             # emits solidus_P-S.dat / liquidus_P-S.dat.
             solidus_path = os.path.join(spider_eos_dir, 'solidus_P-S.dat')
             liquidus_path = os.path.join(spider_eos_dir, 'liquidus_P-S.dat')
-            if os.path.isfile(solidus_path) and os.path.isfile(liquidus_path):
+            if holds_ps_tables(spider_eos_dir):
                 log.info(
                     'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
                     P_max,
@@ -3206,18 +3266,7 @@ def generate_spider_tables(config: Config, outdir: str):
                 cache_key,
             )
 
-    # Choose where to generate. For a shared PROTEUS_PS_CACHE_DIR the tables are
-    # written into a private staging directory on the same filesystem and then
-    # published into spider_eos_dir with per-file atomic renames, so two cluster
-    # runs that miss the cache marker at the same moment cannot interleave
-    # partial writes into the shared table directory. For a per-run directory
-    # there is no sharing, so tables are generated in place as before.
-    if _ps_cache_root:
-        gen_dir = tempfile.mkdtemp(prefix='.gen-', dir=os.path.dirname(spider_eos_dir))
-    else:
-        gen_dir = spider_eos_dir
-
-    try:
+    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
@@ -3254,24 +3303,6 @@ def generate_spider_tables(config: Config, outdir: str):
             **lowt_kw,
         )
 
-        if not holds_ps_tables(gen_dir):
-            raise RuntimeError(
-                f'P-S table build with no solidus or no liquidus for the key {cache_key}: the '
-                'PALEOS tables give the entropy of both phases at fewer than 2 pressures'
-            )
-        # Publish staged tables into the shared cache with atomic renames.
-        if gen_dir != spider_eos_dir:
-            _publish_ps_tables(gen_dir, spider_eos_dir)
-    finally:
-        if gen_dir != spider_eos_dir:
-            shutil.rmtree(gen_dir, ignore_errors=True)
-
-    # Write the cache marker last, atomically, so a concurrent reader only
-    # trusts the directory once every table file is already in place.
-    try:
-        _atomic_write_text(cache_marker, cache_key)
-    except OSError as exc:
-        raise RuntimeError(f'No key for the P-S tables in {spider_eos_dir}: {exc}') from exc
     # A resume finds shared tables only through the pointer; it moves to a complete set, so a
     # build that stops leaves the run on its earlier tables.
     if _ps_cache_root:

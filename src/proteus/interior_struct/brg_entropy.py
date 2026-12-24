@@ -46,28 +46,31 @@ def table_brg_entropy(eos_dir: str) -> str:
 
 
 def reads_paleos_tables(config: Config) -> bool:
-    """Whether the structure or the energetics of the run read the PALEOS MgSiO3 tables.
+    """Whether the run reads the PALEOS MgSiO3 tables.
 
-    The dummy structure needs them only for an entropy solver, SPIDER or Aragog.
+    With a PALEOS mantle these are the Zalmoxis structure, the P-S tables of the dummy structure
+    and the adiabat of the boundary energetics. With any mantle EOS, Zalmoxis finds the first
+    adiabat of ``liquidus_super`` on them.
     """
-    struct = config.interior_struct
-    reads = struct.module == 'zalmoxis' or (
-        struct.module == 'dummy' and config.interior_energetics.module in ('spider', 'aragog')
+    struct, energetics = config.interior_struct.module, config.interior_energetics
+    mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+    if struct == 'zalmoxis' and config.planet.temperature_mode == 'liquidus_super':
+        return True
+    reads = (
+        struct == 'zalmoxis'
+        or (struct == 'dummy' and energetics.module in ('spider', 'aragog'))
+        or (energetics.module == 'boundary' and energetics.boundary.melt_model == 'adiabat')
     )
-    return reads and energetics_eos_key(struct.zalmoxis.mantle_eos) in PALEOS_REGISTRY_KEYS
+    return reads and energetics_eos_key(mantle_eos) in PALEOS_REGISTRY_KEYS
 
 
-def check_table_brg_entropy(config: Config, eos_dir: str) -> None:
+def check_table_brg_entropy(eos_dir: str) -> None:
     """Raise RuntimeError when the P-S tables in ``eos_dir`` hold another entropy than the run.
 
-    PALEOS tables have a key, whatever mantle EOS the config names now. Without a key they are
-    PALEOS tables only in a run with a PALEOS mantle; the static tables of another mantle EOS
-    and a folder without tables are not checked.
+    Every set that PROTEUS builds from PALEOS has a key, whatever mantle EOS the config names now.
+    A set without a key is not checked: it holds static tables, which have no such option.
     """
-    from proteus.interior_struct.zalmoxis import holds_ps_tables
-
-    has_key = Path(eos_dir, '.cache_info.txt').is_file()
-    if not has_key and not (reads_paleos_tables(config) and holds_ps_tables(eos_dir)):
+    if not Path(eos_dir, '.cache_info.txt').is_file():
         return
     held, used = table_brg_entropy(eos_dir), selected_brg_entropy()
     if held != used:
@@ -102,16 +105,15 @@ def recorded_brg_entropy(output_dir: str) -> str:
         value = read_config(path)
     except ValueError as exc:
         raise RuntimeError(f'{path} does not parse, the run entropy is unknown: {exc}') from exc
+    unknown = f'interior_struct.zalmoxis.brg_entropy is unknown: {path} holds '
     for name in ('interior_struct', 'zalmoxis', 'brg_entropy'):
         if not isinstance(value, dict):
-            break
+            raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
         if name not in value:
             return AS_IN_FILE
         value = value[name]
     if value not in attrs.fields(Zalmoxis).brg_entropy.validator.options:
-        raise RuntimeError(
-            f'interior_struct.zalmoxis.brg_entropy is unknown: {path} holds {value!r}'
-        )
+        raise RuntimeError(f'{unknown}{value!r}')
     return value
 
 
