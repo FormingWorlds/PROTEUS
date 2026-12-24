@@ -198,22 +198,33 @@ For case 20, the tool reads the satellite file from the target checkout.
 It uses the first active evection zone in the orbit snapshots. An infinite
 time step cap means there is no limit and says nothing about the zone.
 For case 21, the tool checks the melt fraction on the impact step immediately
-before the impact changes the mantle.
+before the impact changes the mantle. The first step after the impact is too
+long: PROTEUS holds the flux of the molten surface, 132 kW m⁻², constant for
+3,200 yr. In a trial run the melt fraction rose from 0.400 to 0.530 at the
+impact and fell to 0.359 in this step, below its value before the impact. Make
+the reference of case 21 again when PROTEUS shortens this step.
 
-Cases 10 and 11 start 2 Myr before the event, because a run from a young star
-would need more than 24 h to reach it. Their control run ends at a model
-time of 2.1 Myr.
+Cases 10 and 11 start with an old star shortly before the event, because a run
+from a young star would need more than 24 h to reach it.
 
-- **Case 10** starts at a stellar age of 9.998 Gyr with a hot mantle. It tests
+- **Case 10** starts at a stellar age of 9.998 Gyr with a hot mantle, 2 Myr
+  before the event. Its control run ends at a model time of 2.1 Myr. It tests
   the planet under an old star with little radiogenic heat, and a restart
   there. It does not test 10 Gyr of escape or of cooling. The hot start
   still acts at the event, but weakly. There, a step of 4,000 yr changes `T_magma`
   by +0.003 K and the melt fraction by −0.00004. The first step of this length, at
   31,000 yr, changes the melt fraction by −0.014.
-- **Case 11** starts at a stellar age of 0.998 Gyr. PROTEUS writes a new
-  spectrum when the last one is older than `params.dt.starspec`
-  (1.99 Myr here). The melt fraction must lie between 0.01 and 0.99 at that
-  step, or the case fails. It does not test 1 Gyr of melt history.
+- **Case 11** starts at a stellar age of 0.998 Gyr, and its control run ends at
+  a model time of 0.52 Myr. PROTEUS writes a new spectrum when the last one is
+  older than `params.dt.starspec` (0.5 Myr here). In a trial run the first step
+  past that age ended at 502,894 yr, with a melt fraction of 0.617. The melt
+  fraction must lie between 0.01 and 0.99 at that step, or the case fails. The
+  case tests the update itself: PROTEUS writes a new spectrum file, AGNI builds
+  its atmosphere again with it, and a run that restarts 4 steps earlier must
+  still reach the update. It does not test the effect of an evolving star,
+  which hardly changes in this time: the effective temperature rises by
+  0.0002 K and the XUV flux falls by 0.012%. It also does not test 1 Gyr of
+  melt history.
 
 **Case 15** starts from a young star, and its control run ends at a model time
 of 6,000 yr. The oxygen budget is almost constant, so H2 turns into water and

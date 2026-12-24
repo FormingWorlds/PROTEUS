@@ -43,7 +43,7 @@ END = {
 }
 EVENTS = {10, 11, 15, 18, 20, 21}
 # End of the control run in years, shortly after the event of the case.
-CONTROL_END = {10: 2.1e6, 11: 2.1e6, 15: 6e3, 18: 4e3}
+CONTROL_END = {10: 2.1e6, 11: 5.2e5, 15: 6e3, 18: 4e3}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
 COOLING_CASES = {3, 4, 12, 17}
 # Complete answers, with exit code 1, after which the scheduler holds no new job.
