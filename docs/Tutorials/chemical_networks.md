@@ -108,7 +108,7 @@ C2H4        2.12e-10 2.12e-10          6.28e-09 4.96e-09
 
 The abundant gases agree. The rare ones do not, and each difference has a reaction behind it:
 
-- **CS$_2$ at 1 bar** falls by a factor of 6. The 2025 network has reactions of thioformaldehyde (H$_2$CS) that tie CS$_2$ to methane, and methane stays below its equilibrium in gas colder than about 1300 K.
+- **CS$_2$ at 1 bar** falls by a factor of 6. Deeper down, between about 1300 and 1100 K, methane falls below its equilibrium with CO. The reactions of thioformaldehyde (H$_2$CS) in the 2025 network pull CS$_2$ down with it.
 - **CS$_2$ at 1 microbar** rises by a factor of 4. Two additions of the 2025 network make it there: the reactions of H$_2$CS and S + HCS → CS$_2$ + H.
 - **CH$_3$ at 1 microbar** falls by 30 %, because S + CH$_3$ → H$_2$CS + H uses it up. The fall is much larger at 0.2 mbar.
 - **CH$_2$ at 1 microbar** rises from 10$^{-15}$ to 10$^{-9}$. The 2024 network removes it with NH$_2$ + CH$_2$ → NH$_3$ + CH, at a rate far above what collisions allow in cold gas. The 2025 network leaves that reaction out.

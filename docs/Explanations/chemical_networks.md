@@ -1,17 +1,17 @@
 # Which sulfur network the chemistry uses
 
-Which reactions decide the sulfur gases of the atmosphere, and does the choice change the result? VULCAN has two networks for H, C, N, O and S. PROTEUS uses the one of 2025 by default (`network = "SNCHO"`) and keeps the one of 2024 as `"SNCHO_2024"`. The main gases do not depend on the choice. Carbon disulfide (CS$_2$) and hydrocarbon radicals such as CH$_2$ do.
+Which reactions decide the sulfur gases of the atmosphere, and does the choice change the result? VULCAN has two networks for H, C, N, O and S. PROTEUS uses the one of 2025 by default (`network = "SNCHO"`) and keeps the one of 2024 as `"SNCHO_2024"`. The main gases hardly depend on the choice: they change by less than 1 % in the reduced atmospheres below. Carbon disulfide (CS$_2$) and hydrocarbon radicals such as CH$_2$ do depend on it.
 
 - **What is new.** The 2025 network adds 26 reactions, among them the chemistry of thioformaldehyde (H$_2$CS), and it splits C$_3$H$_4$ into its two isomers.
-- **Why CS$_2$ changes.** The reactions of H$_2$CS tie CS and CS$_2$ to methane (CH$_4$). In gas colder than about 1300 K, CO turns into CH$_4$ too slowly, so CH$_4$ stays below its equilibrium. The exact temperature depends on the pressure and the mixing. In the 2025 network CS$_2$ follows it down; in the 2024 network CS$_2$ stays in equilibrium with CO until it freezes in. Higher up, the same reactions and S + HCS → CS$_2$ + H make new CS$_2$.
-- **Why CH$_2$ changes.** The 2024 network removes CH$_2$ with NH$_2$ + CH$_2$ → NH$_3$ + CH. In cold gas its computed rate is about a million times what collisions allow. The 2025 network leaves this reaction out.
-- **How we know.** Runs with single reactions switched off show both causes. Without the reactions of H$_2$CS, the 2025 network gives the CS$_2$ of the 2024 network at 1 bar, to 3 % in both atmospheres of the table below. Without NH$_3$ + CH, the 2024 network gives the CH$_2$ of the 2025 network to about 10 %, and its C$_2$H$_4$ to 1 %.
+- **Why CS$_2$ changes.** Where the gas cools below about 1300 K, CO turns into methane (CH$_4$) too slowly to keep up with the mixing, and CH$_4$ falls below its equilibrium with CO. The reactions of H$_2$CS keep CS$_2$ close to equilibrium with this CH$_4$ and H$_2$S, so CS$_2$ falls too, until it freezes in near 1100 K. In the 2024 network CS$_2$ stays in equilibrium with CO until it freezes in. High in the tutorial atmosphere, the H$_2$CS reactions and S + HCS → CS$_2$ + H make new CS$_2$.
+- **Why CH$_2$ changes.** The 2024 network removes CH$_2$ with NH$_2$ + CH$_2$ → NH$_3$ + CH. In cold gas its computed rate is far above what collisions allow, about a million times at 225 K. The 2025 network leaves this reaction out.
+- **How we know.** Runs with single reactions switched off show both causes. Without the reactions of H$_2$CS, the 2025 network gives the CS$_2$ of the 2024 network at 1 bar, to 3 % in both atmospheres of the table below. Without NH$_3$ + CH and its reverse, the 2024 network gives the CH$_2$ and C$_2$H$_4$ of the 2025 network at 1 microbar in the tutorial atmosphere, to 0.4 %.
 
 The 2025 network also makes the loss CS$_2$ + H → SH + CS 40 times faster at 1000 K. In the 2 atmospheres below this changes CS$_2$ by about 5 % or less.
 
 ## How large is the effect?
 
-In reduced gas, CS$_2$ changes by a factor of 4 to 6. Reduced means little oxygen: IW$-$4 is an oxygen fugacity 4 log10 units below that of the iron-wüstite buffer (IW). The table gives mixing ratios in two such atmospheres, with the 2024 → 2025 network:
+In reduced gas, the 2025 network gives 4 to 6 times less CS$_2$ at 1 bar. The change depends on the altitude: high in the tutorial atmosphere CS$_2$ is 4 times higher. Reduced means little oxygen: IW$-$4 is an oxygen fugacity 4 log10 units below that of the iron-wüstite buffer (IW). The table gives mixing ratios in two such atmospheres, with the 2024 → 2025 network:
 
 | Atmosphere | Pressure | CS$_2$ | CH$_2$ | C$_2$H$_4$ |
 |---|---|---|---|---|
@@ -24,10 +24,10 @@ Both have about 1 carbon atom for each oxygen atom. The tutorial [Compare two ch
 
 In oxidised gas the choice hardly matters for the stable gases. The test case is IW+1.9, with a surface at 1835 K and 92 bar and 0.58 carbon atoms for each oxygen atom:
 
-- With the default star, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of the 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
-- With the solar spectrum of the tutorial, all of them act. The same gases agree within 4 % up to 1 microbar. The radicals CH$_2$ and CH$_3$ differ more: CH$_3$ is up to 500 times lower with the 2025 network, at a mixing ratio near 10$^{-15}$.
+- With the default star, the main gases, CS$_2$ and C$_2$H$_4$ agree within 2 %. Its PHOENIX spectrum starts at 300 nm, so only 12 of about 60 photolysis reactions act. [Switch the stellar spectrum](../How-to/switch_spectrum.md) shows how to choose one with ultraviolet light.
+- With the solar spectrum of the tutorial, all of them act. The same gases agree within 4 % up to 1 microbar. The radicals CH$_2$ and CH$_3$ differ more: at 0.1 mbar, CH$_3$ falls 500 times, from a mixing ratio of 10$^{-15}$.
 
-This comparison needs `atmos_chem.vulcan.rtol = 0.1`. With the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network. With 0.1 the drift is 3 % or less.
+This comparison uses `atmos_chem.vulcan.rtol = 0.1`. With the default of 0.9, VULCAN lets the element ratios of this column drift by about 5 %, more than the effect of the network. With 0.1 the drift is 3 % or less.
 
 ## What happens to water in a cold layer?
 
