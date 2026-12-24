@@ -80,7 +80,19 @@ VULCAN condenses only from a model time of 10$^{10}$ s (about 300 years) on. To 
 
 Nothing goes back: the water that VULCAN condenses does not reach the ocean, the interior, the helpfile or the climate of the evolution.
 
-Do not use the water, or the gases that it makes, above a layer that is cold enough to condense water. [What happens to water in a cold layer](../Explanations/chemical_networks.md#what-happens-to-water-in-a-cold-layer) gives the reason and an example.
+### Rain in AGNI
+
+AGNI rains out water, or another gas, where the snapshot is cold enough to condense it. VULCAN then mixes the gas up again, with or without `use_condense`. Such a run logs the warning `AGNI rained out H2O`, and its `data/<time>_chem.nc` names the gases in the attribute `agni_rained_out`:
+
+| `agni_rained_out` | Meaning |
+|---|---|
+| `H2O`, or a list such as `CO2, H2O` | These gases of the network rained out: from the lowest to the top layer of the snapshot, their mixing ratio falls behind that of the dry gases by more than 1 %. |
+| `none` | No gas of the network rained out. |
+| `unknown` | AGNI computed chemical equilibrium (`atmos_clim.agni.chemistry = "eq"`), which changes the mixing ratios too. |
+
+A file without the attribute comes from an older PROTEUS version. `ncdump -h data/<time>_chem.nc | grep agni_rained_out` shows it.
+
+Do not use a gas in this list, or the gases that it makes, above the cold layer. [What happens to water in a cold layer](../Explanations/chemical_networks.md#what-happens-to-water-in-a-cold-layer) gives the reason and an example.
 
 [Condensation and rainout](https://proteus-framework.org/VULCAN/Explanations/condensation.html) in the VULCAN documentation gives the growth rate and the saturation pressures.
 

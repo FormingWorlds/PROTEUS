@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import netCDF4 as nc
 import numpy as np
 
 # Import PROTEUS
@@ -38,6 +39,10 @@ ESCAPE_ATOM_VMR_MIN = 1e-10
 
 # Gases outside the network that together exceed this surface mixing ratio trigger a warning
 NETWORK_DROPPED_VMR_WARN = 0.01
+
+# A gas rained out in AGNI when (top / lowest layer) of its mixing ratio is below this fraction
+# of the same ratio of a dry gas
+RAINED_OUT_FRACTION = 0.99
 
 
 def network_condensation(network_path: str) -> dict[str, str]:
@@ -116,8 +121,6 @@ def read_vulcan_netcdf(fpath: str) -> dict:
         'termination' say how the run ended (None where the file does not say).
         'atom_loss' is the relative change of the atoms of each element in the column.
     """
-    import netCDF4 as nc
-
     with nc.Dataset(fpath) as ds:
         out = {}
         for key in ('p', 'pl', 'tmp', 'zl', 'Kzz', 'x_gas'):
@@ -178,6 +181,41 @@ def _warn_dropped_gases(surface: dict, ele_arr: list, network: str) -> None:
         f'{100 * total:.1f}% of the atmosphere ('
         + ', '.join(f'{g} {dropped[g]:.2g}' for g in major)
         + f') is outside the {network} network and left out of VULCAN'
+    )
+
+
+def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
+    """Gases of the network that AGNI rained out of an atmosphere snapshot.
+
+    AGNI starts with 1 mixing ratio of each gas at all heights. Where a gas condenses, AGNI
+    lowers it to saturation, keeps it at or below that value in the layers above, and scales
+    the dry gases up by 1 common factor. The top layer shows both: no rain falls into it, while
+    rain that evaporates below the cloud lowers the dry gases there. This does not hold for
+    `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing ratios too.
+
+    Parameters
+    ----------
+    atmos : dict
+        Snapshot with the layer pressures 'p' [Pa] and '<gas>_vmr' [mol mol-1], in any order.
+    ele_arr : list
+        Elements of the network.
+
+    Returns
+    -------
+    list of str
+        Names of the gases, sorted.
+    """
+    top, bottom = np.argmin(atmos['p']), np.argmax(atmos['p'])
+    change = {
+        key.removesuffix('_vmr'): vmr[top] / vmr[bottom]
+        for key, vmr in atmos.items()
+        if key.endswith('_vmr') and vmr[bottom] > 0
+    }
+    dry = max(change.values(), default=1.0)
+    return sorted(
+        gas
+        for gas, factor in change.items()
+        if set(mol_to_ele(gas)) <= set(ele_arr) and factor < RAINED_OUT_FRACTION * dry
     )
 
 
@@ -474,6 +512,15 @@ def run_vulcan(
         return False
     network_file, ele_arr, plt_arr, sct_arr = settings
 
+    rained_out = 'unknown'
+    if config.atmos_clim.agni.chemistry != 'eq':
+        rained_out = ', '.join(rained_out_gases(atmos, ele_arr)) or 'none'
+        if rained_out != 'none':
+            log.warning(
+                f'AGNI rained out {rained_out} at t={year:.3e} yr. VULCAN mixes it up '
+                'again: do not use it, or the gases it makes, above the cold layer'
+            )
+
     # Escaping atoms start above zero, so that the top boundary sink has gas to remove
     atom_min = None
     if config.atmos_chem.vulcan.escape_bc:
@@ -767,6 +814,8 @@ def run_vulcan(
         return False
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
+    with nc.Dataset(vulcan_cdf_dst, 'a') as ds:
+        ds.agni_rained_out = rained_out
     if not coupled:  # the climate of an earlier coupled result belongs to its composition
         Path(vulcan_cdf_dst.replace(CHEM_SUFFIX, '_chematm.nc')).unlink(missing_ok=True)
 
