@@ -46,7 +46,7 @@ dependencies = [
     "cattrs>=23.1.2",
     "fwl-janus>=26.12.19",
     "fwl-mors>=26.10.6",
-    "fwl-calliope>=26.12.12",
+    "fwl-calliope>=26.12.23",
     "fwl-zephyrus>=26.11.14",
     "fwl-aragog>=26.12.22",
 
@@ -79,10 +79,10 @@ dependencies = [
     "sympy",
     "astropy",
     "toml",
+    # 26.12.24 pins the Monteux+600 curves with the correct file names (Zenodo 25570486).
     # 26.12.19 pins the PALEOS v2.0.0 tables (Zenodo 24929219 and 25242964).
     # 26.11.3 declares the 40 spectral files of #1063 (Snowline to Sovngarde).
-    # 26.10.16 pinned the RTPress melt tables at Zenodo 18822022 (DataverseNL QLCEBW).
-    "fwl-io>=26.12.19",
+    "fwl-io>=26.12.24",
     "packaging",
 ]
 
@@ -269,10 +269,10 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Tracks nichollsh/AGNI main. Bump after every AGNI release that
-# PROTEUS depends on.
+# Commit on branch tl/proteus-pin: AGNI main with the faster rainout loop of
+# nichollsh/AGNI#266. After #266 merges, pin a commit of AGNI main again.
 url = "https://github.com/nichollsh/AGNI.git"
-ref = "861d7a3375185b503f22cc6e0d6c4db2a920b46b"
+ref = "ecf205c50b742fa8ebdd8f77dd0dc747416caa3c"
 
 [tool.proteus.modules.socrates]
 # Spectral radiative transfer library (Fortran). Compiled in-place
