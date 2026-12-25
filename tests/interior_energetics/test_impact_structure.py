@@ -21,10 +21,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import proteus.accretion.wrapper as accretion_wrapper
 from proteus.interior_energetics import impact_structure as im
 from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import AragogRunner
+from proteus.utils.helper import STATUS_MISSING, ReadStatus
 from tests.accretion.test_wrapper_impact_structure import (
     N_CELL,
     S_MOLTEN,
@@ -158,10 +158,6 @@ def test_a_structure_off_the_interior_temperature_stops_the_run(
     core, is accepted. When 3 solves do not reach this in one of them, or give no temperature,
     the run stops with interior status 21 instead of going on with a wrong radius. The core
     counts at the CMB pressure of the solve, not at the first level of its table."""
-    status = []
-    monkeypatch.setattr(
-        accretion_wrapper, 'UpdateStatusfile', lambda _, code: status.append(code)
-    )
     run = ToyRun(monkeypatch, tmp_path, 1.0)
     write = wrapper.write_melt_state
 
@@ -180,5 +176,5 @@ def test_a_structure_off_the_interior_temperature_stops_the_run(
     else:
         with pytest.raises(RuntimeError, match='does not take the temperature.* 3 solves'):
             run.impact()
-    assert status == ([] if solves == 1 else [21])
+    assert ReadStatus(run.out) == (STATUS_MISSING if solves == 1 else 21)
     assert len(run.solves) == solves

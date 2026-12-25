@@ -46,6 +46,7 @@ from proteus.interior_energetics.wrapper import (
     run_interior,
     update_structure_from_interior,
 )
+from proteus.utils.helper import MissingDataError, ReadStatus, UpdateStatusfile
 
 pytestmark = [
     pytest.mark.unit,
@@ -7884,6 +7885,29 @@ def test_remelt_refuses_spider_and_rejects_an_unknown_backend():
 
         with pytest.raises(ValueError, match='unknown interior module'):
             remelt_mantle(dirs, _remelt_config('nonsense'), hf_row={}, interior_o=None)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('error', 'status'),
+    [(MissingDataError('no table'), 1), (KeyboardInterrupt(), 1), (ValueError('no fit'), 21)],
+    ids=['data', 'stop', 'interior'],
+)
+def test_a_failed_remelt_gives_status_21_only_for_an_interior_error(tmp_path, error, status):
+    """Missing data and a stop that a solver wraps leave the running status (1), so
+    ``Proteus.start`` can write 20 and 25; the error itself goes on unchanged."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    if isinstance(error, KeyboardInterrupt):
+        stop, error = error, RuntimeError('solve ended')
+        error.__cause__ = stop
+    with (
+        patch('proteus.interior_energetics.wrapper._remelt_aragog', side_effect=error),
+        pytest.raises(type(error)) as caught,
+    ):
+        remelt_mantle(dirs, _remelt_config('aragog'), _remelt_hf_row(), SimpleNamespace())
+    assert caught.value is error
+    assert ReadStatus(tmp_path) == status
 
 
 @pytest.mark.unit
