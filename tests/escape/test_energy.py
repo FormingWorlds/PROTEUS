@@ -18,9 +18,11 @@ import pytest
 from helpers import PROTEUS_ROOT
 from scipy.constants import Avogadro, G, R
 
+from proteus.config import read_config_object
 from proteus.config._escape import Escape, Zephyrus
 from proteus.escape.dispatcher import PROFILE_KEPT, REGIME_CODES, decode_flags, run_dispatcher
 from proteus.escape.energy import energy_ratio, gas_heat, warn_energy_ratio
+from proteus.escape.wrapper import run_escape
 from proteus.utils.constants import M_sun, element_list, gas_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -31,8 +33,8 @@ STEPS = json.loads(
 M_H2 = 2.016e-3  # kg mol-1
 
 
-def _dispatch(name, vmr=None, cp='stored', settings=None, current=True, **row):
-    """Run the dispatcher on a stored first loss step and return its helpfile row.
+def _stored_step(name, vmr=None, cp='stored', settings=None, current=True, **row):
+    """Config, helpfile row and atmosphere of a stored first loss step.
 
     The row starts without the stored rate and branch, so both come from this call.
     ``current`` is False for the column of an earlier solve.
@@ -53,7 +55,16 @@ def _dispatch(name, vmr=None, cp='stored', settings=None, current=True, **row):
         star=SimpleNamespace(mass=case['star_mass']),
         atmos_clim=SimpleNamespace(module='agni', p_top=1e-10),
     )
-    atmos_o = SimpleNamespace(escape_profile=column, escape_profile_current=current)
+    return (
+        config,
+        hf_row,
+        SimpleNamespace(escape_profile=column, escape_profile_current=current),
+    )
+
+
+def _dispatch(name, **changes):
+    """Run the dispatcher on the step of :func:`_stored_step` and return its helpfile row."""
+    config, hf_row, atmos_o = _stored_step(name, **changes)
     run_dispatcher(config, hf_row, atmos_o=atmos_o, dt=1.0)
     return hf_row
 
@@ -295,6 +306,38 @@ def test_the_starlight_at_hand_does_not_depend_on_the_eccentricity(e):
     circular = ratio_at(0.0)
     assert circular > 0.0
     assert ratio_at(e) == pytest.approx(circular, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('mass_thresh', 'n_kg', 'refused'),
+    [(1e16, 7e17, False), (1e25, 7e17, True), (1e16, np.nan, True)],
+    ids=['capped', 'below the mass threshold', 'unreadable reservoir'],
+)
+def test_a_refused_step_records_neither_a_rate_nor_a_ratio(mass_thresh, n_kg, refused):
+    """A loss that escape refuses after the dispatcher ran leaves 0 in every rate and in the ratio.
+
+    The boil-off of ``g8_7`` asks for more than half of its 1.3e22 kg of gas in 1 yr. The
+    limit on the loss of 1 step keeps the rate and the ratio, and the run warns. Below the
+    mass threshold, or with a nitrogen mass that is not finite, nothing leaves: no warning.
+    """
+    stored, row, atmos_o = _stored_step('g8_7', N_kg_atm=n_kg, esc_energy_ratio=7.0)
+    config = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    config.escape, config.star.mass = stored.escape, stored.star.mass
+    config.outgas.mass_thresh = mass_thresh
+    row |= {f'{e}_kg_total': row.get(f'{e}_kg_atm', 0.0) for e in element_list}
+    run_escape(config, row, dt=1.0, atmos_o=atmos_o)
+    assert row['esc_rate_branch'] == REGIME_CODES['boiloff']
+    rates = [row[f'esc_rate_{e}'] for e in ('total', *element_list)]
+    if refused:
+        assert row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
+        assert rates == pytest.approx([0.0] * len(rates), abs=0.0)
+        assert row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
+    else:
+        assert row['esc_clamp_frac'] > 0.5 > config.escape.step_max_frac
+        assert row['esc_step_kg'] > 0.0 and rates[0] > 0.0
+        assert row['esc_energy_ratio'] == pytest.approx(2.4718, rel=1e-4)
+    assert warn_energy_ratio(row | {'Time': 22.0}) is not refused
 
 
 @pytest.mark.parametrize('name', ['g8_7', 'at_c11'])
