@@ -188,6 +188,7 @@ class ToyRun:
         solid = SimpleNamespace(enabled=False, phi_crit=0.01)
         config.params.stop = SimpleNamespace(solid=solid)
         config.interior_energetics.aragog = SimpleNamespace(core_bc='energy_balance')
+        config.interior_energetics.const_properties = False
         config.interior_struct.core_frac = CORE_FRAC
         settings = dict(
             update_interval=1.0e9,
@@ -199,6 +200,7 @@ class ToyRun:
             mesh_convergence_interval=10.0,
             mesh_max_shift=0.05,
             dry_mantle=True,
+            mantle_eos='PALEOS:MgSiO3',
         )
         config.interior_struct.zalmoxis = SimpleNamespace(**(settings | zalmoxis))
         handler.directories = self.dirs
