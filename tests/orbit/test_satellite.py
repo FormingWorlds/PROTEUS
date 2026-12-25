@@ -1000,6 +1000,22 @@ def test_ps0d_prediction_on_restart(tmp_path):
 
 
 @pytest.mark.physics_invariant
+def test_ps0d_prediction_from_a_file_without_masses():
+    """The tides file of an older run has no layer masses. The first step after its restart is
+    then limited by the power of the last row, not without a limit."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I, M_planet_ps0d=6e24, Q_tidal_W=1.2e16)
+    old, new = Interior_t(3), Interior_t(3)
+    old.tides = new.tides = np.array([5e-9, 1e-9])
+    new.mass = np.array([2e24, 2e24])  # 1.2e16 W
+    assert 0 < ps0d_step_limit(row, cfg, new) < np.inf
+    assert ps0d_step_limit(row, cfg, old) == pytest.approx(ps0d_step_limit(row, cfg, new))
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('ratio', [0.99, 1.01])
 def test_ps0d_prediction_near_synchronism(ratio):
     """Update a declining power before a constant extrapolation can exhaust the orbit."""
