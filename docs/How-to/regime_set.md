@@ -257,9 +257,15 @@ escape radius `R_xuv` at the Hill radius, and a restart shortly before the
 update. It does not test a partly solid mantle, because the melt fraction
 stays above 0.999 in the 12 steps. It also does not test a minimum of the
 planet radius, the loss of the atmosphere by escape, or the approach to
-radiative balance. An event after 6,486 yr would not be reproducible: the
-atmosphere solve at that age fails and its last attempt ends on the wall-clock
-limit of AGNI, so its flux depends on the speed of the CPU.
+radiative balance. The event lies before 6,486 yr, because the atmosphere solve
+at that age failed in the trial runs.
+
+Check `atm_converged` in the first rows of the control before you use a result of
+case 18. In 2 starts the first atmosphere solves failed on a time limit of 900 s,
+which PROTEUS does not set. These rows lost 1.6 to 3.5 MW m⁻², against
+0.08 MW m⁻² after a converged solve of the same start. The first update that
+shrinks the planet then came at 122 yr, and the restart failed because it had too
+few rows.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of
