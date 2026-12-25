@@ -1268,7 +1268,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_base_clamp_dex` | `1` | decades between the wind base and the level used | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_profile_source` | `1` | column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
 | `esc_flags` | `1` | dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set | `escape/dispatcher.py` | escape.module = "zephyrus" |   |
-| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/wrapper.py`<br>`proteus.py` | always; escape.module = "zephyrus" | escape, main loop |
+| `esc_energy_ratio` | `1` | power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss | `escape/dispatcher.py`<br>`escape/wrapper.py` | always; escape.module = "zephyrus" | escape, main loop |
 | `esc_graphite_kg` | `kg` | carbon escape left as graphite over a frozen mantle | `outgas/fractionated_debit.py` | always | outgas |
 
 ### Climate quantities

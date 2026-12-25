@@ -30724,10 +30724,6 @@
         {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
