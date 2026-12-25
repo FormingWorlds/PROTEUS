@@ -249,11 +249,14 @@ fi
 start_limit=60  # [s]
 run_with_limit='import subprocess, sys
 try:
-    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
+    subprocess.run(sys.argv[2:], stdout=subprocess.PIPE, text=True, errors="replace",
+                   timeout=float(sys.argv[1]), check=True)
+except subprocess.CalledProcessError as end:
+    sys.exit("\n".join([*end.stdout.splitlines()[-5:], str(end)]))
 except subprocess.TimeoutExpired:
     sys.exit(f"SPIDER did not end within {sys.argv[1]} s")'
 echo ""
-if python -c "$run_with_limit" "$start_limit" ./spider -help intro >/dev/null; then
+if python -c "$run_with_limit" "$start_limit" ./spider -help intro; then
     echo "Build successful: SPIDER starts."
 else
     echo "WARNING: SPIDER was built, but '$workpath/spider -help intro' failed; the lines above give the reason."
