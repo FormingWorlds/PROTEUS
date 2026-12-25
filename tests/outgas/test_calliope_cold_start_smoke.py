@@ -196,6 +196,7 @@ def test_oxygen_budget_exhaustion_preserves_both_limits(monkeypatch, tmp_path):
     assert row == before
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_structure_solve_after_a_fast_freeze_reads_the_solubility_of_the_last_solve(tmp_path):
     """Between a CALLIOPE solve and the next structure solve the melt fraction falls 4 times:
