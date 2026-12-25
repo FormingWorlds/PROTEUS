@@ -143,8 +143,8 @@ def check_resume_buffer(
     """Refuse a resume with another ``outgas.iw_buffer`` than the stored run.
 
     Every IW offset of one helpfile is relative to one buffer. A record of config version 3.1
-    to 3.4 without the key used sastre27; any other record without it names no buffer, and then
-    the input file must state the key.
+    to 3.4 without the key used sastre27; any other record without a valid key names no buffer,
+    and then the input file must state the key.
 
     Parameters
     ----------
@@ -156,6 +156,7 @@ def check_resume_buffer(
         Run directory with the original configuration in init_coupler.toml.
     """
     from proteus.config import read_config
+    from proteus.config._outgas import IW_BUFFERS
 
     def stated(path) -> tuple[dict, str | None]:
         try:
@@ -169,12 +170,12 @@ def check_resume_buffer(
     saved, stored = stated(record)
     if stored is None and str(saved.get('config_version')) in ('3.1', '3.2', '3.3', '3.4'):
         stored = 'sastre27'
-    if stored is None and stated(config_path)[1] is None:
+    if stored not in IW_BUFFERS and stated(config_path)[1] is None:
         raise ValueError(
             f'Cannot determine the IW buffer from {record}. Set the original outgas.iw_buffer '
             'explicitly to resume.'
         )
-    if stored not in (None, requested):
+    if stored in IW_BUFFERS and stored != requested:
         raise ValueError(
             f'The IW offsets in {record.parent} are relative to the buffer "{stored}", and the '
             f'resume requests "{requested}". To continue this run, set outgas.iw_buffer = '
