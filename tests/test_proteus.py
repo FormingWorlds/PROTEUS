@@ -7314,9 +7314,9 @@ def test_a_star_that_changed_gets_a_new_spectrum_before_the_interval_has_passed(
     are updated at these rows too, so `F_ins` is the light of the new spectrum."""
     from types import SimpleNamespace
 
-    # MORS takes ages in Myr
+    # MORS takes the ages of the star in Myr: it is 100 Myr old at the start of the run
     light = SimpleNamespace(
-        outdated=lambda last, now: now - last > 250e-6, wl_black_body=2500.0
+        outdated=lambda last, now: last > 99.0 and now - last > 250e-6, wl_black_body=2500.0
     )
     p = _stellar_proteus(tmp_path / 'a', starspec=1.0e9, starinst=1.0e9)
     p.star_light = light
