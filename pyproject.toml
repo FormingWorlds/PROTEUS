@@ -45,7 +45,7 @@ dependencies = [
     "attrs",
     "cattrs>=23.1.2",
     "fwl-janus>=26.12.19",
-    "fwl-mors>=26.10.6",
+    "fwl-mors>=26.12.25",
     "fwl-calliope>=26.12.23",
     "fwl-zephyrus>=26.11.14",
     "fwl-aragog>=26.12.22",

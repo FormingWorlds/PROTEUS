@@ -19,7 +19,7 @@ in `[project] dependencies`. Click a badge to view the pinned release.
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
 | fwl-janus | 1D convective atmosphere | [![fwl-janus](https://img.shields.io/badge/fwl--janus-%3E%3D26.12.19-blue)](https://pypi.org/project/fwl-janus/26.12.19/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/JANUS/) |
-| fwl-mors | Stellar evolution | [![fwl-mors](https://img.shields.io/badge/fwl--mors-%3E%3D26.10.6-blue)](https://pypi.org/project/fwl-mors/26.10.6/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/MORS/) |
+| fwl-mors | Stellar evolution | [![fwl-mors](https://img.shields.io/badge/fwl--mors-%3E%3D26.12.25-blue)](https://pypi.org/project/fwl-mors/26.12.25/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/MORS/) |
 | fwl-calliope | Volatile outgassing | [![fwl-calliope](https://img.shields.io/badge/fwl--calliope-%3E%3D26.12.23-blue)](https://pypi.org/project/fwl-calliope/26.12.23/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/CALLIOPE/) |
 | fwl-zephyrus | Atmospheric escape | [![fwl-zephyrus](https://img.shields.io/badge/fwl--zephyrus-%3E%3D26.11.14-blue)](https://pypi.org/project/fwl-zephyrus/26.11.14/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/ZEPHYRUS) |
 | fwl-aragog | Interior thermal evolution | [![fwl-aragog](https://img.shields.io/badge/fwl--aragog-%3E%3D26.12.22-blue)](https://pypi.org/project/fwl-aragog/26.12.22/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/aragog/) |

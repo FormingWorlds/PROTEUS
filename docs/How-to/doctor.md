@@ -195,7 +195,7 @@ For example, if `pyproject.toml` requires `fwl-aragog>=26.05.13` and you have `2
 
 In a tree with no setup script, the fix for a missing standard module package is `pip install "fwl-proteus[<extra>]"`.
 
-For an editable install, the line shows the checkout folder, the git commit hash and the dirty state. A clone that a setup script makes gets a note when it is behind the release tag of its minimum version or on another commit, for example `on branch main; PROTEUS expects the release tag 26.10.06`. A clone newer than the tag, an Aragog or Zalmoxis clone on the branch that PROTEUS is on, and a commit-pinned module get no note. The note alone does not make the check fail.
+For an editable install, the line shows the checkout folder, the git commit hash and the dirty state. A clone that a setup script makes gets a note when it is behind the release tag of its minimum version or on another commit, for example `on branch main; PROTEUS expects the release tag 26.12.25`. A clone newer than the tag, an Aragog or Zalmoxis clone on the branch that PROTEUS is on, and a commit-pinned module get no note. The note alone does not make the check fail.
 
 #### The atmodeller source line
 
