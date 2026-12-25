@@ -38,4 +38,4 @@ The path of the spectrum from `mors.StarLight` through the file of the stellar s
     - Command: `pytest -m reference_pinned tests/atmos_clim/test_slow_star_colour_reflection.py --validation-plots`
 
 ## Last verified
-2026-12-23
+2026-12-25

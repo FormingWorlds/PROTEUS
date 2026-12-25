@@ -124,8 +124,9 @@ def test_an_atmosphere_reflects_the_light_of_a_young_star(
         ax.errorbar(
             x, reference, TOLERANCE, fmt='s', ms=9, mfc='none', capsize=4, label='PHOENIX file'
         )
-        ax.plot(x, share, 'o', ms=4, label='10 Myr')
-        ax.plot(x, old, 'x', ms=7, label='4.6 Gyr')
+        # SOCRATES differs by 1e-6 between platforms; the stored plot must not
+        ax.plot(x, share.round(3), 'o', ms=4, label='10 Myr')
+        ax.plot(x, old.round(3), 'x', ms=7, label='4.6 Gyr')
         ax.set_xticks(x, COLUMNS)
         ax.set(xlabel='Main gas', ylabel='Reflected share of the light', ylim=(0, None))
         ax.set_xlim(-0.5, len(x) - 0.5)
