@@ -695,6 +695,19 @@ def h2_law_warns_without_h2_volume(instance, attribute, value):
         )
 
 
+def h2_law_warns_with_another_module(instance, attribute, value):
+    """Warning only: an H2 law of CALLIOPE does not act with another outgassing module."""
+    law = instance.outgas.calliope.solubility_H2
+    module = instance.outgas.module
+    if module != 'calliope' and law != 'none':
+        log.warning(
+            'outgas.calliope.solubility_H2 = "%s" has no effect with outgas.module = "%s"%s',
+            law,
+            module,
+            ': set outgas.atmodeller.solubility_H2' if module == 'atmodeller' else '',
+        )
+
+
 def saturation_skin_warns_without_condensates(instance, attribute, value):
     """A skin from saturation stays fixed unless atmodeller forms condensates."""
     if instance.atmos_clim.surface_d != 'saturation':
@@ -1173,6 +1186,7 @@ class Config:
             lid_seal_requirements,
             prevent_desaturation_warns_without_condensates,
             h2_law_warns_without_h2_volume,
+            h2_law_warns_with_another_module,
         ),
     )
     atmos_clim: AtmosClim = field(

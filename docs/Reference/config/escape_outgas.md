@@ -297,6 +297,7 @@ Cross-field constraints enforced when the config file loads:
 - outgas.lid_seal.phi_open \[1\]: None (then phi_close + 0.05 must be below 1), or a number in \[phi_close, 1).
 - outgas.lid_seal.phi_solid \[1\]: a real number in (0, phi_close).
 - BOREAS escape requires a radiative atmosphere (not dummy).
+- Warning only: an H2 law of CALLIOPE does not act with another outgassing module.
 - Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density.
 - ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled.
 - The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape; it handles front trapping but not the layer scheme.

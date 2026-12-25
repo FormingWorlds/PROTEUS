@@ -557,6 +557,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
     hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
+    was_miscible = hf_row.get('H2_miscible', 0.0)
 
     # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
     # are withheld and put back; with the layer scheme it sees the ocean melt alone.
@@ -619,6 +620,11 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']
     hf_row['P_vap'] = 0.0
+    # Here and not in the solve: the solves of an O seed are not rows
+    if hf_row.get('H2_miscible', 0.0) and not was_miscible:
+        from proteus.outgas.calliope import warn_h2_miscible
+
+        warn_h2_miscible(hf_row)
 
     # calculate total atmosphere mass
     hf_row['M_atm'] = 0.0

@@ -4864,7 +4864,7 @@
           "value": 1
         }
       ],
-      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount.",
+      "description": "Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount. H2 does not count with outgas.module = 'calliope' and dry_mantle = true, where the structure does not depend on it.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,
@@ -14388,6 +14388,18 @@
         "interior_struct"
       ],
       "doc": "Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog."
+    },
+    {
+      "validator": "h2_law_warns_with_another_module",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "outgas.calliope.solubility_H2",
+        "outgas.module"
+      ],
+      "doc": "Warning only: an H2 law of CALLIOPE does not act with another outgassing module."
     },
     {
       "validator": "h2_law_warns_without_h2_volume",

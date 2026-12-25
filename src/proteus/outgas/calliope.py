@@ -68,7 +68,7 @@ def warn_h2_miscible(hf_row: dict):
         'the split of the H2 into gas and melt is a convention while H2_miscible is 1',
         hf_row['Time'],
         hf_row['T_magma'],
-        hf_row['P_surf'],
+        hf_row['P_vol'],
         100 * hf_row['H2_vmr'],
     )
 
@@ -550,14 +550,11 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         np.random.set_state(state)
 
     # Get result
-    was_miscible = hf_row.get('H2_miscible', 0.0)
     for k in expected_keys():
         if k in solvevol_result:
             hf_row[k] = solvevol_result[k]
     # CALLIOPE gives the flag only with the law that has a critical temperature
     hf_row['H2_miscible'] = float(solvevol_result.get('H2_miscible', 0))
-    if hf_row['H2_miscible'] and not was_miscible:
-        warn_h2_miscible(hf_row)
 
     # Invariant for the 'from_O_budget' source: the user-supplied O budget
     # is the authoritative
