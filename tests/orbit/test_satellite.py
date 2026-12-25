@@ -288,14 +288,14 @@ def test_in_evection_band_enters_when_within_margin_and_exits_when_far(monkeypat
     monkeypatch.setattr(sat_mod, 'compute_a_res_prime', lambda hf_row: 60.0)
 
     state = {}
-    # Two consecutive calls at a'=60.03 R_earth: 0.05% inside a_res=60.
-    hf_row = {'semimajorax_sat': 60.03 * R_earth}
+    # Two consecutive calls at a'=60.03 planet radii: 0.05% outside a_res=60.
+    hf_row = {'semimajorax_sat': 60.03 * R_earth, 'R_int': R_earth}
     assert _in_evection_band(hf_row, state, margin_enter=0.10, margin_exit=0.35) is True
     assert _in_evection_band(hf_row, state, margin_enter=0.10, margin_exit=0.35) is True
 
     # Now move far outside even the wide exit margin (a' = 100, i.e.
     # d_a_rel = 0.667 >> 0.35): must deactivate.
-    hf_row_far = {'semimajorax_sat': 100.0 * R_earth}
+    hf_row_far = {'semimajorax_sat': 100.0 * R_earth, 'R_int': R_earth}
     assert _in_evection_band(hf_row_far, state, margin_enter=0.10, margin_exit=0.35) is False
 
 
@@ -310,14 +310,42 @@ def test_in_evection_band_hysteresis_keeps_active_within_exit_margin(monkeypatch
     monkeypatch.setattr(sat_mod, 'compute_a_res_prime', lambda hf_row: 60.0)
 
     state = {}
-    hf_row_in = {'semimajorax_sat': 60.0 * R_earth}
+    hf_row_in = {'semimajorax_sat': 60.0 * R_earth, 'R_int': R_earth}
     assert _in_evection_band(hf_row_in, state, margin_enter=0.10, margin_exit=0.35) is True
 
     # d_a_rel = 0.20: outside the 0.10 entry margin, inside the 0.35
     # exit margin. Because the band is already active, this must
     # stay active (uses margin_exit, not margin_enter).
-    hf_row_mid = {'semimajorax_sat': 72.0 * R_earth}
+    hf_row_mid = {'semimajorax_sat': 72.0 * R_earth, 'R_int': R_earth}
     assert _in_evection_band(hf_row_mid, state, margin_enter=0.10, margin_exit=0.35) is True
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mass, radius', [(0.5, 0.83), (1.0, 1.0), (3.0, 1.35)])
+def test_in_evection_band_measures_the_distance_in_planet_radii(mass, radius):
+    """A satellite at the resonant distance is in the band of a planet of any size.
+
+    ``compute_a_res_prime`` gives the resonance in radii of the planet (mass and radius
+    here in Earth units). A distance in Earth radii would lie 17 % inside the resonance
+    of the small planet and 35 % outside that of the large one, both beyond the 10 %
+    entry margin.
+    """
+    row = {
+        'M_int': mass * M_earth,
+        'R_int': radius * R_earth,
+        'axial_period': 5.0 * 3600.0,
+        'eccentricity_sat': 0.02,
+    }
+    row['semimajorax_sat'] = compute_a_res_prime(row) * row['R_int']
+    state = {}
+    assert _in_evection_band(row, state) is True
+    assert state['d_a_rel_now'] == pytest.approx(0.0, abs=1e-12)
+
+    # One and a half times farther out, no planet is in the band.
+    row['semimajorax_sat'] *= 1.5
+    state = {}
+    assert _in_evection_band(row, state) is False
+    assert state['d_a_rel_now'] == pytest.approx(0.5, rel=1e-12)
 
 
 def test_in_evection_band_handles_non_finite_a_res_gracefully():
@@ -361,7 +389,7 @@ def test_in_evection_band_stashes_raw_distance_for_the_approach_margin(monkeypat
 
     state = {}
     # a' = 72 R_earth vs a_res = 60: d_a_rel = 0.20 exactly.
-    hf_row = {'semimajorax_sat': 72.0 * R_earth}
+    hf_row = {'semimajorax_sat': 72.0 * R_earth, 'R_int': R_earth}
     active = _in_evection_band(hf_row, state, margin_enter=0.10, margin_exit=0.35)
 
     assert state['d_a_rel_now'] == pytest.approx(0.20, rel=1e-12)
