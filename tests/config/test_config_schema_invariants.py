@@ -1314,6 +1314,7 @@ def _with_obliqua_orbit(config, model, degrees):
     orbit.star_planet_model = model if star else None
     orbit.planet_satellite_model = None if star else model
     orbit.axial_period = None if model == 'sp0d' else 10.0
+    orbit.satellite.eccentricity_sat = 0.0 if model == 'ps0d' else 0.05
     orbit.obliqua.n = degrees
     attrs.validate(config)
     return config
