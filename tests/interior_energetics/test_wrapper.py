@@ -3055,7 +3055,7 @@ def test_run_interior_prevent_warming_off_keeps_warming_step():
 
 
 def _solver_output(T_magma: float, T_surf: float, phi: float) -> dict:
-    """Output of one interior step whose melt masses agree with its melt fraction."""
+    """One interior step [K, kg, W m-2] whose melt masses agree with its melt fraction."""
     m_mantle = 4.0e24
     return {
         'T_magma': T_magma,
@@ -3095,15 +3095,17 @@ def test_each_clipped_row_books_the_melt_change_of_its_own_step():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(('phi', 'stops'), [(0.004, True), (0.006, False)])
-def test_a_clipped_row_can_end_the_run_as_solidified(tmp_path, phi, stops):
-    """The solid stop reads the melt fraction that the solver reached in a clipped row."""
+@pytest.mark.parametrize(
+    ('phi_prev', 'phi', 'stops'), [(0.02, 0.004, True), (0.004, 0.006, False)]
+)
+def test_the_solid_stop_reads_the_solved_melt_of_a_clipped_row(tmp_path, phi_prev, phi, stops):
+    """The melt before and after the step are on opposite sides of the stop at 0.005."""
     from proteus.utils.terminate import _check_solid
 
     config = _make_run_interior_config(prevent_warming=False)
     config.params.stop.solid.phi_crit = 0.005
     hf_all, hf_row = _make_run_interior_state()
-    hf_all.loc[0, 'Phi_global'] = 0.02
+    hf_all.loc[0, 'Phi_global'] = phi_prev
     out = _solver_output(3500.0, 3300.0, phi)
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
 
@@ -3124,11 +3126,12 @@ def test_the_rise_limit_acts_on_temperatures_only():
     melt = st.floats(0.0, 1.0)
     change = st.floats(-500.0, 500.0)
     config = _make_run_interior_config(prevent_warming=False)
+    config.interior_energetics.tmagma_rtol = 0.01  # limit 20 K + 0.01 * 3000 K = 50 K
 
     @hypothesis.settings(derandomize=True, deadline=None)
     @hypothesis.given(phi_prev=melt, phi=melt, dT=change, dT_surf=change)
-    @hypothesis.example(phi_prev=0.4, phi=0.7, dT=50.0, dT_surf=50.0)
-    @hypothesis.example(phi_prev=1.0, phi=0.0, dT=50.0, dT_surf=-50.0)
+    @hypothesis.example(phi_prev=0.4, phi=0.7, dT=80.0, dT_surf=80.0)
+    @hypothesis.example(phi_prev=1.0, phi=0.0, dT=80.0, dT_surf=-80.0)
     def check(phi_prev, phi, dT, dT_surf):
         hf_all, hf_row = _make_run_interior_state()
         hf_all.loc[0, 'Phi_global'] = phi_prev
@@ -3136,9 +3139,9 @@ def test_the_rise_limit_acts_on_temperatures_only():
         _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
 
         assert hf_row['Phi_global'] == phi
-        assert hf_row['T_magma'] == min(out['T_magma'], 3020.0)
-        assert hf_row['T_surf'] == min(out['T_surf'], 2820.0)
-        assert hf_row['T_magma_clipped'] == int(out['T_magma'] > 3020.0)
+        assert hf_row['T_magma'] == min(out['T_magma'], 3050.0)
+        assert hf_row['T_surf'] == min(out['T_surf'], 2850.0)
+        assert hf_row['T_magma_clipped'] == int(out['T_magma'] > 3050.0)
         kept = set(out) - {'T_magma', 'T_surf'}
         assert {k: hf_row[k] for k in kept} == {k: out[k] for k in kept}
 
@@ -8919,16 +8922,7 @@ def test_run_interior_top_cell_dt_limit_off_applies_tmagma_clamp():
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     config.interior_energetics.aragog = aragog_cfg
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
-    out = {
-        'T_magma': 3050.0,
-        'T_surf': 2850.0,
-        'Phi_global': 0.7,
-        'F_int': 0.15,
-        'M_mantle': 4.0e24,
-        'M_mantle_liquid': 2.8e24,
-        'M_mantle_solid': 1.2e24,
-        'M_core': 2.0e24,
-    }
+    out = _solver_output(3050.0, 2850.0, 0.7)
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0
@@ -9026,16 +9020,7 @@ def test_run_interior_top_cell_dt_limit_on_applies_tmagma_clip_when_tau_drain_in
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     config.interior_energetics.aragog = Aragog(top_cell_dt_limit=True)
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.2)
-    out = {
-        'T_magma': 3050.0,
-        'T_surf': 2850.0,
-        'Phi_global': 0.7,
-        'F_int': 0.15,
-        'M_mantle': 4.0e24,
-        'M_mantle_liquid': 2.8e24,
-        'M_mantle_solid': 1.2e24,
-        'M_core': 2.0e24,
-    }
+    out = _solver_output(3050.0, 2850.0, 0.7)
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 10.0

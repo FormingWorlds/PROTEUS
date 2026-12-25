@@ -2933,7 +2933,7 @@ def run_interior(
         if _prevent_warming_clamp_active(config):
             hf_row['F_int'] = max(1.0e-8, hf_row['F_int'])
 
-        # Limit large increases to T_magma and T_surf; Phi_global stays the solved value.
+        # Limit large increases to T_magma and T_surf, not to the melt fraction.
         # Skipped on impact steps and where top_cell_dt_limit gave a finite tau_drain.
         hf_row['T_magma_clipped'] = 0
         aragog_top_dt_limit = (
