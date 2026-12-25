@@ -4780,7 +4780,7 @@ def _interior_errors():
     }
 
 
-@pytest.mark.parametrize(('call', 'before'), [(1, 0), (4, 1)], ids=['set-up', 'loop'])
+@pytest.mark.parametrize(('call', 'before'), [(1, 0), (2, 1)], ids=['set-up', 'loop'])
 @pytest.mark.parametrize('case', list(_interior_errors()))
 def test_an_error_of_the_interior_step_records_status_21(
     monkeypatch, tmp_path, case, call, before
