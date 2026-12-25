@@ -5,8 +5,10 @@ the first outgassing call takes the free O (atmosphere and dissolved volatiles, 
 atmodeller also condensates) that the planet holds at the fixed offset ``outgas.fO2_shift_IW``
 as ``O_kg_seed`` [kg]. With ``planet.elements.O_seed_at = 'reference'`` (the default) that
 seed is made on the start row at ``O_seed_T``, fully molten and without condensates; with
-``'start'`` on the start row as it is. Every later call takes the O budget as input: the
-seed less the escaped O. The derived offset ``fO2_shift_IW_derived`` then moves as the
+``'start'`` on the start row as it is. While the start equilibration changes the mantle mass,
+it drops the seed (``interior_energetics.wrapper.equilibrate_initial_state``), so the first
+output row seeds O on its own mantle. Every later call takes the O budget as input: the seed
+less the escaped O. The derived offset ``fO2_shift_IW_derived`` then moves as the
 planet cools, the melt freezes and the gas escapes.
 """
 

@@ -81,8 +81,8 @@ class Elements:
     O_mode: str
         How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct',
         'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at
-        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing
-        call sets the O budget.
+        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the solve of the first
+        output row sets the O budget.
     O_budget: float
         Oxygen inventory value (units depend on O_mode). Ignored when
         O_mode = 'ic_chemistry'.
@@ -498,7 +498,7 @@ class Planet:
             offset that produces the supplied O inventory. Use this when
             you want whole-planet O accounting to drive the redox state
             instead of buffering to a fixed IW offset. With
-            ``O_mode = 'ic_chemistry'`` the first outgassing call solves at
+            ``O_mode = 'ic_chemistry'`` the first output row solves at
             ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from
             then on (``O_kg_seed``); the fO2 then follows that budget less
             the escaped O. With atmodeller, escape can take
