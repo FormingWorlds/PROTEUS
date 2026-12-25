@@ -66,7 +66,7 @@ With `sp1d` and `obliqua`, the file also holds the interior profiles from which 
 The helpfile column `tidal_heat_owed` holds the heat in J that the mantle must still take. A negative value means that it took too much.
 If an older helpfile lacks this column, PROTEUS warns and starts from zero. It cannot recover the earlier balance.
 
-With SPIDER, a restart also needs the interior snapshot of the time that the row gives; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat) A time of 0 yr is valid.
+With SPIDER, a restart also needs the interior snapshot of the time that the row gives; see [Which interval supplies the heat?](../Explanations/orbit.md#which-interval-supplies-the-heat). A time of 0 yr is valid.
 
 | `ps0d_law` | Orbit model | Time of the SPIDER snapshot (yr) |
 |---|---|---|

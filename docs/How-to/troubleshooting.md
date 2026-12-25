@@ -209,7 +209,7 @@ A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the
 
 - renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept snapshot`);
 - renames an unreadable file under a name of a kept snapshot in the same way (`written under a name of the kept snapshot`);
-- leaves a readable file where it is, except with `ps0d` and SPIDER, where each `<year>.json` later than the kept SPIDER state is renamed too;
+- leaves a readable file where it is, except with SPIDER, where each `<year>.json` later than the kept SPIDER state is renamed too;
 - uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
 The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
