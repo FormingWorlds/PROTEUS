@@ -218,7 +218,7 @@ def test_every_element_closes_on_both_sides_of_the_threshold(
     seen = {e: totals[e] - (held if e == 'C' else 0.0) - trapped for e in 'HCNSO'}
     there = there | ({'O'} if 'C' in there else set())
     least = {e: THRESH_KG if e in there else RETURN_KG for e in seen}
-    if budget and not he and all(seen[e] <= least[e] for e in seen):
+    if not he and all(seen[e] <= least[e] for e in ('HCNSO' if budget else 'HCNS')):
         least = dict.fromkeys(seen, THRESH_KG)  # no gas is left to hold the threshold up
     mass = {e: kg for e, kg in seen.items() if e != 'O' and kg > least[e]}
     if budget and seen['O'] > (1.0e6 if mass else least['O']):

@@ -40,7 +40,6 @@ from proteus.outgas.wrapper import (
     check_ic_oxygen_budget,
     condensed_mass_withheld,
     desiccated_after_trapping,
-    restored_desiccation,
     run_crystallized,
     run_desiccated,
     run_outgassing,
@@ -2323,7 +2322,6 @@ def test_run_crystallized_escape_debits_atmosphere():
     removes atmosphere rather than only debiting the element totals.
     Composition is preserved (frozen chemistry) and M_atm stays equal to the
     summed species masses (mass closure)."""
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     dt = 1.0  # yr
@@ -2379,7 +2377,6 @@ def test_run_crystallized_escape_debits_atmosphere():
 def test_run_crystallized_without_escape_preserves_atmosphere():
     """With escape inactive (esc_rate_total = 0) the frozen-mantle atmosphere is
     preserved unchanged; nothing is removed."""
-    from proteus.outgas.wrapper import run_crystallized
 
     hf_row = {
         'M_atm': 50.0,
@@ -2402,7 +2399,6 @@ def test_run_crystallized_escape_exceeding_atmosphere_clamps_to_zero():
     """If a step's escape would exceed the atmospheric mass, the retained
     fraction clamps to zero rather than driving reservoirs negative; the
     desiccation gate handles the fully-eroded case."""
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     dt = 1.0
@@ -2443,7 +2439,6 @@ def test_run_crystallized_guard_branches_preserve_reservoirs(hf_over, dt, label)
     case is the discriminating one: without the guard the retained fraction would
     exceed 1 and the atmosphere would grow instead of staying fixed; the
     empty-atmosphere case would raise ZeroDivisionError without the m_atm guard."""
-    from proteus.outgas.wrapper import run_crystallized
 
     hf_row = {
         'M_atm': 100.0,
@@ -2477,7 +2472,6 @@ def test_run_crystallized_pxuv_applies_only_this_steps_debit():
     the atmosphere as it was.
     """
     from proteus.outgas.fractionated_debit import FROZEN_DEBIT_KEY as ATM_DEBIT_KEY
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import gas_list
 
     base = {f'{g}_kg_atm': 0.0 for g in gas_list}
@@ -2536,7 +2530,6 @@ def test_run_crystallized_unfractionated_reservoirs_scale_uniformly():
     Physical scenario: 10 kg escapes from a 100 kg water atmosphere under
     ``bulk``; the column keeps 90 kg, with the same composition.
     """
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     dt = 1.0
@@ -2657,7 +2650,6 @@ def test_run_crystallized_scales_the_volatile_element_reservoirs():
     step that erodes the column without moving them leaves escape drawing on
     an atmosphere that is no longer there.
     """
-    from proteus.outgas.wrapper import run_crystallized
 
     hf_row = {
         'M_atm': 105.0,  # the H2O column and the Si vapour
@@ -2695,7 +2687,6 @@ def test_two_frozen_mantle_steps_keep_the_escapable_reservoir_with_the_column():
     it, so a run that erodes the column must shrink both together.
     """
     from proteus.escape.wrapper import escapable_mass
-    from proteus.outgas.wrapper import run_crystallized
 
     hf_row = {
         'M_atm': 1.0e20,
@@ -3128,7 +3119,6 @@ def test_a_frozen_atmosphere_loses_per_element_what_escape_takes_from_each_total
     past the closure tolerance. Over 60 quarter-atmosphere steps every element
     closes to 1e-10 instead."""
     from proteus.escape.wrapper import run_escape
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.coupler import assert_mass_conservation
 
     config = MagicMock()
@@ -3230,7 +3220,6 @@ def test_run_outgassing_writes_the_element_ratios_of_the_atmosphere():
 def test_run_crystallized_leaves_an_element_named_total_to_escape():
     """A noble gas total is also its element total, which escape debits; the
     frozen-mantle rescale must not take the escaped mass off it a second time."""
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     hf_row = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'He_kg_atm': 100.0}
@@ -3247,7 +3236,6 @@ def test_run_crystallized_scales_moles_and_species_totals_only_under_the_seal():
     so this is every crystallized run) scales the atmospheric masses and leaves the
     mole columns and species totals as they were; a held step of the seal scales
     the moles with the masses and debits the species totals by what escaped."""
-    from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
     base = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'H2O_kg_atm': 100.0}
@@ -3291,7 +3279,7 @@ def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker(
 def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
     """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
     budget there raises nothing."""
-    from proteus.outgas.wrapper import run_crystallized, run_desiccated
+    from proteus.outgas.wrapper import run_desiccated
     from tests.helpers._o_trace_cases import CASE32_DT_YR, o_trace_case
 
     config, row = o_trace_case()
@@ -3306,7 +3294,7 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
     assert hf['O_kg_total'] <= 5.0e5
 
 
-def _thin_config(**outgas):
+def _thin_config():
     """Dummy planet that stops at 0.001 bar, with front trapping."""
     from helpers import PROTEUS_ROOT
 
@@ -3318,8 +3306,6 @@ def _thin_config(**outgas):
     config.escape.step_max_frac = 1.0
     config.escape.dummy.rate = 1.0e12  # empties the gas in one step
     config.outgas.trap_mode = 'front'
-    for key, value in outgas.items():
-        setattr(config.outgas, key, value)
     return config
 
 
@@ -3333,7 +3319,7 @@ def _nitrogen_row(gas, melt):
     row.update(N2_kg_atm=gas, N2_mol_atm=gas / 0.028, N2_vmr=1.0, N2_bar=1.0, P_surf=1.0)
     row.update(N2_kg_liquid=melt, N2_mol_liquid=melt / 0.028, M_atm=gas, M_vol_atm=gas)
     row.update(N_kg_atm=gas, N_kg_liquid=melt, N_kg_total=gas + melt, N2_kg_total=gas + melt)
-    row.update(trap_kg_returned=melt, outgas_called=1.0, fO2_shift_IW_derived=4.0)
+    row.update(trap_kg_returned=melt)
     return row
 
 
@@ -3352,8 +3338,7 @@ def test_a_resumed_run_keeps_a_desiccated_planet_without_its_atmosphere(tmp_path
 
     config, row = _thin_config(), _nitrogen_row(gas=1.0e18, melt=5.0e14)
     run_escape(config, row, dt=1.0)
-    row['outgas_called'] = 0.0
-    assert check_desiccation(config, row)
+    row['desiccated'] = float(check_desiccation(config, row))  # as the main loop does
     run_desiccated({}, config, row, False)
     WriteHelpfileToCSV(str(tmp_path), CreateHelpfileFromDict(row))
     stored = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
@@ -3370,39 +3355,9 @@ def test_a_resumed_run_keeps_a_desiccated_planet_without_its_atmosphere(tmp_path
 
     continued, resumed = (
         next_row(row, True),
-        next_row(stored, restored_desiccation(config, stored)),
+        next_row(stored, stored['desiccated'] == 1.0),
     )
     assert resumed == pytest.approx(continued, rel=1e-9, abs=0.0)
     assert resumed['M_atm'] == 0.0 and resumed['N_kg_liquid'] == pytest.approx(5.0e14, rel=1e-9)
     # Discrimination: a solve would give the planet an atmosphere again.
     assert next_row(stored, False)['M_atm'] > 1.0e14
-
-
-def test_only_a_row_of_run_desiccated_restores_the_desiccated_state():
-    """Rows without an atmosphere for another reason resume without the state: a frozen planet
-    whose gas escaped, a planet whose loss escape does not explain, a row of a solve and a row
-    that lacks the columns."""
-    config = _thin_config(trap_mode='none')
-    row = _nitrogen_row(gas=1.0e14, melt=5.0e14)
-    assert not restored_desiccation(config, row)
-    assert not restored_desiccation(config, {})
-
-    dry = dict(row, outgas_called=0.0)
-    run_desiccated({}, config, dry, False)
-    assert restored_desiccation(config, dry)
-    assert not restored_desiccation(config, dict(dry, outgas_called=1.0))
-    # A sealed lid, or an fO2 kept from the last solve, over a melt whose gas escaped.
-    assert not restored_desiccation(config, dict(dry, seal_active=1.0))
-    assert not restored_desiccation(config, dict(dry, fO2_shift_IW_derived=-2.0))
-    # An atmosphere that vanished without escape is a fault upstream, which the check refuses.
-    assert not restored_desiccation(config, dict(dry, M_vol_initial=1.0e18, M_desiccated=0.0))
-    # Rock vapour on top changes the total pressure, not the volatiles.
-    vapour = dict(dry, P_surf=0.1, M_atm=5.0e16, SiO_kg_atm=5.0e16, SiO_mol_atm=1.1e18)
-    assert restored_desiccation(config, vapour | {'O2_mol_atm': 1.0e10, 'O2_kg_atm': 3.2e8})
-
-    frozen = dict(row, outgas_called=0.0, esc_rate_total=1.0, esc_step_kg=1.0e14)
-    run_crystallized(config, frozen, dt=1.0)
-    assert frozen['M_atm'] == 0.0
-    assert not restored_desiccation(config, frozen)
-    # An offset of 0 dex, exactly IW, is no sign of a desiccated row.
-    assert not restored_desiccation(config, frozen | {'fO2_shift_IW_derived': 0.0})

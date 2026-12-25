@@ -4307,13 +4307,12 @@ _RESUME_TARGETS = _COMMON_TARGETS + [
     'proteus.outgas.fo2_start.restore_seed',
     'proteus.outgas.layer_trapping.restore_node_record',
     'proteus.outgas.lid_seal.restore_seal_state',
-    'proteus.outgas.wrapper.restored_desiccation',
     'proteus.utils.coupler.select_resumable_snapshot',
     'proteus.utils.data.download_sufficient_data',
 ]
 _RESUME_CALLS = """
     download_sufficient_data require_paleos_tables select_resumable_snapshot
-    restore_dissolved_target restore_seed restore_node_record restored_desiccation
+    restore_dissolved_target restore_seed restore_node_record
     restore_seal_state restore_atmos_counts restore_escape_profile restore_tracker_state
     restore_orbit resume_structure_stale init_star init_orbit init_accretion
     restore_accretion_state
@@ -5611,7 +5610,6 @@ def _make_resume_checkpoint_df():
                 'T_surf': magma - 50.0,
                 'T_eqm': 255.0,
                 'F_atm': 100.0,
-                'outgas_called': 1.0,  # a row of a planet with volatiles
             }
         )
         rows.append(row)
@@ -6496,10 +6494,15 @@ def test_a_desiccated_planet_remelting_in_small_steps_keeps_what_it_releases(
 @pytest.mark.unit
 def test_the_main_loop_latches_desiccation_and_switches_to_run_desiccated(tmp_path):
     """Once the in-loop check reports desiccation the flag latches and the outgas
-    step becomes run_desiccated; the check is not asked again."""
+    step becomes run_desiccated; the check is not asked again. The row of each step holds the
+    flag for a resumed run."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
     check = MagicMock(return_value=True)
-    desiccate, outgas = MagicMock(), MagicMock()
+    flags = []
+    desiccate, outgas = (
+        MagicMock(side_effect=lambda dirs, config, row, first: flags.append(row['desiccated']))
+        for _ in range(2)
+    )
     _run_main_loop_capturing_plots(
         p,
         patch('proteus.outgas.wrapper.check_desiccation', check),
@@ -6510,28 +6513,27 @@ def test_the_main_loop_latches_desiccation_and_switches_to_run_desiccated(tmp_pa
     assert p.desiccated is True
     assert check.call_count == 1
     assert desiccate.call_count >= 2
+    assert flags == [0.0] * outgas.call_count + [1.0] * desiccate.call_count
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('verdict', [True, False])
-def test_resume_takes_the_desiccated_latch_from_the_restored_row(tmp_path, verdict):
-    """start(resume=True) sets the desiccated flag from restored_desiccation on the
-    restored last row, so a desiccated run resumes desiccated."""
+@pytest.mark.parametrize('stored', [1.0, 0.0, np.nan, None], ids=str)
+def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored):
+    """start(resume=True) sets the desiccated flag from the column of the last row alone, not from
+    an earlier row. An unreadable value, or a helpfile without the column, starts a planet with
+    volatiles, which the next step checks again."""
+    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV
+
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
-    hf = _make_hf_df()
-    rows = []
-
-    def check(_config, row):
-        rows.append(float(row['Time']))
-        return verdict
-
-    p.desiccated = not verdict
-    _resume_with_patches(
-        p, hf, patch('proteus.outgas.wrapper.restored_desiccation', side_effect=check)
-    )
-    assert p.desiccated is verdict
-    assert rows == [float(hf['Time'].iloc[-1])]
+    hf = _make_resume_checkpoint_df().astype({'desiccated': float})
+    hf['desiccated'] = [1.0 - (stored or 0.0)] * (len(hf) - 1) + [stored]
+    if stored is None:
+        hf = hf.drop(columns='desiccated')
+    WriteHelpfileToCSV(str(tmp_path), hf)
+    p.desiccated = stored != 1.0
+    _resume_with_patches(p, ReadHelpfileFromCSV(str(tmp_path)))
+    assert p.desiccated is (stored == 1.0)
 
 
 # CALLIOPE's species masses sum to this multiple of its element masses.
