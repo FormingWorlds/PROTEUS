@@ -778,6 +778,8 @@ config_version = "3.4"
         # Physics switches
         solve_energy          = true         # iterative energy-conserving T(p) profile
         convection            = true         # convective adjustment (MLT)
+        convection_moist      = false        # include the heat of condensation in convection
+        convection_kstop      = "none"       # mixing where heavy vapour stops convection [m2/s]; none = it never stops
         conduction            = true         # conductive heat transport (Fourier)
         sens_heat             = true         # sensible heat flux at surface
         rainout               = true         # volatile condensation and evaporation

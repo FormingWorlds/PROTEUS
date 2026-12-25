@@ -17,6 +17,8 @@ from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
 
+KSTOP_RANGE = (1e-8, 1e8)  # mixing coefficients above 0 that AGNI accepts [m2/s]
+
 
 def warn_if_dummy(instance, attribute, value):
     """Reject enabling this option when the dummy atmos_clim module is selected."""
@@ -219,6 +221,49 @@ def valid_agni(instance, attribute, value):
             )
 
 
+def _moist_convection_valid(instance, attribute, value):
+    """A bool, and with true only the options that AGNI can combine with moist convection."""
+    if type(value) is not bool:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist` must be true or false, got {value!r}'
+        )
+    if not value:
+        return
+    needs = {
+        'convection = true': instance.convection,
+        'rainout = true': instance.rainout,
+        'latent_heat = false': not instance.latent_heat,
+        'mlt_criterion = "s"': instance.mlt_criterion == 's',
+    }
+    missing = [option for option, is_set in needs.items() if not is_set]
+    if missing:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
+        )
+
+
+def _kstop_valid(instance, attribute, value):
+    """None, or a mixing coefficient [m2/s] in AGNI's range above 0, with moist convection."""
+    if value is None:
+        return
+    low, high = KSTOP_RANGE
+    if type(value) is float and value == 0:
+        raise ValueError(
+            '`atmos_clim.agni.convection_kstop = 0` leaves layers without any heat transport but '
+            'radiation, and some atmospheres then have no steady state. Use a weak mixing such as '
+            '0.03 m2/s, or "none" for convection that never stops.'
+        )
+    if type(value) is not float or not low <= value <= high:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_kstop` must be "none" or a number from {low:g} to '
+            f'{high:g} m2/s, got {value!r}'
+        )
+    if not instance.convection_moist:
+        raise ValueError(
+            '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
+        )
+
+
 @define
 class Agni:
     """AGNI atmosphere module (AGNI-specific parameters only).
@@ -256,6 +301,10 @@ class Agni:
         Account for latent heat from condense/evap when solving temperature profile. Requires `condensation=true`.
     convection: bool
         Account for convective heat transport, using MLT.
+    convection_moist: bool
+        Include the heat of condensation of all gases that rain out in the convection. Requires `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`.
+    convection_kstop: float | None
+        Mixing coefficient [m2/s] in layers where heavy vapour makes warm gas denser than cold gas, so that convection stops. From 1e-8 to 1e8, and 0 is refused. With 'none' convection never stops. Requires `convection_moist = true`.
     conduction: bool
         Account for conductive heat transport, using Fourier's law. On by default,
         for a more stable temperature in the optically thin upper atmosphere.
@@ -362,6 +411,10 @@ class Agni:
     oceans: bool = field(default=True)
     latent_heat: bool = field(default=False)
     convection: bool = field(default=True)
+    convection_moist: bool = field(default=False, validator=_moist_convection_valid)
+    convection_kstop: float | int | None = field(
+        default=None, converter=[none_if_none, _number_as_float], validator=_kstop_valid
+    )
     conduction: bool = field(default=True)
     sens_heat: bool = field(default=True)
     real_gas: bool = field(default=False)
@@ -642,6 +695,8 @@ DOC_GROUPS = {
             (
                 'solve_energy',
                 'convection',
+                'convection_moist',
+                'convection_kstop',
                 'conduction',
                 'sens_heat',
                 'rainout',

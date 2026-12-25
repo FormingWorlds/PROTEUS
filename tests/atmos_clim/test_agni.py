@@ -688,6 +688,8 @@ def _build_greygas_config():
                 fastchem_xtol_elem=1e-6,
                 real_gas=False,
                 mlt_criterion='a',
+                convection_moist=False,
+                convection_kstop=None,
                 ini_profile='isothermal',
                 grey_opacity_lw=0.1,
                 grey_opacity_sw=0.2,

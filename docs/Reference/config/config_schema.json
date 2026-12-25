@@ -9732,7 +9732,7 @@
       "description": "Atmospheric chemistry treatment. Choices: 'none', 'eq' (FastChem).",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 9,
+      "group_position": 11,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9894,7 +9894,7 @@
       "description": "Enable volatile condensation and evaporation in the atmosphere.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 4,
+      "group_position": 6,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9910,7 +9910,7 @@
       "description": "Enable volatile ocean formation at the surface.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 5,
+      "group_position": 7,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9926,7 +9926,7 @@
       "description": "Account for latent heat from condense/evap when solving temperature profile. Requires `condensation=true`.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 6,
+      "group_position": 8,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9947,6 +9947,38 @@
       "group_qualifier": null
     },
     {
+      "path": "atmos_clim.agni.convection_moist",
+      "toml_section": "atmos_clim.agni",
+      "class": "Agni",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Include the heat of condensation of all gases that rain out in the convection. Requires `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = \"s\"`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 2,
+      "group": "Physics",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.agni.convection_kstop",
+      "toml_section": "atmos_clim.agni",
+      "class": "Agni",
+      "type": "float or int or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Mixing coefficient [m2/s] in layers where heavy vapour makes warm gas denser than cold gas, so that convection stops. From 1e-8 to 1e8, and 0 is refused. With 'none' convection never stops. Requires `convection_moist = true`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 3,
+      "group": "Physics",
+      "group_qualifier": null
+    },
+    {
       "path": "atmos_clim.agni.conduction",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
@@ -9958,7 +9990,7 @@
       "description": "Account for conductive heat transport, using Fourier's law. On by default, for a more stable temperature in the optically thin upper atmosphere.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 2,
+      "group_position": 4,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9974,7 +10006,7 @@
       "description": "Include sensible heat flux at surface",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 3,
+      "group_position": 5,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -9990,7 +10022,7 @@
       "description": "Use real gas equations of state in atmosphere, where possible.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 7,
+      "group_position": 9,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -10006,7 +10038,7 @@
       "description": "Use temperature-dependent thermodynamic properties.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 8,
+      "group_position": 10,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -10125,7 +10157,7 @@
       "description": "Convection criterion. Options: (l)edoux, (s)chwarzschild.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 10,
+      "group_position": 12,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -14102,6 +14134,31 @@
         "vulcan.network"
       ],
       "doc": "Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."
+    },
+    {
+      "validator": "_kstop_valid",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.agni.convection_kstop"
+      ],
+      "touches": [
+        "convection_moist"
+      ],
+      "doc": "None, or a mixing coefficient [m2/s] in AGNI's range above 0, with moist convection."
+    },
+    {
+      "validator": "_moist_convection_valid",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.agni.convection_moist"
+      ],
+      "touches": [
+        "convection",
+        "latent_heat",
+        "mlt_criterion",
+        "rainout"
+      ],
+      "doc": "A bool, and with true only the options that AGNI can combine with moist convection."
     },
     {
       "validator": "valid_aerosols_enabled",

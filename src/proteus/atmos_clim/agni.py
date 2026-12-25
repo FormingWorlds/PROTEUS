@@ -882,6 +882,12 @@ def init_agni_atmos(
         setup_kwargs['skin_d'] = float(hf_row['boundary_layer_thickness'])
         setup_kwargs['skin_k'] = float(hf_row['boundary_layer_conductivity'])
 
+    # Moist convection; without 'mlt_kstop' it never stops
+    if config.atmos_clim.agni.convection_moist:
+        setup_kwargs['mlt_moist'] = True
+        if config.atmos_clim.agni.convection_kstop is not None:
+            setup_kwargs['mlt_kstop'] = config.atmos_clim.agni.convection_kstop
+
     succ = jl.AGNI.atmosphere.setup_b(
         atmos,
         dirs['agni'],
