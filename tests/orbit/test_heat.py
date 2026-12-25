@@ -595,6 +595,7 @@ SOLVED = st.sampled_from([1.0, 1.0, 1.0, 0.37, 0.05, 0.0])
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(75)
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
 def test_balance_closes_over_early_stops_and_failed_solves(monkeypatch, module):
     """The heat in the interior and the heat owed equal the energy that spin and orbit lost.

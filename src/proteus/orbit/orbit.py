@@ -498,22 +498,6 @@ def _sp1d_rates(z, p, loss, sigma_2=None):
     return [domega_dt, da_dt_p, de_dt_p], power
 
 
-def _dissipated_energy(times, states, p, loss):
-    """Energy [J] that spin and orbit lose along the accepted points of the solver.
-
-    This is the integral of the tidal power with Simpson's rule. The difference of 2 orbital
-    energies is no substitute: the last digit of the semi-major axis can hold more energy than
-    a weak tide takes in a step. The state in the middle of an interval comes from the cubic
-    through the states and the rates at its ends. The parameters p and loss are those of
-    ``_sp1d_rates``; states has one column per time [s].
-    """
-    rates, power = zip(*(_sp1d_rates(state, p, loss) for state in states.T))
-    interval, rates = np.diff(times), np.transpose(rates)
-    middle = (states[:, 1:] + states[:, :-1]) / 2 - interval / 8 * np.diff(rates)
-    power_middle = np.array([_sp1d_rates(state, p, loss)[1] for state in middle.T])
-    return np.sum(interval / 6 * (power[1:] + 4 * power_middle + power[:-1]))
-
-
 def _angular_momentum(z, p):
     """Angular momentum of the orbit and the spin of the planet [kg m^2/s]."""
     Omega_p, a, e = z
@@ -768,8 +752,9 @@ def sp1d(
             atol=solver.atol,
         )
         states = sol.y
-        changes = (None, None, -_dissipated_energy(sol.t, states, params, loss))
-        dE_tide_p = _sp1d_rates(y0, params, loss)[1]
+        power = [_sp1d_rates(state, params, loss)[1] for state in states.T]
+        # The last digit of the semi-major axis can hold more energy than a weak tide takes
+        changes, dE_tide_p = (None, None, -np.trapezoid(power, sol.t)), power[0]
     else:
         orbit = params | {'G': grav_param / (params['M_p'] + params['M_s'])}
         spin_start = 2 * np.pi / (start_period or hf_row['axial_period'])
