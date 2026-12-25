@@ -1179,8 +1179,9 @@ def restore_tracker_state(
 
         if not _netcdf_readable(path):
             raise RuntimeError(
-                f'Resume: {path}, which holds the melt-redox state, is damaged. Without a stored '
-                'state the tracker restarts from planet.interior_chem.ferric_fraction_initial.'
+                f'Resume: {path}, which holds the melt-redox state, is damaged. Put a good copy '
+                'back, or resume from an earlier row: https://proteus-framework.org/PROTEUS/'
+                'How-to/troubleshooting.html#resume-stops-the-melt-redox-state-is-damaged'
             )
     state = read_tracker_state(path) if path is not None else None
     if state is None:

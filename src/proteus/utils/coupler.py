@@ -2291,6 +2291,7 @@ _NETCDF_PROBE = (
     '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
     " or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
+    "    print(f'{type(exc).__name__}: {exc}', file=sys.stderr)\n"
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
@@ -2351,6 +2352,12 @@ def _netcdf_readable(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=1024)
+def _log_refusal(path: str, reason: str) -> None:
+    """Log why the content of a snapshot is refused; cached, so a repeated check logs it once."""
+    log.warning('Snapshot %s is damaged: %s', path, reason)
+
+
+@functools.lru_cache(maxsize=1024)
 def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int) -> bool:
     """Read ``path`` in a child Python process; cached per file version.
 
@@ -2386,18 +2393,22 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
         return True
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     if probe.returncode == _PROBE_UNREADABLE:
+        _log_refusal(path, lines[-1] if lines else 'no reason given')
         return False
     if -probe.returncode in _CRASH_SIGNALS:
         printed = probe.stdout.decode(errors='replace').splitlines()
-        if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
-            return _PROBE_OPENED in printed
+        if _PROBE_OPENED in printed:
+            return True
+        if _PROBE_IMPORTED in printed:
+            _log_refusal(path, f'reading it crashed (signal {-probe.returncode})')
+            return False
         raise SnapshotCheckError(
             f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
         )
     if probe.returncode < 0:
         raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
-    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     detail = f': {lines[-1]}' if lines else ''
     raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
 
@@ -2415,7 +2426,8 @@ def _json_snapshot(path: str) -> tuple[bool, object]:
     try:
         with open(path) as fh:
             return True, json.load(fh)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        _log_refusal(path, f'{type(exc).__name__}: {exc}')
         return False, None
     except OSError as exc:
         raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc

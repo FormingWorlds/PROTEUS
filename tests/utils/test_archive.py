@@ -952,7 +952,8 @@ def _stopped_append(data_dir):
     for name in names[2:]:
         (data_dir / name).write_bytes(files[name])
     old = tar.read_bytes()
-    archive_mod.archive_old(str(data_dir), 1e9)
+    for before in (3.5, 1e9):  # one after the other, as glob gives no fixed order
+        archive_mod.archive_old(str(data_dir), before)
     full = tar.read_bytes()
     tar.write_bytes(old)
     for name in names[2:]:
@@ -1407,3 +1408,51 @@ def test_any_stop_in_any_append_keeps_every_file(tmp_path):
         assert not tar.exists()
 
     check()
+
+
+def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
+    """Property: for random file sizes, any place of a cut and any set of loose files, the repair
+    keeps every complete file. It refuses, and changes no byte, exactly when the name of the cut
+    file can be read and that file is not loose. The offsets in the whole archive give the
+    expected answer."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    sizes = st.lists(st.sampled_from([0, 1, 511, 512, 513, 3000]), min_size=1, max_size=5)
+    runs = iter(range(10**6))
+    answers = Counter()
+
+    @settings(max_examples=100, deadline=None)
+    @given(sizes=sizes, where=st.floats(0, 1), loose=st.sets(st.integers(0, 4)))
+    def check(sizes, where, loose):
+        data_dir = tmp_path / f'{next(runs)}' / 'data'
+        data_dir.mkdir(parents=True)
+        files = {f'{i}p000_int.nc': bytes([i + 1]) * n for i, n in enumerate(sizes)}
+        for name, content in files.items():
+            (data_dir / name).write_bytes(content)
+        archive_mod.archive_old(str(data_dir), 1e9)
+        tar = data_dir / 'data.tar'
+        with tarfile.open(tar) as archive:
+            members = archive.getmembers()
+        cut = tar.read_bytes()[: int(where * _end_of_files(tar))]
+        tar.write_bytes(cut)
+        for i in loose.intersection(range(len(sizes))):
+            (data_dir / f'{i}p000_int.nc').write_bytes(b'loose')
+
+        ends = {m.name: m.offset_data + m.size for m in members}
+        complete = {n: files[n] for n, end in ends.items() if end <= len(cut)}
+        named = [m.name for m in members if m.offset_data <= len(cut) < ends[m.name]]
+        refused = any(not (data_dir / name).exists() for name in named)
+        answers[refused] += 1
+        if refused:
+            with pytest.raises(tarfile.ReadError, match=named[0]):
+                archive_mod.repair(str(data_dir))
+            assert tar.read_bytes() == cut
+        else:
+            archive_mod.repair(str(data_dir))
+            assert _tar_contents(tar) == complete
+        assert archive_mod.member_names(str(data_dir)) == set(complete)
+
+    check()
+    assert min(answers[True], answers[False]) > 5
