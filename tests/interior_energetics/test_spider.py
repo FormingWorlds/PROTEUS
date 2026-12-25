@@ -1023,7 +1023,7 @@ def test_a_gradient_wider_than_the_table_is_named_as_the_cause(melt_dir, ini_dsd
 @settings(max_examples=60, deadline=None)
 def test_the_largest_entropy_of_the_refusal_passes_and_1_more_does_not(ini_dsdr, depth, top):
     """For any gradient, mantle depth and table, the value that the message names keeps both
-    ends of the mantle inside the table and is accepted; the next whole number is refused."""
+    ends of the mantle at or below the top and is accepted; the next whole number is refused."""
     with tempfile.TemporaryDirectory() as folder:
         dirs, config, hf_row = _start_case(folder, ini_entropy=1e5, ini_dsdr=ini_dsdr)
         hf_row['R_core'] = hf_row['R_int'] - depth
