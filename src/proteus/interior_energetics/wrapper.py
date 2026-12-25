@@ -1,7 +1,6 @@
 # Generic interior wrapper
 from __future__ import annotations
 
-import functools
 import gc
 import logging
 import os
@@ -2669,32 +2668,31 @@ def lid_flux_provider(config, hf_row: dict):
     return lambda T: net_flux(config, hf_row, T)
 
 
-def _start_sets_status(exc: Exception) -> bool:
-    """Whether ``Proteus.start`` gives the status: missing data or a refused resume (20),
-    or a stopped run (25)."""
+@contextmanager
+def interior_error_status(dirs: dict):
+    """Record status 21 (interior model) when the block fails; the error goes on unchanged.
+
+    An error status that the failed call wrote stays. ``Proteus.start`` gives the status of
+    missing data and of a refused resume (20), and of a stopped run (25).
+
+    Parameters
+    ----------
+    dirs : dict
+        Directories dictionary.
+    """
     from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
     from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
 
-    config_errors = (FileNotFoundError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError)
-    return isinstance(exc, config_errors) or run_was_stopped(exc)
+    try:
+        yield
+    except (FileNotFoundError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError):
+        raise
+    except Exception as exc:
+        if not run_was_stopped(exc) and ReadStatus(dirs['output']) < 20:
+            UpdateStatusfile(dirs, 21)
+        raise
 
 
-def _record_interior_error(run):
-    """Record status 21 (interior model) when ``run`` fails and wrote no error status itself."""
-
-    @functools.wraps(run)
-    def wrapper(dirs, *args, **kwargs):
-        try:
-            return run(dirs, *args, **kwargs)
-        except Exception as exc:
-            if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
-                UpdateStatusfile(dirs, 21)
-            raise
-
-    return wrapper
-
-
-@_record_interior_error
 def run_interior(
     dirs: dict,
     config: Config,

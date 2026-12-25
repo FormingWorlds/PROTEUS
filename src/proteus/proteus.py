@@ -797,6 +797,7 @@ class Proteus:
         from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
+            interior_error_status,
             run_interior,
             solve_structure,
             update_planet_mass,
@@ -1059,13 +1060,14 @@ class Proteus:
 
             # Solve interior structure
             _t0 = time.perf_counter()
-            solve_structure(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.directories['output'],
-            )
+            with interior_error_status(self.directories):
+                solve_structure(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.directories['output'],
+                )
             _t_init['structure'] = time.perf_counter() - _t0
 
             # The first dynamic structure update compares with the state after init
@@ -1462,16 +1464,17 @@ class Proteus:
             # Evolve interior
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             self.interior_o.dt_hysteresis_next = self.interior_o.dt_hysteresis_remaining
-            run_interior(
-                self.directories,
-                self.config,
-                self.hf_all,
-                self.hf_row,
-                self.interior_o,
-                atmos_o=self.atmos_o,
-                write_data=is_snapshot,
-                save_history_on_error=pending_record is None,
-            )
+            with interior_error_status(self.directories):
+                run_interior(
+                    self.directories,
+                    self.config,
+                    self.hf_all,
+                    self.hf_row,
+                    self.interior_o,
+                    atmos_o=self.atmos_o,
+                    write_data=is_snapshot,
+                    save_history_on_error=pending_record is None,
+                )
             self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:

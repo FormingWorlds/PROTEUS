@@ -4758,19 +4758,25 @@ def _interior_errors():
     }
 
 
+@pytest.mark.parametrize(('call', 'before'), [(1, '0'), (4, '1')], ids=['set-up', 'loop'])
 @pytest.mark.parametrize('case', list(_interior_errors()))
-def test_an_error_of_the_interior_step_records_status_21(monkeypatch, tmp_path, case):
-    """An error that ends `proteus start` in the interior step leaves status 21 (interior
-    model). Missing data and a refused resume leave 20 (configuration), a stop leaves 25, and
+def test_an_error_of_the_interior_step_records_status_21(
+    monkeypatch, tmp_path, case, call, before
+):
+    """An error that ends `proteus start` in the interior step, in the structure solve of the
+    set-up or in the main loop, leaves status 21 (interior model). Missing data and a refused resume leave 20 (configuration), a stop leaves 25, and
     an error status that the step wrote itself stays."""
+    from proteus.interior_energetics.dummy import run_dummy_int
     from proteus.utils.helper import UpdateStatusfile
 
     error, status = _interior_errors()[case]
     cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
     found = []
 
-    def fail(*_args, **_kwargs):
+    def fail(*args, **kwargs):
         found.append((tmp_path / 'run' / 'status').read_text().splitlines()[0])
+        if len(found) < call:
+            return run_dummy_int(*args, **kwargs)
         if case == 'own status':
             UpdateStatusfile({'output': str(tmp_path / 'run')}, 28)
         raise error
@@ -4778,7 +4784,7 @@ def test_an_error_of_the_interior_step_records_status_21(monkeypatch, tmp_path, 
     monkeypatch.setattr('proteus.interior_energetics.dummy.run_dummy_int', fail)
     res = runner.invoke(cli.cli, ['start', '--offline', '-c', str(cfg)])
     assert res.exit_code == 1
-    assert len(found) == 1 and found[0] in ('0', '1')
+    assert len(found) == call and found[-1] == before
     assert (tmp_path / 'run' / 'status').read_text().splitlines()[0] == status
 
 
