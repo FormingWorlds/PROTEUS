@@ -927,7 +927,7 @@ def run_outgassing_and_vapourisation(
         empty O budget only then.
     """
 
-    # reset all rock-vapour masses to zero:
+    # reset all rock-vapour amounts to zero:
     hf_row['M_vaps'] = 0.0
     for s in gas_list:
         if s not in vap_list:
@@ -936,6 +936,7 @@ def run_outgassing_and_vapourisation(
             hf_row[s + '_bar'] = 0.0
             hf_row[s + '_vmr'] = 0.0
             hf_row[s + '_kg_atm'] = 0.0
+            hf_row[s + '_mol_atm'] = 0.0
             hf_row[s + '_kg_total'] = 0.0
 
     # Only the rock-forming elements are reset: the volatile and noble totals are
