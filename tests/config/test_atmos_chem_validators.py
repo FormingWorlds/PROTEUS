@@ -100,21 +100,56 @@ def test_atmos_chem_offline_mode_requires_a_module():
     assert AtmosChem(module='none', mode='none').mode is None
 
 
-@pytest.mark.unit
-def test_atmos_chem_photo_off_refused_only_for_the_vulcan_sncho_network():
-    """VULCAN has no SNCHO network without photochemistry, so that combination is refused
-    by name; without photochemistry CHO and NCHO are accepted, and so is SNCHO when the
+@pytest.mark.parametrize('network', ['SNCHO', 'SNCHO_2024'])
+def test_atmos_chem_photo_off_refused_for_each_vulcan_sulfur_network(network):
+    """VULCAN has its sulfur networks only with photochemistry, so each of them is refused
+    by name without it; with photochemistry it is accepted, and also without it when the
     module is not VULCAN, as the network then goes unused."""
-    with pytest.raises(ValueError, match="photo_on = false is not available with .*'SNCHO'"):
-        AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network='SNCHO'))
-    for network in ('CHO', 'NCHO'):
-        chem = AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network=network))
-        assert chem.photo_on is False
-    assert (
-        AtmosChem(module='dummy', photo_on=False, vulcan=Vulcan(network='SNCHO')).photo_on
-        is False
-    )
-    assert AtmosChem(module='vulcan', photo_on=True, vulcan=Vulcan(network='SNCHO')).photo_on
+    vulcan = Vulcan(network=network)
+    with pytest.raises(
+        ValueError, match=f"photo_on = false is not available with .*'{network}'"
+    ):
+        AtmosChem(module='vulcan', photo_on=False, vulcan=vulcan)
+    assert AtmosChem(module='vulcan', photo_on=True, vulcan=vulcan).photo_on is True
+    assert AtmosChem(module='dummy', photo_on=False, vulcan=vulcan).photo_on is False
+
+
+@pytest.mark.parametrize('network', ['CHO', 'NCHO'])
+def test_atmos_chem_photo_off_accepted_for_the_networks_without_sulfur(network):
+    """CHO and NCHO have a file without photochemistry, so photo_on = false is accepted;
+    a name that VULCAN has no network for is refused whatever photo_on is."""
+    chem = AtmosChem(module='vulcan', photo_on=False, vulcan=Vulcan(network=network))
+    assert (chem.photo_on, chem.vulcan.network) == (False, network)
+    with pytest.raises(ValueError, match='network'):
+        Vulcan(network=f'{network}_2024')
+
+
+def test_atmos_chem_network_accepts_four_names_and_nothing_else():
+    """Over text and values of a wrong type, only the four network names pass, and the sulfur
+    networks need photochemistry; the default is SNCHO, the network of 2025."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    names = ('CHO', 'NCHO', 'SNCHO', 'SNCHO_2024')
+    near = ('sncho', 'SNCHO_2025', 'SNCHO ', '', 'none')
+    wrong = st.one_of(st.none(), st.booleans(), st.integers(), st.floats(), st.text())
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(value=st.sampled_from(names + near) | wrong, photo_on=st.booleans())
+    def check(value, photo_on):
+        if value not in names:
+            with pytest.raises(ValueError, match='network'):
+                Vulcan(network=value)
+            return
+        vulcan = Vulcan(network=value)
+        if photo_on or 'S' not in value:
+            chem = AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+            assert (chem.vulcan.network, chem.photo_on) == (value, photo_on)
+        else:
+            with pytest.raises(ValueError, match=f"photo_on = false.*'{value}'"):
+                AtmosChem(module='vulcan', photo_on=photo_on, vulcan=vulcan)
+
+    check()
+    assert (Vulcan().network, Vulcan().use_condense) == ('SNCHO', False)
 
 
 @pytest.mark.unit

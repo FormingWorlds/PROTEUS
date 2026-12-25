@@ -36,6 +36,8 @@ import pandas as pd
 import pytest
 
 from proteus.proteus import _STRUCT_REF_KEYS
+from proteus.utils import archive
+from tests.helpers._vulcan_netcdf import write_network_result
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -250,6 +252,46 @@ def test_resume_passes_impact_snapshot_limits(tmp_path, module):
     )
     assert select.call_args.kwargs['min_rows'] == p.loops['init_loops'] + 2
     assert select.call_args.kwargs['replay_impacts'] is (module is not None)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('archived', [False, True], ids=['loose', 'archived'])
+@pytest.mark.parametrize(
+    'module, mode, network, refused',
+    [
+        ('vulcan', 'offline', 'SNCHO', True),
+        ('vulcan', 'offline', 'SNCHO_2024', False),
+        ('vulcan', None, 'SNCHO', False),
+        ('dummy', 'offline', 'SNCHO', False),
+    ],
+    ids=['another_network', 'network_of_the_results', 'chemistry_not_run', 'other_module'],
+)
+def test_resume_keeps_the_network_of_the_stored_chemistry(
+    tmp_path, module, mode, network, refused, archived
+):
+    """A resume that will run VULCAN stops before it writes anything when the run folder holds
+    a result of another network, here the 2024 sulfur network; with that network, or when the
+    run starts no VULCAN chemistry, it goes on."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    write_network_result(data / '100p000_chem.nc', 'SNCHO_photo_network.txt')
+    if archived:
+        archive.create(str(data))
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.atmos_chem.module, p.config.atmos_chem.mode = module, mode
+    p.config.atmos_chem.vulcan.network, p.config.atmos_chem.photo_on = network, True
+    (tmp_path / 'status').write_text('status of the stopped run')
+
+    def files():
+        return {f: f.read_bytes() for f in tmp_path.rglob('*') if f.is_file()}
+
+    before = files()
+    if refused:
+        with pytest.raises(ValueError, match="network = 'SNCHO_2024'"):
+            p.start(resume=True, offline=True)
+        assert files() == before
+    else:
+        _resume_with_patches(p, _make_hf_df())  # stops at init_star, past the check
 
 
 @pytest.mark.unit

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -11,6 +12,7 @@ import numpy as np
 # Import PROTEUS
 from proteus.atmos_chem.common import chem_csv_name, escape_atom_fluxes, snapshot_star_file
 from proteus.atmos_chem.vulcan_agni import VULCAN_TMP_FLOOR
+from proteus.atmos_chem.vulcan_network import CHEM_SUFFIX, NETWORK_FILES
 from proteus.atmos_clim.common import read_atmosphere_data
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
@@ -186,31 +188,26 @@ def network_settings(config: Config) -> tuple[str, list, list, list] | None:
     ----------
     settings : tuple or None
         Network file name, elements of the network, species to plot and
-        scattering species. None if the network is not recognised.
+        scattering species. None if VULCAN has no such network.
     """
-    match config.atmos_chem.vulcan.network:
+    network, photo_on = config.atmos_chem.vulcan.network, config.atmos_chem.photo_on
+    network_file = NETWORK_FILES.get((network, photo_on))
+    if network_file is None:
+        log.error(f"VULCAN has no network '{network}' with photo_on = {photo_on}")
+        return None
+
+    match network:
         case 'CHO':
             ele_arr = ['H', 'O', 'C']
             plt_arr = ['H2', 'H', 'H2O', 'CH4', 'CO', 'CO2', 'C2H2']
             sct_arr = ['H2', 'O2', 'CO2']
-            if config.atmos_chem.photo_on:
-                network_file = 'CHO_photo_network.txt'
-            else:
-                network_file = 'CHO_thermo_network.txt'
 
         case 'NCHO':
             plt_arr = ['H2', 'H', 'H2O', 'CH4', 'CO', 'CO2', 'C2H2', 'NH3', 'N2']
             sct_arr = ['H2', 'O2', 'N2', 'CO2']
             ele_arr = ['H', 'O', 'C', 'N']
-            if config.atmos_chem.photo_on:
-                network_file = 'NCHO_photo_network.txt'
-            else:
-                network_file = 'NCHO_thermo_network.txt'
 
-        case 'SNCHO':
-            if not config.atmos_chem.photo_on:
-                log.error('VULCAN has no SNCHO network without photochemistry')
-                return None
+        case _:  # SNCHO and SNCHO_2024
             plt_arr = [
                 'H2',
                 'H',
@@ -227,11 +224,6 @@ def network_settings(config: Config) -> tuple[str, list, list, list] | None:
             ]
             sct_arr = ['H2', 'O2', 'N2', 'CO2']
             ele_arr = ['H', 'O', 'C', 'N', 'S']
-            network_file = 'SNCHO_photo_network.txt'
-
-        case _:
-            log.error(f"Network not recognised: '{config.atmos_chem.vulcan.network}'")
-            return None
 
     return network_file, ele_arr, plt_arr, sct_arr
 
@@ -402,7 +394,7 @@ def run_vulcan(
     vulcan_stem = f'vulcan_{format_subyear_time(year)}'
     vulcan_csv = chem_csv_name('vulcan', year)
     vulcan_cdf_dst = os.path.join(
-        dirs['output'], 'data', format_subyear_time(year) + '_chem.nc'
+        dirs['output'], 'data', format_subyear_time(year) + CHEM_SUFFIX
     )
     log.debug(
         'VULCAN at t=%.3e yr writes %s and offchem/%s'
@@ -651,11 +643,15 @@ def run_vulcan(
         }
         if not conden:
             log.warning(f"Network '{network_file}' has no condensation VULCAN supports")
-        log.debug(f'Condensing species: {list(conden.keys())}')
     elif vcfg.use_settling:
         log.warning('VULCAN settling has no effect without condensation')
-    vcfg.start_conden_time = 1e10
+    vcfg.start_conden_time = 1e10  # model time [s]
     vcfg.stop_conden_time = 1e10
+    if conden:
+        log.info(
+            f'    VULCAN condenses {", ".join(conden)} from a model time of '
+            f'{vcfg.start_conden_time:.0e} s on; the evolution does not see this'
+        )
     vcfg.condense_sp = list(conden.keys())
     vcfg.non_gas_sp = list(conden.values())
     vcfg.r_p = {conden[gas]: config.atmos_chem.vulcan.r_p for gas in conden}  # (cm)
@@ -771,6 +767,8 @@ def run_vulcan(
         return False
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
+    if not coupled:  # the climate of an earlier coupled result belongs to its composition
+        Path(vulcan_cdf_dst.replace(CHEM_SUFFIX, '_chematm.nc')).unlink(missing_ok=True)
 
     # Write the result as CSV, in a human-readable format
     csv_file = os.path.join(vulcan_out, vulcan_csv)

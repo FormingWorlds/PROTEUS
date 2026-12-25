@@ -46,10 +46,11 @@ def valid_mode(instance, attribute, value):
 
 
 def valid_photo_on(instance, attribute, value):
-    """Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."""
-    if instance.module == 'vulcan' and instance.vulcan.network == 'SNCHO' and not value:
+    """Refuse `photo_on = false` with the sulfur networks: VULCAN has them only with photochemistry."""
+    network = instance.vulcan.network
+    if instance.module == 'vulcan' and network in ('SNCHO', 'SNCHO_2024') and not value:
         raise ValueError(
-            "atmos_chem.photo_on = false is not available with the VULCAN network 'SNCHO', "
+            f"atmos_chem.photo_on = false is not available with the VULCAN network '{network}', "
             'which VULCAN has only with photochemistry; use CHO or NCHO without it'
         )
 
@@ -151,7 +152,7 @@ class Vulcan:
     escape_bc : bool
         Upper boundary condition. If true, each atom in the network leaves the top layer at the PROTEUS escape rate; requires fix_surf = true. If false, no gas crosses the top.
     network : str
-        Chemical network. Options: CHO, NCHO, SNCHO.
+        Chemical network, named by its elements. Options: CHO, NCHO, SNCHO (the 2025 version), SNCHO_2024 (the 2024 version of SNCHO). The results in one run folder must come from one network.
     save_frames : bool
         Save simulation state as plots.
     yconv_cri : float
@@ -169,7 +170,7 @@ class Vulcan:
     use_vz : bool
         Include vertical advection at the constant updraft velocity `atmos_chem.updraft_const`.
     use_condense : bool
-        Include condensation of every gas that the selected network can condense.
+        Include condensation of every gas that the selected network can condense: sulfur with SNCHO_2024, sulfur and water with SNCHO, none with NCHO and CHO. The condensed amount stays in the chemistry results: the interior, the climate of the evolution and the helpfile do not see it.
     use_settling : bool
         Include gravitational settling of the condensate particles. Has an effect only with `use_condense`.
     r_p : float
@@ -211,7 +212,7 @@ class Vulcan:
     )
     fix_surf: bool = field(default=False)
     escape_bc: bool = field(default=False, validator=valid_escape_bc)
-    network: str = field(default='SNCHO', validator=in_(('CHO', 'NCHO', 'SNCHO')))
+    network: str = field(default='SNCHO', validator=in_(('CHO', 'NCHO', 'SNCHO', 'SNCHO_2024')))
     save_frames: bool = field(default=False)
     yconv_cri: float = field(default=0.05)
     slope_cri: float = field(default=1e-4)
@@ -253,7 +254,7 @@ class AtmosChem:
     times : str | list[float] | dict[str, list[float] | bool]
         Snapshots to run the chemistry on, with `mode = 'offline'` or `proteus offchem`. Options: end (the final state), all (every atmosphere snapshot), a list of times [yr], each selecting the first helpfile row at or after it, or a table of helpfile keys, each with a list of values in the unit of that column, such as `{Time = [1e2, 1e3], Phi_global = [0.01], T_surf = [1500]}`; each value selects every helpfile row at which its column reaches or crosses it, and `end = true` in the table adds the final state. With a list or a table, the run also writes an atmosphere snapshot at each target row; the chemistry of a target uses the latest atmosphere snapshot at or before its row.
     photo_on : bool
-        Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry.
+        Use photochemistry. Required with the VULCAN networks SNCHO and SNCHO_2024, which VULCAN has only with photochemistry.
     Kzz_on : bool
         Use Kzz.
     Kzz_const : float

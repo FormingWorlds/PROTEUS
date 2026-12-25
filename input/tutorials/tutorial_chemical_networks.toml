@@ -1,0 +1,63 @@
+# Tutorial: compare two chemical networks of VULCAN (docs/Tutorials/chemical_networks.md)
+# An Earth-mass planet with a reduced gas cools from 70 % to 30 % melt; options not set here take their default.
+# Run: proteus start -c input/tutorials/tutorial_chemical_networks.toml
+
+config_version = "3.4"
+
+[params]
+    [params.out]
+        path = "tutorial_chemical_networks"
+    [params.dt]
+        minimum = 1e3                # [yr]
+    [params.stop.solid]
+        phi_crit = 0.3               # melt fraction at which the run stops
+
+[star]
+    module = "mors"
+    [star.mors]
+        star_name       = "sun"
+        spectrum_source = "solar"    # the ultraviolet light drives the photochemistry
+
+[orbit]
+    semimajoraxis = 1.0              # [AU]
+
+[planet]
+    mass_tot      = 1.0              # [M_earth]
+    fO2_source    = "user_constant"  # hold the oxygen fugacity at outgas.fO2_shift_IW
+    temperature_mode = "isothermal"
+    tsurf_init    = 2400             # [K]; 70 % of the mantle is molten at the start
+    volatile_mode = "elements"
+    [planet.elements]
+        H_mode   = "oceans"
+        H_budget = 1.0               # [Earth oceans]
+        C_mode   = "C/H"
+        C_budget = 1.0               # mass ratio
+        N_mode   = "N/H"
+        N_budget = 0.5               # mass ratio
+        S_mode   = "S/H"
+        S_budget = 1.0               # mass ratio
+
+[interior_struct]
+    module         = "dummy"
+    core_frac      = 0.55            # radius fraction
+    core_frac_mode = "radius"
+
+[interior_energetics]
+    module = "dummy"                 # a short run; the chemistry sees the atmosphere only
+
+[outgas]
+    module       = "calliope"
+    fO2_shift_IW = -4                # [log10 units]; reduced gas, rich in H2 and CO
+
+[atmos_clim]
+    module = "agni"                  # VULCAN needs an AGNI atmosphere
+    spectral_group = "Dayspring"     # 48 bands and 40 levels keep the run short
+    spectral_bands = "48"
+    num_levels     = 40
+
+[atmos_chem]
+    module = "vulcan"
+    mode   = "none"                  # the chemistry runs with `proteus offchem`
+    times  = "end"                   # on the last state of the run
+    [atmos_chem.vulcan]
+        network = "SNCHO"            # SNCHO | SNCHO_2024 | NCHO | CHO

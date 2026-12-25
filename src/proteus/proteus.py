@@ -85,8 +85,9 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_resume(start):
+    """Refuse a change of oxygen law or of the VULCAN network behind the stored chemistry,
+    before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
@@ -94,6 +95,13 @@ def _check_resume_oxygen(start):
             from proteus.outgas.fo2_start import check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+            chem = self.config.atmos_chem
+            if chem.module == 'vulcan' and chem.mode == 'offline':
+                from proteus.atmos_chem.vulcan_network import check_stored_networks
+
+                check_stored_networks(
+                    self.config, os.path.join(self.directories['output'], 'data')
+                )
         return start(self, **kwargs)
 
     return wrapper
@@ -746,7 +754,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
