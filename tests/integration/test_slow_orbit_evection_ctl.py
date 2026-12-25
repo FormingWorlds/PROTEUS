@@ -92,10 +92,8 @@ _K2_P, _DT_P = 0.3, 5.98
 _K2_S, _DT_S = 1.5, 1.20
 _KMIN, _KMAX = -50, 200
 
-# Target: through the peak (measured at t=5.18e4 yr), not the full 1e5 yr
-# case, to keep the test inside the slow-tier timeout budget. The run
-# took 1429 s; 3300 s is ~2.3x that, and the 3600 s pytest-timeout ceiling
-# (which also covers Hansen-table construction, ~5 s) leaves more.
+# Target: through the peak (t=5.18e4 yr), not the full 1e5 yr case, to stay in the slow tier.
+# The run took 1429 s; 3300 s is ~2.3x that, below the 3600 s pytest timeout.
 _T_TARGET_YR = 52000.0
 _DT_OUTER_YR = 200.0
 _MAX_WALL_SECONDS = 3300.0
