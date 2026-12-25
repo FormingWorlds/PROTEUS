@@ -2926,6 +2926,25 @@ def test_proteus_resume_restores_the_count_of_flagged_columns(tmp_path, stored, 
     assert q.atmos_o.nonphysical_iters == 0
 
 
+@pytest.mark.parametrize('stored, warnings', [(1.0, 1), (0.0, 0), (None, 0)])
+def test_a_resume_logs_the_state_in_which_h2_and_melt_are_1_fluid(
+    tmp_path, caplog, stored, warnings
+):
+    """A run resumed at a row with H2_miscible = 1 logs that row once, at the pressure of the
+    chemistry solve, without rock vapour; any other row and an older helpfile log nothing."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    df = _make_hf_df().assign(P_surf=2.6e4, P_vol=2.5e4, H2_vmr=0.031)
+    if stored is not None:
+        df['H2_miscible'] = [1.0 - stored] * 4 + [stored]
+    with caplog.at_level('WARNING'):
+        _resume_with_patches(p, df)
+    logged = [r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()]
+    assert len(logged) == warnings
+    for value in ('t = 400 yr', '2200 K', '25000 bar', '3.1 %'):
+        assert all(value in message for message in logged)
+
+
 @pytest.mark.unit
 def test_proteus_resume_without_the_stale_column_starts_at_zero(tmp_path):
     """A helpfile written before the column existed resumes as unstalled.

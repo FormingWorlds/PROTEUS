@@ -470,25 +470,65 @@ def test_h2_miscible_follows_the_last_solve(result, flag):
         assert isinstance(hf_row['H2_miscible'], float)
 
 
+def _miscible_run(caplog, config, hf_row, solve, *, initial=False):
+    """Run the outgassing step with ``solve`` in place of CALLIOPE; return its 1-fluid warnings."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    caplog.clear()
+    with (
+        caplog.at_level('WARNING', logger='fwl.proteus.outgas.calliope'),
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
+        patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
+    ):
+        run_outgassing({}, config, hf_row, initial=initial)
+    return [r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()]
+
+
 def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
     """Steps of 1 run that enter, keep, leave and enter the state: 2 warnings, each with the
     time, temperature, pressure and H2 share of the solve that begins it."""
-    hf_row = _surface_pressure_hf_row()
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    config = _cold_start_config()
+    config.outgas.h2_binodal = False
+    hf_row = ZeroHelpfileRow() | _surface_pressure_hf_row()
     logged = []
     for time, flag in ((10.0, 0), (20.0, 1), (30.0, 1), (40.0, 0), (50.0, 1)):
         hf_row.update(Time=time, T_magma=3500.0 + time)
         result = {'H2_miscible': flag, 'P_surf': 2.5e4 + time, 'H2_vmr': 0.031}
-        caplog.clear()
-        with (
-            caplog.at_level('WARNING', logger='fwl.proteus.outgas.calliope'),
-            patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=result),
-        ):
-            calc_surface_pressures({'output': '/tmp/test'}, _cold_start_config(), hf_row)
-        logged.append([r.getMessage() for r in caplog.records if '1 fluid' in r.getMessage()])
+        logged.append(_miscible_run(caplog, config, hf_row, lambda *a, r=result, **k: r))
+        assert hf_row['H2_miscible'] == flag
     assert [len(messages) for messages in logged] == [0, 1, 0, 0, 1]
     for value in ('t = 20 yr', '3520 K', '25020 bar', '3.1 %'):
         assert value in logged[1][0]
     assert 't = 50 yr' in logged[4][0]
+
+
+@pytest.mark.parametrize('T_seed, flag, warnings', [(3000.0, 0.0, 0), (1500.0, 1.0, 1)])
+def test_the_solves_of_the_oxygen_seed_log_no_miscible_state(caplog, T_seed, flag, warnings):
+    """The 2 solves for the oxygen budget at O_seed_T are not rows, so only the start row at
+    1800 K warns. States hotter than the middle of the 2 temperatures are 1 fluid here."""
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    config = _cold_start_config()
+    config.params.resume = config.outgas.h2_binodal = False
+    config.planet.fO2_source = 'from_O_budget'
+    elements = config.planet.elements
+    elements.O_mode, elements.O_seed_at, elements.O_seed_T = 'ic_chemistry', 'reference', T_seed
+    hf_row = ZeroHelpfileRow() | _surface_pressure_hf_row()
+    T_mix = 0.5 * (T_seed + hf_row['T_magma'])
+    flags = []
+
+    def solve(target, opts, **kwargs):
+        flags.append(int(opts['T_magma'] > T_mix))
+        return {'O_kg_total': 7e21, 'O_res': 0.0, 'fO2_shift_derived': 4.0} | {
+            'H2_miscible': flags[-1],
+            'P_surf': 2.5e4,
+        }
+
+    logged = _miscible_run(caplog, config, hf_row, solve, initial=True)
+    assert flags == [1 - flag, 1 - flag, flag]  # seed, its check, the start row
+    assert (hf_row['H2_miscible'], len(logged)) == (flag, warnings)
 
 
 # -----------------------------------------------------------------------
