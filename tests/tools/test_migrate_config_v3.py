@@ -87,13 +87,16 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
 
-def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
+def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsys):
     """Dotted keys and inline tables are refused, since a pin there would change other keys.
 
     tomlkit adds a new table after dotted keys, which moves them into it, and
     cannot add a sub-table to an inline table. The tool reads its own output
-    back and refuses when anything but the version and the pins changed.
+    back and refuses when anything but the version and the pins changed. The message
+    names each table that a pin goes into.
     """
+    tables = {path.rpartition('.')[0] for path in mig.pins_from('3.0')}
+    assert {'outgas', 'atmos_clim.agni', 'escape.zephyrus'} < tables
     for name, text in (
         (
             'dotted',
@@ -105,6 +108,8 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
         out = tmp_path / f'{name}.out.toml'
         assert mig.main([str(src), '-o', str(out)]) == 1, name
         assert not out.exists(), name
+        hint = re.search(r'Write (.*) as \[section\] tables', capsys.readouterr().err)
+        assert set(hint[1].split(', ')) == tables
     assert mig.check('a = 1\n', 'a = 2\n') != []
 
 
@@ -188,7 +193,11 @@ def test_the_steps_of_the_tool_match_the_loader():
         pins = mig.pins_from(old)
         assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
         assert pins['outgas.spherical_mass'] is False
-        assert not [path for path in pins if path not in str(excinfo.value)]
+        for path, value in pins.items():
+            text = {False: 'false', 1.0e-6: '1e-6'}.get(
+                value, f'"{value}"' if isinstance(value, str) else value
+            )
+            assert f'{path} = {text}' in str(excinfo.value)
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
 
@@ -394,6 +403,7 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('escape = 1', 'escape '),
         ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
         ('orbit = 1', 'orbit '),
+        ('outgas = 1', 'outgas '),
         ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
         ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
         ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),

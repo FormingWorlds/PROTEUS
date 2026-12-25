@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
-from proteus.atmos_clim.gas_shell import shell_mass_factor
+from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, shell_mass_factor
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.mass_factor import update_mass_factor
 from proteus.outgas.wrapper import run_outgassing
@@ -75,10 +75,10 @@ def _column(row):
     """Put the factor and the flag of the column above the row into it, as AGNI does."""
     p = np.geomspace(row['P_surf'] * 1e5, P_TOP, 300)
     p_over_rho = const_R * _temperature(p, p[0]) / row['atm_kg_per_mol']
-    row['atm_mass_factor'], extended = shell_mass_factor(
+    row['atm_mass_factor'], growth = shell_mass_factor(
         p, p_over_rho, row['R_int'], row['gravity'], R_HILL
     )
-    assert not extended
+    assert growth < EXTENDED_SLOPE
 
 
 def _solve(h_budget, spherical):
@@ -141,7 +141,8 @@ def test_chemistry_holds_the_gas_mass_of_the_shell(validation_plot):
 def test_run_starts_at_the_configured_fo2_of_the_shell(seed_at):
     """The first row has no column, so it seeds the oxygen for a flat layer. The init rows
     seed it again for the shell, which holds less gas pressure and here a fifth less oxygen.
-    The seed made last is then held. A start seed gives the configured offset of -2."""
+    The seed made last is then held. It gives the configured offset of -2, a reference seed
+    at the reference temperature above a molten mantle."""
     config = _config(spherical=True)
     config.params.resume = False
     config.planet.elements.O_mode = 'ic_chemistry'
@@ -157,6 +158,7 @@ def test_run_starts_at_the_configured_fo2_of_the_shell(seed_at):
         np.random.seed(1)
         run_outgassing({'output': '/tmp/test'}, config, row, initial=initial)
         assert row['O_kg_total'] == pytest.approx(row['O_kg_seed'], rel=1e-12)
+        assert row['T_O_seed'] == pytest.approx(T_GROUND if seed_at == 'start' else 2173.0)
         seeds.append(row['O_kg_seed'])
         offsets.append(row['fO2_shift_IW_derived'])
         _column(row)
@@ -164,16 +166,15 @@ def test_run_starts_at_the_configured_fo2_of_the_shell(seed_at):
     assert seeds[1] < 0.9 * seeds[0]
     assert seeds[2:4] == pytest.approx([seeds[1]] * 2, rel=1e-2)
     assert seeds[4:] == [seeds[3]] * 2
-    held = _solve_with(config, row, seeds[0])
-    assert abs(offsets[-1] - held) > 0.05  # what the seed of the flat layer would give
+    if seed_at == 'reference':
+        row |= {'T_magma': 2173.0, 'Phi_global': 1.0, 'M_mantle_liquid': row['M_mantle']}
+    found = []
+    for seed in (seeds[-1], seeds[0]):
+        held = row | {'O_kg_seed': seed, 'O_kg_total': seed}
+        np.random.seed(1)
+        run_outgassing({'output': '/tmp/test'}, config, held, initial=False)
+        found.append(held['fO2_shift_IW_derived'])
+    assert found[0] == pytest.approx(-2.0, abs=1e-2)
+    assert abs(found[1] + 2.0) > 0.05  # what the seed of the flat layer would give
     if seed_at == 'start':
         assert offsets[3:] == pytest.approx([-2.0] * 3, abs=1e-2)
-        assert abs(held + 2.0) > 0.05
-
-
-def _solve_with(config, row, seed):
-    """Offset from the iron-wüstite buffer [dex] of ``row`` with the oxygen budget ``seed``."""
-    row = row | {'O_kg_seed': seed, 'O_kg_total': seed}
-    np.random.seed(1)
-    run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
-    return row['fO2_shift_IW_derived']

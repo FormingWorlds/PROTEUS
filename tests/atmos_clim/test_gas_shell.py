@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
+from scipy.integrate import quad, solve_ivp
 
-from proteus.atmos_clim.gas_shell import agni_mass_factor, shell_mass_factor
+from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, agni_mass_factor, shell_mass_factor
 from proteus.utils.constants import const_G, const_R
 from tests.outgas.test_lid_seal import _assert_legend_clear
 
@@ -50,7 +50,13 @@ def one_temperature(lam: float, p_ground: float = 1e8, p_top: float = 1.0, n: in
     """Factor and flag of the source for a shell of one temperature under ``STRONG_G``."""
     p = np.geomspace(p_ground, p_top, n)
     p_over_rho = np.full(n, STRONG_G * R_EARTH / lam)
-    return shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    return shell(p, p_over_rho)
+
+
+def shell(p, p_over_rho, r_int=R_EARTH, gravity=STRONG_G, r_max=1e12):
+    """Factor of the source, and whether it grows with the radius of the top above the limit."""
+    factor, growth = shell_mass_factor(p, p_over_rho, r_int, gravity, r_max)
+    return factor, growth > EXTENDED_SLOPE
 
 
 def adiabat(p_ground: float, t_ground: float, t_top: float, mmw: float, kappa: float):
@@ -108,7 +114,7 @@ def test_thin_gas_follows_the_scale_height_and_not_the_pressure():
     factors = []
     for p_ground in (1e5, 1e3):
         p, p_over_rho = adiabat(p_ground, 1500.0, 1500.0, 0.04401, 0.2)
-        factors.append(shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0])
+        factors.append(shell(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0])
     h = const_R * 1500.0 / (0.04401 * G_EARTH * R_EARTH)
     assert factors == pytest.approx([1.0 + 4.0 * h + 20.0 * h**2] * 2, rel=1e-4)
     assert factors[0] - 1.0 > 0.018  # the flat layer is outside the tolerance
@@ -118,7 +124,7 @@ def test_thin_gas_follows_the_scale_height_and_not_the_pressure():
 def test_heavy_gas_layer_pulls_itself_below_the_flat_mass():
     """50,000 bar of CO2 on an Earth adds to the gravity, so the factor falls below 1."""
     p, p_over_rho = adiabat(5e9, 1500.0, 1500.0, 0.04401, 0.2)
-    factor, extended = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+    factor, extended = shell(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
     assert factor == pytest.approx(0.9965, abs=1e-3)
     assert not extended
     assert 1.0185 - factor > 0.02  # without the pull of the gas
@@ -129,9 +135,9 @@ def test_steam_adiabat_uses_the_temperature_of_each_level():
     """1000 bar of steam from 3000 K at the ground to 1000 K aloft: the cooler gas above
     holds less than a column that keeps the ground temperature."""
     p, p_over_rho = adiabat(1e8, 3000.0, 1000.0, 0.018015, 0.1627)
-    factor, _ = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+    factor, _ = shell(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
     assert factor == pytest.approx(1.0826, rel=1e-3)
-    hot, _ = shell_mass_factor(p, np.full(p.size, p_over_rho[0]), R_EARTH, G_EARTH, R_HILL)
+    hot, _ = shell(p, np.full(p.size, p_over_rho[0]), R_EARTH, G_EARTH, R_HILL)
     assert hot - factor > 0.01
 
 
@@ -151,14 +157,14 @@ def test_flag_marks_a_mass_that_follows_the_end_of_the_shell():
     """A shell cut at 1.6 radii by the Hill sphere holds less than the whole one; the flag
     is on only when the gas there still adds more than 1 % per e-fold of the radius."""
     p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 12.0)
-    cut, flag_cut = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1.6 * R_EARTH)
-    whole, flag_whole = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    cut, flag_cut = shell(p, p_over_rho, R_EARTH, STRONG_G, 1.6 * R_EARTH)
+    whole, flag_whole = shell(p, p_over_rho)
     # At 1.6 radii the pressure is down by x = 12 (1 - 1/1.6) = 4.5 e-folds
     expected = quad(lambda x: (1.0 - x / 12.0) ** -4 * np.exp(-x), 0.0, 4.5)[0]
     assert cut == pytest.approx(expected, rel=1e-4)
     assert whole - cut > 0.05
     assert flag_cut and flag_whole
-    cold, flag_cold = shell_mass_factor(p, p_over_rho / 10.0, R_EARTH, STRONG_G, 1.6 * R_EARTH)
+    cold, flag_cold = shell(p, p_over_rho / 10.0, R_EARTH, STRONG_G, 1.6 * R_EARTH)
     assert cold == pytest.approx(exact_factor(120.0), rel=1e-4) and not flag_cold
 
 
@@ -169,40 +175,83 @@ def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     assert one_temperature(3.0) == one_temperature(3.999) == (1.0, True)
     p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 90.0)
     for r_max in (0.5 * R_EARTH, R_EARTH, float('nan')):
-        assert shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
-    bound, flag = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+        assert shell(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
+    bound, flag = shell(p, p_over_rho)
     assert bound > 1.04 and not flag
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('lam', [4.0, 4.0001, 4.001, 4.01, 4.1, 5.0])
+@pytest.mark.parametrize('lam', [4.0, 4.05, 4.2, 4.5, 5.0])
 def test_barely_bound_gas_gets_the_flag(lam):
-    """At 4 scale heights per radius the bound shell has no thickness and holds almost no gas.
-    Its factor near 0 would multiply the pressure by up to 1e4, so the column has the flag."""
+    """At 4 scale heights per radius the bound shell has no thickness, and just above it holds
+    almost no gas. Its factor would raise the pressure up to 100 times, so it has the flag."""
     factor, extended = one_temperature(lam)
     assert extended
-    assert 0.0 < factor <= 1.0
+    # Without any thickness there is no record; the flat mass 1 is not the mass of the shell
+    assert factor == pytest.approx(exact_factor(lam) if lam > 4.0 else 1.0, rel=1e-3)
+    assert factor < 0.94 or lam == 4.0
+
+
+def ode_factor(p, p_over_rho, r_int, gravity):
+    """Factor of the shell up to 4 scale heights per radius by an adaptive solver of the 2
+    balance equations, level by level, apart from the source."""
+    mass = gravity * r_int**2 / const_G
+    efolds, state = np.log(p[0] / p), [1.0, 0.0]
+    x = np.r_[efolds, efolds[-1] + np.arange(1.0, 21.0)]
+    total = 0.0
+    for lower, upper in zip(x[:-1], x[1:]):
+
+        def slope(v, y):
+            enclosed = mass + y[1]
+            ratio = np.interp(v, efolds, p_over_rho)
+            return [
+                -ratio * r_int / (const_G * enclosed),
+                4.0 * np.pi * r_int**4 * p[0] * np.exp(-v) / (const_G * enclosed * y[0] ** 4),
+            ]
+
+        def bound(v, y):  # radius over the scale height, less 4
+            ratio = np.interp(v, efolds, p_over_rho)
+            return const_G * (mass + y[1]) * y[0] / (r_int * ratio) - 4.0
+
+        path = solve_ivp(slope, (lower, upper), state, events=bound, rtol=1e-9, atol=1e-6)
+        if path.t_events[0].size:
+            total = path.y_events[0][-1][1]
+        state = path.y[:, -1]
+        if bound(upper, state) >= 0.0:
+            total = state[1]
+        if state[0] < 0.02:
+            break
+    return total / (4.0 * np.pi * r_int**2 * p[0] / gravity)
 
 
 @pytest.mark.physics_invariant
-def test_factor_holds_a_thin_warm_layer_between_two_steps():
-    """A layer of 0.08 e-folds with twice the scale height adds 0.7 % to the mass. The
-    integral must sample each level of the column and not step over it."""
-    x = np.unique(np.r_[np.linspace(0.0, 30.0, 61), 0.81, 0.85, 0.89])
-    warm = np.interp(x, [0.81, 0.85, 0.89], [1.0, 2.0, 1.0])
-    p_over_rho = STRONG_G * R_EARTH / 17.0 * warm
-    factor, _ = shell_mass_factor(1e8 * np.exp(-x), p_over_rho, R_EARTH, STRONG_G, 1e12)
+@pytest.mark.parametrize('centre', [0.3, 0.833, 1.21, 2.0])
+@pytest.mark.parametrize('width', [0.02, 0.08, 0.5])
+def test_factor_holds_a_thin_warm_layer_at_any_level(centre, width):
+    """A layer of 0.02 to 0.5 e-folds with twice the scale height lifts all gas above it. The
+    integral visits each level of the column, also the thin ones that AGNI has near the
+    ground, wherever they lie."""
+    knots = centre + width / 2.0 * np.array([-1.0, 0.0, 1.0])
+    x = np.unique(np.r_[np.linspace(0.0, 30.0, 61), knots])
+    p_over_rho = STRONG_G * R_EARTH / 17.0 * np.interp(x, knots, [1.0, 2.0, 1.0])
+    p = 1e8 * np.exp(-x)
+    factor, _ = shell(p, p_over_rho)
+    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, STRONG_G), rel=1e-4)
+    # The layer adds more than the tolerance to a column of one temperature
+    assert factor / one_temperature(17.0)[0] - 1.0 > 0.02 * width
 
-    def radius(v):  # ground radius over the radius, by the area under p/rho
-        inner = np.clip(v, 0.81, 0.89)
-        area = quad(lambda u: np.interp(u, [0.81, 0.85, 0.89], [0.0, 1.0, 0.0]), 0.81, inner)
-        return 1.0 - (v + area[0]) / 17.0
 
-    grid = np.linspace(0.0, 12.96, 4001)  # up to 4 scale heights per radius, at 17 / 4 radii
-    weight = np.array([radius(v) ** -4 for v in grid]) * np.exp(-grid)
-    assert factor == pytest.approx(np.trapezoid(weight, grid), rel=3e-4)
-    plain = one_temperature(17.0)[0]
-    assert factor / plain - 1.0 > 5e-3
+@pytest.mark.physics_invariant
+def test_narrow_bound_level_ends_the_shell():
+    """Loose gas around one cold level, 4.2 scale heights per radius there. The shell ends at
+    that level and holds the gas below it, more than twice the flat mass."""
+    x = np.array([0.0, 1.4, 1.51, 1.62, 18.0])
+    ratio = np.array([1 / 3.0, 1 / 3.0, 0.12, 1 / 3.0, 1 / 3.0])
+    p, p_over_rho = 1e8 * np.exp(-x), STRONG_G * R_EARTH * ratio
+    factor, extended = shell(p, p_over_rho)
+    assert extended
+    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, STRONG_G), rel=2e-3)
+    assert factor > 2.0
 
 
 @pytest.mark.physics_invariant
@@ -211,7 +260,7 @@ def test_dense_gas_near_the_ground_does_not_end_the_shell():
     above it is bound. The shell ends at its outermost bound level, not at the first loose one."""
     p = np.geomspace(1e10, 1.0, 200)
     p_over_rho = np.where(p > 1e9, STRONG_G * R_EARTH / 3.0, STRONG_G * R_EARTH / 100.0)
-    factor, extended = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, 1e12)
+    factor, extended = shell(p, p_over_rho)
     assert factor > 2.0
     assert not extended
 
@@ -229,7 +278,7 @@ def test_factor_is_finite_and_grows_with_temperature(lam, p_ground, gravity, rad
     more mass at the same pressure, and no column gets the value 0 that means no record."""
     p = np.geomspace(p_ground, 1e-5, 60)
     cool, hot = (
-        shell_mass_factor(p, np.full(60, gravity * radius / x), radius, gravity, 100 * radius)
+        shell(p, np.full(60, gravity * radius / x), radius, gravity, 100 * radius)
         for x in (lam, 0.9 * lam)
     )
     assert np.isfinite(cool[0]) and cool[0] > 0.0
@@ -266,7 +315,7 @@ def test_agni_column_gives_the_mass_of_its_own_density():
         atmos, row = agni_column(density_factor=density_factor)
         factor, extended = agni_mass_factor(atmos, row)
         p_over_rho = np.full(p.size, G_EARTH * R_EARTH / 60.0 / density_factor)
-        expected, _ = shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
+        expected, _ = shell(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)
         assert factor == pytest.approx(expected, rel=1e-6)
         assert extended == 0.0
     assert expected > 1.15  # against 1.07 at the ideal density
@@ -297,27 +346,29 @@ def test_agni_column_uses_the_state_of_each_level():
     factor, _ = agni_mass_factor(atmos, row)
     p = np.geomspace(1e8, 1.0, 2000)
 
-    def shell(p_over_rho):
-        return shell_mass_factor(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0]
+    def on_earth(p_over_rho):
+        return shell(p, p_over_rho, R_EARTH, G_EARTH, R_HILL)[0]
 
-    assert factor == pytest.approx(shell(const_R * temp(p) / mmw(p)), rel=2e-4)
+    assert factor == pytest.approx(on_earth(const_R * temp(p) / mmw(p)), rel=2e-4)
     for wrong in (
         temp(p[::-1]) / mmw(p[::-1]),
         temp(1e8) / mmw(p),
         temp(p) / mmw(1e8),
     ):
-        assert abs(shell(const_R * wrong) / factor - 1.0) > 5e-3
+        assert abs(on_earth(const_R * wrong) / factor - 1.0) > 5e-3
 
 
 @pytest.mark.parametrize('bad', [float('nan'), 0.0, -1.0], ids=['nan', 'zero', 'negative'])
-def test_column_with_a_density_that_is_no_density_keeps_the_row(bad, caplog):
-    """A density that is not positive and finite gives no mass. The row keeps the factor of
-    the last column, and the log names the cause."""
+@pytest.mark.parametrize('field', ['p', 'pl', 'tmp', 'tmpl', 'layer_ρ'])
+@pytest.mark.parametrize('level', [0, 20, -1], ids=['top', 'middle', 'ground'])
+def test_column_with_a_state_that_is_no_state_keeps_the_row(field, bad, level, caplog):
+    """A pressure, temperature or density that is not positive and finite gives no mass. The
+    row keeps the factor of the last column, and the log names the cause."""
     atmos, row = agni_column()
-    atmos.layer_ρ[20] = bad
+    getattr(atmos, field)[level] = bad
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
         assert agni_mass_factor(atmos, row) is None
-    assert 'density' in caplog.text
+    assert 'mass factor kept' in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -342,6 +393,13 @@ def test_water_on_the_ground_keeps_the_flat_mass():
     whole = agni_mass_factor(atmos, row)[0]
     assert whole == pytest.approx(1.0 + (gas - 1.0) / 270.0, rel=1e-12)
     assert 1.0 < whole < 1.001 < gas
+    # The flag follows the whole: 5 bar of gas that needs it adds nothing to 270 bar in all
+    atmos, row = agni_column(p_ground=5e5, lam=11.0)
+    assert agni_mass_factor(atmos, row)[1] == pytest.approx(1.0, abs=0.0)
+    row['P_surf'] = 270.0
+    factor, flag = agni_mass_factor(atmos, row)
+    assert flag == 0.0
+    assert factor - 1.0 == pytest.approx((exact_factor(11.0) - 1.0) / 54.0, rel=1e-2)
 
 
 @pytest.mark.physics_invariant
@@ -351,7 +409,9 @@ def test_flag_goes_off_only_well_below_the_limit_that_sets_it():
     seen = {}
     for lam in (14.0, 15.3, 17.0):
         atmos, row = agni_column(lam=lam)
-        seen[lam] = [agni_mass_factor(atmos, row | {'atm_extended': f})[1] for f in (0.0, 1.0)]
+        off, on = (agni_mass_factor(atmos, row | {'atm_extended': f}) for f in (0.0, 1.0))
+        assert off[0] == on[0]  # the recorded factor does not depend on the last flag
+        seen[lam] = [off[1], on[1]]
     assert seen == {14.0: [1.0, 1.0], 15.3: [0.0, 1.0], 17.0: [0.0, 0.0]}
 
 
