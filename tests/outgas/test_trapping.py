@@ -204,6 +204,7 @@ def _drainage_config():
     config = _config(
         trap_phi_min=0.01,
         trap_mush_log10visc=-1.0,
+        trap_mixing=False,
         trap_n_front_min=3,
         trap_max_front_fraction=1.0,
     )
