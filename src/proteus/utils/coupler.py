@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import glob
+import inspect
 import io
 import json
 import logging
@@ -40,9 +41,11 @@ from proteus.utils.constants import (
     vol_list,
 )
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
+    netcdf_digest,
     parse_subyear_time,
     safe_rm,
 )
@@ -2263,24 +2266,35 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
-# Lines the check child prints once netCDF4 is imported and once the file opened and closed,
+# Lines the check child prints once netCDF4 is imported and once the file opened, read and closed,
 # its exit code when netCDF4 rejects the content, and the time it may take [s].
 _PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
 _PROBE_OPENED = 'snapshot check: file opened'
 _PROBE_UNREADABLE = 3
 _PROBE_TIMEOUT = 120
 _NETCDF_PROBE = (
-    'import sys\n'
+    'import hashlib, sys\n'
+    'import numpy as np\n'
     'from netCDF4 import Dataset\n'
+    f'{inspect.getsource(netcdf_digest)}\n'
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
-    '    Dataset(sys.argv[1]).close()\n'
+    '    ds = Dataset(sys.argv[1])\n'
+    # netCDF4 raises AttributeError for an attribute that is in the file but cannot be read
+    '    try:\n'
+    f'        stored = [ds.getncattr(n) for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
+    '    except AttributeError as exc:\n'
+    '        raise ValueError(str(exc)) from exc\n'
+    '    if stored not in ([], [netcdf_digest(ds)]):\n'
+    "        raise ValueError('the values changed after the file was written')\n"
+    '    ds.close()\n'
     'except (OSError, RuntimeError, ValueError) as exc:\n'
     # a positive errno (permission, I/O; for a netCDF3 file also a damaged header), a path that
     # does not encode or a recursion error gives no answer: the resume stops
     '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
     " or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
+    "    print(f'{type(exc).__name__}: {exc}', file=sys.stderr)\n"
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
@@ -2308,17 +2322,19 @@ class SnapshotCheckError(RuntimeError):
 
 
 def _netcdf_readable(path: str) -> bool:
-    """Return True if ``path`` exists and opens as a valid netCDF file.
+    """Return True if ``path`` exists and holds a complete netCDF file.
 
-    A disk-full or killed write can leave a snapshot file truncated: it
-    exists on disk but raises when opened. This check lets the resume path
-    skip an incomplete snapshot and fall back to the last complete one.
+    A disk-full or killed write can leave a snapshot file truncated, and a fault of the file
+    system can replace a part of it by zeros. This check lets the resume path
+    skip such a snapshot and fall back to the last complete one.
 
     The file is opened in a separate Python process: on some truncated HDF5 files
     netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
-    Julia loaded, which would stop the resume that asked. The open reads the header
-    only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
-    netCDF3 classic file and a file of full length with lost data can still open. Such a
+    Julia loaded, which would stop the resume that asked. A truncated netCDF4 (HDF5) file
+    fails when it is opened. The child then reads every variable: a compressed one with lost
+    data raises, and all values must agree with the digest of the writer
+    (`netcdf_digest`). A file without a digest (an atmosphere file, a cut netCDF3 file or an
+    interior file of an earlier version) can still pass with lost uncompressed values. Such a
     file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
     time 0. For a row after t = 0 and below about 2.5 Gyr the resume then drops its row,
     deletes the readable other half and leaves the file under its name; above that the
@@ -2339,17 +2355,23 @@ def _netcdf_readable(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=1024)
+def _log_refusal(path: str, reason: str) -> None:
+    """Log why the content of a snapshot is refused; cached, so a repeated check logs it once."""
+    log.warning('Snapshot %s is damaged: %s', path, reason)
+
+
+@functools.lru_cache(maxsize=1024)
 def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int) -> bool:
-    """Open ``path`` in a child Python process; cached per file version.
+    """Read ``path`` in a child Python process; cached per file version.
 
     The version is the modification time, size, inode and status-change time, so a file
     rewritten in place or replaced is checked again. Exit 0 is readable and exit 3 (netCDF4
     rejected the content: an OSError with a negative or no errno, a RuntimeError or a
-    ValueError) unreadable. Any other exception, an OSError with a positive errno (a
+    ValueError, or its values do not match its digest) unreadable. Any other exception, an OSError with a positive errno (a
     permission or I/O error, and for a netCDF3 classic file also a damaged header), a path
     that does not encode and a RecursionError end the child with exit 1 and raise below. A
     child that crashes (`_CRASH_SIGNALS`, an HDF5 abort) is judged by the lines it printed:
-    after a clean open the file is readable, after the netCDF4 import only it is unreadable,
+    after a clean read the file is readable, after the netCDF4 import only it is unreadable,
     and before the import the check gives no answer. That case, a time-out, a child that
     does not start, a child stopped by another signal and any other exit raise
     `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
@@ -2374,18 +2396,22 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
         return True
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     if probe.returncode == _PROBE_UNREADABLE:
+        _log_refusal(path, lines[-1] if lines else 'no reason given')
         return False
     if -probe.returncode in _CRASH_SIGNALS:
         printed = probe.stdout.decode(errors='replace').splitlines()
-        if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
-            return _PROBE_OPENED in printed
+        if _PROBE_OPENED in printed:
+            return True
+        if _PROBE_IMPORTED in printed:
+            _log_refusal(path, f'reading it crashed (signal {-probe.returncode})')
+            return False
         raise SnapshotCheckError(
             f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
         )
     if probe.returncode < 0:
         raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
-    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     detail = f': {lines[-1]}' if lines else ''
     raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
 
@@ -2403,17 +2429,17 @@ def _json_snapshot(path: str) -> tuple[bool, object]:
     try:
         with open(path) as fh:
             return True, json.load(fh)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        _log_refusal(path, f'{type(exc).__name__}: {exc}')
         return False, None
     except OSError as exc:
         raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
 
 
 def _snapshot_readable(path: str) -> bool:
-    """Whether a snapshot file exists and opens as a complete file.
+    """Whether a snapshot file exists and reads as a complete file.
 
-    A disk-full or killed write can leave a snapshot truncated: it exists on
-    disk but raises when opened. NetCDF halves (interior ``_int.nc``,
+    A disk-full or killed write can leave a snapshot truncated. NetCDF halves (interior ``_int.nc``,
     atmosphere ``_atm.nc``) are validated with :func:`_netcdf_readable`;
     SPIDER's interior half (``.json``) is validated by a full ``json.load``,
     which fails on a partially written file. This lets the resume path skip

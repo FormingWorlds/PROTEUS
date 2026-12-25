@@ -1148,7 +1148,9 @@ class Proteus:
                 raise RuntimeError('Simulation is too short to be resumed')
 
             # Unpack the latest snapshots and the runtime files before choosing a
-            # resume point; the older snapshots stay in the archive.
+            # resume point; the older snapshots stay in the archive. The repair comes
+            # first: it needs the loose files of a stopped append.
+            archive.repair(self.directories['output/data'])
             archive.extract_latest(self.directories['output/data'])
             self._require_paleos_tables()
 

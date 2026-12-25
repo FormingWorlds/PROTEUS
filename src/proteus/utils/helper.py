@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import glob
+import hashlib
 import itertools
 import logging
 import math
@@ -609,6 +610,40 @@ def atomic_target(path: str):
             _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
     finally:
         safe_rm(partial)
+
+
+# Attribute of a snapshot file that holds the digest of its variables.
+NETCDF_DIGEST = 'content_sha256'
+
+
+def netcdf_digest(ds) -> str:
+    """SHA-256 of the names, types, shapes and stored values of all variables of ``ds``.
+
+    The writers of the interior and orbit files store it as the attribute `NETCDF_DIGEST` after their last variable,
+    because a file that keeps its numbers uncompressed opens and reads without an error when
+    some of them became zeros. The check of a resume runs the source of this function in its
+    child process, so the function uses only ``hashlib`` and ``np`` beside the builtins.
+
+    Parameters
+    ----------
+    ds : netCDF4.Dataset
+        Open file. Its variables then return their stored values, without a mask or scaling.
+
+    Returns
+    -------
+    str
+        Hexadecimal digest.
+    """
+    ds.set_auto_maskandscale(False)
+    ds.set_auto_chartostring(False)
+    digest = hashlib.sha256()
+    for name, var in sorted(ds.variables.items()):
+        values = np.asarray(var[...])
+        digest.update(repr((name, values.dtype.str, values.shape)).encode())
+        # text of variable length comes as Python objects, which have no stored bytes
+        text = values.dtype.hasobject
+        digest.update(repr(values.tolist()).encode() if text else values.tobytes())
+    return digest.hexdigest()
 
 
 STATUS_COMMENTS = {

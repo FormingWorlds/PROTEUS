@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -17,13 +18,22 @@ from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
 from proteus.utils.constants import M_earth, R_earth
 from proteus.utils.coupler import SnapshotCheckError, select_resumable_snapshot
-from proteus.utils.helper import format_subyear_time
+from proteus.utils.helper import NETCDF_DIGEST, format_subyear_time, netcdf_digest
 
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.timeout(30),
     pytest.mark.usefixtures('snapshot_hansen_limits'),
 ]
+
+
+@contextlib.contextmanager
+def _edited(path):
+    """Change a snapshot by hand and store the digest of the new values, so that the file
+    passes the check and the reader itself meets the change."""
+    with nc.Dataset(path, 'a') as ds:
+        yield ds
+        ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def _case(model='ps1d_evec'):
@@ -127,10 +137,10 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
         elif reason == 'wrong model':
             orbit.module = 'obliqua'
         elif reason in ('bad spectrum', 'bad heat'):
-            with nc.Dataset(path, 'a') as ds:
+            with _edited(path) as ds:
                 ds['satellite_imag' if reason == 'bad spectrum' else 'tides'][0] = np.nan
         elif reason == 'masked heat':
-            with nc.Dataset(path, 'a') as ds:
+            with _edited(path) as ds:
                 ds['tides'][0] = np.ma.masked
                 assert np.ma.is_masked(ds['tides'][:])
     cells = 3 if reason == 'grid' else interior.nlev_s
@@ -138,7 +148,9 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
     result = restore_orbit(orbit, tmp_path, row, target)
     assert vars(target) == {'nlev_s': cells}
     assert result == Tides_t(needs_response=True)
-    assert len(caplog.records) == 1
+    assert sum('Cannot restore' in r.message for r in caplog.records) == 1
+    assert len(caplog.records) == (2 if reason == 'truncated' else 1)
+    assert ('is damaged' in caplog.text) == (reason == 'truncated')
     if reason == 'masked heat':
         assert 'bad orbit field tides' in caplog.text
     assert 'approximate' in caplog.text and 'tides_recent.dat' in caplog.text
@@ -182,7 +194,7 @@ def test_invalid_evection_controller_requires_fresh_spectra(tmp_path, caplog, ke
         tides.resonance_state['hist_d_a_rel'] = value
     save_orbit(orbit, tmp_path, row, tides, interior)
     if key != 'history':
-        with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+        with _edited(next(tmp_path.glob('*_orbit.nc'))) as ds:
             ds.setncattr(key, value)
     target = SimpleNamespace(nlev_s=2)
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
@@ -458,7 +470,7 @@ def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, modes, dtype):
     """Require signed indices and at least one mode that supplies planar torque."""
     orbit, row, tides, interior = _case('ps1d')
     save_orbit(orbit, tmp_path, row, tides, interior)
-    with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+    with _edited(next(tmp_path.glob('*_orbit.nc'))) as ds:
         ds.renameVariable('nmk', 'old')
         ds.createVariable('nmk', dtype, ('mode', 'index'))[:] = modes
     target = SimpleNamespace(nlev_s=2)
@@ -590,6 +602,7 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
             'eccentricity',
             'axial_period',
             'dt_yr',
+            NETCDF_DIGEST,
         }
     archive.create(str(tmp_path))
     assert not path.exists()
@@ -629,7 +642,7 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
         path = tmp_path / '12p250_orbit.nc'
         assert path.is_file()
         if bad in ('model', 'module'):
-            with nc.Dataset(path, 'a') as ds:
+            with _edited(path) as ds:
                 ds.setncattr(bad, 'ps1d' if bad == 'model' else 'obliqua')
         elif bad in row:
             row[bad] = np.nextafter(row[bad], np.inf)
@@ -689,7 +702,7 @@ def test_integrated_coordinates_must_be_finite(tmp_path, caplog, model, field, v
     assert caplog.records[0].levelname == 'WARNING'
     caplog.clear()
     damaged = good.rename(path)
-    with nc.Dataset(damaged, 'a') as ds:
+    with _edited(damaged) as ds:
         ds.setncattr(field, value)
     target = SimpleNamespace(nlev_s=2)
     if field.startswith('eccentricity'):

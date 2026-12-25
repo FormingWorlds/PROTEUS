@@ -235,13 +235,15 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The complete files in the archive are not changed. When an earlier stop cut the archive while the run added files to it, the resume first [removes the cut end](troubleshooting.md#resume-stops-the-archive-lost-data): the files of a stopped append are still in `data/`. When the cut file is not there, for example in a copy of the run folder that was not complete, the resume stops and does not change the archive. Archiving skips a file whose archived copy has the same size and modification time.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 
 ```console
 proteus extract-archives -c [cfgfile]
 ```
+
+This deletes the archive after the unpack, so do not use it on a run that is still active. The archive stays when it can hold a file that was not unpacked.
 
 This is reversible. To pack the data files back into `.tar` archives:
 

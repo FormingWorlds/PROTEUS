@@ -67,8 +67,10 @@ from proteus.utils.data import (
 )
 from proteus.utils.helper import MissingDataError, energetics_eos_key, generates_paleos_tables
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     atomic_target,
     format_subyear_time,
+    netcdf_digest,
     parse_subyear_time,
     snapshot_path_for_time,
 )
@@ -3438,6 +3440,8 @@ class AragogRunner:
             if t_shell is not None and np.all(np.isfinite(t_shell)):
                 ds.createDimension('shell', len(t_shell))
                 _add('core_T_shell_state', t_shell, 'shell', 'K')
+
+            ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
 
 
 def earlier_snapshot_exists(output_dir: str, time: float) -> bool:
