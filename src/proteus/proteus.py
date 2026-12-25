@@ -1200,8 +1200,8 @@ class Proteus:
             )
             log.info('')
 
-            # Check if the planet is desiccated
-            self.desiccated = check_desiccation(self.config, self.hf_row)
+            # The check can differ at this row: without an atmosphere the mass threshold is lower.
+            self.desiccated = self.hf_row.get('desiccated') == 1.0
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.
@@ -1575,6 +1575,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['desiccated'] = float(self.desiccated)
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             try:
                 if self.desiccated:

@@ -70,6 +70,23 @@ def test_update_wtg_surf_closed_form_at_unit_inputs():
 
 
 @pytest.mark.physics_invariant
+def test_update_wtg_surf_is_0_without_gas_and_grows_with_a_lighter_gas():
+    """Without gas (mean molar mass 0) there is no pressure wave to spread heat, so the
+    parameter is 0 and the run goes on. With gas it follows the inverse square root of the
+    molar mass, and a NaN molar mass stays visible."""
+    row = {'axial_period': 86400.0, 'T_surf': 300.0, 'R_int': 6.371e6}
+
+    def wtg(mmw):
+        hf_row = row | {'atm_kg_per_mol': mmw}
+        atmos_wrapper.update_wtg_surf(hf_row)
+        return hf_row['wtg_surf']
+
+    assert wtg(0.0) == 0.0
+    assert wtg(0.002) == pytest.approx(4.0 * wtg(0.032), rel=1e-12) and wtg(0.032) > 0.0
+    assert math.isnan(wtg(float('nan')))
+
+
+@pytest.mark.physics_invariant
 def test_update_wtg_surf_scales_inversely_with_planet_rotation_rate():
     """A slower-rotating planet (larger axial_period -> smaller omega)
     has a LARGER wtg_surf, because the WTG approximation is more valid

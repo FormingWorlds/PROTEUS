@@ -30,6 +30,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import _MODEL_CACHE, NOBLE_MOL_FLOOR  # noqa: E402
+from proteus.outgas.common import RETURN_FACTOR  # noqa: E402
 from proteus.utils.constants import noble_gases, vol_list  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import FIELDS as _FIELDS  # noqa: E402
@@ -169,10 +170,12 @@ _TOTALS = st.sampled_from(
 def test_o2_only_network_exactly_when_no_budget_is_above_the_threshold(
     totals, noble, noble_mol, t_magma, shift
 ):
-    """The network is O2 alone, with no mass constraint, exactly when no H, C, N or S
-    total exceeds mass_thresh and no noble gas is above the mole floor; the O2 target is
-    CALLIOPE's IW at the temperature clamped at T_floor plus the shift."""
+    """After a row with a gas of each element, the network is O2 alone, with no mass
+    constraint, exactly when no H, C, N or S total exceeds mass_thresh and no noble gas is above
+    the mole floor; the O2 target is CALLIOPE's IW at the temperature clamped at T_floor plus
+    the shift."""
     hf_row = make_row(t_magma, **totals, **{noble: noble_mol * eval_gas_mmw(noble)})
+    hf_row.update({f'{gas}_bar': 1.0 for gas in ('H2O', 'CO2', 'N2', 'S2')})
     _MODEL_CACHE.clear()  # the autouse fixture clears once per test, not per example
     model = FakeModel()
     p_spy, k_spy = run(make_config(shift=shift), hf_row, model)
@@ -283,6 +286,7 @@ def test_noble_gases_left_alone_are_the_atmosphere(o_kg):
     assert {g: hf_row[f'{g}_kg_atm'] for g in kg} == kg
     assert np.isnan(hf_row['fO2_shift_IW_derived']) and hf_row['outgas_called'] == 0.0
     assert {e: hf_row[f'{e}_kg_total'] for e in 'HCNSO'} == left
+    assert {e: hf_row[f'{e}_kg_liquid'] for e in 'HCNSO'} == left
 
 
 @settings(max_examples=60, deadline=None, derandomize=True)
@@ -387,3 +391,71 @@ def test_noble_gases_alone_need_a_readable_planet(planet):
     with pytest.raises(ValueError, match=f'{next(iter(planet))} = .* not positive and finite'):
         run(make_config('from_O_budget'), hf_row, FakeModel(), initial=False)
     assert str(hf_row) == str(before)
+
+
+_BAND = 0.5 * (1.0 + RETURN_FACTOR)  # a mass between the 2 thresholds, over the threshold
+
+
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+@pytest.mark.parametrize(
+    ('last_bar', 'share', 'solved'),
+    [
+        (1.0, _BAND, True),
+        (1.0, 1.0, False),
+        (0.0, _BAND, False),
+        (0.0, RETURN_FACTOR, False),
+        (0.0, RETURN_FACTOR * 1.001, True),
+    ],
+)
+def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
+    source, last_bar, share, solved
+):
+    """N leaves the solve at the threshold and returns above ``RETURN_FACTOR`` times it. Trace O
+    beside H stays a constraint in both cases, also when the last row holds no gas of it."""
+    row = make_row(2200.0, H=1e12, N=share * _THRESH, O=5e7) | {
+        'N2_bar': last_bar,
+        'H2_bar': 1.0,
+        'M_atm': 1e12,
+    }
+    model = FakeModel()
+    _, k_spy = run(make_config(source), row, model)
+    assert model.solves == 1
+    trace = {'O'} if source == 'from_O_budget' else set()
+    expected = {'H'} | trace | ({'N'} if solved else set())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
+
+
+@pytest.mark.parametrize('share', [1.0, _BAND, RETURN_FACTOR])
+@pytest.mark.parametrize('he', [0.0, 10.0, _THRESH, 1.0e12])
+@pytest.mark.parametrize(
+    ('source', 'element'),
+    [('from_O_budget', 'H'), ('from_O_budget', 'O'), ('user_constant', 'H')],
+)
+def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(source, element, share, he):
+    """A remelt gives a planet with at most He in its atmosphere a mass at the threshold, between
+    the 2 thresholds, or at the higher one. Escape takes nothing from an atmosphere at or below the
+    threshold, so there the solve takes each mass above the threshold, as the desiccation check
+    counts it. Beside more He the element stays in the melt."""
+    row = make_row(2200.0, He=he) | {'O_kg_total': 5e7, 'M_atm': he}
+    row[f'{element}_kg_total'] = share * _THRESH
+    model = FakeModel()
+    _, k_spy = run(make_config(source), row, model)
+    budget, taken = source == 'from_O_budget', share > 1.0 and he <= _THRESH
+    assert model.solves == (taken or not budget)
+    if model.solves:
+        expected = ({element} if taken else set()) | ({'He'} if he else set())
+        expected |= {'O'} if budget else set()
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
+    elif he:
+        assert row[f'{element}_kg_liquid'] == row[f'{element}_kg_total'] == share * _THRESH
+
+
+def test_the_init_stage_has_one_threshold():
+    """The init stage solves the same start state again: a mass above the threshold takes part,
+    whatever the row held before. After the init stage the same row leaves the element out."""
+    row = make_row(2200.0, H=1e12, N=_BAND * _THRESH)
+    row |= {'N2_bar': 0.0, 'H2_bar': 1.0, 'M_atm': 1e12}
+    _, k_spy = run(make_config(), dict(row), FakeModel(), initial=True)
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'N'}
+    _, k_spy = run(make_config(), dict(row), FakeModel())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}

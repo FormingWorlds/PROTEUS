@@ -244,8 +244,9 @@ def test_the_stop_names_mass_thresh_when_it_is_below_the_trace_minimum(tmp_path)
 
     config = make_config('from_O_budget')
     config.outgas.mass_thresh = 1.0e5
+    row = _trace_row(5.0e4) | {'H2O_bar': 1.0e-3}  # O took part in the last solve
     with pytest.raises(OxygenTraceSpent) as err:
-        calc_surface_pressures_atmodeller({'output': str(tmp_path)}, config, _trace_row(5.0e4))
+        calc_surface_pressures_atmodeller({'output': str(tmp_path)}, config, row)
     assert (err.value.o_kg, err.value.o_min) == (5.0e4, 1.0e5)
 
 

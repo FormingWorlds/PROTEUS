@@ -40,6 +40,12 @@ def net_flux(config: Config, hf_row: dict, T_surf: float) -> float:
     return float(_fluxes(config, hf_row, T_surf)['fl_N'])
 
 
+def _scale_height(hf_row: dict, T_surf: float) -> float:
+    """Scale height [m] of the gas at ``T_surf`` [K]; 0 without gas, whose molar mass is 0."""
+    mmw = hf_row['atm_kg_per_mol']
+    return const_R * T_surf / (mmw * hf_row['gravity']) if mmw != 0.0 else 0.0
+
+
 # Run the dummy atmosphere module
 def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     # Gas composition for escape equal to surface composition
@@ -56,7 +62,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     if isinstance(fixed_flux, (int, float)) and fixed_flux > 0:
         log.info('Using fixed atmospheric flux: %.3e W/m2', fixed_flux)
         T_surf_atm = float(hf_row['T_magma'])
-        atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
+        atm_H = _scale_height(hf_row, T_surf_atm)
         R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
         # The dummy XUV level sits at the observed radius, limited to the Hill
         # radius; there is no profile to re-read pressure or temperature from.
@@ -137,7 +143,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         log.warning('    %g  ->  %g' % (fluxes['fl_N'], F_atm_lim))
 
     # Scale height used to calculate observed radius
-    atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
+    atm_H = _scale_height(hf_row, T_surf_atm)
     R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
 
     # Bond albedo - handle zero instellation case to avoid divide by zero

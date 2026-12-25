@@ -1047,6 +1047,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # zero is a planet with volatiles, which the next step checks
+        'desiccated',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
         # the escape-floor ledger: zero is no mass the floor removed
@@ -1138,7 +1140,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1452,6 +1454,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak

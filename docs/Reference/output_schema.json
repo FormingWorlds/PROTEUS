@@ -49,7 +49,7 @@
     {
       "name": "escape_dt_limit",
       "unit": "yr",
-      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "description": "upper limit on the next step from escape before the timestep floor, zero after a step without a loss",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [
@@ -23532,6 +23532,23 @@
       "consumers_possible": []
     },
     {
+      "name": "desiccated",
+      "unit": "1",
+      "description": "1 if the planet was desiccated in the step, else 0; a resumed run starts from it",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "outgas_called",
       "unit": "1",
       "description": "1 if an outgassing solve ran in the step, else 0",
@@ -31547,6 +31564,12 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/common.py",
+      "kind": "read",
+      "reason": "template <s>_bar",
+      "function": "solve_threshold"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",
