@@ -555,6 +555,21 @@ def test_repeated_step_without_a_table_gives_the_energy_of_the_orbit(monkeypatch
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt', [1e-2, 1.0])
+def test_weak_tide_heats_when_the_orbit_cannot_resolve_its_loss(monkeypatch, dt):
+    """The last digit of the semi-major axis holds 4e18 J, more than this tide dissipates in a
+    step. The heat of each step is the power of the tide over the step, which does not change
+    here, and not the rounded change of the orbit. Without a table the step always repeats."""
+    run = Run(monkeypatch, lambda sigma: 1e-6 * ocean(sigma), 1.5, 0.1)
+    run.response.return_value = None
+    call = tidal_power(run.interior.tides, LAYERS)
+    assert call * dt * secs_per_year < 1e18
+    for _ in range(3):
+        assert run.step(dt)[0] == pytest.approx(call, rel=1e-6)
+    assert abs(run.row['tidal_heat_owed']) < 1e-6 * run.given
+
+
+@pytest.mark.physics_invariant
 def test_repeat_without_an_accepted_substep_gives_no_heat(monkeypatch):
     """An orbit that does not move loses no energy, so the mantle takes none."""
     run = Run(monkeypatch, ocean, 1.5, 0.1)
