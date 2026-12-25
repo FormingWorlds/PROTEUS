@@ -97,7 +97,10 @@ def postproc_once(simdir: str, plot: bool = True):
     out['flux_surf(W/m2)'] = np.array(hf_all['F_int'])
     out['flux_OLR(W/m2)'] = np.array(hf_all['F_olr'])
     out['flux_ASR(W/m2)'] = (
-        np.array(hf_all['F_ins']) * config.orbit.s0_factor * (1 - config.atmos_clim.albedo_pl)
+        np.array(hf_all['F_ins'])
+        * config.orbit.s0_factor
+        * np.cos(np.radians(config.orbit.zenith_angle))
+        * (1 - config.atmos_clim.albedo_pl)
     )
 
     out['phi(vol_frac)'] = np.array(hf_all['Phi_global_vol'])
