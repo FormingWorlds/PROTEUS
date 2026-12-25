@@ -4770,19 +4770,20 @@ def test_a_resume_deletes_the_stellar_spectra_after_that_of_the_kept_row(
 
 @pytest.mark.unit
 def test_a_resume_keeps_the_spectra_up_to_that_of_the_row_at_any_time():
-    """For spectra at any times up to 1e10 yr, at least 0.01 yr apart, a resume from the row of
+    """For spectra at any times up to 1e10 yr, with a name each, a resume from the row of
     one of them keeps that file and each earlier one, and lists each later file. The names hold
     3 decimals, so the own file of the row can have a later time than the row."""
     pytest.importorskip('hypothesis')
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
-    steps = st.one_of(st.floats(0.01, 1.0), st.floats(0.01, 1e9))
+    steps = st.one_of(st.floats(0.0011, 1.0), st.floats(0.0011, 1e9))
 
     @settings(deadline=None, max_examples=50)
     @given(st.floats(0.0, 1e9), st.lists(steps, max_size=6), st.integers(0, 6))
     @example(884.6996, [0.01, 0.01], 1)
     @example(0.0005, [1.0], 0)  # the name rounds up by exactly half a unit
+    @example(0.0055, [0.0004], 0)  # 0.0055 has the name 0p005 and 0.0059 the name 0p006
     def check(start, gaps, i):
         """Write one file for each spectrum and resume from the row of number `i`."""
         times = np.cumsum([start, *gaps])

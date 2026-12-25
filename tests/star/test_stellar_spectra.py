@@ -372,6 +372,21 @@ def test_init_star_star_path_override_is_used(tmp_path, star_data):
 
 
 @pytest.mark.unit
+def test_a_refused_star_path_leaves_no_spectrum_of_today(tmp_path, star_data):
+    """A ``star_path`` that ends at 500 nm cannot set the level of the infrared light. The run
+    stops with status 23, and its folder holds no copy of the refused file."""
+    from proteus.star.wrapper import init_star
+
+    custom = tmp_path / 'short.txt'
+    _write_spectrum_file(custom, wl=(100.0, 500.0))
+    handler = _make_handler_for_init_star(tmp_path, spectrum_source=None, star_path=str(custom))
+    with pytest.raises(ValueError, match='ends at 500 nm'):
+        init_star(handler)
+    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '23'
+    assert not list((tmp_path / 'out' / 'data').glob('*.sflux'))
+
+
+@pytest.mark.unit
 def test_init_star_star_path_missing_raises(tmp_path, star_data):
     """A user-supplied ``star_path`` that does not exist on disk raises
     FileNotFoundError with a 'Custom stellar spectrum path' message,
