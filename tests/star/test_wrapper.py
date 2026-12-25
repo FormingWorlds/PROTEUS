@@ -399,77 +399,105 @@ def test_update_instellation_disabled_when_bol_scale_start_is_none():
     assert hf_row['bol_scale'] == pytest.approx(1.0)
 
 
+# Solar flux [W m-2], Bond albedo and black-body temperature [K] of the NASA
+# planetary fact sheets, https://nssdc.gsfc.nasa.gov/planetary/factsheet/
+FACT_SHEET = {
+    'Mercury': (9082.7, 0.068, 439.6),
+    'Venus': (2601.3, 0.77, 226.6),
+    'Earth': (1361.0, 0.294, 254.0),
+    'Mars': (586.2, 0.250, 209.8),
+}
+
+
+def _equilibrium_temperature(F_ins, albedo, **orbit):
+    """T_eqm [K] of the stellar step for a flux, a planet albedo and the ``orbit`` options."""
+    from types import SimpleNamespace
+
+    from proteus.config._orbit import Orbit
+    from proteus.star.wrapper import update_equilibrium_temperature
+
+    config = SimpleNamespace(orbit=Orbit(**orbit), atmos_clim=SimpleNamespace(albedo_pl=albedo))
+    # The first stellar step finds the row as it is made, with an albedo of 0.
+    hf_row = {'F_ins': F_ins, 'albedo_pl': 0.0}
+    update_equilibrium_temperature(hf_row, config)
+    return hf_row['T_eqm']
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form(validation_plot):
-    """T_eqm = ((1 - albedo) * S * s0_factor / sigma) ** 0.25.
+def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
+    """The default geometry gives the black-body temperatures of the NASA fact sheets.
 
-    Discriminating: at S = 1361 W/m^2 and albedo = 0.3 the closed-form
-    T_eqm is ~254 K. A regression to the wrong exponent (Stefan-
-    Boltzmann is T^4, not T^3 or T^5) would land at ~1613 K or ~84 K
-    respectively. Pin the value to 254 K with a clear tolerance and
-    add explicit exponent guards.
+    The fact sheets spread the absorbed starlight over the whole sphere, S (1 - A) / 4.
+    Without the cosine of the zenith angle each planet comes out 10.7 % too hot.
     """
-    from unittest.mock import MagicMock
-
-    from proteus.star.wrapper import update_equilibrium_temperature
     from proteus.utils.constants import const_sigma
 
-    config = MagicMock()
-    config.orbit.s0_factor = 0.25  # disk-averaged absorption factor
-    s_case, albedo, pin, tol = 1361.0, 0.3, 254.0, 2.0
+    def law(absorbed, factor=0.25, power=0.25):
+        return (absorbed * factor / const_sigma) ** power
 
-    def closed_form(flux, power=0.25):
-        return (flux * config.orbit.s0_factor * (1 - albedo) / const_sigma) ** power
-
-    hf_row = {
-        'F_ins': s_case,
-        'albedo_pl': albedo,
-    }
-    update_equilibrium_temperature(hf_row, config)
-    expected = closed_form(s_case)
-    assert hf_row['T_eqm'] == pytest.approx(expected, rel=1e-12)
-    # Closed-form value pin: ~254 K for Earth-like albedo + insolation.
-    assert hf_row['T_eqm'] == pytest.approx(pin, abs=tol)
-    # Exponent guard: T^4 -> ~254 K. T^3 would give ~1613 K; T^5
-    # would give ~84 K. Both are well outside any plausible tolerance.
-    wrong_cube_root = closed_form(s_case, 1.0 / 3.0)
-    wrong_fifth_root = closed_form(s_case, 1.0 / 5.0)
-    assert abs(hf_row['T_eqm'] - wrong_cube_root) > 50
-    assert abs(hf_row['T_eqm'] - wrong_fifth_root) > 50
+    for S, albedo, T_ref in FACT_SHEET.values():
+        T = _equilibrium_temperature(S, albedo)
+        assert T == pytest.approx(T_ref, abs=0.1)
+        # 48.19 degrees is arccos(2/3) to 2 decimals, so S/4 holds to 6e-6.
+        assert T == pytest.approx(law(S * (1 - albedo)), rel=5e-6)
+        assert abs(T - law(S * (1 - albedo), factor=0.375)) > 20.0
+        assert abs(T - law(S * (1 - albedo), power=0.2)) > 50.0
+    assert _equilibrium_temperature(1361.0, 0.3) == pytest.approx(254.6, abs=0.1)
 
     def figure():
         import matplotlib.pyplot as plt
 
-        flux = np.linspace(500.0, 3000.0, 51)
-        code = []
-        for f in flux:
-            row = {'F_ins': f, 'albedo_pl': albedo}
-            update_equilibrium_temperature(row, config)
-            code.append(row['T_eqm'])
+        S = np.linspace(200.0, 10000.0, 80)
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(flux, code, label='update_equilibrium_temperature')
-        ax.plot(
-            flux[::10],
-            closed_form(flux[::10]),
-            's',
-            mfc='none',
-            ms=9,
-            label='Closed form, 1/4 power',
-        )
-        ax.plot(flux, closed_form(flux, 1.0 / 3.0), '--', label='Cube root')
-        ax.plot(flux, closed_form(flux, 1.0 / 5.0), ':', label='Fifth root')
-        ax.plot([s_case], [pin], 'D', mfc='none', ms=10, label='254 K pin')
-        ax.plot([s_case], [hf_row['T_eqm']], 'o', zorder=3, label='Code at 1361 W m$^{-2}$')
-        ax.set_yscale('log')
-        ax.set_xlabel('Stellar flux at the planet [W m$^{-2}$]')
+        ax.plot(S, [_equilibrium_temperature(s, 0.0) for s in S], label='PROTEUS')
+        ax.plot(S, law(S, factor=0.375), '--', label='Without the cosine')
+        for (name, (flux, albedo, T_ref)), marker in zip(
+            FACT_SHEET.items(), 'sD^o', strict=True
+        ):
+            style = dict(marker=marker, ls='none', mfc='none', ms=9)
+            ax.plot([flux * (1 - albedo)], [T_ref], label=f'{name}, fact sheet', **style)
+        ax.set_xscale('log')
+        ax.set_xlabel('Stellar flux times (1 - albedo) [W m$^{-2}$]')
         ax.set_ylabel('$T_\\mathrm{eqm}$ [K]')
-        ax.set_ylim(50.0, 2e4)
-        ax.legend(fontsize=8, ncol=2, loc='upper left')
+        ax.legend(fontsize=8, loc='upper left')
         fig.tight_layout()
         return fig
 
     validation_plot(figure, 'star_wrapper_equilibrium_temperature')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'zenith_angle, s0_factor, expected',
+    [
+        # Flux absorbed at 1361 W m-2 and albedo 0.3: 952.7 s0 cos(angle) [W m-2]
+        (48.19, 0.375, 238.1735),
+        (0.0, 1.0, 952.7),
+        (54.74, 0.25, 137.4955),
+    ],
+)
+def test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs(
+    zenith_angle, s0_factor, expected
+):
+    """sigma T_eqm^4 is the stellar flux that the dummy atmosphere absorbs, for 3 geometries."""
+    from types import SimpleNamespace
+
+    from proteus.atmos_clim.dummy import _fluxes
+    from proteus.config._orbit import Orbit
+    from proteus.utils.constants import const_sigma
+
+    geometry = dict(zenith_angle=zenith_angle, s0_factor=s0_factor)
+    T = _equilibrium_temperature(1361.0, 0.3, **geometry)
+    config = SimpleNamespace(
+        orbit=Orbit(**geometry),
+        atmos_clim=SimpleNamespace(
+            surf_greyalbedo=0.0, dummy=SimpleNamespace(gamma=0.0), albedo_pl=0.3
+        ),
+    )
+    absorbed = _fluxes(config, {'F_ins': 1361.0, 'albedo_pl': 0.3}, 300.0)['fl_D_SW']
+    assert absorbed == pytest.approx(expected, rel=1e-6)
+    assert const_sigma * T**4 == pytest.approx(absorbed, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
