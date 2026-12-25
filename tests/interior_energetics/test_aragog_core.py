@@ -552,6 +552,62 @@ def test_a_resume_carries_the_core_from_the_geometry_of_its_snapshot():
     assert (interior_o._core_t_end, interior_o._core_budget_end) == (t_old, old)
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_waiting_update_leaves_the_core_on_the_earlier_structure_until_its_replay():
+    """The saved mesh of the earlier structure can lie beside the snapshot by less than the
+    1 m radius tolerance. The core is then carried onto that mesh with the central pressure of
+    the earlier structure, and 0.5 m moves its temperature by less than 1 mK. The central
+    pressure of the resumed row, 6 % higher, belongs to the replay alone: on the earlier mesh
+    it moves the core by 17 K and 7e28 J."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    solver, interior_o = _core_solver()
+    (r_cmb, p_cmb, p_cen), (_, _, p_cen_new) = GEOMETRY[:2]
+    t_core = 6053.74  # K, a liquid core
+    interior_o._frozen_core_r_cmb, interior_o._frozen_core_p_cmb = r_cmb, p_cmb
+    interior_o._frozen_core_rho_cen = float(solver._core_module_budget.profiles.rho_cen)
+    interior_o.aragog_solver, interior_o._last_T_core = None, t_core
+    interior_o._last_entropy = np.array([3100.0, 3050.0, 3000.0])
+    solver._n_stag, solver.initialize = 3, lambda: None
+    for name in ('dSdr_cmb', 'shell_temperature', 'entropy'):
+        setattr(solver, f'set_initial_{name}', lambda value: None)
+
+    def build(config, row, interior_o, outdir, mesh_file):
+        """Put the solver on the mesh copy, 0.5 m above the CMB of the snapshot."""
+        solver._r_basic_flat = np.array([r_cmb + 0.5, 3.5e6])
+        solver._P_basic_flat = np.array([p_cmb - 2.7e4, 1.0e11])  # 0.5 m of rock, rho g dr
+        solver._cache_bc_constants()
+        interior_o.aragog_solver = solver
+
+    config = MagicMock()
+    config.params.resume = True
+    config.interior_energetics.aragog.core_bc = 'core_module'
+    row = {'Time': 322.0, 'P_center': p_cen_new, 'M_core': 1.93e24}
+    earlier = {'R_int': 6.869e6, 'R_core': r_cmb, 'gravity': 8.29, 'core_density': 11574.0}
+    earlier.update(M_core=M_CORE, P_center=p_cen)
+    aragog = 'proteus.interior_energetics.aragog'
+    with (
+        patch(f'{aragog}.require_cvode'),
+        patch(f'{aragog}._maybe_log_solver_environment'),
+        patch(f'{aragog}.check_solver_buoyancy'),
+        patch(f'{aragog}.restore_lid_start'),
+        patch.object(AragogRunner, '_pending_structure_update', return_value=(earlier, 'x')),
+        patch.object(AragogRunner, 'setup_solver', side_effect=build),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_maybe_install_jax_cvode_factory'),
+        patch.object(AragogRunner, '_replay_structure_update') as replay,
+    ):
+        AragogRunner.setup_or_update_solver(config, row, interior_o, 100.0, {'output': 'run'})
+
+    assert solver._T_core_init == pytest.approx(t_core, abs=1.0e-2)
+    assert solver._T_core_init != t_core  # the carry ran
+    assert abs(interior_o._core_struct_booked) < 1.0e25  # J
+    assert interior_o._frozen_core_p_cen == p_cen
+    replay.assert_called_once()
+    assert replay.call_args.args[1]['P_center'] == p_cen_new
+
+
 def _fusion_budget(inner_core_mass):
     """Budget stand-in whose inner core mass [kg] is a function of the core temperature."""
     profiles = SimpleNamespace(enclosed_mass=lambda radius: radius, c_p=C_P)
