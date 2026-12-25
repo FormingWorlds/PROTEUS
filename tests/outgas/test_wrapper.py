@@ -1672,7 +1672,8 @@ def test_run_outgassing_from_O_budget_dispatches_to_calliope():
 def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
     """from_O_budget now has a runtime path for atmodeller too. The wrapper
     must forward to ``calc_surface_pressures_atmodeller`` without
-    raising, matching the calliope-backend dispatch behaviour.
+    raising, matching the calliope-backend dispatch behaviour. The H2 flag
+    that a CALLIOPE step left in the row belongs to that step, so it is 0.
 
     Discriminating: the mock confirms the call shape; a regression that
     re-introduced the runtime rejection would raise NotImplementedError
@@ -1685,7 +1686,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
     config.outgas.mass_thresh = 1e16
-    hf_row = {}
+    hf_row = {'H2_miscible': 1.0}
     for s in gas_list:
         hf_row[s + '_kg_atm'] = 0.0
         hf_row[s + '_vmr'] = 0.0
@@ -1702,6 +1703,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
             run_outgassing(dirs, config, hf_row, initial=False)
         mock_calc.assert_called_once_with(dirs, config, hf_row, initial=False)
         mock_calliope.assert_not_called()
+    assert hf_row['H2_miscible'] == 0.0
 
 
 @pytest.mark.unit
