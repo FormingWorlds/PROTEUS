@@ -537,9 +537,11 @@ class Proteus:
             or 'spider_eos_dir' not in dirs
         ):
             return
+        from proteus.interior_energetics.wrapper import interior_error_status
         from proteus.interior_struct.zalmoxis import generate_spider_tables
 
-        tables = generate_spider_tables(self.config, dirs['output'])
+        with interior_error_status(dirs):
+            tables = generate_spider_tables(self.config, dirs['output'])
         if tables is not None:
             dirs['spider_eos_dir'] = tables['eos_dir']
             dirs['spider_solidus_ps'] = tables['solidus_path']

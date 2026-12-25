@@ -1902,7 +1902,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         P_cmb_seed = float(hf_row.get('P_cmb', 0.0) or 0.0)
         if P_cmb_seed > 0.0:
             P_cmb_grid = P_cmb_seed * _ADIABAT_IC_PCMB_MARGIN
-            built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
+            with interior_error_status(dirs):
+                built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
             if built is not None:
                 adiabat_tfunc = built[0]
 
@@ -1923,6 +1924,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         #    path would have converged. SPIDER and non-liquidus_super runs take
         #    the linear-guess solve unchanged.
         with interior_error_status(dirs):
+            ok = False
             if adiabat_tfunc is not None:
                 spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
                     config,
@@ -1938,14 +1940,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                         i + 1,
                         max_iter,
                     )
-                    _cmb_radius, spider_mesh_file = zalmoxis_solver(
-                        config,
-                        outdir,
-                        hf_row,
-                        num_spider_nodes=num_spider_nodes,
-                        temperature_function=None,
-                    )
-            else:
+            if not ok:
                 _cmb_radius, spider_mesh_file = zalmoxis_solver(
                     config,
                     outdir,
@@ -1978,7 +1973,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     P_cmb_grid / 1e9,
                     P_cmb_grid_new / 1e9,
                 )
-                rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
+                with interior_error_status(dirs):
+                    rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
                 if rebuilt is not None:
                     adiabat_tfunc = rebuilt[0]
                     P_cmb_grid = P_cmb_grid_new
