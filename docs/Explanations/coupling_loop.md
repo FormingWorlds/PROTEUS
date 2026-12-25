@@ -98,9 +98,9 @@ upstream modules.
    separate, longer cadence controlled by `params.dt.starspec`. An impact
    also updates the spectrum if the distance used to scale it changes.
    Chemistry then reads the flux at the new orbit from the spectrum file.
-   The names of these files are whole model years, so after 2 impacts in the same model year
-   only the spectrum of the second stays on disk, and chemistry or a resume that reads the
-   spectrum of the first impact later gets the second one.
+   Each file is named after its whole model year. If 2 spectrum updates fall in the same
+   year, for example at 2 impacts, only the later file stays. Chemistry, or AGNI on a
+   resume, then reads the later spectrum for the earlier time.
    The helpfile stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at
@@ -509,11 +509,11 @@ A resume reads back the 2 counts, so each job of a chain keeps them.
 
 ### Time step on a carried row
 
-After the static and initial steps, a row that takes the fluxes of the last converged
-solve (`atm_fluxes_carried` = 1) prevents the adaptive controller from requesting growth. Where the controller would grow it, the next step
-keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time, or the time since the last giant impact) if that
-is larger. The step can still shrink.
+After the static and initial steps, the adaptive time step does not grow on a row that takes the
+fluxes of the last converged solve (`atm_fluxes_carried` = 1). Where the controller would grow it,
+the next step keeps the size of the previous step, or the time-step floor if that is larger. The
+floor is `params.dt.minimum` plus `params.dt.minimum_rel` times the model time. After a giant
+impact, this time counts from the impact. The step can still shrink.
 
 ### Energy-balance stop on a rejected row
 
