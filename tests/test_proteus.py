@@ -2894,6 +2894,7 @@ def test_an_atmosphere_that_never_converges_ends_with_status_22(
 
     cfg = _cfg()
     p = _make_deadlock_proteus(tmp_path)
+    cfg.interior_energetics = p.config.interior_energetics
     p.config, p.atmos_o, p.lockfile = cfg, Atmos_t(), str(tmp_path / 'keepalive')
     p.loops = {'total': 3, 'total_loops': 1000, 'total_min': 1}
     (tmp_path / 'keepalive').touch()

@@ -755,8 +755,9 @@ def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_column(tmp_path, then, no
 def test_a_rejected_solve_near_balance_does_not_end_the_run(tmp_path, prevent_warming):
     """Reject an apparent balance or a net heat gain after a failed AGNI solve.
 
-    With warming disabled, the top flux is at its floor of 1e-8 W m-2.
-    Tidal heat of 50 W m-2 puts the net loss outside the balance tolerance.
+    Without an earlier converged solve, the rejected one keeps its own flux. With warming
+    disabled, the top flux is at its floor of 1e-8 W m-2. Tidal heat of 50 W m-2 puts the
+    net loss outside the balance tolerance.
     """
     from proteus.utils.terminate import _check_radeqm
 
@@ -771,7 +772,6 @@ def test_a_rejected_solve_near_balance_does_not_end_the_run(tmp_path, prevent_wa
     )
     atmos_o = _atmos()
     hf_row = {**_row(), 'F_tidal': 50.0 if prevent_warming else 0.0, 'F_radio': 0.0}
-    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     for converged in (False, True):
         _run(atmos_o, hf_row, _solve(flux, converged=converged), tmp_path)
         assert hf_row['F_atm'] == pytest.approx(flux, rel=1e-12)
