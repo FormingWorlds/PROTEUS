@@ -561,6 +561,7 @@ class _FakeAtmosphere:
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
         self.tmp_magma = 1500.0
+        self.tmp_floor, self.tmp_ceiling = 1.0, 2.0e4
         # Cell-centre gravity, read at the XUV level
         self.g = [9.8]
         # Hill radius, used by hydrostatic integration to mark unbound layers
@@ -3551,39 +3552,120 @@ def test_skin_estimate_follows_the_conductance_of_the_row(
     assert set(atmos.tmp) == set(atmos.tmpl) == {atmos.tmp_surf}
 
 
-@pytest.mark.parametrize('success', [True, False])
-def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
-    """A refused retry ends the run as an atmosphere failure. A successful first attempt needs no
-    reset."""
-    status = MagicMock()
-    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', status)
+def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch):
+    """A successful first attempt needs no reset and keeps the last bit of the solver output."""
     atmos = _make_run_agni_atmos()
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
     fake = _ProfileAGNI()
     fake.setpt.isothermal_b = MagicMock(return_value=False)
     fake.solver = MagicMock()
-    fake.solver.solve_energy_b.return_value = success
+    fake.solver.solve_energy_b.return_value = True
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
-    args = (atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2)
-    if success:
-        # A first-attempt success must preserve even the last bit of the solver output.
-        atmos.tmp_surf = np.nextafter(atmos.tmp_surf, np.inf)
-        atmos.flux_tot[0] = np.nextafter(atmos.flux_tot[0], -np.inf)
-        expected = np.array([atmos.tmp_surf, *atmos.tmp, *atmos.flux_tot]).tobytes()
-        result, converged = agni_mod._solve_energy(*args)
-        assert converged
-        assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
-        fake.setpt.isothermal_b.assert_not_called()
-        status.assert_not_called()
-    else:
-        before = atmos.tmp_surf
-        with pytest.raises(RuntimeError, match='skin'):
-            agni_mod._solve_energy(*args)
-        assert atmos.tmp_surf == before
-        fake.setpt.isothermal_b.assert_called_once()
-        status.assert_called_once_with({'output': '/tmp'}, 22)
+    atmos.tmp_surf = np.nextafter(atmos.tmp_surf, np.inf)
+    atmos.flux_tot[0] = np.nextafter(atmos.flux_tot[0], -np.inf)
+    expected = np.array([atmos.tmp_surf, *atmos.tmp, *atmos.flux_tot]).tobytes()
+    result, converged = agni_mod._solve_energy(
+        atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2
+    )
+    assert converged
+    assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
+    fake.setpt.isothermal_b.assert_not_called()
     fake.solver.solve_energy_b.assert_called_once()
+
+
+def _first_skin_retry(atmos, accept):
+    """Run `_solve_energy` on the first loop with a solver that succeeds on attempt 2.
+
+    `accept` is the answer of AGNI to the isothermal profile. Returns the grey start option and
+    the start (surface, centres, edges) [K] of each attempt, and the calls of the status file.
+    """
+    grey, starts = [], []
+
+    def solve(a, **kwargs):
+        grey.append(kwargs['grey_start'])
+        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl)))
+        return len(starts) == 2
+
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=solve)
+    if not accept:
+        fake.setpt.isothermal_b = lambda *_: False
+    with (
+        patch.object(agni_mod, 'jl', SimpleNamespace(AGNI=fake)),
+        patch.object(agni_mod, 'sync_log_files', lambda *_: []),
+        patch.object(agni_mod, 'UpdateStatusfile') as status,
+    ):
+        _, success = agni_mod._solve_energy(
+            atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=2
+        )
+    assert success
+    return grey, starts, status.call_args_list
+
+
+@pytest.mark.parametrize(
+    'thickness, conductivity, limits, accept, estimate',
+    [
+        (1000.0, 2.0, (200.0, 2.0e4), True, 84.065),
+        (0.01, 2.0, (1.0, 1000.0), True, 1093.949),
+        (0.01, 0.0, (1.0, 2.0e4), True, 0.0),
+        (0.01, 2.0, (1.0, 2.0e4), False, 1093.949),
+    ],
+    ids=['below_the_floor', 'above_the_ceiling', 'no_conduction', 'refused_by_agni'],
+)
+def test_unusable_skin_estimate_gives_a_grey_start(
+    caplog, thickness, conductivity, limits, accept, estimate
+):
+    """A start temperature that AGNI cannot use leaves attempt 2 to the grey start of a fixed
+    surface: the run goes on, with 1 warning that names the inputs."""
+    atmos = _make_run_agni_atmos()
+    atmos.skin_d, atmos.skin_k = thickness, conductivity
+    atmos.tmp_floor, atmos.tmp_ceiling = limits
+    with caplog.at_level('WARNING', logger=agni_mod.log.name):
+        grey, starts, status = _first_skin_retry(atmos, accept)
+    assert grey == [False, True]
+    assert starts[1] == starts[0]
+    assert status == []
+    (record,) = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
+    assert record.levelname == 'WARNING'
+    message = record.getMessage()
+    for text in (f'{estimate:.3f} K', '1500.000 K', f'{thickness:g} m', f'{conductivity:g} W'):
+        assert text in message
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    magma=st.floats(1.0, 1.0e4),
+    thickness=st.floats(1.0e-4, 1.0e5),
+    conductivity=st.just(0.0) | st.floats(1.0e-3, 1.0e3),
+    floor=st.floats(1.0, 300.0),
+    ceiling=st.floats(500.0, 2.0e4),
+    accept=st.booleans(),
+)
+def test_skin_retry_starts_from_the_flux_balance_or_from_the_grey_start(
+    magma, thickness, conductivity, floor, ceiling, accept
+):
+    """Attempt 2 starts at the root of the flux balance when the root lies within the limits of
+    AGNI, and otherwise from the profile of attempt 1 with the grey start."""
+    atmos = _make_run_agni_atmos()
+    atmos.tmp_magma, atmos.skin_d, atmos.skin_k = magma, thickness, conductivity
+    atmos.tmp_floor, atmos.tmp_ceiling = floor, ceiling
+    (_, grey), (before, after), status = _first_skin_retry(atmos, accept)
+
+    def excess(t):
+        """Emission minus conduction [W m-2]; it rises with the temperature t [K]."""
+        return const_sigma * t**4 - conductivity / thickness * (magma - t)
+
+    assert status == []
+    if grey:
+        assert after == before
+        assert not accept or excess(floor) > 0 or excess(ceiling) < 0
+    else:
+        t, centres, edges = after
+        assert accept and floor <= t <= ceiling
+        assert excess(t * (1 - 1e-9)) < 0 < excess(t * (1 + 1e-9))
+        assert set(centres) == set(edges) == {t}
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
@@ -4015,6 +4097,7 @@ class _ProfileAtmosphere:
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0
         self.tmp_magma = 1500.0
+        self.tmp_floor, self.tmp_ceiling = 1.0, 2.0e4
         self.instellation = 1361.0
         self.albedo_b = 0.0
         self.transparent = False
