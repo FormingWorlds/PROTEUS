@@ -28,8 +28,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.interior_energetics.common import (
     Interior_t,
@@ -37,6 +35,10 @@ from proteus.interior_energetics.common import (
     melt_fraction_linear,
     solidification_radius,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 # Each test patches FWL_DATA and the import-time constant proteus.utils.data.FWL_DATA_DIR,
 # so no table read falls through to the real multi-gigabyte EOS data.
