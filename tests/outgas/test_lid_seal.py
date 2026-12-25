@@ -1065,6 +1065,26 @@ def test_a_trace_of_melt_under_the_lid_does_not_open_a_closed_seal(
     assert row['seal_delta'] == pytest.approx(thickness, rel=1e-12)
 
 
+@pytest.mark.parametrize(
+    ('sealed', 'phi_below', 'thickness'),
+    [(True, 0.2, 1.2e4), (True, 0.4, 3e3), (False, 0.2, 3e3)],
+    ids=['closed-20-percent', 'closed-40-percent', 'open-20-percent'],
+)
+def test_a_closed_seal_counts_the_mushy_cells_below_a_solid_top_cell(
+    sealed, phi_below, thickness
+):
+    """Below a solid top cell of 3 km a closed seal counts the cells under phi_open (0.35):
+    3 cells with 20 % melt keep it closed on 12 km, with 40 % it opens on 3 km. An open seal
+    counts the cells under phi_solid only, so 20 % melt leaves it open on 3 km."""
+    interior = _thin_mesh(4)
+    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    if sealed:
+        assert _step(row, interior, False)[0] is True
+    interior.phi[-4:-1] = phi_below
+    assert _step(row, interior, sealed)[0] is (thickness > 5e3)
+    assert row['seal_delta'] == pytest.approx(thickness, rel=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(('tau', 'dt'), [(1.0e4, 1.0e3), (3.0, 1.0e4)], ids=['part', 'drain'])
 def test_each_element_leaks_its_own_sealed_mass_off_the_stoichiometry(tau, dt):
