@@ -68,6 +68,7 @@ import click  # noqa: E402
 from proteus import Proteus  # noqa: E402
 from proteus import __version__ as proteus_version  # noqa: E402
 from proteus.config import UnknownConfigKeyError, read_config_object  # noqa: E402
+from proteus.proteus import failed_load_status  # noqa: E402
 from proteus.utils.data import download_sufficient_data  # noqa: E402
 from proteus.utils.helper import (  # noqa: E402
     get_proteus_dir,
@@ -252,7 +253,8 @@ def start(config_path: Path, resume: bool, offline: bool, deterministic: bool):
             'take effect. Numerical determinism is NOT pinned. Investigate.',
             fg='yellow',
         )
-    runner = Proteus(config_path=config_path)
+    with failed_load_status(config_path):
+        runner = Proteus(config_path=config_path)
     runner.start(resume=resume, offline=offline)
     exit_if_stopped()
 

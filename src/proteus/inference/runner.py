@@ -174,13 +174,15 @@ def handle_job(job: dict, run_simulation) -> dict:
 
 def serve(request_fd: int, reply_fd: int) -> None:
     """Serve simulation requests on the inherited pipes until they close."""
-    from proteus.proteus import Proteus
+    from proteus.proteus import Proteus, failed_load_status
     from proteus.utils.julia_env import exit_if_stopped, exit_on_sigterm
 
     exit_on_sigterm()
 
     def run_simulation(config_path: str) -> None:
-        Proteus(config_path=config_path).start(offline=True)
+        with failed_load_status(config_path):
+            run = Proteus(config_path=config_path)
+        run.start(offline=True)
 
     reply = os.fdopen(reply_fd, 'w')
     for line in os.fdopen(request_fd, 'r'):

@@ -663,8 +663,11 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
     check or error site cannot hide the stop. The new file replaces the old one in one
     rename, so a reader (a stop handler, the grid manager) always finds a status. A stop
     recorded during a write that `julia_env.sigterm_held` does not hold, whose exception a
-    finalizer dropped, is written as 25 after it.
+    finalizer dropped, is written as 25 after it. With ``dirs['keep_status']``, which a
+    command that postprocesses a run sets, nothing is written.
     """
+    if dirs.get('keep_status'):
+        return
     from proteus.utils import julia_env
 
     stopped = julia_env.STOP_SIGNAL is not None

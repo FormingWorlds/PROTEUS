@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import os
@@ -123,6 +124,32 @@ def _status_on_exit(start):
     return wrapper
 
 
+@contextlib.contextmanager
+def failed_load_status(config_path: Path | str):
+    """Record status 20 for a run to start when the block cannot load its config.
+
+    Only a caller that starts a run uses this: a command that reads a run leaves its status
+    alone. The output folder comes from the TOML text, because the config object is what
+    failed. A file that is not TOML, or that names no folder of its own, records nothing.
+    The error of the block goes on in every case.
+
+    Parameters
+    ----------
+    config_path : Path | str
+        Config file that the block loads.
+    """
+    try:
+        yield
+    except Exception:
+        from proteus.utils.coupler import get_proteus_directories
+
+        with contextlib.suppress(Exception):
+            outdir = read_config(config_path)['params']['out']['path']
+            if outdir.strip() not in ('', 'auto'):
+                UpdateStatusfile(get_proteus_directories(outdir), 20)
+        raise
+
+
 def _run_temp_dir(start):
     """Give ``start`` its own temporary folder as ``directories['temp']`` and remove it after.
 
@@ -195,17 +222,12 @@ _STRUCT_REF_KEYS = ('struct_ref_time', 'struct_ref_T_magma', 'struct_ref_Phi')
 class Proteus:
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
-        # collected here but reported further down: resolving the output
-        # directory needs a structured config, and the refusal is recorded in a
-        # status file under that directory.
+        # collected here but reported further down, with any other failure.
         self.config_path = config_path
 
         # The keys are checked before the config is structured, because a
         # misspelling is usually what makes a value fail validation and is the
-        # more useful of the two to report. This reads the raw TOML itself and
-        # structures it separately, rather than going through the checked
-        # loader, so that a refusal can still be recorded under the output
-        # directory named inside the file. It applies only when the path
+        # more useful of the two to report. It applies only when the path
         # resolves to a file: a caller that substitutes the loader supplies the
         # parsed config by other means and leaves nothing here to read.
         orphans: list[str] = []
@@ -230,9 +252,7 @@ class Proteus:
             # An unrecognised key is reported first because it is often what
             # made the rest of the file fail, but the other complaint is kept
             # alongside it: it may name a missing package or an unreadable
-            # path, which the key on its own does not explain. There is no
-            # output directory to record this in, since resolving one needs the
-            # config that just failed to structure.
+            # path, which the key on its own does not explain.
             if orphan_error:
                 raise UnknownConfigKeyError(
                     f'{orphan_error}\nLoading the file also reported:\n{exc}'
@@ -256,9 +276,7 @@ class Proteus:
                 ) from None
             raise
 
-        # Reject unrecognised keys now that the failure can be recorded.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
 
         # Helpfile variables for the current iteration
@@ -2040,8 +2058,13 @@ class Proteus:
         if len(hf_all) < 1:
             raise Exception('Simulation is too short to be postprocessed')
 
-        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is
-        result = self._postprocess_chemistry(hf_all, network_compiled)
+        # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is; its
+        # atmosphere solves must not change the status of the run
+        self.directories['keep_status'] = 'true'
+        try:
+            result = self._postprocess_chemistry(hf_all, network_compiled)
+        finally:
+            del self.directories['keep_status']
 
         # Refresh the chemistry plot
         if result is not None:

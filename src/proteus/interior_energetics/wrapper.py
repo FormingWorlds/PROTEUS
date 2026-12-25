@@ -1,6 +1,7 @@
 # Generic interior wrapper
 from __future__ import annotations
 
+import functools
 import gc
 import logging
 import os
@@ -33,8 +34,13 @@ from proteus.utils.constants import (
     noble_gases,
     vol_element_list,
 )
-from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
-from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.helper import (
+    MissingDataError,
+    ReadStatus,
+    UpdateStatusfile,
+    energetics_eos_key,
+)
+from proteus.utils.julia_env import exit_if_stopped, run_was_stopped
 from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
@@ -2663,6 +2669,32 @@ def lid_flux_provider(config, hf_row: dict):
     return lambda T: net_flux(config, hf_row, T)
 
 
+def _start_sets_status(exc: Exception) -> bool:
+    """Whether ``Proteus.start`` gives the status: missing data or a refused resume (20),
+    or a stopped run (25)."""
+    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    config_errors = (FileNotFoundError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError)
+    return isinstance(exc, config_errors) or run_was_stopped(exc)
+
+
+def _record_interior_error(run):
+    """Record status 21 (interior model) when ``run`` fails and wrote no error status itself."""
+
+    @functools.wraps(run)
+    def wrapper(dirs, *args, **kwargs):
+        try:
+            return run(dirs, *args, **kwargs)
+        except Exception as exc:
+            if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
+                UpdateStatusfile(dirs, 21)
+            raise
+
+    return wrapper
+
+
+@_record_interior_error
 def run_interior(
     dirs: dict,
     config: Config,

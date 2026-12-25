@@ -4753,6 +4753,7 @@ def _interior_errors():
         'missing file': (FileNotFoundError('no melting curve'), '20'),
         'missing table': (ZalmoxisMissingEOSFilesError('no table'), '20'),
         'refused resume': (ResumeSeparationLawError('another mesh'), '20'),
+        'own status': (RuntimeError('no escape rate'), '28'),
         'ctrl-c': (KeyboardInterrupt(), '25'),
     }
 
@@ -4760,13 +4761,18 @@ def _interior_errors():
 @pytest.mark.parametrize('case', list(_interior_errors()))
 def test_an_error_of_the_interior_step_records_status_21(monkeypatch, tmp_path, case):
     """An error that ends `proteus start` in the interior step leaves status 21 (interior
-    model). Missing data and a refused resume leave 20 (configuration), a stop leaves 25."""
+    model). Missing data and a refused resume leave 20 (configuration), a stop leaves 25, and
+    an error status that the step wrote itself stays."""
+    from proteus.utils.helper import UpdateStatusfile
+
     error, status = _interior_errors()[case]
     cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
     found = []
 
     def fail(*_args, **_kwargs):
         found.append((tmp_path / 'run' / 'status').read_text().splitlines()[0])
+        if case == 'own status':
+            UpdateStatusfile({'output': str(tmp_path / 'run')}, 28)
         raise error
 
     monkeypatch.setattr('proteus.interior_energetics.dummy.run_dummy_int', fail)

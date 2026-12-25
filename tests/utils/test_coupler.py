@@ -4234,7 +4234,8 @@ def test_update_plots_obliqua_module_calls_lovenumber_plot(monkeypatch, tmp_path
 
 @pytest.mark.unit
 def test_set_directories_errors_without_fwl_data(monkeypatch):
-    """Cover set_directories failure when FWL_DATA is absent."""
+    """Without FWL_DATA, set_directories raises and leaves the status of the run alone: a
+    command that reads a run calls it too."""
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='run1', logging='INFO')),
         atmos_clim=types.SimpleNamespace(module='dummy'),
@@ -4245,7 +4246,7 @@ def test_set_directories_errors_without_fwl_data(monkeypatch):
     with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
         with pytest.raises(EnvironmentError, match='FWL_DATA'):
             set_directories(cfg)
-        mock_update.assert_called_once()
+        mock_update.assert_not_called()
 
 
 @pytest.mark.unit
@@ -4269,7 +4270,7 @@ def test_set_directories_auto_path(monkeypatch):
 
 @pytest.mark.unit
 def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
-    """Cover set_directories AGNI/JANUS RAD_DIR required branch."""
+    """AGNI needs RAD_DIR: without it set_directories raises and writes no status."""
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='run2', logging='INFO')),
         atmos_clim=types.SimpleNamespace(module='agni'),
@@ -4281,7 +4282,7 @@ def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
     with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
         with pytest.raises(EnvironmentError, match='RAD_DIR'):
             set_directories(cfg)
-        mock_update.assert_called_once()
+        mock_update.assert_not_called()
 
 
 @pytest.mark.unit

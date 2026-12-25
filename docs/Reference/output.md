@@ -83,7 +83,17 @@ Only `ps1d_evec` uses the evection filter and the fine samples, so only its snap
 ## Status codes
 
 The `status` file contains a single integer followed by a human-readable
-description. The codes are:
+description. Only the process that runs the simulation writes it: `proteus start`,
+or a worker of an [inference](../How-to/inference.md). When a grid case ends without a
+final code, `proteus grid` or its Slurm job script writes 25 or 30 for it. Commands that
+read a run, such as `proteus plot` and `proteus offchem`, leave the file as it is.
+
+When the configuration of a `proteus start` does not load, the run gets code 20, also in
+the output folder of a completed run. The other files of that folder stay as they are. A
+configuration file that is not valid TOML, or that has `params.out.path = "auto"`, names no
+folder, so no status is written.
+
+The codes are:
 
 | Code | Meaning |
 |------|---------|
@@ -99,7 +109,7 @@ description. The codes are:
 | 17 | Completed: satellite escaped |
 | 18 | Completed: satellite disintegrated |
 | 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
-| 20 | Error: configuration |
+| 20 | Error: configuration, missing data, or an error without a code of its own |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |
 | 23 | Error: stellar module |

@@ -7802,3 +7802,77 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
         assert ds.dt_yr == pytest.approx(0.5)
         assert ds['planet_imag' if star else 'satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)
+
+
+@pytest.mark.unit
+def test_a_failed_load_records_status_20_only_in_a_named_folder(tmp_path):
+    """Over every type that `params.out.path` can have in a TOML file, or without the key,
+    the load error goes on unchanged, and status 20 goes to the folder that a text names. The
+    path 'auto' (a new folder per run), a blank text and any other type name no folder."""
+    import tomlkit
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.proteus import failed_load_status
+    from proteus.utils.coupler import get_proteus_directories
+
+    config = tmp_path / 'run.toml'
+    name = st.text(st.characters(codec='utf-8', exclude_categories=['Cc', 'Cs']))
+    other = st.one_of(st.booleans(), st.integers(-9, 9), st.floats(), st.lists(name))
+
+    @settings(max_examples=150, deadline=None)
+    @given(out=st.one_of(name, other).map(lambda v: {'path': v}) | st.just({}) | other)
+    @example(out={'path': 'auto'})
+    @example(out={'path': ' '})
+    @example(out={'path': '/data/run'})
+    @example(out={'path': True})
+    def check(out):
+        config.write_text(tomlkit.dumps({'params': {'out': out}}), encoding='utf-8')
+        error = ValueError('refused')
+        with patch('proteus.proteus.UpdateStatusfile') as write:
+            with pytest.raises(ValueError) as caught:
+                with failed_load_status(config):
+                    raise error
+        assert caught.value is error
+        path = out.get('path') if isinstance(out, dict) else None
+        named = isinstance(path, str) and path.strip() not in ('', 'auto')
+        assert [(c.args[0]['output'], c.args[1]) for c in write.call_args_list] == (
+            [(get_proteus_directories(path)['output'], 20)] if named else []
+        )
+
+    check()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('text', ['path = ', None], ids=['not-toml', 'no-file'])
+def test_a_failed_load_without_a_readable_config_keeps_its_error(tmp_path, text):
+    """A config file that is not TOML, or that is gone, names no folder: the error of the load
+    goes on and no status is written. A load that works writes none either."""
+    from proteus.proteus import failed_load_status
+
+    config = tmp_path / 'run.toml'
+    if text is not None:
+        config.write_text(text)
+    with patch('proteus.proteus.UpdateStatusfile') as write:
+        with pytest.raises(OSError, match='the load failed'):
+            with failed_load_status(config):
+                raise OSError('the load failed')
+        with failed_load_status(config):
+            loaded = True
+    write.assert_not_called()
+    assert loaded
+
+
+@pytest.mark.unit
+def test_a_failed_load_reports_its_own_error_when_the_status_cannot_be_written(tmp_path):
+    """An output folder that cannot be written does not hide why the config was refused."""
+    from proteus.proteus import failed_load_status
+
+    config = tmp_path / 'run.toml'
+    config.write_text(f'[params.out]\npath = "{tmp_path / "run"}"\n')
+    denied = PermissionError(13, 'read-only folder')
+    with patch('proteus.proteus.UpdateStatusfile', side_effect=denied) as write:
+        with pytest.raises(ValueError, match='mass_tot must be > 0'):
+            with failed_load_status(config):
+                raise ValueError('mass_tot must be > 0')
+    assert write.call_count == 1
