@@ -1606,7 +1606,8 @@ def test_volatiles_freeze_at_every_melt_fraction_at_which_the_run_stops(tmp_path
             interior_o=None,
         )
         Proteus._check_crystallization(run)
-        assert run.crystallized is _check_solid(run) is (phi <= phi_crit)
+        assert run.crystallized is (phi <= phi_crit)
+        assert _check_solid(run) is (phi <= phi_crit)
 
     check()
 
