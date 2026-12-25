@@ -4378,7 +4378,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
         (tables / f'{name}_P-S.dat').write_text('x')
     restored = {}
     history = _make_hf_df()
-    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0]
+    history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0, 0.0]
 
     def select(_output_dir, hf_all, **_kwargs):
         return hf_all.iloc[:5].copy(), [500.0]
