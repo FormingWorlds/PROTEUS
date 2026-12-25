@@ -2175,15 +2175,6 @@ def _make_fwl_data(monkeypatch, tmp_path):
     monkeypatch.setenv('FWL_DATA', str(fwl))
 
 
-def _agni_clone_may_move(monkeypatch):
-    """Let ``update-all`` treat the empty ``AGNI/`` stand-in of a test as a clone it may move.
-
-    The git checks of ``_agni_update_blocker`` have their own tests on real
-    clones; here every subprocess is stubbed.
-    """
-    monkeypatch.setattr(cli, '_agni_update_blocker', lambda agni_dir: None)
-
-
 @pytest.mark.unit
 def test_install_all_aborts_on_low_disk(monkeypatch, tmp_path):
     """``install-all`` exits non-zero when free disk is below the 5 GB threshold."""
@@ -2265,7 +2256,6 @@ def _export_env_site(monkeypatch, tmp_path, conda_prefix):
     fastchem.mkdir(parents=True)
     (fastchem / 'fastchem').write_text('#!/bin/sh\n')
     (fastchem / 'fastchem').chmod(0o755)
-    _agni_clone_may_move(monkeypatch)
     calls = []
 
     def fake_subprocess_run(cmd, **kwargs):
@@ -2531,17 +2521,12 @@ def test_install_vars_record_fc_dir_only_for_a_built_fastchem(
 
 @pytest.mark.unit
 @pytest.mark.parametrize('command', ['install-all', 'update-all'])
-def test_export_env_records_the_rad_dir_set_when_the_root_folder_has_no_build(
-    monkeypatch, tmp_path, command
-):
-    """A socrates folder of the root without bin/radlib.a gives way to a RAD_DIR set to a build.
-
-    That folder is what a failed build or a clone without a build leaves. Recording it
-    would override the valid RAD_DIR at each activation of the env; the RAD_DIR of the
-    process stays as it was.
-    """
+@pytest.mark.parametrize('built_here', [False, True], ids=['no local build', 'both built'])
+def test_export_env_prefers_a_built_rad_dir(monkeypatch, tmp_path, command, built_here):
+    """Keep the user's SOCRATES build even when the PROTEUS folder also holds one."""
     _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
-    shutil.rmtree(tmp_path / 'socrates' / 'bin')
+    if not built_here:
+        shutil.rmtree(tmp_path / 'socrates' / 'bin')
     own = _built_socrates(tmp_path / 'elsewhere' / 'socrates')
     monkeypatch.setenv('RAD_DIR', str(own))
     res = runner.invoke(cli.cli, [command, '--export-env'])
@@ -2553,6 +2538,89 @@ def test_export_env_records_the_rad_dir_set_when_the_root_folder_has_no_build(
     assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={own}']
     assert os.environ['RAD_DIR'] == str(own)
     assert 'No SOCRATES build' not in res.output
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('command', ['install-all', 'update-all'])
+@pytest.mark.parametrize('rad_dir', ['missing', '', 'link/../soc', '/link/../soc'])
+def test_export_env_records_the_build_that_the_agni_step_uses(
+    monkeypatch, tmp_path, command, rad_dir
+):
+    """A RAD_DIR without a build gives way to the socrates folder of PROTEUS, and a relative one or
+    one with '..' becomes its physical path, both in the conda env and for the AGNI step."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    expected = _expected_install_vars(tmp_path)['RAD_DIR']
+    if 'link' in rad_dir:
+        (tmp_path / 'far' / 'sub').mkdir(parents=True)
+        (tmp_path / 'link').symlink_to(tmp_path / 'far' / 'sub')
+        expected = str(_built_socrates(tmp_path / 'far' / 'soc').resolve())
+    monkeypatch.chdir(tmp_path)
+    rad_dir = f'{tmp_path}{rad_dir}' if rad_dir.startswith('/') else rad_dir
+    monkeypatch.setenv('RAD_DIR', rad_dir)
+    res = runner.invoke(cli.cli, [command, '--export-env'])
+    assert res.exit_code == 0, res.output
+    (call,) = [c for c in calls if c[0] == 'conda']
+    assert [a for a in call if a.startswith('RAD_DIR=')] == [f'RAD_DIR={expected}']
+    assert os.environ['RAD_DIR'] == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('local', ['no folder', 'folder without a build'])
+@pytest.mark.parametrize('built', [True, False], ids=['RAD_DIR built', 'RAD_DIR not built'])
+def test_install_all_compiles_socrates_only_without_a_build(
+    monkeypatch, tmp_path, built, local
+):
+    """A build in RAD_DIR is used and nothing is compiled; with no build there or in PROTEUS, one is
+    compiled, also when a failed build left a socrates folder in PROTEUS."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    shutil.rmtree(tmp_path / 'socrates' / ('bin' if 'without' in local else ''))
+    own = tmp_path / 'elsewhere' / 'socrates'
+    if built:
+        _built_socrates(own)
+    monkeypatch.setenv('RAD_DIR', str(own))
+    res = runner.invoke(cli.cli, ['install-all'])
+    assert res.exit_code == 0, res.output
+    compiled = [c for c in calls if any('get_socrates.sh' in str(a) for a in c)]
+    assert len(compiled) == (0 if built else 1)
+    assert os.environ['RAD_DIR'] == str(own)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('wrapper', [True, False], ids=['wrapper built', 'wrapper missing'])
+def test_install_all_builds_agni_on_a_socrates_without_its_wrapper(
+    monkeypatch, tmp_path, wrapper
+):
+    """An installed AGNI is set up again only when the SOCRATES in use lacks libSOCRATES_C.so."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    own = _built_socrates(tmp_path / 'elsewhere' / 'socrates')
+    lib = (own if wrapper else tmp_path / 'socrates') / 'julia' / 'lib' / 'libSOCRATES_C.so'
+    lib.parent.mkdir(parents=True)
+    lib.touch()
+    monkeypatch.setenv('RAD_DIR', str(own))
+    res = runner.invoke(cli.cli, ['install-all'])
+    assert res.exit_code == 0, res.output
+    agni = [c for c in calls if any('get_agni.sh' in str(a) for a in c)]
+    assert len(agni) == (0 if wrapper else 1)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rad_dir', ['elsewhere', 'link to socrates', 'unset'])
+def test_update_all_builds_only_the_socrates_that_agni_uses(monkeypatch, tmp_path, rad_dir):
+    """With a build of your own in RAD_DIR, the socrates folder of PROTEUS is not built again, as its
+    wrapper would be lost; a RAD_DIR that leads to that folder, or none, updates it."""
+    _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
+    own = tmp_path / rad_dir
+    if rad_dir == 'elsewhere':
+        _built_socrates(own)
+    elif rad_dir == 'link to socrates':
+        own.symlink_to(tmp_path / 'socrates')
+    monkeypatch.setenv('RAD_DIR', '' if rad_dir == 'unset' else str(own))
+    res = runner.invoke(cli.cli, ['update-all'])
+    assert res.exit_code == 0, res.output
+    names = [Path(str(c[1])).name for c in calls if c[0] == 'bash']
+    socrates = [] if rad_dir == 'elsewhere' else ['get_socrates.sh']
+    assert names == ['get_cvode.sh', *socrates, 'get_agni.sh']
+    assert ('SOCRATES of RAD_DIR stays as it is' in res.output) is (rad_dir == 'elsewhere')
 
 
 @pytest.mark.unit
@@ -2573,10 +2641,7 @@ def test_export_env_records_no_rad_dir_without_a_built_socrates(monkeypatch, tmp
     assert lines == [f"export {name}='{value}'" for name, value in expected.items()]
     (call,) = [c for c in calls if c[0] == 'conda']
     assert [a for a in call if a.startswith('RAD_DIR=')] == []
-    assert (
-        res.output.count(f'[!] No SOCRATES build (bin/radlib.a) in {tmp_path / "socrates"}')
-        == 1
-    )
+    assert res.output.count(f'(bin/radlib.a) in RAD_DIR or in {tmp_path / "socrates"}, so') == 1
     assert os.environ['RAD_DIR'] == str(tmp_path / 'missing')
 
 
@@ -2710,7 +2775,6 @@ def _agni_site(monkeypatch, tmp_path, agni_present: bool) -> list:
     (tmp_path / 'socrates').mkdir()
     if agni_present:
         (tmp_path / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
     captured = []
 
     def fake_subprocess_run(cmd, **kwargs):
@@ -2916,7 +2980,6 @@ def _standard_modules_test_site(monkeypatch, tmp_path, fail_script=None):
     _make_fwl_data(monkeypatch, tmp_path)
     (tmp_path / 'socrates').mkdir(exist_ok=True)
     (tmp_path / 'AGNI').mkdir(exist_ok=True)
-    _agni_clone_may_move(monkeypatch)
     monkeypatch.setattr(cli, '_update_input_data', lambda path: False)
     monkeypatch.setattr(cli, '_env_with_proteus_julia', lambda root: _STUB_JULIA_ENV)
 
@@ -3035,7 +3098,6 @@ def test_update_all_success_path(monkeypatch, tmp_path):
 
     (tmp_path / 'socrates').mkdir()
     (tmp_path / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
 
     subprocess_calls = []
 
@@ -3118,7 +3180,6 @@ def test_update_all_socrates_update_failure_continues(monkeypatch, tmp_path):
 
     (tmp_path / 'socrates').mkdir()
     (tmp_path / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
 
     def fake_subprocess_run(cmd, **kwargs):
         if 'get_socrates.sh' in str(cmd):
@@ -3151,7 +3212,6 @@ def test_update_all_agni_update_failure_continues(monkeypatch, tmp_path):
 
     (tmp_path / 'socrates').mkdir()
     (tmp_path / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
 
     def fake_subprocess_run(cmd, **kwargs):
         if 'get_agni.sh' in str(cmd):
@@ -3377,43 +3437,10 @@ def test_update_all_reports_the_script_status_when_git_refuses_the_checkout(
 
 
 @pytest.mark.unit
-def test_update_all_leaves_an_agni_clone_with_a_modified_file_as_it_is(monkeypatch, tmp_path):
-    """A modified tracked file blocks: no script, same HEAD and status, the hand commands.
-
-    ``tools/get_agni.sh`` is a stub here: the test is about the decision of
-    ``update_all``, and the command still runs its later steps.
-    """
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub')
-    (site.agni / 'version.txt').write_text('my change\n')
-    head = _git(site.agni, 'rev-parse', 'HEAD')
-    status = _git(site.agni, 'status', '--porcelain')
-
-    res = runner.invoke(cli.cli, ['update-all'])
-
-    assert res.exit_code == 0, res.output
-    assert _script_calls(site) == []
-    assert _git(site.agni, 'rev-parse', 'HEAD') == head == site.commits[0]
-    assert _git(site.agni, 'status', '--porcelain') == status == 'M version.txt'
-    assert _stay_line(site, '1 modified tracked file') in res.output
-    assert f'git -C {site.agni} fetch origin' in res.output
-    assert f'git -C {site.agni} checkout {site.commits[1]}' in res.output
-    assert 'branch my-agni-work' not in res.output
-    assert 'bash tools/get_agni.sh 0' in res.output
-    assert 'Failed to update AGNI' not in res.output
-    assert site.data_paths == [site.root / 'input' / 'all_options.toml']
-    assert 'PROTEUS update completed' in res.output
-
-
-@pytest.mark.unit
-def test_update_all_leaves_a_local_commit_on_a_detached_agni_head(monkeypatch, tmp_path):
-    """A commit on a detached HEAD is on no ref; moving the clone would lose it, so it stays.
-
-    ``tools/get_agni.sh`` is a stub here: the test is about the decision. The
-    hand commands start with a `git branch`, since `fetch` and `checkout <pin>`
-    alone would leave the commit on no ref; run by hand in this order, they keep
-    the commit on the branch and move HEAD to the pin.
-    """
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub')
+def test_update_all_reports_an_agni_clone_with_local_work_and_goes_on(monkeypatch, tmp_path):
+    """The script leaves a clone with a local commit where it is; its status is reported and the
+    later steps run."""
+    site = _agni_update_site(monkeypatch, tmp_path, 'real')
     (site.agni / 'version.txt').write_text('my work\n')
     _git(site.agni, 'commit', '-q', '-am', 'my work')
     local = _git(site.agni, 'rev-parse', 'HEAD')
@@ -3421,105 +3448,73 @@ def test_update_all_leaves_a_local_commit_on_a_detached_agni_head(monkeypatch, t
     res = runner.invoke(cli.cli, ['update-all'])
 
     assert res.exit_code == 0, res.output
-    assert _script_calls(site) == []
+    assert len(_script_calls(site)) == 1
     assert _git(site.agni, 'rev-parse', 'HEAD') == local
-    assert local not in site.commits
-    found = '1 local commit (on no remote-tracking branch and under no tag)'
-    assert _stay_line(site, found) in res.output
-    commands = [ln.strip() for ln in res.output.splitlines() if ln.startswith('      git -C ')]
-    assert commands == [
-        f'git -C {site.agni} branch my-agni-work'
-        '    (keeps the local commits on a branch; choose any name)',
-        f'git -C {site.agni} fetch origin',
-        f'git -C {site.agni} checkout {site.commits[1]}',
-    ]
-    for command in commands:
-        _REAL_RUN(command.split('    (')[0].split(), check=True, capture_output=True)
-    assert _git(site.agni, 'rev-parse', 'refs/heads/my-agni-work') == local
-    assert _git(site.agni, 'rev-parse', 'HEAD') == site.commits[1]
+    assert 'get_agni.sh 0 exited with status 1; its messages are above' in res.output
+    assert '[+] AGNI updated' not in res.output
+    assert site.data_paths == [site.root / 'input' / 'all_options.toml']
 
 
-@pytest.mark.unit
-def test_agni_commit_that_only_a_local_tag_holds_does_not_block(monkeypatch, tmp_path):
-    """A commit on a detached HEAD under a tag of the clone, on no remote branch, may move.
+def _doctor_site(monkeypatch, tmp_path: Path, row: str):
+    """An ``_agni_update_site`` where ``row`` is the one check of the doctor with an automatic fix.
 
-    A tag keeps the commit, so the checkout of the pin loses nothing; without
-    ``--tags`` in the count it would be 1 local commit and block.
+    The fix of each row runs the real ``tools/get_agni.sh``: ``'wrapper'`` leaves the AGNI library
+    out of a scratch SOCRATES build, ``'AGNI'`` and ``'SOCRATES'`` pin that module to another commit
+    than its clone holds. The checks of the machine itself are left out.
     """
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub')
-    (site.agni / 'version.txt').write_text('tagged work\n')
-    _git(site.agni, 'commit', '-q', '-am', 'tagged work')
-    _git(site.agni, 'tag', 'my-release')
-    count = _git(site.agni, 'rev-list', '--count', 'HEAD', '--not', '--remotes')
-    assert count == '1'
+    site = _agni_update_site(monkeypatch, tmp_path, 'real')
+    socrates = site.root / 'socrates'
+    _REAL_RUN(['git', 'init', '-q', str(socrates)], check=True)
+    _git(socrates, 'commit', '-q', '--allow-empty', '-m', 'SOCRATES')
+    for name in ('bin/radlib.a', 'julia/lib/libSOCRATES_C.so'):
+        (socrates / name).parent.mkdir(parents=True)
+        (socrates / name).touch()
+    if row == 'wrapper':
+        (socrates / 'julia/lib/libSOCRATES_C.so').unlink()
+    (site.root / 'tools' / 'get_socrates.sh').write_text('touch new-build\n')
+    for clone in (site.agni, socrates):
+        (clone / 'Project.toml').touch()
 
-    assert cli._agni_update_blocker(site.agni) is None
-    _git(site.agni, 'tag', '-d', 'my-release')
-    assert cli._agni_update_blocker(site.agni) == (
-        '1 local commit (on no remote-tracking branch and under no tag)'
-    )
-
-
-@pytest.mark.unit
-def test_agni_blocker_reads_the_clone_and_not_the_repository_of_git_dir(monkeypatch, tmp_path):
-    """With GIT_DIR naming another repository, the AGNI clone is still the one read.
-
-    git would take the index and HEAD of GIT_DIR and compare them with the AGNI
-    files, which blocks a clean clone; the blocker reads the clone itself, so a
-    clean clone may move and a modified one stays.
-    """
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub')
-    other = tmp_path / 'other'
-    _REAL_RUN(['git', 'init', '-q', '-b', 'main', str(other)], check=True)
-    (other / 'unrelated.txt').write_text('x\n')
-    _git(other, 'add', '-A')
-    _git(other, 'commit', '-q', '-m', 'other')
-    monkeypatch.setenv('GIT_DIR', str(other / '.git'))
-
-    assert cli._agni_update_blocker(site.agni) is None
-    (site.agni / 'version.txt').write_text('my change\n')
-    assert cli._agni_update_blocker(site.agni) == '1 modified tracked file'
-    assert cli._git_read(site.agni, 'rev-parse', 'HEAD') == site.commits[0]
+    pins = {} if row == 'wrapper' else {row.lower(): {'ref': site.commits[1]}}
+    dirs = {'proteus': str(site.root), 'agni': str(site.agni)}
+    monkeypatch.setattr(doctor, 'get_proteus_directories', lambda: dirs)
+    monkeypatch.setattr(doctor, '_repo_root', lambda: site.root)
+    monkeypatch.setattr(doctor, '_module_pins', lambda: pins)
+    monkeypatch.setattr(doctor, 'ENVIRONMENT_VARS', [('RAD_DIR', True, 'bin/radlib.a')])
+    for group in ('PYTHON_PACKAGES', 'STANDARD_MODULE_PACKAGES', 'STANDARD_GIT_MODULES'):
+        monkeypatch.setattr(doctor, group, [])
+    ok = doctor.CheckResult('machine', 'environment', doctor.PASS, 'not checked')
+    for check in ('check_julia', 'check_julia_depot', 'check_cvode'):
+        monkeypatch.setattr(doctor, check, lambda: ok)
+    monkeypatch.setattr(doctor, 'check_fwl_data', lambda: [])
+    monkeypatch.setattr(doctor, 'check_atmodeller_source', lambda: None)
+    return site
 
 
 @pytest.mark.unit
-def test_git_read_gives_git_its_own_timeout_and_no_optional_locks(monkeypatch, tmp_path):
-    """``_git_read`` passes ``_GIT_READ_TIMEOUT_S`` (30 s), not the 10 s default of the doctor.
-
-    A slow ``git status`` on a network folder needs the longer limit. The call
-    also puts ``--no-optional-locks`` before ``-C``, so that status rewrites no
-    index, and the output comes back without its surrounding white space.
-    """
-    calls = []
-
-    def fake_check_output(cmd, **kwargs):
-        calls.append((cmd, kwargs))
-        return '  M version.txt\n'
-
-    monkeypatch.setattr(doctor.subprocess, 'check_output', fake_check_output)
-    assert cli._git_read(tmp_path, 'status', '--porcelain') == 'M version.txt'
-    ((cmd, kwargs),) = calls
-    assert cmd == ['git', '--no-optional-locks', '-C', str(tmp_path), 'status', '--porcelain']
-    assert kwargs['timeout'] == cli._GIT_READ_TIMEOUT_S == 30
-    assert kwargs['timeout'] != doctor._GIT_NOTE_TIMEOUT_S
-
-
-@pytest.mark.unit
-def test_update_all_leaves_an_agni_branch_with_an_unpushed_commit(monkeypatch, tmp_path):
-    """A branch ahead of its remote blocks as well. ``tools/get_agni.sh`` is a stub here."""
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub')
-    _git(site.agni, 'switch', '-q', 'main')
-    (site.agni / 'version.txt').write_text('not pushed\n')
-    _git(site.agni, 'commit', '-q', '-am', 'not pushed')
+@pytest.mark.parametrize('row', ['wrapper', 'AGNI', 'SOCRATES'])
+def test_update_leaves_an_agni_clone_with_a_local_commit_where_it_is(
+    monkeypatch, tmp_path, capsys, row
+):
+    """The fix of ``proteus update`` stops at an AGNI clone with a local commit, before it builds a
+    new SOCRATES, which has no AGNI wrapper. Without the commit, it moves the clone to the pin."""
+    site = _doctor_site(monkeypatch, tmp_path, row)
+    (site.agni / 'version.txt').write_text('my work\n')
+    _git(site.agni, 'commit', '-q', '-am', 'my work')
     local = _git(site.agni, 'rev-parse', 'HEAD')
 
-    res = runner.invoke(cli.cli, ['update-all'])
+    assert doctor.update_entry() is False
 
-    assert res.exit_code == 0, res.output
-    assert _script_calls(site) == []
+    assert f'{site.agni.resolve()} stays as it is' in capsys.readouterr().out
     assert _git(site.agni, 'rev-parse', 'HEAD') == local
-    assert _git(site.agni, 'symbolic-ref', '--short', 'HEAD') == 'main'
-    assert 'stays as it is: 1 local commit' in res.output
+    assert not (site.root / 'new-build').exists()
+
+    _git(site.agni, 'checkout', '-q', '--detach', site.commits[0])
+    doctor.update_entry()
+
+    assert 'stays as it is' not in capsys.readouterr().out
+    assert _git(site.agni, 'rev-parse', 'HEAD') == site.commits[1]
+    assert (site.root / 'new-build').exists() is (row == 'SOCRATES')
 
 
 @pytest.mark.unit
@@ -3539,34 +3534,6 @@ def test_update_all_moves_an_agni_branch_that_equals_its_remote(monkeypatch, tmp
     assert _is_detached(site.agni)
     assert _git(site.agni, 'rev-parse', 'refs/heads/main') == site.commits[2]
     assert '[+] AGNI updated' in res.output
-
-
-@pytest.mark.unit
-def test_update_all_leaves_an_agni_folder_with_an_empty_git_dir(monkeypatch, tmp_path):
-    """An empty ``.git`` folder makes git answer for the PROTEUS repository around it.
-
-    The folder stays, and HEAD and status of the PROTEUS repository are
-    unchanged. ``tools/get_agni.sh`` is a stub here: the real script would
-    run its checkout in the PROTEUS repository.
-    """
-    site = _agni_update_site(monkeypatch, tmp_path, 'stub', clone=False)
-    _git(site.root, 'init', '-q', '-b', 'main')
-    _git(site.root, 'add', '-A')
-    _git(site.root, 'commit', '-q', '-m', 'PROTEUS')
-    (site.agni / '.git').mkdir(parents=True)
-    head = _git(site.root, 'rev-parse', 'HEAD')
-    status = _git(site.root, 'status', '--porcelain')
-
-    res = runner.invoke(cli.cli, ['update-all'])
-
-    assert res.exit_code == 0, res.output
-    assert _script_calls(site) == []
-    assert _git(site.root, 'rev-parse', 'HEAD') == head
-    assert _git(site.root, 'status', '--porcelain') == status
-    found = f'not a git clone of its own (git answers for {site.root.resolve()})'
-    assert _stay_line(site, found) in res.output
-    assert f'Move it away; then, in {site.root}, run  bash tools/get_agni.sh 0' in res.output
-    assert f'git -C {site.agni} checkout' not in res.output
 
 
 # ---------------------------
@@ -3591,7 +3558,6 @@ def test_update_all_anchors_paths_to_source_root_not_cwd(monkeypatch, tmp_path):
     (source_root / 'tools').mkdir()
     (source_root / 'socrates').mkdir()
     (source_root / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
     foreign_cwd.mkdir()
 
     monkeypatch.chdir(foreign_cwd)
@@ -4158,7 +4124,6 @@ def test_update_all_explicit_config_path_not_reanchored(monkeypatch, tmp_path):
     _pin_proteus_root(monkeypatch, source_root)
     (source_root / 'socrates').mkdir()
     (source_root / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
     monkeypatch.chdir(foreign_cwd)
     _make_fwl_data(monkeypatch, tmp_path)
     monkeypatch.setattr(cli.shutil, 'disk_usage', lambda path: _stub_disk_usage_high())
@@ -4326,7 +4291,6 @@ def _cvode_command_env(monkeypatch, tmp_path):
     (tmp_path / 'fwl_data').mkdir()
     (tmp_path / 'socrates').mkdir()
     (tmp_path / 'AGNI').mkdir()
-    _agni_clone_may_move(monkeypatch)
     monkeypatch.setattr(cli, '_update_input_data', lambda path: False)
 
 
