@@ -225,11 +225,8 @@ class Proteus:
         # collected here but reported further down, with any other failure.
         self.config_path = config_path
 
-        # The keys are checked before the config is structured, because a
-        # misspelling is usually what makes a value fail validation and is the
-        # more useful of the two to report. It applies only when the path
-        # resolves to a file: a caller that substitutes the loader supplies the
-        # parsed config by other means and leaves nothing here to read.
+        # The keys are checked first, because a misspelling is usually what makes a value
+        # fail validation. A caller that substitutes the loader has no file to check.
         orphans: list[str] = []
         mistyped: list[str] = []
         raw: dict | None = None
@@ -249,10 +246,8 @@ class Proteus:
                 else read_config_object(config_path)
             )
         except ValueError as exc:
-            # An unrecognised key is reported first because it is often what
-            # made the rest of the file fail, but the other complaint is kept
-            # alongside it: it may name a missing package or an unreadable
-            # path, which the key on its own does not explain.
+            # The unrecognised key comes first, as it is often the cause; the other
+            # complaint can name a missing package or an unreadable path.
             if orphan_error:
                 raise UnknownConfigKeyError(
                     f'{orphan_error}\nLoading the file also reported:\n{exc}'

@@ -557,7 +557,7 @@ def test_serve_records_status_20_when_the_config_does_not_load(tmp_path):
     """A job whose config is refused leaves status 20 in its output folder, as `proteus start`
     does, and the process answers with the reason."""
     config = tmp_path / 'bad.toml'
-    config.write_text(f'[params.out]\npath = "{tmp_path / "run"}"\n[planet]\nmass_tot = -5.0\n')
+    config.write_text(f'[params.out]\npath = "{tmp_path / "run"}"\n')  # no config_version
     request_r, request_w = os.pipe()
     reply_r, reply_w = os.pipe()
     with os.fdopen(request_w, 'w') as requests:
@@ -565,7 +565,7 @@ def test_serve_records_status_20_when_the_config_does_not_load(tmp_path):
     serve(request_r, reply_w)
     with os.fdopen(reply_r) as replies:
         answer = json.loads(replies.read())
-    assert 'mass_tot' in answer['error']
+    assert 'Invalid configuration' in answer['error']
     assert ReadStatus(tmp_path / 'run') == 20
 
 
