@@ -1880,6 +1880,9 @@ def determine_interior_radius_with_zalmoxis(
     RuntimeError
         When the solve leaves ``R_int`` or ``M_int`` not finite and positive; this solve has
         no fall-back, so the run stops.
+    melting_guard.MeltingCurveRangeError
+        The mantle leaves the valid pressure range of the melting curves the run reads. The check
+        comes before the first interior solve.
     """
 
     log.info('Using Zalmoxis to solve for interior structure')
@@ -1966,6 +1969,8 @@ def determine_interior_radius_with_zalmoxis(
             dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
         else:
             _provide_spider_eos_tables(config, outdir, dirs)
+
+    check_structure(dirs, hf_row, config)
 
     # NOTE: run_interior runs with the *original* temperature_mode (restored
     # by the finally block above), not the overridden 'adiabatic'.  This is
@@ -2804,10 +2809,9 @@ def solve_structure(
                             'the simulation from terminating. Consider phi_crit >= 0.01.',
                             config.params.stop.solid.phi_crit,
                         )
-                    determine_interior_radius_with_zalmoxis(
+                    return determine_interior_radius_with_zalmoxis(
                         dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
                     )
-                    return check_structure(dirs, hf_row, config)
                 finally:
                     config.orbit.module = _orig_orbit_module
         raise ValueError(
