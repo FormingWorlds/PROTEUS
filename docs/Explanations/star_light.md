@@ -43,7 +43,7 @@ The gas scatters less of the redder light back to space, so the planet absorbs m
 | 5 % | 5.619 | 7.727 | 1.38 |
 | 4 % | 6.115 | 9.543 | 1.56 |
 
-These numbers hold for this planet and this atmosphere. A clear atmosphere without Rayleigh scattering reacts in another way, because redder light is also absorbed higher up.
+These numbers hold for this planet and this atmosphere. A clear atmosphere without Rayleigh scattering reacts in another way, because redder light is also absorbed higher up. The same planet with a fixed albedo of 10 % in place of the scattering has 10 % melt after 4.02 Myr with the colour at its age, and after 4.14 Myr with the colour of today.
 
 ## When a run makes a new spectrum
 
