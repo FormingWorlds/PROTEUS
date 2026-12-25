@@ -862,6 +862,26 @@ def test_rundummyatm_fixed_flux_bypasses_grey_body_computation():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_rundummyatm_fixed_flux_returns_the_same_quantities_as_the_grey_body():
+    """The fixed flux returns every key of the grey-body path, and its transit gravity g_obs
+    follows the inverse-square law at R_obs; without the key a run keeps the old g_obs."""
+    from proteus.atmos_clim.dummy import RunDummyAtm
+
+    config, hf_row, _ = _albedo_case(0.1, 'fixed')
+    grey = RunDummyAtm({}, config, dict(hf_row))
+    config.atmos_clim.dummy.fixed_flux = 250.0  # W m-2
+    config.atmos_clim.dummy.height_factor = 8.0
+    fixed = RunDummyAtm({}, config, dict(hf_row))
+
+    assert set(fixed) == set(grey)
+    # R_obs = R_int + 8 R T / (mu g), with T = 2000 K, mu = 0.029 kg mol-1, g = 9.8 m s-2
+    r_obs = 6.371e6 + 8.0 * 8.314462618 * 2000.0 / (0.029 * 9.8)
+    assert fixed['g_obs'] == pytest.approx(9.8 * (6.371e6 / r_obs) ** 2, rel=1e-8)
+    assert fixed['g_obs'] < 0.9 * 9.8  # far from the surface gravity
+
+
+@pytest.mark.unit
 def test_rundummyatm_fixed_flux_ignored_when_value_non_positive():
     """``fixed_flux <= 0`` (the default sentinel) must fall through to
     the grey-body computation. Pinning fixed_flux = -1.0 confirms the
