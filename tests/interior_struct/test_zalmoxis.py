@@ -5467,7 +5467,9 @@ def test_incomplete_tables_are_built_again_on_a_resume(
     assert p.directories['spider_eos_dir'] == str(directory)
     for curve in ('solidus', 'liquidus'):
         assert p.directories[f'spider_{curve}_ps'] == str(directory / f'{curve}_P-S.dat')
-    (warning,) = [r.getMessage() for r in caplog.records if 'P-S' in r.getMessage()]
+    warnings = [r.getMessage() for r in caplog.records if 'P-S' in r.getMessage()]
+    assert len(warnings) == 1
+    (warning,) = warnings
     # A run without an own folder has none to name; the pointer names a shared one that is gone.
     if shared or defect != 'no folder':
         assert f'{directory} has no ' in warning
