@@ -718,6 +718,15 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         remelt_mantle(
             handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt
         )
+        # An impact step cannot stop the volatile exchange, and new melt starts it again
+        stopped = (
+            getattr(handler, 'crystallized', False)
+            and f_remelt < 1.0
+            and remelt_keeps_latch(
+                f_remelt, hf_row['Phi_global'], config.params.stop.solid.phi_crit
+            )
+        )
+        hf_row['_Phi_frozen_below'] = 1.0 if stopped else -1.0
         settled = settle_structure_after_impact(
             handler.directories, config, hf_row, handler.interior_o
         )

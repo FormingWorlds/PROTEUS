@@ -156,7 +156,7 @@ def booked_masses(hf_row: dict) -> dict:
     for species, name in VOLATILE_EOS_MAP.items():
         melt = float(hf_row.get(f'{species}_kg_liquid', 0.0))
         solid = float(hf_row.get(f'{species}_kg_solid', 0.0))
-        if melt + solid > 0.0:
+        if not melt + solid <= 0.0:  # a NaN goes on, so allot refuses it
             booked[name] = (stays * melt + remelted * solid, unmelted * solid)
     return booked
 
