@@ -145,10 +145,11 @@ def test_a_grown_wet_structure_holds_the_booked_water(tmp_path, monkeypatch, val
 
         fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
         labels = [f'{g:.0%}\n{phi:g}' for g, phi in CASES]
-        ax.plot(
-            labels, [row / booked for booked, _, row in cases], 's', mfc='none', label='Row'
-        )
-        ax.plot(labels, [held / booked for booked, held, _ in cases], 'o', label='Structure')
+        # Rounded, as the solved masses differ by up to 1e-4 between Linux and macOS
+        row_ratio = [round(row / booked, 3) for booked, _, row in cases]
+        held_ratio = [round(held / booked, 2) for booked, held, _ in cases]
+        ax.plot(labels, row_ratio, 's', mfc='none', label='Row')
+        ax.plot(labels, held_ratio, 'o', label='Structure')
         ax.axhspan(1.0 - HELD_RTOL, 1.0 + HELD_RTOL, alpha=0.3, label='Tolerance')
         ax.set_xlabel('Growth of the planet (top) and melt fraction (bottom)')
         ax.set_ylabel('Held water / booked water')

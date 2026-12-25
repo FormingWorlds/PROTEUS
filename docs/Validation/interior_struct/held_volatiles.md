@@ -33,7 +33,7 @@ If this part of the code (`src/proteus/interior_struct/held_volatiles.py`) is wr
 
 The plot compares the water in the shells with the booked water for the 4 planets.
 
-**How to read the plot.** Each position on the x-axis is one planet, with its growth above and the melt fraction of the test case below. The y-axis is the water in the shells over the booked water. Circles are the solved structures: they must lie in the shaded band, the tolerance of 1 %. Squares show the same structures with the mass fraction of the output row. They lie above 1 by about the growth of the planet, and the test checks this too: a check that cannot tell the 2 apart would prove nothing.
+**How to read the plot.** Each position on the x-axis is one planet, with its growth above and the melt fraction of the test case below. The y-axis is the water in the shells over the booked water. Circles are the solved structures: they must lie in the shaded band, the tolerance of 1 %. Squares show the same structures with the mass fraction of the output row. They lie above 1 by about the growth of the planet, and the test checks this too: a check that cannot tell the 2 apart would prove nothing. The plot rounds the circles to 0.01 and the squares to 0.001; the test compares the masses themselves.
 
 **Known limit.** The test checks the mass of the water, not the density of the mixture. [The surface gravity with dissolved volatiles](dissolved_volatiles.md) discusses the density of dissolved water.
 
