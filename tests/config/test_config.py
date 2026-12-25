@@ -3593,6 +3593,8 @@ def test_planet_config_directory_is_populated():
     a rename moves this test rather than leaving it vacuously true."""
     assert len(PLANET_PATHS) > 0
     assert 'toi561b' in {path.stem for path in PLANET_PATHS}
+    # The check of the SPIDER start entropy below needs cases too
+    assert {'mercury', 'toi561b'} <= {case.id for case in _spider_planet_configs()}
 
 
 def _planet_configs_with_a_migration_block():
@@ -3660,12 +3662,6 @@ def _spider_planet_configs():
             marks = [_ABOVE_THE_TABLE] if path.stem == 'toi561b' else []
             cases.append(pytest.param(path, id=path.stem, marks=marks))
     return cases
-
-
-@pytest.mark.unit
-def test_the_spider_planet_configs_are_found():
-    """An empty list of cases would let the check below pass without a file."""
-    assert {'mercury', 'toi561b'} <= {case.id for case in _spider_planet_configs()}
 
 
 @pytest.mark.unit
