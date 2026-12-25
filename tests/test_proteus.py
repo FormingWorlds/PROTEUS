@@ -1069,6 +1069,24 @@ def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     assert p.directories.get('spider_liquidus_ps') == ('new/liq' if new else None)
 
 
+@pytest.mark.unit
+def test_an_error_of_the_tables_of_a_resumed_mass_records_status_21(tmp_path):
+    """Entropy tables that cannot be made for the restored planet mass leave status 21
+    (interior model), and the error goes on unchanged."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    p = _make_proteus_instance(tmp_path, struct_module='zalmoxis', interior_module='aragog')
+    p.directories['spider_eos_dir'] = 'old'
+    UpdateStatusfile(p.directories, 1)
+    error = RuntimeError('no entropy table for this mass')
+    tables = 'proteus.interior_struct.zalmoxis.generate_spider_tables'
+    with patch(tables, side_effect=error), pytest.raises(RuntimeError) as caught:
+        p._match_ps_tables_to_mass()
+    assert caught.value is error
+    assert ReadStatus(p.directories['output']) == 21
+    assert p.directories['spider_eos_dir'] == 'old'
+
+
 def _make_hf_df():
     """Minimal helpfile DataFrame for resume tests (>init_loops+1 rows)."""
     return pd.DataFrame(
