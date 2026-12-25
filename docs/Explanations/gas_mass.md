@@ -45,7 +45,7 @@ c = \int \left(\frac{r}{R}\right)^4 \frac{M}{M+m}\,\frac{\mathrm{d}p}{p_s},
 \mathrm{d}\!\left(\frac{1}{r}\right) = \frac{p}{\rho}\,\frac{\mathrm{d}\ln p}{G\,(M+m)} .
 $$
 
-Here $R$ is the radius of the ground and $p_s$ the surface pressure. The ratio $p/\rho$ comes from AGNI, so a real gas keeps its real density. Above the top of the column, the gas goes on at the temperature of the top. So $c$ does not depend on the pressure at which the column ends. The rotation of the planet is left out of $c$; it would raise it.
+Here $R$ is the radius of the ground and $p_s$ the surface pressure. The ratio $p/\rho$ comes from AGNI, so a real gas keeps its real density. Above the top of the column, the gas goes on at the temperature of the top. So $c$ does not depend on the pressure at which the column ends. Each of the 2 integrals needs the result of the other, so PROTEUS repeats both 40 times. A gas of 250,000 bar needs at most 26 repeats for a relative change below $10^{-7}$. The rotation of the planet is left out of $c$; it would raise it.
 
 **Oceans.** AGNI can condense part of the water on the ground. That water is a thin layer, so it counts as flat. Only the share of the pressure that the gas carries gets the factor.
 
@@ -62,10 +62,12 @@ The shell ends at the outermost bound level, not at the first level that is not 
 PROTEUS measures how much the choice matters: the relative change of $c$ for a relative change of the outer radius. The rules are:
 
 - Above 0.01, the column gets the flag `atm_extended`, the run logs a warning, and the outgassing step keeps the flat mass. A gas of one temperature gets the flag below $\lambda \approx 15$.
-- The flag goes off below 0.005, half of the limit. The flag changes the pressure, and the pressure changes the pull of the gas on itself. With one limit for both directions, the flag could change in every row. Between the 2 limits, 2 runs with the same atmosphere can therefore have a different flag: the run that had it before keeps it.
+- The flag goes off below 0.0025, a quarter of the limit. For a gas of one temperature that is above $\lambda \approx 17$. The flag changes the pressure, and the pressure changes the pull of the gas on itself. PROTEUS therefore tests this limit at the pressure that the run gets without the flag. With one limit for both directions, the flag could change in every row.
+- Between the 2 limits, 2 runs with the same atmosphere can have a different flag: the run that had it before keeps it.
+- With water condensed on the ground, the change is that of the $c$ for gas and water together.
 - The column `atm_mass_factor` still records the $c$ of the bound part of a flagged column. If no level is bound, it records 1.
 
-The factor in use does not go smoothly to 1. For a gas of one temperature it is about 1.4 near $\lambda = 15$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a third in one step, at the same gas mass.
+The factor in use does not go smoothly to 1. For a gas of one temperature it is about 1.36 at $\lambda = 17$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a quarter in one step, at the same gas mass.
 
 ## How the outgassing uses the mass factor
 
@@ -89,7 +91,7 @@ A lower pressure also dissolves less gas in the melt. The pressure can therefore
 
 **Initial partial pressures.** With `planet.volatile_mode = "gas_prs"`, the pressures are the input. The gas mass that belongs to them then grows with $c$, and with it the element budgets of the run.
 
-**The oxygen budget at the start.** The start mode sets the oxygen budget so that the run starts at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)). That budget depends on the pressure. During the initialisation stage, PROTEUS makes the seed again each time $c$ changes. After that stage the budget stays. A seed at the reference temperature `planet.elements.O_seed_T` uses the $c$ of the start atmosphere, which is hotter and so more extended.
+**The oxygen budget at the start.** The start mode sets the oxygen budget so that the run starts at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)). That budget depends on the pressure. During the initialisation stage, PROTEUS makes the seed again each time $c$ changes. After that stage the budget stays. A seed at the reference temperature `planet.elements.O_seed_T` uses the $c$ of the start atmosphere, which is usually hotter and so more extended.
 
 ## When the flat mass stays
 

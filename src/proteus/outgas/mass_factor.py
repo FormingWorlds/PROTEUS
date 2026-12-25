@@ -87,7 +87,7 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
     if older_row and not _flat_layer_reason(config):
         log.warning(
             'The resumed run took the gas mass of a flat layer. It goes on with the shell of '
-            'the AGNI column, so the pressure changes; outgas.spherical_mass = false keeps '
+            'the AGNI column, which can change the pressure; outgas.spherical_mass = false keeps '
             'the flat layer.'
         )
     hf_row['atm_mass_factor_used'] = new

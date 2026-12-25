@@ -113,6 +113,10 @@ The table lists the relevant defaults.
 | 3.4 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
 | 3.4 | `outgas.spherical_mass` | the [gas mass](../Explanations/gas_mass.md) of a flat layer | `true`, the gas mass of the AGNI column as a shell |
 
+PROTEUS also accepts a 3.4 file that leaves out the 2 settings of 3.4.
+An AGNI run with such a file takes the default of the last column.
+To keep the value before, state it in the file.
+
 By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
 The first output row can have another offset if the starting temperature differs.
 Later solves find the offset that matches the available oxygen.

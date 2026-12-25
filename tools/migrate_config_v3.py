@@ -216,11 +216,13 @@ def main(argv: list[str] | None = None) -> int:
     dropped = drop_retired(doc)
     problems = check(text, tomlkit.dumps(doc))
     if problems:
+        tables = ', '.join(
+            sorted({path.rpartition('.')[0] for path in pins_from(OLDEST_VERSION)})
+        )
         print(
             f'{args.input}: the translation would change the file, so nothing was written. '
-            'Write planet, escape, escape.zephyrus, and atmos_clim as [section] '
-            'tables, not dotted keys or inline tables, and put config_version first. '
-            + '. '.join(problems),
+            f'Write {tables} as [section] tables, not dotted keys or inline tables, and put '
+            'config_version first. ' + '. '.join(problems),
             file=sys.stderr,
         )
         return 1
