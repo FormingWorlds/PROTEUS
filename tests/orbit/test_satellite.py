@@ -1716,6 +1716,37 @@ def test_evolve_orbit_satellite_activates_evection_zone_from_near_band_ahead_of_
     assert tides_o.evection_zone_active is False
 
 
+@pytest.mark.parametrize('distance, limited', [(0.20, True), (0.50, False)])
+def test_evolve_orbit_satellite_growth_limiter_scales_the_step_it_just_took(
+    monkeypatch, distance, limited
+):
+    """Near the band the next step is at most the growth factor times the step of this
+    call, 8 yr. The main loop advances Time between two calls, not inside one, so the
+    length of the step comes from the interior. Far from the band there is no cap."""
+    from proteus.orbit import satellite as sat_mod
+
+    def _outside_band(hf_row, resonance_state, **kw):
+        """Report the distance, with the oscillating terms off."""
+        resonance_state.update(d_a_rel_now=distance, active=False)
+        return False
+
+    monkeypatch.setattr(sat_mod, 'ps1d_evec', lambda *a, **kw: None)
+    monkeypatch.setattr(sat_mod, '_in_evection_band', _outside_band)
+    config = _make_satellite_config('ps1d_evec')
+    config.orbit.solver.resonance_margin_approach = 0.30
+    config.params.dt = SimpleNamespace(evection_maximum=None, evection_growth_factor=1.3)
+    interior_o = _make_interior_for_c_planet(density=5500.0)
+    interior_o.dt = 8.0
+    hf_row = _make_ps1d_evec_hf_row(ecc=0.05)
+    time_before = hf_row['Time']
+    evolve_orbit_satellite(
+        hf_row, config, {'output/data': '/tmp'}, _make_ps1d_evec_tides(-0.002j), interior_o
+    )
+    expected = 10.4 if limited else np.inf
+    assert hf_row['evection_dt_cap_yr'] == pytest.approx(expected, rel=1e-12)
+    assert hf_row['Time'] == time_before
+
+
 def test_evolve_orbit_satellite_exports_a_single_evection_dt_cap_yr_column(monkeypatch):
     """``hf_row`` must carry ``evection_dt_cap_yr`` and nothing else from
     the evection mechanism -- ``in_evection_band``/``near_evection_band``

@@ -1540,6 +1540,19 @@ def test_lookup_keeps_the_segment_viscosities_when_the_run_uses_fluid1d_relax(
     assert min(1e20, 1e19, 1e18) > sent['visc_sus']
 
 
+@pytest.mark.parametrize(
+    'module, degrees', [('lovepy', [2, 3]), ('lovepy', [3]), ('obliqua', [2])]
+)
+def test_lookup_computes_degree_two_alone(monkeypatch, tmp_path, module, degrees):
+    """The satellite models read the degree-2 Love numbers of the lookup only. LovePy does
+    not read orbit.obliqua.n, so the config check lets any value pass with it."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    cfg.orbit.module, cfg.orbit.obliqua.n = module, degrees
+    sent = _lookup_args(monkeypatch, tmp_path, cfg)[-1]['orbit']['obliqua']
+    assert sent['n'] == [2]
+    assert cfg.orbit.obliqua.n == degrees  # the config itself stays as the user set it
+
+
 def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_path):
     """solid0d reads only the shear modulus and viscosity, fluid0d only the density and
     radius, so the lookup hands Obliqua zero drained and melt bulk moduli and a

@@ -40,8 +40,6 @@ from unittest.mock import patch
 
 import attrs
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.config._config import (
@@ -1274,8 +1272,8 @@ def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
     """sp0d + Obliqua configured for exactly n=[2] is accepted (Imk2 is a
     real, non-zeroed value in this case), but still logs a warning: even at
     n=[2], sp0d collapses Obliqua's per-mode spectrum to a single mean
-    scalar, an approximation sp1d avoids by consuming the per-mode data
-    directly, so sp1d gives no warning."""
+    scalar. The 1-D models read the per-mode data directly, so they give no
+    warning."""
     instance = _make_config_instance(
         **{
             'orbit.module': 'obliqua',
@@ -1287,16 +1285,15 @@ def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
         obliqua_orbit_needs_degree_two(instance, None, None)
     assert any('sp1d' in rec.message.lower() for rec in caplog.records)
     caplog.clear()
-    instance.orbit.star_planet_model = 'sp1d'
-    with caplog.at_level('WARNING'):
-        obliqua_orbit_needs_degree_two(instance, None, None)
-    assert not caplog.records
+    for star_model, satellite_model in (('sp1d', None), (None, 'ps1d'), (None, 'ps1d_evec')):
+        instance.orbit.star_planet_model = star_model
+        instance.orbit.planet_satellite_model = satellite_model
+        with caplog.at_level('WARNING'):
+            obliqua_orbit_needs_degree_two(instance, None, None)
+        assert not caplog.records
 
 
 _DEGREE_TWO_MODELS = ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec')
-_OTHER_ENTRIES = st.one_of(
-    st.integers(), st.floats(allow_nan=True), st.booleans(), st.text(max_size=3), st.none()
-)
 
 
 @pytest.fixture(scope='module')
@@ -1305,12 +1302,16 @@ def obliqua_config():
     return read_config_object('input/tutorials/tutorial_earth_moon.toml')
 
 
-def _with_obliqua_orbit(config, model, degrees):
-    """Return a validated copy of the config with this Obliqua orbit."""
+def _with_obliqua_orbit(config, model, degrees, perturber=None):
+    """Return a validated copy of the config with this Obliqua orbit.
+
+    The perturber is the one the model needs, unless a fixed orbit names another.
+    """
     star = model in ('sp0d', 'sp1d')
     config = copy.deepcopy(config)
     orbit = config.orbit
-    orbit.module, orbit.perturber = 'obliqua', 'star' if star else 'satellite'
+    orbit.module = 'obliqua'
+    orbit.perturber = perturber or ('star' if star else 'satellite')
     orbit.star_planet_model = model if star else None
     orbit.planet_satellite_model = None if star else model
     orbit.axial_period = None if model == 'sp0d' else 10.0
@@ -1322,7 +1323,7 @@ def _with_obliqua_orbit(config, model, degrees):
 
 @pytest.mark.unit
 @pytest.mark.parametrize('model', _DEGREE_TWO_MODELS)
-@pytest.mark.parametrize('degrees', [[3], [2, 3], [3, 2], [2, 2], []])
+@pytest.mark.parametrize('degrees', [[3], [2, 3], [3, 2], [2, 2], [], ['2'], [2.0]])
 def test_degree_two_models_refuse_other_tidal_degrees(obliqua_config, model, degrees):
     """sp0d loses its Imk2, and a 1-D model puts a degree-3 Love number in its degree-2 rates.
 
@@ -1336,33 +1337,51 @@ def test_degree_two_models_refuse_other_tidal_degrees(obliqua_config, model, deg
     message = str(excinfo.value)
     assert f'{model!r}' in message
     assert 'orbit.obliqua.n = [2]' in message
-    assert f'got {degrees}' in message
+    assert f'got {degrees!r}.' in message
     assert f"orbit.{choice} = '{other}'" in message
 
 
 @pytest.mark.unit
-@settings(derandomize=True, deadline=None)
-@given(
-    model=st.sampled_from(_DEGREE_TWO_MODELS),
-    degrees=st.lists(st.one_of(st.just(2), _OTHER_ENTRIES), max_size=3),
-)
-def test_degree_two_models_accept_degree_two_alone(obliqua_config, model, degrees):
-    """Only a list with the single entry 2 loads, whatever the type of the entries."""
-    if len(degrees) == 1 and degrees[0] == 2:
-        config = _with_obliqua_orbit(obliqua_config, model, degrees)
-        assert config.orbit.obliqua.n == [2]
-    else:
-        with pytest.raises(ValueError, match='degree-2'):
-            _with_obliqua_orbit(obliqua_config, model, degrees)
+def test_degree_two_models_accept_degree_two_alone(obliqua_config):
+    """Only a list with the single integer 2 loads: Obliqua takes integer degrees."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    entries = st.one_of(
+        st.sampled_from([2, 2.0]),
+        st.integers(),
+        st.floats(allow_nan=True),
+        st.booleans(),
+        st.text(max_size=3),
+        st.none(),
+    )
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(st.sampled_from(_DEGREE_TWO_MODELS), st.lists(entries, max_size=3))
+    def check(model, degrees):
+        """Load the degree list and compare the result with the rule."""
+        if degrees == [2] and type(degrees[0]) is int:
+            config = _with_obliqua_orbit(obliqua_config, model, degrees)
+            assert config.orbit.obliqua.n == [2]
+        else:
+            with pytest.raises(ValueError, match='degree-2'):
+                _with_obliqua_orbit(obliqua_config, model, degrees)
+
+    check()
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('model', ['ps0d', None])
-def test_orbits_that_read_only_the_heat_accept_other_degrees(obliqua_config, model):
+@pytest.mark.parametrize('degrees', [[2, 3], [3]])
+@pytest.mark.parametrize(
+    'model, perturber', [('ps0d', 'satellite'), (None, 'satellite'), (None, 'star')]
+)
+def test_orbits_that_read_only_the_heat_accept_other_degrees(
+    obliqua_config, model, perturber, degrees
+):
     """ps0d and a fixed orbit take the heat of Obliqua, which adds all degrees."""
-    config = _with_obliqua_orbit(obliqua_config, model, [2, 3])
-    assert config.orbit.obliqua.n == [2, 3]
+    config = _with_obliqua_orbit(obliqua_config, model, degrees, perturber)
+    assert config.orbit.obliqua.n == degrees
     assert config.orbit.planet_satellite_model == model
+    assert config.orbit.perturber == perturber
 
 
 @pytest.mark.unit
