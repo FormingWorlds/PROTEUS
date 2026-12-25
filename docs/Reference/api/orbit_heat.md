@@ -6,7 +6,7 @@ The interior solves its step before the orbit advances. This module sets the tid
 - `plan_heat` sets the heating profile for one attempt of the interior solver, with the length of that attempt in yr.
 - `settle_heat` updates the heat still owed, `tidal_heat_owed` (J), after the orbit has advanced.
 
-For how this part works, see [Heat of a repeated step](../../Explanations/orbit.md#heat-of-a-repeated-step). For its check, see [Energy balance of a despinning planet](../../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
+For how this part works, see [Heat of a step of the star orbit](../../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit). For its check, see [Energy balance of a despinning planet](../../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
 
 ::: proteus.orbit.heat
     options:

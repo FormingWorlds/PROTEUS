@@ -80,7 +80,7 @@ A snapshot with fewer harmonics gives the approximate first step described below
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
-With `obliqua`, the snapshot also holds the interior profiles, so PROTEUS can [repeat the step](../Explanations/orbit.md#heat-of-a-repeated-step) after the restart.
+With `obliqua`, the snapshot also holds the interior profiles, so PROTEUS can [repeat the step](../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit) after the restart.
 The trial of this first step can change the power of the saved heating, but not its depth profile.
 The adaptive orbit solver uses the saved substep.
 If the snapshot has no substep (`dt_yr = -1`), the solver starts from `orbit.solver.dt0_yr`.

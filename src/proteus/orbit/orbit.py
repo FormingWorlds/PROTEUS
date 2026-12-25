@@ -150,7 +150,7 @@ def evolve_orbit_star(
     elif model == 'sp1d' and config.orbit.module == 'obliqua':
         lost, _ = follow_response(hf_row, config, dirs, tides_o, interior_o)
         if tides_o.call_heat is not None:
-            settle_heat(hf_row, lost, tides_o, interior_o)
+            settle_heat(hf_row, lost, interior_o)
 
     elif model == 'sp1d':
         _advance_sp1d(hf_row, config, dirs, tides_o, interior_o)
@@ -191,16 +191,14 @@ def follow_response(
     Returns
     -------
         lost : float or None
-            Energy that the orbit and the spin lost [J], None for a step that kept the Love
-            numbers of the call or has no length. A second tidal call within the step
-            replaces them (``advance_with_response``).
+            Energy that the orbit and the spin lost [J], None for a step without a length
         response : ResponseTable or None
             Loss of the planet, ``tides_o.response`` where it exists and no impact came after
             it; None for a step that did not run again, so a later step samples the interior
             that it follows, or if no loss could be sampled
     """
     interaction = tides_o.get(primary='planet', perturber='star')
-    love, lost = interaction.LNk, []
+    lost = []
     sma = hf_row['semimajorax']
     spin, mean_motion = (2 * np.pi / hf_row[key] for key in ('axial_period', 'orbital_period'))
     # The period of the tidal call keeps a static mode static. An impact changes the orbit
@@ -230,7 +228,7 @@ def follow_response(
             pass
         else:
             hf_row.update(kept)
-            return (None if interaction.LNk is love else sum(lost)), None
+            return (sum(lost) if interior_o.dt else None), None
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
     response = None if interior_o.impact_reset else tides_o.response

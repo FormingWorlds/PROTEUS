@@ -1411,7 +1411,7 @@ The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also u
 
 The dummy and boundary interiors also report `Q_tidal_W` in W. The circular satellite model reads that power directly.
 
-For [the heat of a repeated step](../Explanations/orbit.md#heat-of-a-repeated-step), PROTEUS needs the tidal heat in J that the interior took. The column `tidal_heat_owed` adds up the energy that orbit and spin lost, less this heat, over all steps.
+For [the heat of a step of the star orbit](../Explanations/orbit.md#heat-of-a-step-of-the-star-orbit), PROTEUS needs the tidal heat in J that the interior took. The column `tidal_heat_owed` adds up the energy that orbit and spin lost, less this heat, over all steps.
 Aragog integrates its tidal power over the step (`step_dE_Q_tidal_J`), because the heated mass changes as the mantle expands or shrinks.
 For SPIDER, the heat is `Q_tidal_W` times the time that SPIDER solved.
 

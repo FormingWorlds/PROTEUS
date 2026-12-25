@@ -4,7 +4,7 @@ The interior takes the heat of a step before the orbit advances. When the tidal 
 changes within the step, the power of the last tidal call is not the power that the orbit
 and the spin then lose. The heat of a step therefore comes from a trial of the orbit step.
 What the interior did not take, for example after an early stop, goes into the next step.
-See "Heat of a repeated step" in docs/Explanations/orbit.md.
+See "Heat of a step of the star orbit" in docs/Explanations/orbit.md.
 """
 
 from __future__ import annotations
@@ -107,16 +107,16 @@ def plan_heat(dt: float, hf_row: dict, config: Config, dirs: dict, interior_o: I
             raise ArithmeticError('The orbit failed in the trial of an interior step') from err
         lagging = 4 * np.spacing(hf_row['Time']) < abs(lag) and lag < dt
         if lost is not None or hf_row['tidal_heat_owed'] or lagging:
-            call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
-            heat = max(_lost_heat(lost, call_power, trial.dt) + hf_row['tidal_heat_owed'], 0)
+            heat = max((lost or 0) + hf_row['tidal_heat_owed'], 0)
             power = heat / (max(dt, lag) * secs_per_year)
             # A call without heat has no shape: each kilogram then takes the same power
+            call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
             shape = tides_o.call_heat if call_power else np.ones(len(interior_o.tides))
             interior_o.tides[:] = shape * (power / tidal_power(shape, tides_o.heated_mass))
     interior_o.write_tides(dirs['output'])
 
 
-def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: Interior_t):
+def settle_heat(hf_row: dict, lost: float | None, interior_o: Interior_t):
     """Add the energy lost by the orbit, less the heat the interior took, to the heat owed.
 
     Parameters
@@ -124,26 +124,12 @@ def settle_heat(hf_row: dict, lost: float | None, tides_o: Tides_t, interior_o: 
     hf_row : dict
         Runtime variables after the step; updates ``tidal_heat_owed`` [J].
     lost : float or None
-        Energy that the orbit and the spin lost in the step [J], None for a step that kept
-        the Love numbers of the call and so the power of the call.
-    tides_o : Tides_t
-        Heating profile [W/kg] and heated masses [kg] of the last call.
+        Energy that the orbit and the spin lost in the step [J], None for a step without a
+        length.
     interior_o : Interior_t
-        Interior after its solve: the heating it took [W/kg], the time it solved
-        (``tidal_dt_yr``) and the step of the orbit (``dt``), both in yr.
+        Interior after its solve, with the time that it solved (``tidal_dt_yr`` [yr]).
     """
-    solved_yr = interior_o.tidal_dt_yr
-    call_heat_taken = solved_yr > 0 and np.array_equal(interior_o.tides, tides_o.call_heat)
-    # The clocks agree to their rounding when the interior solved the step of the orbit
-    same_step = abs(solved_yr - interior_o.dt) <= 4 * np.spacing(hf_row['Time'])
-    if lost is None and call_heat_taken and same_step and not hf_row['tidal_heat_owed']:
-        return
     # Aragog integrates its heat over the step; SPIDER reports only the power at the end
-    taken = hf_row['step_dE_Q_tidal_J'] or hf_row['Q_tidal_W'] * solved_yr * secs_per_year
-    call_power = tidal_power(tides_o.call_heat, tides_o.heated_mass)
-    hf_row['tidal_heat_owed'] += _lost_heat(lost, call_power, interior_o.dt) - taken
-
-
-def _lost_heat(lost, call_power, dt):
-    """Energy lost [J], or the power of the call [W] over a step of dt [yr] if None."""
-    return call_power * dt * secs_per_year if lost is None else lost
+    solved_s = interior_o.tidal_dt_yr * secs_per_year
+    taken = hf_row['step_dE_Q_tidal_J'] or hf_row['Q_tidal_W'] * solved_s
+    hf_row['tidal_heat_owed'] += (lost or 0) - taken

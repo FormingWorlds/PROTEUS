@@ -291,9 +291,9 @@ Limits of a repeated step:
 
 **Where this is checked.** [Validation of the tidal response](../Validation/orbit/response.md).
 
-### Heat of a repeated step
+### Heat of a step of the star orbit
 
-How much tidal heat does the mantle take in a repeated step? It must take the energy that orbit and spin lose.
+How much tidal heat does the mantle take in a step? It must take the energy that orbit and spin lose.
 
 The interior solves its step before the orbit advances, so it cannot know this energy. The heating rate of the last `obliqua` call is a poor estimate: a magma ocean that starts at 1.5 orbital frequencies can lose its extra spin in less than 1 step. PROTEUS therefore first tries the orbit step on a copy. The interior then heats with the constant power $P$ in W:
 
@@ -322,7 +322,7 @@ The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took to
 
 - PROTEUS plans the heat only for `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the `obliqua` call for the whole step. So does a step whose trial covers no time while $D$ is zero, as at the start of a SPIDER run.
 - The run stops if the trial breaks a conservation law or if `obliqua` fails in it.
-- A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small, because no forcing frequency moves by more than 2 % in such a step.
+- A new structure can change the radius of the planet between the interior step and the orbit step. The orbit then loses the energy of the new radius, and the difference goes into $D$.
 - The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
 - After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). Each step then takes a part of $D$, and the rest waits until SPIDER catches up.
 - After a giant impact, the orbit step uses the response of the molten mantle, but the interior has already taken the heat of the mantle before the impact. The difference goes into $D$.
@@ -607,7 +607,7 @@ The models `sp1d`, `ps1d` and `ps1d_evec` split the tide into harmonics. The ind
 - **Above eccentricity 0.9**, `sp1d` (for the star orbit), `ps1d` and `ps1d_evec` (for the satellite orbit) also need weaker harmonics, which the table of the [Hansen coefficients](#hansen-coefficients) lists. PROTEUS asks Obliqua for all of them in each tidal call.
 - **Near the [evection resonance](#evection-resonance-ps1d_evec)**, `ps1d_evec` forecasts the range that the satellite orbit will need, up to eccentricity 0.95, unless `orbit.obliqua.evection_padding_factor` is 0.
 - **An integer** `orbit.obliqua.k_min` or `orbit.obliqua.k_max` replaces the choice of Obliqua. It can only widen a range that PROTEUS requests.
-- **If the eccentricity rises** and a step above 0.9 needs harmonics that the response does not hold, PROTEUS runs Obliqua once more with the current interior and the last accepted orbit. This call asks for the range at eccentricity 0.95, from $k=-1062$ to 1432, or more if an integer `k_min` or `k_max` is wider. It changes the Love numbers only: with [planned heat](#heat-of-a-repeated-step), the mantle keeps the heating profile of the last call and takes the energy that orbit and spin lose in the step. Tides usually lower the eccentricity, and then the last response holds all of them.
+- **If the eccentricity rises** and a step above 0.9 needs harmonics that the response does not hold, PROTEUS runs Obliqua once more with the current interior and the last accepted orbit. This call asks for the range at eccentricity 0.95, from $k=-1062$ to 1432, or more if an integer `k_min` or `k_max` is wider. It changes the Love numbers only: with [planned heat](#heat-of-a-step-of-the-star-orbit), the mantle keeps the heating profile of the last call and takes the energy that orbit and spin lose in the step. Tides usually lower the eccentricity, and then the last response holds all of them.
 
 **What can the range miss?** The range follows from the Hansen coefficients alone, not from the response of the planet. A solid planet has free oscillations with periods near one hour. If the forcing of a harmonic meets one of them, its Love number can rise by several orders of magnitude. A harmonic outside the range can then carry [part of the heat](../Validation/orbit/obliqua.md#harmonics-of-a-star-orbit-above-eccentricity-09). Wider bounds `orbit.obliqua.k_min` and `orbit.obliqua.k_max` can add such a harmonic. For `sp1d`, `ps1d` and `ps1d_evec` they must stay between -1432 and 1432, the ends of the table. The range at eccentricity 0.95 already reaches 1432, so there `k_max` cannot add a harmonic.
 
@@ -667,7 +667,7 @@ Aragog starts the next solve at the current model time.
 SPIDER starts at the time inside its restart file, which can be earlier. This lag can last for many steps.
 The orbit loses the heat produced between the actual start and end of the solve, from the first solve after the initial loops.
 The column `ps0d_time_yr` records the interior time in years up to which the orbit has lost this heat.
-With [planned heat](#heat-of-a-repeated-step), `sp1d` uses the same column. The column `ps0d_law` says which [rows use this time](../Reference/output.md#orbit-snapshots).
+With [planned heat](#heat-of-a-step-of-the-star-orbit), `sp1d` uses the same column. The column `ps0d_law` says which [rows use this time](../Reference/output.md#orbit-snapshots).
 On resume from such a row, PROTEUS restarts SPIDER from the file of exactly that time, to one rounding unit.
 It sets aside every later SPIDER file, because SPIDER restarts from the latest one.
 If that file is missing or belongs to another step, the resume goes back to an earlier row, or stops if no row has its file.
