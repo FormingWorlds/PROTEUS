@@ -413,8 +413,8 @@ def restore_trapped_mass(hf_row: dict) -> None:
     Adds it to whatever the backend wrote into ``_kg_solid``, and restores each
     element's whole-planet ``_kg_total``. A species total is an output of the
     solve, the backend's atmosphere plus melt, so for every trapped species it is
-    rebuilt as ``atm + liquid + solid``, and the solid and total moles follow the
-    masses. Putting back the species total saved before the solve would instead
+    rebuilt as ``atm + liquid + solid + sealed``, and the solid and total moles
+    follow the masses. Putting back the species total saved before the solve would instead
     overwrite the partition the solve has just produced.
     """
     for species in vol_list:
