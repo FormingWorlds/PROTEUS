@@ -1097,11 +1097,20 @@ def test_a_record_without_the_buffer_key_counts_as_sastre27(tmp_path, version, t
 
 
 @pytest.mark.parametrize(
-    'record', ['config_version = "3.0"\n', '', '[bad', 'outgas = 1', 'config_version = "9"\n']
+    'record',
+    [
+        'config_version = "3.0"\n',
+        '',
+        '[bad',
+        'outgas = 1',
+        'config_version = "9"\n',
+        'config_version = "3.4"\noutgas.iw_buffer = "bogus"\n',
+        'config_version = "3.4"\noutgas.iw_buffer = 999\n',
+    ],
 )
 def test_a_record_with_an_unknown_buffer_needs_the_key_in_the_input_file(tmp_path, record):
-    """At version 3.0 the buffer followed the CALLIOPE of that time, and an unreadable record
-    names none: only an input file that states ``outgas.iw_buffer`` can resume such a run."""
+    """At version 3.0 the buffer followed the CALLIOPE of that time, and a damaged record names
+    none: only an input file that states ``outgas.iw_buffer`` can resume such a run."""
     config = _config()
     config.outgas.iw_buffer = 'oneill'
     with pytest.raises(ValueError, match='Cannot determine the IW buffer') as exc:
