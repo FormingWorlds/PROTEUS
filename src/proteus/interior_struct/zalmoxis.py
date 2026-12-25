@@ -2787,7 +2787,7 @@ def _data_digest(path: str) -> str:
     The digest is kept per (path, device, inode, modification and status change times, size),
     so an unchanged file is read once and a replaced or rewritten one is read again. File times
     advance in steps, so a file that changed less than 1 s ago can change again under the same
-    times: its digest is not kept.
+    times: its digest is not kept. This needs a file clock at most 1 s behind the local clock.
     """
     st = os.stat(path)
     stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
