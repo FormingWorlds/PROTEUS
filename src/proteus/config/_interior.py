@@ -784,8 +784,8 @@ class Aragog:
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
     """Limit the coupling time step by the top-cell radiative drain time tau_drain
     (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum)
-    and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog
-    solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
+    and leave hf_row['T_magma'] and hf_row['T_surf'] unlimited
+    by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
     tau_drain is finite and the step does not exceed tau_drain (staying active when the
     escape step floor or an impact-landing snap-forward places the step above tau_drain);
     planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.

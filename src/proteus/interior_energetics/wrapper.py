@@ -3134,8 +3134,8 @@ def run_interior(
         if _prevent_warming_clamp_active(config):
             hf_row['F_int'] = max(1.0e-8, hf_row['F_int'])
 
-        # Limit large increases to T_magma and T_surf. Skipped on impact steps and
-        # when Aragog's pre-step top_cell_dt_limit produced a finite tau_drain.
+        # Limit large increases to T_magma and T_surf, not to the melt fraction.
+        # Skipped on impact steps and where top_cell_dt_limit gave a finite tau_drain.
         hf_row['T_magma_clipped'] = 0
         aragog_top_dt_limit = (
             config.interior_energetics.module == 'aragog'
@@ -3163,7 +3163,6 @@ def run_interior(
                     hf_row['T_magma'],
                 )
                 hf_row['T_magma'] = T_magma_prev + dT_delta_magma
-                hf_row['Phi_global'] = Phi_global_prev
 
             if (not impact_reset) and hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
                 log.warning('Prevented large increase to T_surf!')
