@@ -84,7 +84,7 @@ On the normal path, the step does 3 things:
 2. It runs the chemistry solver.
 3. It puts the withheld mass back and adds up the atmospheric mass `M_atm`.
 
-With CALLIOPE, H$_2$O, CO$_2$, N$_2$ and S$_2$ are always in the solve. After the start of the run, H$_2$, CO, CH$_4$, NH$_3$, SO$_2$ and H$_2$S take part when their `include_*` option is on and the planet holds at least `outgas.mass_thresh` of each of their elements besides O. A gas that was gone therefore returns when a giant impact brings its elements back. On a planet with a noble gas the `include_*` options alone decide.
+With CALLIOPE, H$_2$O, CO$_2$, N$_2$ and S$_2$ are always in the solve. After the start of the run, H$_2$, CO, CH$_4$, NH$_3$, SO$_2$ and H$_2$S take part when their `include_*` option is on and the solve sees at least `outgas.mass_thresh` of each of their elements besides O. The solve sees the element total less the mass that step 1 takes out. After a giant impact brings its elements back, a gas that was gone therefore returns at the next chemistry solve. No solve runs while the planet stays on the crystallised path: with `params.stop.solid.freeze_volatiles = true`, a partial re-melt that leaves $\Phi$ at or below `params.stop.solid.phi_crit` does not end that path. On a planet with a noble gas the `include_*` options alone decide.
 
 **Oxygen.** With the default `planet.fO2_source = "from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. With `planet.elements.O_mode = "ic_chemistry"`, the first solve sets that budget at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)).
 
