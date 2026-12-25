@@ -3553,7 +3553,10 @@ def test_skin_estimate_follows_the_conductance_of_the_row(
 
 @pytest.mark.parametrize('success', [True, False])
 def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
-    """A refused retry raises an error. A successful first attempt needs no reset."""
+    """A refused retry ends the run as an atmosphere failure. A successful first attempt needs no
+    reset."""
+    status = MagicMock()
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', status)
     atmos = _make_run_agni_atmos()
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
     fake = _ProfileAGNI()
@@ -3572,12 +3575,14 @@ def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
         assert converged
         assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
         fake.setpt.isothermal_b.assert_not_called()
+        status.assert_not_called()
     else:
         before = atmos.tmp_surf
         with pytest.raises(RuntimeError, match='skin'):
             agni_mod._solve_energy(*args)
         assert atmos.tmp_surf == before
         fake.setpt.isothermal_b.assert_called_once()
+        status.assert_called_once_with({'output': '/tmp'}, 22)
     fake.solver.solve_energy_b.assert_called_once()
 
 
