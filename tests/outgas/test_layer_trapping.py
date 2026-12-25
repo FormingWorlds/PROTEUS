@@ -62,7 +62,7 @@ from proteus.outgas.layer_trapping import (
     layer_profiles,
 )
 from proteus.outgas.node_record import RECORD_SPECIES, NodeRecord
-from proteus.outgas.trap_bookkeeping import TRAPPED_SPECIES
+from proteus.outgas.trap_bookkeeping import _FALLBACK_LOGGED, TRAPPED_SPECIES
 from proteus.outgas.trapping import run_trapping, trapped_mass, trapping_returned_mass
 from proteus.utils.constants import secs_per_year
 
@@ -88,18 +88,20 @@ _H_FRAC = 2.01588 / 18.01528
 _O_FRAC = 1.0 - _H_FRAC
 
 
-def _config(resume: bool = False, melt_log10visc: float = 2.0):
+def _config(resume: bool = False, melt_log10visc: float = 2.0, mixing: bool = False):
     """Config double with the fields the layer step reads, as SI and config units.
 
     A melt viscosity of 1e30 Pa s stops the pore melt from draining, which
     isolates what a step locks or returns from what the drainage moves. The
     interior double gives no solid viscosity, so the mush compacts at
-    ``solid_log10visc``, 1e20 Pa s.
+    ``solid_log10visc``, 1e20 Pa s. The mush mixes only with ``mixing``, so the
+    drainage tests see the drainage alone.
     """
     outgas = SimpleNamespace(
         trap_mode='layers',
         trap_phi_min=0.01,
         trap_mush_log10visc=-1.0,
+        trap_mixing=mixing,
         D_const_H2O=_D_H2O,
         mass_thresh=1e16,
     )
@@ -1183,3 +1185,85 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         return fig
 
     validation_plot(figure, 'layer_drainage_thin_cell_convergence')
+
+
+def _two_steps(config, **interior_overrides):
+    """A first layer step on ``_X_FREEZE`` and a second 1e4 yr later on the same profile."""
+    first = _hf_row(_X_FREEZE)
+    interior = _interior(_X_FREEZE, **interior_overrides)
+    run_trapping(config, first, _hf_all(), interior)
+    row = dict(first, Time=3.0e4)
+    step = run_trapping(config, row, pd.DataFrame([first]), interior)
+    return row, step, interior
+
+
+@pytest.mark.physics_invariant
+def test_the_mush_mixes_with_the_ocean_with_the_solvers_eddy_diffusivity():
+    """With ``trap_mixing`` on, the two mush nodes under the ocean take up water from it
+    at the solver's eddy diffusivity, 100 m2/s here: the second step moves more water
+    into the solid than without mixing, and every species and element total still closes.
+    The record holds what the helpfile counts as trapped."""
+    kappa = np.full(_N + 1, 100.0)
+    row, step, interior = _two_steps(_config(mixing=True), eddy_diff_b=kappa)
+    plain, plain_step, _ = _two_steps(_config(), eddy_diff_b=kappa)
+    assert step.trapped_kg['H2O'] > plain_step.trapped_kg['H2O']
+    assert row['H2O_kg_trapped'] > plain['H2O_kg_trapped']
+    for name in ('H2O', 'H', 'O'):
+        assert row[f'{name}_kg_liquid'] + row[f'{name}_kg_solid'] == pytest.approx(
+            row[f'{name}_kg_total'], rel=1e-12
+        )
+    assert interior.trap_record.trapped('H2O') == pytest.approx(
+        row['H2O_kg_trapped'], rel=1e-12
+    )
+
+
+@pytest.mark.physics_invariant
+def test_fast_mixing_leaves_the_mush_at_the_oceans_new_concentration():
+    """At 1e9 m2/s the two mush nodes mix with the ocean within seconds of the 1e4 yr
+    step, so they end at the melt concentration the ocean is left with: the water the
+    helpfile keeps in the melt over the melt mass the step reports. The water the mush
+    takes up leaves the ocean in the same step. An ocean held at its start leaves the
+    mush about 35 % richer than that."""
+    row, step, interior = _two_steps(_config(mixing=True), eddy_diff_b=np.full(_N + 1, 1.0e9))
+    left = row['H2O_kg_liquid'] / step.melt_mass
+    mush = interior.trap_record.species_profile('H2O')[6:] / interior.mass[6:]
+    np.testing.assert_allclose(mush, left, rtol=1e-6)
+    assert 'H2O' not in step.supply_capped
+
+
+@pytest.mark.physics_invariant
+def test_the_mush_mixes_with_the_melt_the_ocean_has_now():
+    """The ocean's melt falls from the whole mantle to 0.6 of it in one step: two nodes
+    enter the mush, six stay liquid at a melt fraction of 0.8. With fast mixing and no
+    partitioning the mush ends at the mass fraction of the liquid nodes, their melt
+    fraction times the water left in the melt over the melt the ocean has now.
+    Discrimination: on the melt of the previous solve the mush ends 1.67 times lower."""
+    config = _config(mixing=True, melt_log10visc=30.0)
+    config.outgas.D_const_H2O = 0.0
+    molten, x = np.ones(_N), np.array([0.8] * 6 + [0.3, 0.3])
+    interior = _interior(molten, eddy_diff_b=np.full(_N + 1, 1.0e9))
+    first = _hf_row(molten)
+    run_trapping(config, first, _hf_all(phi=1.0), interior)
+    interior.phi = x
+    row = dict(first, Time=3.0e4, Phi_global=float(np.mean(x)))
+    step = run_trapping(config, row, pd.DataFrame([first]), interior)
+    assert row['trap_Phi_ocean'] == pytest.approx(0.6, rel=1e-12)
+    liquid = 0.8 * row['H2O_kg_liquid'] / (0.6 * _M_MANTLE)
+    mush = interior.trap_record.species_profile('H2O')[6:] / interior.mass[6:]
+    np.testing.assert_allclose(mush, liquid, rtol=1e-6)
+    assert step.melt_mass == pytest.approx(_M_MANTLE, rel=1e-12)
+    assert row['H2O_kg_liquid'] + row['H2O_kg_solid'] == pytest.approx(
+        row['H2O_kg_total'], rel=1e-12
+    )
+
+
+def test_mixing_without_an_eddy_diffusivity_warns_once_and_leaves_the_mush_alone(caplog):
+    """An interior that gives no eddy diffusivity turns the mixing off, with one warning
+    for the run, and the step is the step without mixing."""
+    caplog.set_level(logging.WARNING, logger='fwl.proteus.outgas.trap_bookkeeping')
+    _FALLBACK_LOGGED.discard('mixing absent')
+    row, _, _ = _two_steps(_config(mixing=True))
+    plain, _, _ = _two_steps(_config())
+    warned = [r for r in caplog.records if 'eddy diffusivity' in r.getMessage()]
+    assert len(warned) == 1
+    assert row['H2O_kg_trapped'] == plain['H2O_kg_trapped']
