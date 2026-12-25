@@ -137,7 +137,7 @@ def _read_content(tar: str) -> _Content:
 
 def _is_loose(tar: str, name: str | None) -> bool:
     """Whether the file `name` is loose beside `tar`; True for None, as no file is lost then."""
-    return name is None or os.path.lexists(os.path.join(os.path.dirname(tar), name))
+    return name is None or os.path.isfile(os.path.join(os.path.dirname(tar), name))
 
 
 def _drop_cut_end(tar: str) -> None:
