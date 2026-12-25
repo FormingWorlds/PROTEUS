@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import glob
 import hashlib
 import itertools
@@ -452,6 +453,21 @@ def parse_subyear_time(token: str) -> float:
     return float(token.replace('p', '.'))
 
 
+def spectrum_files(data_dir: str) -> list[tuple[float, str]]:
+    """Time [yr] and path of each stellar spectrum ``<time>.sflux`` of a run, sorted by time.
+
+    A run names them with `format_subyear_time`; the names of older runs hold the whole year,
+    cut and not rounded. ``-1.sflux``, the spectrum of today, comes first with the time -1. A
+    name without a time is left out.
+    """
+    files = []
+    for path in glob.glob(os.path.join(glob.escape(data_dir), '*.sflux')):
+        with contextlib.suppress(ValueError):
+            token = os.path.basename(path).removesuffix('.sflux')
+            files.append((parse_subyear_time(token), path))
+    return sorted(files)
+
+
 def PrintSeparator():
     log.info('===================================================')
     pass
@@ -762,6 +778,26 @@ def UpdateStatusfile(dirs: dict, status: int, *, reason: str | None = None):
         raise
     if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
         UpdateStatusfile(dirs, 25)
+
+
+def status_on_error(status: int):
+    """Decorate a step of the run, whose first argument is the `Proteus` object. An error in the
+    step records `status` and is raised again; a stop of the run records nothing here."""
+    from proteus.utils.julia_env import run_was_stopped
+
+    def decorate(step):
+        @functools.wraps(step)
+        def wrapper(handler, *args, **kwargs):
+            try:
+                return step(handler, *args, **kwargs)
+            except Exception as exc:
+                if not run_was_stopped(exc):
+                    UpdateStatusfile(handler.directories, status)
+                raise
+
+        return wrapper
+
+    return decorate
 
 
 # Status of a run with no readable status file.

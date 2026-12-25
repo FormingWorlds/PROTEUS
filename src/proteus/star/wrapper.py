@@ -8,34 +8,33 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.star.phoenix import get_phoenix_modern_spectrum
+from proteus.observe.common import read_spectrum
+from proteus.star.phoenix import MASS_LIM, phoenix_params
 from proteus.utils.constants import AU, M_sun, R_sun, const_sigma, ergcm2stoWm2
-from proteus.utils.data import RELOCATE_HINT
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.data import RELOCATE_HINT, GetFWLData
+from proteus.utils.helper import format_subyear_time, status_on_error
 from proteus.utils.phys import absorbed_stellar_flux
 
 log = logging.getLogger('fwl.' + __name__)
 
 if TYPE_CHECKING:
+    from mors import StarLight
+
     from proteus import Proteus
     from proteus.config import Config
 
-# Mass limits on stellar tracks [Msun]
-MASS_LIM = {'spada': (0.10, 1.25), 'baraffe': (0.01, 1.40)}
 
-
+@status_on_error(23)
 def init_star(handler: Proteus):
     """
-    Star-related things to be done when the simulation begins.
+    Prepare the evolution track of the star and its spectrum today.
 
-    This includes:
-        - Preparing the stellar model
-        - Reading the present-day stellar spectrum
+    An error of the track or of the spectrum records status 23.
 
     Parameters
     ----------
-        handler : Proteus
-            Proteus object instance
+    handler : Proteus
+        Proteus object instance
     """
 
     log.info('Preparing stellar model')
@@ -131,9 +130,8 @@ def init_star(handler: Proteus):
                         f"No stellar spectrum found for '{mors_cfg.star_name}' in reference data."
                     )
                     log.error(
-                        'Check the available spectra at https://proteus-framework.org/proteus/data.html.'
+                        'Check the available spectra at https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra.'
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No MUSCLES, solar or Named spectrum found in reference data for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. `proteus get stellar` fetches the Named spectra. '
@@ -160,7 +158,6 @@ def init_star(handler: Proteus):
                     log.error(
                         "If you would like to use the NREL modern solar spectrum, please set star.mors.star_name = 'sun'."
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No solar or MUSCLES spectrum for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. {RELOCATE_HINT}'
@@ -186,13 +183,12 @@ def init_star(handler: Proteus):
                         f"Requested MUSCLES spectrum for '{mors_cfg.star_name}', but the file cannot be found in MUSCLES reference data."
                     )
                     log.error(
-                        'Check the available MUSCLES spectra at https://proteus-framework.org/proteus/data.html#stellar-spectra'
+                        'Check the available MUSCLES spectra at https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra'
                     )
                     log.error('To download all MUSCLES spectra: proteus get muscles --all')
                     log.error(
                         "If no observed spectrum is available, consider using a PHOENIX synthetic spectrum by setting star.mors.spectrum_source = 'phoenix'."
                     )
-                    UpdateStatusfile(handler.directories, 23)
                     raise FileNotFoundError(
                         f"No MUSCLES spectrum for '{mors_cfg.star_name}'. "
                         f'Fetch it with {fetch}. {RELOCATE_HINT}'
@@ -200,170 +196,123 @@ def init_star(handler: Proteus):
 
             # spectrum_source = 'phoenix'
             elif src == 'phoenix':
-                # Build a temporary stellar track so PHOENIX can infer Teff, radius, log g
-                Mstar_tmp = float(handler.config.star.mass)
-                Mstar_tmp = max(Mstar_tmp, MASS_LIM[mors_cfg.tracks][0])
-                Mstar_tmp = min(Mstar_tmp, MASS_LIM[mors_cfg.tracks][1])
-
-                if mors_cfg.tracks == 'spada':
-                    age_now_Myr = mors_cfg.age_now * 1000  # convert Gyr to Myr
-                    pcntle = mors_cfg.rot_pcntle
-                    period = mors_cfg.rot_period
-
-                    if pcntle is not None:
-                        age_rot_Myr = 1.0
-                        period = None
-                    else:
-                        age_rot_Myr = age_now_Myr
-
-                    track_for_phoenix = mors.Star(
-                        Mstar=Mstar_tmp, Age=age_rot_Myr, percentile=pcntle, Prot=period
-                    )
-                else:  # 'baraffe'
-                    track_for_phoenix = mors.BaraffeTrack(Mstar_tmp)
-
-                star_modern_path = str(
-                    get_phoenix_modern_spectrum(handler, stellar_track=track_for_phoenix)
-                )
+                star_modern_path = None
 
             else:
                 log.error(f'Unknown star.mors.spectrum_source = {src}')
-                UpdateStatusfile(handler.directories, 23)
                 raise ValueError(f'Unknown spectrum_source: {src}')
 
-        log.info(f'Using stellar spectrum file: {star_modern_path}')
-        log.info('')
-
-        # Copy modern spectrum to output folder, for posterity.
-        star_backup_path = os.path.join(handler.directories['output/data'], '-1.sflux')
-        shutil.copyfile(star_modern_path, star_backup_path)
-
         # Clip mass if required
-        Mstar = float(handler.config.star.mass)
-        Mstar = max(Mstar, MASS_LIM[handler.config.star.mors.tracks][0])
-        Mstar = min(Mstar, MASS_LIM[handler.config.star.mors.tracks][1])
+        tracks = mors_cfg.tracks
+        Mstar = float(np.clip(handler.config.star.mass, *MASS_LIM[tracks]))
         if Mstar != handler.config.star.mass:
             log.warning(f'Star mass out of range. Clipped to {Mstar} Msun')
 
-        match handler.config.star.mors.tracks:
-            case 'spada':
-                age_now_Myr = handler.config.star.mors.age_now * 1000  # convert Gyr to Myr
-
-                # Get rotation period or percentile (one of these is None)
-                pcntle = handler.config.star.mors.rot_pcntle
-                period = handler.config.star.mors.rot_period
-
-                if pcntle is not None:
-                    # Rotation set by percentile.
-                    #  The reference age must be 1 Myr for consistency with the assumptions
-                    #  withing `mors.star.Percentile()`.
-                    age_rot_Myr = 1.0
-                    period = None
-                else:
-                    # Rotation set by rotation period.
-                    #  The reference age is set by the current age, for which we have
-                    #  measurements of the envelope's rotation period.
-                    age_rot_Myr = age_now_Myr
-
-                # load and fit track data
-                try:
-                    # clip mass
-                    handler.stellar_track = mors.Star(
-                        Mstar=Mstar, Age=age_rot_Myr, percentile=pcntle, Prot=period
-                    )
-                except Exception as e:
-                    UpdateStatusfile(handler.directories, 23)
-                    raise e
-
-                # load modern spectrum
-                # calculate band-integrated fluxes
-                handler.star_struct = mors.spec.Spectrum()
-                handler.star_struct.LoadTSV(star_modern_path)
-                handler.star_struct.CalcBandFluxes()
-
-                # calculate other properties from modern spectrum
-                handler.star_props = get_spada_synthesis_properties(
-                    handler.stellar_track, age_now_Myr
-                )
-
-            case 'baraffe':
-                # creates track data
-                handler.stellar_track = mors.BaraffeTrack(Mstar)
-
-                # load modern spectrum
-                handler.star_modern_wl, handler.star_modern_fl = mors.ModernSpectrumLoad(
-                    star_modern_path, star_backup_path
-                )
-
-                # calculate other properties from modern spectrum (here bolometric luminosity only)
-                handler.star_props = handler.stellar_track.BaraffeLuminosity(
-                    handler.config.star.mors.age_now * 1e9
-                )
+        if tracks == 'spada':
+            # A percentile is a rotation rate at 1 Myr, as mors.star.Percentile() assumes;
+            # a period is the measured one of the star today.
+            pcntle = mors_cfg.rot_pcntle
+            period = mors_cfg.rot_period if pcntle is None else None
+            age_rot_Myr = mors_cfg.age_now * 1000 if pcntle is None else 1.0
+            handler.stellar_track = mors.Star(
+                Mstar=Mstar, Age=age_rot_Myr, percentile=pcntle, Prot=period
+            )
+        else:
+            handler.stellar_track = mors.BaraffeTrack(Mstar)
+        handler.star_light = _init_star_light(handler, star_modern_path)
 
 
-def get_spada_synthesis_properties(spada_track, age: float):
-    """Calculate properties of star for spectrum synthesis
+def _phoenix_grid(handler: Proteus, teffs):
+    """PHOENIX spectra for a star with the effective temperatures `teffs` [K] on its track.
 
-    Mimic the GetProperties function of mors synthesis module using whole track data.
+    Missing spectra are downloaded, unless PROTEUS runs offline.
+    """
+    import mors
+
+    mors_cfg, offline = handler.config.star.mors, handler.config.params.offline
+    try:
+        return mors.LoadPhoenixGrid(
+            mors_cfg.phoenix_FeH,
+            mors_cfg.phoenix_alpha,
+            teffs,
+            data_root=GetFWLData(),
+            download=not offline,
+        )
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f'{exc} Each star with an evolution track needs these spectra. {RELOCATE_HINT}'
+        ) from exc
+
+
+def _init_star_light(handler: Proteus, path: str | None) -> StarLight:
+    """Prepare the light of the star from its spectrum today, and copy that to `-1.sflux`.
 
     Parameters
     ----------
-        spada_track : star object
-            Star object containing track data.
-        age : float
-            Stellar age  [Myr]
+    handler : Proteus
+        Proteus object instance, with its stellar track
+    path : str | None
+        File with the spectrum today at 1 au; None takes it from PHOENIX
 
     Returns
-    ----------
-        out : dict
-            Dictionary of radius [m], Teff [K], and band fluxes at 1 AU [erg s-1 cm-2]
+    -------
+    mors.StarLight
+        Spectrum of the star at any age
     """
+    import mors
 
-    import mors.spectrum as spec
+    track, mors_cfg = handler.stellar_track, handler.config.star.mors
+    age_now = mors_cfg.age_now * 1e3  # Gyr to Myr
+    backup = os.path.join(handler.directories['output/data'], '-1.sflux')
+    teffs = track.Tracks['Teff'] if mors_cfg.tracks == 'spada' else track.track['Teff']
 
-    out = {}
-    out['age'] = age
-    out['Rstar'] = spada_track.Value(age, 'Rstar') * R_sun  # [m]
-    out['Teff'] = spada_track.Value(age, 'Teff')  # [K]
+    if path is not None:
+        log.info(f'Using stellar spectrum file: {path}')
+        light = mors.StarLight(
+            track, _phoenix_grid(handler, teffs), age_now, *read_spectrum(path)
+        )
+        shutil.copyfile(path, backup)
+        return light
 
-    # Luminosities (erg s-1)
-    out['L_bo'] = spada_track.Value(age, 'Lbol')
-    out['L_xr'] = spada_track.Value(age, 'Lx')
-    out['L_e1'] = spada_track.Value(age, 'Leuv1')
-    out['L_e2'] = spada_track.Value(age, 'Leuv2')
+    params = phoenix_params(handler, stellar_track=track)
+    grid = _phoenix_grid(handler, np.append(teffs, params['Teff']))
+    today = ()
+    if (mors_cfg.phoenix_Teff, mors_cfg.phoenix_radius, mors_cfg.phoenix_log_g) != (None,) * 3:
+        # Values that are not those of the track: MORS does not compare this light with the track
+        wl, fl = grid.spectrum(params['Teff'], params['logg'])
+        today = (wl, fl * (params['radius'] * R_sun / AU) ** 2)
+    light = mors.StarLight(track, grid, age_now, *today)
 
-    # Fluxes at 1 AU
-    area = 4.0 * np.pi * AU * AU
-    for k in ['bo', 'xr', 'e1', 'e2']:
-        out['F_' + k] = out['L_' + k] / area
-
-    # Get flux from Planckian band
-    wl_pl = np.logspace(
-        np.log10(spec.bands_limits['pl'][0]), np.log10(spec.bands_limits['pl'][1]), 1000
-    )
-    fl_pl = spec.PlanckFunction_surf(wl_pl, out['Teff'])
-    fl_pl = spec.ScaleTo1AU(fl_pl, out['Rstar'])
-    out['F_pl'] = np.trapezoid(fl_pl, wl_pl)
-    out['L_pl'] = out['F_pl'] * area
-
-    # Get flux of UV band from remainder
-    out['F_uv'] = out['F_bo'] - out['F_xr'] - out['F_e1'] - out['F_e2'] - out['F_pl']
-    out['L_uv'] = out['F_uv'] * area
-
-    return out
+    header = (
+        '# PHOENIX spectrum scaled to 1 AU\n'
+        '# Teff={Teff:.1f} K, log g={logg:.3f}, radius={radius:.4f} R_sun\n'
+        '# WL(nm)\tFlux(erg/cm^2/s/nm) at 1 AU'
+    ).format(**params)
+    own = light.wl <= light.wl_black_body
+    data = np.column_stack([light.wl[own], light.fl_now[own]])
+    np.savetxt(backup, data, header=header, comments='', fmt='%.8e', delimiter='\t')
+    return light
 
 
-def get_new_spectrum(
-    t_star: float,
-    config: Config,
-    star_struct_modern=None,
-    star_props_modern=None,
-    stellar_track=None,
-    modern_wl=None,
-    modern_fl=None,
-):
+def get_new_spectrum(t_star: float, config: Config, star_light: StarLight | None = None):
     """
     Get new stellar spectrum at 1 AU.
+
+    Parameters
+    ----------
+    t_star : float
+        Stellar age [yr]
+    config : Config
+        Proteus configuration object
+    star_light : StarLight | None
+        Light of a star with an evolution track (`star.module = 'mors'`)
+
+    Returns
+    -------
+    wl : np.ndarray
+        Wavelength [nm]
+    fl : np.ndarray
+        Flux at 1 AU [erg s-1 cm-2 nm-1]
     """
 
     log.debug('Get new stellar spectrum (star age = %g Gyr)' % (t_star / 1e9))
@@ -372,29 +321,9 @@ def get_new_spectrum(
     if config.star.module == 'dummy':
         from proteus.star.dummy import generate_spectrum, get_star_radius
 
-        wl, fl = generate_spectrum(config.star.dummy.Teff, get_star_radius(config))
+        return generate_spectrum(config.star.dummy.Teff, get_star_radius(config))
 
-    # Mors cases
-    elif config.star.module == 'mors':
-        import mors
-
-        match config.star.mors.tracks:
-            case 'spada':
-                star_props_hist = get_spada_synthesis_properties(stellar_track, t_star / 1e6)
-                assert star_struct_modern
-                assert star_props_modern
-                synthetic = mors.synthesis.CalcScaledSpectrumFromProps(
-                    modern_spec=star_struct_modern,
-                    modern_dict=star_props_modern,
-                    historical_dict=star_props_hist,
-                )
-                fl = synthetic.fl
-                wl = synthetic.wl
-            case 'baraffe':
-                fl = stellar_track.BaraffeSpectrumCalc(t_star, star_props_modern, modern_fl)
-                wl = modern_wl
-
-    return wl, fl
+    return star_light.spectrum(t_star / 1e6)  # MORS takes the age in Myr
 
 
 def scale_spectrum_to_toa(fl_arr, sep: float):
@@ -403,14 +332,15 @@ def scale_spectrum_to_toa(fl_arr, sep: float):
 
     Parameters
     ----------
-        fl_arr : iterable
-            Stellar fluxes at 1 AU
-        sep : float
-            Planet-star distance [m]
+    fl_arr : iterable
+        Stellar fluxes at 1 AU [erg s-1 cm-2 nm-1]
+    sep : float
+        Planet-star distance [m]
+
     Returns
-    ----------
-        fl_arr : np.ndarray
-            Incoming stellar radiation scaled to the correct distance.
+    -------
+    fl_arr : np.ndarray
+        Stellar fluxes at the distance of the planet [erg s-1 cm-2 nm-1]
     """
     return np.array(fl_arr) * ((AU / sep) ** 2)
 
@@ -443,21 +373,26 @@ def scale_spectrum_to_stellar_surface(fl_arr, sep: float, r_star: float):
     return np.array(fl_arr) * ((sep / r_star) ** 2)
 
 
-def write_spectrum(wl_arr, fl_arr, hf_row: dict, output_dir: str):
+def write_spectrum(
+    wl_arr, fl_arr, hf_row: dict, output_dir: str, wl_black_body: float | None = None
+):
     """
     Write stellar spectrum to file.
 
     Parameters
     ----------
-        wl_arr : np.ndarray
-            Wavelength array [nm]
-        fl_arr : np.ndarray
-            Stellar fluxes at the top of the planet's atmosphere
-            [erg s-1 cm-2 nm-1]
-        hf_row : dict
-            Current helpfile row
-        output_dir : str
-            Proteus output directory
+    wl_arr : np.ndarray
+        Wavelength array [nm]
+    fl_arr : np.ndarray
+        Stellar fluxes at the top of the planet's atmosphere
+        [erg s-1 cm-2 nm-1]
+    hf_row : dict
+        Helpfile row: `star_spec_time` [yr] names the file, `star_spec_age` [yr] is in its header
+    output_dir : str
+        Proteus output directory
+    wl_black_body : float | None
+        Wavelength above which the light is a black body that continues the spectrum of the
+        star [nm], named in the header for `proteus.observe.common.stellar_spectrum`
     """
 
     log.debug('Writing stellar spectrum to file')
@@ -468,12 +403,16 @@ def write_spectrum(wl_arr, fl_arr, hf_row: dict, output_dir: str):
         '# WL(nm)\t Flux(ergs/cm**2/s/nm)   '
         'Stellar flux at the top of the planet atmosphere '
         '(scaled from 1 AU to the flux-weighted distance a (1 - e^2)^(1/4)), '
-        't_star = %.2e yr' % hf_row['age_star']
+        't_star = %.2e yr' % hf_row['star_spec_age']
     )
+    if wl_black_body is not None:
+        header += f', black body above {wl_black_body:.8e} nm'
 
     # Write to TSV file
     np.savetxt(
-        os.path.join(output_dir, 'data', '%d.sflux' % hf_row['Time']),
+        os.path.join(
+            output_dir, 'data', format_subyear_time(hf_row['star_spec_time']) + '.sflux'
+        ),
         np.array([wl_arr, fl_arr]).T,
         header=header,
         comments='',

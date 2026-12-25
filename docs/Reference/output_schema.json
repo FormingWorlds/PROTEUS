@@ -25,7 +25,6 @@
         "orbit",
         "outgas",
         "plot",
-        "star",
         "utils"
       ],
       "consumers_possible": []
@@ -3374,6 +3373,7 @@
         "atmos_clim",
         "main loop",
         "observe",
+        "star",
         "utils"
       ],
       "consumers_possible": []
@@ -3391,7 +3391,8 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "main loop",
+        "star"
       ],
       "consumers_possible": []
     },
@@ -3408,8 +3409,10 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "main loop",
-        "observe"
+        "observe",
+        "utils"
       ],
       "consumers_possible": []
     },

@@ -21,8 +21,8 @@ Contracts and invariants tested:
   the column up, interpolated in log pressure; the mixing ratios on each row
   keep their sum; ini_mix = 'previous' starts from the latest earlier
   data/<time>_chem.nc and falls back to the climate profile
-- Stellar input closure: star.dat and orbit_radius share the flux-weighted
-  distance a (1 - e^2)^(1/4)
+- Stellar input closure: star.dat is undone at the flux-weighted distance
+  a (1 - e^2)^(1/4) of the spectrum file, orbit_radius is the present one
 - Config contract: PROTEUS sets every field that `vulcan.Config.__init__`
   defines in the installed VULCAN, and no field VULCAN does not define
 - Boundary files hold the surface VMRs with zero fluxes, and VULCAN reads
@@ -556,6 +556,37 @@ def test_run_vulcan_star_file_and_orbit_radius_share_the_flux_weighted_distance(
     # Guard: undoing the separation would make star.dat 2.9 times brighter.
     wrong = toa_flux * (hf_row['separation'] / hf_row['R_star']) ** 2
     np.testing.assert_allclose(wrong / star_fl, 2.90, rtol=0.01)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('spectrum_au, undone_au', [(0.04, 0.04), (0.0, 0.02)])
+def test_run_vulcan_star_file_follows_an_orbit_that_moved(tmp_path, spectrum_au, undone_au):
+    """After an orbit moved from 0.04 to 0.02 au since the last spectrum, star.dat holds the
+    light at the stellar surface and VULCAN dilutes it to the present distance.
+
+    Invariant: the light at the planet is the stored light times (0.04 / 0.02)^2 = 4. A
+    star.dat undone at the present distance keeps the stored light, 4 times too faint. A row
+    without `star_spec_dist` (0) has no other distance than the present one.
+    """
+    from proteus.utils.constants import AU, R_sun
+
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.make_funs = False
+    hf_row = _make_mock_hf_row(year=700.0)
+    hf_row.update(semimajorax=0.02 * AU, eccentricity=0.0, separation=0.02 * AU)
+    hf_row['star_spec_dist'] = spectrum_au * AU
+    toa_flux = np.array([1e-5, 1e-4, 1e-3])
+
+    result, vcfg, _ = _run(tmp_path, config, hf_row)
+
+    assert result is True
+    star_fl = np.loadtxt(tmp_path / 'offchem' / 'star.dat')[:, 1]
+    at_star = toa_flux * (undone_au * AU / hf_row['R_star']) ** 2
+    np.testing.assert_allclose(star_fl, at_star, rtol=1e-4)
+    assert vcfg.orbit_radius == pytest.approx(0.02, rel=1e-12)
+    at_planet = star_fl * (vcfg.r_star * R_sun / (vcfg.orbit_radius * AU)) ** 2
+    np.testing.assert_allclose(at_planet, toa_flux * (undone_au / 0.02) ** 2, rtol=1e-4)
 
 
 @pytest.mark.unit

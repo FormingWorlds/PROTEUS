@@ -431,12 +431,12 @@ def run_vulcan(
     sflux_fpath = snapshot_star_file(dirs['output'], year)
     log.debug('Stellar spectrum: %s' % sflux_fpath)
 
-    # Read spectrum and scale to surface of the star
+    # Scale to the surface of the star from the distance the file was written at, or from
+    # the present one for a row without it (0)
     sflux_data = np.loadtxt(sflux_fpath, skiprows=1).T
     star_wl = np.array(sflux_data[0])
-    star_fl = scale_spectrum_to_stellar_surface(
-        sflux_data[1], flux_weighted_distance(hf_row), hf_row['R_star']
-    )
+    file_dist = hf_row.get('star_spec_dist', 0.0) or flux_weighted_distance(hf_row)  # [m]
+    star_fl = scale_spectrum_to_stellar_surface(sflux_data[1], file_dist, hf_row['R_star'])
 
     # Remove small values
     star_wl = star_wl[star_fl > config.atmos_chem.vulcan.clip_fl]
@@ -605,7 +605,7 @@ def run_vulcan(
     # Spectrum
     vcfg.sflux_file = star_write
     vcfg.r_star = hf_row['R_star'] / R_sun  # stellar radius (R_sun)
-    vcfg.orbit_radius = flux_weighted_distance(hf_row) / AU  # same distance as star.dat [AU]
+    vcfg.orbit_radius = flux_weighted_distance(hf_row) / AU  # present distance [AU]
     vcfg.sl_angle = config.orbit.zenith_angle * np.pi / 180.0  # the zenith angle
     vcfg.f_diurnal = config.orbit.s0_factor
 

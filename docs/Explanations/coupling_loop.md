@@ -92,16 +92,15 @@ upstream modules.
    iteration.
 
 6. **Stellar evolution** (`update_stellar_quantities`): Interpolates the
-   stellar mass, radius, effective temperature, and luminosity from
+   stellar radius, effective temperature, and luminosity from
    pre-computed evolutionary tracks at the current stellar age. Recomputes
-   the instellation flux and XUV flux. The stellar spectrum is updated on a
-   separate, longer cadence controlled by `params.dt.starspec`. An impact
-   also updates the spectrum if the distance used to scale it changes.
-   Chemistry then reads the flux at the new orbit from the spectrum file.
-   Each file is named after its whole model year. If 2 spectrum updates fall in the same
-   year, for example at 2 impacts, only the later file stays. Chemistry, or AGNI on a
-   resume, then reads the later spectrum for the earlier time.
-   The helpfile stores the times of the last updates and the star age and distance of the
+   the instellation flux and XUV flux. This happens when more than `params.dt.starinst` years
+   have passed, with each new spectrum, on the row of a giant impact, and when the interior limits its time step. The stellar spectrum is
+   updated less often: when more than `params.dt.starspec` years have passed, when the star changes its
+   temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
+   ([The light of the star](star_light.md)), or when an impact changes the distance used to scale it.
+   Chemistry then reads the flux at the new orbit from the spectrum file. The helpfile
+   stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at
    the same rows as a run that goes through in one go.

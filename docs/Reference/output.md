@@ -21,6 +21,8 @@ output/<run_name>/
         ...
     data/                   # Module-specific output files
         <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
+        <time>.sflux        # Stellar spectrum from this time on, at the distance of the planet
+        -1.sflux            # Stellar spectrum of today at 1 au (star.module = "mors")
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
@@ -37,6 +39,23 @@ output/<run_name>/
 `<source>` is `outgas`, `profile`, or `offchem`, depending on
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
+
+## Stellar spectrum files
+
+`data/<time>.sflux` is a text file with 1 header line and 2 columns: the wavelength in nm, increasing, and the flux in erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$ at the planet.
+The distance is the flux-weighted distance of the orbit, `star_spec_dist`.
+`<time>` is the time of the spectrum in years with 3 decimals and `p` for the point, as in the names of the atmosphere files: `884p700.sflux` belongs to 884.7 yr.
+A run of an older version named the file after the whole year (`884.sflux`); PROTEUS still reads these names, but 2 spectra of the same year share 1 file there, the later one.
+A run writes a new file at the first step more than `params.dt.starspec` years after the last one, or when the star changes its effective temperature by more than 50 K or its $\log_{10} g$ by more than 0.1 (`star.module = "mors"`).
+
+For a star with an evolution track:
+
+- the integral of the flux over the wavelength, times 10$^{-3}$ for W m$^{-2}$, is the bolometric flux of the track at the age of the star, without `star.bol_scale`;
+- the file reaches 1 mm. Where the last point with light of the spectrum of today lies earlier, a black body continues it from there, and the header names the wavelength: `black body above 2.49977583e+03 nm`;
+- the file of a PHOENIX spectrum starts at 300 nm, and that of an observed spectrum or of your own file (`star_path`) at the first wavelength of that spectrum;
+- a file has about 1 MB for a PHOENIX star and up to 90 MB for a MUSCLES star.
+
+`data/-1.sflux` is the spectrum of today at 1 au, before any change with age: a copy of the file of an observed star with its own header, or the PHOENIX spectrum of the star. [The light of the star](../Explanations/star_light.md) explains how the files are made.
 
 ## Orbit snapshots
 
@@ -136,7 +155,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
+| `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, utils |
 | `dt_hysteresis_remaining` | `1` | accepted speed-up requests still limited by hysteresis_sfinc after this step | `proteus.py` | always | main loop |
 | `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero after a step without a loss | `proteus.py` | always | main loop |
 
@@ -329,9 +348,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
 | `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
-| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, utils |
-| `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop |
-| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop, observe |
+| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, star, utils |
+| `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop, star |
+| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | atmos_chem, main loop, observe, utils |
 
 ### Planet observational properties
 

@@ -737,7 +737,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     reached the update, so a cache entry for it would never be read.
 
     Every build takes the spectrum of the last update in its row (t = 1200.7 yr,
-    file 1200.sflux), not the newest file, which a row that a resume dropped may
+    file 1200p700.sflux), not the newest file, which a row that a resume dropped may
     have written. Each build gets the times of the helpfile rows, to find its seed profile.
     Only the first build of a run that does not resume sets T_surf to T_magma; a resumed
     run keeps the T_surf of its restored row.
@@ -759,12 +759,13 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row = {'Time': 1500.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row.update(T_magma=1800.0, T_surf=0.0)
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
     (tmp_path / 'data').mkdir()
-    for name in ('1200.sflux', '1500.sflux'):
+    for name in ('1200p700.sflux', '1500p000.sflux'):
         (tmp_path / 'data' / name).write_text('sflux', encoding='utf-8')
 
     hf_all = pd.DataFrame({'Time': [1000.0, 1200.7]})
@@ -806,7 +807,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         'T_surf': 1800.0 if first_build and not resume else 0.0,
         'P_surf': p_surf,
         'use_cache': use_cache,
-        'star_file': '1200.sflux',
+        'star_file': '1200p700.sflux',
     }
     # A rebuild frees the struct it replaces; the first build has none to free.
     assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])

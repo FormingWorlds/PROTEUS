@@ -37,7 +37,7 @@ def prepare(gas, T_ref, out='agni_transparency', offline=False):
     row.update(M_int=5.971726289518844e24, R_int=6798175.579516274, gravity=8.624214743277909)
     row.update(axial_period=997956.241265176, hill_radius=149652005.7893043, albedo_pl=0.1)
     row.update(boundary_layer_thickness=0.01, boundary_layer_conductivity=2.0)
-    star = run.directories['output/data'] + '/1.sflux'
+    star = run.directories['output/data'] + '/1p000.sflux'
     os.makedirs(run.directories['output/data'], exist_ok=True)
     init_star(run)
     run._run_stellar_step()

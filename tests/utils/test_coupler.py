@@ -85,7 +85,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
-from proteus.utils.helper import format_subyear_time
+from proteus.utils.helper import format_subyear_time, spectrum_files
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -4731,6 +4731,77 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_int(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'spectrum_time, distance, stay',
+    [
+        pytest.param(10.6996, 1.5e11, ['10p700'], id='spectrum_of_an_earlier_row'),
+        pytest.param(20.0, 1.5e11, ['10p700', '10p900', '20'], id='spectrum_of_the_kept_row'),
+        pytest.param(0.0, 0.0, ['10p700', '10p900', '20'], id='helpfile_without_its_time'),
+    ],
+)
+@pytest.mark.parametrize('row_dropped', [False, True])
+def test_a_resume_deletes_the_stellar_spectra_after_that_of_the_kept_row(
+    tmp_path, spectrum_time, distance, stay, row_dropped
+):
+    """The observation step reads the `.sflux` file with the latest time, so one that no kept
+    row used goes: of a dropped row, or of a step that stopped before its row, also in the year
+    of the kept spectrum. The names of older runs hold whole years. The star today (`-1.sflux`)
+    and a name without a time stay."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20, 30):
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    helpfile = _hf_times([10, 20])
+    if row_dropped:
+        _write_corrupt_nc(str(data / '30_atm.nc'))
+        helpfile = _hf_times([10, 20, 30])
+    helpfile['star_spec_time'] = [0.0, spectrum_time, 30.0][: len(helpfile)]
+    helpfile['star_spec_dist'] = distance
+    for name in ('-1', '0', '10', '10p700', '10p900', '20', '20p500', '30', '40p100', 'notes'):
+        (data / f'{name}.sflux').write_text(name)
+
+    out, _ = select_resumable_snapshot(str(tmp_path), helpfile)
+
+    assert int(out.iloc[-1]['Time']) == 20
+    left = sorted(path.stem for path in data.glob('*.sflux'))
+    assert left == ['-1', '0', '10', *stay, 'notes']
+
+
+@pytest.mark.unit
+def test_a_resume_keeps_the_spectra_up_to_that_of_the_row_at_any_time():
+    """For spectra at any times up to 1e10 yr, with a name each, a resume from the row of
+    one of them keeps that file and each earlier one, and lists each later file. The names hold
+    3 decimals, so the own file of the row can have a later time than the row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    steps = st.one_of(st.floats(0.0011, 1.0), st.floats(0.0011, 1e9))
+
+    @settings(deadline=None, max_examples=50)
+    @given(st.floats(0.0, 1e9), st.lists(steps, max_size=6), st.integers(0, 6))
+    @example(884.6996, [0.01, 0.01], 1)
+    @example(0.0005, [1.0], 0)  # the name rounds up by exactly half a unit
+    @example(0.0055, [0.0004], 0)  # 0.0055 has the name 0p005 and 0.0059 the name 0p006
+    def check(start, gaps, i):
+        """Write one file for each spectrum and resume from the row of number `i`."""
+        times = np.cumsum([start, *gaps])
+        i = min(i, len(gaps))
+        with tempfile.TemporaryDirectory() as data:
+            paths = [os.path.join(data, format_subyear_time(t) + '.sflux') for t in times]
+            for path in paths:
+                open(path, 'w').close()
+            row = pd.Series(
+                {'Time': times[i], 'star_spec_time': times[i], 'star_spec_dist': 1.0}
+            )
+            assert coupler_mod._later_spectra(data, row) == paths[i + 1 :]
+            assert [t for t, _ in spectrum_files(data)] == pytest.approx(times, rel=0, abs=6e-4)
+
+    check()
+
+
+@pytest.mark.unit
 def test_dropped_row_sharing_the_kept_rows_name_keeps_the_structure_copy(tmp_path):
     """Two rows under 1e-3 yr apart share one copy name. Without an atmosphere
     half, dropping the later row leaves the copy of the earlier, kept row, while a
@@ -7313,7 +7384,7 @@ def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
         'Resume: kept the unreadable snapshot 30_atm.nc of a dropped row as 30_atm.nc.incomplete'
         in text
     )
-    assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
+    assert 'Resume: deleted 1 readable file(s) written after the kept row' in text
     after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
     assert len(after) == 1
     assert 'written after the kept row' in after[0]

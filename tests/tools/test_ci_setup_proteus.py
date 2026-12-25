@@ -216,3 +216,34 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         )
         assert output.read_text() == ('complete=true\n' if message == '' else ''), message
         assert ('::warning::' in result.stdout) == bool(message)
+
+
+def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
+    """The step that installs module branches named like the PROTEUS branch lists MORS, Aragog and
+    Zalmoxis, each with a script of ``tools/`` that checks out that branch and not only a tag."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Install paired-branch submodules']
+    specs = re.findall(r'"(\w+)\|(https://\S+?)\|(tools/[^"]+)"', run)
+    assert [name for name, _, _ in specs] == ['aragog', 'Zalmoxis', 'MORS']
+    for name, url, command in specs:
+        assert url == f'https://github.com/FormingWorlds/{name}.git'
+        script = (ROOT / command.split()[0]).read_text()
+        assert 'get_pairs_branch=true' in script and 'checkout_paired_or_floor' in script, name
+    assert 'bash $script --force' in run
+
+
+def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path):
+    """The branch lookup of the step finds `tl/x` and exits with 2 (absent) for `x`, the end of
+    that name, and for a branch that does not exist."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Install paired-branch submodules']
+    ((command, status),) = re.findall(r'^\s*(git ls-remote .*?) >/dev/null 2>&1(.*)', run, re.M)
+    git = ['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@t.t']
+    subprocess.run([*git, 'init', '-q', '-b', 'main'], check=True)
+    subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'one'], check=True)
+    subprocess.run([*git, 'branch', 'tl/x'], check=True)
+    for branch, code, found in (('tl/x', 0, ['refs/heads/tl/x']), ('x', 2, []), ('y', 2, [])):
+        script = f'url={tmp_path} branch={branch} rc=0; {command}{status}; exit $rc'
+        out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+        assert out.returncode == code, branch
+        assert out.stdout.split()[1:] == found

@@ -214,7 +214,7 @@ def _sweep_transparent(runner, t_surf_grid=T_SURF_GRID):
 
     activate_julia(dirs, 0)
     # Only the banded case reads the spectrum, which it writes at t = 0 yr
-    star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+    star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
     atmos = init_agni_atmos(dirs, cfg, _make_hf_row(t_surf_grid[0]), star_file)
     assert bool(atmos.is_alloc), 'AGNI atmosphere struct was not allocated'
 
@@ -451,10 +451,14 @@ def test_the_continuum_switch_reaches_the_live_agni_atmosphere(continua):
         if not os.path.isfile(get_spfile_path(dirs['fwl'], runner.config)):
             pytest.skip('spectral file not present in FWL_DATA')
         os.makedirs(dirs['output/data'], exist_ok=True)
-        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        write_spectrum(
+            *_stellar_spectrum(),
+            {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
+            dirs['output'],
+        )
 
         activate_julia(dirs, 0)
-        star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+        star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
         atmos = init_agni_atmos(dirs, runner.config, _make_hf_row(1000.0), star_file)
         assert bool(atmos.spectrum.Basic.l_present[19])
         assert bool(atmos.control.l_cont_gen) is (continua is None)
@@ -491,7 +495,7 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
         # blocks, which needs a stellar spectrum in the output tree.
         os.makedirs(runner.directories['output/data'], exist_ok=True)
         wl_arr, fl_arr = _stellar_spectrum()
-        spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+        spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}
         write_spectrum(wl_arr, fl_arr, spectrum_row, runner.directories['output'])
 
         results = _sweep_transparent(runner)
@@ -521,7 +525,7 @@ def test_real_agni_grid_at_transparency_limit(tmp_path):
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     dirs, cfg = runner.directories, runner.config
     activate_julia(dirs, 0)
-    star = os.path.join(dirs['output'], 'data', '0.sflux')
+    star = os.path.join(dirs['output'], 'data', '0p000.sflux')
     for pressure in (np.nextafter(1e-4, 1), 1e-4, np.nextafter(1e-4, 0)):
         row = _make_hf_row(800.0, pressure)
         column = init_agni_atmos(dirs, cfg, row, star)

@@ -316,6 +316,7 @@ _MODULE_FOLDERS = {
 
 # The modules whose setup script gives a new clone the branch named like the PROTEUS feature branch.
 _PAIRED_MODULES = (
+    *_PYTHON_MODULE_REPOS,
     'fwl-aragog',
     'fwl-zalmoxis',
 )
@@ -488,14 +489,15 @@ def _release_tag_note(checkout: str, short: str | None, spec: Requirement | None
 
     The note has the parts of the installer's stay line: what the clone is
     on, and what PROTEUS expects, in the words of the installer. It costs up
-    to 4 git calls with a timeout: the top level of the clone, the branch,
+    to 4 git calls on the clone with a timeout: the top level, the branch,
     the tags with their commits, and ``merge-base --is-ancestor``. HEAD is
     compared with the tag commit first, so a branch at the tag commit gets
     no note, as in the installer; a HEAD that has the tag commit as an
-    ancestor is newer than the release and gets none either. An Aragog or
-    Zalmoxis clone on the branch that PROTEUS is on is the paired branch
-    of the installer and gets no note; that costs one call on the PROTEUS
-    checkout, and it compares branch names only, without a network call.
+    ancestor is newer than the release and gets none either. A clone of a
+    module of ``_PAIRED_MODULES`` on the branch that PROTEUS is on is the
+    paired branch of the installer and gets no note; that costs one call on
+    the PROTEUS checkout, and it compares branch names only, without a
+    network call.
 
     Parameters
     ----------

@@ -1,18 +1,16 @@
-"""Keep the PHOENIX Teff/log g window that 2 nightly tests read offline.
+"""Keep the PHOENIX Teff/log g window that the nightly tests with a star read offline.
 
 The "Download full integration data" step of ``.github/actions/setup-proteus/action.yml``
-runs this on Linux runners for the std-config test and the live AGNI column of
-``tests/integration/test_integration_agni_transparency_pairs.py``. It reads the
-``window:`` key of the ``stellar_spectra_phoenix`` block in ``.github/data-manifest.yaml``;
-that file is also part of the FWL_DATA cache key, so a new window gives a new key and a
-fresh fetch.
+runs this on Linux runners. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
+block in ``.github/data-manifest.yaml``; that file is also part of the FWL_DATA cache key,
+so a new window gives a new key and a fresh fetch.
 
 Two failure classes:
 
 - a missing or malformed window stops the step (exit 1) before any fetch;
 - a failure after that (fetch, unpack, prune, no file in the window) prints a
   ``::warning::``, removes the grid and its archive so the cache never saves a
-  full grid, and exits 0; the std-config nightly test then fails on the missing file.
+  full grid, and exits 0; the nightly tests with a star then fail on the missing files.
 
 A broken ``input/all_options.toml`` raises and stops the step.
 """
@@ -106,7 +104,7 @@ def apply_window(win: Window, grid: Path, base: Path, fetch) -> int:
             raise RuntimeError(f'PHOENIX window {win.label} kept no file in {grid}')
         marker.write_text(win.label)
     except Exception as exc:
-        print(f'::warning::{exc}; the std-config nightly test will fail')
+        print(f'::warning::{exc}; the nightly tests with a star will fail')
         for path in (grid, grid.with_name(grid.name + '.partial')):
             shutil.rmtree(path, ignore_errors=True)
         kept = 0
@@ -124,21 +122,17 @@ def main(manifest: Path = MANIFEST) -> int:
     except (OSError, ValueError) as exc:
         print(f'::error::{exc}')
         return 1
+    from mors.data import phoenix_data_dir
+
     from proteus.config import read_config_object
-    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
     from proteus.utils.data import GetFWLData, download_phoenix
-    from proteus.utils.phoenix_helper import phoenix_param
 
     mors = read_config_object('input/all_options.toml').star.mors
-    base = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=GetFWLData())
-    grid = base / (
-        f'FeH{phoenix_param(mors.phoenix_FeH, kind="FeH")}'
-        f'_alpha{phoenix_param(mors.phoenix_alpha, kind="alpha")}'
-    )
+    grid = phoenix_data_dir(mors.phoenix_FeH, mors.phoenix_alpha, GetFWLData())
     apply_window(
         win,
         grid,
-        base,
+        grid.parent,
         lambda force: download_phoenix(
             FeH=mors.phoenix_FeH, alpha=mors.phoenix_alpha, force=force
         ),

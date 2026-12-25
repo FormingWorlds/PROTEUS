@@ -260,7 +260,7 @@ If Aragog can load the binding, the CVODE step keeps the editable installation.
 When pip installs PROTEUS afterwards, it still replaces an editable Aragog installation below the minimum version with a release from PyPI.
 
 - A new module clone is at the release tag of the module's minimum version in `pyproject.toml`; a new atmodeller or Obliqua clone is at the commit that `pyproject.toml` pins under `[tool.proteus.modules]`.
-- A new Aragog or Zalmoxis clone takes the branch of the same name instead when PROTEUS is on a feature branch that the module also has.
+- A new MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog or Zalmoxis clone takes the branch of the same name instead when PROTEUS is on a feature branch that the module also has.
 - Running the installer again does not update a module clone that is already there. It installs the clone as it is and names each one that is not at its tag or pinned commit, with the commands that move it there and reinstall it, and the command that replaces it with a new clone, for example `bash tools/get_python_module.sh MORS --force`.
 
 !!! note "A clone older than the minimum version"

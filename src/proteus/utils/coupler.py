@@ -48,6 +48,7 @@ from proteus.utils.helper import (
     netcdf_digest,
     parse_subyear_time,
     safe_rm,
+    spectrum_files,
 )
 from proteus.utils.plot import profile_sample_tmin, sample_times
 
@@ -2667,7 +2668,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'%.0f.json'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2706,6 +2707,24 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
     if suffix is not None:
         names = _interior_snapshot_names(kept_time, interior_module)
         set_aside_after(data_dir, kept_time, suffix, names)
+
+
+def spectrum_time(row) -> float:
+    """Time [yr] of the stellar spectrum of a helpfile row, a dict or a Series.
+
+    The helpfile of an older run does not hold it (``star_spec_dist`` 0); the time of the row
+    then stands for it, as no spectrum of the run up to that row is later.
+    """
+    return row['star_spec_time'] if row.get('star_spec_dist', 0.0) > 0 else row['Time']
+
+
+def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
+    """Paths of the ``.sflux`` files written after the stellar spectrum of a helpfile row.
+
+    No row up to ``row`` used them, and `latest_sflux_path` would take one of them.
+    """
+    last = parse_subyear_time(format_subyear_time(spectrum_time(row)))  # as in its file name
+    return [path for time, path in spectrum_files(data_dir) if time > last]
 
 
 def _incomplete_name(path: str) -> str:
@@ -2747,9 +2766,10 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares. Before an exception in the walk or the moves leaves (a check without an
-    answer, no resumable row, a failed rename, an interrupt), every moved file is put back
-    and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
+    shares, as is every stellar spectrum after that of the kept row
+    (`_later_spectra`). Before an exception in the walk or the moves leaves (a check
+    without an answer, no resumable row, a failed rename, an interrupt), every moved file
+    is put back and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
     took its name meanwhile or its rename back fails. A delete that fails raises its
     OSError after the moves and leaves the rest under their names, so the next resume drops
     the same rows and deletes them.
@@ -2939,12 +2959,11 @@ def select_resumable_snapshot(
             )
     # The helpfile is truncated below the dropped rows, so their readable files can never
     # back a resume; delete them so the final archive sweep does not pick them up.
+    claimed.update(_later_spectra(data_dir, hf_all.iloc[keep_idx]))
     for path in sorted(claimed):
         safe_rm(path)
     if claimed:
-        log.info(
-            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
-        )
+        log.info('Resume: deleted %d readable file(s) written after the kept row', len(claimed))
     kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,

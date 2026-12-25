@@ -3143,9 +3143,12 @@ def _default_signals() -> None:
 def _run_tool(
     site: dict, script: str, *argv: str, cwd: Path | None = None, **kwargs
 ) -> subprocess.CompletedProcess:
-    """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy."""
+    """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy.
+
+    ``script`` can hold arguments after the file name, split at spaces."""
+    name, *first = script.split()
     return subprocess.run(
-        ['bash', str(site['root'] / 'tools' / script), *argv],
+        ['bash', str(site['root'] / 'tools' / name), *first, *argv],
         cwd=site['root'].parent if cwd is None else cwd,
         env=site['env'],
         capture_output=True,
@@ -3382,12 +3385,12 @@ def test_optional_module_floor_finds_a_tag_with_other_zero_padding(
 _PAIRED_MODULES = [
     ('get_aragog.sh', 'aragog', 'fwl-aragog'),
     ('get_zalmoxis.sh', 'Zalmoxis', 'fwl-zalmoxis'),
+    ('get_python_module.sh MORS', 'MORS', 'fwl-mors'),
 ]
+_PAIRED_IDS = [m[1].lower() for m in _PAIRED_MODULES]
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 def test_paired_module_floor_finds_a_tag_with_other_zero_padding(tmp_path, script, repo, dist):
     """With no paired branch, the floor 26.4.22 selects the tag 26.04.22 on the second
     of 3 commits, detached, and the clone is installed once.
@@ -3409,9 +3412,7 @@ def test_paired_module_floor_finds_a_tag_with_other_zero_padding(tmp_path, scrip
     assert site['log'].read_text().splitlines() == [f'install -U -e {clone}']
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 def test_paired_module_floor_without_tag_exits_1_before_pip(tmp_path, script, repo, dist):
     """A floor of 26.11.1, above the only tag 26.04.22, exits 1 with the cause and
     does not install; a script that skips the tag checkout installs the tip."""
@@ -3504,11 +3505,9 @@ def _subcommand(line: str) -> str:
     return words[i] if i < len(words) else ''
 
 
-@pytest.mark.parametrize(
-    ('script', 'repo', 'dist'), _PAIRED_MODULES, ids=['aragog', 'zalmoxis']
-)
+@pytest.mark.parametrize(('script', 'repo', 'dist'), _PAIRED_MODULES, ids=_PAIRED_IDS)
 class TestPairedModuleRerun:
-    """get_aragog.sh and get_zalmoxis.sh keep an existing clone and pair a branch only for a new one."""
+    """Each script that pairs a branch keeps an existing clone and pairs only a new one."""
 
     def test_rerun_keeps_a_clone_behind_the_tag(self, tmp_path, script, repo, dist):
         """A clone detached one commit below the tag, with an untracked file, a stash entry
@@ -3723,27 +3722,27 @@ class TestPairedModuleRerun:
 
 
 def test_module_without_a_paired_branch_rule_gets_the_stay_line(tmp_path):
-    """MORS pairs no branch: its clone on a branch named like the PROTEUS feature branch, which
+    """VULCAN pairs no branch: its clone on a branch named like the PROTEUS feature branch, which
     its origin has, gets the stay line with the hand commands and the summary entry of any
     other branch, and no paired-branch line; the clone stays on the branch."""
-    site = _paired_site(tmp_path, 'MORS', 'fwl-mors')
+    site = _paired_site(tmp_path, 'VULCAN', 'fwl-vulcan')
     site['env']['GITHUB_HEAD_REF'] = _PAIRED_BRANCH
-    assert _run_tool(site, 'get_python_module.sh', 'MORS').returncode == 0
-    clone = site['root'] / 'MORS'
+    assert _run_tool(site, 'get_vulcan.sh').returncode == 0
+    clone = site['root'] / 'VULCAN'
     git(clone, 'checkout', '-q', '-b', _PAIRED_BRANCH, f'origin/{_PAIRED_BRANCH}')
     stays = tmp_path / 'stays.txt'
     site['env']['PROTEUS_CLONE_STAYS'] = str(stays)
 
-    result = _run_tool(site, 'get_python_module.sh', 'MORS')
+    result = _run_tool(site, 'get_vulcan.sh')
     assert result.returncode == 0, result.stdout + result.stderr
     out = result.stdout.splitlines()
     assert (
-        f'fwl-mors: {clone} stays as it is: on branch {_PAIRED_BRANCH}, on a line of history'
+        f'fwl-vulcan: {clone} stays as it is: on branch {_PAIRED_BRANCH}, on a line of history'
         ' without the tag; PROTEUS expects the release tag 26.04.22'
     ) in out
     assert f'        git -C {clone} checkout --detach refs/tags/26.04.22' in out
     assert 'is on the paired branch' not in result.stdout
-    assert stays.read_text() == f'MORS (branch {_PAIRED_BRANCH}, other history)\n'
+    assert stays.read_text() == f'VULCAN (branch {_PAIRED_BRANCH}, other history)\n'
     assert git(clone, 'rev-parse', 'HEAD') == site['paired']
 
 

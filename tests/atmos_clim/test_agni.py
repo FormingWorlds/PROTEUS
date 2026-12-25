@@ -984,7 +984,7 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     output_dir = tmp_path / 'out'
     data_dir = output_dir / 'data'
     data_dir.mkdir(parents=True)
-    sflux = data_dir / '100.sflux'
+    sflux = data_dir / '100p000.sflux'
     sflux.write_text('400.0 1.0\n500.0 2.0\n', encoding='utf-8')
 
     fwl_dir = tmp_path / 'fwl'
@@ -1231,15 +1231,14 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
 ):
     """The first rebuild after a resume inserts the spectrum of its own update.
 
-    A resume that falls back from the last row keeps the `.sflux` files of the rows
-    it dropped. Here the run resumes at t = 100 yr with 200.sflux of a dropped row
-    still in `data/`, and its next spectrum update writes 150.sflux. Both builds
+    The run resumes at t = 100 yr with 200p000.sflux of a dropped row still in `data/`,
+    and its next spectrum update writes 150p300.sflux. Both builds
     insert the spectrum of the row's `star_spec_time`; the newest file in `data/`
     would give the rebuild the star of the dropped row.
     """
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     data = ctx.sflux.parent
-    (data / '200.sflux').write_text('400.0 9.0\n500.0 9.0\n', encoding='utf-8')
+    (data / '200p000.sflux').write_text('400.0 9.0\n500.0 9.0\n', encoding='utf-8')
     ctx.config.atmos_clim.module = 'agni'
     ctx.config.atmos_clim.albedo_pl = 0.0
     ctx.config.atmos_clim.surf_state = 'fixed'
@@ -1256,7 +1255,8 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
     ):
         for spec_time, update in ((100.0, False), (150.3, True)):
             if update:
-                (data / '150.sflux').write_text('400.0 5.0\n500.0 6.0\n', encoding='utf-8')
+                text = '400.0 5.0\n500.0 6.0\n'
+                (data / '150p300.sflux').write_text(text, encoding='utf-8')
             hf_row['star_spec_time'] = spec_time
             with pytest.raises(_StopAfterBuild):
                 atmos_wrapper.run_atmosphere(
@@ -1272,10 +1272,10 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
                 )
             inserted.append(Path(ctx.fake_agni.last_allocate_input_star).name)
 
-    assert inserted == ['100.sflux', '150.sflux']
-    assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 150.sflux'
+    assert inserted == ['100p000.sflux', '150p300.sflux']
+    assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 150p300.sflux'
     # The planted file is still the newest, so a pick by age would have taken it.
-    assert max(int(f.stem) for f in data.glob('*.sflux')) == 200
+    assert max(f.name for f in data.glob('*.sflux')) == '200p000.sflux'
 
 
 def _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, time):
@@ -1412,8 +1412,10 @@ def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_ro
     ):
         for suffix in suffixes:
             Dataset(data / snapshot_names_for_time(t, suffix)[0], 'w').close()
+    rows = {'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]}
+    spectrum = {'star_spec_time': 100.0, 'star_spec_dist': 1.0}  # of ctx.sflux
     hf_all, dropped = select_resumable_snapshot(
-        str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
+        str(ctx.output_dir), pd.DataFrame(rows | spectrum)
     )
     assert dropped == [] and (data / '24p500_atm.nc').exists()
     assert _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, step_end) == [
@@ -1549,7 +1551,7 @@ def test_a_cached_spectral_file_is_keyed_on_the_aerosols_agni_receives(monkeypat
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_setup_kwargs['aerosol_species'] == {}
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
-    assert (cache / f'{untied}.sf').read_text() == 'prepared from 100.sflux'
+    assert (cache / f'{untied}.sf').read_text() == 'prepared from 100p000.sflux'
     assert (cache / f'{tied}.sf').read_text() == 'built with SiO2 block'
 
     # With rainout on, SiO2 is tied and the matching entry is reused as is.

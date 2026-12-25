@@ -441,49 +441,29 @@ def test_get_muscles_all_all_failed_raises(monkeypatch):
 
 
 @pytest.mark.unit
-def test_get_phoenix_calls_grid_mapper_and_downloader(monkeypatch):
-    """``proteus get phoenix`` first calls ``phoenix_to_grid`` to snap params, then the downloader."""
-    runner = CliRunner()
+@pytest.mark.parametrize('teff, alpha', [(None, 0.4), (5800, 0.4), (3200, 0.0)])
+def test_get_phoenix_fetches_the_nearest_composition(monkeypatch, teff, alpha):
+    """``proteus get phoenix`` rounds the composition to the grid of the library, and takes
+    [alpha/M] = 0 for a temperature that has no other spectra."""
     calls = []
-
-    def fake_phoenix_to_grid(FeH, alpha, Teff):
-        calls.append(('grid', FeH, alpha, Teff))
-        return {'FeH': 0.0, 'alpha': 0.0}
-
-    def fake_download_phoenix(alpha, FeH):
-        calls.append(('dl', alpha, FeH))
-        return True
-
-    monkeypatch.setattr('proteus.utils.phoenix_helper.phoenix_to_grid', fake_phoenix_to_grid)
-    monkeypatch.setattr('proteus.utils.data.download_phoenix', fake_download_phoenix)
-
-    res = runner.invoke(
-        cli.cli,
-        ['get', 'phoenix', '--feh', '0.05', '--alpha', '-0.01', '--teff', '3200'],
+    monkeypatch.setattr(
+        'proteus.utils.data.download_phoenix', lambda **kwargs: calls.append(kwargs) or True
     )
+    options = ['--feh', '-0.6', '--alpha', '0.35']
+    options += [] if teff is None else ['--teff', str(teff)]
+    res = CliRunner().invoke(cli.cli, ['get', 'phoenix', *options])
     assert res.exit_code == 0
-    assert ('grid', 0.05, -0.01, 3200.0) in calls
-    assert ('dl', 0.0, 0.0) in calls
-    assert 'Downloaded PHOENIX grid' in res.output
+    assert calls == [{'alpha': pytest.approx(alpha), 'FeH': pytest.approx(-0.5)}]
+    assert f'Downloaded PHOENIX grid for [Fe/H]=-0.5, [alpha/M]=+{alpha}.' in res.output
 
 
 @pytest.mark.unit
 def test_get_phoenix_download_failure_raises(monkeypatch):
-    """A failed PHOENIX download surfaces as non-zero exit with a 'Failed to download' message."""
-    runner = CliRunner()
-
-    def fake_phoenix_to_grid(FeH, alpha, Teff):
-        return {'FeH': -0.5, 'alpha': 0.2}
-
-    def fake_download_phoenix(alpha, FeH):
-        return False
-
-    monkeypatch.setattr('proteus.utils.phoenix_helper.phoenix_to_grid', fake_phoenix_to_grid)
-    monkeypatch.setattr('proteus.utils.data.download_phoenix', fake_download_phoenix)
-
-    res = runner.invoke(cli.cli, ['get', 'phoenix', '--feh', '-0.6', '--alpha', '0.3'])
+    """A failed PHOENIX download gives a non-zero exit and names the composition."""
+    monkeypatch.setattr('proteus.utils.data.download_phoenix', lambda **_: False)
+    res = CliRunner().invoke(cli.cli, ['get', 'phoenix', '--feh', '-0.6', '--alpha', '0.2'])
     assert res.exit_code != 0
-    assert 'Failed to download PHOENIX grid' in res.output
+    assert 'Failed to download PHOENIX grid for [Fe/H]=-0.5, [alpha/M]=+0.2.' in res.output
 
 
 # ---- solar ----

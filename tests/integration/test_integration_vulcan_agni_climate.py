@@ -56,6 +56,7 @@ def _hf_row():
     hf_row = ZeroHelpfileRow()
     hf_row.update(
         Time=100.0,
+        star_spec_time=100.0,
         T_surf=1500.0,
         T_magma=1500.0,
         P_surf=10.0,
@@ -110,7 +111,7 @@ def _make_snapshot(tmpdir: str):
     write_spectrum(wl, fl, hf_row, dirs['output'])
 
     activate_julia(dirs, 0)
-    star_file = os.path.join(dirs['output'], 'data', '%d.sflux' % hf_row['Time'])
+    star_file = os.path.join(dirs['output'], 'data', '100p000.sflux')
     # Only the snapshot is solved tightly, so that it is a fixed point of the update
     tight = copy.deepcopy(cfg)
     tight.atmos_clim.agni.solution_rtol = 1e-4

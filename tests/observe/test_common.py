@@ -14,6 +14,7 @@ import pytest
 import scipy.constants as const
 
 from proteus.observe.common import (
+    black_body_start,
     check_stellar_spectrum,
     latest_sflux_path,
     planck_lambda,
@@ -42,14 +43,25 @@ def _write_planck_sflux(outdir, wl_max_nm, scale=1.0e-10, name='100'):
 
 def test_latest_sflux_path_picks_largest_numeric_time(tmp_path):
     """The latest snapshot is chosen by numeric time, not by string order, and non-numeric
-    names are ignored; string order would pick 9 over 10."""
+    names are ignored; string order would pick 9 over 10. A name with 3 decimals comes after the
+    whole year in the name of an older run, and before the next one."""
     data = tmp_path / 'data'
     data.mkdir()
-    for name in ('9', '10', 'abc'):
+    for name, latest in (
+        ('-1', '-1'),
+        ('9', '9'),
+        ('10', '10'),
+        ('abc', '10'),
+        ('10p000', '10p000'),
+        ('10p250', '10p250'),
+        ('9p999', '10p250'),
+        ('11', '11'),
+    ):
         (data / f'{name}.sflux').write_text('wl flux\n1 1\n')
-    path = latest_sflux_path(str(tmp_path))
-    assert path.name == '10.sflux'
-    assert path.parent == data
+        assert latest_sflux_path(str(tmp_path)) == data / f'{latest}.sflux'
+    # 9p999 was written after 10p250, so the time in the name decides and not the age of the file
+    (data / '11.sflux').unlink()
+    assert latest_sflux_path(str(tmp_path)) == data / '10p250.sflux'
 
 
 def test_latest_sflux_path_raises_without_files(tmp_path):
@@ -93,12 +105,15 @@ def test_planck_lambda_obeys_wien_and_stefan_boltzmann():
 
 def test_stellar_spectrum_unchanged_when_file_covers_range(tmp_path, caplog):
     """A file that reaches past the wavelength asked for is returned as written, with no
-    Planck warning."""
+    Planck warning, also when a separate spectrum that goes further is given."""
     wl, flux = _write_planck_sflux(tmp_path, 3.0e4)
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
-        wl_out, flux_out = stellar_spectrum(str(tmp_path), None, T_STAR, 2.0e4, 'Test')
-    np.testing.assert_allclose(wl_out, wl)
-    np.testing.assert_allclose(flux_out, flux)
+    longer = tmp_path / 'model.txt'
+    np.savetxt(longer, np.column_stack([2 * wl, flux]))
+    for extension in (None, str(longer)):
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
+            got = stellar_spectrum(str(tmp_path), extension, T_STAR, 2.0e4, 'Test')
+        assert got[0].size == wl.size
+        np.testing.assert_allclose(got, [wl, flux])
     assert 'Planck' not in caplog.text
 
 
@@ -123,6 +138,20 @@ def test_stellar_spectrum_planck_extension_follows_the_star(tmp_path, caplog):
     assert abs(held / truth - 1) > 1.0
     assert 'MIRI test needs the stellar spectrum up to 14.0 um' in caplog.text
     assert 'observe.stellar_spectrum' in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_stellar_spectrum_continues_a_black_body_of_the_star_module_past_its_end(tmp_path):
+    """A file whose own spectrum ends at 2.5 um and whose black body ends at 1 mm goes on from
+    1 mm when 1.1 mm is asked for: the points of the file stay, and the wavelengths increase."""
+    wl, _ = _write_planck_sflux(tmp_path, 1.0e6)
+    path = tmp_path / 'data' / '100.sflux'
+    path.write_text(f'# black body above 2500.0 nm\n{path.read_text()}')
+    assert black_body_start(path) == pytest.approx(2500.0, rel=1e-12)
+    out_wl, out_flux = stellar_spectrum(str(tmp_path), None, T_STAR, 1.1e6, 'Test')
+    np.testing.assert_allclose(out_wl[: wl.size], wl, rtol=1e-12)
+    assert 1.1e6 <= out_wl[-1] < 1.1e6 * 1.002 and (np.diff(out_wl) > 0).all()
+    np.testing.assert_allclose(out_flux, 1e-10 * planck_lambda(out_wl, T_STAR), rtol=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -176,6 +205,46 @@ def test_stellar_spectrum_separate_file_sets_shape_and_run_sets_level(tmp_path, 
     assert wl[-1] == pytest.approx(5.0e4)
     assert 'Planck' not in caplog.text
     assert 'continued from 5.50 um' in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_stellar_spectrum_separate_file_replaces_the_black_body_of_the_star_module(
+    tmp_path, caplog
+):
+    """A .sflux file that continues to 1 mm as a black body, as its header line says, is cut
+    where that starts, so a separate spectrum sets the light beyond.
+
+    The separate file is 5 times brighter at 10 um than the black body of the .sflux file, and
+    the joined spectrum equals that of the same .sflux file without the black body. Without a
+    separate file the result is the .sflux file itself, the light that the climate step uses,
+    although its black body is 20 % brighter than the end of the star's own spectrum.
+    """
+    wl_x = np.union1d(np.geomspace(1000.0, 5.0e4, 600), [5500.0])  # both have the point 5500 nm
+    shape = planck_lambda(wl_x, T_STAR) * np.where(wl_x > 5500.0, 5.0, 1.0)
+    path = tmp_path / 'model.txt'
+    np.savetxt(path, np.column_stack([wl_x, shape]))
+    short_wl, _ = _write_planck_sflux(tmp_path / 'short', 5500.0)
+    data = tmp_path / 'long' / 'data'
+    data.mkdir(parents=True)
+    wl = np.append(short_wl, np.geomspace(short_wl[-1], 1.0e6, 300)[1:])
+    flux = 1.0e-10 * planck_lambda(wl, T_STAR) * np.where(wl > 5500.0, 1.2, 1.0)
+    np.savetxt(
+        data / '100.sflux',
+        np.column_stack([wl, flux]),
+        header='WL(nm) Flux, t_star = 1.00e+07 yr, black body above 5.50000000e+03 nm',
+    )
+
+    got = stellar_spectrum(str(tmp_path / 'long'), str(path), T_STAR, 1.4e4, 'Test')
+    want = stellar_spectrum(str(tmp_path / 'short'), str(path), T_STAR, 1.4e4, 'Test')
+    np.testing.assert_allclose(got, want, rtol=1e-7)
+    np.testing.assert_allclose(got[0][: short_wl.size], short_wl, rtol=1e-7)  # all its points
+    assert np.diff(got[0]).min() > 0  # and each wavelength once
+    expected = 5.0e-10 * planck_lambda(1.0e4, T_STAR)
+    assert np.interp(1.0e4, *got) == pytest.approx(expected, rel=2e-2)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.observe.common'):
+        own = stellar_spectrum(str(tmp_path / 'long'), None, T_STAR, 1.4e4, 'Test')
+    np.testing.assert_allclose(own, [wl, flux], rtol=1e-7)
+    assert 'ends at 5.50 um' in caplog.text
 
 
 def test_stellar_spectrum_separate_file_too_short_then_planck(tmp_path, caplog):

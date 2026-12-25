@@ -160,7 +160,7 @@
           "value": 0
         }
       ],
-      "description": "Interval between stellar spectrum updates [yr]. An impact also triggers an update if the distance used to scale the spectrum changes.",
+      "description": "Interval after which the next step recalculates the stellar spectrum [yr]. A star with an evolution track also gets a new spectrum when its effective temperature changes by more than 50 K or its log10(g) by more than 0.1. An impact also triggers an update if the distance used to scale the spectrum changes.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1367,7 +1367,7 @@
       "default": "4.567",
       "choices": null,
       "bounds": null,
-      "description": "Observed estimated age of the star [Gyr].",
+      "description": "Observed estimated age of the star [Gyr]. The star has the spectrum of spectrum_source or star_path at this age.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1383,7 +1383,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Name of the star, to find appropriate stellar spectrum. See [documentation](https://proteus-framework.org/proteus/data.html).",
+      "description": "Name of the star, to find its spectrum. See [stellar spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#stellar-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1486,8 +1486,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Stellar metallicity [Fe/H] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -4.0
+        },
+        {
+          "op": "<=",
+          "value": 1.0
+        }
+      ],
+      "description": "Stellar metallicity [Fe/H] of the PHOENIX spectra, -4.0 to +1.0, rounded to the nearest grid point. They give the spectrum of a 'phoenix' star, and the change of the spectrum with age for each spectrum_source.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1502,8 +1511,17 @@
       "accepts_none": false,
       "default": "0.0",
       "choices": null,
-      "bounds": null,
-      "description": "Alpha-element enhancement [alpha/Fe] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'.",
+      "bounds": [
+        {
+          "op": ">=",
+          "value": -0.2
+        },
+        {
+          "op": "<=",
+          "value": 1.2
+        }
+      ],
+      "description": "Alpha-element enhancement [alpha/M] of the PHOENIX spectra, -0.2 to +1.2, rounded and used like phoenix_FeH. A value other than 0 becomes 0 at all ages when PHOENIX has no such files for the metallicity or for a temperature of the star, see [PHOENIX synthetic spectra](https://proteus-framework.org/PROTEUS/Reference/data.html#phoenix-synthetic-spectra).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1545,7 +1563,7 @@
           "value": 0
         }
       ],
-      "description": "Surface gravity [cgs]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Surface gravity, log10(g [cm s-2]). If 'none', it is calculated from the mass and the radius, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1566,7 +1584,7 @@
           "value": 0
         }
       ],
-      "description": "Effective temperature [K]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
+      "description": "Effective temperature [K]. If 'none', it is calculated using mors' stellar tracks, if spectrum_source is 'phoenix'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13764,7 +13782,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
+      "description": "Spectrum that continues the star's own spectrum past its end (2.5 um for PHOENIX, 5.5 um for most MUSCLES stars) for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

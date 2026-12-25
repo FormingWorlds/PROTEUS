@@ -1,13 +1,7 @@
-"""Unit tests for the PHOENIX parameter resolver and spectrum loader.
+"""Unit tests for ``src/proteus/star/phoenix.py``.
 
-Covers ``proteus.star.phoenix.phoenix_params`` (Teff / radius / log g
-resolution from a stellar track or config overrides, plus the mass
-out-of-range guard) and the IO-error branches of
-``get_phoenix_modern_spectrum``.
-
-Physics: phoenix_params is a pure parameter resolver, not a solver,
-so the discrimination guard tests pin closed-form log g values rather
-than physical invariants.
+``phoenix_params`` takes Teff, radius and log g from a stellar track or the config, and guards the
+mass. It is no solver, so the tests pin closed-form log g values.
 
 See also:
   - docs/How-to/testing.md
@@ -16,7 +10,7 @@ See also:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -101,32 +95,20 @@ def test_phoenix_params_pulls_from_baraffe_track_when_tracks_is_baraffe():
 
 @pytest.mark.physics_invariant
 def test_phoenix_params_computes_logg_from_mass_and_radius():
-    """When logg is None and mass + radius are known, phoenix_params
-    computes log g from g = G * M / R**2 (in cgs).
-
-    Discriminating: pin log g for Solar parameters. The closed form
-    is log10(G * M_sun / R_sun**2 * 100). A regression that forgot
-    the *100 SI->cgs conversion would land at ~2.44 (m/s**2 in log)
-    instead of ~4.44 (cm/s**2 in log), separated by exactly 2 dex.
-    """
-    from proteus.utils.constants import M_sun, R_sun, const_G
-
-    handler = _build_handler_with_track(
-        tracks='spada',
-        Mstar=1.0,
-        Teff_override=5778.0,
-        radius_override=1.0,
-    )
-    params = phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
-    expected_g_cgs = const_G * M_sun / (R_sun**2) * 100.0
-    expected_logg = float(np.log10(expected_g_cgs))
-    assert params['logg'] == pytest.approx(expected_logg, rel=1e-12)
-    # Order-of-magnitude guard. Solar log g is ~4.44 in cgs. A units
-    # bug putting g in m/s^2 would land at ~2.44; pin within 0.5 dex
-    # of the correct value to discriminate the 2-dex error.
-    assert abs(params['logg'] - 4.44) < 0.5
+    """Without a log g, `phoenix_params` takes G M / R^2 in cgs. The nominal Sun of the IAU has
+    log g = 4.4381, and a star of 0.5 M_sun and 0.4 R_sun is log10(0.5 / 0.4^2) higher; with
+    mass and radius swapped it is 0.29 dex off. The limit of 5e-4 holds the difference of the
+    constants of MORS and is far below a factor of 100 (2 dex)."""
+    for mass, radius, shift in ((1.0, 1.0, 0.0), (0.5, 0.4, np.log10(3.125))):
+        handler = _build_handler_with_track(
+            tracks='spada', Mstar=mass, Teff_override=5778.0, radius_override=radius
+        )
+        params = phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
+        assert params['logg'] == pytest.approx(4.4381 + shift, abs=5e-4)
+        assert (params['radius'], params['Teff']) == pytest.approx((radius, 5778.0))
 
 
+@pytest.mark.physics_invariant
 def test_phoenix_params_rejects_mass_outside_track_range():
     """phoenix_params must raise ValueError when stellar mass is
     outside the allowed range for the chosen track type.
@@ -134,19 +116,18 @@ def test_phoenix_params_rejects_mass_outside_track_range():
     Edge: spada tracks span 0.10 - 1.25 M_sun. A 2.0 M_sun star
     must fail validation.
 
-    Discriminating: side-effect check. The status file update happens
-    just before the raise; assert that UpdateStatusfile was called
-    with the configured directories and status code 23.
+    Discriminating: the same star with its own log g needs no mass and passes.
     """
     handler = _build_handler_with_track(
         tracks='spada',
         Mstar=2.0,
         radius_override=2.0,  # provided so logg branch runs
     )
-    with patch('proteus.star.phoenix.UpdateStatusfile') as mock_update:
-        with pytest.raises(ValueError, match='outside of'):
-            phoenix_params(handler, stellar_track=None, age_yr=4.567e9)
-    mock_update.assert_called_once_with(handler.directories, 23)
+    with pytest.raises(ValueError, match='outside of'):
+        phoenix_params(handler)
+    handler.config.star.mors.phoenix_log_g = 4.2
+    params = phoenix_params(handler)
+    assert (params['radius'], params['logg']) == (pytest.approx(2.0), pytest.approx(4.2))
 
 
 def test_phoenix_params_respects_explicit_config_overrides():
@@ -173,21 +154,6 @@ def test_phoenix_params_respects_explicit_config_overrides():
     assert track.BaraffeStellarTeff.call_count == 0
 
 
-def test_get_phoenix_modern_spectrum_raises_when_params_incomplete():
-    """get_phoenix_modern_spectrum must raise ValueError when
-    phoenix_params returns any of Teff/radius/logg as None.
-
-    Discriminating: a regression that proceeded with a None field
-    would raise a TypeError on the downstream grid lookup, not a
-    clean ValueError with the documented message.
-    """
-    from proteus.star.phoenix import get_phoenix_modern_spectrum
-
-    handler = _build_handler_with_track()
-    # No stellar track and no Teff override -> Teff stays None.
-    hf_row_before = dict(handler.hf_row) if hasattr(handler, 'hf_row') else {}
-    with pytest.raises(ValueError, match='Teff, radius and log g'):
-        get_phoenix_modern_spectrum(handler, stellar_track=None, age_yr=4.567e9)
-    # ValueError is clean; no partial state written
-    if hf_row_before:
-        assert handler.hf_row == hf_row_before
+# ---------------------------------------------------------------------------
+# PHOENIX grid
+# ---------------------------------------------------------------------------

@@ -670,10 +670,11 @@ runs:
           '' | main | master)
             echo "On '${branch:-detached HEAD}'; keeping the released submodules (no paired branch)." ;;
           *)
-            # name|repo-url|install-script
+            # name|repo-url|install-script with its arguments
             for spec in \
               "aragog|https://github.com/FormingWorlds/aragog.git|tools/get_aragog.sh" \
-              "Zalmoxis|https://github.com/FormingWorlds/Zalmoxis.git|tools/get_zalmoxis.sh"; do
+              "Zalmoxis|https://github.com/FormingWorlds/Zalmoxis.git|tools/get_zalmoxis.sh" \
+              "MORS|https://github.com/FormingWorlds/MORS.git|tools/get_python_module.sh MORS"; do
               name="${spec%%|*}"; rest="${spec#*|}"; url="${rest%%|*}"; script="${rest#*|}"
               # git ls-remote --exit-code: 0 = branch present, 2 = genuinely absent,
               # any other code = probe failure (e.g. a network blip). Only a clean
@@ -682,10 +683,10 @@ runs:
               # which would otherwise resurface as an AttributeError or a non-
               # converging solve in the slow tests.
               rc=0
-              git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1 || rc=$?
+              git ls-remote --exit-code --heads "$url" "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
               if [ "$rc" -eq 0 ]; then
                 echo "$name has a matching '$branch' branch; installing it editable to shadow the PyPI release."
-                bash "$script" --force
+                bash $script --force
               elif [ "$rc" -eq 2 ]; then
                 echo "No $name branch named '$branch'; keeping the installed $name."
               else
@@ -815,15 +816,15 @@ runs:
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
         PY
-        # The std-config nightly test reads a PHOENIX spectrum offline; keep its window (Linux only).
-        if [ "$RUNNER_OS" = Linux ]; then python tools/ci_phoenix_window.py 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"; fi
+        # Each star with an evolution track reads PHOENIX files offline; keep the window of the tests.
+        python tools/ci_phoenix_window.py 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
 
     - name: Check downloads before saving FWL_DATA
       id: data-ready
       if: steps.data-cache.outputs.cache-hit != 'true'
       shell: bash -el {0}
       run: |
-        if grep -Eq 'warning: download_|Problem when downloading/checking|Failed to download|Could not fetch|Lookup tables at .* are missing|the std-config nightly test will fail' "$RUNNER_TEMP/fwl-download.log"; then
+        if grep -Eq 'warning: download_|Problem when downloading/checking|Failed to download|Could not fetch|Lookup tables at .* are missing|the nightly tests with a star will fail' "$RUNNER_TEMP/fwl-download.log"; then
           echo "::warning::A download failed. Skipping the data cache save."
         elif [ "$?" -eq 1 ]; then
           echo "complete=true" >> "$GITHUB_OUTPUT"

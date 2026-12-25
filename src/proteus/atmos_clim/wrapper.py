@@ -28,7 +28,7 @@ from proteus.atmos_clim.escape_profile import store_escape_profile
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.helper import UpdateStatusfile, format_subyear_time
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -629,11 +629,9 @@ def run_atmosphere(
             else:
                 deallocate_atmos(atmos_o._atm)
 
-            # The spectrum of the last update, not the newest file: a resumed run keeps
-            # the files of the rows it dropped. Only the first build can use the cache.
-            star_file = os.path.join(
-                dirs['output'], 'data', '%d.sflux' % hf_row['star_spec_time']
-            )
+            # The spectrum of the last update. Only the first build can use the cache.
+            star_name = format_subyear_time(hf_row['star_spec_time']) + '.sflux'
+            star_file = os.path.join(dirs['output'], 'data', star_name)
             atmos_o._atm = init_agni_atmos(
                 dirs,
                 config,
