@@ -83,14 +83,8 @@ def plot_sflux(
         log.debug('Downsampled data over time')
 
     # Arrays for storing data over time
-    time_t = []
-    wave_t = []
-    flux_t = []
-    for time, path in files:
-        wave, flux = read_spectrum(path)
-        time_t.append(time)
-        wave_t.append(wave)
-        flux_t.append(flux)
+    time_t = [time for time, _ in files]
+    wave_t, flux_t = zip(*(read_spectrum(path) for _, path in files))
 
     # Create figure
     N = len(time_t)

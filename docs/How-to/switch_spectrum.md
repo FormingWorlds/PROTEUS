@@ -151,8 +151,9 @@ solar. To override any of these:
 
 !!! warning "Stellar mass limits"
     The MORS tracks used to derive PHOENIX parameters cover a limited mass
-    range. If `star.mass` falls outside this range it is silently clipped
-    with a warning before the spectrum is built:
+    range. If `star.mass` falls outside this range, the run takes the track of
+    the nearest mass and logs a warning, and it stops with an error unless you
+    also set `phoenix_log_g`:
 
     | Track (`star.mors.tracks`) | Valid range |
     |---|---|

@@ -403,9 +403,9 @@ def _load_stellar_toa_flux(
 def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     """Instellation now over that when the latest ``.sflux`` file was written [1].
 
-    The star module writes a spectrum only every ``params.dt.starspec`` years, while the
-    instellation ``F_ins`` [W m-2] follows the stellar luminosity and the orbit at every
-    step. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
+    The star module writes a spectrum only when the surface of the star has changed enough
+    or after ``params.dt.starspec`` years, while the instellation ``F_ins`` [W m-2] follows
+    the stellar luminosity and the orbit in between. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
     spectrum's time is `star_spec_time` [yr], or that in the file name, cut to whole years in
     an older run, when the row has none; its instellation is that of the last helpfile row
     at or before that time, or of the first row for the ``-1.sflux`` backup.

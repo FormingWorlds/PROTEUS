@@ -93,7 +93,7 @@ Then the star changes so slowly that only `starspec` asks for the last 2, at 137
 ## Step 4: add up the light
 
 A spectrum file has 2 columns: the wavelength in nm and the flux in erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$ at the distance of the planet.
-The sum over all wavelengths is the light that the planet gets, `F_ins`.
+The integral over the wavelength is the light that the planet gets, `F_ins`; the factor `1e-3` changes erg s$^{-1}$ cm$^{-2}$ to W m$^{-2}$.
 
 ```python
 def light(f, edges=(0, 700, 2500, 1e7)):

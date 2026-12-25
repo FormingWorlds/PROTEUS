@@ -17,7 +17,7 @@ The short answer: MORS makes the spectrum of the star at each age. A young star 
 
 1. **The spectrum of today.** `star.mors.spectrum_source` and `star_name` choose an observed spectrum, or a PHOENIX spectrum for the temperature, radius and gravity of the star. [Switch and choose a stellar spectrum](../How-to/switch_spectrum.md) lists the sources.
 2. **The spectrum at each age.** `mors.StarLight` multiplies the flux at each wavelength by the change of the star between today and the wanted age. This factor comes from the track and from the PHOENIX library. A last factor for all wavelengths makes the total equal to the luminosity of the track.
-3. **The distance.** PROTEUS multiplies the spectrum at 1 au by $(1\ \mathrm{au} / a)^2$. For an eccentric orbit, $a$ is the distance that gives the mean flux of the orbit.
+3. **The distance.** PROTEUS multiplies the spectrum at 1 au by $(1\ \mathrm{au} / a)^2$. For an eccentric orbit with eccentricity $e$, the distance is $a\,(1 - e^2)^{1/4}$, which gives the mean flux of the orbit.
 4. **The file.** The spectrum goes into `data/<time>.sflux` ([format and size](../Reference/output.md#stellar-spectrum-files)). AGNI, VULCAN and the synthetic observations read it; JANUS gets the same values from memory.
 
 An observed star has the colours of its known spectrum today, but its total is that of the track. For the Sun, each flux is 1.075 times the observed one ([validation case](https://proteus-framework.org/MORS/Validation/photosphere.html#an-observed-star-keeps-its-observed-colours-today)).
@@ -53,11 +53,11 @@ The atmosphere module reads the spectrum from a file, and a new file costs time.
 - $\log_{10} g$ changed by more than 0.1 since the last spectrum;
 - more than `params.dt.starspec` years have passed (default 0.1 Gyr).
 
-The total light does not wait for a new spectrum: `F_ins` follows the track at each new spectrum and after each `params.dt.starinst` years, and AGNI and JANUS scale the spectrum to it. VULCAN does not: it reads the flux of the file as it is. While the star shrinks, the last file can have up to about 30 % more light than the star. With these limits the light that 24 test atmospheres absorb differs by at most 1.0 % of the incoming light from that with a new spectrum at each step. With `starspec` = 0.1 Gyr alone the error is 1.9 to 24 % ([validation case](../Validation/star/star_light.md#the-update-rule-keeps-the-absorbed-light)).
+The total light does not wait for a new spectrum: `F_ins` follows the track at each new spectrum and after each `params.dt.starinst` years, and AGNI and JANUS scale the spectrum to it. VULCAN does not: it reads the flux of the file as it is. While the star shrinks, the last file can have up to about 30 % more light than the star: a change of 0.1 in $\log_{10} g$ is a change of 26 % in its surface. With these limits the light that 24 test atmospheres absorb differs by at most 1.0 % of the incoming light from that with a new spectrum at each step. With `starspec` = 0.1 Gyr alone the error is 1.9 to 24 %, for stars of 0.1 to 1.2 solar masses from 3 or 10 Myr on ([validation case](../Validation/star/star_light.md#the-update-rule-keeps-the-absorbed-light)).
 
 A star of 1 solar mass gets about 20 new spectra between 3 and 100 Myr. Each one is a file `data/<time>.sflux` ([format and size](../Reference/output.md#stellar-spectrum-files)).
 
-The first 2 conditions are `mors.StarLight.outdated`. They follow the visible surface and not the X-ray and extreme-ultraviolet light. With the default `starspec`, the X-ray light of the tracks changes by up to 56 % between 2 spectra, for stars of 0.1 to 1.2 solar masses. The escape modules do not depend on this: they get `F_xuv` from the track whenever `F_ins` is updated. VULCAN reads this light from the file, so a shorter `params.dt.starspec` gives a smaller error there.
+The first 2 conditions are `mors.StarLight.outdated`. They follow the visible surface and not the X-ray and extreme-ultraviolet light. With the default `starspec`, the X-ray light of stars of 0.1 to 1.2 solar masses changes by up to a factor of 1.7 between 2 spectra, and of 2.1 for a slow rotator (`rot_pcntle = 5`). The escape modules do not depend on this: they get `F_xuv` from the track whenever `F_ins` is updated. VULCAN reads this light from the file, so a shorter `params.dt.starspec` gives a smaller error there.
 
 ## Accuracy and limits
 

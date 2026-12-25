@@ -50,7 +50,7 @@ A run writes a new file at the first step more than `params.dt.starspec` years a
 
 For a star with an evolution track:
 
-- the sum of the flux over all wavelengths is the bolometric flux of the track at the age of the star, without `star.bol_scale`;
+- the integral of the flux over the wavelength, times 10$^{-3}$ for W m$^{-2}$, is the bolometric flux of the track at the age of the star, without `star.bol_scale`;
 - the file reaches 1 mm. Where the last point with light of the spectrum of today lies earlier, a black body continues it from there, and the header names the wavelength: `black body above 2.49977583e+03 nm`;
 - the file of a PHOENIX spectrum starts at 300 nm, and that of an observed spectrum or of your own file (`star_path`) at the first wavelength of that spectrum;
 - a file has about 1 MB for a PHOENIX star and up to 90 MB for a MUSCLES star.
