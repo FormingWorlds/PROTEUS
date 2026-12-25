@@ -39,9 +39,9 @@ This page checks the liquidus that the `liquidus_super` initial condition of the
 
 ## Liquidus that Aragog reads
 
-**Why this check exists.** Aragog reads the liquidus as an entropy and takes the temperature of the melt from a table at this entropy. The entropy of the melt along the liquidus falls with pressure above about 145 GPa. The default setting, `liquidus_curve = "flat"`, holds the curve at its peak, because a falling curve can shorten the time step when the mantle starts to freeze. In a large planet the curve is then far above the liquidus. The setting `"exact"` follows the melt.
+**Why this check exists.** Aragog reads the liquidus as an entropy and takes the temperature of the melt from a table at this entropy. The entropy of the melt along the liquidus falls with pressure above about 145 GPa. The default setting, `liquidus_curve = "flat"`, holds the curve at its peak, because a falling curve can shorten the time step when the mantle starts to freeze. Deep in a large planet the curve is then far above the liquidus. The setting `"exact"` follows the melt.
 
-**What it tests.** PROTEUS writes the tables of a planet of 10 Earth masses with each setting. Aragog reads the entropy of the liquidus and then the temperature of the melt at that entropy, at 20000 pressures from 1 bar to 1699.9 GPa, just below the end of the tables. With `"exact"` the temperature must be the liquidus within 5 K at every pressure. With `"flat"` it must be more than 1000 K too hot at the highest pressure. Both curves must lie above the solidus.
+**What it tests.** PROTEUS writes the tables of a planet of 10 Earth masses with each setting. Aragog reads the entropy of the liquidus and then the temperature of the melt at that entropy, at 20000 pressures from 1 bar to 1699.9 GPa, just below the end of the tables. With `"exact"` the temperature must be the liquidus within 5 K at every pressure. With `"flat"` it must be more than 1000 K too hot at the highest pressure. The curve of `"flat"` must not fall with pressure, and the one of `"exact"` must fall by more than 100 J kg$^{-1}$ K$^{-1}$ from its peak. Both must lie above the solidus.
 
 **How we know the right answer.** The liquidus temperature is the input of the tables, a formula in pressure (the [case above](#mgsio3-liquidus-at-135-gpa) checks it at 1 pressure).
 
@@ -50,7 +50,7 @@ This page checks the liquidus that the `liquidus_super` initial condition of the
 ![Error of the melt temperature at the liquidus against pressure for both settings](../../assets/validation/interior_struct_liquidus_curve.svg#only-light){ width="80%" }
 ![Error of the melt temperature at the liquidus against pressure for both settings](../../assets/validation/interior_struct_liquidus_curve_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the pressure in GPa, the y-axis the magnitude of the temperature error in K, both on logarithmic scales. Each curve joins the largest errors in 100 equal parts of the logarithm of pressure, each at the middle of its part. Each colour is one setting. The grey line is the limit of 5 K. A pass means that the curve of `exact` stays below it. The curve of `flat` rises above 145 GPa.
+**How to read the plot.** The x-axis is the pressure in GPa, the y-axis the magnitude of the temperature error in K, both on logarithmic scales. Each curve joins the largest errors in 100 equal parts of the logarithm of pressure, each at the middle of its part. Each colour is one setting. The grey line is the limit of 5 K. A pass means that the curve of `exact` stays below it. The curve of `flat` changes its sign, a dip in the plot, before it rises towards the highest pressure. The plot shows no sign and no entropy; the test checks these.
 
 **Known limit.** The case checks the tables, not a run. It does not show how the setting changes the cooling time or the time step. The [Zalmoxis page](https://proteus-framework.org/Zalmoxis/Validation/equation_of_state.html#exact-liquidus-read-back-from-the-melt-table-for-6-planet-masses) shows the same error for 6 planet masses.
 

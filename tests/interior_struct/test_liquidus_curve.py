@@ -9,13 +9,17 @@ from __future__ import annotations
 
 import inspect
 import re
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import attrs
 import pytest
 
+from proteus.accretion.wrapper import IMPACT_CONFIG_FIELDS
+from proteus.config import read_config_object
 from proteus.config._struct import Struct, Zalmoxis
 from proteus.interior_struct.liquidus_curve import run_liquidus_curve, table_liquidus_curve
+from tests import test_proteus as harness
 from tests.interior_struct.test_zalmoxis import (
     _generate_tables_stubbed,
     _resume_stubbed,
@@ -71,11 +75,16 @@ def test_config_option_refuses_every_other_value():
             Zalmoxis(liquidus_curve=near)
 
 
-@pytest.mark.parametrize('phases', [(None, None), ('solid.dat', 'liquid.dat')])
-def test_only_the_exact_curve_reaches_the_generators_and_the_key(tmp_path, monkeypatch, phases):
+@pytest.mark.parametrize('two_phase', [False, True])
+def test_only_the_exact_curve_reaches_the_generators_and_the_key(
+    tmp_path, monkeypatch, two_phase
+):
     """Both generators get ``liquidus_curve='exact'`` and the key names it before the entropy
     and the generator. With the flat curve the calls and the key have no such part."""
     marker = tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt'
+    phases = [str(tmp_path / name) if two_phase else None for name in ('solid', 'liquid')]
+    for path in filter(None, phases):
+        Path(path).write_text('table')
     keys, passed = {}, {}
     for curve in ('flat', 'exact'):
         _, bounds, tables, flat_key = _generate_tables_stubbed(
@@ -103,11 +112,8 @@ def test_a_new_run_with_the_other_curve_builds_new_tables(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize('held, other', [('flat', 'exact'), ('exact', 'flat')])
-def test_a_resume_keeps_and_records_the_curve_of_its_tables(
-    tmp_path, monkeypatch, caplog, held, other
-):
-    """A resume with the other curve in the config keeps the tables, says so once, and records
-    the curve of the tables in ``init_coupler.toml``."""
+def test_a_resume_keeps_the_curve_of_its_tables(tmp_path, monkeypatch, caplog, held, other):
+    """A resume with the other curve in the config keeps the tables and says so once."""
     folder = tmp_path / 'run' / 'data' / 'spider_eos'
     p, bounds, _ = _resume_stubbed(
         tmp_path,
@@ -120,6 +126,27 @@ def test_a_resume_keeps_and_records_the_curve_of_its_tables(
     kept = f'keeps its liquidus: liquidus_curve = {held!r}, not {other!r} of the config'
     assert caplog.text.count(kept) == 1
     assert run_liquidus_curve(p.config, str(tmp_path / 'run')) == held
+
+
+@pytest.mark.parametrize('held, other', [('flat', 'exact'), ('exact', 'flat')])
+def test_a_resume_records_the_curve_that_it_keeps(tmp_path, held, other):
+    """``init_coupler.toml`` of a resume names the curve of the tables of the run, so the next
+    resume keeps it when the tables are gone."""
+    written = read_config_object(Path(harness.__file__).parents[1] / 'input' / 'dummy.toml')
+    p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
+    folder = tmp_path / 'data' / 'spider_eos'
+    _seed_tables(folder, _key('P_max=3.500000e+11_brg=debye893_gen=0-0-0', held))
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    p.config.interior_struct.zalmoxis.liquidus_curve = other
+    p.config.write.side_effect = lambda path, overrides: written.write(
+        path, {k: v for k, v in overrides.items() if k not in IMPACT_CONFIG_FIELDS}
+    )
+    with patch.object(type(p), '_resync_zalmoxis_mesh'):
+        assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
+    (folder / '.cache_info.txt').unlink()
+    assert run_liquidus_curve(p.config, str(tmp_path)) == held
+    assert p.config.interior_struct.zalmoxis.liquidus_curve == other
 
 
 @pytest.mark.parametrize('held, other', [('flat', 'exact'), ('exact', 'flat')])

@@ -4644,7 +4644,7 @@
         "exact"
       ],
       "bounds": null,
-      "description": "Form of the liquidus in the P-S tables that SPIDER and Aragog read. With ``'exact'`` it is the entropy of the PALEOS melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit that does not fall with pressure: above about 145 GPa it lies above the liquidus, at the top of the tables by over 100 K for 1 Earth mass and over 1000 K for 10. The exact liquidus needs the 2-phase PALEOS tables, and its fall with pressure can shorten the time step when the mantle starts to freeze. A resumed run keeps the tables it was started with, and logs a warning when this field differs.",
+      "description": "Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit that does not fall with pressure, although the entropy of the melt falls above about 145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1 Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step when the mantle starts to freeze. A resumed run keeps the form it was started with, and logs a warning when this field differs. A run that needs ``'exact'`` stops when the installed Zalmoxis does not have it.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,

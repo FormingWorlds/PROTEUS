@@ -805,6 +805,7 @@ class Proteus:
             select_brg_entropy,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
+        from proteus.interior_struct.liquidus_curve import resumed_liquidus_curve
 
         #    synthetic observations
         from proteus.observe.wrapper import run_observe
@@ -1170,6 +1171,9 @@ class Proteus:
             # resume point; the older snapshots stay in the archive.
             archive.extract_latest(self.directories['output/data'])
             overrides['interior_struct.zalmoxis.brg_entropy'] = select_brg_entropy(
+                self.config, self.directories['output']
+            )
+            overrides['interior_struct.zalmoxis.liquidus_curve'] = resumed_liquidus_curve(
                 self.config, self.directories['output']
             )
             self._require_paleos_tables()

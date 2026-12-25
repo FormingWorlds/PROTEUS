@@ -94,13 +94,37 @@ def check_table_brg_entropy(eos_dir: str) -> None:
         )
 
 
-def _recorded_table_entropy(output_dir: str) -> str | None:
-    """Bridgmanite entropy in the key of the P-S tables that the run in ``output_dir`` recorded,
-    from the first set with a key; a set that lacks a table comes last. None without a key."""
+def recorded_in_tables(output_dir: str, read) -> str | None:
+    """Setting that ``read(folder)`` takes from the key of the P-S tables that the run in
+    ``output_dir`` recorded, from the first set with a key; a set that lacks a table comes last.
+    None without a key."""
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
     folders = sorted(_recorded_ps_folders(output_dir), key=holds_ps_tables, reverse=True)
-    return next(filter(None, map(table_brg_entropy, folders)), None)
+    return next(filter(None, map(read, folders)), None)
+
+
+def recorded_in_config(output_dir: str, setting: str, missing: str) -> str:
+    """Value of ``interior_struct.zalmoxis.<setting>`` in ``init_coupler.toml`` of the run in
+    ``output_dir``; ``missing`` without this file or field. RuntimeError for a file that does not
+    parse or holds a value that is not an option."""
+    path = Path(output_dir) / 'init_coupler.toml'
+    if not path.is_file():
+        return missing
+    try:
+        value = read_config(path)
+    except ValueError as exc:
+        raise RuntimeError(f'{path} does not parse, {setting} is unknown: {exc}') from exc
+    unknown = f'interior_struct.zalmoxis.{setting} is unknown: {path} holds '
+    for name in ('interior_struct', 'zalmoxis', setting):
+        if not isinstance(value, dict):
+            raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
+        if name not in value:
+            return missing
+        value = value[name]
+    if value not in attrs.fields_dict(Zalmoxis)[setting].validator.options:
+        raise RuntimeError(f'{unknown}{value!r}')
+    return value
 
 
 def recorded_brg_entropy(output_dir: str) -> str:
@@ -111,25 +135,8 @@ def recorded_brg_entropy(output_dir: str) -> str:
     RuntimeError. When neither names an entropy, the run read the PALEOS tables as they are,
     ``'paleos'``.
     """
-    if held := _recorded_table_entropy(output_dir):
-        return held
-    path = Path(output_dir) / 'init_coupler.toml'
-    if not path.is_file():
-        return AS_IN_FILE
-    try:
-        value = read_config(path)
-    except ValueError as exc:
-        raise RuntimeError(f'{path} does not parse, the run entropy is unknown: {exc}') from exc
-    unknown = f'interior_struct.zalmoxis.brg_entropy is unknown: {path} holds '
-    for name in ('interior_struct', 'zalmoxis', 'brg_entropy'):
-        if not isinstance(value, dict):
-            raise RuntimeError(f'{unknown}{value!r} in place of the section with {name}')
-        if name not in value:
-            return AS_IN_FILE
-        value = value[name]
-    if value not in attrs.fields(Zalmoxis).brg_entropy.validator.options:
-        raise RuntimeError(f'{unknown}{value!r}')
-    return value
+    held = recorded_in_tables(output_dir, table_brg_entropy)
+    return held or recorded_in_config(output_dir, 'brg_entropy', AS_IN_FILE)
 
 
 def select_brg_entropy(config: Config, output_dir: str) -> str:
@@ -144,7 +151,7 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     """
     option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
-    held = _recorded_table_entropy(output_dir) if resume else None
+    held = recorded_in_tables(output_dir, table_brg_entropy) if resume else None
     reads_paleos = held is not None or reads_paleos_tables(config)
     if reads_paleos and resume:
         recorded = held or recorded_brg_entropy(output_dir)

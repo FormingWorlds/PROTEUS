@@ -40,6 +40,7 @@ from proteus.interior_struct.brg_entropy import (
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
+from proteus.interior_struct.liquidus_curve import generator_keywords, run_liquidus_curve
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -2910,7 +2911,13 @@ class _NoPSTables(ValueError):
         self.level = level
 
 
-def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts: dict):
+def _ps_table_inputs(
+    config: Config,
+    mantle_eos: str,
+    eos_entry: dict,
+    mat_dicts: dict,
+    liquidus_curve: str = 'flat',
+):
     """Resolve the PALEOS files and the cache key of the P-S tables.
 
     Materialises PALEOS-API entries, which can build their tables on a cold
@@ -2926,6 +2933,8 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         Registry entry of that key.
     mat_dicts : dict
         Zalmoxis material dictionaries.
+    liquidus_curve : str
+        Form of the liquidus, from :func:`run_liquidus_curve`.
 
     Returns
     -------
@@ -3017,14 +3026,18 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
         brg_entropy=selected_brg_entropy() if paleos_overlay() else None,
-        liquidus_curve=config.interior_struct.zalmoxis.liquidus_curve,
+        liquidus_curve=liquidus_curve,
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
 
 
 def _ps_resume_key(
-    config: Config, key: str | None, eos_entry: dict | None, mat_dicts: dict
+    config: Config,
+    key: str | None,
+    eos_entry: dict | None,
+    mat_dicts: dict,
+    liquidus_curve: str,
 ) -> str:
     """Current P-S cache key for the resume warning, without building PALEOS-API tables."""
     from zalmoxis.eos.dispatch import _is_paleos_api
@@ -3034,7 +3047,7 @@ def _ps_resume_key(
         raise _NoPSTables(f'mantle EOS {mantle_eos} is not in the material dictionary')
     if _is_paleos_api(eos_entry):
         raise ValueError('a PALEOS-API mantle EOS is not resolved on resume')
-    return _ps_table_inputs(config, key, eos_entry, mat_dicts)[-1]
+    return _ps_table_inputs(config, key, eos_entry, mat_dicts, liquidus_curve)[-1]
 
 
 def generate_spider_tables(config: Config, outdir: str):
@@ -3088,7 +3101,8 @@ def generate_spider_tables(config: Config, outdir: str):
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
     RuntimeError
         When the kept tables of a resumed run hold another bridgmanite entropy than the run,
-        or when Zalmoxis does not write each file of the table set.
+        when the run needs the exact liquidus and Zalmoxis does not have it, or when Zalmoxis
+        does not write each file of the table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -3102,12 +3116,14 @@ def generate_spider_tables(config: Config, outdir: str):
     mat_dicts = load_zalmoxis_material_dictionaries()
     key, eos_entry = energetics_entry(mantle_eos, mat_dicts)
 
+    curve = run_liquidus_curve(config, outdir)
+
     # A resumed run stays on the tables it started with; the key only feeds the warning.
     faults: dict[str, str] = {}
     if config.params.resume:
         resumed = _resumed_ps_tables(
             outdir,
-            lambda: _ps_resume_key(config, key, eos_entry, mat_dicts),
+            lambda: _ps_resume_key(config, key, eos_entry, mat_dicts, curve),
             _ps_p_max(config),
             faults,
         )
@@ -3124,7 +3140,7 @@ def generate_spider_tables(config: Config, outdir: str):
     if paleos_companion_keys(mantle_eos):
         check_zalmoxis_eos_files({'mantle': mantle_eos}, mat_dicts, paleos_companions=True)
     try:
-        inputs = _ps_table_inputs(config, key, eos_entry, mat_dicts)
+        inputs = _ps_table_inputs(config, key, eos_entry, mat_dicts, curve)
     except _NoPSTables as exc:
         log.log(exc.level, 'No PALEOS P-S tables: %s; using pre-existing SPIDER tables.', exc)
         return None
@@ -3218,10 +3234,7 @@ def generate_spider_tables(config: Config, outdir: str):
             f'cache key {existing_key} does not match {cache_key}' if existing_key else reason,
         )
 
-    # A Zalmoxis release without the exact liquidus does not know the keyword.
-    exact = config.interior_struct.zalmoxis.liquidus_curve == 'exact'
-    curve = {'liquidus_curve': 'exact'} if exact else {}
-
+    liquidus_form = generator_keywords(curve)
     with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
         # Generate phase boundaries
         log.info(
@@ -3237,7 +3250,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
-            **curve,
+            **liquidus_form,
         )
 
         # Generate full EOS tables
@@ -3256,7 +3269,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
-            **curve,
+            **liquidus_form,
         )
 
     return grid_in_use()

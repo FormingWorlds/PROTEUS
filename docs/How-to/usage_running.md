@@ -60,17 +60,19 @@ A resumed run keeps the pressure-entropy tables it was started with, also when t
 
 A warning says so when the configuration names the other value. To change the entropy, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
 
+**Which liquidus does the run use?** The run keeps the form of the liquidus, `interior_struct.zalmoxis.liquidus_curve`, in the same way, also in the tables that it builds after a giant impact. PROTEUS reads it from the key of the tables, where only `"exact"` has a name, and then from `init_coupler.toml`. When neither names a value, the run keeps `"flat"`. A warning says so when the configuration names the other value.
+
 **What stops a resume?**
 
 - The run recorded a table folder, no folder holds all files, and PROTEUS cannot build these tables: the mantle EOS is not a PALEOS one, or the SPIDER structure is in use. The error names the missing files.
-- The run needs `init_coupler.toml` for the entropy, and the file does not parse or holds an unknown value of `brg_entropy`. The error names the file.
-- The run needs `"debye893"` and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
+- The run needs `init_coupler.toml` for the entropy or the liquidus, and the file does not parse or holds an unknown value of `brg_entropy` or `liquidus_curve`. The error names the file.
+- The run needs `"debye893"`, or new tables with the `"exact"` liquidus, and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
 
 **When does PROTEUS compare the other settings?** When the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give, once for each table folder. A warning gives both keys when they differ, or the reason when PROTEUS cannot make the present key, as for the PALEOS-API tables. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
 
 **When does PROTEUS build the tables of a resumed run again?** At the start of the resume, when no recorded folder has a complete set: the key `.cache_info.txt`, the 2 phase boundaries, the 10 property tables, `valid_mask_solid.dat` and `valid_mask_melt.dat`. The 2 masks mark the table cells that hold real states; the tables of older versions do not have them. The shared folder of a run is also incomplete when the cache was emptied or the run moved to another machine, because the run records this folder as an absolute path. To keep the earlier tables, put them back at this path, or put a copy into `data/spider_eos` of the run, before the resume. The new tables keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. A warning names each folder with what it lacks, and says that the relation between entropy and temperature can change at this step.
 
-**What happens at a giant impact?** The impact raises the planet mass. The tables reach 200 GPa plus 150 GPa for each Earth mass, and at most 10 TPa. When the impact changes this pressure by more than 1 part in 10$^6$, PROTEUS takes the tables of the new mass from the shared cache or makes them. New tables keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step. The run keeps its earlier tables until the new ones are complete. When a job ends while the new folder takes their place, the earlier tables wait in `data/spider_eos.old`, and the next resume moves them back.
+**What happens at a giant impact?** The impact raises the planet mass. The tables reach 200 GPa plus 150 GPa for each Earth mass, and at most 10 TPa. When the impact changes this pressure by more than 1 part in 10$^6$, PROTEUS takes the tables of the new mass from the shared cache or makes them. New tables keep the bridgmanite entropy and the liquidus of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step. The run keeps its earlier tables until the new ones are complete. When a job ends while the new folder takes their place, the earlier tables wait in `data/spider_eos.old`, and the next resume moves them back.
 
 ### Time step limits on resume
 

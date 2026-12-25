@@ -428,7 +428,7 @@ jobs:
             select: test_integration_std_config_multi_timestep
             files: >-
               tests/integration/test_integration_std_config.py
-          # ---- superliquidus (six pure numpy/scipy EOS solves, Aragog on the P-S tables of 2 entropies, solid column) ----
+          # ---- superliquidus (six pure numpy/scipy EOS solves, Aragog on the P-S tables of 2 entropies and of 2 liquidus forms, solid column) ----
           - shard: superliquidus
             tier: extended
             os: ubuntu-latest
@@ -436,6 +436,7 @@ jobs:
             files: >-
               tests/interior_struct/test_superliquidus_adiabat.py
               tests/interior_struct/test_brg_entropy_tables.py
+              tests/interior_struct/test_liquidus_curve_tables.py
               tests/interior_energetics/test_cold_solid_mantle.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
