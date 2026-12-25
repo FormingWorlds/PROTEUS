@@ -1342,6 +1342,13 @@ def test_phi_crit_warning(caplog):
 # ============================================================================
 
 
+@pytest.fixture
+def _no_curve_check(monkeypatch):
+    """Skip the melting curve check: these rows and configs hold no structure to check."""
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.check_structure', lambda *a: None)
+
+
+@pytest.mark.usefixtures('_no_curve_check')
 @pytest.mark.unit
 def test_determine_zalmoxis_spider_mesh(tmp_path):
     """determine_interior_radius_with_zalmoxis stores mesh path and .prev copy."""
@@ -1381,6 +1388,7 @@ def test_determine_zalmoxis_spider_mesh(tmp_path):
     assert (tmp_path / 'data' / 'spider_mesh.dat.prev').exists()
 
 
+@pytest.mark.usefixtures('_no_curve_check')
 @pytest.mark.unit
 def test_determine_zalmoxis_adiabatic_switch(caplog):
     """SPIDER + isothermal + T-dep EOS switches to adiabatic, then restores."""
@@ -1465,6 +1473,7 @@ def test_determine_zalmoxis_no_adiabatic_switch_non_tdep(caplog):
     )
 
 
+@pytest.mark.usefixtures('_no_curve_check')
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'mantle_eos,should_override',
@@ -1528,6 +1537,7 @@ def test_determine_zalmoxis_adiabatic_override_gate_per_eos(
     assert config.planet.temperature_mode == 'isothermal'
 
 
+@pytest.mark.usefixtures('_no_curve_check')
 @pytest.mark.unit
 def test_determine_zalmoxis_no_override_when_module_is_aragog(caplog):
     """Even with a T-dep EOS, Aragog interior must NOT trigger the override.
@@ -1579,6 +1589,7 @@ def test_determine_zalmoxis_no_override_when_module_is_aragog(caplog):
     )
 
 
+@pytest.mark.usefixtures('_no_curve_check')
 @pytest.mark.unit
 def test_determine_zalmoxis_no_override_when_temperature_mode_already_adiabatic(
     caplog,
