@@ -455,9 +455,10 @@ class Outgas:
         With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
         in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
-        Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent. Escape sets a non-noble element whose reachable mass is below it to its
-        unreachable mass; noble gases are exempt. A run with a low
+        Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or
+        below it out of its solve and books them in the melt. Escape sets a non-noble
+        element whose reachable mass is below it to its unreachable mass; noble gases are
+        exempt. A run with a low
         params.stop.escape.p_stop uses a lower threshold for a thin atmosphere
         ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
         The steps on which this escape floor is off, and the exemption of O under

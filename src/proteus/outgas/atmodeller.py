@@ -239,7 +239,10 @@ def calc_surface_pressures_atmodeller(
     species whose elements have budgets (H, C, N, S above the mass threshold, O under
     ``from_O_budget`` above :func:`element_mass_threshold`, a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
-    when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
+    when ``Phi_global > 0``, and the condensates of the active elements. H, C, N or S that
+    the solve leaves out is booked in ``{e}_kg_liquid``, also at ``Phi_global = 0``, so its
+    reservoirs sum to its total; no species holds it, so it is in neither the gas, the
+    dissolved mass nor the gravity. An empty atmosphere books no such mass. A noble gas
     below the floor keeps its kg total and is booked in the atmosphere: its partial pressure
     is the weight of its mass, added to ``P_surf``, so its vmr is a pressure share, not a
     mole share. ``atm_kg_per_mol``, total mass over total moles, holds its mass and moles, so
@@ -480,9 +483,12 @@ def calc_surface_pressures_atmodeller(
         return sum((_leaf(t, el) for t in tables if el in t), 0.0)
 
     condensed = [p for p in out if p.endswith('_cd')]
+    left_out = set(constrained_elements) - set(mass_constraints)
     for el in vol_element_list:
         hf_row[f'{el}_kg_atm'] = _element_kg(['gas'], el)
-        hf_row[f'{el}_kg_liquid'] = _element_kg(['silicate_melt'], el)
+        hf_row[f'{el}_kg_liquid'] = (  # an element left out stays in the melt
+            max(0.0, totals[el]) if el in left_out else _element_kg(['silicate_melt'], el)
+        )
         hf_row[f'{el}_kg_condensed'] = _element_kg(condensed, el)
     for formula in condensate_density:
         if (phase := out.get(f'{formula}_cd')) is not None:
