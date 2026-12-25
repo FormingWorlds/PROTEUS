@@ -52,7 +52,7 @@ H2       2000      7.6   1.971   True
 
 `lambda` is the number of scale heights in one planet radius, $\lambda = g R \mu / (R_\mathrm{gas} T)$, with $\mu$ the molar mass.
 A light gas ($\mu$ small) and a hot gas ($T$ large) have a small $\lambda$ and a large $c$: $c$ is about $1 + 4/\lambda$ while $\lambda$ is large.
-Hydrogen at 2000 K has `extended` = `True`: so much of its gas is far out that $c$ depends on where the atmosphere ends. PROTEUS keeps the flat mass for such an atmosphere ([Where the shell ends](../Explanations/gas_mass.md#where-the-shell-ends)).
+Hydrogen at 2000 K has `extended` = `True`: so much of its gas is far out that $c$ depends on where the atmosphere ends. PROTEUS keeps the flat mass for such an atmosphere. When it cools in a run, it keeps the flag for a while longer ([Where the shell ends](../Explanations/gas_mass.md#where-the-shell-ends)).
 
 ## Step 2: run the planet with the mass of the shell
 
@@ -139,12 +139,12 @@ flat layer
 
 Row 0 is the same in both runs: no atmosphere column exists yet, so the outgassing uses $c = 1$. From row 1 on, the shell run uses the factor of the row before, `atm_mass_factor_used`. After 3 rows the pressure stays near 576 bar, 15 % below the 679 bar of the flat layer.
 
-The factor of 1.37 alone would give 495 bar. The pressure falls less, because the magma ocean holds less dissolved gas at a lower pressure: the atmosphere gains 17 % of mass from it.
+The factor of 1.37 alone would give 495 bar. The pressure falls less, because the magma ocean holds less dissolved gas at a lower pressure: the atmosphere gains 17 % of mass from it. The oxygen budget is also 5 % lower, because the start makes it again with each new factor ([The oxygen budget at the start](../Explanations/gas_mass.md#how-the-outgassing-uses-the-mass-factor)).
 As the planet cools, the atmosphere shrinks. Then $c$ falls, and the pressure slowly rises.
 
 ## Step 5: check the gas mass
 
-The gas mass and the surface pressure of each row obey $M_\mathrm{gas} = c\,4\pi R^2 p_s / g$, with the factor that the outgassing used:
+The gas mass and the surface pressure of each row obey $M_\mathrm{gas} = c\,4\pi R^2 p_s / g$, with the factor that the outgassing used. The block checks the last row:
 
 ```python
 import numpy as np
@@ -167,6 +167,8 @@ In the shell run, the gas mass of the chemistry is 1.331 flat masses, and the co
 In the flat run, the chemistry has exactly 1 flat mass of gas, but the column above it holds 1.31 of them. The run has no source for the other 31 %: its atmosphere is too heavy for its element budget.
 
 ## Step 6: try it yourself
+
+Change the configuration of Step 2, one change at a time, and run both variants again:
 
 - Set `fO2_shift_IW = -2.0`. The gas is then mostly H$_2$ and CO, at a mean molar mass of 4.3 instead of 7.2 g/mol. At the start the column `atm_extended` is 1 and the log has a warning. `atm_mass_factor` still records the factor of the bound part, about 2, and `atm_mass_factor_used` stays 1.
 - Set `H_budget = 100.0` and `C_budget = 1000.0`. The gas is then heavier, and $c$ is much closer to 1, so the 2 runs differ less.

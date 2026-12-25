@@ -187,7 +187,7 @@ lists those cases.
 
 No chemical equilibrium, no solubility laws, no fO$_2$ buffer, no
 real-gas equation of state. The dummy preserves the correct qualitative
-behaviour (outgassing increases with melt fraction) without the cost
+behaviour (the atmosphere gains gas as the mantle freezes) without the cost
 of a Gibbs minimisation or real-gas solver.
 
 ### Orbit: dummy (`orbit.module = 'dummy'`)

@@ -12,7 +12,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **What it tests.** The gas has one temperature, and its own pull is negligible. The only parameter is then $\lambda$, the radius of the ground in scale heights (the scale height is the height over which the pressure falls by a factor $e$). The test runs 14 values from $\lambda = 6$, hot hydrogen on an Earth, to 300. The factor must equal the exact integral. The flag for an atmosphere without a clear end must be on for $\lambda \le 14$ and off for $\lambda \ge 17$.
 
-**How we know the right answer.** For one temperature the radius follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the level at which the radius is 4 scale heights. The test solves this integral with another method than the code.
+**How we know the right answer.** For one temperature the radius follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the level at which the radius is 4 scale heights. For $\lambda > 22$ the test stops at 1 Pa instead, 18.4 e-folds up, where almost no gas is left. The test solves this integral with another method than the code.
 
 **Why it matters.** The chemistry divides by $c$ to get the surface pressure. The flag decides whether it uses $c$ at all.
 
@@ -23,6 +23,8 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 </figure>
 
 **How to read the plot.** The x axis is $\lambda$, on a log scale: light, hot gas is on the left. The y axis is the mass factor $c$. The solid line is the exact integral. The dots and the open squares are the code, and the test asserts that they lie on the solid line; the tolerance is too small to see. The squares have the flag. The dashed line is the first order $1 + 4/\lambda$ and the dotted line is the flat layer; both are for context, and the test asserts that the code differs from the first order.
+
+**Known limit.** The case checks the flag at 14 values of $\lambda$. Other tests of the same file check when a column loses the flag.
 
 ??? info "Test details"
     - Reference: the hydrostatic integral for a gas of one temperature, solved with adaptive quadrature.
@@ -46,7 +48,7 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 <figcaption>Surface pressure (top) and gas mass of the chemistry over the mass of the shell (bottom).</figcaption>
 </figure>
 
-**How to read the plot.** The x axis is the hydrogen budget in kg. The top panel shows the surface pressure in bar. The bottom panel shows the gas mass of the chemistry over the mass of the shell above that pressure. The solid line with circles uses the mass of the shell, and the dashed line with squares uses a flat layer. The test asserts the circles of the bottom panel at 1 and the squares below 0.7. In the top panel it asserts that the circles lie below the squares.
+**How to read the plot.** The x axis is the hydrogen budget in kg, on a log scale. The top panel shows the surface pressure in bar, also on a log scale. The bottom panel shows the gas mass of the chemistry over the mass of the shell above that pressure. The solid line with circles uses the mass of the shell, and the dashed line with squares uses a flat layer. The test asserts the circles of the bottom panel at 1 and the squares below 0.7. In the top panel it asserts that the circles lie below the squares.
 
 **Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column.
 
