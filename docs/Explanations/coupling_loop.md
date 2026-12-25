@@ -344,7 +344,7 @@ For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estim
 
 - If the first attempt succeeds, the solver keeps its result. A separate [pressure bound](../Reference/lid_coupling.md#agni-start-temperatures) can change the input even to that attempt.
 - On the first iteration, a fixed surface uses a grey radiation estimate on its first retry. A third attempt or a later step does not use the skin estimate.
-- If AGNI refuses the isothermal profile, PROTEUS raises an error.
+- If AGNI refuses the isothermal profile, PROTEUS stops with status 22 (atmosphere model).
 
 **Where this is checked.** [The second attempt in AGNI](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni) checks the estimate against the flux balance and 2 recorded starts.
 

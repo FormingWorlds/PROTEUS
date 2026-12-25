@@ -3545,7 +3545,7 @@ def test_skin_estimate_follows_the_conductance_of_the_row(
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
     row = _saturation_update_row(thickness, 2.0) | {'T_magma': 4227.054} | lid
     agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, _build_profile_config())
-    agni_mod._set_skin_retry(atmos)
+    agni_mod._set_skin_retry(atmos, {'output': '/tmp/run'})
     assert const_sigma == pytest.approx(5.67051196e-8, rel=1e-12)
     assert atmos.tmp_surf == pytest.approx(expected, abs=0.001)
     assert set(atmos.tmp) == set(atmos.tmpl) == {atmos.tmp_surf}

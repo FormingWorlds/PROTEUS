@@ -1353,7 +1353,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     return atmos
 
 
-def _set_skin_retry(atmos):
+def _set_skin_retry(atmos, dirs: dict):
     """Set an isothermal column from the conductive and blackbody fluxes.
 
     Parameters
@@ -1361,16 +1361,19 @@ def _set_skin_retry(atmos):
     atmos : AGNI.atmosphere.Atmos_t
         Column with magma temperature in K, skin thickness in m and
         thermal conductivity in W m-1 K-1.
+    dirs : dict
+        Directories of the run, for the status file.
 
     Raises
     ------
     RuntimeError
-        If AGNI refuses the isothermal profile.
+        If AGNI refuses the isothermal profile. The run then has status 22.
     """
     conductance = atmos.skin_k / atmos.skin_d
     magma = atmos.tmp_magma
     temperature = brentq(lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma)
     if not jl.AGNI.setpt.isothermal_b(atmos, temperature):
+        UpdateStatusfile(dirs, 22)
         raise RuntimeError('AGNI refused the skin temperature profile on retry')
     atmos.tmp_surf = temperature
     log.info('AGNI skin temperature estimate for attempt 2: %.3f K', temperature)
@@ -1458,7 +1461,7 @@ def _solve_energy(
             broyden = False  # AGNI ignores perturb_all when broyden is on
 
             if loops_total == 0 and sol_type == 2:
-                _set_skin_retry(atmos)
+                _set_skin_retry(atmos, dirs)
             elif loops_total == 0:
                 grey_start = True
 
