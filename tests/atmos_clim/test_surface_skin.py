@@ -461,6 +461,8 @@ def test_cooling_of_a_molten_surface_follows_solomatov_2015(validation_plot):
             ax.plot(T_magma, law[:, j] * scale, label='Layer law, 0.1 Pa s')
             ax.plot(T_magma, fixed[:, j] * scale, '--', label='Fixed layer')
             ax.set_xlabel('Magma temperature [K]')
+            ax.locator_params(nbins=4)
+            ax.minorticks_off()
         axes[0].set_ylabel('Heat loss [MW m$^{-2}$]')
         axes[1].set_ylabel('Surface temperature [K]')
         fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=3)
@@ -503,15 +505,18 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
         import matplotlib.pyplot as plt
 
         fig, axes = plt.subplots(1, 2, figsize=(10, 4.6))
-        for ax, gas, title in zip(axes, ('black', 'steam'), ('No gas', 'Steam')):
+        panels = (('black', 'No gas', (50, 100, 200)), ('steam', 'Steam', (1, 3, 10)))
+        for ax, (gas, title, ticks) in zip(axes, panels):
             for eta in (1.0, 100.0, 1e4):
                 T, read, law = curves[gas, eta]
-                (line,) = ax.plot(T, law, label=f'{eta:g} Pa s')
-                ax.plot(T[::2], read[::2], 'o', mfc='none', color=line.get_color())
+                (line,) = ax.plot(T, law / 1e3, label=f'{eta:g} Pa s')
+                ax.plot(T[::2], read[::2] / 1e3, 'o', mfc='none', color=line.get_color())
             ax.set(yscale='log', title=title)
+            ax.set_yticks(ticks, ticks)
             ax.set_xlabel('Magma temperature [K]')
             ax.locator_params(axis='x', nbins=4)
-        axes[0].set_ylabel('Heat loss [W m$^{-2}$]')
+            ax.minorticks_off()
+        axes[0].set_ylabel('Heat loss [kW m$^{-2}$]')
         fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=3)
         fig.tight_layout(rect=(0, 0, 1, 0.9))
         _legend_above(fig, axes)
@@ -718,7 +723,7 @@ def test_a_state_without_a_layer_stops_the_run(name, bad):
     message holds the 3 inputs, so the row never carries a NaN or complex thickness."""
     with pytest.raises(RuntimeError, match='surface layer') as excinfo:
         _thickness(**{name: bad})
-    assert str(bad) in str(excinfo.value)
+    assert f'{bad:.6g} ' in str(excinfo.value)
 
 
 def _solved_row(config, F_atm=1.0e5, miss=0.0, converged=1.0):

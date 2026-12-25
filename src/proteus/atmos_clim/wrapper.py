@@ -24,7 +24,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
-from proteus.atmos_clim.surface_skin import effective_surf_state
+from proteus.atmos_clim.surface_skin import assert_skin_carries_flux, effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
 from proteus.utils.helper import UpdateStatusfile
@@ -646,6 +646,7 @@ def run_atmosphere(
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
     hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
+    assert_skin_carries_flux(config, hf_row)
 
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)

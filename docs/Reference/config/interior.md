@@ -326,7 +326,7 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `melt_log10visc` | float | `2.0` | log10 viscosity of molten silicate \[Pa s\]. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s). |
+| `melt_log10visc` | float | `2.0` | log10 viscosity of molten silicate \[Pa s\], a finite number from -6 to 30. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s). Sets the skin thickness as well with atmos_clim.surface_d = 'convection'. Must be >= -6 and <= 30. |
 | `solid_log10visc` | float | `22.0` | log10 viscosity of solid silicate \[Pa s\]. Matches SPIDER -solid_log10visc (22.0 = 1e22 Pa s). Shared by SPIDER and Aragog so both apply the same solid-phase rheology; a mis-set value diverges both solvers' solid-phase rheology by the same factor. |
 | `melt_cond` | float | `4.0` | Thermal conductivity of molten silicate \[W/m/K\]. Matches SPIDER -melt_cond. Must be > 0. |
 | `solid_cond` | float | `4.0` | Thermal conductivity of solid silicate \[W/m/K\]. Matches SPIDER -solid_cond. Must be > 0. |

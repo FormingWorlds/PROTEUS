@@ -81,8 +81,8 @@ def InitAtm(dirs: dict, config: Config):
     )
 
     atm.inst_sf = config.orbit.s0_factor
-    # A skin from saturation is set by UpdateStateAtm at each call instead
-    if not (config.atmos_clim.surface_d == 'saturation'):
+    # A skin from saturation or convection is set by UpdateStateAtm at each call instead
+    if not isinstance(config.atmos_clim.surface_d, str):
         atm.skin_d = config.atmos_clim.surface_d
         atm.skin_k = config.atmos_clim.surface_k
 
