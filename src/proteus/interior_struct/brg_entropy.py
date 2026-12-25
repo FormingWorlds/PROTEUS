@@ -40,16 +40,19 @@ def selected_brg_entropy() -> str:
     return AS_IN_FILE if overlay is None else overlay.get_brg_entropy()
 
 
-def table_brg_entropy(eos_dir: str) -> str:
-    """Bridgmanite entropy of the P-S tables in ``eos_dir``, from their key.
+def table_brg_entropy(eos_dir: str) -> str | None:
+    """Bridgmanite entropy of the P-S tables in ``eos_dir``, from their key; None without a key.
 
     A key without the entropy comes from a PROTEUS or a Zalmoxis without the option. Such tables
     hold the default of the Zalmoxis release in the key: ``'paleos'`` up to 26.12.10,
     ``'debye893'`` in later releases. A development version counts as the release before it.
-    Without a key or a release number the entropy is ``'paleos'``.
+    A key without a release number means ``'paleos'``.
     """
-    marker = Path(eos_dir, '.cache_info.txt')
-    key = marker.read_text() if marker.is_file() else ''
+    from proteus.interior_struct.zalmoxis import _stored_ps_key
+
+    key = _stored_ps_key(eos_dir)
+    if key is None:
+        return None
     if named := re.search(r'_brg=([^_]+)', key):
         return named.group(1)
     release = re.search(r'_gen=(\d+)-(\d+)-(\d+)', key)
@@ -83,24 +86,22 @@ def check_table_brg_entropy(eos_dir: str) -> None:
     Every set that PROTEUS builds from PALEOS has a key, whatever mantle EOS the config names now.
     A set without a key is not checked: it holds static tables, which have no such option.
     """
-    if not Path(eos_dir, '.cache_info.txt').is_file():
-        return
     held, used = table_brg_entropy(eos_dir), selected_brg_entropy()
-    if held != used:
+    if held not in (None, used):
         raise RuntimeError(
             f'The P-S tables in {eos_dir} hold brg_entropy = {held!r}, the run uses {used!r}: '
             'the structure and the energetics must read one entropy'
         )
 
 
-def _keyed_tables(output_dir: str) -> str | None:
-    """Folder of the first complete P-S table set with a key that the run in ``output_dir``
-    recorded, with or without its phase masks; None without one."""
+def _recorded_table_entropy(output_dir: str) -> str | None:
+    """Bridgmanite entropy of the first complete P-S table set with a key that the run in
+    ``output_dir`` recorded, with or without its phase masks; None without one."""
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
     for folder in _recorded_ps_folders(output_dir):
-        if holds_ps_tables(folder) and Path(folder, '.cache_info.txt').is_file():
-            return folder
+        if holds_ps_tables(folder) and (held := table_brg_entropy(folder)):
+            return held
     return None
 
 
@@ -112,9 +113,8 @@ def recorded_brg_entropy(output_dir: str) -> str:
     RuntimeError. When neither names an entropy, the run read the PALEOS tables as they are,
     ``'paleos'``.
     """
-    folder = _keyed_tables(output_dir)
-    if folder is not None:
-        return table_brg_entropy(folder)
+    if held := _recorded_table_entropy(output_dir):
+        return held
     path = Path(output_dir) / 'init_coupler.toml'
     if not path.is_file():
         return AS_IN_FILE
@@ -147,7 +147,7 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
     reads_paleos = reads_paleos_tables(config) or (
-        resume and _keyed_tables(output_dir) is not None
+        resume and _recorded_table_entropy(output_dir) is not None
     )
     if reads_paleos and resume:
         recorded = recorded_brg_entropy(output_dir)

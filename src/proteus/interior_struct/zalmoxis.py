@@ -2681,6 +2681,8 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
     base, has_gen, gen = stored.partition('_gen=')
     # An older key does not name the entropy; check_table_brg_entropy compares that part.
     if re.sub(r'_brg=[^_]+', '', base) == re.sub(r'_brg=[^_]+', '', want_base):
+        if gen == want_gen:
+            return
         change = 'the new table generator (generator %s, current %s)' % (
             gen if has_gen else 'unknown',
             want_gen,
