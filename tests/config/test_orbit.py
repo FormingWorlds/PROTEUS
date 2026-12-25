@@ -128,7 +128,8 @@ def test_obliqua_indices_reject_invalid_values(config_minimal, tmp_path, field, 
     [
         ('n', [2, 1], '>= 2'),
         ('m', [0, 3], '<= 2'),
-        ('n', [4, 3, 2, 3, 5], 'repeated 3.'),
+        # The repeat is no end of the list and not its own index; the full stop excludes 40.
+        ('n', [5, 4, 2, 4, 6], 'repeated 4.'),
         ('m', [1, 0, 0, 2], 'repeated 0.'),
     ],
 )
@@ -145,7 +146,7 @@ def test_obliqua_indices_reject_invalid_modes(config_minimal, tmp_path, field, v
 
 
 def test_obliqua_indices_are_independent(config_minimal):
-    """Each config owns its lists, whether it uses defaults or values from a file."""
+    """Obliqua copies the lists of the raw input, and each instance has its own defaults."""
     raw = read_config(config_minimal)
     indices = {'n': [2, 3], 'm': [3]}
     raw['orbit']['obliqua'] = indices
