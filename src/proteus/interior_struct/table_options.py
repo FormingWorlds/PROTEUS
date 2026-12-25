@@ -55,7 +55,10 @@ class TableOption:
 BRG_ENTROPY = TableOption(
     'brg_entropy', 'paleos_overlay', 'brg', 'bridgmanite entropy', later_default='debye893'
 )
-OPTIONS = (BRG_ENTROPY,)
+MELT_HEAT = TableOption(
+    'melt_heat', 'melt_overlay', 'melt', 'MgSiO3 melt', later_default=AS_IN_FILE
+)
+OPTIONS = (BRG_ENTROPY, MELT_HEAT)
 
 
 def zalmoxis_module(option: TableOption):
@@ -219,10 +222,22 @@ def select_value(option: TableOption, config: Config, output_dir: str) -> str:
     return value
 
 
+def _refuse_unified_melt(config: Config, melt: str) -> None:
+    """Raise RuntimeError when the run reads the unified PALEOS MgSiO3 table with another melt
+    than that of the file: the melting curve of this table belongs to its melt."""
+    mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+    unified = energetics_eos_key(mantle_eos) in ('PALEOS:MgSiO3', 'PALEOS-API:MgSiO3')
+    if melt != AS_IN_FILE and unified and reads_paleos_tables(config):
+        raise RuntimeError(
+            f'interior_struct.zalmoxis.mantle_eos = {mantle_eos!r} is one table for the solid '
+            f'and the melt, and melt_heat = {melt!r} needs 2 tables: set mantle_eos = '
+            "'PALEOS-2phase:MgSiO3' or melt_heat = 'paleos'"
+        )
+
+
 def select_table_options(config: Config, output_dir: str) -> dict[str, str]:
     """Set each option of this process by :func:`select_value`; return the values by the path of
-    their config field."""
-    return {
-        f'interior_struct.zalmoxis.{option.name}': select_value(option, config, output_dir)
-        for option in OPTIONS
-    }
+    their config field. RuntimeError also for a melt that the mantle EOS cannot have."""
+    values = {option: select_value(option, config, output_dir) for option in OPTIONS}
+    _refuse_unified_melt(config, values[MELT_HEAT])
+    return {f'interior_struct.zalmoxis.{o.name}': value for o, value in values.items()}

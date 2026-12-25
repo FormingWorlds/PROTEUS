@@ -77,7 +77,8 @@ def _config(
     return SimpleNamespace(
         planet=SimpleNamespace(temperature_mode=start),
         interior_struct=SimpleNamespace(
-            module=module, zalmoxis=SimpleNamespace(brg_entropy=option, mantle_eos=eos)
+            module=module,
+            zalmoxis=SimpleNamespace(brg_entropy=option, melt_heat='paleos', mantle_eos=eos),
         ),
         interior_energetics=SimpleNamespace(
             module=energetics, boundary=SimpleNamespace(melt_model=melt_model)

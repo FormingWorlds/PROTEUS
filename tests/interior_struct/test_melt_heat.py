@@ -336,18 +336,16 @@ class _MaskedEOS(tables._FakeEOS):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('energetics_limit', ['mask', 'table'])
+@pytest.mark.parametrize('limited_by', ['mask', 'table'])
 def test_a_superheat_above_the_entropy_table_stops_the_start(
-    tmp_path, monkeypatch, process, energetics_limit
+    tmp_path, monkeypatch, process, limited_by
 ):
     """The start entropy must be a state of the melt at the surface: above the last valid entropy
     of the table at 1 bar the tables hold filled cells of one temperature. The same holds above
     the end of the table. The error names the superheat at the last valid entropy."""
     monkeypatch.setattr(common, '_load_entropy_eos', lambda folder: _MaskedEOS())
-    end = 2400.0 if energetics_limit == 'mask' else 1500.0
-    monkeypatch.setattr(
-        _MaskedEOS, 'S_max', tables.S_MAX if energetics_limit == 'mask' else end
-    )
+    end = 2400.0 if limited_by == 'mask' else 1700.0
+    monkeypatch.setattr(_MaskedEOS, 'S_max', tables.S_MAX if limited_by == 'mask' else end)
     possible = tables.A * end + tables.T0 - tables.L0 - (tables.L1 - tables.B) * 1.0
     row = {'P_cmb': 1.0e9}
 
@@ -363,10 +361,9 @@ def test_a_superheat_above_the_entropy_table_stops_the_start(
     for part in (f'{possible + 200:.0f} K', f'{possible:.0f} K', str(tmp_path), "'twostate'"):
         assert part in str(found.value)
     process[MELT] = 'paleos'
-    limit = 200.0 if energetics_limit == 'mask' else 0.0
-    assert _start(possible + 200.0)['achieved_superheat'] == pytest.approx(
-        possible + limit, abs=1e-2
-    )
+    above = 200.0 if limited_by == 'mask' else 0.0
+    found = _start(possible + 200.0)
+    assert found['achieved_superheat'] == pytest.approx(possible + above, abs=1e-2)
 
 
 def test_a_resume_records_the_melt_that_it_keeps(tmp_path, process):

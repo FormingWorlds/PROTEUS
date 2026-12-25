@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.interior_struct.table_options import AS_IN_FILE, MELT_HEAT, selected_value
 from proteus.utils.data import find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, generates_paleos_tables
 
@@ -284,6 +285,30 @@ class InitialConditionError(RuntimeError):
     """
 
 
+def unreachable_superheat(
+    wanted: float, possible: float, P_cmb: float, T_surf: float, limit: str
+) -> InitialConditionError:
+    """The error of a ``liquidus_super`` start that must not take a lower superheat.
+
+    Parameters
+    ----------
+    wanted, possible : float
+        ``planet.delta_T_super`` and the largest superheat below the limit [K].
+    P_cmb : float
+        Pressure at the core-mantle boundary [Pa].
+    T_surf : float
+        Surface temperature of the start with the largest superheat [K].
+    limit : str
+        What ends there, with the file or folder.
+    """
+    return InitialConditionError(
+        f'liquidus_super: a superheat of {wanted:.0f} K is not possible at P_cmb='
+        f'{P_cmb / 1e9:.0f} GPa, the largest one is {possible:.0f} K: {limit} ends at a surface '
+        f'temperature of {T_surf:.0f} K. With melt_heat = {selected_value(MELT_HEAT)!r} the '
+        'start takes no lower superheat; lower planet.delta_T_super.'
+    )
+
+
 # Numerical failures of the PALEOS P-T anchor integration, raised as a chained
 # InitialConditionError. The pass-through types below, and every other type
 # (TypeError, AttributeError, OSError, MemoryError), propagate unchanged.
@@ -368,6 +393,14 @@ def _melt_entropy_range(eos: EntropyEOS) -> tuple[float, float]:
         return float(eos.S_min), float(eos.S_max)
     S_node = np.asarray(melt_T['S'], dtype=float)
     return float(S_node.min()), float(S_node.max())
+
+
+def _last_melt_entropy(eos: EntropyEOS, P: float) -> float:
+    """Highest entropy [J/kg/K] with a valid melt state at ``P`` [Pa]; the table maximum when the
+    table set has no validity masks."""
+    if eos.domain is None:
+        return _melt_entropy_range(eos)[1]
+    return float(eos.domain.melt.ends(P)[1])
 
 
 def _eos_dir_stamp(eos_dir: str) -> tuple | None:
@@ -539,7 +572,9 @@ def solve_superliquidus_entropy_from_tables(
         ``from_ceiling`` (True when ``S_ceiling`` set the highest entropy),
         ``margin_at_ceiling`` [K] and ``binding_P_at_ceiling`` [Pa] (the
         margin at that entropy before the ``ini_dsdr`` allowance, and where
-        it is smallest).
+        it is smallest). With another ``melt_heat`` than ``'paleos'`` also
+        instead of a clamp, and when the entropy is above the last valid
+        melt state of the tables at the surface.
     """
     eos = _load_entropy_eos(eos_dir)
     delta = float(config.planet.delta_T_super)
@@ -724,6 +759,13 @@ def solve_superliquidus_entropy_from_tables(
             else:
                 S_lo = mid
         S = S_hi
+
+    if selected_value(MELT_HEAT) != AS_IN_FILE:
+        S_valid = min(S, _last_melt_entropy(eos, P_surf))
+        if clamped or S_valid < S:
+            T_end = float(np.asarray(eos.temperature(P[:1], np.array([S_valid])))[0])
+            limit = f'the melt table in {eos_dir}'
+            raise unreachable_superheat(delta, _probe(S_valid)[0], P_cmb, T_end, limit)
 
     achieved, P_bind = _probe(S)
     T_prof = np.asarray(eos.temperature(P, np.full_like(P, S)), dtype=float)

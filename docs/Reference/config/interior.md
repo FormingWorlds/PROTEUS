@@ -51,6 +51,7 @@ belong to the experimental binodal-aware mode.
 | `ice_layer_eos` | str or none | `none` | EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O". |
 | `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
 | `brg_entropy` | str | `"debye893"` | Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which agrees with the measured entropy and with the Clausius-Clapeyron heat of melting at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'`` for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at 12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy it was started with, and logs a warning when this field differs. A run that needs ``'debye893'`` stops when the installed Zalmoxis has no ``zalmoxis.eos.paleos_overlay``. Choices: `"debye893"`, `"paleos"`. |
+| `melt_heat` | str | `"paleos"` | Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to 4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there), and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super`` above the end of the melt table stops the run; with ``'paleos'`` the start takes the largest possible superheat. A resumed run keeps the melt it was started with, as for ``brg_entropy``. The elastic moduli for the tides come from the PALEOS melt with both values. Choices: `"paleos"`, `"twostate"`. |
 | `mantle_mass_fraction` | float | `0` | Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers. Must be >= 0 and < 1. |
 | `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. |
 
@@ -210,12 +211,13 @@ under its output `data/` directory. Set the `PROTEUS_PS_CACHE_DIR`
 environment variable to an absolute path to instead share one derived copy
 across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
-the bridgmanite entropy (`brg_entropy`) and the Zalmoxis table generator, so a
+the bridgmanite entropy (`brg_entropy`), the melt (`melt_heat`, named only when it is not
+`"paleos"`) and the Zalmoxis table generator, so a
 run reuses the cache only when every one of those matches, and tables of
-different equations of state or entropies never share a folder. The generator
-identity is the Zalmoxis version plus a digest of three source files,
-`zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py` and
-`zalmoxis/eos/paleos_overlay.py`; a new version or an
+different equations of state, entropies or melts never share a folder. The generator
+identity is the Zalmoxis version plus a digest of four source files,
+`zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
+`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new version or an
 edit to one of these files starts a new subdirectory. The digest does not cover other
 Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A

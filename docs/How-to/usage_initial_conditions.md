@@ -138,6 +138,11 @@ but the adiabat at the deepest-node entropy is molten, the message names the
 `delta_T_super = 0` makes the mantle marginally molten, just touching the
 liquidus at the binding depth.
 
+With `interior_struct.zalmoxis.melt_heat = "twostate"` the start takes no lower
+superheat. A `delta_T_super` that needs a state above the end of the melt table
+stops the run. The error names the file, the wanted superheat, the largest
+possible one and the surface temperature where the table ends.
+
 !!! note "Requires a silicate liquidus"
     For every structure module, the initial entropy is solved on the interior
     P-S tables against their own liquidus (`liquidus_P-S.dat`), the same curve
@@ -149,7 +154,8 @@ liquidus at the binding depth.
       with a liquidus derived from the PALEOS curve based on
       Belonoshko et al. (2005)[^cite-belonoshko2005] and Fei et al. (2021)[^cite-fei2021].
       The solid tables hold the
-      entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects.
+      entropy of bridgmanite that `interior_struct.zalmoxis.brg_entropy` selects, and the
+      melt tables the melt that `interior_struct.zalmoxis.melt_heat` selects.
       With `"zalmoxis"`, Aragog builds its phase-property files from PALEOS too. With
       `"dummy"`, it takes them from the fetched Wolf & Bower (2018) set or
       `interior_struct.eos_dir`, and `interior_struct.melting_dir` must have a value, which

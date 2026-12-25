@@ -329,8 +329,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.spider.tolerance_struct',
         'interior_energetics.surface_bc_mode',
         'interior_energetics.write_flux_diagnostics',
-        # Entropy of bridgmanite in the PALEOS tables: 2.0 reads no PALEOS table, so a
-        # migrated config has no earlier value to keep.
+        # Entropy of bridgmanite and melt of the PALEOS tables: 2.0 reads no PALEOS table, so
+        # a migrated config has no earlier value to keep.
         'interior_struct.zalmoxis.brg_entropy',
         'interior_struct.zalmoxis.dry_mantle',
         'interior_struct.zalmoxis.equilibrate_init',
@@ -339,6 +339,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_struct.zalmoxis.global_miscibility',
         'interior_struct.zalmoxis.lookup_nP',
         'interior_struct.zalmoxis.lookup_nS',
+        'interior_struct.zalmoxis.melt_heat',
         'interior_struct.zalmoxis.miscibility_max_iter',
         'interior_struct.zalmoxis.miscibility_tol',
         'interior_struct.zalmoxis.mushy_zone_factor',

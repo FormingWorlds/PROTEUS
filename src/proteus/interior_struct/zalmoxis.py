@@ -36,9 +36,12 @@ from proteus.data import (
 from proteus.interior_struct.common import solvus_radius, stored_core_target
 from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
 from proteus.interior_struct.table_options import (
+    AS_IN_FILE,
+    MELT_HEAT,
     OPTIONS,
     check_tables,
     key_parts,
+    selected_value,
     zalmoxis_module,
 )
 from proteus.utils.constants import (
@@ -929,9 +932,10 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         within the table (the hottest valid adiabat still sits below the
         liquidus). A reachable but insufficient ``delta_T_super`` does not
         raise: the solve clamps to the largest achievable superheat, reports
-        it in ``achieved_superheat`` and emits a warning.
+        it in ``achieved_superheat`` and emits a warning. With another
+        ``melt_heat`` than ``'paleos'`` it raises.
     """
-    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.common import InitialConditionError, unreachable_superheat
 
     try:
         from zalmoxis.eos_export import compute_entropy_adiabat
@@ -1195,6 +1199,9 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         )
 
     clamped = not reached_delta
+    if clamped and selected_value(MELT_HEAT) != AS_IN_FILE:
+        limit = 'the search window' if window_limited else f'the melt table {liquid_eos}'
+        raise unreachable_superheat(delta, d_best['superheat'], P_cmb, T_best, limit)
     if clamped:
         T_solved = T_best
         if window_limited:

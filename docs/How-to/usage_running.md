@@ -52,19 +52,19 @@ A dummy atmosphere needs no atmosphere snapshot.
 
 A resumed run keeps the pressure-entropy tables it was started with, also when the settings or the installed Zalmoxis changed since.
 
-**Which bridgmanite entropy does the run use?** A run that reads PALEOS MgSiO$_3$ tables keeps the value of `interior_struct.zalmoxis.brg_entropy` it was started with. PROTEUS looks for it in this order:
+**Which bridgmanite entropy and which melt does the run use?** A run that reads PALEOS MgSiO$_3$ tables keeps the values of `brg_entropy` and `melt_heat` in `interior_struct.zalmoxis` it was started with. PROTEUS looks for each in this order:
 
-1. The key of the tables, the file `.cache_info.txt` beside them: first in the run folder (`data/spider_eos`), then in the shared folder that the run recorded in `data/spider_eos_cache.txt`. A folder that lacks a table comes last. A key that names no entropy comes from a version of PROTEUS or Zalmoxis without this option. It means `"paleos"` when `fwl-zalmoxis` 26.12.10 or an earlier release made the tables, and `"debye893"` for a later release, because each release then used its own default. A development version of Zalmoxis counts as the release before it. Tables without a key do not decide.
+1. The key of the tables, the file `.cache_info.txt` beside them: first in the run folder (`data/spider_eos`), then in the shared folder that the run recorded in `data/spider_eos_cache.txt`. A folder that lacks a table comes last. A key that names no entropy comes from a version of PROTEUS or Zalmoxis without this option. It means `"paleos"` when `fwl-zalmoxis` 26.12.10 or an earlier release made the tables, and `"debye893"` for a later release, because each release then used its own default. A development version of Zalmoxis counts as the release before it. A key that names no melt always means the melt of the PALEOS files (`melt_heat = "paleos"`). Tables without a key do not decide.
 2. The file `init_coupler.toml` in the run folder, when no recorded folder has a key.
-3. When neither names a value, the run keeps the entropy of the PALEOS files (`"paleos"`).
+3. When neither names a value, the run keeps the one of the PALEOS files (`"paleos"`).
 
-A warning says so when the configuration names the other value. To change the entropy, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
+A warning says so when the configuration names the other value. To change the entropy or the melt, start a new run. A run that reads no PALEOS MgSiO$_3$ table takes the value of the configuration.
 
 **What stops a resume?**
 
 - The run recorded a table folder, no folder holds all files, and PROTEUS cannot build these tables: the mantle EOS is not a PALEOS one, or the SPIDER structure is in use. The error names the missing files.
-- The run needs `init_coupler.toml` for the entropy, and the file does not parse or holds an unknown value of `brg_entropy`. The error names the file.
-- The run needs `"debye893"` and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
+- The run needs `init_coupler.toml` for the entropy or the melt, and the file does not parse or holds an unknown value of `brg_entropy` or `melt_heat`. The error names the file.
+- The run needs `"debye893"` or `"twostate"` and the installed Zalmoxis does not have it. Update `fwl-zalmoxis`.
 
 **When does PROTEUS compare the other settings?** When the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give, once for each table folder. A warning gives both keys when they differ, or the reason when PROTEUS cannot make the present key, as for the PALEOS-API tables. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
 

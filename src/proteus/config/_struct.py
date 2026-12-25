@@ -160,6 +160,15 @@ class Zalmoxis:
         it was started with, and logs a warning when this field differs. A run that needs
         ``'debye893'`` stops when the installed Zalmoxis has no
         ``zalmoxis.eos.paleos_overlay``.
+    melt_heat: str
+        Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the
+        liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to
+        4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there),
+        and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super``
+        above the end of the melt table stops the run; with ``'paleos'`` the start takes the
+        largest possible superheat. A resumed run keeps the melt it was started with, as for
+        ``brg_entropy``. The elastic moduli for the tides come from the PALEOS
+        melt with both values.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
@@ -253,6 +262,7 @@ class Zalmoxis:
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
     brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
+    melt_heat: str = field(default='paleos', validator=in_(('paleos', 'twostate')))
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -478,6 +488,7 @@ DOC_GROUPS = {
                 'ice_layer_eos',
                 'mushy_zone_factor',
                 'brg_entropy',
+                'melt_heat',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),
