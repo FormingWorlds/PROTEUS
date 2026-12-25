@@ -680,8 +680,8 @@ def run_vulcan(
     vcfg.dt_min = config.atmos_chem.vulcan.dt_min  # (s)
     vcfg.dt_max = vcfg.runtime * 1e-4
     if coupled:
-        # each climate update adds at least count_min steps, and at a steady state long steps
-        # only add round-off to the atoms of the column
+        # the chemistry goes on after a climate update, and longer steps at a steady state only
+        # add round-off to the atoms of the column
         vcfg.dt_max = min(vcfg.dt_max, 1e11)
     vcfg.dt_var_max = 2.0
     vcfg.dt_var_min = 0.5
@@ -780,16 +780,11 @@ def run_vulcan(
             'VULCAN at t=%.3e yr did not reach a settled steady state: %s (end_case %d)'
             % (year, result['termination'], result['end_case'])
         )
-    if not (vcfg.use_topflux or vcfg.use_fix_sp_bot or vcfg.condense_sp):
-        # Nothing enters or leaves this column, so the atom ratios must stay
-        loss = result['atom_loss']
-        if loss.get('O') == -1.0:
-            log.warning('VULCAN closed column has no oxygen at t=%.3e yr', year)
-            loss = {}
-        for e in sorted(set(loss) - {'O'}) if 'O' in loss else ():
-            change = (1.0 + loss[e]) / (1.0 + loss['O']) - 1.0
-            if abs(change) > 0.01:
-                log.warning(f'VULCAN changed {e}/O by {100 * change:.1f} % in a closed column')
+    for e, lost in result['atom_loss'].items():
+        if abs(lost) > 0.01:
+            log.warning(
+                f'The error of the VULCAN steps changed the {e} atoms by {100 * lost:.1f} %'
+            )
     _write_result_csv(csv_file, result)
 
     log.info('    done')
