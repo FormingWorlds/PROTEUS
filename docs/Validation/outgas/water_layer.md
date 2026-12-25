@@ -20,11 +20,11 @@ Each case below has the same layout: why the check exists, what it tests, how we
 |---|---|---|---|
 | `tests/outgas/test_water_layer_validation.py::test_iapws_function_gives_the_check_values_of_the_release` | IAPWS R14-08(2011)[^cite-iapws2011], Table 3 | The function that measures the line of the table; the model does not use it. | 2026-12-24 |
 | `tests/outgas/test_water_layer_validation.py::test_melting_line_of_the_table_is_the_line_that_built_it` | Haldemann et al. (2020)[^cite-haldemann2020], Eq. 23; IAPWS R14-08(2011) | The melting line read from the nodes of the table. | 2026-12-24 |
-| `tests/outgas/test_water_layer_validation.py::test_melting_line_obeys_clapeyron_with_the_table` | Clapeyron equation | Entropy, density and melting line of ice VI against each other. | 2026-12-24 |
-| `tests/outgas/test_slow_water_layer.py::test_isentrope_has_the_adiabatic_gradient_of_the_table` | `nabla_ad` column of the PALEOS table | The temperature of the ocean with depth. | 2026-12-24 |
+| `tests/outgas/test_water_layer_validation.py::test_melting_line_obeys_clapeyron_with_the_table` | Clapeyron equation | Entropy, density and melting line of ice VI against each other. | 2026-12-25 |
+| `tests/outgas/test_slow_water_layer.py::test_isentrope_has_the_adiabatic_gradient_of_the_table` | `nabla_ad` column of the PALEOS table | The temperature of the ocean with depth. | 2026-12-25 |
 | `tests/outgas/test_water_layer_validation.py::test_shell_of_constant_density_matches_its_closed_form` | Closed form of a spherical shell | Depth and mass of the layer. | 2026-12-24 |
-| `tests/outgas/test_water_layer_validation.py::test_water_for_ice_matches_nakayama_2019` | Nakayama et al. (2019), Fig. 1 | Water that brings the first ice below an ocean of constant temperature. | 2026-12-24 |
-| `tests/outgas/test_water_layer_validation.py::test_ocean_depth_matches_nixon_2021` | Nixon & Madhusudhan (2021)[^cite-nixon2021], Fig. 10 | Depth of an ocean that warms along the isentrope. | 2026-12-24 |
+| `tests/outgas/test_water_layer_validation.py::test_water_for_ice_matches_nakayama_2019` | Nakayama et al. (2019), Fig. 1 | Water that brings the first ice below an ocean of constant temperature. | 2026-12-25 |
+| `tests/outgas/test_water_layer_validation.py::test_ocean_depth_matches_nixon_2021` | Nixon & Madhusudhan (2021)[^cite-nixon2021], Fig. 10 | Depth of an ocean that warms along the isentrope. | 2026-12-25 |
 
 ## The IAPWS function gives the check values of the release
 
