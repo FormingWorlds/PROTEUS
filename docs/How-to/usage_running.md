@@ -54,7 +54,7 @@ A resumed run keeps the pressure-entropy tables it was started with, also when t
 
 **Which bridgmanite entropy does the run use?** A run that reads PALEOS MgSiO$_3$ tables keeps the value of `interior_struct.zalmoxis.brg_entropy` it was started with. PROTEUS looks for it in this order:
 
-1. The key of the tables, the file `.cache_info.txt` beside them: first in the run folder (`data/spider_eos`), then in the shared folder that the run recorded in `data/spider_eos_cache.txt`. A key that names no entropy means `"paleos"`. Tables without a key do not decide.
+1. The key of the tables, the file `.cache_info.txt` beside them: first in the run folder (`data/spider_eos`), then in the shared folder that the run recorded in `data/spider_eos_cache.txt`. A key that names no entropy comes from a version of PROTEUS or Zalmoxis without this option. It means `"paleos"` when `fwl-zalmoxis` 26.12.10 or an earlier release made the tables, and `"debye893"` for a later release, because each release then used its own default. A development version of Zalmoxis counts as the release before it. Tables without a key do not decide.
 2. The file `init_coupler.toml` in the run folder, when the run has no complete table set with a key.
 3. When neither names a value, the run keeps the entropy of the PALEOS files (`"paleos"`).
 

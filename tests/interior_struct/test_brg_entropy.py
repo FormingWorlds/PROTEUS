@@ -347,7 +347,7 @@ def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
         )
     bounds.assert_called_once()
     assert (chosen, used) == ('paleos', ['paleos'])
-    assert '_brg=' not in key and (run_eos / '.cache_info.txt').read_text() == key
+    assert '_brg=paleos_' in key and (run_eos / '.cache_info.txt').read_text() == key
     assert all((run_eos / name).read_text() == 'NEW' for name in EOS_MASK_FILES)
     assert caplog.text.count('missing validity mask') == 1
 
@@ -414,7 +414,7 @@ def test_the_table_request_reads_the_option_of_the_process(tmp_path, monkeypatch
     written = {}
     for option in ('debye893', 'paleos', None):
         if option is None:
-            monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
+            monkeypatch.setattr(zmod, 'paleos_overlay', lambda: None)
         else:
             overlay.set_brg_entropy(option)
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)

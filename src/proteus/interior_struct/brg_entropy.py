@@ -21,6 +21,8 @@ from proteus.utils.helper import PALEOS_REGISTRY_KEYS, energetics_eos_key
 log = logging.getLogger('fwl.' + __name__)
 
 AS_IN_FILE = 'paleos'  # the entropy that the PALEOS files hold
+ZALMOXIS_DEFAULT = 'debye893'  # what Zalmoxis uses when nothing sets the option
+LAST_ZALMOXIS_WITHOUT_OPTION = (26, 12, 10)  # release; every later one has the option
 
 
 def paleos_overlay():
@@ -39,10 +41,21 @@ def selected_brg_entropy() -> str:
 
 
 def table_brg_entropy(eos_dir: str) -> str:
-    """Bridgmanite entropy in the key of the P-S tables; ``'paleos'`` without a key or field."""
+    """Bridgmanite entropy of the P-S tables in ``eos_dir``, from their key.
+
+    A key without the entropy comes from a PROTEUS or a Zalmoxis without the option. Such tables
+    hold the default of the Zalmoxis release in the key: ``'paleos'`` up to 26.12.10,
+    ``'debye893'`` in later releases. A development version counts as the release before it.
+    Without a key or a release number the entropy is ``'paleos'``.
+    """
     marker = Path(eos_dir, '.cache_info.txt')
-    named = re.search(r'_brg=([^_]+)', marker.read_text()) if marker.is_file() else None
-    return named.group(1) if named else AS_IN_FILE
+    key = marker.read_text() if marker.is_file() else ''
+    if named := re.search(r'_brg=([^_]+)', key):
+        return named.group(1)
+    release = re.search(r'_gen=(\d+)-(\d+)-(\d+)', key)
+    if release and tuple(map(int, release.groups())) > LAST_ZALMOXIS_WITHOUT_OPTION:
+        return ZALMOXIS_DEFAULT
+    return AS_IN_FILE
 
 
 def reads_paleos_tables(config: Config) -> bool:

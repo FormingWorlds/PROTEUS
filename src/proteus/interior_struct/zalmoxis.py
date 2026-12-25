@@ -34,7 +34,6 @@ from proteus.data import (
     dataset_dir,
 )
 from proteus.interior_struct.brg_entropy import (
-    AS_IN_FILE,
     check_table_brg_entropy,
     paleos_overlay,
     selected_brg_entropy,
@@ -2685,7 +2684,8 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
         return
     want_base, _, want_gen = cache_key.partition('_gen=')
     base, has_gen, gen = stored.partition('_gen=')
-    if base == want_base:
+    # An older key does not name the entropy; check_table_brg_entropy compares that part.
+    if re.sub(r'_brg=[^_]+', '', base) == re.sub(r'_brg=[^_]+', '', want_base):
         change = 'the new table generator (generator %s, current %s)' % (
             gen if has_gen else 'unknown',
             want_gen,
@@ -2807,7 +2807,7 @@ def _ps_cache_key(
     solid_eos: str | None,
     liquid_eos: str | None,
     generator: str | None = None,
-    brg_entropy: str = AS_IN_FILE,
+    brg_entropy: str | None = None,
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2839,9 +2839,9 @@ def _ps_cache_key(
         Identity of the Zalmoxis table generator; defaults to
         :func:`_ps_generator_identity`, so tables built by a different
         Zalmoxis release or source land on a distinct key.
-    brg_entropy : str
-        Bridgmanite entropy of the tables; ``'paleos'``, the entropy of the PALEOS files,
-        leaves the key as it is.
+    brg_entropy : str or None
+        Bridgmanite entropy of the tables; None, for a Zalmoxis without the option, adds nothing
+        to the key.
 
     Returns
     -------
@@ -2852,7 +2852,7 @@ def _ps_cache_key(
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
     if generator is None:
         generator = _ps_generator_identity()
-    brg = '' if brg_entropy == AS_IN_FILE else f'_brg={brg_entropy}'
+    brg = f'_brg={brg_entropy}' if brg_entropy else ''
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
         f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{brg}_gen={_key_part(generator)}'
@@ -3004,7 +3004,7 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         eos_file=eos_file,
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
-        brg_entropy=selected_brg_entropy(),
+        brg_entropy=selected_brg_entropy() if paleos_overlay() else None,
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
