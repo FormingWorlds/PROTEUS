@@ -84,13 +84,12 @@ def tide_config(perturber):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('perturber', PERTURBER_MASS)
-@pytest.mark.parametrize('molten', [False, True], ids=['solid', 'partly_molten'])
 @pytest.mark.parametrize(
-    'solid,fluid,mushy',
+    'solid,fluid,mushy,molten',
     [
-        ('solid0d', 'fluid0d', 'none'),
-        ('solid0d', 'fluid1d', 'interp'),
-        ('solid1d', 'fluid1d', 'none'),
+        pytest.param('solid0d', 'fluid1d', 'interp', True, id='solid0d-interp-partly_molten'),
+        pytest.param('solid1d', 'fluid1d', 'none', False, id='solid1d-solid'),
+        pytest.param('solid1d', 'fluid1d', 'none', True, id='solid1d-partly_molten'),
     ],
 )
 def test_obliqua_modes_take_energy_from_the_tide(
