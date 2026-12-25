@@ -144,8 +144,8 @@ def failed_load_status(config_path: Path | str):
         from proteus.utils.coupler import get_proteus_directories
 
         with contextlib.suppress(Exception):
-            outdir = read_config(config_path)['params']['out']['path']
-            if outdir.strip() not in ('', 'auto'):
+            outdir = str(read_config(config_path)['params']['out']['path'])
+            if outdir.strip() and outdir != 'auto':  # as `set_directories` reads it
                 UpdateStatusfile(get_proteus_directories(outdir), 20)
         raise
 
@@ -485,6 +485,7 @@ class Proteus:
 
         from proteus.interior_energetics.wrapper import (
             _use_superliquidus_adiabat_ic,
+            interior_error_status,
             update_structure_from_interior,
         )
 
@@ -493,9 +494,10 @@ class Proteus:
             return
 
         ref_time, ref_T_magma, ref_Phi = (self.hf_row[k] for k in _STRUCT_REF_KEYS)
-        update_structure_from_interior(
-            self.directories, self.config, self.hf_row, self.interior_o, force=True
-        )
+        with interior_error_status(self.directories):
+            update_structure_from_interior(
+                self.directories, self.config, self.hf_row, self.interior_o, force=True
+            )
 
         # Commit the baseline only when the solve converged. On a fall-back the
         # structure is the stale initial-condition one; retry on the next step.
@@ -1508,9 +1510,10 @@ class Proteus:
                 from proteus.interior_energetics.wrapper import update_structure_from_interior
 
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                update_structure_from_interior(
-                    self.directories, self.config, self.hf_row, self.interior_o
-                )
+                with interior_error_status(self.directories):
+                    update_structure_from_interior(
+                        self.directories, self.config, self.hf_row, self.interior_o
+                    )
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()

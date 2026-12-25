@@ -1922,21 +1922,30 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         #    to the linear-guess solve so init never aborts where the linear
         #    path would have converged. SPIDER and non-liquidus_super runs take
         #    the linear-guess solve unchanged.
-        if adiabat_tfunc is not None:
-            spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes,
-                adiabat_tfunc,
-            )
-            if not ok:
-                log.warning(
-                    'Equilibration iter %d/%d: adiabat re-solve failed; '
-                    'falling back to the linear-guess solve for this iteration.',
-                    i + 1,
-                    max_iter,
+        with interior_error_status(dirs):
+            if adiabat_tfunc is not None:
+                spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
+                    config,
+                    outdir,
+                    hf_row,
+                    num_spider_nodes,
+                    adiabat_tfunc,
                 )
+                if not ok:
+                    log.warning(
+                        'Equilibration iter %d/%d: adiabat re-solve failed; '
+                        'falling back to the linear-guess solve for this iteration.',
+                        i + 1,
+                        max_iter,
+                    )
+                    _cmb_radius, spider_mesh_file = zalmoxis_solver(
+                        config,
+                        outdir,
+                        hf_row,
+                        num_spider_nodes=num_spider_nodes,
+                        temperature_function=None,
+                    )
+            else:
                 _cmb_radius, spider_mesh_file = zalmoxis_solver(
                     config,
                     outdir,
@@ -1944,16 +1953,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     num_spider_nodes=num_spider_nodes,
                     temperature_function=None,
                 )
-        else:
-            _cmb_radius, spider_mesh_file = zalmoxis_solver(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes=num_spider_nodes,
-                temperature_function=None,
-            )
 
-        _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
+            _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
 
         # Update M_mantle from Zalmoxis results (M_int and M_core are set
         # by zalmoxis_solver, but M_mantle is not). run_outgassing needs
@@ -2019,7 +2020,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
 
     # 4. Regenerate SPIDER EOS tables with final composition
     if config.interior_energetics.module in ('spider', 'aragog'):
-        spider_tables = generate_spider_tables(config, outdir)
+        with interior_error_status(dirs):
+            spider_tables = generate_spider_tables(config, outdir)
         if spider_tables is not None:
             dirs['spider_eos_dir'] = spider_tables['eos_dir']
             dirs['spider_solidus_ps'] = spider_tables['solidus_path']
@@ -2419,6 +2421,31 @@ def _skip_aragog_call_energy(hf_row: dict) -> None:
         hf_row[key] = 0.0
 
 
+def _start_sets_status(exc: BaseException) -> bool:
+    """Whether ``Proteus.start`` gives the status: 20 for missing data, an error of the file
+    system, a missing package or a resume with another settling law, 25 for a stopped run."""
+    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    other = (OSError, ImportError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError)
+    return isinstance(exc, other) or run_was_stopped(exc)
+
+
+@contextmanager
+def interior_error_status(dirs: dict):
+    """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
+
+    Missing data and a stopped run keep the status that ``Proteus.start`` gives them, and an
+    error status that the failed call wrote stays.
+    """
+    try:
+        yield
+    except Exception as exc:
+        if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
+            UpdateStatusfile(dirs, 21)
+        raise
+
+
 def remelt_mantle(
     dirs: dict, config: Config, hf_row: dict, interior_o, event=None, f: float = 1.0
 ) -> None:
@@ -2666,31 +2693,6 @@ def lid_flux_provider(config, hf_row: dict):
     from proteus.atmos_clim.dummy import net_flux
 
     return lambda T: net_flux(config, hf_row, T)
-
-
-@contextmanager
-def interior_error_status(dirs: dict):
-    """Record status 21 (interior model) when the block fails; the error goes on unchanged.
-
-    An error status that the failed call wrote stays. ``Proteus.start`` gives the status of
-    missing data and of a refused resume (20), and of a stopped run (25).
-
-    Parameters
-    ----------
-    dirs : dict
-        Directories dictionary.
-    """
-    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
-    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
-
-    try:
-        yield
-    except (FileNotFoundError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError):
-        raise
-    except Exception as exc:
-        if not run_was_stopped(exc) and ReadStatus(dirs['output']) < 20:
-            UpdateStatusfile(dirs, 21)
-        raise
 
 
 def run_interior(

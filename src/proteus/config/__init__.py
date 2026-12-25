@@ -236,8 +236,7 @@ def structure_config(raw: dict, path: Path | str) -> Config:
     map, so a caller that uses this directly is responsible for having checked
     the keys itself. `read_config_object` is the checked entry point and is
     what almost every caller wants. The step is separate so the runner can
-    obtain a configuration, resolve the output directory named inside it, and
-    record a refusal there before raising.
+    name the unknown keys together with any other reason why the load failed.
 
     Parameters
     ----------
