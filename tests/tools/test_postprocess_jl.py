@@ -6,6 +6,7 @@ process without packages.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +20,9 @@ SCRIPT = Path(__file__).parents[2] / 'tools' / 'postprocess.jl'
 
 
 def _run(code):
-    """Text that the Julia `code` prints, with the function f of the script for each FUNCTION f."""
+    """Text that the Julia `code` prints, with the function f of the script for each FUNCTION f.
+
+    The environment has no USER, as in some batch jobs."""
     if shutil.which('julia') is None:
         pytest.skip('needs julia')
 
@@ -29,7 +32,8 @@ def _run(code):
         return found[0]
 
     command = ['julia', '--startup-file=no', '-e', re.sub(r'FUNCTION (\S+)', source, code)]
-    return subprocess.check_output(command, stderr=subprocess.PIPE, text=True)
+    env = {key: value for key, value in os.environ.items() if key != 'USER'}
+    return subprocess.check_output(command, stderr=subprocess.PIPE, text=True, env=env)
 
 
 def _star_paths(years, spfile=''):
@@ -139,8 +143,8 @@ end
 def test_each_snapshot_is_computed_with_its_star_and_its_planet(tmp_path):
     """The run loop sets AGNI up with the star of the first snapshot and again at each snapshot
     that has a newer spectrum, 19.5 yr here, also when it takes the first and the last snapshot
-    only. The spectrum of today (-1.sflux) is not one of the run. A spectral file of the user gets 1 setup and no star. Each snapshot is read before its
-    light is computed."""
+    only. The spectrum of today (-1.sflux) is not one of the run. A spectral file of the user
+    gets 1 setup and no star. Each snapshot is read before its light is computed."""
     (tmp_path / 'data').mkdir()
     spectra = ('-1.sflux', '0.sflux', '19p500.sflux')
     for name in ('0_atm.nc', '10_atm.nc', '20p000_atm.nc', '30.000_atm.nc', *spectra):
