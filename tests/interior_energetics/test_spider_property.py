@@ -34,9 +34,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
     """One node is refused exactly when it is not finite or outside the limits of the tables."""
     S_max = S_min + span
-    upper = S_max + span
+    lower, upper = S_min - 0.25 * span, S_max + span
     # Writing the tables rounds the limits, so a value on a limit has no defined answer
-    assume(all(abs(S - limit) > 1e-6 for limit in (S_min, upper)) or not np.isfinite(S))
+    assume(all(abs(S - limit) > 1e-6 for limit in (lower, upper)) or not np.isfinite(S))
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(
             Path(folder), solid=(S_min, S_min + 0.7 * span), melt=(S_min + 0.2 * span, S_max)
@@ -47,7 +47,7 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
         _write_entropy_snapshot(snapshot, S_b, [S_min + 0.5 * span] * 10)
         refusal = _entropy_refusal(str(snapshot), dirs, config)
 
-    if S_min < S < upper:
+    if lower < S < upper:
         assert refusal is None
     else:
         assert f'basic node {node} ' in refusal
