@@ -8,6 +8,7 @@ never replaces the column of an accepted one.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,6 +27,7 @@ def _agni_atm(p_top_down, r_top_down, t_top_down, vmr_top_down, transparent=Fals
         tmp=t_top_down,
         gas_names=list(vmr_top_down),
         gas_vmr=vmr_top_down,
+        layer_cp=1000.0 + np.asarray(t_top_down),
         transparent=transparent,
     )
 
@@ -74,6 +76,62 @@ def test_levels_that_do_not_rise_are_dropped():
     col = column_from_arrays(p, r, T, {'N2': np.ones(4)})
     np.testing.assert_allclose(col['p'], [1e5, 1e3, 1e2], rtol=1e-15)
     np.testing.assert_allclose(col['T'], [500.0, 300.0, 250.0], rtol=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_capacity_follows_its_levels_or_is_left_out():
+    """cp keeps the order and the kept levels of the column, and an unusable cp is dropped.
+
+    Physical scenario: five levels given top first whose second level from the
+    base repeats the radius of the base. The stored cp belongs to the levels
+    kept. A cp of 0, NaN or infinity at a kept level, or of another shape, leaves the
+    column without cp, and the pressures, radii and temperatures as they are.
+    """
+    p = np.array([1e1, 1e2, 1e3, 1e4, 1e5])
+    r = np.array([6.7e6, 6.6e6, 6.5e6, 6.4e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0, 400.0, 500.0])
+    vmr = {'N2': np.ones(5)}
+    for dropped in (1400.0, 0.0):
+        cp = np.array([1100.0, 1200.0, 1300.0, dropped, 1500.0])
+        col = column_from_arrays(p, r, T, vmr, cp=cp)
+        assert 'cp' in col
+        np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
+    for bad in (0.0, np.nan, np.inf):
+        broken = np.array([1100.0, 1200.0, bad, 0.0, 1500.0])
+        other = column_from_arrays(p, r, T, vmr, cp=broken)
+        assert 'cp' not in other
+        np.testing.assert_array_equal(other['T'], col['T'])
+    for shape in (cp[1:], cp[:, None]):
+        assert set(column_from_arrays(p, r, T, vmr, cp=shape)) == {'p', 'r', 'T', 'vmr'}
+
+
+@pytest.mark.parametrize(
+    'cp',
+    [
+        None,
+        ['1'] * 3,
+        [[1e3, 1e3], [1e3]],
+        np.ones(3, dtype=[('value', float)]),
+        np.full((3, 1), 1e3),
+        np.full(2, 1e3),
+        np.ma.masked_equal([1e3, 5e4, 1e3], 5e4),
+    ],
+    ids=['no field', 'text', 'ragged', 'compound', '2-D', 'short', 'masked'],
+)
+def test_a_live_agni_column_without_usable_heat_capacity_is_still_stored(caplog, cp):
+    """The heat capacity only feeds a diagnostic, so its faults never cost escape the column."""
+    p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0])
+    atm = _agni_atm(p, r, T, {'N2': np.ones(3)})
+    atm.layer_cp = cp
+    if cp is None:
+        del atm.layer_cp
+    live = SimpleNamespace(_atm=atm, converged=True, escape_profile=None)
+    store_escape_profile(live, _config('agni'), {})
+    assert live.escape_profile_current is True
+    assert set(live.escape_profile) == {'p', 'r', 'T', 'vmr'}
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    np.testing.assert_allclose(live.escape_profile['T'], T[::-1], rtol=1e-15)
 
 
 def test_a_malformed_column_is_refused():
@@ -204,7 +262,7 @@ def test_no_column_is_kept_without_the_dispatcher_or_for_a_transparent_agni():
     np.testing.assert_allclose(atmos_o.escape_profile['p'], p[::-1], rtol=1e-15)
 
 
-def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False):
+def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=False, cp=True):
     """Write an atmosphere snapshot with the variables PROTEUS reads, cell centres top first."""
     import netCDF4 as nc
 
@@ -226,6 +284,19 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
             ('tmpl', 'nlev_l', np.interp(np.arange(n + 1) - 0.5, np.arange(n), T)),
         ):
             ds.createVariable(name, 'f8', (dim,))[:] = val
+        if cp in (True, 'damaged'):
+            checked = ds.createVariable('cp', 'f8', ('nlev_c',), fletcher32=cp == 'damaged')
+            checked[:] = 1000.0 + np.asarray(T)
+        elif cp == 'never written':
+            ds.createVariable('cp', 'f8', ('nlev_c',))
+        elif cp == 'text':
+            ds.createVariable('cp', 'S1', ('nlev_c',))[:] = b'1'
+        elif cp == 'compound':
+            pair = np.dtype([('value', 'f8'), ('error', 'f8')])
+            kind = ds.createCompoundType(pair, 'pair')
+            ds.createVariable('cp', kind, ('nlev_c',))[:] = np.ones(n, dtype=pair)
+        elif cp == 'string':
+            ds.createVariable('cp', str, ())[...] = 'N/A'
         height = 'z' if janus else 'r'
         ds.createVariable(height, 'f8', ('nlev_c',))[:] = r_or_z
         ds.createVariable(height + 'l', 'f8', ('nlev_l',))[:] = np.interp(
@@ -292,6 +363,9 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
+    for column in (live.escape_profile, resumed.escape_profile):
+        assert 'cp' in column
+        np.testing.assert_allclose(column['cp'], 1000.0 + T[::-1], rtol=1e-15)
     for key in ('p', 'r', 'T'):
         np.testing.assert_allclose(
             resumed.escape_profile[key], live.escape_profile[key], rtol=1e-15
@@ -299,6 +373,30 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     assert set(resumed.escape_profile['vmr']) == set(live.escape_profile['vmr'])
     for gas, x in live.escape_profile['vmr'].items():
         np.testing.assert_allclose(resumed.escape_profile['vmr'][gas], x, rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    'cp', [False, 'never written', 'text', 'string', 'compound', 'damaged']
+)
+def test_a_snapshot_without_heat_capacity_still_restores_the_column(tmp_path, caplog, cp):
+    """The heat capacity only feeds a diagnostic, so without it the column is complete."""
+    from proteus.atmos_clim.escape_profile import restore_escape_profile
+
+    p, r = np.array([1e-4, 1e0, 1e4]), np.array([6.6e6, 6.5e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0])
+    hf_all = _resume_case(tmp_path, stale=0)
+    path = Path(_write_snapshot(tmp_path / 'data', 30.0, p, r, T, {'N2': np.ones(3)}, cp=cp))
+    if cp == 'damaged':
+        # Change the values on disk but not their checksum, so that the read fails.
+        raw, values = path.read_bytes(), (1000.0 + T).tobytes()
+        assert raw.count(values) == 1
+        path.write_bytes(raw.replace(values, values[::-1]))
+    resumed = _fresh_atmos()
+    restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
+    assert resumed.escape_profile_current is True
+    assert 'cp' not in resumed.escape_profile
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    np.testing.assert_allclose(resumed.escape_profile['r'], r[::-1], rtol=1e-15)
 
 
 def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_path):
@@ -321,6 +419,8 @@ def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_pa
     assert resumed.escape_profile_current is False
     np.testing.assert_allclose(resumed.escape_profile['p'], p[::-1], rtol=1e-15)
     np.testing.assert_allclose(resumed.escape_profile['T'], T[::-1], rtol=1e-15)
+    assert 'cp' in resumed.escape_profile
+    np.testing.assert_allclose(resumed.escape_profile['cp'], 1000.0 + T[::-1], rtol=1e-15)
 
 
 @pytest.mark.parametrize('stored', ['20p000_atm.nc', '20.000_atm.nc', '20_atm.nc'])
@@ -373,6 +473,8 @@ def test_a_resumed_janus_column_starts_at_the_interior_radius(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('janus'), hf_all, str(tmp_path))
     np.testing.assert_allclose(resumed.escape_profile['r'], [6.4e6, 6.45e6, 6.5e6], rtol=1e-15)
+    # The snapshot holds a positive cp, which JANUS gives per mole.
+    assert set(resumed.escape_profile) == {'p', 'r', 'T', 'vmr'}
     assert resumed.escape_profile_current is True
 
 
@@ -409,8 +511,9 @@ def _janus_snapshot(tmp_path, monkeypatch, time):
     atm.x_cond = {g: np.zeros(n) for g in atm.vol_list}
     atm.p_vol = {g: np.zeros(n) for g in atm.vol_list}
     atm.pl_vol = {g: np.zeros(n + 1) for g in atm.vol_list}
-    for key in ('mu', 'cp', 're', 'lwm', 'clfr'):
+    for key in ('mu', 're', 'lwm', 'clfr'):
         setattr(atm, key, np.zeros(n))
+    atm.cp = np.linspace(30.0, 40.0, n)  # [J mol-1 K-1]
     atm.bands_set = False
     atm.has_contfunc = False
     (tmp_path / 'data').mkdir(exist_ok=True)
@@ -440,6 +543,7 @@ def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, 
         resumed, _config('janus'), _resume_case(tmp_path, stale=0), str(tmp_path)
     )
     col = resumed.escape_profile
+    assert set(col) == set(live.escape_profile) == {'p', 'r', 'T', 'vmr'}
     # Base first: the deepest level holds the most water.
     np.testing.assert_allclose(col['p'], [1e5, 1e4, 1e3, 1e2, 1e1], rtol=1e-6)
     np.testing.assert_allclose(col['vmr']['H2O'], [0.9, 0.5, 1e-2, 1e-3, 1e-4], rtol=1e-6)

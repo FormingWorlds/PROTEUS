@@ -2232,12 +2232,14 @@ def test_disabled_escape_clears_the_records_of_an_earlier_step():
     hf = {f'{e}_kg_total': 1.0e20 for e in element_list}
     hf['esc_clamp_frac'] = 2.1e9  # a heavily overshooting earlier step
     hf['esc_step_kg'] = 3.3e19
+    hf['esc_energy_ratio'] = 2.5
     hf['esc_rate_total'] = 5.0e7
 
     run_escape(config, hf, dt=1.0e3, interior_o=interior_o)
 
     assert hf['esc_clamp_frac'] == pytest.approx(0.0, abs=1e-12)
     assert hf['esc_step_kg'] == pytest.approx(0.0, abs=1e-12)
+    assert hf['esc_energy_ratio'] == pytest.approx(0.0, abs=1e-12)
     assert hf['esc_rate_total'] == pytest.approx(0.0, abs=1e-12)
     # The controller must stop holding the step short on account of a step that
     # is no longer being taken; a finite limit here shortens every later step.
@@ -2678,6 +2680,7 @@ def _thin_case(p_stop, reservoir):
         hf[f'{e}_kg_atm'] = share * atm_kg
         hf[f'{e}_kg_total'] = share * atm_kg * (1.0 if reservoir == 'bulk' else 9.0)
     hf.update(M_atm=atm_kg, R_int=6.284777e6, gravity=10.091238, P_surf=1.0e-3)
+    hf['esc_energy_ratio'] = 2.5  # as left by a boil-off step
     return config, hf
 
 
@@ -2712,6 +2715,7 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
     assert hf['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-15)
     rates = {e: hf[f'esc_rate_{e}'] for e in element_list if hf[f'esc_rate_{e}'] != 0.0}
     assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4}, rel=1e-12)
+    assert hf['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.parametrize('rate', [float('nan'), float('inf'), 1.0e305, -1.0, 0.0])

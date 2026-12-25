@@ -30,9 +30,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 SETTLED = {
     'Proteus': """
         agni_deadlock_max atmos_o atmos_stall_enabled atmos_stall_max config_path
-        desiccated dry_gravity_warned finished_both hf_all hf_row impact_chain impact_events
-        init_stage interior_o lid_sealed lockfile loops o_trace_stop star_fl star_modern_fl
-        star_modern_wl star_props star_struct star_wl stellar_track
+        desiccated dry_gravity_warned escape_energy_warned finished_both hf_all hf_row
+        impact_chain impact_events init_stage interior_o lid_sealed lockfile loops
+        o_trace_stop star_fl star_modern_fl star_modern_wl star_props star_struct
+        star_wl stellar_track
     """,
     'Interior_t': """
         <f'_frozen_core_{name}'> _adiabat_eos_cache _adiabat_melt_curve

@@ -1036,6 +1036,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
+        'esc_energy_ratio',
         'esc_f_ion_exo',
         'esc_flags',
         'esc_graphite_kg',
@@ -1531,6 +1532,7 @@ def GetHelpfileKeys():
     keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
     keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
     keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_energy_ratio')     # power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss [1]
     keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities

@@ -326,7 +326,16 @@ def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path
     assert calls[1:] == ['match']
 
 
-@pytest.mark.unit
+@pytest.mark.parametrize('ratios, warned', [((0, 2.0, 0.2), True), ((0, 1.0, 0.2), False)])
+def test_a_resume_knows_whether_the_run_warned_of_too_little_power(tmp_path, ratios, warned):
+    """A ratio above 1 in any kept row means that the warning is already in the log."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    history = _make_hf_df().assign(esc_energy_ratio=[0.0, 0.0, *ratios])
+    _resume_with_patches(p, history)
+    assert p.escape_energy_warned is warned
+    assert p.hf_all['esc_energy_ratio'].tolist() == [0.0, 0.0, *ratios]
+
+
 def test_resume_restores_the_escape_column_before_the_first_step(tmp_path):
     """start(resume=True) hands the resumed helpfile to restore_escape_profile.
 
@@ -962,6 +971,7 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
 
     p = _make_proteus_instance(tmp_path, struct_module=struct)
     p.hf_row = {'H_kg_total': 5.0e21, 'O_kg_total': 2.0e22, 'Phi_global': phi}
+    p.hf_row['esc_energy_ratio'] = 0.0
     p.interior_o = SimpleNamespace(dt=100.0)
     p.loops = {'total': 5, 'init_loops': 2}  # the first loop that runs escape
     p.desiccated, p.crystallized, p.lid_sealed = False, crystallized, sealed
@@ -988,6 +998,25 @@ def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
     assert p.hf_row.get('M_volatile_change', 0.0) == pytest.approx(expected, rel=1e-12, abs=0.0)
 
 
+def test_a_loss_without_enough_power_is_warned_once_per_run(tmp_path, caplog):
+    """Escape steps at 0.5, 2.0 and 3.0 times the power at hand give 1 warning, at 2.0."""
+    from types import SimpleNamespace
+
+    p = _make_proteus_instance(tmp_path)
+    p.interior_o = SimpleNamespace(dt=100.0)
+    p.loops = {'total': 5, 'init_loops': 2}
+    warned = []
+    with patch('proteus.escape.wrapper.run_escape'), caplog.at_level(logging.WARNING):
+        for ratio in (0.5, 2.0, 3.0):
+            p.hf_row = {'H_kg_total': 5.0e21, 'esc_energy_ratio': ratio, 'Time': 22.0}
+            p._run_escape_step()
+            warned.append(p.escape_energy_warned)
+
+    assert warned == [False, True, True]
+    records = [text for text in caplog.messages if 'needs more power' in text]
+    assert len(records) == 1 and 'esc_energy_ratio = 2)' in records[0]
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('total, desiccated', [(4, False), (10, True)])
 def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, total, desiccated):
@@ -996,7 +1025,12 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     from types import SimpleNamespace
 
     p = _make_proteus_instance(tmp_path)
-    p.hf_row = {'esc_clamp_frac': 0.3, 'esc_step_kg': 1.0e18, 'H_kg_total': 5.0e21}
+    p.hf_row = {
+        'esc_clamp_frac': 0.3,
+        'esc_step_kg': 1.0e18,
+        'esc_energy_ratio': 2.5,
+        'H_kg_total': 5.0e21,
+    }
     p.hf_row.update(esc_rate_total=1.0e5, esc_rate_H=9.0e4, esc_rate_N=1.0e4)
     p.interior_o = SimpleNamespace(dt=100.0, escape_dt_limit=10.0)
     p.loops = {'total': total, 'init_loops': 2}
@@ -1009,6 +1043,7 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
     assert p.interior_o.escape_dt_limit == np.inf
     assert p.hf_row['esc_clamp_frac'] == pytest.approx(0.0, abs=0.0)
     assert p.hf_row['esc_step_kg'] == pytest.approx(0.0, abs=0.0)
+    assert p.hf_row['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
     assert {v for k, v in p.hf_row.items() if k.startswith('esc_rate_')} == {0.0}
     assert p.hf_row['H_kg_total'] == pytest.approx(5.0e21, rel=1e-15)
 
@@ -1108,6 +1143,7 @@ def _make_hf_df():
             'Phi_global': [1.0, 0.9, 0.8, 0.7, 0.6],
             'T_eqm': [255.0] * 5,
             'F_atm': [100.0] * 5,
+            'esc_energy_ratio': [0.0] * 5,
         }
     )
 
@@ -2245,6 +2281,7 @@ def test_resume_walks_back_past_an_impact_step_to_its_own_structure(tmp_path):
             'F_atm': 100.0,
             'M_accreted_rock': [0.0] * 6 + [0.05 * M_earth],
             'n_impacts_applied': [0.0] * 6 + [1.0],
+            'esc_energy_ratio': 0.0,
         }
     )
     data = tmp_path / 'data'

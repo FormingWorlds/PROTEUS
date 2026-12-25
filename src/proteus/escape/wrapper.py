@@ -152,8 +152,9 @@ def requested_loss(hf_row: dict, dt: float, elements: list[str] | None = None) -
 
 
 def clear_escape_rates(hf_row: dict) -> None:
-    """Record a step on which escape removes nothing: zero rates and clamp fraction."""
+    """Record a step on which escape removes nothing: zero rates, clamp fraction and power ratio."""
     hf_row['esc_clamp_frac'] = 0.0
+    hf_row['esc_energy_ratio'] = 0.0
     hf_row['esc_rate_total'] = 0.0
     for e in element_list:
         hf_row[f'esc_rate_{e}'] = 0.0
@@ -183,7 +184,7 @@ def limit_escape_step(
         Dictionary of helpfile variables, at this iteration only. Gains
         ``esc_clamp_frac``, the requested loss as a fraction of the
         reservoir, which stays above ``max_frac`` on a capped step. Its
-        escape rates become 0 when the step is refused.
+        escape rates and ``esc_energy_ratio`` become 0 when the step is refused.
     dt : float
         Time interval over which escape is occuring [yr]
     reservoir : str
@@ -387,6 +388,7 @@ def run_escape(
     from proteus.outgas.trapping import trapping_returned_mass
 
     dirs = dirs or {}
+    hf_row['esc_energy_ratio'] = 0.0  # set by the dispatcher for a loss without an energy limit
 
     if not config.escape.module:
         # Keep a minimal, dependency-free disabled path for unit tests. The

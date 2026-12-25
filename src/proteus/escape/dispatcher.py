@@ -405,6 +405,7 @@ def _no_escape(hf_row: dict) -> float:
         'esc_profile_source',
         'esc_base_clamp_dex',
         'esc_flags',
+        'esc_energy_ratio',
     ):
         hf_row[key] = 0.0
     for key in (
@@ -449,6 +450,8 @@ def run_dispatcher(
     """
     from zephyrus import dispatch
 
+    from proteus.escape.energy import energy_ratio
+
     fluxes = {k: float(hf_row.get(k, np.nan)) for k in ('F_xuv', 'F_ins', 'F_int')}
     bad = sorted(k for k, v in fluxes.items() if not np.isfinite(v))
     if bad:
@@ -463,6 +466,8 @@ def run_dispatcher(
         inputs.atm_converged = source == PROFILE_SOLVE
     result = dispatch(inputs)
     store_result(hf_row, result, source)
+    cp = None if source == PROFILE_ISOTHERMAL else atmos_o.escape_profile.get('cp')
+    hf_row['esc_energy_ratio'] = energy_ratio(inputs, result, float(hf_row['T_surf']), cp)
 
     raised = [
         k if result.flags[k] is True else f'{k}={result.flags[k]}'
