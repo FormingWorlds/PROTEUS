@@ -160,6 +160,14 @@ class Zalmoxis:
         it was started with, and logs a warning when this field differs. A run that needs
         ``'debye893'`` stops when the installed Zalmoxis has no
         ``zalmoxis.eos.paleos_overlay``.
+    liquidus_curve: str
+        Form of the liquidus in the P-S tables that SPIDER and Aragog read. With ``'exact'``
+        it is the entropy of the PALEOS melt at the liquidus temperature at each pressure.
+        With ``'flat'`` it is a smooth fit that does not fall with pressure: above about
+        145 GPa it lies above the liquidus, at the top of the tables by over 100 K for 1 Earth
+        mass and over 1000 K for 10. The exact liquidus needs the 2-phase PALEOS tables, and
+        its fall with pressure can shorten the time step when the mantle starts to freeze. A resumed run keeps the tables it was started with, and
+        logs a warning when this field differs.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
@@ -253,6 +261,7 @@ class Zalmoxis:
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
     brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
+    liquidus_curve: str = field(default='flat', validator=in_(('flat', 'exact')))
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -478,6 +487,7 @@ DOC_GROUPS = {
                 'ice_layer_eos',
                 'mushy_zone_factor',
                 'brg_entropy',
+                'liquidus_curve',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

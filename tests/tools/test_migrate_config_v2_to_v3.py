@@ -337,6 +337,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_struct.zalmoxis.equilibrate_max_iter',
         'interior_struct.zalmoxis.equilibrate_tol',
         'interior_struct.zalmoxis.global_miscibility',
+        'interior_struct.zalmoxis.liquidus_curve',
         'interior_struct.zalmoxis.lookup_nP',
         'interior_struct.zalmoxis.lookup_nS',
         'interior_struct.zalmoxis.miscibility_max_iter',

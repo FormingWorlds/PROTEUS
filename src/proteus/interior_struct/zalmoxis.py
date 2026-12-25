@@ -2815,6 +2815,7 @@ def _ps_cache_key(
     liquid_eos: str | None,
     generator: str | None = None,
     brg_entropy: str | None = None,
+    liquidus_curve: str = 'flat',
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2849,6 +2850,8 @@ def _ps_cache_key(
     brg_entropy : str or None
         Bridgmanite entropy of the tables; None, for a Zalmoxis without the option, adds nothing
         to the key.
+    liquidus_curve : str
+        Form of the liquidus; only ``'exact'`` adds a part to the key.
 
     Returns
     -------
@@ -2859,10 +2862,12 @@ def _ps_cache_key(
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
     if generator is None:
         generator = _ps_generator_identity()
+    liq = '_liq=exact' if liquidus_curve == 'exact' else ''
     brg = f'_brg={brg_entropy}' if brg_entropy else ''
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
-        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{brg}_gen={_key_part(generator)}'
+        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{liq}{brg}'
+        f'_gen={_key_part(generator)}'
     )
 
 
@@ -3012,6 +3017,7 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
         brg_entropy=selected_brg_entropy() if paleos_overlay() else None,
+        liquidus_curve=config.interior_struct.zalmoxis.liquidus_curve,
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
@@ -3212,6 +3218,10 @@ def generate_spider_tables(config: Config, outdir: str):
             f'cache key {existing_key} does not match {cache_key}' if existing_key else reason,
         )
 
+    # A Zalmoxis release without the exact liquidus does not know the keyword.
+    exact = config.interior_struct.zalmoxis.liquidus_curve == 'exact'
+    curve = {'liquidus_curve': 'exact'} if exact else {}
+
     with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root)) as gen_dir:
         # Generate phase boundaries
         log.info(
@@ -3227,6 +3237,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **curve,
         )
 
         # Generate full EOS tables
@@ -3245,6 +3256,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **curve,
         )
 
     return grid_in_use()
