@@ -145,22 +145,24 @@ Report the failed interval and step count with these files so the solver call ca
 SPIDER can report success although the entropy of a node is far outside its P-S tables, because
 it reads the edge of the table there. PROTEUS checks every node after each SPIDER call, unless
 `interior_energetics.const_properties = true`, which uses no tables. It refuses a state with an
-entropy that is not a finite number, or that changed too much in the call. The limit of the
-change is the sum of
+entropy that is
 
-- the range of the entropy in the density tables of the run, 3321 J/kg/K for the tables of
-  Wolf & Bower (2018)[^cite-wolf2018], and
-- the change of the cell with the lowest product of mass and temperature, if this cell alone gave
-  all the heat that leaves the surface in the call.
+- not a finite number,
+- below the lowest entropy of the density tables of the run by more than a quarter of their range, or
+- above their highest entropy by more than their full range.
 
-A state outside the tables is accepted, for example a hot magma ocean or a cold surface: SPIDER
-then uses the properties of the table edge. It holds a surface colder than the tables at the
-temperature of the edge (260 K for Wolf & Bower 2018), where the surface goes on losing heat. The
-entropy of such a surface falls as long as the run lasts, and says nothing about its temperature.
+A state just outside the tables is accepted, for example a hot magma ocean or a cold surface:
+SPIDER then uses the properties of the table edge. The lower limit leaves room for cold rock:
+MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range is 830 J/kg/K
+for the tables of Wolf & Bower (2018)[^cite-wolf2018].
 
-When SPIDER starts from a new entropy, at the first call or after a giant impact, PROTEUS compares
-the state with the tables instead. It then refuses an entropy below the tables by more than a
-quarter of their range, or above them by more than their full range.
+The lower limit is wider when SPIDER continues from an earlier snapshot. SPIDER holds a surface
+colder than the tables at the temperature of their edge (260 K for Wolf & Bower 2018), where the
+surface goes on losing heat. The entropy of such a surface falls as long as the run lasts, and
+says nothing about its temperature. PROTEUS therefore starts from the limit above, or from the
+entropy at the start of the call if that is lower, and allows a further fall of 2 times the heat
+that leaves the surface in the call, divided by the lowest heat capacity (mass times temperature)
+of a cell at the start of the call.
 
 A refused state counts as a failed attempt, and so does a snapshot that SPIDER did not write
 completely. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries

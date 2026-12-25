@@ -75,6 +75,7 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
     # Julian year of 3.15576e7 s
     fall = share * abs(power) * years * 3.15576e7 / capacity
     S = min(S_start, 500.0) - fall
+    room = 1e-6 * max(1.0, abs(S))  # round-off of the tables and of the snapshot
     with tempfile.TemporaryDirectory() as folder:
         dirs, config = _entropy_refusal_env(Path(folder))
         data_dir = Path(dirs['output/data'])
@@ -82,16 +83,15 @@ def test_entropy_refusal_allows_the_fall_that_the_surface_heat_explains(
         _write_entropy_snapshot(start, [S_start] * 11, [S_start] * 10, 7e21, capacity)
         content = start.read_bytes()
         S_b = [S_start] * 11
-        S_b[node] = S
+        S_b[node] = S + room if share <= 1.5 else S
         # A fault can lower the capacity of the end state, which must not widen the limit
         _write_entropy_snapshot(end, S_b, [S_start] * 10, power, 1e-3 * capacity)
         refusal = _entropy_refusal(dirs, config, content)
 
     if share <= 1.5:
-        assume(fall == 0.0 or fall > 1e-6 * max(1.0, abs(S)))
         assert refusal is None
     else:
-        assume(fall > 1e-3 * max(1.0, abs(S)))
+        assume(fall > 1e3 * room)
         assert f'basic node {node} ' in refusal
 
 
