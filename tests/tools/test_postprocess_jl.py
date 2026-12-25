@@ -33,7 +33,9 @@ def _run(code):
 
     command = ['julia', '--startup-file=no', '-e', re.sub(r'FUNCTION (\S+)', source, code)]
     env = {key: value for key, value in os.environ.items() if key != 'USER'}
-    return subprocess.check_output(command, stderr=subprocess.PIPE, text=True, env=env)
+    done = subprocess.run(command, capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
 def _star_paths(years, spfile=''):
