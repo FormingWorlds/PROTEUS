@@ -3490,7 +3490,7 @@
           "value": 0
         }
       ],
-      "description": "Initial specific entropy at the surface [J/kg/K], required by SPIDER and Aragog in isentropic mode and 'none' by default. The zero of entropy differs between the table sets, so a value suits only one of them. SPIDER refuses a start above its melt table, 3236 J/kg/K for Wolf and Bower (2018).",
+      "description": "Initial specific entropy at the surface [J/kg/K], required by SPIDER and Aragog in isentropic mode and 'none' by default. The zero of entropy differs between the table sets, so a value suits only one of them. SPIDER refuses a start above its melt table, 3236 J/kg/K for ``WolfBower2018_MgSiO3``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

@@ -458,7 +458,7 @@ class Planet:
         Initial specific entropy at the surface [J/kg/K], required by SPIDER and
         Aragog in isentropic mode and 'none' by default. The zero of entropy differs
         between the table sets, so a value suits only one of them. SPIDER refuses a
-        start above its melt table, 3236 J/kg/K for Wolf and Bower (2018).
+        start above its melt table, 3236 J/kg/K for ``WolfBower2018_MgSiO3``.
     ini_dsdr: float
         Initial entropy gradient with radius [J/kg/K/m], added to the uniform
         initial entropy by SPIDER and Aragog in every temperature mode; must
