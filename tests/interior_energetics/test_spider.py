@@ -2149,19 +2149,25 @@ def _entropy_refusal_env(
 
 
 def _write_entropy_snapshot(path, S_b=None, S_s=None):
-    """Write a snapshot with 11 basic and 10 staggered nodes at 2800 J/kg/K by default."""
-    _make_spider_json(str(path))
+    """Write a snapshot with 11 basic and 10 staggered nodes at 2800 J/kg/K by default.
+
+    The file name gives the time. The surface loses 1e17 W, and mass times temperature of the
+    lightest cell is 5e26 kg K.
+    """
+    _make_spider_json(str(path), sim_time=float(Path(path).stem))
     data = json.loads(Path(path).read_text())
+    data['data']['Etot_b'] = {'scaling': 1e17, 'values': ['1.0'] + ['7.0'] * 10}
+    data['data']['temp_s']['values'] = [1250.0] + [2500.0] * 9
     for name, values, size in (('S_b', S_b, 11), ('S_s', S_s, 10)):
         values = [2800.0] * size if values is None else values
         data['data'][name] = {'scaling': 2.0, 'values': [str(v / 2.0) for v in values]}
     Path(path).write_text(json.dumps(data))
 
 
-def _run_spider_with_states(dirs, config, states):
+def _run_spider_with_states(dirs, config, states, ic=2):
     """Run RunSPIDER with one (file name, S_b, S_s) end state per attempt, the last repeated.
 
-    A fourth entry False makes SPIDER itself report a failure after it wrote the file. Returns
+    With ``ic`` 1 SPIDER does not start from the snapshot. A fourth entry False makes SPIDER itself report a failure after it wrote the file. Returns
     the result, or the error, and the snapshots that each attempt found.
     """
     from proteus.interior_energetics.spider import RunSPIDER
@@ -2176,7 +2182,7 @@ def _run_spider_with_states(dirs, config, states):
 
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
         try:
-            result = RunSPIDER(dirs, config, None, {}, MagicMock(ic=2))
+            result = RunSPIDER(dirs, config, None, {}, MagicMock(ic=ic))
         except RuntimeError as error:
             result = error
     return result, found
@@ -2297,7 +2303,7 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
 
     assert isinstance(error, RuntimeError)
     assert len(found) == 8
-    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '1000.0 to 3000.0 J/kg/K'):
+    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '800.0 to 4800.0'):
         assert text in str(error)
     # The refused state does not stay on disk as the newest snapshot
     assert {f.name: f.read_text() for f in Path(dirs['output/data']).glob('*.json')} == {
@@ -2393,12 +2399,67 @@ def test_read_entropy_range_takes_the_first_and_the_last_entropy(tmp_path):
     ],
     ids=['nan', 'inf', 'staggered-below', 'first-staggered', 'far-above'],
 )
-def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, named):
+@pytest.mark.parametrize('ic', [1, 2])
+def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, named, ic):
     """Not finite, 1/4 span below the tables, and 1 span above them are all refused."""
     dirs, config = _entropy_refusal_env(tmp_path)
-    error, found = _run_spider_with_states(dirs, config, [('120.json', S_b, S_s)])
+    error, found = _run_spider_with_states(dirs, config, [('120.json', S_b, S_s)], ic)
     assert named in str(error)
     assert len(found) == 8
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('S_start', 'S_end', 'end', 'accepted'),
+    [
+        # 1 span is 2000 J/kg/K; in 1 Myr the surface heat lowers the lightest cell by 6311
+        (-2900.0, -10900.0, '1000100.json', True),
+        (-2900.0, -11500.0, '1000100.json', False),
+        (-2900.0, -4899.0, '120.json', True),
+        (-2900.0, -4901.0, '120.json', False),
+        (4900.0, 2901.0, '120.json', True),
+        (4900.0, 2899.0, '120.json', False),
+        (900.0, 2901.0, '120.json', False),
+    ],
+    ids=['cold-long', 'too-far-long', 'cold', 'too-far', 'hot', 'inside-tables', 'rise'],
+)
+def test_run_spider_limits_the_change_of_the_entropy_in_a_call(
+    tmp_path, S_start, S_end, end, accepted
+):
+    """A node changes by at most 1 table span plus the heat that leaves the surface in the call.
+
+    A cold surface at the edge of the tables falls without a limit in time, so only its change
+    in one call tells it from a fault.
+    """
+    dirs, config = _entropy_refusal_env(tmp_path)
+    _write_entropy_snapshot(
+        Path(dirs['output/data'], '100.json'), [S_start] * 11, [S_start] * 10
+    )
+    S_b = [S_start] * 10 + [S_end]
+
+    result, found = _run_spider_with_states(dirs, config, [(end, S_b, [S_start] * 10)])
+
+    if accepted:
+        assert result is True
+        assert len(found) == 1
+    else:
+        assert f'basic node 10 at 1.500e+11 Pa has {S_end:.1f} J/kg/K' in str(result)
+
+
+@pytest.mark.parametrize(
+    ('solid', 'melt'),
+    [((1000.0, 2400.0), (1500.0, 3000.0)), ((1500.0, 3000.0), (1000.0, 2400.0))],
+    ids=['solid-lowest', 'melt-lowest'],
+)
+def test_run_spider_names_the_limits_of_both_entropy_tables(tmp_path, solid, melt):
+    """The lowest and the highest entropy come from both tables, and the error names the limits."""
+    dirs, config = _entropy_refusal_env(tmp_path, solid=solid, melt=melt)
+    error, _ = _run_spider_with_states(
+        dirs, config, [('120.json', None, [2800.0] * 9 + [-9.0])], ic=1
+    )
+    assert 'staggered node 9 at 1.350e+11 Pa has -9.0 J/kg/K' in str(error)
+    assert '1000.0 to 3000.0 J/kg/K' in str(error)
+    assert '500.0 to 5000.0' in str(error)
 
 
 @pytest.mark.parametrize(
@@ -2407,10 +2468,14 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
     ids=['table-minimum', 'cold-rock', 'hot-start', 'below-upper-limit', 'constant-properties'],
 )
 def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_properties):
-    """Cold rock and hot melt just outside the tables pass; constant properties need no table."""
+    """A new start (ic 1) passes just outside the tables, however far from the old snapshot.
+    Constant properties need no table."""
     dirs, config = _entropy_refusal_env(tmp_path)
+    if const_properties:
+        dirs['spider_eos_dir'] = str(tmp_path / 'absent')
     config.interior_energetics.const_properties = const_properties
-    result, found = _run_spider_with_states(dirs, config, [('120.json', [S] * 11, [S] * 10)])
+    states = [('120.json', [S] * 11, [S] * 10)]
+    result, found = _run_spider_with_states(dirs, config, states, ic=1)
     assert result is True
     assert len(found) == 1
     assert Path(dirs['output/data'], '120.json').is_file()
