@@ -646,9 +646,11 @@ class Proteus:
         return True
 
     def _save_orbit(self):
-        """Keep the tidal response with the snapshot for this helpfile row."""
+        """Keep the tidal response and the heating of the next step with this helpfile row."""
         from proteus.orbit.resume import save_orbit
 
+        if self.config.interior_energetics.heat_tidal:
+            self.interior_o.write_tides(self.directories['output'])
         save_orbit(
             self.config.orbit,
             self.directories['output/data'],

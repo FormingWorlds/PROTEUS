@@ -746,9 +746,6 @@ def ps0d_step_limit(hf_row, config, interior_o):
     if not config.interior_energetics.heat_tidal:
         return np.inf
     power = tidal_power(interior_o.tides, interior_o.mass)
-    if not np.any(interior_o.mass):
-        # A restart can load the heat profile before it reconstructs the mesh.
-        power = np.max(interior_o.tides) * hf_row['M_mantle']
     row = dict(hf_row, Q_tidal_W=power)
     if _ps0d_power(row, skipped=False) == 0:
         return np.inf

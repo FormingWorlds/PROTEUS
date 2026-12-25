@@ -64,6 +64,7 @@ import pytest
 
 import proteus.orbit.hansen as hansen_mod
 from proteus.config._orbit import OrbitSolver
+from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
@@ -968,27 +969,34 @@ def test_ps0d_last_substep_covers_the_remainder():
 
 
 @pytest.mark.physics_invariant
-def test_ps0d_prediction_on_restart():
-    """Bound the heat before the first mesh update and leave the saved orbit intact."""
+def test_ps0d_prediction_on_restart(tmp_path):
+    """The first step after a restart has the limit of the run that stopped, before the interior
+    sets up its mesh. Most of the heat is in 1 light layer, so the largest heating times the
+    mass of the mantle would give 3 times the power and a third of the step."""
     from proteus.orbit.satellite import ps0d_step_limit
 
     cfg = _make_satellite_config('ps0d')
     cfg.interior_energetics.heat_tidal = True
     row = dict(_make_evolve_hf_row(), M_mantle=4e24, C_int=_PS0D_I, M_planet_ps0d=6e24)
-    interior = SimpleNamespace(mass=np.zeros(2), tides=np.array([0.0, 1e-8]))
+    run, restarted = Interior_t(4), Interior_t(4)
+    run.mass, run.tides = np.array([1.1e24, 1.2e24, 1.7e24]), np.array([1e-8, 1e-9, 0.0])
+    (tmp_path / 'data').mkdir()
+    run.write_tides(str(tmp_path))
+    restarted.resume_tides(str(tmp_path))
     saved = row.copy()
-    bound = ps0d_step_limit(row, cfg, interior)
+    bound = ps0d_step_limit(row, cfg, restarted)
     assert row == saved and 0 < bound < np.inf
-    interior.mass[:] = 2e24
-    assert ps0d_step_limit(row, cfg, interior) == pytest.approx(2 * bound)
+    assert bound == ps0d_step_limit(row, cfg, run)
+    uniform = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
+    assert bound > 3 * ps0d_step_limit(row, cfg, uniform)
     row['semimajorax_sat'] *= (6e24 + _PS0D_MSA) / (_PS0D_MPL + _PS0D_MSA)
     row['M_planet_ps0d'] = _PS0D_MPL
-    assert ps0d_step_limit(row, cfg, interior) == pytest.approx(2 * bound)
+    assert ps0d_step_limit(row, cfg, restarted) == pytest.approx(bound)
     cfg.interior_energetics.heat_tidal = False
-    assert ps0d_step_limit(row, cfg, interior) == np.inf
+    assert ps0d_step_limit(row, cfg, restarted) == np.inf
     cfg.interior_energetics.heat_tidal = True
-    interior.tides[:] = 0
-    assert ps0d_step_limit(row, cfg, interior) == np.inf
+    restarted.tides[:] = 0
+    assert ps0d_step_limit(row, cfg, restarted) == np.inf
 
 
 @pytest.mark.physics_invariant
