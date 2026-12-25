@@ -1070,6 +1070,25 @@ def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     assert p.directories.get('spider_liquidus_ps') == ('new/liq' if new else None)
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize('module', [None, 'dummy'])
+def test_only_a_run_with_accretion_checks_the_mass_of_complete_ps_tables(tmp_path, module):
+    """Impacts change the planet mass, so a run with accretion looks for the tables of its
+    current mass also when the restored set is complete; without accretion the set stays."""
+    p = _make_proteus_instance(tmp_path, interior_module='aragog')
+    p.config.accretion.module = module
+    kept = tmp_path / 'data' / 'spider_eos'
+    _write_ps_tables(kept)
+    p.directories['spider_eos_dir'] = str(kept)
+    new = {'eos_dir': 'new', 'solidus_path': 'new/sol', 'liquidus_path': 'new/liq'}
+    with patch(
+        'proteus.interior_struct.zalmoxis.generate_spider_tables', return_value=new
+    ) as generate:
+        p._match_ps_tables_to_mass()
+    assert generate.call_count == (1 if module else 0)
+    assert p.directories['spider_eos_dir'] == ('new' if module else str(kept))
+
+
 def _write_ps_tables(directory):
     """Write a complete P-S table set: the marker with its key and the 14 data files."""
     from proteus.interior_energetics import common

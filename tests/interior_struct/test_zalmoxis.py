@@ -5411,6 +5411,8 @@ def _spoil(directory, defect):
         shutil.rmtree(directory)
     elif defect == 'marker of other bytes':
         marker.write_bytes(b'\xff\xfe\x00bad')
+    elif defect == 'empty marker':
+        marker.write_text(' \n')
     elif defect == 'marker that cannot be read':
         marker.unlink()
         marker.symlink_to(marker)  # OSError (ELOOP) for each reader
@@ -5423,6 +5425,7 @@ _DEFECTS = [
     *_PS_FILES,
     ' '.join(EOS_MASK_FILES),
     '.cache_info.txt',
+    'empty marker',
     'marker of other bytes',
     'marker that cannot be read',
 ]
@@ -5710,7 +5713,10 @@ def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypa
     ],
 )
 def test_shared_grid_published_during_generation(tmp_path, monkeypatch, defect):
-    """Keep the other writer's grid only if it is complete and has the requested key."""
+    """Keep the other writer's grid only if it is complete and has the requested key. The
+    pointer of the run names the shared grid in both cases."""
+    from proteus.interior_struct.zalmoxis import read_ps_cache_pointer
+
     cache = tmp_path / 'cache'
     monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)
@@ -5731,6 +5737,7 @@ def test_shared_grid_published_during_generation(tmp_path, monkeypatch, defect):
     assert (directory / '.cache_info.txt').read_text() == key
     assert (directory / 'solidus_P-S.dat').read_text() == ('NEW' if defect else 'OLD')
     assert all((directory / name).is_file() for name in _PS_FILES)
+    assert read_ps_cache_pointer(str(tmp_path / 'run')) == str(directory)
 
 
 @pytest.mark.parametrize('pointer', [False, True])
