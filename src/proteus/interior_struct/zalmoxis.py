@@ -2494,7 +2494,7 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     try:
         with open(pointer) as f:
             cache_dir = f.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     return cache_dir or None
 
@@ -3178,6 +3178,7 @@ def generate_spider_tables(config: Config, outdir: str):
                 log.warning(
                     'Cannot write %s. Later runs must rebuild the tables. %s', cache_marker, exc
                 )
+                return grid
 
     return grid_in_use()
 
