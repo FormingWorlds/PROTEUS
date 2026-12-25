@@ -4242,6 +4242,8 @@ def test_fresh_run_calls_every_stage_in_order(tmp_path, struct, last_pass):
         getattr(manager, name).side_effect = partial(note_time, name)
     manager.init_accretion.return_value = [SimpleNamespace(time=1.0e9)]
     manager.scale_spectrum_to_toa.return_value = flux_toa
+    manager.check_desiccation.return_value = False
+    manager.desiccated_after_trapping.return_value = False
     for method in ('_advance_to_step_end', '_end_init_stage_if_due'):
         getattr(manager, method).side_effect = getattr(p, method)
     for method in ('_run_stellar_step', '_run_escape_step'):
