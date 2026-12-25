@@ -3549,19 +3549,9 @@ def update_structure_from_interior(
             _Tmagma_now > last_Tmagma * (1.0 + _REINFLATE_TMAGMA_REL_TOL)
             or _Phi_now > last_Phi + _REINFLATE_PHI_ABS_TOL
         )
-        # Composition escape for the wet mantle. When the firing trigger of
-        # this re-solve was a change of a dissolved gas that the mantle EOS
-        # carries (dry_mantle = false, not the H2 of a CALLIOPE law), a radius
-        # up-step under cooling is a physical signal: more volatiles in the
-        # melt lower the mean mantle density while T_magma keeps falling.
-        # Without this escape the reject path below would also consume the
-        # composition sentinels, so the composition trigger could never
-        # re-fire and the structure would stay composition-frozen for the
-        # whole molten epoch. Inert for dry mantles by the short-circuit.
-        # Residual gap: volume_changed marks only the FIRING trigger, so a
-        # thermal trigger that fires on a step where composition also moved
-        # still rejects under cooling; that narrows the escape, it does not
-        # reopen the freeze.
+        # Composition escape: more dissolved gas with a volume makes a wet mantle larger while it
+        # cools. A reject would take the new content as reference, so this trigger would not fire
+        # again. A solve that a thermal trigger started has no escape.
         _composition_driven = volume_changed and not config.interior_struct.zalmoxis.dry_mantle
         # Mass escape: the retained structure fails the mass anchor (its operator) against a larger
         # new target. Scalar up-step only; this escape never keeps a mesh beyond R_int.
