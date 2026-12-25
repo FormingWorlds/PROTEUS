@@ -3298,14 +3298,8 @@ class AragogRunner:
             # conservation residual is built from the entropy-transported
             # heat below, not from an enthalpy-plus-compression prediction.
             'step_dE_compression_J': out.step_dE_compression_J,
-            # Per-call entropy-transported heat content change [J], the
-            # Lagrangian heat the entropy ODE moves (rho*T weighting). Its
-            # cumulative sum is the state side of the conservation residual
-            # in the coupler; the boundary-flux+source sum is the predicted
-            # side. Both integrate the same entropy-transported heat, so the
-            # residual closes to about a percent of the cooling (the floor is
-            # the table-vs-phase density difference); machine-precision
-            # conservation is the separate solver-residual column.
+            # Per-call heat content change [J], cell mass times the integral of T dS:
+            # the state side of the residual in coupler._populate_energy_residual.
             'step_dE_state_heat_J': out.step_dE_state_heat_J,
             # Giant-impact re-melt heat [J]. Initialized to zero and populated
             # by the accretion handler on impact iterations.

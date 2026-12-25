@@ -1275,10 +1275,10 @@ def GetHelpfileKeys():
         'core_T_top',           # temperature at the top of the core, the top shell cell with stratification, else T_cmb; computed only with core_bc = core_module, 0 otherwise [K]
 
         # Energy-conservation columns: cumulative integrals of entropy-transported
-        # heat against boundary-flux and source predictions in the live EOS frame.
+        # heat against boundary-flux and source predictions with the cell masses of the solver mesh.
         # Booked impact heat is symmetric on both sides, not closed by residual.
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
-        'E_state_J',         # mantle enthalpy, the sum of cell mass times specific enthalpy [J] (diagnostic only)
+        'E_state_J',         # mantle enthalpy, the sum of cell mass times specific enthalpy, without the colder crust of a live lid [J] (diagnostic only)
         'E_state_cons_J',    # equal to E_state_J [J] (diagnostic only)
         'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
         'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
@@ -1623,6 +1623,9 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
 
         step_dE_state_heat_J   = Σ m ∫ T dS over the call [J], m the cell mass.
 
+    With a live lid it also holds the heat change of the lid, less that of the melt
+    the lid replaces in the top cell.
+
     A giant-impact mantle re-melt contributes ``step_dE_impact_J``, the
     heat the re-melt injects evaluated in the same ``m T dS`` frame
     over the entropy jump from the end-of-step to the re-melted profile, on the
@@ -1652,8 +1655,8 @@ def _populate_energy_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
     (quiescent steady state). The state side comes from the start and end
     state of each call, the predicted side from the integrals over its
     sub-steps, both with the cell masses of the solver mesh. The column
-    therefore shows the errors of the time integration and does not close to
-    machine precision; ``solver_residual_J`` does.
+    therefore shows the errors of the time integration and of the heat integral
+    over each call. It does not close to machine precision; ``solver_residual_J`` does.
 
     The state side uses ``Σ m T dS``, the heat the entropy ODE transports,
     not an enthalpy change. The two-phase

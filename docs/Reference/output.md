@@ -291,7 +291,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `E_th_mantle` | `J` | thermal-energy proxy (do not use for conservation) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
-| `E_state_J` | `J` | mantle enthalpy, the sum of cell mass times specific enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `E_state_J` | `J` | mantle enthalpy, the sum of cell mass times specific enthalpy, without the colder crust of a live lid (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `E_state_cons_J` | `J` | equal to E_state_J (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
 | `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
@@ -1406,7 +1406,7 @@ The minimum step was 100 yr (`params.dt.minimum`) plus $10^{-5}$ (`params.dt.min
 
 | Column | Units | Description |
 |--------|-------|-------------|
-| `E_state_J` | J | Mantle enthalpy: the sum of cell mass times specific enthalpy |
+| `E_state_J` | J | Mantle enthalpy: the sum of cell mass times specific enthalpy. With a live lid, the top cell counts in full at the entropy of the melt, without the colder crust |
 | `E_state_cons_J` | J | Equal to `E_state_J` |
 | `E_state_heat_cons_J` | J | Cumulative heat from entropy changes and impacts |
 | `dE_predicted_cons_J` | J | Cumulative predicted energy change from flux integrals |

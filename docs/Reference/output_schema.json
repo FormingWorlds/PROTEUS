@@ -2691,7 +2691,7 @@
     {
       "name": "E_state_J",
       "unit": "J",
-      "description": "mantle enthalpy, the sum of cell mass times specific enthalpy (diagnostic only)",
+      "description": "mantle enthalpy, the sum of cell mass times specific enthalpy, without the colder crust of a live lid (diagnostic only)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [

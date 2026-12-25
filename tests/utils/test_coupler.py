@@ -2422,7 +2422,8 @@ def test_helpfile_handles_negative_fluxes():
 # Test: Energy-conservation bookkeeping (_populate_energy_residual)
 # =============================================================================
 
-# Aragog integrates the step_dE_* columns over the steps of each call; PROTEUS only sums them.
+# Aragog integrates the flux and heating columns over the steps of each call and takes
+# step_dE_state_heat_J from the start and end states; the residual sums them over the rows.
 # The step_dE_Q_*_cons_J columns repeat step_dE_Q_*_J and are not read by the residual.
 
 
@@ -2794,7 +2795,7 @@ def test_populate_energy_residual_excludes_compression_from_predicted():
 
 
 @pytest.mark.unit
-def test_populate_energy_residual_predicted_uses_live_mass_heating():
+def test_populate_energy_residual_predicted_uses_the_columns_without_cons():
     """The predicted side sums step_dE_Q_radio_J, not step_dE_Q_radio_cons_J.
 
     Aragog writes the same value in both columns. The test gives them different
@@ -2804,21 +2805,21 @@ def test_populate_energy_residual_predicted_uses_live_mass_heating():
     row0 = _aragog_row(time_yr=0.0, E_state_cons_J=E0)
     hf = CreateHelpfileFromDict(row0)
 
-    live_radio = +1.0e29
-    frozen_radio = +4.0e29  # deliberately different; must be IGNORED
+    radio = +1.0e29
+    radio_cons = +4.0e29  # deliberately different; must be IGNORED
     row1 = _aragog_row(
         time_yr=10.0,
-        E_state_cons_J=E0 + live_radio,
-        step_dE_Q_radio_J=live_radio,
-        step_dE_Q_radio_cons_J=frozen_radio,
-        step_dE_state_heat_J=live_radio,
+        E_state_cons_J=E0 + radio,
+        step_dE_Q_radio_J=radio,
+        step_dE_Q_radio_cons_J=radio_cons,
+        step_dE_state_heat_J=radio,
     )
     _populate_energy_residual(hf, row1)
 
-    assert row1['dE_predicted_cons_J'] == pytest.approx(live_radio, rel=1e-12)
+    assert row1['dE_predicted_cons_J'] == pytest.approx(radio, rel=1e-12)
     # The other column would have given +4e29; guard the gap.
-    assert abs(row1['dE_predicted_cons_J'] - frozen_radio) > 1e29
-    assert abs(row1['E_residual_cons_J']) < 1e-3 * abs(live_radio)
+    assert abs(row1['dE_predicted_cons_J'] - radio_cons) > 1e29
+    assert abs(row1['E_residual_cons_J']) < 1e-3 * abs(radio)
 
 
 @pytest.mark.unit

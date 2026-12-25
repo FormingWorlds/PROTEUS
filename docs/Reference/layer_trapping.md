@@ -46,7 +46,7 @@ For a rigid layer of thickness $L$, they estimate the compaction time as $\eta_s
 
 ## Node masses
 
-Aragog writes the mass of each cell as the density of the structure times the cell volume. PROTEUS rescales these masses so that they sum to $M_\mathrm{mantle}$, the mass the melt concentrations of the chemistry refer to. The two sums can differ when a structure update follows the interior step.
+The standard Aragog solver writes the mass of each cell as the density of the structure times the cell volume. PROTEUS rescales these masses so that they sum to $M_\mathrm{mantle}$, the mass the melt concentrations of the chemistry refer to. Before this, the sum of the cell masses can differ from $M_\mathrm{mantle}$, when a structure update follows the interior step.
 
 ## Trapped mass check
 
