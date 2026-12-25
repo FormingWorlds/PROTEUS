@@ -262,6 +262,10 @@ def test_h2_law_of_another_outgassing_module_warns_that_it_has_no_effect(
     told = [m for m in caplog.messages if 'solubility_H2' in m and 'no effect' in m]
     assert len(told) == int(module != 'calliope' and law != 'none')
     assert all(law in m and f'outgas.module = "{module}"' in m for m in told)
+    # atmodeller has a setting of its own to name, the dummy has none
+    assert all(
+        ('outgas.atmodeller.solubility_H2' in m) == (module == 'atmodeller') for m in told
+    )
 
 
 @pytest.mark.parametrize('dry, warns', [(False, 1), (True, 0)])
