@@ -2223,9 +2223,10 @@ def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path
         ([2800.0] * 10 + [float('nan')], None, 'basic node 10'),
         ([float('inf')] + [2800.0] * 10, None, 'basic node 0'),
         (None, [2800.0] * 3 + [999.0] + [2800.0] * 6, 'staggered node 3'),
+        (None, [999.0] + [2800.0] * 9, 'staggered node 0'),
         ([2800.0] * 5 + [5001.0] + [2800.0] * 5, None, 'basic node 5'),
     ],
-    ids=['nan', 'inf', 'staggered-below', 'far-above'],
+    ids=['nan', 'inf', 'staggered-below', 'first-staggered', 'far-above'],
 )
 def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, named):
     """Not finite, below the lowest entropy, and 1 table span above the highest are all refused."""
@@ -2237,11 +2238,11 @@ def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, 
 
 @pytest.mark.parametrize(
     ('S', 'const_properties'),
-    [(1001.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
+    [(1000.0 / 2993.0 * 2993.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
     ids=['table-minimum', 'hot-start', 'below-upper-limit', 'constant-properties'],
 )
 def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_properties):
-    """A magma ocean above the melt table runs on, and constant properties read no table."""
+    """The limit itself and a state above the melt table pass; constant properties need no table."""
     dirs, config = _entropy_refusal_env(tmp_path)
     config.interior_energetics.const_properties = const_properties
     result, found = _run_spider_with_states(dirs, config, [('120.json', [S] * 11, [S] * 10)])
