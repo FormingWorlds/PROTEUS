@@ -1927,9 +1927,8 @@ def test_run_vulcan_writes_the_result_before_it_looks_for_unsettled_gases(tmp_pa
 def test_warn_unsettled_gases_leaves_out_what_did_not_change_late(caplog):
     """Not named: a steady column, a trace gas just below 1e-12, a condensate, a change in
     the first half of the time only, and a density change common to all gases."""
-    everywhere = slice(None)
     assert _late_warning(caplog, _history()) == ''
-    assert _late_warning(caplog, _history({'H2O_l_s': (everywhere, _SWING)})) == ''
+    assert _late_warning(caplog, _history({'H2O_l_s': (slice(None), _SWING)})) == ''
     denser = _history()
     denser.y_time *= _SWING[:, None, None]
     assert _late_warning(caplog, denser) == ''
@@ -1947,13 +1946,15 @@ def test_warn_unsettled_gases_leaves_out_what_did_not_change_late(caplog):
 
 @pytest.mark.unit
 def test_warn_unsettled_gases_gives_the_pressures_of_each_gas_largest_change_first(caplog):
-    """COS changes by 50 times in 1 layer and by only 3 times in another; it comes before
-    S4, which changes by 7 times. The text does not call any gas steady."""
-    state = _history({'S4': ([5], np.sqrt(_SWING)), 'COS': ([3], _SWING)})
-    state.y_time[30, 4, _HISTORY_SPECIES.index('COS')] /= 3.0
+    """S4 changes by 50 times in 1 layer and by only 3 times in another, CS by 10 times, COS
+    by 7 times. The text advises against the last values and does not call any gas steady."""
+    cs = np.where(_SWING > 1, 1e4, 1e3)  # 1e-12 to 1e-11
+    state = _history({'S4': ([3], _SWING), 'COS': ([5], np.sqrt(_SWING)), 'CS': ([2], cs)})
+    state.y_time[30, 4, _HISTORY_SPECIES.index('S4')] /= 3.0
     text = _late_warning(caplog, state)
-    named = ' COS (25.1 to 1.58 mbar), S4 (0.1 to 0.1 mbar) still changed by more than'
+    named = ' S4 (25.1 to 1.58 mbar), CS (398 to 398 mbar), COS (0.1 to 0.1 mbar) still changed'
     assert named in text
+    assert 'Do not use their last values' in text
     assert 'steady' not in text
 
 
@@ -1989,12 +1990,14 @@ def test_warn_unsettled_gases_needs_4_stored_steps(caplog):
 @pytest.mark.unit
 def test_warn_unsettled_gases_names_a_change_above_a_factor_of_2(caplog):
     """One late value of S4 that is `factor` times lower, down to zero, is named exactly
-    when the factor is above 2. Exactly 2 is not named."""
-    half = SimpleNamespace(y_time=np.tile([0.25, 0.75], (4, 1, 1)), t_time=[6, 7, 8, 9])
-    half.y_time[2, 0] = 0.5
-    with caplog.at_level('WARNING'):
-        _vulcan_mod._warn_unsettled_gases(half, {'species': ['H2', 'He'], 'p': np.ones(1)})
-    assert caplog.text == ''
+    when the factor is above 2. Exactly 2 is not named, nor is a rise to exactly 1e-12."""
+    for low, high in ((0.25, 0.5), (0.0, 1e-12)):
+        state = SimpleNamespace(y_time=np.zeros((4, 1, 2)), t_time=[6, 7, 8, 9])
+        state.y_time[:, 0] = [low, 1.0 - low]
+        state.y_time[2, 0] = [high, 1.0 - high]
+        with caplog.at_level('WARNING'):
+            _vulcan_mod._warn_unsettled_gases(state, {'species': ['H2', 'He'], 'p': np.ones(1)})
+        assert caplog.text == '', high
 
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
