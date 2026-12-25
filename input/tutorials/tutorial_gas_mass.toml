@@ -62,7 +62,7 @@ real_gas = false
 
 [outgas]
 module         = "calliope"
-fO2_shift_IW   = -2.0
+fO2_shift_IW   = -1.0
 spherical_mass = true  # the gas mass of the shell; false gives a flat layer
 
 [escape]
