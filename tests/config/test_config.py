@@ -31,6 +31,7 @@ from proteus.config._config import (
     observe_resolved_atmosphere,
     satellite_evolve,
     spada_zephyrus,
+    spectrum_matches_perturber,
     tides_enabled_orbit,
 )
 from proteus.config._converters import none_if_none
@@ -1284,6 +1285,41 @@ def test_obliqua_requires_perturber_rejects_unset_perturber():
     inst.orbit.module = 'lovepy'
     inst.orbit.perturber = None
     assert obliqua_requires_perturber(inst, None, None) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'star_model,satellite_model,needed',
+    [
+        ('sp1d', None, 'star'),
+        (None, 'ps1d', 'satellite'),
+        (None, 'ps1d_evec', 'satellite'),
+        ('sp0d', None, None),
+        (None, 'ps0d', None),
+        (None, None, None),
+    ],
+)
+def test_spectrum_model_requires_its_own_perturber(star_model, satellite_model, needed):
+    """A spectral orbit model reads the planet response to the body it evolves.
+
+    The tidal module computes that response only for ``orbit.perturber``, so
+    any other perturber leaves the model without a spectrum. Models that read
+    only the scalar Imk2 accept every perturber.
+    """
+    orbit = SimpleNamespace(
+        star_planet_model=star_model, planet_satellite_model=satellite_model
+    )
+    inst = SimpleNamespace(orbit=orbit)
+    accepted = []
+    for perturber in (None, 'star', 'satellite'):
+        orbit.perturber = perturber
+        try:
+            spectrum_matches_perturber(inst, None, None)
+        except ValueError as exc:
+            assert f"requires orbit.perturber = '{needed}'" in str(exc)
+        else:
+            accepted.append(perturber)
+    assert accepted == ([None, 'star', 'satellite'] if needed is None else [needed])
 
 
 @pytest.mark.unit
@@ -3532,6 +3568,20 @@ def test_orbit_parameterized_final_semimajor_axis_is_optional_but_positive():
 # ============================================================================
 
 PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
+
+
+@pytest.mark.unit
+def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
+    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
+    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+    paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
+    assert 'tutorial_fo2_start' in {path.stem for path in paths}
+
+    def asks(path):
+        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
+        return (zalmoxis or {}).get('lowt_extension', False)
+
+    assert [str(path) for path in paths if asks(path)] == []
 
 
 @pytest.mark.unit

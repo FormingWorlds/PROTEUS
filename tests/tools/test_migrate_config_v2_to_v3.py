@@ -71,11 +71,12 @@ _REVIEWED_NEUTRAL = frozenset(
         'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
-        # the front parameters are never read and behaviour is unchanged.
+        # the front and mixing parameters are never read and behaviour is unchanged.
         'outgas.trap_phi_min',
         'outgas.trap_mush_log10visc',
         'outgas.trap_n_front_min',
         'outgas.trap_max_front_fraction',
+        'outgas.trap_mixing',
         'outgas.trap_mode',
         'outgas.D_const_CH4',
         'outgas.D_const_CO',
@@ -220,9 +221,11 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.atol_temperature_equivalent',
         'interior_energetics.aragog.backend',
         'interior_energetics.aragog.core_bc',
-        # The core budget is read only when core_bc = "core_module",
-        # and a migrated config keeps core_bc at its default, so none of
-        # these values reaches the run.
+        # A migrated config keeps core_bc and adiabat_mode at their defaults, so the
+        # core budget is off and the adiabat keys leave the structure table unchanged.
+        'interior_energetics.aragog.core_module.adiabat_exponent',
+        'interior_energetics.aragog.core_module.adiabat_mode',
+        'interior_energetics.aragog.core_module.adiabat_pressure_shift',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',

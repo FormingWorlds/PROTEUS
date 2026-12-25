@@ -109,7 +109,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 | `psurf_thresh` | float | `0.0001` | Use the transparent solver below this surface pressure \[bar\]. At the limit AGNI solves the full column. With AGNI the grid must fit above p_top at this pressure, so 0 is refused. The other modules do not read it. Keep it below params.stop.escape.p_stop, or the run goes on without gas opacity before it ends. Must be >= 0. |
 | `dx_max` | float | `35.0` | Nominal maximum step size to T(p) during the solver process, although this is dynamic. Must be > 1. |
 | `dx_max_ini` | float | `50.0` | Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops. Must be > 1. |
-| `max_steps` | int | `200` | Maximum number of iterations before giving up. Must be > 2. |
+| `max_steps` | int | `200` | Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is 200. No time limit acts. Must be > 2. |
 | `perturb_all` | bool | `false` | Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled. |
 | `ini_profile` | str | `"isothermal"` | Shape of initial T(p) guess: 'loglinear', 'isothermal', 'dry_adiabat', 'analytic'. Choices: `"loglinear"`, `"isothermal"`, `"dry_adiabat"`, `"analytic"`. |
 | `ls_default` | int | `3` | Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking, 3: non-monotone Armijo. Choices: `0`, `1`, `2`, `3`. |
