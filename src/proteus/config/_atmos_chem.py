@@ -55,7 +55,7 @@ def valid_photo_on(instance, attribute, value):
 
 
 def valid_moldiff_on(instance, attribute, value):
-    """Refuse settling without molecular diffusion, where VULCAN ignores the settling velocity."""
+    """Refuse VULCAN condensation with settling but without molecular diffusion, which both need."""
     if (
         instance.module == 'vulcan'
         and instance.vulcan.use_condense
@@ -64,8 +64,8 @@ def valid_moldiff_on(instance, attribute, value):
     ):
         raise ValueError(
             'atmos_chem.vulcan.use_settling = true needs atmos_chem.moldiff_on = true, because '
-            'VULCAN ignores the settling velocity without molecular diffusion; switch settling '
-            'off or molecular diffusion on'
+            'VULCAN ignores the settling velocity without molecular diffusion; switch '
+            'molecular diffusion on, which condensation needs too, or settling off'
         )
 
 
@@ -274,7 +274,7 @@ class AtmosChem:
     Kzz_const : float
         Constant Kzz value [cm2/s]. If 'none', Kzz is read from NetCDF file.
     moldiff_on : bool
-        Use molecular diffusion.
+        Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles.
     updraft_const : float
         Updraft velocity [cm/s].
 

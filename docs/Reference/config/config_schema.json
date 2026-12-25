@@ -11759,7 +11759,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Use molecular diffusion.",
+      "description": "Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -14041,7 +14041,7 @@
         "vulcan.use_condense",
         "vulcan.use_settling"
       ],
-      "doc": "Refuse settling without molecular diffusion, where VULCAN ignores the settling velocity."
+      "doc": "Refuse VULCAN condensation with settling but without molecular diffusion, which both need."
     },
     {
       "validator": "valid_photo_on",

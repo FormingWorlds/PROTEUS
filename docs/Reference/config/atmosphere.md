@@ -211,7 +211,7 @@ for when it runs, which snapshots it processes and the files it writes.
 | `photo_on` | bool | `true` | Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry. |
 | `Kzz_on` | bool | `true` | Use Kzz. |
 | `Kzz_const` | float or none | `none` | Constant Kzz value \[cm2/s\]. If 'none', Kzz is read from NetCDF file. |
-| `moldiff_on` | bool | `true` | Use molecular diffusion. |
+| `moldiff_on` | bool | `true` | Use molecular diffusion. Without it, VULCAN condenses no gas and ignores the settling velocity of the particles. |
 | `updraft_const` | float | `0.0` | Updraft velocity \[cm/s\]. |
 <!-- END GENERATED: config-table [atmos_chem] -->
 
@@ -273,7 +273,7 @@ Cross-field constraints enforced when the config file loads:
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
-- Refuse settling without molecular diffusion, where VULCAN ignores the settling velocity.
+- Refuse VULCAN condensation with settling but without molecular diffusion, which both need.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
