@@ -4,7 +4,7 @@ Source files: `src/proteus/atmos_clim/gas_shell.py` and `src/proteus/outgas/mass
 
 ## What this page checks
 
-An atmosphere is a shell around the planet, and at one surface pressure it can hold more gas than a flat layer. PROTEUS computes the ratio of the two masses, the mass factor $c$, from each AGNI column, and the outgassing step uses it ([Gas mass of an extended atmosphere](../../Explanations/gas_mass.md)). Validation means here that we run the code on cases where we know the gas mass from another calculation. The first case is a gas of one temperature, where the mass is an integral with a known form. The second case compares the gas mass of a real chemistry solve with a second integral, in steps of radius. If $c$ were wrong, the surface pressure of each run with a light, hot atmosphere would be wrong by the same factor, and with it the dissolved gas and the cooling time. Each case below gives the reason, the setup, the reference and the test details.
+An atmosphere is a shell around the planet, and at one surface pressure it can hold more gas than a flat layer. PROTEUS computes the ratio of the two masses, the mass factor $c$, from each AGNI column. The outgassing step uses it ([Gas mass of an extended atmosphere](../../Explanations/gas_mass.md)). Validation means that we run the code on cases where we know the gas mass from another calculation. A wrong $c$ gives a light, hot atmosphere the wrong surface pressure, and with it the wrong dissolved gas and cooling time. Each case below gives the reason, the setup, the reference and the test details.
 
 ## A shell of one temperature holds the mass of the exact integral
 
@@ -34,9 +34,9 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **Why this check exists.** The factor comes from one part of the code, and the chemistry in another part uses it, one step later. If the chemistry used the wrong gravity, or multiplied by $c$ where it must divide, its gas mass would not fit the atmosphere above its surface pressure.
 
-**What it tests.** An Earth with a molten mantle at 3000 K and IW$-$2 (2 log units below the iron-wüstite oxygen buffer) gets 5 hydrogen budgets from $10^{21}$ to $4 \times 10^{22}$ kg. The real CALLIOPE solver finds the surface pressure and the gas mass. A column with an adiabat and 1000 K above it gives $c$ for the next step, as in a run, over 8 steps. The gas mass of the chemistry must then equal the mass of the shell above its own surface pressure. The same 5 budgets run with a flat layer for contrast.
+**What it tests.** An Earth with a molten mantle at 3000 K gets 5 hydrogen budgets from $10^{21}$ to $4 \times 10^{22}$ kg. The oxygen fugacity is held at IW$-$2, 2 log units below the iron-wüstite buffer. The real CALLIOPE solver finds the surface pressure and the gas mass. The test uses a set temperature profile, not an AGNI column: an adiabat from 3000 K at the ground, held at 1000 K where it would fall lower. The mass factor of this profile goes into the next chemistry solve, as in a run, for 8 steps. The gas mass of the chemistry must then equal the mass of the shell above its own surface pressure. The same 5 budgets run with a flat layer for contrast.
 
-**How we know the right answer.** The test computes the mass of the shell a second time, in steps of radius from the ground upwards, with the hydrostatic balance and the gas density. The code integrates over pressure instead. The two share the temperature profile and the gas constant, so an error in those does not show here.
+**How we know the right answer.** The test computes the mass of the shell a second time, in steps of radius from the ground upwards, with the hydrostatic balance and the gas density. The code integrates over pressure instead.
 
 **Why it matters.** The gas mass and the surface pressure of a row must describe the same atmosphere. With a flat layer, the gas mass of the chemistry is about a third below that of the shell above its surface pressure.
 
@@ -47,6 +47,8 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 </figure>
 
 **How to read the plot.** The x axis is the hydrogen budget in kg. The top panel shows the surface pressure in bar. The bottom panel shows the gas mass of the chemistry over the mass of the shell above that pressure. The solid line with circles uses the mass of the shell, and the dashed line with squares uses a flat layer. The test asserts the circles of the bottom panel at 1 and the squares below 0.7. In the top panel it asserts that the circles lie below the squares.
+
+**Known limit.** The two integrals share the temperature profile and the gas constant, so an error in those does not show here. Neither case on this page reads a solved AGNI column.
 
 ??? info "Test details"
     - Reference: hydrostatic balance and mass, integrated over radius from the ground to 1 Pa.

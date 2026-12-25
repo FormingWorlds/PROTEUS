@@ -3847,9 +3847,14 @@
         {
           "file": "src/proteus/atmos_clim/agni.py",
           "condition": "atmos_clim.module = \"agni\""
+        },
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
         }
       ],
       "consumers": [
+        "atmos_clim",
         "outgas"
       ],
       "consumers_possible": []
@@ -3871,8 +3876,7 @@
         }
       ],
       "consumers": [
-        "atmos_clim",
-        "outgas"
+        "atmos_clim"
       ],
       "consumers_possible": []
     },
@@ -4040,6 +4044,7 @@
         }
       ],
       "consumers": [
+        "main loop",
         "outgas"
       ],
       "consumers_possible": []
@@ -31679,6 +31684,12 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/mass_factor.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "_stored_factor"
     },
     {
       "file": "src/proteus/outgas/mass_factor.py",

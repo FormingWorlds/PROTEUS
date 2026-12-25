@@ -491,8 +491,9 @@ class Outgas:
     spherical_mass: bool
         Whether the gas mass per surface pressure is that of the hydrostatic shell of the last
         AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer.
-        A shell holds more gas than a flat layer at the same pressure, so `true` lowers the
-        surface pressure of extended atmospheres. Used with `atmos_clim.module = 'agni'`;
+        A shell usually holds more gas than a flat layer at the same pressure, so `true` usually
+        lowers the surface pressure. A column whose mass depends on where it ends
+        (`atm_extended`) keeps the flat layer. Used with `atmos_clim.module = 'agni'`;
         atmodeller keeps a flat layer.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.

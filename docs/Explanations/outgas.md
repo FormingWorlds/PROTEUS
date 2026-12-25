@@ -60,6 +60,8 @@ Each iteration of the [coupling loop](coupling_loop.md#execution-order-per-itera
 5. **Outgassing** (`run_outgassing_and_vapourisation`). The chemistry solver splits the inventory between the atmosphere and the melt. If `outgas.vapourise = true`, rock vapour follows.
 6. **Atmosphere climate.** The climate solver reads the updated composition.
 
+**Gas mass and pressure.** Before it chooses a path, the outgassing step takes the [mass factor](gas_mass.md) of the last AGNI column. The factor ties gas mass to surface pressure, because an extended atmosphere holds more gas than a flat layer. It is 1 in [these cases](gas_mass.md#when-the-flat-mass-stays).
+
 The outgassing step takes the first of these 4 paths that applies:
 
 - **Desiccated** (`run_desiccated`). This path runs when the planet is desiccated and the escape step has already removed the lost mass.
@@ -83,8 +85,6 @@ On the normal path, the step does 3 things:
 1. It takes out the mass that the solver must not change: the trapped mass, and, with `outgas.prevent_desaturation = true`, the condensed mass.
 2. It runs the chemistry solver.
 3. It puts the withheld mass back and adds up the atmospheric mass `M_atm`.
-
-**Gas mass and pressure.** Before the first of these paths runs, the step takes the mass factor of the last AGNI column. It ties the gas mass to the surface pressure, because an extended atmosphere holds more gas than a flat layer. See [Gas mass of an extended atmosphere](gas_mass.md).
 
 **Oxygen.** With the default `planet.fO2_source = "from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. With `planet.elements.O_mode = "ic_chemistry"`, the first solve sets that budget at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)).
 

@@ -357,15 +357,15 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `P_vap` | `bar` | rock vapour surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `P_vol` | `bar` | volatiles surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `atm_kg_per_mol` | `kg mol-1` | outgassed atmosphere MMW | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, outgas |
-| `atm_extended` | `1` | 1 when the gas mass of the last converged AGNI column depends on where it ends | `atmos_clim/agni.py` | atmos_clim.module = "agni" | outgas |
-| `atm_mass_factor` | `1` | gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity | `atmos_clim/agni.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim, outgas |
+| `atm_extended` | `1` | 1 when the gas mass of the last converged AGNI column depends on where it ends | `atmos_clim/agni.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim, outgas |
+| `atm_mass_factor` | `1` | gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity | `atmos_clim/agni.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim |
 | `atm_mass_factor_used` | `1` | mass factor in the pressures of this row, from the column of the row before | `outgas/mass_factor.py` | always | outgas |
 | `M_vol_atm` | `kg` | atmospheric mass of volatiles and noble gases; rock vapour excluded | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `fO2_shift_IW_derived` | `log10 bar` | offset of the fO2 from the CALLIOPE IW buffer | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_shift_uncertainty` | `dex` | derived IW offset change inside the solver tolerance, 0 if not computed | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_vapourise_derived` | `log10 bar` | rock-vapour fO2 | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
-| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py`<br>`outgas/mass_factor.py`<br>`proteus.py` | always | outgas |
+| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py`<br>`outgas/mass_factor.py`<br>`proteus.py` | always | main loop, outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
 | `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
@@ -1357,6 +1357,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/orbit/resume.py::restore_orbit`: `dynamic key spec.eccentricity`
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
+- `src/proteus/outgas/mass_factor.py::_stored_factor`: `dynamic key key`
 - `src/proteus/outgas/mass_factor.py::update_mass_factor`: `dynamic key key`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)

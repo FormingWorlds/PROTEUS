@@ -103,6 +103,8 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 - without trapping (the default) the reservoir is the melt, $R_i = M_\mathrm{melt}$, because the CALLIOPE solve dissolves volatiles in the melt only. At closure each held mass therefore equals its floor;
 - with front trapping (`outgas.trap_mode = "front"`) the reservoir also counts the solid formed since closure ([The reservoir with front trapping](#the-reservoir-with-front-trapping)). The volcanic rate $k_i$ takes the same reservoir.
 
+The atmosphere above the crust ties its pressures to its gas masses with the [mass factor](gas_mass.md) of an extended atmosphere.
+
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
 **Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.19873$. The held water is the dissolved water of the melt and equals its floor. When $\Phi$ falls, the floor falls with it, so water, CO$_2$, CO and CH$_4$ leak from the first held step.
