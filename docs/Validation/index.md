@@ -25,7 +25,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Accretion | `accretion/dummy.py` | [Analytical accretion](accretion/dummy.md) | [collision speed](accretion/dummy.md#collision-speed-and-the-mutual-escape-speed) |
 | Accretion | `accretion/wrapper.py` | [Impact atmosphere loss and impactor mass](accretion/wrapper.md) | [Kegerreis loss law](accretion/wrapper.md#kegerreis-et-al-2020-loss-law) |
 | Atmosphere climate | `atmos_clim/agni.py` | [Initial temperature for the second attempt](atmos_clim/agni.md) | [second attempt](atmos_clim/agni.md#the-second-attempt-in-agni) |
-| Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit and energy balance](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column), [skin flux](atmos_clim/agni.md#energy-balance-of-a-hot-thick-column), [gas opacity near the transparent limit](atmos_clim/agni.md#gas-opacity-near-the-transparent-limit) |
+| Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit and energy balance](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column), [absorbed starlight](atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column), [skin flux](atmos_clim/agni.md#energy-balance-of-a-hot-thick-column), [gas opacity near the transparent limit](atmos_clim/agni.md#gas-opacity-near-the-transparent-limit) |
 | Atmosphere climate | `atmos_clim/agni.py` | [Gas continuum](atmos_clim/continuum.md) | [steam with and without the continuum](atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) |
 | Atmosphere climate | `atmos_clim/agni.py` | [Condensation of sulfur](atmos_clim/sulfur_condensation.md) | [S$_2$ pressure over liquid sulfur](atmos_clim/sulfur_condensation.md#the-pressure-of-sulfur-gas-over-liquid-sulfur), [passage of 717 K](atmos_clim/sulfur_condensation.md#a-layer-passes-717-k-there-and-back), [passage of 1313 K](atmos_clim/sulfur_condensation.md#a-layer-cools-through-the-critical-temperature), [cloud inside the fade](atmos_clim/sulfur_condensation.md#a-layer-condenses-sulfur-inside-the-fade) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
@@ -73,7 +73,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/lid_seal.py` | [Volatiles under a closed crust](outgas/lid_seal.md) | [held mass against the exponential at a constant floor](outgas/lid_seal.md#at-a-constant-floor-the-held-mass-relaxes-as-the-exponential-for-any-step-length) |
 | Outgassing | `outgas/trapping.py` | [Solid-phase volatile trapping](outgas/trapping.md) | [interstitial-melt trapping](outgas/trapping.md#trapping-through-the-interstitial-melt) |
 | Star | `star/dummy.py` | [Stellar luminosity and instellation](star/dummy.md) | [solar luminosity](star/dummy.md#luminosity-of-the-sun) |
-| Star | `star/wrapper.py` | [Stellar wrapper dispatch](star/wrapper.md) | [equilibrium temperature](star/wrapper.md#equilibrium-temperature-of-an-earth-like-planet) |
+| Star | `star/wrapper.py` | [Stellar wrapper dispatch](star/wrapper.md) | [equilibrium temperature](star/wrapper.md#equilibrium-temperature-of-4-planets) |
 
 ## Adding a page
 

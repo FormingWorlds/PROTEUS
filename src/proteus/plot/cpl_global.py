@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from proteus.utils.constants import gas_list
+from proteus.utils.phys import absorbed_stellar_flux
 from proteus.utils.plot import (
     FADE_DARK_GREY,
     get_colour,
@@ -54,12 +55,7 @@ def plot_global(
         'handletextpad': 0.7,
     }
 
-    F_asf = (
-        np.array(hf['F_ins'])
-        * config.orbit.s0_factor
-        * (1.0 - hf['albedo_pl'])
-        * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
-    )
+    F_asf = absorbed_stellar_flux(hf['F_ins'], hf['albedo_pl'], config.orbit)
 
     #    Volatile parameters (keys=vols, vals=quantites_over_time)
     vol_present = {}  # Is present ever? (true/false)

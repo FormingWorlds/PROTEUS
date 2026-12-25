@@ -95,7 +95,7 @@ The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer a
 
 ## Atmosphere climate: AGNI, JANUS
 
-The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum.
+The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum. [How much starlight the planet absorbs](#how-much-starlight-the-planet-absorbs) explains the share of the stellar flux that the column receives.
 
 **[AGNI](https://www.h-nicholls.space/AGNI/)** (Julia) is a radiative-convective atmosphere model that uses the SOCRATES spectral radiative transfer library (Fortran) as its radiation core. AGNI solves for the self-consistent atmospheric temperature profile by iterating a Newton solver on the radiative-convective flux balance. It supports grey-gas and correlated-k radiative transfer, Rayleigh scattering, clouds, and condensation of volatile species ([where sulfur rains out](sulfur_condensation.md)). AGNI returns the outgoing longwave radiation (OLR), Bond albedo, and atmospheric temperature-pressure profile.
 
@@ -149,6 +149,35 @@ Config section: `[atmos_chem]`. Reference: [Atmosphere configuration](../Referen
 **[MORS](https://proteus-framework.org/MORS/)** (Python) provides stellar evolutionary tracks and spectral energy distributions. It supports two track families: **Spada**, from Spada et al. (2013)[^cite-spada2013] (rotation-dependent tracks with activity-calibrated XUV luminosities, suitable for solar-type stars) and **Baraffe**, from Baraffe et al. (2015)[^cite-baraffe2015] (mass-luminosity tracks for low-mass stars). MORS interpolates the stellar mass, radius, effective temperature, bolometric luminosity, and XUV luminosity at any stellar age, and synthesises a wavelength-resolved spectrum by scaling a modern reference spectrum (observed MUSCLES data, solar NREL data, or a synthetic PHOENIX spectrum) to the historical luminosity.
 
 Config section: `[star]`. Reference: [Star and orbit configuration](../Reference/config/star_orbit.md).
+
+### How much starlight the planet absorbs
+
+Which share of the stellar flux enters one atmosphere column, and how warm is the planet in balance with it? With the default options the column stands for the mean of the whole planet, and its share is 1/4.
+
+The factor 1/4 is geometry: a planet of radius $R$ catches starlight on a disk of area $\pi R^2$ and spreads it over a sphere of area $4 \pi R^2$. Two options of `[orbit]` set the share: the zenith angle $\theta$ (`zenith_angle`), between the starlight and the vertical, and the factor $f$ (`s0_factor`). The absorbed flux is
+
+$$F_\mathrm{abs} = S\,(1 - A)\,f \cos\theta,$$
+
+with $S$ the stellar flux at the planet (`F_ins`, W m$^{-2}$) and $A$ the Bond albedo (`atmos_clim.albedo_pl`). The atmosphere module takes this flux at the top of its column. The equilibrium temperature balances the same flux, $T_\mathrm{eqm} = (F_\mathrm{abs}/\sigma)^{1/4}$, with $\sigma$ the Stefan-Boltzmann constant.
+
+Set the 2 options as a pair:
+
+| The column stands for | `zenith_angle` | `s0_factor` | Share $f \cos\theta$ |
+|---|---|---|---|
+| the whole planet (default) | 48.19° | 0.375 | 0.25 |
+| the whole planet, at a steeper path of the light | 54.74° | 0.433 | 0.25 |
+| the day side | 48.19° | 0.75 | 0.5 |
+| the point below the star | 0° | 1 | 1 |
+
+The cosine of 48.19° is 2/3, the mean over the day side when each place counts by the starlight it receives. A factor of 0.25 is the complete geometry only at 0°: with 54.74° the share is 0.14, not 0.25.
+
+For Earth, $S$ = 1361 W m$^{-2}$ and $A$ = 0.3 give $F_\mathrm{abs}$ = 238 W m$^{-2}$ and $T_\mathrm{eqm}$ = 255 K.
+
+`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). JANUS takes `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, for the top of its column when `atmos_clim.janus.tropopause = "skin"`. The star step updates both at the start, when more than `params.dt.starinst` years passed since the last update, and after a time step that PROTEUS cuts at an edge of a `star.bol_scale` interval.
+
+The Bond albedo $A$ is the only reflection in $F_\mathrm{abs}$. When the gas or the surface (`atmos_clim.surf_greyalbedo`) reflects more light in the atmosphere module, the column absorbs less than $F_\mathrm{abs}$, and `T_eqm` does not change.
+
+**Where this is checked.** [Equilibrium temperature of 4 planets](../Validation/star/wrapper.md#equilibrium-temperature-of-4-planets) and [absorbed starlight in AGNI](../Validation/atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column).
 
 ## Atmospheric escape: ZEPHYRUS
 

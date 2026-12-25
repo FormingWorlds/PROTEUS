@@ -188,7 +188,8 @@ year, before the axis of (a) starts. Radiogenic heating (magenta) provides a con
 baseline, negligible compared to the interior cooling flux. The absorbed
 stellar flux (ASF, dashed blue) is ~226 W m$^{-2}$ at 1 AU
 (instellation F$_\mathrm{ins}$ $\approx$ 1005 W m$^{-2}$ at 50 Myr,
-reduced by the geometry factor, Bond albedo, and zenith angle).
+reduced by the geometry factor, Bond albedo, and zenith angle:
+[how much starlight the planet absorbs](../Explanations/model.md#how-much-starlight-the-planet-absorbs)).
 
 The surface temperature (c, solid) decreases from ~3100 K to
 ~1740 K at termination over ~2.5 Myr; the magma temperature (dashed

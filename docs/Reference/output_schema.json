@@ -3532,8 +3532,7 @@
       ],
       "consumers": [
         "atmos_clim",
-        "plot",
-        "star"
+        "plot"
       ],
       "consumers_possible": []
     },

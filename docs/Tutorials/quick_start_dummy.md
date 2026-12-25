@@ -140,6 +140,28 @@ series. Key columns:
     The first and second prints show 1.0 as minimum and maximum; the third
     prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
+5. **Equilibrium temperature**: `T_eqm` is 383.9 K on every row, because the star is fixed.
+    It is the temperature of a black body that emits as much as the starlight brings in.
+    With the default geometry the column gets 1/4 of the stellar flux
+    ([how much starlight the planet absorbs](../Explanations/model.md#how-much-starlight-the-planet-absorbs)).
+    Check it with the table `df` from above:
+
+    ```python
+    from math import cos, radians
+    from proteus.utils.constants import const_sigma
+
+    row = df.iloc[-1]
+    share = 0.375 * cos(radians(48.19))  # orbit.s0_factor and orbit.zenith_angle
+    starlight = row['F_ins'] * (1 - row['albedo_pl']) * share  # W m-2
+    temperature = (starlight / const_sigma) ** 0.25  # K
+    print(round(starlight, 1), round(temperature, 1), round(row['T_eqm'], 1))
+    ```
+
+    It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
+    To heat the column like the mean day side, add the line `s0_factor = 0.75` below
+    `[orbit]` in `input/dummy.toml` and run again. Read the table of the new run folder into
+    `df` and replace 0.375 by 0.75 in the line `share`: both temperatures are then 456.5 K.
+
 ## A planet that loses its atmosphere
 
 The run above has no escape. This second run takes the atmosphere of a molten planet away until the surface pressure is 0.001 bar.

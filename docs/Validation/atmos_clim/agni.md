@@ -4,6 +4,8 @@
 
 AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. We compare the calculated fluxes with these physical references to within the stated tolerances. If the first solve fails, a second attempt starts from a temperature estimate, and we compare that estimate with the balance of emission and conduction.
 
+Another case checks that the starlight which AGNI absorbs is the one behind the equilibrium temperature of the star step.
+
 A separate test checks the pressure grid at the [transparent limit](../../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent). Pairs of stored columns show how much gas opacity matters near this pressure.
 
 ## Source under test
@@ -16,6 +18,7 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_equals_blackbody_emission` | Stefan-Boltzmann law, CODATA 2018 constant 5.670374419e-8 W m-2 K-4 | Transparent grey-gas solve returns `F_olr` = sigma T_surf^4 at 1000, 1500, 2000 and 3000 K (rel=1e-5) |
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
 | `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
+| `test_integration_agni_transparent_limit::test_absorbed_starlight_equals_the_equilibrium_emission` | Geometry of the planet mean, S (1 - A) / 4, and the cosine law | The starlight that AGNI absorbs at the top of the column equals sigma T_eqm^4 of the star step at 8 pairs of zenith angle and scale factor (rel=3e-5), and 952.7 / 4 = 238.175 W m-2 for Earth at the default pair (rel=1e-5) |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 | `test_integration_agni_transparent_limit::test_real_agni_grid_at_transparency_limit` | Configured top pressure and imposed surface pressure | The full grid extends to 10 Pa at the default limit. |
 | `test_integration_agni_transparency_pairs::test_agni_transparency_pairs` | Heat conducted through the surface layer | The stored net fluxes of 30 pairs agree with the conductive flux to within the bound from the solver residuals. |
@@ -84,6 +87,27 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
     - Reference: Stefan-Boltzmann law, through the spectral file and the SOCRATES two-stream solver.
     - Tolerance: relative 5e-4 at each surface temperature.
     - Test id: `tests/integration/test_integration_agni_transparent_limit.py::test_transparent_banded_olr_recovers_blackbody_emission`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py --validation-plots`
+
+## Absorbed starlight at the top of the column
+
+**Why this check exists.** Two parts of PROTEUS calculate the absorbed starlight on their own: AGNI for the top of its column, and the star step for the equilibrium temperature `T_eqm`. If one of them leaves out the zenith angle, the escape module sees a planet of another temperature than the atmosphere module, without an error message.
+
+**What it tests.** The test gives AGNI a stellar flux of 1361 W m$^{-2}$, a planet albedo (`albedo_pl`) of 0.3 and a transparent column above a black surface, which absorbs all the light that enters. It solves the column at zenith angles of 0°, 48.19°, 54.74° and 75°, each with a scale factor `s0_factor` of 0.375 and 0.25. At each pair the net downward starlight at the top must equal $\sigma T_\mathrm{eqm}^4$, with $\sigma$ the Stefan-Boltzmann constant, and it must fall as the angle grows. The case does not cover a gas or a surface that reflects light.
+
+**How we know the right answer.** The planet catches light on a disk and has the area of a sphere, so the mean over the planet is 1/4 of 1361 × 0.7 = 952.7 W m$^{-2}$, which is 238.175 W m$^{-2}$. The default pair, 48.19° and 0.375, must give this value to a relative 1e-5, as 48.19° is a rounded angle. At a larger angle the light spreads over a larger area, and the flux falls with the cosine.
+
+**Why it matters.** AGNI calculates the cooling of the planet from this flux, and [escape](../../Explanations/model.md#how-much-starlight-the-planet-absorbs) decides from `T_eqm` whether the atmosphere boils off.
+
+![Absorbed starlight against the zenith angle for 2 scale factors](../../assets/validation/atmos_clim_agni_absorbed_starlight.svg#only-light){ width="80%" }
+![Absorbed starlight against the zenith angle for 2 scale factors](../../assets/validation/atmos_clim_agni_absorbed_starlight_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the zenith angle in degrees and the y-axis the absorbed starlight in W m$^{-2}$. The lines are the cosine law for the 2 scale factors (context). The hollow marks are the flux in AGNI and the dots inside them $\sigma T_\mathrm{eqm}^4$ from the star step; the test asserts that they agree. A pass means that each dot lies inside its mark and both lie on the line.
+
+??? info "Test details"
+    - Reference: planet mean S (1 - A) / 4 and the cosine law (analytical limit); comparison of 2 codes, AGNI and the star step.
+    - Tolerance: relative 3e-5 between the 2 fluxes, as the Stefan-Boltzmann constant of PROTEUS lies 2.4e-5 above the CODATA value of the test; relative 1e-5 on 952.7 / 4 W m-2 and on 137.4955 W m-2 at 54.74 degrees with 0.25.
+    - Test id: `tests/integration/test_integration_agni_transparent_limit.py::test_absorbed_starlight_equals_the_equilibrium_emission`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py --validation-plots`
 
 ## Energy balance of a hot, thick column
@@ -250,6 +274,7 @@ FWL_DATA and skips when that file is absent.
 
 ## Last verified
 
+- Absorbed starlight, 2026-12-25.
 - Transparent emission, pressure grid and paired columns, 2026-12-20.
 - Live steam column at 0.01 bar, 2026-12-24.
 - Hot, thick column, 2026-12-04.

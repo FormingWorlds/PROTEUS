@@ -342,7 +342,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `rho_obs` | `kg m-3` | transit bulk density | `atmos_clim/wrapper.py` | always |   |
 | `transit_depth` | `1` | primary transit light curve depth | `atmos_clim/wrapper.py` | always | plot |
 | `eclipse_depth` | `1` | secondary eclipse light curve depth | `atmos_clim/wrapper.py` | always | plot |
-| `albedo_pl` | `1` | INPUT bond albedo from config: constant value (0 to 1) | `atmos_clim/wrapper.py` | always | atmos_clim, plot, star |
+| `albedo_pl` | `1` | INPUT bond albedo from config: constant value (0 to 1) | `atmos_clim/wrapper.py` | always | atmos_clim, plot |
 | `bond_albedo` | `1` | OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 
 ### Atmospheric composition from outgassing

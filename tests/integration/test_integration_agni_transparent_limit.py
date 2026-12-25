@@ -39,12 +39,13 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.atmos_clim.agni import (
     activate_julia,
+    deallocate_atmos,
     init_agni_atmos,
     run_agni,
     update_agni_atmos,
 )
 from proteus.atmos_clim.common import get_spfile_path
-from proteus.star.wrapper import write_spectrum
+from proteus.star.wrapper import update_equilibrium_temperature, write_spectrum
 from proteus.utils.coupler import ZeroHelpfileRow
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
@@ -516,7 +517,6 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
 )
 def test_real_agni_grid_at_transparency_limit(tmp_path):
     """At 10 Pa the full grid reaches both boundaries. Only lower pressures collapse."""
-    from proteus.atmos_clim.agni import deallocate_atmos
 
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     dirs, cfg = runner.directories, runner.config
@@ -538,3 +538,75 @@ def test_real_agni_grid_at_transparency_limit(tmp_path):
                 assert column.pl[-1] == pytest.approx(1e5 * pressure, rel=1e-12)
         finally:
             deallocate_atmos(column)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE,
+    reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
+)
+def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
+    """AGNI absorbs `sigma * T_eqm**4` of starlight at the top of the atmosphere.
+
+    The star step writes `T_eqm` and AGNI scales the stellar beam on its own, both from
+    `orbit.zenith_angle` and `orbit.s0_factor`. A black surface under a transparent column
+    absorbs the whole beam, 1361 W m-2 at an albedo of 0.3.
+    """
+    angles = (0.0, 48.19, 54.74, 75.0)  # [deg]
+    absorbed, emitted = {}, {}
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        runner = _make_runner(tmpdir, spectral_file='greygas', surf_greyalbedo=0.0)
+        cfg, dirs = runner.config, runner.directories
+        cfg.atmos_clim.albedo_pl = 0.3
+        activate_julia(dirs, 0)
+
+        def solve(angle, s0_factor):
+            """Net downward starlight at the top in AGNI, and `sigma * T_eqm**4` [W m-2]."""
+            cfg.orbit.zenith_angle, cfg.orbit.s0_factor = angle, s0_factor
+            hf_row = _make_hf_row(300.0) | {'F_ins': 1361.0, 'albedo_pl': 0.3}
+            star_row = dict(hf_row)  # AGNI does not see this T_eqm
+            update_equilibrium_temperature(star_row, cfg)
+            atmos = init_agni_atmos(dirs, cfg, hf_row, '')
+            try:
+                atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
+                assert atmos.transparent
+                atmos, _ = run_agni(atmos, 1, dirs, cfg, hf_row, write_data=False)
+                return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(star_row['T_eqm'])
+            finally:
+                deallocate_atmos(atmos)
+
+        for s0 in (0.375, 0.25):
+            absorbed[s0], emitted[s0] = np.transpose([solve(a, s0) for a in angles])
+
+    for s0 in absorbed:
+        # The constant of PROTEUS is 2.4e-5 above CODATA.
+        np.testing.assert_allclose(emitted[s0], absorbed[s0], rtol=3e-5)
+        assert np.all(np.diff(absorbed[s0]) < 0.0)
+    # A quarter of 952.7 W m-2 for the planet mean; 357.3 W m-2 without the cosine.
+    assert absorbed[0.375][angles.index(48.19)] == pytest.approx(952.7 / 4, rel=1e-5)
+    assert absorbed[0.25][angles.index(54.74)] == pytest.approx(137.4955, rel=1e-5)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fine = np.linspace(0.0, 85.0, 86)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        for s0, marker in zip(absorbed, 'os', strict=True):
+            (line,) = ax.plot(
+                fine,
+                952.7 * s0 * np.cos(np.radians(fine)),
+                label=f'$\\cos$ law, s0_factor = {s0}',
+            )
+            style = dict(ls='none', color=line.get_color())
+            ax.plot(angles, absorbed[s0], marker, mfc='none', ms=10, label='AGNI', **style)
+            ax.plot(angles, emitted[s0], '.', label='$\\sigma T_\\mathrm{eqm}^4$', **style)
+        ax.set_xlabel('Zenith angle [deg]')
+        ax.set_ylabel('Absorbed stellar flux [W m$^{-2}$]')
+        ax.set_ylim(0.0, 400.0)
+        ax.legend(fontsize=8, loc='lower left')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'atmos_clim_agni_absorbed_starlight')
