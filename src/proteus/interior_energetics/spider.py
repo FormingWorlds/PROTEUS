@@ -1173,8 +1173,10 @@ def _try_spider(
 
 
 def _snapshots(dirs: dict) -> list[str]:
-    """Paths of the SPIDER JSON files, oldest first. SPIDER starts from the last one."""
-    return natural_sort(glob.glob(os.path.join(glob.escape(dirs['output/data']), '*.json')))
+    """Paths of the SPIDER JSON files, oldest first. SPIDER starts from the last one.
+    SPIDER names them after the model time, for example ``100.json``."""
+    pattern = os.path.join(glob.escape(dirs['output/data']), '[0-9]*.json')
+    return natural_sort(glob.glob(pattern))
 
 
 def _entropy_refusal(dirs: dict, config: Config) -> str | None:
@@ -1182,9 +1184,9 @@ def _entropy_refusal(dirs: dict, config: Config) -> str | None:
 
     SPIDER clamps its table lookups, so a node far outside the tables does not stop it. The
     limits come from the span of the P-S density tables of the run. A hot magma ocean is above
-    the melt table and stays valid up to 1 span above it. Cold rock stays valid down to 1/4 of
-    the span below the tables: from 300 K to 0 K, MgSiO3 can lose only 680 J/kg/K (its entropy
-    at 300 K from the coefficients of NASA CEA, after Chase 1998).
+    the melt table and stays valid up to 1 span above it. The lower limit is 1/4 of the span
+    below the tables, which leaves room for cold rock: from 300 K to 0 K, MgSiO3 loses
+    680 J/kg/K (its entropy at 300 K from the coefficients of NASA CEA, after Chase 1998).
 
     Parameters
     ----------
@@ -1209,7 +1211,8 @@ def _entropy_refusal(dirs: dict, config: Config) -> str | None:
         for phase in ('solid', 'melt')
     ]
     S_min, S_max = min(r[0] for r in ranges), max(r[1] for r in ranges)
-    lower, upper = S_min - 0.25 * (S_max - S_min), S_max + (S_max - S_min)
+    span = S_max - S_min
+    lower, upper = S_min - 0.25 * span, S_max + span
 
     state = MyJSON(snapshots[-1])
     S = np.concatenate([state.get_dict_values(['data', key]) for key in ('S_b', 'S_s')])
@@ -1218,10 +1221,11 @@ def _entropy_refusal(dirs: dict, config: Config) -> str | None:
     if excess[worst] <= 0:
         return None
     P_b, P_s = (state.get_dict_values(['data', f'pressure_{grid}']) for grid in 'bs')
+    pressure = np.concatenate([P_b, P_s])[worst]
     grid, node = ('basic', worst) if worst < len(P_b) else ('staggered', worst - len(P_b))
     return (
         f'SPIDER ended with an impossible entropy: {grid} node {node} at '
-        f'{np.concatenate([P_b, P_s])[worst]:.3e} Pa has {S[worst]:.1f} J/kg/K. The tables hold '
+        f'{pressure:.3e} Pa has {S[worst]:.1f} J/kg/K. The tables hold '
         f'{S_min:.1f} to {S_max:.1f} J/kg/K ({eos_dir}), and PROTEUS accepts '
         f'{lower:.1f} to {upper:.1f}.'
     )
@@ -1252,7 +1256,8 @@ def RunSPIDER(
 
     # snapshots at the start of the call, and the content of the newest, for the next attempt
     before = _snapshots(dirs)
-    start_content = Path(before[-1]).read_bytes() if before else None
+    start = Path(before[-1]) if before else None
+    start_content = start.read_bytes() if start else None
 
     # make attempts
     while not spider_success:
@@ -1283,11 +1288,11 @@ def RunSPIDER(
         else:
             # failure
             log.warning('Attempt %d failed' % attempts)
-            # a new snapshot, or a changed start, must not be the start of the next attempt
+            # the next attempt starts from the snapshot of this call, not from a new one
             for path in set(_snapshots(dirs)).difference(before):
                 os.remove(path)
-            if before and Path(before[-1]).read_bytes() != start_content:
-                Path(before[-1]).write_bytes(start_content)
+            if start:
+                start.write_bytes(start_content)
             if attempts >= max_attempts:
                 # give up
                 log.error('Giving up after %d attempts' % attempts)
