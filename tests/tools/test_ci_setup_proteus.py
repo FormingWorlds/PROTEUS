@@ -242,6 +242,8 @@ def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path)
     subprocess.run([*git, 'init', '-q', '-b', 'main'], check=True)
     subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'one'], check=True)
     subprocess.run([*git, 'branch', 'tl/x'], check=True)
-    for branch, code in (('tl/x', 0), ('x', 2), ('y', 2)):
+    for branch, code, found in (('tl/x', 0, ['refs/heads/tl/x']), ('x', 2, []), ('y', 2, [])):
         script = f'url={tmp_path} branch={branch}; {lookup}'
-        assert subprocess.run(['bash', '-c', script]).returncode == code, branch
+        out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+        assert out.returncode == code, branch
+        assert out.stdout.split()[1:] == found
