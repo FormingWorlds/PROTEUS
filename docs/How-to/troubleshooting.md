@@ -148,12 +148,13 @@ it reads the edge of the table there. PROTEUS checks every node after each SPIDE
 entropy that is
 
 - not a finite number,
-- below the lowest entropy of the density tables of the run, or
-- above their highest entropy by more than the full range of the tables.
+- below the lowest entropy of the density tables of the run by more than a quarter of their range, or
+- above their highest entropy by more than their full range.
 
-A state just above the melt table is accepted: SPIDER then uses the properties of the table edge.
-The tables that PROTEUS generates for a PALEOS mantle start at the entropy of solid rock at 300 K,
-so a SPIDER run with these tables stops when a node gets colder than that.
+A state just outside the tables is accepted, for example a hot magma ocean or a cold surface:
+SPIDER then uses the properties of the table edge. The lower limit lets all cold rock pass:
+MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range of the default
+tables is 830 J/kg/K.
 
 A refused state counts as a failed attempt. PROTEUS deletes its snapshot, restores the snapshot
 at the start of the call, and tries again with 0.3 times the time step and 5 times the

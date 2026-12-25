@@ -848,15 +848,10 @@ def _try_spider(
 
     # Initial condition
     if IC_INTERIOR == 2:
-        # get last JSON File
-        last_filename = natural_sort(
-            [os.path.basename(x) for x in glob.glob(dirs['output/data'] + '/*.json')]
-        )[-1]
-        last_filename = os.path.join(dirs['output/data'], last_filename)
         call_sequence.extend(
             [
                 '-ic_interior_filename',
-                str(last_filename),
+                _snapshots(dirs)[-1],
                 '-activate_poststep',
                 '-activate_rollback',
             ]
@@ -1177,24 +1172,22 @@ def _try_spider(
     return spider_succ
 
 
-def _newest_snapshot(dirs: dict) -> str | None:
-    """Path of the newest SPIDER JSON file, from which SPIDER starts; None without one."""
-    snapshots = natural_sort(glob.glob(os.path.join(dirs['output/data'], '*.json')))
-    return snapshots[-1] if snapshots else None
+def _snapshots(dirs: dict) -> list[str]:
+    """Paths of the SPIDER JSON files, oldest first. SPIDER starts from the last one."""
+    return natural_sort(glob.glob(os.path.join(glob.escape(dirs['output/data']), '*.json')))
 
 
-def _entropy_refusal(snapshot: str | None, dirs: dict, config: Config) -> str | None:
-    """Say which node of a SPIDER state has an impossible entropy.
+def _entropy_refusal(dirs: dict, config: Config) -> str | None:
+    """Say which node of the newest SPIDER state has an impossible entropy.
 
     SPIDER clamps its table lookups, so a node far outside the tables does not stop it. The
-    limits come from the P-S density tables of the run. The lower one is their lowest entropy.
-    The upper one is their highest entropy plus their span: a hot magma ocean is above the melt
-    table and stays valid, with properties held at the table edge.
+    limits come from the span of the P-S density tables of the run. A hot magma ocean is above
+    the melt table and stays valid up to 1 span above it. Cold rock stays valid down to 1/4 of
+    the span below the tables: from 300 K to 0 K, MgSiO3 can lose only 680 J/kg/K (its entropy
+    at 300 K from the coefficients of NASA CEA, after Chase 1998).
 
     Parameters
     ----------
-    snapshot : str or None
-        Path of the SPIDER JSON file with the state.
     dirs : dict
         Directories of the run.
     config : Config
@@ -1207,7 +1200,8 @@ def _entropy_refusal(snapshot: str | None, dirs: dict, config: Config) -> str | 
         [J/kg/K] and the limits. None for a valid state, for a run with
         ``interior_energetics.const_properties``, which has no tables, and without a snapshot.
     """
-    if snapshot is None or config.interior_energetics.const_properties:
+    snapshots = _snapshots(dirs)
+    if not snapshots or config.interior_energetics.const_properties:
         return None
     eos_dir = _resolve_spider_eos_dir(dirs, config)
     ranges = [
@@ -1215,11 +1209,11 @@ def _entropy_refusal(snapshot: str | None, dirs: dict, config: Config) -> str | 
         for phase in ('solid', 'melt')
     ]
     S_min, S_max = min(r[0] for r in ranges), max(r[1] for r in ranges)
-    upper = S_max + (S_max - S_min)
+    lower, upper = S_min - 0.25 * (S_max - S_min), S_max + (S_max - S_min)
 
-    state = MyJSON(snapshot)
+    state = MyJSON(snapshots[-1])
     S = np.concatenate([state.get_dict_values(['data', key]) for key in ('S_b', 'S_s')])
-    excess = np.where(np.isfinite(S), np.maximum(S_min - S, S - upper), np.inf)
+    excess = np.where(np.isfinite(S), np.maximum(lower - S, S - upper), np.inf)
     worst = int(np.argmax(excess))
     if excess[worst] <= 0:
         return None
@@ -1228,7 +1222,8 @@ def _entropy_refusal(snapshot: str | None, dirs: dict, config: Config) -> str | 
     return (
         f'SPIDER ended with an impossible entropy: {grid} node {node} at '
         f'{np.concatenate([P_b, P_s])[worst]:.3e} Pa has {S[worst]:.1f} J/kg/K. The tables hold '
-        f'{S_min:.1f} to {S_max:.1f} J/kg/K ({eos_dir}), and PROTEUS accepts up to {upper:.1f}.'
+        f'{S_min:.1f} to {S_max:.1f} J/kg/K ({eos_dir}), and PROTEUS accepts '
+        f'{lower:.1f} to {upper:.1f}.'
     )
 
 
@@ -1254,11 +1249,10 @@ def RunSPIDER(
     # tracking
     spider_success = False  # success?
     attempts = 0  # number of attempts so far
-    refusal = None  # why the last solution was refused
 
-    # state at the start of the call, to put back after a refused solution
-    start = _newest_snapshot(dirs)
-    start_content = Path(start).read_bytes() if start else None
+    # snapshots at the start of the call, and the content of the newest, for the next attempt
+    before = _snapshots(dirs)
+    start_content = Path(before[-1]).read_bytes() if before else None
 
     # make attempts
     while not spider_success:
@@ -1278,16 +1272,10 @@ def RunSPIDER(
             interior_o=interior_o,
         )
 
-        if spider_success:
-            newest = _newest_snapshot(dirs)
-            refusal = _entropy_refusal(newest, dirs, config)
-            if refusal:
-                log.warning(refusal)
-                # the retry starts from the newest file, which can have the name of the start
-                os.remove(newest)
-                if start:
-                    Path(start).write_bytes(start_content)
-                spider_success = False
+        refusal = _entropy_refusal(dirs, config) if spider_success else None
+        if refusal:
+            log.warning(refusal)
+            spider_success = False
 
         if spider_success:
             # success
@@ -1295,6 +1283,11 @@ def RunSPIDER(
         else:
             # failure
             log.warning('Attempt %d failed' % attempts)
+            # a new snapshot, or a changed start, must not be the start of the next attempt
+            for path in set(_snapshots(dirs)).difference(before):
+                os.remove(path)
+            if before and Path(before[-1]).read_bytes() != start_content:
+                Path(before[-1]).write_bytes(start_content)
             if attempts >= max_attempts:
                 # give up
                 log.error('Giving up after %d attempts' % attempts)

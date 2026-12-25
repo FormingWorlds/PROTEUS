@@ -45,7 +45,7 @@ def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
         S_b[node] = S
         snapshot = Path(dirs['output/data'], '120.json')
         _write_entropy_snapshot(snapshot, S_b, [S_min + 0.5 * span] * 10)
-        refusal = _entropy_refusal(str(snapshot), dirs, config)
+        refusal = _entropy_refusal(dirs, config)
 
     if lower < S < upper:
         assert refusal is None
