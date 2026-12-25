@@ -204,6 +204,33 @@ def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, ove
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'generator, held',
+    [
+        ('_gen=26-12-10-aaaaaaaaaaaa', 'paleos'),
+        ('_gen=26-9-28-aaaaaaaaaaaa', 'paleos'),
+        ('_gen=26-12-11-aaaaaaaaaaaa', 'debye893'),
+        ('_gen=27-1-2-aaaaaaaaaaaa', 'debye893'),
+        ('_gen=26-12-10-post1-dev9-g0123456-aaaaaaaaaaaa', 'paleos'),
+        ('_gen=unknown-aaaaaaaaaaaa', 'paleos'),
+        ('', 'paleos'),
+    ],
+)
+def test_resume_of_an_unnamed_entropy_follows_the_zalmoxis_release_of_the_tables(
+    tmp_path, overlay, generator, held
+):
+    """A PROTEUS that does not choose an entropy leaves Zalmoxis on its default: the file entropy
+    up to release 26.12.10, the shift in every later one. A resume stays on it, whatever the
+    config names."""
+    run_eos = tmp_path / 'data' / 'spider_eos'
+    _seed_tables(run_eos, MAIN_KEY + generator)
+    for option in ('debye893', 'paleos'):
+        assert brg.select_brg_entropy(_config(option, resume=True), str(tmp_path)) == held
+    assert overlay.calls == [held, held]
+    brg.check_table_brg_entropy(str(run_eos))
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('config_option, warns', [('paleos', True), ('debye893', False)])
 def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, warns, caplog):
     """Tables of the shift in the shared cache keep a resumed run on the shift; a warning comes
@@ -364,31 +391,53 @@ def test_the_missing_module_is_reported_as_none(monkeypatch):
     assert brg.selected_brg_entropy() == brg.AS_IN_FILE
 
 
-def test_the_cache_key_names_the_shift_and_leaves_the_file_entropy_unnamed():
-    """``debye893`` adds one part before the generator; ``paleos`` gives the key without it, so
-    tables of the PALEOS entropy keep their key."""
+def test_the_cache_key_names_the_entropy_of_the_tables():
+    """Each option adds its name before the generator, so the 2 table sets have different keys;
+    without an option, as with a Zalmoxis that has none, the key has no such part."""
     settings = dict(
         P_max=350e9, nP=8, nS=8, mzf=0.8, layout='unified', mantle_eos='PALEOS:MgSiO3',
         eos_file='eos.dat', solid_eos=None, liquid_eos=None, generator='26.12.10-aaaaaaaaaaaa',
     )  # fmt: skip
     plain = zmod._ps_cache_key(**settings)
-    assert zmod._ps_cache_key(**settings, brg_entropy='paleos') == plain and '_brg' not in plain
-    shifted = zmod._ps_cache_key(**settings, brg_entropy='debye893')
-    assert shifted == plain.replace('_gen=', '_brg=debye893_gen=')
+    assert '_brg' not in plain
+    for option in ('paleos', 'debye893'):
+        named = zmod._ps_cache_key(**settings, brg_entropy=option)
+        assert named == plain.replace('_gen=', f'_brg={option}_gen=')
 
 
 def test_the_table_request_reads_the_option_of_the_process(tmp_path, monkeypatch, overlay):
-    """The key of a table request follows the option that the process uses, not the config."""
+    """The key of a table request names the option that the process uses, not the config. With a
+    Zalmoxis without the option it names none."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     marker = tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt'
     marker.parent.mkdir(parents=True)
     written = {}
-    for option in ('debye893', 'paleos'):
-        overlay.set_brg_entropy(option)
+    for option in ('debye893', 'paleos', None):
+        if option is None:
+            monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
+        else:
+            overlay.set_brg_entropy(option)
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-        written[option] = marker.read_text()
-    assert '_brg' not in written['paleos']
-    assert written['debye893'] == written['paleos'].replace('_gen=', '_brg=debye893_gen=')
+        written[option] = marker.read_text().partition('_gen=')[0]
+    assert '_brg' not in written[None]
+    assert written['paleos'] == written[None] + '_brg=paleos'
+    assert written['debye893'] == written[None] + '_brg=debye893'
+
+
+@pytest.mark.parametrize('settings_changed', [False, True])
+def test_the_resume_warning_of_a_key_without_the_entropy_names_the_real_change(
+    tmp_path, caplog, settings_changed
+):
+    """Kept tables whose key does not name the entropy differ from the present key only in the
+    generator: the warning says so, and names the settings only when one of them changed."""
+    now = MAIN_KEY.replace('_nS=8', '_nS=9') if settings_changed else MAIN_KEY
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        zmod._report_kept_ps_tables(
+            'folder', MAIN_KEY + MAIN_GEN, lambda: f'{now}_brg=paleos_gen=27-1-2-bbbbbbbbbbbb'
+        )
+    assert len(caplog.records) == 1
+    assert ('ignores the changed settings' in caplog.text) is settings_changed
+    assert ('ignores the new table generator' in caplog.text) is not settings_changed
 
 
 def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch):
