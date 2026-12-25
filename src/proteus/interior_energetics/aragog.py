@@ -58,6 +58,7 @@ from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
+from proteus.orbit.heat import plan_heat
 from proteus.interior_energetics.wrapper import get_core_density, get_core_heatcap
 from proteus.utils.constants import radnuc_data, secs_per_year
 from proteus.utils.data import (
@@ -815,7 +816,7 @@ class AragogRunner:
             interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
 
-        self._config = config
+        self._config, self._dirs = config, dirs
 
         # Diffrax direct-JAX integration is research-only (autodiff
         # development). It is NOT exposed in the user-facing schema; flip
@@ -2706,10 +2707,10 @@ class AragogRunner:
         Parameters
         ----------
         hf_row : dict
-            Current helpfile row (for logging context).
+            Helpfile row at the start of the step.
         interior_o : Interior_t
-            Interior state object; its EOS tables are refreshed and its step
-            progress is tracked.
+            Interior state object; its EOS tables are refreshed, its step
+            progress is tracked, and each attempt plans its tidal heat.
         S0_entry : np.ndarray, optional
             State vector of the solver at the start of the call; the solver's
             ``_S0`` when not given.
@@ -2833,6 +2834,9 @@ class AragogRunner:
             # and drives the exhaustion check below.
             for attempt in range(1, max_attempts_stiff + 1):
                 exit_if_stopped()
+                dt_current = float(solver.parameters.solver.end_time) - t_start
+                if interior_o.tides_o is not None:
+                    plan_heat(dt_current, hf_row, self._config, self._dirs, interior_o)
                 _t0 = time.perf_counter()
                 try:
                     solver.solve()
@@ -2848,10 +2852,7 @@ class AragogRunner:
                         )
                         raise
                     other_seen += 1
-                    dt_new = min(
-                        dt_requested * (0.5**other_seen),
-                        float(solver.parameters.solver.end_time) - t_start,
-                    )
+                    dt_new = min(dt_requested * (0.5**other_seen), dt_current)
                     log.warning(
                         'Aragog attempt %d/%d left the EOS tables at an accepted state (%s). '
                         'Retrying with dt=%.3e yr.',
@@ -3009,9 +3010,8 @@ class AragogRunner:
                         f'after {attempt} attempts at t={hf_row.get("Time", 0.0):.3e} yr'
                     )
 
-                # dt of the attempt that just failed. A retry must never run
-                # coarser than it, so clamp the scheduled dt below.
-                dt_current = float(solver.parameters.solver.end_time) - t_start
+                # A retry must never run coarser than the attempt that just
+                # failed (dt_current), so clamp the scheduled dt below.
                 if is_too_much_work:
                     # Stiffness recovery, indexed by stiff_seen so it climbs
                     # from rung 1 whenever stiffness first appears. Raise the

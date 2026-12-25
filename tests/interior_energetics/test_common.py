@@ -18,6 +18,7 @@ Functions tested:
 - melt_fraction_linear(): Linear-in-temperature melt fraction, clipped to [0, 1]
 - solidification_radius(): Position of the crystallisation front
 - d_solidification_radius_dT(): Front migration rate with temperature
+- Interior_t.write_tides(), resume_tides(): Tidal heating over a stop of the run
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ from proteus.interior_energetics.common import (
     melt_fraction_linear,
     solidification_radius,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 # Each test patches FWL_DATA and the import-time constant proteus.utils.data.FWL_DATA_DIR,
 # so no table read falls through to the real multi-gigabyte EOS data.
@@ -390,49 +395,95 @@ def test_get_file_tides_returns_expected_subpath(tmp_path):
     assert str(tmp_path) in out
 
 
+LAYER = st.tuples(
+    st.floats(0, 1), st.floats(0, 1e-3), st.floats(0, 1e25)
+)  # melt fraction, tidal heating [W/kg], mass [kg]
+
+
 @pytest.mark.physics_invariant
-def test_write_tides_then_resume_roundtrip_preserves_arrays(tmp_path):
-    """write_tides + resume_tides is a roundtrip on a resolved interior.
+def test_write_tides_then_resume_keeps_each_bit(tmp_path):
+    """A restart heats the mantle with the numbers of the run that stopped, so the power of
+    the tide, the sum of heating times mass, is the same number too."""
+    (tmp_path / 'data').mkdir()
 
-    Physical positivity / boundedness invariant: melt fractions in [0, 1].
-    """
-    interior = Interior_t(5)  # nlev_b=5 -> nlev_s=4 (resolved interior)
-    interior.phi = np.array([0.1, 0.5, 0.7, 0.9])
-    interior.tides = np.array([1.0e-6, 2.0e-5, 3.0e-4, 4.0e-3])
+    @settings(max_examples=60, deadline=None)
+    @given(layers=st.lists(LAYER, min_size=1, max_size=6))
+    @example(layers=[(1 / 3, 1.2345678901234567e-7, 1e24 / 3)])
+    def check(layers):
+        run, restarted = (Interior_t(len(layers) + 1) for _ in range(2))
+        run.phi, run.tides, run.mass = np.array(layers).T
+        run.write_tides(str(tmp_path))
+        # SPIDER takes the number of layers from line 1 and skips 2 more lines
+        lines = (tmp_path / 'data' / 'tides_recent.dat').read_text().splitlines()
+        assert lines[0] == f'# 3 {len(layers)}'
+        assert [line[0] == '#' for line in lines] == [True] * 3 + [False] * len(layers)
+        restarted.resume_tides(str(tmp_path))
+        for key in ('phi', 'tides', 'mass'):
+            assert getattr(restarted, key).tobytes() == getattr(run, key).tobytes(), key
 
+    check()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('layer', [-1e-12, -np.inf, np.nan, np.inf])
+def test_write_tides_refuses_heat_that_cools_a_layer(tmp_path, layer):
+    """A tide only dissipates. SPIDER and a restart read the file, so the last valid one stays
+    when a layer has a negative or unlimited heat, also when the total is positive."""
+    interior = Interior_t(4)
+    interior.tides = np.array([0.0, 2e-8, 2e-8])
     (tmp_path / 'data').mkdir()
     interior.write_tides(str(tmp_path))
-
-    interior2 = Interior_t(5)
-    interior2.resume_tides(str(tmp_path))
-
-    np.testing.assert_allclose(interior2.phi, interior.phi, rtol=1e-6)
-    np.testing.assert_allclose(interior2.tides, interior.tides, rtol=1e-6)
-    # Boundedness invariant: melt fractions stayed in [0, 1].
-    assert np.all((interior2.phi >= 0.0) & (interior2.phi <= 1.0))
-    # Tidal heating rates non-negative.
-    assert np.all(interior2.tides >= 0.0)
+    interior.tides[0] = layer
+    with pytest.raises(ValueError, match='Tidal heating'):
+        interior.write_tides(str(tmp_path))
+    restarted = Interior_t(4)
+    restarted.resume_tides(str(tmp_path))
+    np.testing.assert_allclose(restarted.tides, [0.0, 2e-8, 2e-8], rtol=1e-6)
 
 
-def test_write_tides_then_resume_dummy_interior_one_layer(tmp_path):
-    """The nlev_s = 1 branch in resume_tides handles a single-layer dummy
-    interior; the resolved branch would index a 1-D array as 2-D and fail.
-    """
-    interior = Interior_t(2)  # nlev_b=2 -> nlev_s=1 (dummy interior)
-    interior.phi = np.array([0.42])
-    interior.tides = np.array([7.5e-5])
+def test_resume_tides_reads_a_file_without_masses(tmp_path):
+    """The file of an older run holds the melt fraction and the heating only."""
     (tmp_path / 'data').mkdir()
-    interior.write_tides(str(tmp_path))
+    text = '# 3 2\n# Melt fraction, Tidal heating [W/kg]\n# 1.0 1.0\n0.4 1e-9 \n0.7 3e-9 \n'
+    (tmp_path / 'data' / 'tides_recent.dat').write_text(text)
+    interior = Interior_t(3)
+    interior.resume_tides(str(tmp_path))
+    np.testing.assert_array_equal(interior.phi, [0.4, 0.7])
+    np.testing.assert_array_equal(interior.tides, [1e-9, 3e-9])
+    np.testing.assert_array_equal(interior.mass, [0, 0])
 
-    interior2 = Interior_t(2)
-    interior2.resume_tides(str(tmp_path))
-    assert interior2.phi[0] == pytest.approx(0.42, rel=1e-6)
-    # Discrimination: the array shape is preserved (length 1 dummy-interior
-    # signature) and the value matches; a regression that took the resolved
-    # branch on a 1-D file would have raised IndexError.
-    assert interior2.phi.shape == (1,)
-    assert interior2.tides.shape == (1,)
-    assert interior2.tides[0] == pytest.approx(7.5e-5, rel=1e-6)
+
+def test_failed_write_of_the_tides_leaves_the_last_file(tmp_path, monkeypatch):
+    """A run that ends within the write leaves the complete file of the step before."""
+    (tmp_path / 'data').mkdir()
+    interior, restarted = Interior_t(3), Interior_t(3)
+    interior.tides = np.array([1e-9, 3e-9])
+    interior.write_tides(str(tmp_path))
+    interior.phi = np.array([0.5, 'killed'], dtype=object)
+    with pytest.raises((TypeError, ValueError)):
+        interior.write_tides(str(tmp_path))
+    restarted.resume_tides(str(tmp_path))
+    np.testing.assert_array_equal(restarted.tides, [1e-9, 3e-9])
+    assert [path.name for path in (tmp_path / 'data').iterdir()] == ['tides_recent.dat']
+
+
+@pytest.mark.parametrize('layers', [1, 3])
+def test_resume_tides_refuses_a_cut_file(tmp_path, layers):
+    """A file that lost its end, at any byte, stops the restart and leaves the arrays."""
+    (tmp_path / 'data').mkdir()
+    run, restarted = Interior_t(layers + 1), Interior_t(layers + 1)
+    run.phi, run.tides, run.mass = (np.linspace(x, 2 * x, layers) for x in (0.3, 1e-9, 1e24))
+    run.write_tides(str(tmp_path))
+    file = tmp_path / 'data' / 'tides_recent.dat'
+    whole = file.read_bytes()
+    for cut in range(len(whole)):
+        file.write_bytes(whole[:cut])
+        with pytest.raises(ValueError, match='tides_recent.dat'):
+            restarted.resume_tides(str(tmp_path))
+        assert not restarted.tides.any()
+    file.write_bytes(whole)
+    restarted.resume_tides(str(tmp_path))
+    np.testing.assert_array_equal(restarted.tides, run.tides)
 
 
 def test_resume_tides_missing_file_emits_warning_and_does_not_mutate_state(tmp_path, caplog):
@@ -598,23 +649,16 @@ def test_write_structure_stale_swallows_oserror_without_propagating(
     )
 
 
-def test_resume_tides_length_mismatch_logs_error_but_does_not_raise(tmp_path, caplog):
-    """Writing nlev_s=3 data then resuming with nlev_s=4 logs an error
-    but leaves the call free of exceptions (best-effort resume)."""
-    interior_write = Interior_t(4)  # nlev_b=4 -> nlev_s=3
-    interior_write.phi = np.array([0.1, 0.2, 0.3])
-    interior_write.tides = np.array([1e-6, 2e-6, 3e-6])
+def test_resume_tides_refuses_another_number_of_layers(tmp_path):
+    """The heating of 3 layers cannot go to a mantle of 4 layers or 2 layers."""
+    run = Interior_t(4)
     (tmp_path / 'data').mkdir()
-    interior_write.write_tides(str(tmp_path))
-
-    interior_read = Interior_t(5)  # nlev_b=5 -> nlev_s=4 (mismatched)
-    with caplog.at_level('ERROR', logger='fwl.proteus.interior_energetics.common'):
-        interior_read.resume_tides(str(tmp_path))
-    assert any('Array length mismatch' in r.message for r in caplog.records)
-    # The shorter array was loaded as-is; the mismatch surfaced via the
-    # log error rather than via an in-band exception.
-    assert interior_read.phi.shape == (3,)
-    assert interior_read.tides.shape == (3,)
+    run.write_tides(str(tmp_path))
+    for edges in (5, 3):
+        interior = Interior_t(edges)
+        with pytest.raises(ValueError, match=f'3 layers.*{edges - 1}'):
+            interior.resume_tides(str(tmp_path))
+        assert interior.tides.shape == (edges - 1,)
 
 
 # ============================================================================

@@ -275,6 +275,88 @@ def _patch_identity_conversions(monkeypatch, obliqua_mod):
 
 
 # ---------------------------------------------------------------------------
+# run_love_spectrum: the Love number over a range of frequencies.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.physics_invariant
+def test_love_spectrum_covers_the_range_and_leaves_the_heating(monkeypatch, tmp_path):
+    """One Obliqua call samples degree 2 from the lowest to the highest frequency. The result
+    comes back with increasing frequency, and the heating of the interior stays."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    interior_o = _make_interior_t(3)
+    interior_o.tides[:] = 4e-9
+    hf_row = {
+        'Time': 10.0,
+        'axial_period': 2.0e5,
+        'orbital_period': 8.0e5,
+        'eccentricity': 0.1,
+        'semimajorax': 1.5e10,
+        'M_star': 2.0e30,
+        'core_density': 1.1e4,
+    }
+    # Obliqua returns the shortest period, the highest frequency, first
+    fake_jl = _make_fake_jl(
+        power_prf=np.full(3, 7.0),
+        power_blk=1.0,
+        nmk=[(2, 2, 1)] * 3,
+        sigma=[1e-4, 1e-8, 1e-12],
+        lnk=[0.3 - 0.01j, 0.5 - 0.2j, 0.9 - 0.05j],
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+
+    sigma, love = obliqua_mod.run_love_spectrum(
+        hf_row,
+        {'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o,
+        _make_config(module='aragog', perturber='star', star_planet_model='sp1d'),
+        1e-12,
+        1e-4,
+        3,
+    )
+
+    np.testing.assert_array_equal(sigma, [1e-12, 1e-8, 1e-4])
+    np.testing.assert_array_equal(love, [0.9 - 0.05j, 0.5 - 0.2j, 0.3 - 0.01j])
+    np.testing.assert_array_equal(interior_o.tides, np.full(3, 4e-9))
+    arguments = fake_jl.Obliqua.run_tides.call_args[0]
+    np.testing.assert_allclose(
+        arguments[:5], [2 * np.pi / 8.0e5, 2 * np.pi / 2.0e5, 0.1, 1.5e10, 2.0e30]
+    )
+    options = arguments[-1]['orbit']['obliqua']
+    assert (options['spectrum'], options['n'], options['m']) == ('full', [2], [2])
+    assert options['N_sigma'] == 3
+    # Periods in kyr give back the requested range in rad/s
+    periods = 10 ** np.array([options['p_max'], options['p_min']]) * 3.15576e10
+    np.testing.assert_allclose(2 * np.pi / periods, [1e-12, 1e-4], rtol=1e-12)
+
+
+def test_love_spectrum_stops_when_obliqua_fails(monkeypatch, tmp_path):
+    """A Julia error during the spectrum writes status 26 and stops the run."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    class FakeJuliaError(Exception):
+        """Stand-in for the exception of juliacall."""
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    monkeypatch.setattr(obliqua_mod.juliacall, 'JuliaError', FakeJuliaError)
+    status = MagicMock()
+    monkeypatch.setattr(obliqua_mod, 'UpdateStatusfile', status)
+    fake_jl = _make_fake_jl(None, None, None, None, None)
+    fake_jl.Obliqua.run_tides.side_effect = FakeJuliaError('singular matrix')
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    hf_row = dict.fromkeys(('axial_period', 'orbital_period'), 8e5)
+    hf_row |= {'Time': 1.0, 'eccentricity': 0.1, 'semimajorax': 1.5e10, 'M_star': 2e30}
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    with pytest.raises(RuntimeError, match='Obliqua'):
+        obliqua_mod.run_love_spectrum(
+            hf_row, dirs, _make_interior_t(3), _make_config('aragog', 'star'), 1e-9, 1e-5, 4
+        )
+    status.assert_called_once_with(dirs, 26)
+
+
+# ---------------------------------------------------------------------------
 # run_obliqua: spectrum selection (sp0d -> legacy, else adaptive).
 # ---------------------------------------------------------------------------
 
@@ -2320,3 +2402,351 @@ def test_high_eccentricity_needs_both_orders_without_evection_padding(monkeypatc
     config.orbit.planet_satellite_model = 'ps0d'
     row['eccentricity_sat'] = 0.95
     assert _padded_obliqua_k_range(row, interior, tides, config) == ('none', 'none')
+
+
+def _run_synchronous_star_tide(monkeypatch, tmp_path, model, modes, sigma, response):
+    """Return the mean and the stored Love numbers of ``run_obliqua`` for a faked response."""
+    from proteus.orbit import obliqua
+
+    _patch_identity_conversions(monkeypatch, obliqua)
+    row = dict(
+        Time=0.0,
+        axial_period=86400.0,
+        orbital_period=86400.0,
+        eccentricity=0.1,
+        semimajorax=3e9,
+        M_star=2e30,
+    )
+    jl = _make_fake_jl(np.full(3, 1e-7), 1.0, modes, sigma, response)
+    monkeypatch.setattr(obliqua, 'jl', jl)
+    tides = Tides_t()
+    mean = obliqua.run_obliqua(
+        row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=_make_interior_t(3),
+        tides_o=tides,
+        config=_make_config(module='aragog', perturber='star', star_planet_model=model),
+    )
+    return mean, tides.get('planet', 'star').LNk
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('model', ['sp0d', 'sp1d'])
+def test_solid_star_static_modes(monkeypatch, tmp_path, model):
+    """The synchronous solid has no static dissipation, even at a spin resonance."""
+    freq = 2 * np.pi / 86400.0
+    # Mode, forcing frequency (rad/s), supplied and stored Love numbers.
+    cases = [
+        ((2, 0, 1), -freq, 0.36 + 0.005j, 0.36 + 0.005j),
+        ((2, 2, 1), freq, 0.36 - 0.005j, 0.36 - 0.005j),
+        ((2, 2, 3), -freq, 0.36 + 0.005j, 0.36 + 0.005j),
+    ]
+    if model == 'sp1d':
+        missing = complex(np.nan, np.nan)
+        cases += [
+            ((1, 0, 0), 0.0, missing, 0j),
+            ((2, 0, 0), 0.0, missing, 1.5 + 0j),
+            ((2, 2, 2), -0.0, missing, 1.5 + 0j),
+            ((3, 0, 0), 0.0, missing, 0.75 + 0j),
+            ((3, 2, 2), 0.0, complex(np.inf, 0.1), 0.75 + 0j),
+            ((4, 2, 2), 0.0, 0.8 + 0.1j, 0.8 + 0j),
+            ((2, 2, 4), -1e-30, 0.25 + 0.02j, 0.25 + 0.02j),
+        ]
+    modes, sigma, response, expected = zip(*cases, strict=True)
+    raw = np.array(response)
+    raw.flags.writeable = False
+    mean, stored = _run_synchronous_star_tide(monkeypatch, tmp_path, model, modes, sigma, raw)
+    np.testing.assert_array_equal(stored, expected)
+    assert mean == pytest.approx(-np.mean(np.abs(np.imag(expected))))
+
+
+@pytest.mark.physics_invariant
+def test_missing_response_at_nonzero_frequency_stays_missing(monkeypatch, tmp_path):
+    """Only a static mode gets a placeholder; a failed tidal response stays visible."""
+    missing = np.full(2, complex(np.nan, np.nan))
+    mean, stored = _run_synchronous_star_tide(
+        monkeypatch, tmp_path, 'sp1d', [(2, 0, 0), (2, 2, 1)], [0.0, 1e-30], missing
+    )
+    # numpy counts 1.5 + nan*j as nan, so compare the two parts on their own
+    np.testing.assert_array_equal(stored.real, [1.5, np.nan])
+    np.testing.assert_array_equal(stored.imag, [0.0, np.nan])
+    assert np.isnan(mean)
+
+
+@pytest.fixture
+def _high_k_range_table(monkeypatch):
+    """Build the harmonic ranges only at the grid nodes that the tests above 0.9 use."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(np.array([0.9, 0.92, 0.95]))
+
+
+def _tidal_call(monkeypatch, folder, model, nmk=((2, 0, 1),), **orbit_state):
+    """Prepare one Obliqua call for an orbit model and return its config, a runner and the tides."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    star = model == 'sp1d'
+    config = _make_config('dummy', 'star' if star else 'satellite', model if star else None)
+    config.orbit.planet_satellite_model = None if star else model
+    row = dict(
+        Time=10.0,
+        axial_period=8.64e4,
+        orbital_period=2.8e6,
+        semimajorax=3.0e10,
+        M_star=2.0e30,
+        orbital_period_sat=2.4e6,
+        semimajorax_sat=3.8e8,
+        M_sat=7.3e22,
+    )
+    row.update(orbit_state)
+    fake = _make_fake_jl(
+        np.array([0.0, 5e-7]), 1.0, list(nmk), [1e-6] * len(nmk), [0.01 - 0.02j] * len(nmk)
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake)
+    tides = Tides_t()
+    dirs = {'output/data': str(folder), 'output': str(folder)}
+
+    def run():
+        """Return the harmonic limits that Obliqua received."""
+        obliqua_mod.run_obliqua(row, dirs, _make_interior_t(3), tides, config)
+        options = fake.Obliqua.run_tides.call_args[0][-1]['orbit']['obliqua']
+        return options['s_min'], options['s_max']
+
+    return config, run, tides
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'eccentricity,expected',
+    [
+        (0.9, ('none', 'none')),
+        (np.nextafter(0.9, 1), (-485, 664)),
+        (0.92, (-485, 664)),
+        (0.95, (-1062, 1432)),
+        # The orbit step reports an orbit outside the grid, not the tidal call.
+        (np.nextafter(0.95, 1), ('none', 'none')),
+    ],
+)
+def test_star_orbit_requests_the_harmonics_of_the_orbit_step(
+    monkeypatch, tmp_path, _high_k_range_table, eccentricity, expected
+):
+    """Above 0.9 each sp1d call asks Obliqua for all harmonics that the orbit step sums."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=eccentricity, eccentricity_sat=0.0
+    )
+    assert run() == expected
+    # Without a harmonic sum the star orbit keeps the range of Obliqua.
+    for other in (None, 'sp0d'):
+        config.orbit.star_planet_model = other
+        assert run() == ('none', 'none')
+
+
+@pytest.mark.physics_invariant
+def test_star_bounds_of_the_user_only_widen_the_range(_high_k_range_table):
+    """No integer bound removes a required harmonic, and none changes below the threshold."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.orbit.hansen import kmin_kmax_for_e
+    from proteus.orbit.obliqua import _star_k_range
+
+    config = _make_config('dummy', 'star', 'sp1d')
+    options = config.orbit.obliqua
+    bound = st.one_of(st.just('none'), st.integers(-3000, 3000))
+    either_side = st.one_of(st.floats(0.0, 0.9), st.floats(0.9, 0.95, exclude_min=True))
+
+    @settings(max_examples=60, deadline=None)
+    @example(0.92, 0, 0)
+    @example(0.92, -3000, 3000)
+    @given(either_side, bound, bound)
+    def check(eccentricity, low, high):
+        """Compare the request with the table and with the bounds of the user."""
+        options.k_min, options.k_max = low, high
+        requested = _star_k_range({'eccentricity': eccentricity}, config)
+        assert (options.k_min, options.k_max) == (low, high)
+        if eccentricity <= 0.9:
+            assert requested == (low, high)
+            return
+        need = kmin_kmax_for_e(eccentricity)
+        assert requested[0] == (need[0] if low == 'none' else min(low, need[0]))
+        assert requested[1] == (need[1] if high == 'none' else max(high, need[1]))
+        assert all(type(k) is int for k in requested)
+
+    check()
+
+
+@pytest.mark.parametrize(
+    'bounds,expected',
+    [
+        ((0, 0), (-485, 664)),
+        ((-3000, 3000), (-3000, 3000)),
+        ((-3000, 'none'), (-3000, 664)),
+    ],
+)
+def test_integer_bounds_only_widen_a_star_call(
+    monkeypatch, tmp_path, _high_k_range_table, bounds, expected
+):
+    """Above 0.9 Obliqua receives the wider of the configured and the required range."""
+    config, run, _ = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', eccentricity=0.92, eccentricity_sat=0.95
+    )
+    options = config.orbit.obliqua
+    options.k_min, options.k_max = bounds
+    assert run() == expected
+    assert (options.k_min, options.k_max) == bounds
+
+
+@pytest.mark.parametrize('model', ['sp1d', 'ps1d', 'ps1d_evec'])
+@pytest.mark.parametrize('eccentricity', [0.0, 0.42, 0.9])
+@pytest.mark.parametrize('bounds', [('none', 'none'), (-7, 'none'), (-20, 35)])
+def test_orbits_through_090_keep_the_configured_range(
+    monkeypatch, tmp_path, model, eccentricity, bounds
+):
+    """Through 0.9 every orbit model passes the bounds of the config to Obliqua unchanged.
+
+    The other orbit has a high eccentricity, so a mixed-up field changes the request.
+    The harmonic table must stay unused: its construction alone takes seconds.
+    """
+    from proteus.orbit import hansen
+
+    def unexpected(*args, **kwargs):
+        """Fail if a call through 0.9 needs the table."""
+        raise AssertionError('the harmonic table was read')
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, 'init_k_range_table', unexpected)
+    star = model == 'sp1d'
+    config, run, tides = _tidal_call(
+        monkeypatch,
+        tmp_path,
+        model,
+        eccentricity=eccentricity if star else 0.95,
+        eccentricity_sat=0.95 if star else eccentricity,
+    )
+    config.orbit.obliqua.k_min, config.orbit.obliqua.k_max = bounds
+    assert run() == bounds
+    assert tides.get('planet', 'star' if star else 'satellite').nmk.tolist() == [[2, 0, 1]]
+
+
+def test_short_star_spectrum_gives_one_warning(
+    monkeypatch, tmp_path, caplog, _high_k_range_table
+):
+    """A response without 1 requested harmonic is stored, and the log says so 1 time."""
+    modes = [(2, 0, k) for k in range(665)] + [(2, 2, k) for k in range(-485, 665)]
+    modes.remove((2, 2, -300))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    # Order 2 needs k = -258 to 664 at this eccentricity, so the spectrum is complete.
+    assert not caplog.messages and not tides.short_response_warned
+    modes.remove((2, 2, -121))
+    _, run, tides = _tidal_call(
+        monkeypatch, tmp_path, 'sp1d', modes, eccentricity=0.92, eccentricity_sat=0.0
+    )
+    run()
+    run()
+    assert len(caplog.messages) == 1
+    text = caplog.messages[0]
+    assert '0.92' in text and '-485' in text and '664' in text and str(len(modes)) in text
+    np.testing.assert_array_equal(tides.get('planet', 'star').nmk, modes)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_star_range_holds_the_power_of_a_constant_time_lag(monkeypatch, validation_plot):
+    """The request holds the harmonics of the step and all but a millionth of the tidal power.
+
+    Correia & Laskar (2010), Eqs. 39, 41, 42, 46 and 48 with the energy balance of their
+    Sect. 3.2.3, give the power of a planet with a constant time lag without a sum over
+    harmonics: K n**2 (f3 - 2 f2 w + f1 w**2) for the spin w in units of the mean motion n.
+    The range that Obliqua selects by itself fails both conditions at every eccentricity.
+    """
+    from pathlib import Path
+
+    from proteus.orbit import hansen
+    from proteus.orbit.obliqua import _star_k_range
+
+    path = Path(__file__).parents[1] / 'validation/data/obliqua_harmonics/limits.csv'
+    data = np.loadtxt(path, delimiter=',', skiprows=5)
+    zonal, sectoral = (data[data[:, 1] == m] for m in (0, 2))
+    e = zonal[:, 0]
+    assert np.array_equal(e, sectoral[:, 0])
+    assert e.min() > 0.9 and e.max() == hansen.HANSEN_LIMIT
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    hansen.init_k_range_table(hansen._FULL_GRID[hansen._FULL_GRID >= 0.9])
+    config = _make_config('aragog', 'star', 'sp1d')
+    requested = np.array([_star_k_range({'eccentricity': x}, config) for x in e])
+    assert (requested[:, 0] < sectoral[:, 2]).all()
+    assert (requested[:, 1] > np.maximum(zonal[:, 3], sectoral[:, 3])).all()
+
+    share = {}
+    for i, x in enumerate(e):
+        q = 1 - x**2
+        f1 = (1 + 3 * x**2 + 3 / 8 * x**4) / q**4.5
+        f2 = (1 + 15 / 2 * x**2 + 45 / 8 * x**4 + 5 / 16 * x**6) / q**6
+        f3 = (1 + 31 / 2 * x**2 + 255 / 8 * x**4 + 185 / 16 * x**6 + 25 / 64 * x**8) / q**7.5
+        k0, x0 = hansen._resolved_spectrum(-3, 0, x)
+        k2, x2 = hansen._resolved_spectrum(-3, 2, x)
+        # Highest index of order 0, then the lowest and the highest index of order 2
+        ranges = {
+            'PROTEUS': (requested[i, 1], *requested[i]),
+            'Obliqua': (zonal[i, 3], *sectoral[i, 2:]),
+        }
+        for name, (top, low, high) in ranges.items():
+            nmk = [(2, 0, k) for k in range(int(top) + 1)]
+            nmk += [(2, 2, k) for k in range(int(low), int(high) + 1)]
+            held = hansen.response_covers(x, np.array(nmk), [0, 2])
+            assert held is (name == 'PROTEUS')
+        for spin, w in (('synchronous', 1.0), ('equilibrium', f2 / f1)):
+            order0, order2 = (k0 * x0) ** 2 / 12, ((2 * w - k2) * x2) ** 2 / 4
+            power = f3 - 2 * f2 * w + f1 * w**2
+            assert order0.sum() + order2.sum() == pytest.approx(power, rel=1e-13)
+            for name, (top, low, high) in ranges.items():
+                left = order0[abs(k0) > top].sum() + order2[(k2 < low) | (k2 > high)].sum()
+                share.setdefault((name, spin), []).append(left / power)
+    for (name, spin), values in share.items():
+        if name == 'PROTEUS':
+            assert max(values) < 1e-6
+        else:
+            assert 1e-6 < min(values) and max(values) < 1e-4
+
+    def chart(ylabel, scale, lines):
+        """Return a figure factory for lines over the eccentricity."""
+
+        def figure():
+            import matplotlib.pyplot as plt
+
+            fig, ax = plt.subplots(figsize=(8, 5.5), layout='constrained')
+            for label, values, style in lines:
+                ax.plot(e[::5], values[::5], style, label=label)
+            ax.set(xlabel='Eccentricity', ylabel=ylabel, yscale=scale)
+            ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+            fig.canvas.draw()
+            box, legend = ax.get_window_extent(), ax.get_legend().get_window_extent()
+            assert legend.y0 > box.y1 and box.x0 < legend.x0 < legend.x1 < box.x1
+            return fig
+
+        return figure
+
+    limits = [
+        (['PROTEUS, both orders', None], requested, 'C0-'),
+        (['Obliqua, order 2', None], sectoral[:, 2:], 'C1-'),
+        (['Obliqua, order 0', None], zonal[:, 2:], 'C1:'),
+    ]
+    validation_plot(
+        chart('Lowest and highest harmonic index k', 'linear', limits),
+        'orbit_obliqua_star_limits',
+    )
+    styles = {'PROTEUS': 'C0', 'Obliqua': 'C1', 'synchronous': '-', 'equilibrium': ':'}
+    shares = [
+        (f'{name}, {spin}', values, styles[name] + styles[spin])
+        for (name, spin), values in share.items()
+    ]
+    shares.append(('Limit of the test', np.full(len(e), 1e-6), 'C2--'))
+    validation_plot(
+        chart('Share of tidal power left out', 'log', shares), 'orbit_obliqua_star_harmonics'
+    )

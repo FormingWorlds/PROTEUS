@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.utils.data import find_lookup_table_dir
-from proteus.utils.helper import MissingDataError, generates_paleos_tables
+from proteus.utils.helper import MissingDataError, atomic_target, generates_paleos_tables
 
 if TYPE_CHECKING:
     from aragog.eos.entropy import EntropyEOS
@@ -1204,6 +1204,12 @@ class Interior_t:
 
         # Current time step length [yr]
         self.dt = 1.0
+        # The solver clock can lag the model clock after a skipped step.
+        self.tidal_start_yr = 0.0
+        self.tidal_end_yr = 0.0
+        self.tidal_dt_yr: float | None = None
+        # Tidal response (Tides_t) that plans the heat of a step; None keeps ``tides``
+        self.tides_o = None
 
         # Consecutive solver-failure counters, reset on each success.
         # Per-run state by construction: every run builds a fresh
@@ -1401,45 +1407,62 @@ class Interior_t:
         return scaled.reshape(nS, nP, 3)
 
     def resume_tides(self, outdir: str):
-        # Read tidal heating array from file, when resuming from disk.
+        """Restore the melt fraction, tidal heating and mass of each layer after a restart.
 
-        # If tides_recent.dat exists, we must be resuming a simulation from a
-        #     previous state on the disk. Load the `tides` and `phi` arrays
-        #     into this object. If we do not do this, tidal heating will be zero
-        #     during the first iteration after model is resumed.
+        Without the file, the first interior step has no tidal heating and a warning says so.
+        The file of an older run has no masses, which then stay zero until that step.
 
+        Parameters
+        ----------
+        outdir : str
+            Output folder of the run.
+
+        Raises
+        ------
+        ValueError
+            If the file lost its end or belongs to another number of layers.
+        """
         file_tides = get_file_tides(outdir)
-
-        # If the file is missing, then something has gone wrong
         if not os.path.exists(file_tides):
             log.warning('Cannot find tides file to resume from')
             return
-
-        # Read the file
-        data = np.loadtxt(file_tides)
-        if self.nlev_s == 1:
-            # dummy interior
-            self.phi = np.array([data[0]])
-            self.tides = np.array([data[1]])
-        else:
-            # resolved interior
-            self.phi = np.array(data[:, 0])
-            self.tides = np.array(data[:, 1])
-
-        # Check the length
-        if len(self.phi) != self.nlev_s:
-            log.error('Array length mismatch when reading old tidal data')
+        with open(file_tides) as hdl:
+            text = hdl.read()
+        rows = [line.split() for line in text.splitlines() if not line.startswith('#')]
+        if len(rows) != self.nlev_s or not text.endswith('\n'):
+            raise ValueError(
+                f'{file_tides} is not complete: it holds {len(rows)} layers and the mantle has '
+                f'{self.nlev_s}. Restore the file, or delete it to restart without tidal '
+                'heating in the first step.'
+            )
+        for key, values in zip(('phi', 'tides', 'mass'), np.array(rows, dtype=float).T):
+            setattr(self, key, values.copy())
 
     def write_tides(self, outdir: str):
-        # Write tidal heating array to file.
-        with open(get_file_tides(outdir), 'w') as hdl:
-            # header information
-            hdl.write('# 3 %d \n' % self.nlev_s)
-            hdl.write('# Melt fraction, Tidal heating [W/kg] \n')
-            hdl.write('# 1.0 1.0 \n')
-            # for each level...
-            for i in range(self.nlev_s):
-                hdl.write('%.7e %.7e \n' % (self.phi[i], self.tides[i]))
+        """Write the melt fraction, tidal heating [W/kg] and mass [kg] of each layer.
+
+        SPIDER reads the first 2 columns. A restart reads all 3, so each number keeps all of
+        its digits, and a run that ends within the write leaves the last file.
+
+        Parameters
+        ----------
+        outdir : str
+            Output folder of the run.
+
+        Raises
+        ------
+        ValueError
+            If a layer would lose heat to the tide or take an unlimited amount. The last valid
+            file then stays.
+        """
+        if not np.all((self.tides >= 0) & (self.tides < np.inf)):
+            raise ValueError(f'Tidal heating of the interior is {self.tides} W/kg')
+        header = (
+            f'3 {self.nlev_s}\nMelt fraction, Tidal heating [W/kg], Layer mass [kg]\n1.0 1.0'
+        )
+        layers = np.column_stack([self.phi, self.tides, self.mass])
+        with atomic_target(get_file_tides(outdir)) as target:
+            np.savetxt(target, layers, fmt='%.16e', header=header)
 
     def write_structure_stale(self, outdir: str):
         # Saved at each change of the flag. A failed write is logged, not raised: a resume

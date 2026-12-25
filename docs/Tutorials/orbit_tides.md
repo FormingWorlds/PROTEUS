@@ -1,11 +1,54 @@
 # Orbit and tides
 
-This tutorial demonstrates how to use PROTEUS to model the orbital and 
-tidal evolution of a planet with a satellite. It covers the setup of the 
-planet-satellite system, the configuration of tidal parameters, and the 
-execution of simulations to study the effects of tides on planetary orbits.
+In the first example, the mantle melt fraction sets the tidal power for a circular orbit. In the second, Obliqua computes the tidal response of the planet and moon.
 
-## Prerequisites
+## Circular orbit
+
+This example uses the dummy modules. It needs no SPIDER or Obliqua installation.
+Copy `input/dummy.toml` to `moon.toml`. For the choice `Phi_tide = ">0.0"` below, the heat source per kg of mantle equals the melt fraction times `orbit.dummy.H_tide` ($10^{-9}$ W/kg).
+Create the missing sections below. In existing sections, set only the listed keys and keep the `module` entries.
+
+```toml
+[params.out]
+path = "moon"
+
+[params.stop.iters]
+maximum = 10
+
+[orbit]
+axial_period = 4.0
+planet_satellite_model = "ps0d"
+perturber = "satellite"
+
+[orbit.satellite]
+include_satellite = true
+mass_sat = 0.0123
+radius_sat = 0.273
+semimajoraxis_sat = 3.5
+eccentricity_sat = 0.0
+
+[orbit.dummy]
+Phi_tide = ">0.0"
+
+[interior_energetics]
+heat_tidal = true
+```
+
+The circular model requires `include_satellite = true` and `eccentricity_sat = 0`.
+For strong tides, compare successive values of `Time` (yr) to see how the [tidal power limits the interior step](../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step).
+
+Run `proteus start -c moon.toml --offline`. The results go to `output/moon/`.
+
+In `runtime_helpfile.csv`, compare `axial_period` (s) and `semimajorax_sat` (m) after initialisation.
+The initial day is 4 hours. The planet spins faster than the moon orbits, so positive `Q_tidal_W` lengthens the day and increases the distance.
+Check that `plan_sat_am` stays constant after the first orbital advance. In this example the day increases from 14,400 s to about 14,400.21 s and the distance from 22,174,036.5 m to about 22,177,073 m.
+Compare `M_planet_ps0d` with `M_planet`. After initialisation the masses agree and stay constant in this run with `escape.dummy.rate = 0`.
+
+To isolate the effect of mass loss, run `pytest tests/orbit/test_satellite.py::test_ps0d_mass_loss -q`.
+The [mass-loss test](../Validation/orbit/satellite.md#slow-loss-of-planet-mass) turns off tidal heat and checks how far the orbit expands.
+If you stop the run after the 5th row or later, `proteus start -r -c moon.toml --offline` continues it from the last row of the helpfile. The rows are then the same as without the stop, except for `runtime`.
+
+## Prerequisites for the spectral model
 
 - PROTEUS installed with `bash install.sh` (see the
   [installation guide](../How-to/installation.md)), which builds AGNI and
@@ -40,9 +83,9 @@ describes each step.
 ## Physical setup
 
 This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
-Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md). Set `orbit.satellite.eccentricity_sat = 0` and keep `orbit.perturber = "satellite"`.
 With the default `false`, every interior module reports zero `F_tidal`.
-The satellite distance then stays constant in `ps0d`.
+At constant planet mass the satellite distance then stays constant in `ps0d`.
 The planet can still spin faster or slower as its mass distribution changes.
 
 The physical setup for the orbit and tides tutorial involves defining the 

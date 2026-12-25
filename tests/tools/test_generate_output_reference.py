@@ -123,6 +123,12 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         "src/proteus/interior_struct/common.py::warn_dry_gravity:dynamic key f'{e}_kg_{r}'",
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
+        # each orbit model lists the columns that identify its orbit snapshot
+        'src/proteus/orbit/resume.py::_coordinate_error:dynamic key key',
+        'src/proteus/orbit/resume.py::_read:dynamic key k',
+        'src/proteus/orbit/resume.py::_read:dynamic key spec.eccentricity',
+        'src/proteus/orbit/resume.py::restore_orbit:dynamic key spec.eccentricity',
+        'src/proteus/orbit/resume.py::save_orbit:dynamic key key',
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
@@ -214,6 +220,24 @@ def test_render_computed_keys_sections():
     assert (
         '- `src/proteus/escape/wrapper.py::run_escape`: `dynamic key f"{e}{key}"`'
     ) in out_both
+
+
+def test_accepted_lunar_orbit_has_explicit_producers(matrix):
+    """The trial row publishes only columns with an identified producer."""
+    satellite = 'src/proteus/orbit/satellite.py'
+    columns = {key['name']: key for key in matrix['keys']}
+    for name in (
+        'axial_period',
+        'semimajorax_sat',
+        'plan_sat_am',
+        'M_planet_ps0d',
+        'ps0d_dt_yr',
+    ):
+        assert satellite in {p['file'] for p in columns[name]['producers']}
+    assert not any(
+        event['file'] == satellite and event['kind'] == 'write'
+        for event in matrix['unresolved_events']
+    )
 
 
 def test_backend_specific_columns_carry_their_condition(matrix):

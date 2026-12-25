@@ -31,8 +31,6 @@ O2_DEMAND = {'H2': 0.5, 'CO': 0.5, 'CH4': 2.0, 'S2': 2.0, 'H2S': 1.5, 'NH3': 0.7
 H2O_MADE = {'H2': 1.0, 'CH4': 2.0, 'H2S': 1.0, 'NH3': 1.5}
 LIGHT = ('H2O', 'N2', 'He', 'Ne')  # gases lighter than O2
 REGIME_B = {'V_m1_call_A_IWp0', 'V_m1_call_A_IWp2', 'V_m1_atmo_A_IWp2'}
-# the O needs IW+13.55, outside the offsets of -12 to 12 that CALLIOPE searches
-KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}
 REGIME_A_SLACK = 1e-3  # [dex]
 SLOPE_MARGIN = 0.1
 # two solves of one O mass agree to 10 times the root x tolerance (solver_atol 1e-6) in CALLIOPE
@@ -89,8 +87,7 @@ def _log10_k(module):
 
 
 def _sweep(state, tmp_path):
-    """The seed row and the solved rows of the sweep; a failed solve gives the O mass [kg] of
-    the planet at IW+12, the highest offset that CALLIOPE searches."""
+    """The seed row and the solved row of each temperature of the sweep."""
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     dirs, config, row0 = _case(state, tmp_path)
@@ -104,21 +101,18 @@ def _sweep(state, tmp_path):
         row = row0 | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
         row['O_kg_seed'] = seed['O_kg_seed']  # the seed stays, the solve conserves it
         calc_target_elemental_inventories(dirs, config, row)
-        try:
-            run_outgassing(dirs, config, row, initial=True)
-        except RuntimeError as err:
-            if 'authoritative-O mode' not in str(err):
-                raise
-            start, config.outgas.fO2_shift_IW = config.outgas.fO2_shift_IW, 12.0
-            top = row0 | {'T_magma': float(T)}
-            calc_target_elemental_inventories(dirs, config, top)
-            run_outgassing(dirs, config, top, initial=True)
-            config.outgas.fO2_shift_IW = start
-            rows[float(T)] = top['O_kg_seed']
-            continue
+        run_outgassing(dirs, config, row, initial=True)
         rows[float(T)] = row
         guess = row['fO2_shift_IW_derived']
     return config, seed, rows
+
+
+def _o_at_iw_p12(state, tmp_path, T):
+    """O mass [kg] that a fixed-offset solve of the state holds at IW+12 and ``T`` [K]."""
+    dirs, config, row = _case(state, tmp_path)
+    config.outgas.fO2_shift_IW = 12.0
+    top = _solve(dirs, config, row | {'T_magma': T}, 'user_constant')
+    return top['O_kg_total']
 
 
 def _regime_b_bound(seed, module):
@@ -161,20 +155,19 @@ def _check(state, config, seed, rows):
     module, name = config.outgas.module, state['name']
     iw, log10_k = _iw(), _log10_k(module)
     T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
-    failed = {(name, T): r for T, r in rows.items() if isinstance(r, float)}
-    assert set(failed) == {k for k in KNOWN_FAILURES if k[0] == name}, failed
-    for k, O_max in failed.items():  # the planet at IW+12 cannot hold the seed
-        assert 0.0 < O_max < 0.9 * seed['O_kg_seed'], k
-    ok = {T: r for T, r in rows.items() if not isinstance(r, float)}
-    T = np.array(sorted(ok))
-    shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])
+    T = np.array(sorted(rows))
+    assert T.tolist() == T_SWEEP.tolist(), name
+    shift = np.array([rows[t]['fO2_shift_IW_derived'] for t in T])
     lf = shift + np.array([iw(t) for t in T])
     for t in T:  # every solve holds the seed O mass
         limit = 10.0 * config.outgas.solver_rtol * seed['O_kg_seed']
-        assert abs(ok[t]['O_res']) <= limit, (name, t)
-        assert ok[t]['O_kg_total'] == ok[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
-        held = sum(ok[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
+        assert abs(rows[t]['O_res']) <= limit, (name, t)
+        assert rows[t]['O_kg_total'] == rows[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
+        held = sum(rows[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
         assert held == pytest.approx(seed['O_kg_seed'], rel=1e-5), (name, t)
+    # the O2 pressure of the gas is the fO2 of the buffer plus the derived offset
+    log_p = np.log10([rows[t]['O2_bar'] for t in T])
+    assert log_p == pytest.approx(lf, abs=1e-6), (name, log_p - lf)
     # neighbours: d log10 fO2 / d(1/T) between 2 d log10 K / d(1/T) of the steeper couple and 0
     x = 1.0 / T
     steep = np.array(
@@ -213,13 +206,18 @@ def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
     d log10 fO2 / d(1/T) lies between 0 (O2-pinned) and 2 d log10 K / d(1/T) of the steeper of
     H2O = H2 + 0.5 O2 and CO2 = CO + 0.5 O2 (buffer-tracking), within 10 percent; where the
     O2 at the seed exceeds the O2 the reductants can take, log10 fO2 drops below T0 by at most
-    the bound of that seed; at IW-4 from 2500 K the offset follows the H2O line within the gap
-    to the CO2 line plus 1e-3 dex. The slope range: a gas couple at a fixed ratio gives
+    the bound of that seed; the O2 pressure is the IW buffer plus the derived offset, and the
+    1 Earth-mass CALLIOPE state at IW+2 needs an offset above IW+12 at 1500 K; at IW-4 from
+    2500 K the offset follows the H2O line within the gap to the CO2 line plus 1e-3 dex. The
+    slope range: a gas couple at a fixed ratio gives
     log10 fO2 = 2 log10 K + const, a fixed fO2 gives 0. Constants: CALLIOPE's JANAF fits; atmodeller's NASA Glenn
     data (McBride et al. 2002, NASA/TP-2002-211556); the IW buffer of Hirschmann (2021)."""
     curves = []
     for state in (s for s in STATES if s['name'].startswith(f'V_m{mass}_')):
         config, seed, rows = _sweep(state, tmp_path / state['name'])
+        if state['name'] == 'V_m1_call_A_IWp2':  # an O2 atmosphere leaves IW+12 on cooling
+            assert rows[1500.0]['fO2_shift_IW_derived'] > 12.0
+            assert _o_at_iw_p12(state, tmp_path, 1500.0) < 0.9 * seed['O_kg_seed']
         outgas = config.outgas
         curves.append((outgas.module, outgas.fO2_shift_IW, *_check(state, config, seed, rows)))
     assert len(curves) == 6

@@ -75,6 +75,19 @@ def satellite_evolve(instance, attribute, value):
         )
 
 
+def ps0d_requires_satellite(instance, attribute, value):
+    """Require a circular satellite and exclude tides raised by the star."""
+    if value.planet_satellite_model != 'ps0d':
+        return
+    if not value.satellite.include_satellite:
+        raise ValueError('ps0d requires orbit.satellite.include_satellite = true')
+    eccentricity = value.satellite.eccentricity_sat
+    if isinstance(eccentricity, bool) or eccentricity != 0:
+        raise ValueError('ps0d requires orbit.satellite.eccentricity_sat = 0')
+    if value.module in ('obliqua', 'lovepy') and value.perturber != 'satellite':
+        raise ValueError(f"ps0d with {value.module} requires orbit.perturber = 'satellite'")
+
+
 def tides_enabled_orbit(instance, attribute, value):
     """Interior tidal heating requires an tides module to be enabled."""
     if (instance.interior_energetics.heat_tidal) and (instance.orbit.module is None):
@@ -87,6 +100,28 @@ def obliqua_requires_perturber(instance, attribute, value):
         raise ValueError(
             "orbit.module = 'obliqua' requires orbit.perturber to be explicitly set to "
             "'star' or 'satellite' (it has no default tidal-forcing body to fall back on)"
+        )
+
+
+def spectrum_matches_perturber(instance, attribute, value):
+    """The planet's tidal spectrum must be forced by the body whose orbit it evolves.
+
+    The tidal module computes the planet response to ``orbit.perturber`` only:
+    sp1d reads the response to the star, ps1d and ps1d_evec the response to
+    the satellite.
+    """
+    orbit = instance.orbit
+    if orbit.star_planet_model == 'sp1d':
+        needed = 'star'
+    elif orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        needed = 'satellite'
+    else:
+        return
+    if orbit.perturber != needed:
+        model = orbit.star_planet_model or orbit.planet_satellite_model
+        raise ValueError(
+            f'orbit model {model!r} requires orbit.perturber = {needed!r}, '
+            f'got {orbit.perturber!r}'
         )
 
 
@@ -114,8 +149,8 @@ def sp0d_obliqua_degree_mismatch(instance, attribute, value):
 def orbit_requires_tides(instance, attribute, value):
     """sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua
     tidal-response module: all three read the full per-mode spectrum in
-    ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the
-    scalar ``Imk2`` instead (which ``dummy`` does provide), so they are
+    ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads ``Imk2``
+    and ``ps0d`` reads the interior tidal power in W, so both are
     unrestricted here; see "Compatibility between orbit models and tidal
     modules" in docs/Explanations/orbit.md.
     """
@@ -195,13 +230,14 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.3'
+CURRENT_CONFIG_VERSION = '3.4'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
     '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
     '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
     '3.2': 'planet.fO2_source = "user_constant"',
+    '3.3': 'atmos_clim.agni.psurf_thresh = 0.1',
 }
 
 
@@ -209,7 +245,7 @@ def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
     The migration tool pins the implicit settings for escape, top pressure,
-    spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
+    spectral files, oxygen fugacity and the AGNI pressure limit [bar]. AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
         versions = list(_CHANGED_DEFAULTS)
@@ -1086,7 +1122,9 @@ class Config:
             instmethod_dummy,
             instmethod_evolve,
             satellite_evolve,
+            ps0d_requires_satellite,
             obliqua_requires_perturber,
+            spectrum_matches_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,
             parameterized_excludes_tides,

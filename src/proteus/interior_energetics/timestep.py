@@ -670,6 +670,17 @@ def next_step(
         if interior_o is not None:
             interior_o.timestep_clamped = bool(dt_bolscale <= dtswitch)
 
+    # The initial loops set the orbit. Later steps can fall below the normal floor.
+    if hf_row.get('ps0d_law') == 1 and interior_o is not None and interior_o.ic == 2:
+        from proteus.orbit.satellite import ps0d_step_limit
+
+        limit = ps0d_step_limit(hf_row, config, interior_o)
+        if limit < dtswitch:
+            log.info(
+                'ps0d tidal power limits the step from %.6g yr to %.6g yr', dtswitch, limit
+            )
+            dtswitch = limit
+
     # Apply the SPIDER-retry step scale factor uniformly to all branches.
     # In the "static" (Time < 2 yr) and "initial" branches, step_sf is
     # applied so each retry actually shrinks dt rather than reusing the

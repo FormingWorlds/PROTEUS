@@ -184,23 +184,98 @@ def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
 @pytest.mark.unit
 @pytest.mark.parametrize('prevent_warming', [False, True])
 @pytest.mark.parametrize(
-    ('carried', 'converged', 'stops'),
-    [(1.0, -1.0, False), (0.0, -1.0, True), (0.0, 1.0, True)],
-    ids=['fluxes-carried', 'rejected-own-fluxes', 'converged'],
+    ('flags', 'stops'),
+    [
+        ({'atm_converged': -1.0, 'atm_fluxes_carried': 1.0}, False),
+        ({'atm_converged': -1.0, 'atm_fluxes_carried': 0.0}, False),
+        ({'atm_converged': 1.0, 'atm_fluxes_carried': 0.0}, True),
+        ({'atm_converged': 0.0}, True),
+        ({}, True),
+    ],
+    ids=['fluxes-carried', 'rejected-own-fluxes', 'converged', 'no-solve', 'no-column'],
 )
-def test_check_radeqm_skips_only_a_row_with_carried_fluxes(
-    patch_statusfile, prevent_warming, carried, converged, stops
+def test_check_radeqm_needs_a_converged_atmosphere(
+    patch_statusfile, prevent_warming, flags, stops
 ):
-    """A row that took its fluxes from the last converged solve cannot end the run as
-    balanced or as no longer cooling; a rejected row with the fluxes of its own solve
-    is checked like a converged one."""
+    """A row with a rejected atmosphere solve ends the run neither as balanced nor as no
+    longer cooling; a row of a file without the flag is checked."""
     cfg = _cfg()
     cfg.planet.prevent_warming = prevent_warming
     h = _handler(cfg)
-    h.hf_row.update({'F_atm': 1.0 if not prevent_warming else 0.0, 'F_tidal': 1.0})
-    h.hf_row.update({'atm_fluxes_carried': carried, 'atm_converged': converged})
+    # F_atm - F_tidal is 0 (balance) or -50 W m-2 (no longer cooling)
+    h.hf_row.update({'F_atm': 1e-8 if prevent_warming else 50.0, 'F_tidal': 50.0, **flags})
     assert terminate._check_radeqm(h) is stops
     assert [code for _, code in patch_statusfile] == ([14] if stops else [])
+
+
+@pytest.mark.unit
+def test_check_radeqm_on_any_flux(patch_statusfile):
+    """For any fluxes and tolerances, a rejected row never stops the run, and every other
+    row stops it exactly where |F_atm - F_tidal - F_radio| meets the tolerance or, under
+    prevent_warming, where the net loss is negative."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    flux = st.one_of(st.floats(-1e7, 1e7), st.sampled_from([0.0, 1e-8, float('nan')]))
+    seen = set()
+
+    @settings(max_examples=300, deadline=None, derandomize=True)
+    @given(
+        flux,
+        flux,
+        st.floats(0, 1e3),
+        st.floats(0, 1),
+        st.floats(0, 1e3, exclude_min=True),
+        st.booleans(),
+        st.sampled_from([-1.0, 0.0, 1.0, None]),
+    )
+    def check(F_atm, F_tidal, F_radio, rtol, atol, prevent_warming, flag):
+        cfg = _cfg()
+        cfg.params.stop.radeqm.rtol, cfg.params.stop.radeqm.atol = rtol, atol
+        cfg.planet.prevent_warming = prevent_warming
+        h = _handler(cfg)
+        h.hf_row.update(F_atm=F_atm, F_tidal=F_tidal, F_radio=F_radio)
+        if flag is not None:
+            h.hf_row['atm_converged'] = flag
+        loss = F_atm - F_tidal - F_radio
+        balanced = abs(loss) <= rtol * abs(F_atm) + atol or (prevent_warming and loss < 0)
+        patch_statusfile.clear()
+        stopped = terminate._check_radeqm(h)
+        assert stopped is (balanced and flag != -1.0)
+        assert [code for _, code in patch_statusfile] == ([14] if stopped else [])
+        seen.add((balanced, flag == -1.0))
+
+    check()
+    assert seen == {(True, True), (True, False), (False, True), (False, False)}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('row', 'code'),
+    [
+        ({'Time': 100.0}, 13),
+        ({'Phi_global': 0.1}, 10),
+        ({'P_surf': 0.5}, 15),
+        ({'separation': 0.5}, 16),
+        ({'runtime': 600.0}, 11),
+    ],
+    ids=['maximum-time', 'solid', 'escaped', 'roche-limit', 'clock'],
+)
+def test_other_stops_still_end_a_run_with_a_rejected_solve(
+    monkeypatch, patch_statusfile, row, code
+):
+    """Balanced fluxes of a rejected solve do not end the run; a stop that reads no
+    atmosphere flux still does, on the same row, with its own status."""
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+    h = _handler(_cfg())
+    h.loops['total'] = 3
+    h.hf_row.update({'F_atm': 0.5, 'atm_converged': -1.0})
+    assert terminate.check_termination(h) is False
+    assert patch_statusfile == []
+    h.hf_row.update(row)
+    assert terminate.check_termination(h) is True
+    assert [c for _, c in patch_statusfile] == [code]
 
 
 @pytest.mark.unit
@@ -706,6 +781,27 @@ def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
     assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
     assert 'prevent_desaturation' in text
     assert '1.0e+06' in text
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('law,ahead', [(1.0, '1100.json.incomplete'), (0.0, '1100.json')])
+def test_the_stop_uses_the_time_of_a_lagging_spider(tmp_path, law, ahead):
+    """The kept ps0d row at 1200 yr holds the SPIDER state at 1000 yr, so the state at
+    1100 yr belongs to the dropped step. Without ps0d the row has no solver time."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[1200.0], ps0d_law=[law], ps0d_time_yr=[1000.0 * law]),
+        dict(Time=1300.0),
+        'spider',
+    )
+    for name in ('1000.json', '1100.json'):
+        (data / name).write_text(name)
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(p.name for p in data.iterdir()) == ['1000.json', ahead]
+    assert (data / ahead).read_text() == '1100.json'
 
 
 @pytest.mark.usefixtures('real_statusfile')

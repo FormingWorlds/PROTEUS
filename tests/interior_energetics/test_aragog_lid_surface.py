@@ -374,6 +374,8 @@ def test_update_solver_passes_the_surface_temperature_in_every_mode(obc, lid):
     row.update(Time=30000.0, T_eqm=255.0, lid_F_open=165000.0)
     AragogRunner.update_solver(25.0, row, interior_o)
     assert bc.surface_temperature == row['T_surf']
+    # A retry plans its heat in this array, so the solver must hold it and not a copy
+    assert params.energy.tidal_array is interior_o.tides
     row['T_surf'] = float('nan')
     AragogRunner.update_solver(25.0, row, interior_o)
     assert bc.surface_temperature is None

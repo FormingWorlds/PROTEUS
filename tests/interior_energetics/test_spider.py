@@ -2711,6 +2711,7 @@ def test_try_spider_limits_the_growth_after_a_slow_down(
     interior = _make_interior_o()
     interior.dt_hysteresis_remaining = remaining
     interior.dt_hysteresis_next = 9  # stale proposal that this attempt must replace
+    interior.tides_o = None
 
     with (
         patch('proteus.interior_energetics.spider.EOS_DYNAMIC_DIR', eos_base),
@@ -2883,3 +2884,167 @@ def test_try_spider_passes_the_mixing_length(tmp_path, mixing_length, flag):
         )
     call_args = mock_run.call_args[0][0]
     assert call_args[call_args.index('-mixing_length') + 1] == flag
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'model,steps,stop',
+    [
+        ('ps0d', 0, False),
+        ('ps0d', 1, False),
+        ('ps0d', -1, False),
+        ('ps0d', 2, True),
+        ('ps0d', -2, True),
+        ('sp1d', 1, False),
+        ('sp1d', 2, True),
+        ('ps1d', 2, False),
+    ],
+)
+def test_ps0d_refuses_a_spider_state_the_orbit_does_not_match(
+    tmp_path, monkeypatch, model, steps, stop
+):
+    """Compare the restart file with the solver time of the orbit to 1 rounding unit."""
+    import math
+
+    from proteus.interior_energetics import spider
+
+    dirs, cfg, row, *_ = _setup_spider_env(tmp_path)
+    # The law of the row names the orbit models that follow the heat of the interior
+    law = {'ps0d': 1.0, 'sp1d': 2.0, 'ps1d': 0.0}[model]
+    row.update(Time=1100.25, ps0d_law=law, ps0d_time_yr=1000.25)
+    time = math.nextafter(1000.25, math.copysign(math.inf, steps), steps=abs(steps))
+    path = Path(dirs['output/data']) / '1000.json'
+    path.write_text(json.dumps({'step': 6, 'time_years': time}))
+    next_step = MagicMock(side_effect=StopIteration)
+    monkeypatch.setattr(spider, 'next_step', next_step)
+    interior = MagicMock(tides_o=None)
+    with pytest.raises((ValueError, StopIteration)) as error:
+        spider._try_spider(dirs, cfg, 2, None, row, 1.0, 1.0, interior_o=interior)
+    assert path.is_file()
+    assert next_step.called != stop
+    assert interior.tidal_start_yr == interior.tidal_end_yr == time
+    if stop:
+        assert 'accounts for the heat until 1000.25 yr' in str(error.value)
+        assert (Path(dirs['output']) / 'status').read_text().splitlines()[0] == '21'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('damage', ['later', 'truncated', 'missing'])
+@pytest.mark.parametrize('law,start', [(1.0, 1000.25), (2.0, 1000.25), (2.0, 0.0)])
+def test_run_stops_when_a_failed_solve_changes_the_restart_file(
+    tmp_path, monkeypatch, damage, law, start
+):
+    """A failed process can write a later state of the same year under the same name. The first
+    solve of a run starts at 0 yr, and its heat counts as well."""
+    from proteus.interior_energetics import spider
+
+    dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    row.update(Time=start + 1, ps0d_law=law, ps0d_time_yr=start)
+    path = Path(dirs['output/data']) / f'{start:.0f}.json'
+    path.write_text(json.dumps({'step': 5, 'time_years': start}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 0.15)
+
+    def fail(*args, **kwargs):
+        """Change the restart file and report a failure."""
+        if damage == 'missing':
+            path.unlink()
+        elif damage == 'truncated':
+            path.write_text('{')
+        else:
+            path.write_text(json.dumps({'step': 6, 'time_years': start + 0.15}))
+        return MagicMock(returncode=1)
+
+    run = MagicMock(side_effect=fail)
+    monkeypatch.setattr(spider.sp, 'run', run)
+    with pytest.raises(ValueError, match='SPIDER lost its restart state'):
+        spider.RunSPIDER(dirs, cfg, None, row, MagicMock(ic=2, tides_o=None))
+    assert run.call_count == 1
+    assert (Path(dirs['output']) / 'status').read_text().splitlines()[0] == '21'
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('planned', [True, False])
+def test_each_attempt_of_spider_plans_the_heat_of_its_own_step(tmp_path, monkeypatch, planned):
+    """SPIDER reads the tidal heat from a file when its process starts, so the heat of each
+    shorter attempt is written before that attempt. An orbit without a plan writes none."""
+    from proteus.interior_energetics import spider
+
+    dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    cfg.interior_energetics.heat_tidal = True
+    cfg.interior_energetics.tmagma_tides_step = 10.0
+    file = Path(spider.get_file_tides(dirs['output']))
+    file.write_text('0')
+    row.update(Time=1000.25, ps0d_law=2.0 * planned, ps0d_time_yr=1000.25 * planned)
+    path = Path(dirs['output/data']) / '1000.json'
+    path.write_text(json.dumps({'step': 5, 'time_years': 1000.25}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    # More digits than the command line of SPIDER takes
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.00000432 * args[4])
+    events = []
+    interior = MagicMock(ic=2, tides=np.ones(3), tides_o=object() if planned else None)
+
+    def plan(dt, *args):
+        assert args == (row, cfg, dirs, interior)
+        assert interior.tidal_start_yr == pytest.approx(1000.25, abs=1e-9)
+        events.append(('plan', dt))
+        file.write_text(repr(dt))
+
+    def run(command, **kwargs):
+        dt = float(command[command.index('-dtmacro') + 1])
+        heat = Path(command[command.index('-htidal_filename') + 1])
+        assert float(heat.read_text()) == dt * planned
+        events.append(('solve', dt))
+        return MagicMock(returncode=int(len([e for e in events if e[0] == 'solve']) < 3))
+
+    monkeypatch.setattr(spider, 'plan_heat', plan)
+    monkeypatch.setattr(spider.sp, 'run', run)
+    assert spider.RunSPIDER(dirs, cfg, None, row, interior)
+    solved = [dt for name, dt in events if name == 'solve']
+    assert len(solved) == 3 and solved[0] > solved[1] > solved[2]
+    names = ['plan', 'solve'] if planned else ['solve']
+    assert [name for name, _ in events] == names * 3
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law,response', [(0.0, True), (2.0, True), (0.0, False)])
+def test_retry_of_a_planned_step_starts_from_the_same_spider_state(
+    tmp_path, monkeypatch, law, response
+):
+    """A failed process can leave a later state, whose heat the orbit has not booked. The next
+    attempt starts from the first state again, also in the first step that plans its heat, when
+    the row before has no law yet, and after a restart without an orbit snapshot, when the
+    step has no response to plan from."""
+    from proteus.interior_energetics import spider
+    from proteus.interior_energetics.common import Interior_t
+
+    dirs, cfg, row, eos, curves, _ = _setup_spider_env(tmp_path)
+    row.update(Time=1000.0, ps0d_law=law, ps0d_time_yr=1000.0 if law else 0.0)
+    cfg.orbit.star_planet_model, cfg.orbit.module = 'sp1d', 'obliqua'
+    cfg.interior_energetics.module, cfg.interior_energetics.heat_tidal = 'spider', True
+    data = Path(dirs['output/data'])
+    (data / '1000.json').write_text(json.dumps({'step': 5, 'time_years': 1000.0}))
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: 100.0 * args[4])
+    interior = Interior_t(4)
+    interior.ic, interior.tides_o = 2, object() if response else None
+    starts, heating = [], []
+    plan = MagicMock()
+    monkeypatch.setattr(spider, 'plan_heat', plan)
+
+    def run(command, **kwargs):
+        starts.append(interior.tidal_start_yr)
+        heating.append(command[command.index('-HTIDAL') + 1])
+        if len(starts) == 1:
+            state = json.dumps({'step': 6, 'time_years': 1050.0})
+            (data / '1050.json').write_text(state)
+        return MagicMock(returncode=int(len(starts) == 1))
+
+    monkeypatch.setattr(spider.sp, 'run', run)
+    assert spider.RunSPIDER(dirs, cfg, None, row, interior)
+    assert starts == [1000.0, 1000.0]
+    assert heating == ['2', '2']
+    assert plan.call_count == 2 * response

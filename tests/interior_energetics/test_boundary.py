@@ -2329,6 +2329,7 @@ def test_adiabat_tidal_heating_is_summed_over_the_shells(mock_config, tmp_path, 
     )
     assert uniform.tidal_term == pytest.approx(H, rel=1e-12)
     _, out_uniform = _run_to(uniform, interior_o, tmp_path, 1850.4)
+    assert out_uniform['Q_tidal_W'] == pytest.approx(H * _ADB_M_MANTLE, rel=1e-12)
     assert out_uniform['F_tidal'] == pytest.approx(H * _ADB_M_MANTLE / _ADB_AREA, rel=1e-12)
 
     base_only = np.zeros(10)

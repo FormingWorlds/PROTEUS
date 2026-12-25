@@ -1,20 +1,21 @@
-"""Save satellite tides and prepare the first orbital response on resume."""
+"""Save tidal responses and prepare the first orbital response on resume."""
 
 from __future__ import annotations
 
 import logging
 import os
+from dataclasses import dataclass
 from functools import partial
 
 import netCDF4 as nc
 import numpy as np
 
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t, kmin_kmax_for_m0_mirror
 from proteus.orbit.hansen import (
     HansenEccentricityError,
     check_hansen_eccentricity,
+    check_tidal_response,
     response_bounds,
-    response_covers,
     snapshot_k_limits,
 )
 from proteus.utils.helper import atomic_target, format_subyear_time
@@ -22,6 +23,7 @@ from proteus.utils.helper import atomic_target, format_subyear_time
 log = logging.getLogger('fwl.' + __name__)
 
 _PAIRS = (('planet', 'satellite'), ('satellite', 'planet'))
+_STAR_ROW = ('Time', 'semimajorax', 'eccentricity', 'axial_period')
 _ROW = (
     'Time',
     'semimajorax_sat',
@@ -30,15 +32,119 @@ _ROW = (
     'axial_period_sat',
     'evection_angle',
 )
-_CLOCKS = ('dt_yr', 'fine_csv_last_t_yr', 'fine_csv_next_target_yr')
 
 
-def _active(orbit):
-    """Return whether the satellite orbit needs both tidal spectra."""
-    return (
+def check_ps0d_restart(orbit, output):
+    """Refuse an unknown angular momentum convention before any output write.
+
+    Every possible fallback row must use the same law. The orbit
+    snapshots for the two spectral models contain no ps0d state.
+    """
+    import tomllib
+
+    from proteus.utils.coupler import helpfile_path, read_helpfile_table
+
+    requested = orbit.planet_satellite_model == 'ps0d'
+    try:
+        with open(os.path.join(output, 'init_coupler.toml'), 'rb') as stream:
+            stored = tomllib.load(stream).get('orbit', {})
+    except (OSError, ValueError) as err:
+        if requested:
+            raise RuntimeError(
+                f'Cannot read init_coupler.toml ({err}). Start a new run at t = 0.'
+            ) from err
+        return
+    model = stored.get('planet_satellite_model') if isinstance(stored, dict) else None
+    if model != 'ps0d':
+        if requested:
+            raise RuntimeError(
+                f'init_coupler.toml records satellite model {model!r}, but the run requests '
+                'ps0d. Start a new run at t = 0.'
+            )
+        return
+    if not requested:
+        raise RuntimeError('Cannot resume ps0d with a different satellite model.')
+    try:
+        rows = read_helpfile_table(helpfile_path(output), min_rows=1)
+    except (OSError, ValueError, RuntimeError) as err:
+        raise RuntimeError(
+            f'Cannot verify the reduced-mass spin law in the helpfile ({err}). '
+            'Start a new run at t = 0.'
+        ) from err
+    if 'ps0d_law' not in rows or not rows['ps0d_law'].eq(1).all():
+        raise RuntimeError(
+            'The helpfile lacks the reduced-mass spin law. Start a new run at t = 0.'
+        )
+    for key in ('M_planet_ps0d', 'ps0d_dt_yr', 'ps0d_time_yr'):
+        # All finite. The interior time can be 0 yr, the mass and the substep cannot be 0.
+        inclusive = 'left' if key == 'ps0d_time_yr' else 'neither'
+        if key not in rows or not rows[key].between(0, np.inf, inclusive=inclusive).all():
+            raise RuntimeError(
+                f'Missing or invalid {key} in the helpfile. Start a new run at t = 0.'
+            )
+    if 'eccentricity_sat' not in rows or not rows['eccentricity_sat'].eq(0).all():
+        raise RuntimeError(
+            'A ps0d restart requires eccentricity_sat = 0 in every row. Start a new run at t = 0.'
+        )
+
+
+@dataclass(frozen=True)
+class _Spec:
+    """What one orbit model saves and checks.
+
+    ``coordinates`` identify the helpfile row, ``finite`` lists those the model
+    integrates, and ``clocks`` are controller times in years.
+    """
+
+    pairs: tuple
+    coordinates: tuple
+    finite: tuple
+    clocks: tuple
+    eccentricity: str
+    evection: bool
+
+
+_SPECS = {
+    'sp1d': _Spec(
+        (('planet', 'star'),), _STAR_ROW, _STAR_ROW, ('dt_yr',), 'eccentricity', False
+    ),
+    # ps1d does not integrate the evection angle, which can then be NaN.
+    'ps1d': _Spec(_PAIRS, _ROW, _ROW[:-1], ('dt_yr',), 'eccentricity_sat', False),
+    'ps1d_evec': _Spec(
+        _PAIRS,
+        _ROW,
+        _ROW,
+        ('dt_yr', 'fine_csv_last_t_yr', 'fine_csv_next_target_yr'),
+        'eccentricity_sat',
+        True,
+    ),
+}
+
+
+def _model(orbit):
+    """Return the orbit model that consumes a saved spectrum, if any."""
+    if orbit.star_planet_model == 'sp1d':
+        return 'sp1d'
+    if (
         orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
         and orbit.satellite.include_satellite
-    )
+    ):
+        return orbit.planet_satellite_model
+    return None
+
+
+def _coordinate_error(spec, row):
+    """Return the reason a row cannot identify a snapshot, if any."""
+    for key in spec.finite:
+        if not np.isfinite(row[key]):
+            return f'nonfinite orbit coordinate {key}'
+    return None
+
+
+def _profiles(orbit, model):
+    """Name the interior profiles that the first step after a restart needs."""
+    samples_response = model == 'sp1d' and orbit.module == 'obliqua'
+    return ('phi', 'tides') + (('porosity', *OBLIQUA_PROFILES) if samples_response else ())
 
 
 def _path(folder, row):
@@ -47,37 +153,35 @@ def _path(folder, row):
 
 
 def save_orbit(orbit, folder, row, tides, interior):
-    """Write both tidal responses and the controller state beside the interior snapshot.
+    """Write the tidal responses and the controller state beside the interior snapshot.
 
-    The two bodies share the mode indices. Frequencies are in rad/s, clocks
-    in years, and the tidal heat source in W/kg.
+    The responses share the mode indices. Frequencies are in rad/s, clocks in years,
+    the tidal heat source in W/kg and the other interior profiles in SI units.
     """
-    if not _active(orbit) or not tides.interactions:
+    model = _model(orbit)
+    if not model or not tides.interactions:
         return
-    planet = tides.get('planet', 'satellite')
-    band = tides.resonance_state
-    history = band.get('hist_d_a_rel', [])
+    spec = _SPECS[model]
+    if reason := _coordinate_error(spec, row):
+        log.warning('Cannot save %s (%s).', _path(folder, row), reason)
+        return
+    planet = tides.get(*spec.pairs[0])
     with atomic_target(_path(folder, row)) as tmp, nc.Dataset(tmp, 'w') as ds:
-        ds.model = orbit.planet_satellite_model
+        ds.model = model
         ds.module = orbit.module
-        for key in _ROW:
+        for key in spec.coordinates:
             ds.setncattr(key, float(row[key]))
-        for key in _CLOCKS:
+        for key in spec.clocks:
             value = getattr(tides, key)
             ds.setncattr(key, -1.0 if value is None else float(value))
-        ds.cooldown = int(tides.evection_cooldown_remaining)
-        ds.zone = int(tides.evection_zone_active)
-        ds.active = int(band.get('active', False))
         ds.createDimension('mode', len(planet.nmk))
         ds.createDimension('index', 3)
         ds.createDimension('cell', len(interior.phi))
-        ds.createDimension('sample', len(tides.evection_ecc_history))
-        ds.createDimension('pair', 2)
-        ds.createDimension('distance', len(history))
+        ds.createDimension('edge', len(interior.phi) + 1)
         # A readable header can survive loss of the array data.
         variable = partial(ds.createVariable, fletcher32=True)
         variable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
-        for primary, other in _PAIRS:
+        for primary, other in spec.pairs:
             response = tides.get(primary, other)
             for key, data in (
                 ('sigma', response.sigma),
@@ -85,12 +189,27 @@ def save_orbit(orbit, folder, row, tides, interior):
                 ('imag', response.LNk.imag),
             ):
                 variable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
-        for key in ('phi', 'tides'):
-            variable(key, 'f8', ('cell',))[:] = getattr(interior, key)
-        variable('ecc_history', 'f8', ('sample', 'pair'))[:] = np.asarray(
-            tides.evection_ecc_history
-        ).reshape(-1, 2)
-        variable('band_history', 'f8', ('distance',))[:] = history
+        for key in _profiles(orbit, model):
+            grid = 'edge' if key == 'radius' else 'cell'
+            variable(key, 'f8', (grid,))[:] = getattr(interior, key)
+        if spec.evection:
+            _write_evection(ds, tides, variable)
+
+
+def _write_evection(ds, tides, variable):
+    """Save the satellite filter and its short histories."""
+    band = tides.resonance_state
+    history = band.get('hist_d_a_rel', [])
+    ds.cooldown = int(tides.evection_cooldown_remaining)
+    ds.zone = int(tides.evection_zone_active)
+    ds.active = int(band.get('active', False))
+    ds.createDimension('sample', len(tides.evection_ecc_history))
+    ds.createDimension('pair', 2)
+    ds.createDimension('distance', len(history))
+    variable('ecc_history', 'f8', ('sample', 'pair'))[:] = np.asarray(
+        tides.evection_ecc_history
+    ).reshape(-1, 2)
+    variable('band_history', 'f8', ('distance',))[:] = history
 
 
 def _array(ds, name, shape):
@@ -105,18 +224,23 @@ def _array(ds, name, shape):
     return np.asarray(values)
 
 
-def _read(ds, orbit, row, cells):
+def _read(ds, orbit, model, row, cells):
     """Read into fresh objects so an incomplete file cannot supply half a response."""
+    spec = _SPECS[model]
+    if reason := _coordinate_error(spec, row):
+        raise ValueError(reason)
     if (
-        ds.model != orbit.planet_satellite_model
+        ds.model != model
         or ds.module != orbit.module
         or not np.array_equal(
-            [ds.getncattr(k) for k in _ROW], [row[k] for k in _ROW], equal_nan=True
+            [ds.getncattr(k) for k in spec.coordinates],
+            [row[k] for k in spec.coordinates],
+            equal_nan=True,
         )
     ):
         raise ValueError('orbit snapshot does not match the model, time or orbit')
     tides = Tides_t()
-    for key in _CLOCKS:
+    for key in spec.clocks:
         value = ds.getncattr(key)
         # Before the first out-of-band sample the storage target is unbounded.
         if key == 'fine_csv_next_target_yr' and value == -np.inf:
@@ -137,24 +261,26 @@ def _read(ds, orbit, row, cells):
         or not ((order == 0) | (order == 2)).any()
     ):
         raise ValueError('invalid tidal modes')
-    if (
-        row['eccentricity_sat'] > 0.9
-        and orbit.module == 'obliqua'
-        and orbit.perturber == 'satellite'
-    ):
-        if not response_covers(row['eccentricity_sat'], nmk, orbit.obliqua.m):
-            raise ValueError('incomplete tidal response')
+    check_tidal_response(row[spec.eccentricity], ((nmk, None),), orbit)
     low, high = snapshot_k_limits()
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk)
     if kmin < low or kmax > high:
         raise ValueError('invalid tidal modes')
-    for primary, other in _PAIRS:
+    for primary, other in spec.pairs:
         response = tides.add(primary, other)
         response.nmk = nmk
         response.sigma = _array(ds, primary + '_sigma', (modes,))
         response.LNk = _array(ds, primary + '_real', (modes,)) + 1j * _array(
             ds, primary + '_imag', (modes,)
         )
+    if spec.evection:
+        _read_evection(ds, tides)
+    sizes = {key: cells + (key == 'radius') for key in _profiles(orbit, model)}
+    return tides, {key: _array(ds, key, (size,)) for key, size in sizes.items()}
+
+
+def _read_evection(ds, tides):
+    """Restore the satellite filter and its short histories."""
     if (
         ds.cooldown < 0
         or int(ds.cooldown) != ds.cooldown
@@ -173,23 +299,22 @@ def _read(ds, orbit, row, cells):
         )
     samples = _array(ds, 'ecc_history', (len(ds.dimensions['sample']), 2))
     tides.evection_ecc_history = [tuple(sample) for sample in samples]
-    return tides, _array(ds, 'phi', (cells,)), _array(ds, 'tides', (cells,))
 
 
 def restore_orbit(orbit, folder, row, interior):
     """Restore the selected orbit or request a fresh response before its first advance."""
     from proteus.utils.coupler import SnapshotCheckError, _netcdf_readable
 
-    if orbit.star_planet_model == 'sp1d':
-        log.warning(
-            'The first star orbit step is approximate. The planet response to the star '
-            'will use the updated interior. The heating and melt fraction in tides_recent.dat '
-            'can belong to a different step. The orbit substep resets to orbit.solver.dt0_yr.'
-        )
-        return Tides_t(needs_response=True)
-    if not _active(orbit):
+    model = _model(orbit)
+    if not model:
+        if orbit.planet_satellite_model == 'ps0d' and orbit.satellite.include_satellite:
+            dt = row.get('ps0d_dt_yr')
+            if not isinstance(dt, (float, np.floating)) or not np.isfinite(dt) or dt <= 0:
+                raise ValueError('Invalid ps0d_dt_yr in the selected orbit.')
+            return Tides_t(dt_yr=dt)
         return Tides_t()
-    check_hansen_eccentricity(row['eccentricity_sat'], response_bounds())
+    spec = _SPECS[model]
+    check_hansen_eccentricity(row[spec.eccentricity], response_bounds())
     path = _path(folder, row)
     try:
         if not os.path.isfile(path):
@@ -204,7 +329,7 @@ def restore_orbit(orbit, folder, row, interior):
                 'Check whether another process holds it open.'
             ) from exc
         with ds:
-            tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
+            tides, profiles = _read(ds, orbit, model, row, interior.nlev_s)
     except (SnapshotCheckError, HansenEccentricityError):
         raise
     except (
@@ -217,7 +342,7 @@ def restore_orbit(orbit, folder, row, interior):
         IndexError,
         OverflowError,
     ) as exc:
-        if orbit.planet_satellite_model == 'ps1d_evec':
+        if spec.evection:
             from proteus.orbit.satellite import EVECTION_NEIGHBOURHOOD_FACTOR, _in_evection_band
 
             enter = orbit.solver.resonance_margin_enter
@@ -235,16 +360,17 @@ def restore_orbit(orbit, folder, row, interior):
                     'Restore the matching orbit snapshot from a backup or start again.'
                 ) from exc
         log.warning(
-            'Cannot restore %s (%s). The first satellite step is approximate. '
+            'Cannot restore %s (%s). The first orbit step after the restart is approximate. '
             'The heating and melt fraction in tides_recent.dat can belong to a different step. '
-            'Both tidal responses will use the updated interior, '
-            'with the initial orbit substep.%s',
+            '%s will use the updated interior and the orbit substep will reset to '
+            'orbit.solver.dt0_yr.%s',
             path,
             exc,
+            'The planet response' if len(spec.pairs) == 1 else 'Both tidal responses',
             ' The evection band, history and cooldown start from their initial values.'
-            if orbit.planet_satellite_model == 'ps1d_evec'
+            if spec.evection
             else '',
         )
         return Tides_t(needs_response=True)
-    interior.phi, interior.tides = phi, heat
+    vars(interior).update(profiles)
     return tides

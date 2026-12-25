@@ -4,13 +4,6 @@ The `[star]` section configures the host star model and spectral properties.
 The `[orbit]` section configures the planetary orbit, tidal evolution, and
 any satellite.
 
-For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
-to let tides change the satellite distance and the planet spin.
-The [`ps0d` equations](../../Explanations/orbit.md#planet-satellite-models-orbitplanet_satellite_model) multiply the tidal heat flux `F_tidal` (W m$^{-2}$) by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
-Here `R_int` is the interior radius in metres after any structure update.
-With the default `false`, every interior module reports zero flux.
-The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
-
 Submodule documentation:
 [MORS](https://proteus-framework.org/MORS/) |
 [Obliqua](https://proteus-framework.org/Obliqua/).
@@ -88,10 +81,16 @@ parameter studies where stellar evolution is not relevant.
 | `s0_factor` | float | `0.375` | Scale factor applies to incoming stellar radiation to represent planetary rotation. Must be > 0. |
 | `star_planet_model` | str or none | `none` | Select star-planet orbit module to use. Choices: `none`, `"none"`, `"sp0d"`, `"sp1d"`, `"parameterized"`. |
 | `axial_period` | float or none | `none` | Planet initial day length \[hours\], will use orbital period if value is None. Must be None for sp0d and parameterized, which keep the spin locked to the orbit. |
-| `planet_satellite_model` | str or none | `none` | Select planet-satellite orbit module to use. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
+| `planet_satellite_model` | str or none | `none` | Select the planet-satellite orbit model. The circular ps0d model uses interior tidal power and reduced mass. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |
 | `perturber` | str or none | `none` | Select perturber to induce tides on the planet. Options: 'none', 'star', 'satellite'. Choices: `none`, `"none"`, `"star"`, `"satellite"`. |
 | `module` | str or none | `none` | Select tides module to use. Choices: `none`, `"dummy"`, `"lovepy"`, `"obliqua"`. |
 <!-- END GENERATED: config-table [orbit] -->
+
+For `ps0d`, set `orbit.satellite.eccentricity_sat = 0` and `interior_energetics.heat_tidal = true`.
+The [circular orbit equations](../../Explanations/orbit.md#how-heat-changes-a-circular-orbit) use the interior tidal power `Q_tidal_W` in W.
+Status 26 signals an orbit error. The run stops if positive tidal power would bring the spin to or across synchronism, or if the orbit cannot cover the full interior step.
+With the default `heat_tidal = false`, the tidal power is zero.
+At constant planet mass, the satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
 
 ### Satellite `[orbit.satellite]`
 
@@ -104,7 +103,7 @@ parameter studies where stellar evolution is not relevant.
 | `radius_sat` | float | `0.273` | Satellite radius \[R_earth\]. Must be > 0. |
 | `axial_period_sat` | float or none | `none` | Satellite initial day length \[hours\], will use orbital period if value is None. |
 | `semimajoraxis_sat` | float | `3.5` | Satellite initial semi-major axis \[R_earth\]. Must be > 0. |
-| `eccentricity_sat` | float | `0.0` | Satellite initial orbital eccentricity \[dimensionless\]. Must be >= 0. |
+| `eccentricity_sat` | float | `0.0` | Satellite initial orbital eccentricity \[dimensionless\]. Use zero for ps0d. Must be >= 0. |
 | `evection_angle` | float | `0.0` | Satellite evection angle \[deg\]. Must be >= 0. |
 | `c_factor_sat` | float | `0.4` | Satellite tidal dissipation factor (<= 0.4) \[dimensionless\]. Must be > 0 and <= 0.4. |
 | `love_number_sat` | str or none | `none` | Satellite love number spectrum, provide absolute path to netCDF file containing forcing frequencies and complex Lovenumbers, and corresponding tidal degree in nmk format. |
@@ -127,9 +126,9 @@ satellite models (ps0d, ps1d, ps1d_evec).
 | `dt_max_yr` | float | `2000.0` | Maximum adaptive-substep size \[yr\]. Must be > 0. |
 | `growth` | float | `1.15` | Substep growth factor applied after an accepted step. Must be > 1.0. |
 | `shrink` | float | `0.35` | Substep shrink factor applied after a rejected step. Must be > 0 and < 1. |
-| `max_rel_da` | float | `0.01` | Maximum tolerated relative change in semi-major axis per substep. Must be > 0. |
+| `max_rel_da` | float | `0.01` | Maximum tolerated relative change in semi-major axis per substep. For ps0d this also limits the interior step. Must be > 0. |
 | `max_rel_de` | float | `0.01` | Maximum tolerated relative change in eccentricity per substep. Must be > 0. |
-| `max_rel_dOmega` | float | `0.02` | Maximum tolerated relative change in a spin rate per substep. Must be > 0. |
+| `max_rel_dOmega` | float | `0.02` | Maximum tolerated relative change in a spin rate per substep. For ps0d the tidal spin change also limits the interior step. Must be > 0. |
 | `de_floor` | float | `0.05` | Floor on the eccentricity-change-ratio denominator, so a small starting eccentricity does not make the ratio spuriously huge. Must be > 0. |
 | `max_substeps` | int | `10000000` | Maximum number of substeps attempted per call. Must be > 0. |
 | `resonance_margin_enter` | float | `0.1` | Evection-band entry margin (ps1d_evec only). Must be > 0. |
@@ -198,8 +197,8 @@ for arbitrary eccentricity and tidal mode.
 | `visc_sus` | float | `500000.0` | Solidus viscosity \[Pa s\]. Must be > 0. |
 | `n` | list | `[2]` | Power of the radial factor (r/a)^n. |
 | `m` | list | `[0, 2]` | Tidal harmonic (m=2 semidiurnal, m=1 diurnal). |
-| `k_min` | int or Literal | `"none"` | Minimum Fourier index in mean anomaly (adaptive spectrum). |
-| `k_max` | int or Literal | `"none"` | Maximum Fourier index in mean anomaly (adaptive spectrum). |
+| `k_min` | int or Literal | `"none"` | Lowest harmonic index k of the response. With "none", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key. |
+| `k_max` | int or Literal | `"none"` | Highest harmonic index k of the response. With "none", Obliqua selects it; an integer replaces that choice and can narrow the range. PROTEUS requests the range itself above eccentricity 0.9 for ``sp1d``, ``ps1d`` and ``ps1d_evec``, and near evection if ``evection_padding_factor`` > 0; there an integer can only widen it. These three models stop if k leaves the range -1432 to 1432. ``sp0d`` ignores this key. |
 | `evection_padding_factor` | float | `2.0` | Safety multiplier on the linear look-ahead eccentricity padding applied to Obliqua's own adaptive k-range selection. Must be >= 0. |
 | `material_mu` | str | `"andrade"` | Rheology model for complex shear modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
 | `material_k` | str | `"andrade"` | Rheology model for complex bulk modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
@@ -210,7 +209,7 @@ for arbitrary eccentricity and tidal mode.
 | `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet. Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
 
-A wider [Hansen range](../../Explanations/orbit.md#hansen-coefficients) increases the cost of the Obliqua response.
+A wider [harmonic range](../../Explanations/orbit.md#harmonics-in-the-tidal-response) increases the cost of the Obliqua response.
 At eccentricity 0.95, orders 0 and 2 over $-1062 \leq k \leq 1432$ give 4990 modes.
 For a uniform sphere with 3 solid layers, one `solid1d` call took 43.9 s on a Mac Studio (median of 3 calls after initialisation).
 With 99 layers, 5 maps of 64-bit values on a $10 \times 18$ grid would require $5 \times 4990 \times 99 \times 10 \times 18 \times 8$ bytes (3.31 GiB) for the maps alone.
@@ -264,11 +263,12 @@ Cross-field constraints enforced when the config file loads:
 - Instellation method 'inst' is only available with the dummy star module.
 - Orbital evolution cannot be combined with instellation method 'inst'.
 - The Obliqua tidal-response module requires an explicit perturber.
-- sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the scalar ``Imk2`` instead (which ``dummy`` does provide), so they are unrestricted here; see "Compatibility between orbit models and tidal modules" in docs/Explanations/orbit.md.
+- sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads ``Imk2`` and ``ps0d`` reads the interior tidal power in W, so both are unrestricted here; see "Compatibility between orbit models and tidal modules" in docs/Explanations/orbit.md.
 - The parameterized model prescribes the orbit as a closed-form track and exchanges no energy with the interior, so no tides module can run alongside it; see "Star-planet models" in docs/Explanations/orbit.md.
 - The high-eccentricity law circularises at fixed orbital angular momentum, which can only shrink the orbit, so its final semi-major axis must not exceed the initial one, orbit.semimajoraxis.
 - Star-planet orbital evolution and the planet-satellite model are mutually exclusive.
 - sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute arbitrary tidal degree(s), block the mismatch.
+- The planet's tidal spectrum must be forced by the body whose orbit it evolves.
 - sp0d and parameterized evolve no spin, so the planet stays synchronous and orbit.axial_period must be unset; see "Star-planet models" in docs/Explanations/orbit.md.
 - A bolometric scaling other than 1 requires bol_scale_start and a positive duration.
 - Validate MORS settings: positive age, spectrum-source requirements, and rotation set by exactly one of percentile or period.

@@ -320,6 +320,11 @@ def _impact_accretion(
     )
 
 
+def _stub_interior(**fields):
+    """Interior state of the dummy module, without the rheology that the tides read."""
+    return SimpleNamespace(impact_reset=False, update_rheology=lambda **_: None, **fields)
+
+
 def _impact_handler(
     mass_tot=1.0,
     semimajoraxis=0.5,
@@ -367,7 +372,7 @@ def _impact_handler(
         }
         | ({'M_int_struct': mass_tot * 5.9736e24} if structure == 'dummy' else {}),
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=crystallized,
         desiccated=desiccated,
         directories={'output': '/tmp/unused'},
@@ -500,6 +505,36 @@ def test_impact_grows_the_planet_by_the_impactor_mass_and_re_solves(monkeypatch)
     assert handler.hf_row['Phi_global'] == pytest.approx(1.0, rel=1e-12)
     # The interior stepper is told the temperature jump is a deliberate reset.
     assert handler.interior_o.impact_reset is True
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_tides_of_the_impact_step_see_the_molten_mantle(monkeypatch):
+    """The tidal call of the impact step reads the porosity, the moduli, the viscosity and the
+    permeability of the mantle. They are those of the melt, not of the solid mantle that the
+    impact melted."""
+    from proteus.accretion.wrapper import apply_impact
+    from proteus.interior_energetics.common import Interior_t
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    handler = _impact_handler()
+    config = handler.config
+    config.interior_energetics.rheology_elastic_prf = 'kervazo'
+    config.interior_energetics.grain_size = 1e-3
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(solid=SimpleNamespace(porosity_thresh=0.03))
+    mantle, melt = Interior_t(2), Interior_t(2)
+    melt.phi[:] = 1.0
+    for interior in (mantle, melt):
+        interior.update_rheology(visc=True, config=config)
+    assert mantle.shear[0] > 1e6 * melt.shear[0]
+    handler.interior_o = mantle
+
+    apply_impact(handler, _impact_event())
+    for name in ('phi', 'porosity', 'visc', 'shear', 'bulk', 'bulk_visc', 'perm'):
+        assert getattr(mantle, name) == pytest.approx(getattr(melt, name), rel=1e-12), name
 
 
 @pytest.mark.unit
@@ -5020,7 +5055,7 @@ def test_dummy_structure_in_apply_impact_preserves_rock_elements_and_user_ic(tmp
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5099,7 +5134,7 @@ def test_apply_impact_rock_remainder_value_error_and_tolerance_clamp(tmp_path):
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False),
+        interior_o=_stub_interior(),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5199,7 +5234,7 @@ def test_multiple_impacts_in_one_step_applied_in_time_order(tmp_path):
         config=config,
         hf_row=hf_row,
         hf_all=None,
-        interior_o=SimpleNamespace(impact_reset=False, dt=100.0),
+        interior_o=_stub_interior(dt=100.0),
         crystallized=False,
         desiccated=False,
         directories={'output': str(tmp_path)},
@@ -5408,7 +5443,7 @@ def test_resume_then_impact_records_k_plus_one_in_hf_all(tmp_path):
         tmp_path, [ev1, ev2], hf_row=hf_all.iloc[-1].to_dict(), hf_all=hf_all
     )
     handler.config = config
-    handler.interior_o = SimpleNamespace(impact_reset=False, dt=100.0)
+    handler.interior_o = _stub_interior(dt=100.0)
     handler.crystallized = handler.desiccated = False
 
     restore_accretion_state(handler)

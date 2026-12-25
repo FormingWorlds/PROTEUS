@@ -1,23 +1,12 @@
 """Unit tests for the planet-satellite tidal orbit evolution module
 (``proteus.orbit.satellite``).
 
-Structure mirrors ``tests/orbit/test_orbit.py``: each model's ODE
-right-hand sides are private closures (``Ltot``/``dw_dt``/``da_dt``
-nested in ``ps0d``; ``domega_dt``/``dE_dt``/``orbitals`` nested in
-``ps1d``/``ps1d_evec``), so they are tested black-box through their
-public entry points, using finite-difference probes for the closed-
-form algebra checks and real (non-trivial) integration steps for the
-conservation checks.
-
 Exercises:
 
 - ``compute_a_res_prime``, ``_state_is_valid``, ``_in_evection_band``,
   ``_flush_fine_evection_csv``: pure/file-I/O helpers, tested directly.
-- ``ps0d`` (Korenaga 2023 Icarus 400, 115564, Eqs. 58-60): the
-  ``Ltot`` M_sat-vs-M_planet discrimination guard the source itself
-  asks for (see the comment above ``Ltot``'s ``return`` statement),
-  the Eq. 58/59 fixed point and closed-form pin, and the
-  ``current_time <= 10`` angular-momentum bootstrap.
+- ``ps0d``: circular tidal exchange, angular momentum and energy
+  conservation, and the synchronous limit.
 - ``ps1d``: zero-dissipation fixed point, and total angular momentum
   (now THREE components: planet spin + satellite spin + orbital)
   conservation -- using both the raw-total and the delta-cancellation
@@ -75,9 +64,12 @@ import pytest
 
 import proteus.orbit.hansen as hansen_mod
 from proteus.config._orbit import OrbitSolver
+from proteus.interior_energetics.common import Interior_t
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
+    SatelliteOrbitError,
+    SynchronousRotationError,
     _flush_fine_evection_csv,
     _in_evection_band,
     _solve_e_stationary,
@@ -475,12 +467,7 @@ def test_flush_fine_evection_csv_empty_entry_is_a_no_op(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ps0d: Korenaga (2023) Icarus 400, 115564, Eqs. 58-60 (single satellite,
-# planet spin + satellite orbit; no satellite spin state). Ltot/dw_dt/da_dt
-# are private closures, probed black-box through the public ps0d(hf_row, dt)
-# entry point via finite differences (calibrated below: rates converge
-# cleanly from dt_yr=1e4 to 1e8, so dt_yr=1e5 is used throughout).
-# ---------------------------------------------------------------------------
+# Circular lunar orbit.
 
 _PS0D_RPL = 6.371e6  # R_earth
 _PS0D_MPL = 5.972e24  # M_earth
@@ -491,41 +478,37 @@ _PS0D_I = 2.0 / 5.0 * _PS0D_MPL * _PS0D_RPL**2  # uniform-sphere moment of inert
 _PS0D_FD_DT_YR = 1e5
 
 
-def _ps0d_korenaga_L(omega, sma):
-    """Korenaga (2023) Eq. 60, computed independently of the source
-    (no call into ps0d/Ltot): the orbital prefactor is the SATELLITE
-    mass, not the planet mass."""
-    return _PS0D_I * omega + _PS0D_MSA * (const_G * (_PS0D_MPL + _PS0D_MSA) * _PS0D_SMA) ** 0.5
+def _circular_L(omega, sma):
+    """Sum the spin and the two separate barycentric orbital contributions."""
+    total = _PS0D_MPL + _PS0D_MSA
+    n = np.sqrt(const_G * total / sma**3)
+    radii = sma * np.array([_PS0D_MSA, _PS0D_MPL]) / total
+    return _PS0D_I * omega + n * np.dot([_PS0D_MPL, _PS0D_MSA], radii**2)
 
 
 def _make_ps0d_hf_row(
     *, time=100.0, L=None, F_tidal=1e-3, sma=_PS0D_SMA, axial_period=_PS0D_AXIAL_PERIOD
 ):
     if L is None:
-        L = _ps0d_korenaga_L(2 * np.pi / axial_period, sma)
+        L = _circular_L(2 * np.pi / axial_period, sma)
     return {
         'R_int': _PS0D_RPL,
         'M_int': _PS0D_MPL,
+        'M_planet': _PS0D_MPL,
         'M_sat': _PS0D_MSA,
         'semimajorax_sat': sma,
         'axial_period': axial_period,
         'plan_sat_am': L,
-        'F_tidal': F_tidal,
+        'Q_tidal_W': F_tidal * 4 * np.pi * _PS0D_RPL**2,
         'Time': time,
         # get_C_planet's fallback for a missing hf_row entry.
         'core_density': 5500.0,
-        # ps0d's ODE now reads its moment-of-inertia coefficient from
-        # here directly (matching ps1d/ps1d_evec), not a fixed
-        # uniform-sphere approximation computed internally.
         'C_int': _PS0D_I,
     }
 
 
 def _ps0d_instantaneous_rates(**hf_row_kwargs):
-    """Probe ps0d's private da_dt/dw_dt via finite difference over a
-    short (but well-converged, see module docstring) step. Returns
-    ``(da_dt, domega_dt)`` in SI units.
-    """
+    """Measure changes in separation and spin per second over one step."""
     hf_row = _make_ps0d_hf_row(**hf_row_kwargs)
     sma_before, axial_before = hf_row['semimajorax_sat'], hf_row['axial_period']
     omega_before = 2 * np.pi / axial_before
@@ -541,108 +524,35 @@ def _ps0d_instantaneous_rates(**hf_row_kwargs):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass(validation_plot):
-    """``ps0d``'s angular-momentum bootstrap (``current_time <= 10``
-    and ``plan_sat_am == 0``) computes ``L`` via ``Ltot``, Korenaga
-    (2023) Eq. 60: the orbital term's prefactor is the SATELLITE mass
-    (the M_sat/M_planet -> 0 limit of the textbook reduced-mass
-    formula), not the planet mass -- this is exactly the discriminating
-    guard the source's own comment above ``Ltot``'s ``return``
-    statement asks for.
-
-    For Earth-Moon, M_planet/M_sat ~ 81, so a regression that
-    substituted M_planet for M_sat in the orbital term would inflate
-    the bootstrapped L by roughly that factor -- checked explicitly
-    below, not just approximated.
-    """
-    hf_row = {
-        'R_int': _PS0D_RPL,
-        'M_int': _PS0D_MPL,
-        'M_sat': _PS0D_MSA,
-        'semimajorax_sat': _PS0D_SMA,
-        'axial_period': _PS0D_AXIAL_PERIOD,
-        'plan_sat_am': 0,  # triggers the bootstrap
-        'F_tidal': 0.0,
-        'Time': 0.0,
-        # In production, evolve_orbit_satellite populates this via
-        # get_C_planet before calling ps0d; seeded directly here since
-        # this test calls ps0d in isolation.
-        'C_int': _PS0D_I,
-    }
-    ps0d(hf_row, dt=1.0, config=_SOLVER_CONFIG)
-
-    omega = 2 * np.pi / _PS0D_AXIAL_PERIOD
-    expected = _ps0d_korenaga_L(omega, _PS0D_SMA)
-    assert hf_row['plan_sat_am'] == pytest.approx(expected, rel=1e-6)
-
-    # Discrimination: the M_planet-substituted orbital term.
-    wrong_orbital = _PS0D_MPL * (const_G * (_PS0D_MPL + _PS0D_MSA) * _PS0D_SMA) ** 0.5
-    wrong_L = _PS0D_I * omega + wrong_orbital
-    assert abs(hf_row['plan_sat_am'] - wrong_L) / expected > 50.0
-    # Scale guard: Eq. 60 for Earth-Moon lands at ~3.6e34 kg m^2/s
-    # (spin ~7e33 + orbital ~2.9e34); the M_planet substitution would
-    # land at ~2.4e36, two orders of magnitude above this bracket.
-    lo, hi = 1e34, 1e35
-    assert lo < hf_row['plan_sat_am'] < hi
+def test_ps0d_initial_momentum(validation_plot):
+    """Check both barycentric radii against the approximation in Korenaga (2023), Eq. 60."""
+    row = _make_ps0d_hf_row(L=0, F_tidal=0)
+    ps0d(row, 1, _SOLVER_CONFIG)
+    spin = 2 * np.pi / _PS0D_AXIAL_PERIOD
+    expected = _circular_L(spin, _PS0D_SMA)
+    lunar = _PS0D_I * spin + _PS0D_MSA * np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) * _PS0D_SMA)
+    assert row['plan_sat_am'] == pytest.approx(expected, rel=1e-13)
+    assert lunar / expected > 1.005
 
     def figure():
+        """Compare total angular momentum in units of 10³⁴ kg m²/s."""
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(6, 4))
-        ax.axhspan(lo, hi, alpha=0.15, label='Asserted range')
-        ax.plot([0], [expected], 's', mfc='none', ms=12, label='Korenaga (2023) Eq. 60')
-        ax.plot([0], [hf_row['plan_sat_am']], 'o', zorder=3, label='ps0d bootstrap')
-        ax.plot([1], [wrong_L], 'x', ms=10, label='Planet mass in the orbital term')
-        ax.plot([0, 1], [_PS0D_I * omega] * 2, '--', label='Spin term $I\\Omega$')
-        ax.set_xticks([0, 1], ['Satellite mass', 'Planet mass'])
-        ax.set_xlim(-0.5, 1.5)
-        ax.set_yscale('log')
-        ax.set_ylabel('$L$ [kg m$^2$ s$^{-1}$]')
-        ax.legend(fontsize=8)
+        fig, ax = plt.subplots(figsize=(6, 3))
+        ax.bar(
+            ['Two bodies', 'ps0d', 'Moon mass'],
+            np.array([expected, row['plan_sat_am'], lunar]) / 1e34,
+        )
+        ax.set_ylabel(r'$L$ [$10^{34}$ kg m$^2$ s$^{-1}$]')
         fig.tight_layout()
         return fig
 
     validation_plot(figure, 'orbit_satellite_earth_moon_am')
 
 
-def test_ps0d_bootstrap_only_fires_once_am_is_populated():
-    """Once ``plan_sat_am`` is nonzero, a later call at ``Time <= 10``
-    must NOT recompute/overwrite it via the bootstrap -- only the
-    ODE-evolved value should change it."""
-    hf_row = {
-        'R_int': _PS0D_RPL,
-        'M_int': _PS0D_MPL,
-        'M_sat': _PS0D_MSA,
-        'semimajorax_sat': _PS0D_SMA,
-        'axial_period': _PS0D_AXIAL_PERIOD,
-        'plan_sat_am': 0,
-        'F_tidal': 0.0,
-        'Time': 0.0,
-        'C_int': _PS0D_I,  # see comment in the test above
-    }
-    ps0d(hf_row, dt=1.0, config=_SOLVER_CONFIG)
-    bootstrapped_L = hf_row['plan_sat_am']
-
-    # A second call, still at Time <= 10, with zero tidal power (a
-    # fixed point, see below) so L should not evolve either -- if the
-    # bootstrap incorrectly re-fired here, it would still land on the
-    # same value by construction of Ltot, so instead directly assert
-    # the bootstrap condition's guard: seed a deliberately WRONG
-    # sentinel L and confirm it is preserved (not silently replaced).
-    hf_row['Time'] = 5.0
-    hf_row['plan_sat_am'] = 999.0
-    hf_row['F_tidal'] = 0.0
-    ps0d(hf_row, dt=1.0, config=_SOLVER_CONFIG)
-    assert hf_row['plan_sat_am'] == pytest.approx(999.0, rel=1e-12)
-    assert hf_row['plan_sat_am'] != pytest.approx(bootstrapped_L, rel=1e-3)
-
-
 @pytest.mark.physics_invariant
 def test_ps0d_domega_dt_vanishes_when_dE_tidal_is_zero():
-    """No tidal dissipation gives no spin-down (Eq. 58's numerator is
-    zero): a fixed point of BOTH omega and, through the Eq. 59
-    kinematic chain, the semimajor axis too.
-    """
+    """At zero power both the day and the separation stay constant."""
     da_dt, domega_dt = _ps0d_instantaneous_rates(F_tidal=0.0)
     assert domega_dt == pytest.approx(0.0, abs=1e-30)
     assert da_dt == pytest.approx(0.0, abs=1e-15)
@@ -650,9 +560,7 @@ def test_ps0d_domega_dt_vanishes_when_dE_tidal_is_zero():
 
 @pytest.mark.physics_invariant
 def test_ps0d_domega_dt_is_negative_for_positive_tidal_dissipation():
-    """Eq. 58 has an explicit minus sign on ``dE_tidal``: positive
-    tidal dissipation must spin the planet DOWN (angular momentum
-    flows from spin into the satellite's orbit, growing ``a``)."""
+    """Positive power slows a planet that spins faster than the Moon orbits."""
     da_dt, domega_dt = _ps0d_instantaneous_rates(F_tidal=1e-3)
     assert domega_dt < 0.0
     # Discrimination: the orbit correspondingly expands (da/dt > 0),
@@ -898,19 +806,18 @@ def _make_satellite_config(model) -> Any:
     )
 
 
-def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat_am=1.0):
+def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat_am=0.0):
     return {
         'Time': time,
-        'F_tidal': 0.0,
+        'Q_tidal_W': 0.0,
         'semimajorax_sat': _PS0D_SMA,
         'eccentricity_sat': 0.05,
         'axial_period': axial_period,
         'axial_period_sat': 2.36e6,
         'R_int': _PS0D_RPL,
         'M_int': _PS0D_MPL,
+        'M_planet': _PS0D_MPL,
         'M_sat': _PS0D_MSA,
-        # Nonzero so ps0d's own AM bootstrap (a separate mechanism,
-        # tested above) does not also fire and confound this check.
         'plan_sat_am': plan_sat_am,
         # get_C_planet's fallback for a missing hf_row entry.
         'core_density': 5500.0,
@@ -918,78 +825,30 @@ def _make_evolve_hf_row(*, time=100.0, axial_period=_PS0D_AXIAL_PERIOD, plan_sat
 
 
 @pytest.mark.physics_invariant
-def test_evolve_orbit_satellite_conserves_spin_am_across_c_planet_change_for_ps0d():
-    """The documented "figure skater" rescale: when the interior state
-    changes ``C_planet`` between two calls (e.g. from solidification),
-    ``evolve_orbit_satellite`` must rescale the planet's spin
-    (``axial_period``) so that ``C_planet * Omega_p`` is exactly
-    conserved across that structural jump -- with ``F_tidal = 0`` so
-    ps0d's own integration is a no-op and cannot be confused with the
-    rescale's effect.
-
-    This must hold for ``model = 'ps0d'`` specifically: unlike
-    ps1d/ps1d_evec, ps0d has no satellite spin state of its own, but
-    its own AM bootstrap reads ``hf_row['C_int']`` directly, so it
-    needs this refreshed and angular-momentum-consistent exactly like
-    the other two models.
-    """
-    hf_row = _make_evolve_hf_row()
+@pytest.mark.parametrize('heating', [False, True])
+def test_ps0d_conserves_spin_across_inertia_changes(heating, caplog):
+    """The inertia ramp alone cannot consume the tidal spin allowance."""
+    row = _make_evolve_hf_row()
     config = _make_satellite_config('ps0d')
-    interior_1 = _make_interior_for_c_planet(density=5500.0)
-    interior_1.dt = 1.0
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_1)
-    c_planet_1 = hf_row['C_int']
-    spin_am_1 = c_planet_1 * (2 * np.pi / hf_row['axial_period'])
+    if heating:
+        row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
 
-    # Simulate interior solidification: a different density profile
-    # changes C_planet on the next call.
-    interior_2 = _make_interior_for_c_planet(density=6000.0)
-    interior_2.dt = 1.0
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_2)
-    c_planet_2 = hf_row['C_int']
-    spin_am_2 = c_planet_2 * (2 * np.pi / hf_row['axial_period'])
+    def advance(density, years):
+        """Apply one density profile in kg/m³ for the specified interval."""
+        interior = _make_interior_for_c_planet(density=density)
+        interior.dt = years
+        evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
 
-    # Discrimination: C_planet must have actually changed, or the
-    # rescale would trivially conserve spin AM regardless of whether
-    # it works.
-    assert c_planet_2 != pytest.approx(c_planet_1, rel=1e-6)
-    assert spin_am_2 == pytest.approx(spin_am_1, rel=1e-9)
-
-
-def test_evolve_orbit_satellite_c_planet_rescale_holds_with_real_ps0d_dynamics():
-    """The same "figure skater" rescale checked above, but now with
-    real (nonzero ``F_tidal``) dynamics actually running through
-    ``ps0d`` on both calls -- important because ``ps0d``'s own ODE
-    now reads its moment-of-inertia coefficient from
-    ``hf_row['C_int']`` directly (matching ps1d/ps1d_evec), rather
-    than a fixed uniform-sphere value independent of the interior
-    state.
-
-    The second call's ``interior_o.dt`` is deliberately tiny (1e-6 yr,
-    versus ps0d's own spin-orbit exchange timescale of hundreds of
-    millions of years at these parameters) so genuine tidal evolution
-    during that call contributes a negligible amount to the spin
-    change, isolating the discrete rescale jump from the (real, but
-    minuscule at this dt) ongoing dynamics.
-    """
-    hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
-    config = _make_satellite_config('ps0d')
-
-    interior_1 = _make_interior_for_c_planet(density=5500.0)
-    interior_1.dt = 1e5
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_1)
-    c_planet_1 = hf_row['C_int']
-    spin_am_1 = c_planet_1 * (2 * np.pi / hf_row['axial_period'])
-
-    interior_2 = _make_interior_for_c_planet(density=6000.0)
-    interior_2.dt = 1e-6
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=Tides_t(), interior_o=interior_2)
-    c_planet_2 = hf_row['C_int']
-    spin_am_2 = c_planet_2 * (2 * np.pi / hf_row['axial_period'])
-
-    assert c_planet_2 != pytest.approx(c_planet_1, rel=1e-6)
-    assert spin_am_2 == pytest.approx(spin_am_1, rel=1e-6)
+    advance(5500, 1000)
+    before = row.copy()
+    advance(5800, 1000)
+    assert 'cumulative drift' not in caplog.text
+    assert row['C_int'] == pytest.approx(before['C_int'] * 5800 / 5500, rel=1e-10)
+    if not heating:
+        assert row['semimajorax_sat'] == before['semimajorax_sat']
+    assert row['C_int'] / row['axial_period'] == pytest.approx(
+        before['C_int'] / before['axial_period'], rel=1e-6 if heating else 1e-9
+    )
 
 
 @pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
@@ -1040,7 +899,7 @@ def test_evolve_orbit_satellite_unrecognized_model_raises_immediately(tmp_path):
     here (not ``{}``) since ``UpdateStatusfile`` writes to it.
     """
     hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
+    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
     sma_before = hf_row['semimajorax_sat']
     config = _make_satellite_config('not-a-real-model')
     interior_o = _make_interior_for_c_planet(density=5500.0)
@@ -1061,12 +920,13 @@ def test_evolve_orbit_satellite_unrecognized_model_raises_immediately(tmp_path):
     assert hf_row['semimajorax_sat'] == pytest.approx(sma_before, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
     """``model='ps0d'`` actually dispatches to and runs ``ps0d``: with
     nonzero tidal power, the semimajor axis must change over the
     call."""
     hf_row = _make_evolve_hf_row()
-    hf_row['F_tidal'] = 1e-3
+    hf_row['Q_tidal_W'] = 1e-3 * 4 * np.pi * _PS0D_RPL**2
     sma_before = hf_row['semimajorax_sat']
     config = _make_satellite_config('ps0d')
     interior_o = _make_interior_for_c_planet(density=5500.0)
@@ -1077,61 +937,197 @@ def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
     assert abs(hf_row['semimajorax_sat'] - sma_before) > 1.0
 
 
-def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
-    """Near the pole a direct solve fails but the controller can reduce the step."""
-    state = dict(
-        R_int=6.533829e6,
-        M_int=5.971455e24,
-        M_sat=7.1664e22,
-        semimajorax_sat=2.972962e7,
-        axial_period=14899.0,
-        plan_sat_am=3.874459e34,
-        F_tidal=9.581937e5,
-        core_density=5500.0,
-        C_int=7.326364e37,
-    )
+def test_ps0d_rescale_cannot_cross_synchronism():
+    """A change of inertia can reverse the torque before the first solver stage."""
+    row = _circular_row()
+    n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / row['semimajorax_sat'] ** 3)
+    before = row.copy()
+    with pytest.raises(RuntimeError, match='synchron'):
+        ps0d(row, 1, _SOLVER_CONFIG, previous_period=3 * np.pi / n)
+    assert row == before
+    assert row['plan_sat_am'] == 0
 
-    raw_hf_row = dict(state, Time=100.0)
-    before = raw_hf_row.copy()
-    with pytest.raises(FloatingPointError):
-        ps0d(raw_hf_row, dt=1e4, config=_SOLVER_CONFIG)
-    assert raw_hf_row == before
 
-    hf_row = dict(state, Time=100.0, eccentricity_sat=0.05, axial_period_sat=32661.0)
+@pytest.mark.physics_invariant
+def test_ps0d_last_substep_covers_the_remainder():
+    """The sum of two accepted steps can round below the requested interval."""
+    row = _make_evolve_hf_row()
+    row['Q_tidal_W'] = 3e15
     config = _make_satellite_config('ps0d')
-    interior_o = SimpleNamespace(
-        radius=np.array([0.0, 3.0e6, 6.533829e6]), density=np.array([6000.0, 5500.0]), dt=1e4
-    )
-    tides_o = Tides_t()
+    config.orbit.solver = OrbitSolver(dt0_yr=0.21, growth=2.0, max_substeps=2)
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 0.46
+    assert 0.21 + (interior.dt - 0.21) < interior.dt
+    evolve_orbit_satellite(row, config, dirs={}, tides_o=Tides_t(), interior_o=interior)
+    a = row['semimajorax_sat']
+    w0, w1 = 2 * np.pi / _PS0D_AXIAL_PERIOD, 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0 - w1) * (w0 + w1) / 2
+    gain = const_G * _PS0D_MPL * _PS0D_MSA * (a - _PS0D_SMA) / (2 * a * _PS0D_SMA)
+    heat = row['Q_tidal_W'] * secs_per_year * 0.46
+    assert loss > gain > 0
+    assert loss - gain == pytest.approx(heat, rel=1e-4)
 
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
 
-    assert np.isfinite(hf_row['semimajorax_sat'])
-    assert hf_row['semimajorax_sat'] > 0.0
-    assert tides_o.dt_yr is not None
-    assert 0.0 < tides_o.dt_yr < 1.0
+@pytest.mark.physics_invariant
+def test_ps0d_prediction_on_restart(tmp_path):
+    """The first step after a restart has the limit of the run that stopped, before the interior
+    sets up its mesh. Most of the heat is in 1 light layer, so the largest heating times the
+    mass of the mantle would give 3 times the power and a third of the step."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), M_mantle=4e24, C_int=_PS0D_I, M_planet_ps0d=6e24)
+    run, restarted = Interior_t(4), Interior_t(4)
+    run.mass, run.tides = np.array([1.1e24, 1.2e24, 1.7e24]), np.array([1e-8, 1e-9, 0.0])
+    (tmp_path / 'data').mkdir()
+    run.write_tides(str(tmp_path))
+    restarted.resume_tides(str(tmp_path))
+    saved = row.copy()
+    bound = ps0d_step_limit(row, cfg, restarted)
+    assert row == saved and 0 < bound < np.inf
+    assert bound == ps0d_step_limit(row, cfg, run)
+    uniform = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
+    assert bound > 3 * ps0d_step_limit(row, cfg, uniform)
+    row['semimajorax_sat'] *= (6e24 + _PS0D_MSA) / (_PS0D_MPL + _PS0D_MSA)
+    row['M_planet_ps0d'] = _PS0D_MPL
+    assert ps0d_step_limit(row, cfg, restarted) == pytest.approx(bound)
+    cfg.interior_energetics.heat_tidal = False
+    assert ps0d_step_limit(row, cfg, restarted) == np.inf
+    cfg.interior_energetics.heat_tidal = True
+    restarted.tides[:] = 0
+    assert ps0d_step_limit(row, cfg, restarted) == np.inf
 
 
-def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
-    """Regression for a SECOND, deeper failure behind the same tutorial
-    bug: even with the per-substep accept/reject controller engaged (see
-    the test above), thousands of individually-compliant substeps could
-    still compound into an enormous TOTAL semimajor-axis change within
-    one call, because ``ps0d``'s tidal forcing (``F_tidal``) is a single
-    snapshot taken once at call-entry and never refreshed mid-call, while
-    the true tidal power depends steeply on the (rapidly changing)
-    orbital state. Reproduced with the exact state from the tutorial run
-    this guards against: a single call previously reached ~7.25e8 m
-    (~114 R_earth, a ~24x jump) from this state before this fix.
-    """
+@pytest.mark.physics_invariant
+def test_ps0d_prediction_from_a_file_without_masses():
+    """The tides file of an older run has no layer masses. The first step after its restart is
+    then limited by the power of the last row, not without a limit."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I, M_planet_ps0d=6e24, Q_tidal_W=1.2e16)
+    old, new = Interior_t(3), Interior_t(3)
+    old.tides = new.tides = np.array([5e-9, 1e-9])
+    new.mass = np.array([2e24, 2e24])  # 1.2e16 W
+    assert 0 < ps0d_step_limit(row, cfg, new) < np.inf
+    assert ps0d_step_limit(row, cfg, old) == pytest.approx(ps0d_step_limit(row, cfg, new))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('ratio', [0.99, 1.01])
+def test_ps0d_prediction_near_synchronism(ratio):
+    """Update a declining power before a constant extrapolation can exhaust the orbit."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(), C_int=_PS0D_I, M_planet_ps0d=_PS0D_MPL)
+    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.zeros(1))
+    gm = const_G * (_PS0D_MPL + _PS0D_MSA)
+    row['axial_period'] = 2 * np.pi / (ratio * np.sqrt(gm / _PS0D_SMA**3))
+    for _ in range(24):
+        n = np.sqrt(gm / row['semimajorax_sat'] ** 3)
+        gap = 2 * np.pi / row['axial_period'] / n - 1
+        power = 1e18 * gap**2
+        interior.tides[0] = power / interior.mass[0]
+        row['Q_tidal_W'] = power
+        dt = ps0d_step_limit(row, cfg, interior)
+        assert 0 < dt < 5000
+        loss = ps0d(row, dt, cfg)
+        assert loss == pytest.approx(power * dt * secs_per_year, rel=1e-4)
+        row['Time'] += dt
+        n = np.sqrt(gm / row['semimajorax_sat'] ** 3)
+        assert 0 < (2 * np.pi / row['axial_period'] / n - 1) / gap < 0.4
+
+    row['axial_period'] = 2 * np.pi / n
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+    with pytest.raises(SynchronousRotationError):
+        ps0d(row, dt, cfg)
+
+
+def test_ps0d_prediction_below_clock_resolution():
+    """Let the solver detect synchronism if the predicted step cannot advance time."""
+    from proteus.orbit.satellite import ps0d_step_limit
+
+    cfg = _make_satellite_config('ps0d')
+    cfg.interior_energetics.heat_tidal = True
+    row = dict(_make_evolve_hf_row(time=1.0), C_int=_PS0D_I)
+    interior = SimpleNamespace(mass=np.array([4e24]), tides=np.array([1e-8]))
+    n = np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) / _PS0D_SMA**3)
+    row['axial_period'] = 2 * np.pi / (n * (1 + 1e-8))
+    dt = ps0d_step_limit(row, cfg, interior)
+    assert np.spacing(1.0) < dt < np.spacing(1e9) / 2
+    row['Time'] = 1e9
+    assert ps0d_step_limit(row, cfg, interior) == np.inf
+
+
+@pytest.mark.parametrize('years,flux', [(1e6, 1.0), (1e5, 10.0), (620000, 1.0)])
+@pytest.mark.physics_invariant
+def test_ps0d_completes_excess_drift(years, flux, caplog):
+    """Account for all the heat even if the last substep first exceeds a limit."""
+    row = _make_evolve_hf_row()
+    row['F_tidal'] = flux
+    row['Q_tidal_W'] = flux * 4 * np.pi * _PS0D_RPL**2
+    interior = _make_interior_for_c_planet(density=5500.0)
+    config = _make_satellite_config('ps0d')
+    if years == 620000:
+        # Two equal transfers put the first excess on the last substep.
+        solver = config.orbit.solver
+        interior.dt = solver.dt0_yr = solver.dt_max_yr = years / 2
+        solver.max_substeps = 2
+        half = row.copy()
+        evolve_orbit_satellite(half, config, {}, Tides_t(), interior)
+        assert 1 - _PS0D_AXIAL_PERIOD / half['axial_period'] < solver.max_rel_dOmega
+        assert half['semimajorax_sat'] / _PS0D_SMA - 1 < solver.max_rel_da
+        assert 'cumulative drift' not in caplog.text
+    interior.dt = years
+    evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+    a = row['semimajorax_sat']
+    w0, w1 = 2 * np.pi / _PS0D_AXIAL_PERIOD, 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0**2 - w1**2) / 2
+    gain = const_G * _PS0D_MPL * _PS0D_MSA * (1 / _PS0D_SMA - 1 / a) / 2
+    assert loss - gain == pytest.approx(row['Q_tidal_W'] * years * secs_per_year, rel=1e-4)
+    assert 1 - w1 / w0 > config.orbit.solver.max_rel_dOmega
+    warnings = [r for r in caplog.records if 'cumulative drift' in r.message]
+    assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
+    assert f'da/a={a / _PS0D_SMA - 1:.6g}' in warnings[0].message
+    assert f'dOmega/Omega={1 - w1 / w0:.6g}' in warnings[0].message
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_rejects_wrong_heat_at_fixed_momentum(monkeypatch):
+    """A 0.1 percent torque error conserves momentum but violates the heat budget."""
+    import proteus.orbit.satellite as satellite
+
+    exchange = satellite._tidal_exchange
+    monkeypatch.setattr(satellite, '_tidal_exchange', lambda *args: 0.999 * exchange(*args))
+    row = _make_evolve_hf_row()
+    row['Q_tidal_W'] = 1e17
+    before = row.copy()
+    interior = _make_interior_for_c_planet(density=5500.0)
+    interior.dt = 10.0
+    message = ''
+    try:
+        evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    except SatelliteOrbitError as exc:
+        message = str(exc)
+    assert row == before
+    assert 'energy' in message and 'rtol' in message and 'atol' in message
+
+
+def test_ps0d_refuses_partial_heat_interval():
+    """Stop if the orbit cannot account for the full interval of prescribed heat."""
     state = dict(
         R_int=6.533829e6,
         M_int=5.971455e24,
+        M_planet=5.971455e24,
         M_sat=7.1664e22,
         semimajorax_sat=2.972962e7,
         axial_period=14899.0,
-        plan_sat_am=3.874459e34,
-        F_tidal=9.581937e5,
+        plan_sat_am=0.0,
+        Q_tidal_W=9.581937e5 * 4 * np.pi * 6.533829e6**2,
         core_density=5500.0,
         C_int=7.326364e37,
     )
@@ -1141,25 +1137,12 @@ def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
         radius=np.array([0.0, 3.0e6, 6.533829e6]), density=np.array([6000.0, 5500.0]), dt=3000.0
     )
     tides_o = Tides_t()
-    sma_before = hf_row['semimajorax_sat']
-
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
-
-    rel_change = abs(hf_row['semimajorax_sat'] - sma_before) / sma_before
-    # Primary pin: cumulative drift since call-entry must be capped near
-    # solver.max_rel_da (0.01 by default), generous slack (5x) for the
-    # single substep that pushed it just over the line before the check
-    # fired, but nowhere near the ~24x (2400%) the unguarded model reaches
-    # from this exact state.
-    assert rel_change < 5.0 * config.orbit.solver.max_rel_da
-    # Discrimination: this is not merely "nothing happened"; real,
-    # bounded migration occurred.
-    assert rel_change > 0.0
-    # The controller stopped well short of the true singularity (unlike
-    # the pre-cumulative-cap fix, where it collapsed dt_yr toward zero
-    # fighting the pole): the persisted step size stays a normal,
-    # order-few-tenths-of-a-year value, not the ~1e-10 floor.
-    assert tides_o.dt_yr > 1e-5
+    config.orbit.solver.max_substeps = 1
+    before = hf_row.copy()
+    with pytest.raises(SatelliteOrbitError, match='max_substeps'):
+        evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
+    assert hf_row == before
+    assert tides_o.dt_yr is None
 
 
 def _make_ps1d_evolve_hf_row():
@@ -1767,7 +1750,7 @@ def test_first_orbit_after_resume_without_spectra(
     config.params.stop = SimpleNamespace(disint=offsets, disint_sat=offsets)
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1.0
-    interior.phi = np.ones(19)
+    interior.phi, interior.tides, interior.tides_o = np.ones(19), np.zeros(19), None
     row = dict(
         _make_evolve_hf_row(),
         evection_angle=0.0,
@@ -1872,6 +1855,440 @@ def test_saved_orbit_repeats_the_continuous_substeps(
     np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)
 
 
+def _circular_row(distance=3.5, period=14400.0, watts=3e15):
+    """Return a circular Earth-Moon orbit with a prescribed day in seconds and heat in W."""
+    return dict(
+        M_int=0.9 * M_earth,
+        M_planet=M_earth,
+        M_sat=_PS0D_MSA,
+        R_int=R_earth,
+        semimajorax_sat=distance * R_earth,
+        axial_period=period,
+        C_int=0.33 * M_earth * R_earth**2,
+        plan_sat_am=0.0,
+        Time=2.0,
+        Q_tidal_W=watts,
+        F_tidal=watts / (4 * np.pi * R_earth**2),
+    )
+
+
+def _precise_config():
+    """Resolve the small mechanical energy difference over one year."""
+    return SimpleNamespace(
+        orbit=SimpleNamespace(solver=OrbitSolver(method='Radau', rtol=1e-13, atol=1e-18))
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('steps', [1, 2])
+def test_ps0d_mechanical_loss_equals_heat(steps):
+    """Zahnle et al. (2015), Eq. 27, with the two-body orbital momentum."""
+    row = _circular_row()
+    a0 = row['semimajorax_sat']
+    w0 = 2 * np.pi / row['axial_period']
+    for _ in range(steps):
+        ps0d(row, 1 / steps, _precise_config())
+    a = row['semimajorax_sat']
+    spin = 2 * np.pi / row['axial_period']
+    loss = row['C_int'] * (w0 - spin) * (w0 + spin) / 2
+    gain = const_G * M_earth * _PS0D_MSA * (a - a0) / (2 * a * a0)
+    heat = row['Q_tidal_W'] * secs_per_year
+    assert gain > 0 and loss > gain
+    assert abs(loss - gain - heat) / heat < 1e-4
+    assert abs(loss + gain - heat) / heat > 0.1
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_uses_watts_at_any_radius():
+    """Changing the surface area cannot change prescribed tidal work."""
+    first = _circular_row()
+    other = dict(first, R_int=1.1 * R_earth)
+    zero = dict(first, Q_tidal_W=0.0)
+    for row in (first, other, zero):
+        ps0d(row, 100, _precise_config())
+    for key in ('axial_period', 'semimajorax_sat'):
+        assert first[key] == other[key]
+        assert first[key] != zero[key] == _circular_row()[key]
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_inside_synchronous_orbit():
+    """A planet that spins more slowly than the moon orbits gains angular momentum."""
+    n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (3.5 * R_earth) ** 3)
+    day = 2 * np.pi / (0.995 * n)
+    row = _circular_row(period=day)
+    initial = row['semimajorax_sat']
+    ps0d(row, 1, _precise_config())
+    a = row['semimajorax_sat']
+    spin = 2 * np.pi / row['axial_period']
+    lost = const_G * M_earth * _PS0D_MSA * (initial - a) / (2 * a * initial)
+    gained = row['C_int'] * (spin - 2 * np.pi / day) * (spin + 2 * np.pi / day) / 2
+    assert lost - gained == pytest.approx(row['Q_tidal_W'] * secs_per_year, rel=1e-4)
+    assert a < initial
+    assert row['axial_period'] < day
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [1.0, 1.0001, 0.9999])
+def test_ps0d_stops_at_synchronism(factor):
+    """Neither an inward nor an outward trial may pass the synchronous radius."""
+    n = np.sqrt(const_G * (M_earth + _PS0D_MSA) / (20 * R_earth) ** 3)
+    row = _circular_row(20, 2 * np.pi / (factor * n))
+    before = row.copy()
+    with pytest.raises(SynchronousRotationError, match='synchron') as exc:
+        ps0d(row, 100, _precise_config())
+    assert f'orbital period is {2 * np.pi / n:.12g} s' in str(exc.value)
+    assert f'day is {row["axial_period"]:.12g} s' in str(exc.value)
+    assert row == before
+    row['Q_tidal_W'] = 0
+    ps0d(row, 100, _precise_config())
+    assert row['axial_period'] == before['axial_period']
+    assert row['semimajorax_sat'] == before['semimajorax_sat']
+
+
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, -np.inf])
+def test_ps0d_invalid_power(bad):
+    """Refuse invalid watts before the first change of state."""
+    row = _circular_row(watts=bad)
+    before = row.copy()
+    with pytest.raises(ValueError, match='tidal power'):
+        ps0d(row, 1, _SOLVER_CONFIG)
+    assert row == before
+    assert row['plan_sat_am'] == 0
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_skipped_interior_keeps_rate_without_work():
+    """The last heat rate cannot drive a second orbital advance after a skipped solve."""
+    row = _make_evolve_hf_row(plan_sat_am=0.0)
+    row.update(Q_tidal_W=3e15, Time=2.0)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.tidal_dt_yr = 0.0
+    interior.dt = 10.0
+    evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    assert row['Q_tidal_W'] == pytest.approx(3e15)
+    assert row['semimajorax_sat'] == _PS0D_SMA
+    assert row['plan_sat_am'] > 0
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_ps0d_constant_power(validation_plot):
+    """Compare Radau to the root of E(a) = E(0) − Pt on the outward branch at fixed L."""
+    from scipy.optimize import brentq
+
+    ages = np.linspace(0, 2e6, 11)
+    curves = []
+    for start, target in [(3.5, 4.26474673052821), (5, 5.72234713267318)]:
+        row = _circular_row(start)
+        mass = M_earth + _PS0D_MSA
+        mu = M_earth * _PS0D_MSA / mass
+        inertia = row['C_int']
+        initial = 2 * np.pi / row['axial_period']
+        coeff = mu * np.sqrt(const_G * mass * R_earth)
+        total = inertia * initial + coeff * np.sqrt(start)
+
+        def state(r):
+            """Return day in hours and mechanical energy in J at distance r in Earth radii."""
+            spin = (total - coeff * np.sqrt(r)) / inertia
+            return (
+                2 * np.pi / spin / 3600,
+                inertia * spin**2 / 2 - const_G * M_earth * _PS0D_MSA / (2 * r * R_earth),
+            )
+
+        energy = state(start)[1]
+        data = [[start, 4, start, 4]]
+        for age in ages[1:]:
+            ps0d(row, ages[1], _precise_config())
+            heat = age * secs_per_year * row['Q_tidal_W']
+            r = brentq(lambda a: state(a)[1] - energy + heat, start, start + 2)
+            result = row['semimajorax_sat'] / R_earth
+            day = row['axial_period'] / 3600
+            assert result == pytest.approx(r, rel=1e-8)
+            assert day == pytest.approx(state(r)[0], rel=1e-8)
+            assert row['plan_sat_am'] == pytest.approx(total, rel=1e-10)
+            assert inertia * 2 * np.pi / row['axial_period'] + coeff * np.sqrt(
+                result
+            ) == pytest.approx(total, rel=1e-10)
+            data.append([r, state(r)[0], result, day])
+        assert data[-1][2] == pytest.approx(target, rel=1e-8)
+        curves.append(np.asarray(data))
+
+    def figure():
+        """Show the energy roots and the two independent orbital integrations."""
+        import matplotlib.pyplot as plt
+        from matplotlib.text import Text
+
+        fig, axes = plt.subplots(2, 1, figsize=(6, 6), sharex=True)
+        for j, (ax, label) in enumerate(
+            zip(axes, [r'(a) Distance [$R_\oplus$]', '(b) Day [h]'])
+        ):
+            for i, data in enumerate(curves):
+                (line,) = ax.plot(ages / 1e6, data[:, j], label='Energy' if i == 0 else None)
+                ax.plot(
+                    ages / 1e6,
+                    data[:, j + 2],
+                    'o',
+                    mfc='none',
+                    color=line.get_color(),
+                    label='ps0d' if i == 0 else None,
+                )
+            ax.set_ylabel(label)
+        axes[1].set_xlabel('Time [Myr]')
+        axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5), frameon=False)
+        fig.tight_layout()
+        fig.canvas.draw()
+        boxes = [
+            item.get_window_extent(fig.canvas.get_renderer())
+            for item in fig.findobj(Text)
+            if item.get_visible() and item.get_text()
+        ]
+        boxes.append(axes[0].get_legend().get_window_extent())
+        for ax in axes:
+            for line in ax.lines:
+                points = line.get_transform().transform(line.get_xydata())
+                assert all(not box.contains(*point) for box in boxes for point in points)
+        return fig
+
+    validation_plot(figure, 'orbit_satellite_power')
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_tangent_synchronism():
+    """At the minimum synchronous momentum the two synchronous radii coincide."""
+    row = _circular_row()
+    mass, moon, inertia = row['M_planet'], row['M_sat'], row['C_int']
+    mu = mass * moon / (mass + moon)
+    gm = const_G * (mass + moon)
+    critical = np.sqrt(3 * inertia / mu)
+    synchronous = np.sqrt(gm / critical**3)
+    a = critical * 1.5
+    spin = (
+        inertia * synchronous + mu * np.sqrt(gm * critical) - mu * np.sqrt(gm * a)
+    ) / inertia
+    drop = (
+        inertia * (spin**2 - synchronous**2) / 2
+        + const_G * mass * moon * (1 / critical - 1 / a) / 2
+    )
+    years = drop / (row['Q_tidal_W'] * secs_per_year)
+    assert 0 < spin < np.sqrt(gm / a**3) and years > 0
+    row.update(semimajorax_sat=a, axial_period=2 * np.pi / spin)
+    short = row.copy()
+    ps0d(short, 0.5 * years, _precise_config())
+    assert critical < short['semimajorax_sat'] < a
+    with pytest.raises(RuntimeError, match='synchronism'):
+        ps0d(row, 1.1 * years, _precise_config())
+    assert row['semimajorax_sat'] == a
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_solver_failure_far_from_synchronism(monkeypatch):
+    """A short step far from synchronism preserves the solver error."""
+    row = _circular_row()
+    before = row.copy()
+
+    def fail(*args, **kwargs):
+        """Simulate a failed integration."""
+        raise FloatingPointError('solver failed')
+
+    monkeypatch.setattr('proteus.orbit.satellite.solve_ivp', fail)
+    with pytest.raises(FloatingPointError, match='solver failed'):
+        ps0d(row, 1.0, _precise_config())
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['RK45', 'RK23', 'DOP853', 'Radau', 'BDF', 'LSODA'])
+def test_ps0d_stage_overshoot_before_synchronism(method):
+    """Distinguish a predictor beyond synchronism from a step with enough heat to reach it."""
+    from scipy.optimize import brentq
+
+    row = _circular_row(20)
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_planet'], row['M_sat'], row['C_int']
+    mu = mass * moon / (mass + moon)
+    gm = const_G * (mass + moon)
+    spin = 1.001 * np.sqrt(gm / a**3)
+    total = inertia * spin + mu * np.sqrt(gm * a)
+
+    def remaining(distance):
+        """Return the spin rate minus the orbital frequency in rad/s."""
+        return (total - mu * np.sqrt(gm * distance)) / inertia - np.sqrt(gm / distance**3)
+
+    limit = brentq(remaining, a, 1.1 * a)
+    drop = (
+        inertia * (spin**2 - gm / limit**3) / 2
+        + const_G * mass * moon * (1 / limit - 1 / a) / 2
+    )
+    years = drop / (row['Q_tidal_W'] * secs_per_year)
+    assert years > 0
+    row['axial_period'] = 2 * np.pi / spin
+    config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(method=method)))
+    with pytest.raises(SynchronousRotationError, match='synchronism'):
+        ps0d(row, 1.01 * years, config)
+    ps0d(row, 0.9999 * years, config)
+    assert a < row['semimajorax_sat'] < limit
+    assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / row['semimajorax_sat'] ** 3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['RK45', 'RK23', 'DOP853', 'Radau', 'BDF', 'LSODA'])
+def test_ps0d_near_synchronism_advances_or_stops_without_partial_work(method):
+    """Just below synchronism a failed solve must report the physical stop."""
+    from scipy.optimize import brentq
+
+    row = _circular_row()
+    before = row.copy()
+    a, mass, moon, inertia = row['semimajorax_sat'], row['M_planet'], row['M_sat'], row['C_int']
+    gm = const_G * (mass + moon)
+    spin = 2 * np.pi / row['axial_period']
+    mu = mass * moon / (mass + moon)
+    total = inertia * spin + mu * np.sqrt(gm * a)
+
+    def difference(radius):
+        """Return the angular momentum excess of a synchronous orbit in kg m²/s."""
+        return (inertia + mu * radius**2) * np.sqrt(gm / radius**3) - total
+
+    limit = brentq(difference, a, 1e3 * a)
+    drop = inertia * (spin**2 - gm / limit**3) / 2
+    drop -= const_G * mass * moon * (1 / a - 1 / limit) / 2
+    years = (1 - 1e-12) * drop / (row['Q_tidal_W'] * secs_per_year)
+    config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(method=method)))
+    try:
+        ps0d(row, years, config)
+    except SynchronousRotationError as exc:
+        assert 'synchronism' in str(exc)
+        assert row == before
+    else:
+        radius = row['semimajorax_sat']
+        assert a < radius < limit
+        assert 2 * np.pi / row['axial_period'] > np.sqrt(gm / radius**3)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_synchronous_bracket_for_small_moon():
+    """The synchronous radius stays bracketed when spin dominates the total."""
+    row = _circular_row(watts=1e12)
+    row['M_sat'] = 1.2589254117941714e17
+    initial = row['semimajorax_sat']
+    ps0d(row, 1, _precise_config())
+    assert initial < row['semimajorax_sat'] < initial * 1.01
+    assert row['axial_period'] > 14400
+
+
+def _advance_ps0d(row, *, skipped=False):
+    """Advance one year with a uniform interior and several tidal substeps."""
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.tidal_dt_yr = 0.0 if skipped else interior.dt
+    config = _make_satellite_config('ps0d')
+    config.orbit.solver = OrbitSolver(dt0_yr=0.25, dt_max_yr=0.25)
+    evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('skipped', [False, True])
+def test_ps0d_mass_cycle(skipped):
+    """A reversible mass change at zero torque restores distance and momentum."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    before = row.copy()
+    planet, moon = row['M_planet'], row['M_sat']
+    distance = row['semimajorax_sat']
+    specific = np.sqrt(const_G * (planet + moon) * distance)
+    if skipped:
+        row['Q_tidal_W'] = 3e15
+    for mass in (1.01 * planet, 0.94 * planet, planet):
+        row['M_planet'] = mass
+        _advance_ps0d(row, skipped=skipped)
+        assert row['M_planet_ps0d'] == mass
+        assert row['semimajorax_sat'] == pytest.approx(
+            distance * (planet + moon) / (mass + moon), rel=1e-12
+        )
+        assert row['axial_period'] == pytest.approx(before['axial_period'], rel=1e-12)
+        orbital = mass * moon / (mass + moon) * specific
+        spin = 2 * np.pi * before['C_int'] / before['axial_period']
+        assert row['plan_sat_am'] == pytest.approx(spin + orbital, rel=1e-12)
+    assert row['plan_sat_am'] == pytest.approx(before['plan_sat_am'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_mass_before_tides(monkeypatch):
+    """The first torque uses the rescaled orbit and the reported period uses the same mass."""
+    import proteus.orbit.satellite as satellite
+    from proteus.orbit.wrapper import update_period_sat
+
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    start = row.copy()
+    row['M_planet'] *= 0.95
+    row['Q_tidal_W'] = 3e15
+    mass, moon = row['M_planet'], row['M_sat']
+    distance = start['semimajorax_sat'] * (start['M_planet'] + moon) / (mass + moon)
+    calls = []
+    exchange = satellite._tidal_exchange
+
+    def observe(omega, n, h, *args):
+        """Record the frequency in rad/s and angular momentum in kg m²/s."""
+        calls.append((n, h))
+        return exchange(omega, n, h, *args)
+
+    monkeypatch.setattr(satellite, '_tidal_exchange', observe)
+    _advance_ps0d(row)
+    assert len(calls) == 4
+    n, h = calls[0]
+    assert n == pytest.approx(np.sqrt(const_G * (mass + moon) / distance**3), rel=1e-13)
+    assert h == pytest.approx(mass * moon / (mass + moon) * n * distance**2, rel=1e-13)
+    assert row['semimajorax_sat'] > distance
+    update_period_sat(row)
+    period = row['orbital_period_sat']
+    _advance_ps0d(row)
+    assert calls[4][0] == pytest.approx(2 * np.pi / period, rel=1e-13)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('field', ['M_planet', 'M_planet_ps0d', 'M_sat', 'semimajorax_sat'])
+@pytest.mark.parametrize('value', [0.0, -1.0, np.inf, np.nan])
+def test_ps0d_mass_and_distance_domain(field, value):
+    """Reject invalid masses and distances before changing an accepted orbit."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row[field] = value
+    before = row.copy()
+    with pytest.raises(SatelliteOrbitError, match='mass|distance'):
+        _advance_ps0d(row)
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt', [0.0, -1.0, np.nan, np.inf])
+def test_ps0d_requires_a_positive_interval(dt):
+    """Do not publish an adjusted mass without an accepted substep."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row['M_planet'] *= 0.96
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = dt
+    config = _make_satellite_config('ps0d')
+    config.orbit.solver.max_substeps = 3
+    with pytest.raises(SatelliteOrbitError, match='interval'):
+        evolve_orbit_satellite(row, config, {}, Tides_t(), interior)
+    assert row == before
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_mass_change_rejects_stale_total():
+    """A mass change cannot erase a discrepancy in the saved angular momentum."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    row['M_planet'] *= 0.95
+    row['plan_sat_am'] *= 1.01
+    before = row.copy()
+    with pytest.raises(RuntimeError, match='angular momentum'):
+        _advance_ps0d(row)
+    assert row == before
+
+
 @pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
 @pytest.mark.parametrize(
     'short', ['negative', 'positive', 'zero', 'satellite', 'complete', 'stationary', 'custom']
@@ -1946,6 +2363,159 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
+    'power, skipped', [(3e15, False), (0.0, False), (3e15, True), (np.inf, False)]
+)
+def test_ps0d_mass_change_cannot_cross_synchronism(power, skipped):
+    """Only a step with tidal work must stop at a mass-driven crossing."""
+    row = _make_evolve_hf_row()
+    _advance_ps0d(row)
+    n = np.sqrt(const_G * (row['M_planet'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
+    row.update(axial_period=2 * np.pi / (0.98 * n), plan_sat_am=0.0, Q_tidal_W=power)
+    row['M_planet'] *= 0.95
+    before = row.copy()
+    if not np.isfinite(power):
+        with pytest.raises(ValueError, match='tidal power'):
+            _advance_ps0d(row)
+        assert row == before
+    elif power and not skipped:
+        with pytest.raises(SynchronousRotationError) as error:
+            _advance_ps0d(row)
+        ratio = (row['M_planet_ps0d'] + row['M_sat']) / (row['M_planet'] + row['M_sat'])
+        period = (2 * np.pi / n) * ratio**2
+        assert f'orbital period is {period:.12g} s' in str(error.value)
+        assert f'day is {row["axial_period"]:.12g} s' in str(error.value)
+        assert row == before
+    else:
+        _advance_ps0d(row, skipped=skipped)
+        assert row['axial_period'] == pytest.approx(before['axial_period'], rel=1e-12)
+        assert row['semimajorax_sat'] > before['semimajorax_sat']
+
+
+def _wind_orbit(periods, loss, moon_fraction):
+    """Integrate the relative orbit in units with initial radius and mean motion equal to 1."""
+    from scipy.integrate import solve_ivp
+
+    end = periods * 2 * np.pi
+    rate = loss[-1] / ((1 + moon_fraction) * end)
+
+    def motion(t, state):
+        """Return relative velocity and acceleration under isotropic mass loss."""
+        x, y, u, v = state
+        gravity = (1 - rate * t) / (x * x + y * y) ** 1.5
+        return u, v, -gravity * x, -gravity * y
+
+    result = solve_ivp(
+        motion,
+        (0, end),
+        (1.0, 0.0, 0.0, 1.0),
+        t_eval=np.linspace(0, end, len(loss)),
+        method='DOP853',
+        rtol=1e-12,
+        atol=1e-14,
+    )
+    assert result.success
+    x, y, u, v = result.y
+    np.testing.assert_allclose(x * v - y * u, 1, rtol=1e-10)
+    return 1 / (2 / np.hypot(x, y) - (u * u + v * v) / (1 - rate * result.t))
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_ps0d_mass_loss(validation_plot):
+    """Check adiabatic expansion against the two-body motion and Veras et al. (2011), Eq. 18."""
+    loss = np.linspace(0, 0.052077, 21)
+    fraction = 0.0123
+    row = _make_evolve_hf_row()
+    mass = row['M_planet']
+    row['M_sat'] = fraction * mass
+    distance = row['semimajorax_sat']
+    ratios = []
+    for change in loss:
+        row['M_planet'] = mass * (1 - change)
+        _advance_ps0d(row)
+        ratios.append(row['semimajorax_sat'] / distance)
+
+    expected = (1 + fraction) / (1 + fraction - loss)
+    fixed_h = 1 / (expected * (1 - loss) ** 2)
+    np.testing.assert_allclose(ratios, expected, rtol=1e-12)
+    tracks = [_wind_orbit(count, loss, fraction) for count in (200, 800)]
+    for track in tracks:
+        np.testing.assert_allclose(ratios, track, rtol=1e-8)
+        assert abs(fixed_h[-1] - track[-1]) > 1e-3
+
+    def figure():
+        """Compare distances and the fractional excess for constant orbital momentum."""
+        import matplotlib.pyplot as plt
+        from matplotlib.text import Text
+
+        fig, axes = plt.subplots(2, 1, figsize=(6, 5), sharex=True)
+        axes[0].plot(100 * loss, tracks[0], label='Two bodies')
+        axes[0].plot(100 * loss, ratios, 'o', mfc='none', label='ps0d')
+        axes[0].set_ylabel(r'(a) Distance $a/a_0$')
+        axes[1].plot(100 * loss, 100 * (fixed_h / expected - 1))
+        axes[1].set_ylabel('(b) Excess [%]')
+        axes[1].set_xlabel('Planet mass lost [%]')
+        legend = axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5), frameon=False)
+        fig.tight_layout()
+        fig.canvas.draw()
+        top, bottom = (ax.yaxis.label.get_window_extent() for ax in axes)
+        assert not top.overlaps(bottom)
+        boxes = [
+            item.get_window_extent(fig.canvas.get_renderer())
+            for item in fig.findobj(Text)
+            if item.get_visible() and item.get_text()
+        ]
+        boxes.append(legend.get_window_extent())
+        for ax in axes:
+            for line in ax.lines:
+                points = line.get_transform().transform(line.get_xydata())
+                assert all(not box.contains(*point) for box in boxes for point in points)
+        return fig
+
+    validation_plot(figure, 'orbit_satellite_mass_loss')
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_resume_after_mass_loss(tmp_path):
+    """Preserve the accepted orbital mass when escape changes the row after the tides."""
+    from proteus.orbit.resume import check_ps0d_restart
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        WriteHelpfileToCSV,
+        ZeroHelpfileRow,
+        read_helpfile_table,
+    )
+
+    row = ZeroHelpfileRow()
+    row.update(_make_evolve_hf_row(), ps0d_law=1.0, Q_tidal_W=3e15, eccentricity_sat=0.0)
+    config = _make_satellite_config('ps0d')
+    config.orbit.star_planet_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    tides = Tides_t()
+    evolve_orbit_satellite(row, config, {}, tides, interior)
+    assert tides.dt_yr > config.orbit.solver.dt0_yr
+    row['M_planet'] *= 0.96
+    assert row['M_planet_ps0d'] != row['M_planet']
+    (tmp_path / 'init_coupler.toml').write_text('orbit.planet_satellite_model="ps0d"')
+    path = WriteHelpfileToCSV(tmp_path, CreateHelpfileFromDict(row))
+    check_ps0d_restart(config.orbit, tmp_path)
+    restored = read_helpfile_table(path).iloc[-1].to_dict()
+    resumed = restore_orbit(config.orbit, tmp_path, restored, interior)
+    assert resumed.dt_yr == tides.dt_yr
+    for _ in range(3):
+        for state, clock in ((row, tides), (restored, resumed)):
+            evolve_orbit_satellite(state, config, {}, clock, interior)
+            state['M_planet'] *= 0.999
+        assert (
+            np.array([row[k] for k in restored], dtype='f8').tobytes()
+            == np.array(list(restored.values()), dtype='f8').tobytes()
+        )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
     'limits,wide,complete',
     [
         ((-10, 1600), (-1062, 1600), True),
@@ -1955,7 +2525,7 @@ def test_narrow_response_at_high_eccentricity(tmp_path, monkeypatch, model, shor
 )
 def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     """A missing harmonic needs a fresh response at the accepted spin and a full step."""
-    from proteus.orbit import common, satellite, wrapper
+    from proteus.orbit import common, wrapper
 
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
@@ -1986,7 +2556,9 @@ def test_satellite_response_retry(monkeypatch, limits, wide, complete):
     monkeypatch.setattr(wrapper, '_update_tides', refresh)
     interior = _make_interior_for_c_planet(density=5500.0)
     try:
-        satellite._advance_satellite(solve, start, row, Tides_t(), 0.5, config, {}, interior)
+        common.advance_with_response(
+            solve, 'satellite', start, row, Tides_t(), 0.5, config, {}, interior
+        )
     except hansen_mod.HansenResponseError:
         assert not complete
     else:
@@ -1998,28 +2570,82 @@ def test_satellite_response_retry(monkeypatch, limits, wide, complete):
 
 
 @pytest.mark.physics_invariant
-def test_satellite_orders_at_hansen_limit(monkeypatch):
-    """Only Obliqua needs the configured orders at the upper limit."""
-    from proteus.orbit.satellite import _satellite_hansen
+@pytest.mark.parametrize('model', [ps1d, ps1d_evec])
+@pytest.mark.parametrize('mode', [(0, 0), (2, 2)])
+@pytest.mark.parametrize('degree, fluid_limit', [(2, 1.5), (3, 0.75)])
+def test_static_real_part_does_not_change_initial_rates(
+    _fast_hansen_table, monkeypatch, model, mode, degree, fluid_limit
+):
+    """At zero forcing frequency the stored real part cannot affect the initial rates."""
+    from proteus.orbit import satellite
 
-    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
-    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
-    grid = np.array([0.94, 0.95])
-    hansen_mod.init_k_range_table(grid)
-    hansen_mod.init_hansen_table(grid, -1062, 1062)
-    modes = np.array([(2, 0, k) for k in range(1063)])
+    rates = []
 
-    def covered(module, orders):
-        """Try an order-zero spectrum for a satellite."""
-        orbit = SimpleNamespace(
-            module=module, perturber='satellite', obliqua=SimpleNamespace(m=orders)
+    class Stop(Exception):
+        """Stop after the first derivative, before the orbit leaves resonance."""
+
+    def first(fun, t_span, y0, **kwargs):
+        """Record the orbital and spin rates at the initial state."""
+        rates.append(np.asarray(fun(t_span[0], y0)))
+        raise Stop
+
+    monkeypatch.setattr(satellite, 'solve_ivp', first)
+    for real in (0.0, fluid_limit):
+        row = _make_ps1d_evec_hf_row(ecc=0.1)
+        n = np.sqrt(const_G * (row['M_int'] + row['M_sat']) / row['semimajorax_sat'] ** 3)
+        row['axial_period'] = 2 * np.pi / n
+        tides = _make_ps1d_tides(0.36 - 0.005j)
+        entry = tides.get('planet', 'satellite')
+        target = np.all(entry.nmk[:, 1:] == mode, axis=1)
+        assert target.sum() == 1
+        entry.nmk[target, 0] = degree
+        entry.LNk[target] = complex(real, 0.0)
+        with pytest.raises(Stop):
+            model(
+                row,
+                tides,
+                1e-5,
+                _SOLVER_CONFIG,
+                **({'filter_value': 0.0} if model is ps1d_evec else {}),
+            )
+    assert np.isfinite(rates).all() and np.any(rates[0] != 0)
+    np.testing.assert_array_equal(*rates)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_inertia_crossing_in_controller():
+    """The first inertia update reverses the torque before the first transfer."""
+    n = np.sqrt(const_G * (_PS0D_MPL + _PS0D_MSA) / _PS0D_SMA**3)
+    row = _make_evolve_hf_row(axial_period=2 * np.pi / (n * 1.0003))
+    # The heat alone is too small to reach synchronism after the change in inertia.
+    row.update(C_int=8 * np.pi * 5500 * _PS0D_RPL**5 / 15 / 1.002, Q_tidal_W=1e13)
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    message = ''
+    try:
+        evolve_orbit_satellite(
+            row, _make_satellite_config('ps0d'), {}, Tides_t(dt_yr=1.0), interior
         )
-        try:
-            _satellite_hansen(0.95, -1062, 1062, [(modes, set())], orbit)
-        except hansen_mod.HansenResponseError:
-            return False
-        return True
+    except SynchronousRotationError as exc:
+        message = str(exc)
+    assert row == before
+    assert 'synchronism' in message and '100 yr' in message
+    assert f'orbital period is {2 * np.pi / n:.12g} s' in message
+    assert f'day is {row["axial_period"] * 1.002:.12g} s' in message
 
-    assert not covered('obliqua', [0, 2])
-    assert covered('obliqua', [0])
-    assert covered('lovepy', [0, 2])
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('offset', [0.0, 1.0])
+def test_ps0d_stops_at_surface(offset):
+    """Stop at contact or on an inward step through the surface."""
+    row = _make_evolve_hf_row()
+    if offset == 0:
+        row['axial_period'] = 1000.0  # An outward torque cannot release a moon at contact.
+    row.update(semimajorax_sat=row['R_int'] + offset, Q_tidal_W=3e15)
+    before = row.copy()
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1e4
+    with pytest.raises(SatelliteOrbitError, match='surface.*step ending at 100 yr'):
+        evolve_orbit_satellite(row, _make_satellite_config('ps0d'), {}, Tides_t(), interior)
+    assert row == before

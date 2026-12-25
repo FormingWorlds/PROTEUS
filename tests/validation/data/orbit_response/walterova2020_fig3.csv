@@ -1,0 +1,24 @@
+# Walterova & Behounkova (2020), Thermal and Orbital Evolution of Low-mass Exoplanets
+# DOI 10.3847/1538-4357/aba8a5, Fig. 3 left panel (e = 0.2), p. 9
+# PDF SHA256 29fe331f9a7d96c6c81fee0b8ec04de60e5a68da0a781fad24a868537921cd5e
+# log10 of the mantle viscosity [Pa s] above which the highest stable spin is 3:2, 2:1 or 5:2, against log10 of the rigidity [Pa]
+# 2026-12-22, 2 independent reads of the colour steps; read_2 is stated to 0.19
+log10_rigidity,spin,read_1,read_2
+8,1.5,14.12,14.10
+8,2.0,17.01,16.98
+8,2.5,19.66,19.58
+9,1.5,15.09,15.09
+9,2.0,17.93,17.92
+9,2.5,20.57,20.54
+10,1.5,15.83,15.89
+10,2.0,18.45,18.48
+10,2.5,21.17,21.12
+11,1.5,16.39,16.43
+11,2.0,18.07,17.98
+11,2.5,20.66,20.65
+12,1.5,16.44,16.43
+12,2.0,17.13,17.18
+12,2.5,18.72,18.72
+13,1.5,16.44,16.43
+13,2.0,17.04,17.06
+13,2.5,17.85,17.84

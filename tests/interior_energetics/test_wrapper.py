@@ -5284,6 +5284,7 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
+    assert interior_o.tidal_dt_yr == 0
     mock_next_step.assert_called_once()
 
     interior_o.aragog_fail_count = 0
@@ -9556,3 +9557,185 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, mon
         return
     saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
     assert saved.Time.tolist() == [80.0, 90.0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'script,dropped',
+    [
+        ('s1 s1000 s60', 0),
+        ('s1 s1000 x100 s160', 0),
+        ('s1 s1000 x100 x100 s260', 0),
+        ('s1 s1000 x100 s40', 0),
+        ('s1 s1000 x100 restart s160', 0),
+        ('s1 s1000 x100 x100 restart s260', 0),
+        ('s1 s1000 x100 lost40 restart s160', 0),
+        ('s1 s1000 s100 s100 restart s100', 0),
+        ('s1 s1000 x100 s100 s100 restart s100 s100', 0),
+        ('s1 s1000 x100 s100 s100 lost100 restart s100', 0),
+        ('s1 s1000 x100 x100 s100 s100 s100 restart s100', 0),
+        ('s1 s1 s1 s1 s1 restart s1', 0),
+        ('s1 s0.3 s0.3 s0.3 s0.3 s0.3 restart s0.3 s0.3', 0),
+        ('s1 s0.3 s0.3 s0.3 s0.3 s0.3 lost0.3 restart s0.3', 1),
+        ('s1 s1000 x100 s100 restart x100 s100', 0),
+        # SPIDER writes the state at 0.5 yr to 1.json.
+        ('s1 s0.5 restart s0.5', 0),
+        # The sum is the largest number below 0.5, which stays in 0.json.
+        ('s1 s0.3 s0.15 s0.05 restart s0.5', 0),
+        # The rolling archive runs after a step at a lag above 1% of the model time.
+        ('s1 s1 s1 pack s1 pack restart s1', 0),
+        ('s1 s1000 x200 pack s100 pack restart s60', 0),
+        # Solves that end within the first model year.
+        ('s0.4 s0.4 s0.4 s0.4 restart s0.4', 0),
+        ('s0.3 s0.3 x0.3 s0.3 restart s0.4', 0),
+        ('s0.3 s0.3 restart s0.3 s0.3', 0),
+        ('s0.3 s0.3 x0.3 restart s0.3', 0),
+    ],
+)
+def test_spider_tidal_interval(tmp_path, monkeypatch, script, dropped):
+    """The orbit loses the heat stored in the SPIDER state, also after a restart.
+
+    A script lists the steps in years: ``s`` is a completed step, ``x`` a failed
+    solve, and ``lost`` a solve that no orbit or helpfile row follows. The first
+    step only initialises, so it puts the model clock ahead of SPIDER.
+    ``pack`` moves the old snapshots into the archive.
+    """
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from proteus.config._orbit import OrbitSolver
+    from proteus.interior_energetics import spider, timestep
+    from proteus.orbit.common import Tides_t
+    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.wrapper import run_orbit
+    from proteus.utils import archive
+    from proteus.utils.constants import const_G, secs_per_year
+    from proteus.utils.coupler import select_resumable_snapshot
+    from tests.interior_energetics.test_spider import _setup_spider_env
+
+    dirs, cfg, initial, eos, curves, _ = _setup_spider_env(tmp_path)
+    cfg.interior_energetics.module = 'spider'
+    cfg.interior_energetics.heat_tidal = True
+    cfg.interior_energetics.tmagma_tides_step = 10.0
+    cfg.planet.prevent_warming = False
+    cfg.orbit.configure_mock(
+        star_planet_model=None,
+        planet_satellite_model='ps0d',
+        semimajoraxis=1.0,
+        eccentricity=0.0,
+        axial_period=24.0,
+        solver=OrbitSolver(rtol=1e-12, atol=1e-18, dt0_yr=1.0),
+    )
+    cfg.orbit.satellite.configure_mock(
+        include_satellite=True,
+        mass_sat=0.0123,
+        radius_sat=0.273,
+        c_factor_sat=0.4,
+        semimajoraxis_sat=60.0,
+        eccentricity_sat=0.0,
+        evection_angle=0.0,
+        axial_period_sat=None,
+    )
+    cfg.params.dt.evection_maximum = 0.0
+    cfg.params.stop.disint.configure_mock(offset_spin=0.0, offset_roche=0.0)
+    history, row = _make_run_interior_state()
+    row.update(
+        initial,
+        Time=0.0,
+        M_planet=6e24,
+        M_star=2e30,
+        core_density=5500.0,
+        Q_tidal_W=0.0,
+        plan_sat_am=0.0,
+        boundary_layer_thickness=0.0,
+        R_obs=6.4e6,
+        R_xuv=6.4e6,
+    )
+    data = Path(dirs['output/data'])
+
+    def latest():
+        """Read the state that SPIDER starts from: the file with the largest name."""
+        return json.loads(max(data.glob('*.json'), key=lambda p: int(p.stem)).read_text())
+
+    def advance(args, **kwargs):
+        """Add the heat of 1 macro step to the state in the restart file."""
+        state = {'step': 0, 'time_years': 0.0, 'heat': 0.0, 'watts': 0.0}
+        if '-ic_interior_filename' in args:
+            state = json.loads(Path(args[args.index('-ic_interior_filename') + 1]).read_text())
+            years = float(args[args.index('-dtmacro') + 1])
+            watts = 4e16 * (1 + state['step'] / 10)
+            state = {
+                'step': state['step'] + 1,
+                'time_years': state['time_years'] + years,
+                'heat': state['heat'] + watts * years * secs_per_year,
+                'watts': watts,
+            }
+        # A failed process can leave a later state that no row accepts. SPIDER uses llround.
+        year = int(state['time_years']) + (state['time_years'] % 1 >= 0.5)
+        (data / f'{year}.json').write_text(json.dumps(state))
+        return SimpleNamespace(returncode=int(event == 'x'))
+
+    def read(*args, **kwargs):
+        """Return the solver time and the power of the latest state."""
+        state = latest()
+        return state['time_years'], {'Q_tidal_W': state['watts']}
+
+    monkeypatch.setattr(spider, 'EOS_DYNAMIC_DIR', eos)
+    monkeypatch.setattr(spider, 'MELTING_CURVES_DIR', curves)
+    monkeypatch.setattr(spider, 'ReadSPIDER', read)
+    monkeypatch.setattr(spider.sp, 'run', advance)
+    monkeypatch.setattr(wrapper, 'update_planet_mass', lambda row: None)
+    monkeypatch.setattr(timestep, 'next_step', lambda *args, **kwargs: years)
+    monkeypatch.setattr(spider, 'next_step', lambda *args, **kwargs: years)
+
+    def start(ic):
+        """Build the interior of a new process."""
+        interior = Interior_t(10)
+        interior.update_rheology = MagicMock()
+        interior.tides = np.full(9, 1e-8)
+        interior.ic = ic
+        interior.spider_fail_count = 0
+        interior._spider_cumulative_time = 0.0
+        interior.radius = np.linspace(row['R_int'], 0, 10)
+        interior.density = np.full(9, 5500.0)
+        return interior
+
+    interior, tides, rows, removed = start(1), Tides_t(), [], 0
+    for token in script.split():
+        if token == 'restart':
+            kept, gone = select_resumable_snapshot(
+                dirs['output'], pd.DataFrame(rows), require_atm=False, interior_module='spider'
+            )
+            removed = len(gone)
+            rows = kept.to_dict('records')
+            row = rows[-1].copy()
+            interior = start(2)
+            tides = restore_orbit(cfg.orbit, data, row, interior)
+            continue
+        if token == 'pack':
+            archive.archive_old(str(data), row['Time'] * 0.99)
+            assert list(data.glob('*.json'))
+            continue
+        event = token.rstrip('0123456789.')
+        years = float(token[len(event) :])
+        trial = row.copy()
+        run_interior(dirs, cfg, history, trial, interior, verbose=False)
+        if event == 'lost':
+            continue
+        trial['Time'] += interior.dt
+        run_orbit(trial, cfg, dirs, tides, interior)
+        interior.ic = 2
+        rows.append(row := trial)
+
+    first, last = rows[0], rows[-1]
+    spin = 2 * np.pi**2 * last['C_int']
+    pull = const_G * last['M_planet'] * last['M_sat'] / 2
+    loss = spin * (first['axial_period'] ** -2 - last['axial_period'] ** -2)
+    loss -= pull * (1 / first['semimajorax_sat'] - 1 / last['semimajorax_sat'])
+    assert latest()['heat'] > 0
+    assert loss == pytest.approx(latest()['heat'], rel=1e-10)
+    assert last['semimajorax_sat'] > first['semimajorax_sat']
+    assert removed == dropped

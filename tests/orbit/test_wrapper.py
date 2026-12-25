@@ -858,6 +858,7 @@ def _make_init_branch_config(*, planet_satellite_model, satellite):
     config.orbit.instellation_method = 'sep'
     config.orbit.axial_period = None
     config.orbit.planet_satellite_model = planet_satellite_model
+    config.orbit.solver.dt0_yr = 0.125
     config.orbit.satellite = satellite
     config.star.module = 'mors'
     config.params.stop.disint.offset_spin = 0.0
@@ -926,8 +927,8 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
         mass_sat=0.0123,
         radius_sat=0.273,
         c_factor_sat=0.4,
-        semimajoraxis_sat=0.00257,
-        eccentricity_sat=0.05,
+        semimajoraxis_sat=3.5 if model == 'ps0d' else 0.00257,
+        eccentricity_sat=0.0 if model == 'ps0d' else 0.05,
         evection_angle=10.0,
         axial_period_sat=None,
     )
@@ -935,7 +936,8 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
     hf_row = _make_init_branch_hf_row()
     hf_row['Time'] = time_yr
     tides = MagicMock(needs_response=needs_response)
-    interior_o = MagicMock()
+    # Only ps0d ends its start with the initial loops (ic = 1), the others at 1 yr.
+    interior_o = MagicMock(tidal_end_yr=0.0, ic=1 if model == 'ps0d' else 2)
     interior_o.dt = 1.0
     interior_o.phi = np.zeros(3)
 
@@ -947,6 +949,10 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
 
     mock_init_hansen.assert_not_called()
     if model == 'ps0d':
+        assert hf_row['ps0d_law'] == pytest.approx(1.0)
+        assert hf_row['M_planet_ps0d'] == hf_row['M_planet']
+        assert hf_row['ps0d_dt_yr'] == config.orbit.solver.dt0_yr
+        assert hf_row['ps0d_time_yr'] == 0.0
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response
     else:
@@ -960,8 +966,10 @@ def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
     )
     # semimajoraxis_sat is interpreted in R_earth, not AU (matching
     # radius_sat/R_sat's own convention on the same config section).
-    assert hf_row['semimajorax_sat'] == pytest.approx(0.00257 * R_earth, rel=1e-12)
-    assert hf_row['eccentricity_sat'] == pytest.approx(0.05, rel=1e-12)
+    assert hf_row['semimajorax_sat'] == pytest.approx(
+        satellite.semimajoraxis_sat * R_earth, rel=1e-12
+    )
+    assert hf_row['eccentricity_sat'] == pytest.approx(satellite.eccentricity_sat, rel=1e-12)
     assert hf_row['evection_angle'] == pytest.approx(np.deg2rad(10.0), rel=1e-12)
     # 1:1 spin-orbit resonance: axial_period_sat == orbital_period_sat.
     assert hf_row['axial_period_sat'] == pytest.approx(hf_row['orbital_period_sat'], rel=1e-12)
@@ -1708,3 +1716,154 @@ def test_disabled_satellite_skips_hansen_and_initial_response():
         run_orbit(_make_obliqua_hf_row(), config, {}, tides, MagicMock())
     table.assert_not_called()
     response.assert_called_once()
+
+
+def test_ps0d_stop_records_reason(tmp_path):
+    """The orbit stop reaches the caller and the status file."""
+    from proteus.orbit.satellite import SynchronousRotationError
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_init_branch_config(
+        planet_satellite_model='ps0d', satellite=_make_satellite_config_stub()
+    )
+    config.orbit.star_planet_model = None
+    row = dict(_make_init_branch_hf_row(), Time=2.0)
+    with (
+        patch(
+            'proteus.orbit.satellite.evolve_orbit_satellite',
+            side_effect=SynchronousRotationError,
+        ),
+        pytest.raises(SynchronousRotationError, match='synchronous|synchronism') as error,
+    ):
+        run_orbit(row, config, {'output': tmp_path}, MagicMock(), MagicMock())
+    lines = (tmp_path / 'status').read_text().splitlines()
+    assert lines[:2] == ['26', 'Error (Tides/orbit model)']
+    assert lines[2] == str(error.value)
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_keeps_the_accepted_substep():
+    """Use the accepted mass and next substep after the initial orbit."""
+    from proteus.config._orbit import OrbitSolver
+    from proteus.orbit.common import Tides_t
+
+    satellite = _make_satellite_config_stub()
+    satellite.include_satellite = True
+    satellite.semimajoraxis_sat = 3.5
+    cfg = _make_init_branch_config(planet_satellite_model='ps0d', satellite=satellite)
+    cfg.orbit.star_planet_model = None
+    cfg.orbit.solver = OrbitSolver()
+    cfg.params.dt.evection_maximum = 0.0
+    cfg.interior_energetics.module = 'aragog'
+    row = dict(_make_init_branch_hf_row(), core_density=5500.0, Q_tidal_W=0.0)
+    interior = types.SimpleNamespace(
+        ic=1,
+        dt=1.0,
+        tidal_end_yr=0.0,
+        radius=np.linspace(0, R_earth, 4),
+        density=np.full(3, 5500.0),
+        phi=np.ones(3),
+    )
+    tides = Tides_t()
+    run_orbit(row, cfg, {}, tides, interior)
+    interior.ic = 2
+    product = row['semimajorax_sat'] * (row['M_planet'] + row['M_sat'])
+    row.update(Time=2.0, M_planet=0.95 * row['M_planet'])
+    run_orbit(row, cfg, {}, tides, interior)
+    assert row['M_planet_ps0d'] == row['M_planet']
+    assert row['ps0d_dt_yr'] == tides.dt_yr > cfg.orbit.solver.dt0_yr
+    assert row['semimajorax_sat'] * (row['M_planet'] + row['M_sat']) == pytest.approx(
+        product, rel=1e-12
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['spider', 'aragog', 'dummy'])
+@pytest.mark.parametrize('start_yr,time_yr', [(0.4, 0.8), (1.0, 1.0), (1.0005, 1000.0)])
+def test_ps0d_records_the_time_of_the_interior_state(module, start_yr, time_yr):
+    """SPIDER restarts from its own state, and the other modules at the model time."""
+    satellite = _make_satellite_config_stub()
+    satellite.include_satellite = True
+    satellite.semimajoraxis_sat = 3.5
+    config = _make_init_branch_config(planet_satellite_model='ps0d', satellite=satellite)
+    config.orbit.star_planet_model = None
+    config.interior_energetics.module = module
+    row = dict(_make_init_branch_hf_row(), Time=start_yr)
+    interior = types.SimpleNamespace(
+        ic=1, dt=1.0, tidal_end_yr=0.0, tidal_dt_yr=0.0, phi=np.ones(3)
+    )
+    run_orbit(row, config, {}, MagicMock(), interior)
+    assert row['ps0d_time_yr'] == 0.0
+
+    row['Time'] = time_yr
+    interior.ic, interior.tidal_end_yr, interior.tidal_dt_yr = 2, 0.25, 0.25
+    with patch('proteus.orbit.satellite.evolve_orbit_satellite') as evolve:
+        run_orbit(row, config, {}, MagicMock(), interior)
+    assert evolve.called
+    assert row['ps0d_time_yr'] == (0.25 if module == 'spider' else time_yr)
+    assert row['ps0d_law'] == 1
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['spider', 'aragog'])
+@pytest.mark.parametrize('follows', [True, False])
+@pytest.mark.parametrize('time_yr', [1.0, 1000.0])
+@pytest.mark.parametrize('before', [0, 2])
+def test_star_orbit_that_follows_the_interior_records_its_time(
+    module, follows, time_yr, before
+):
+    """The rows from the first tidal call on name the SPIDER state behind them, also in the
+    first year, when the orbit does not move yet. Each row starts as a copy of the row before,
+    which can come from a run with the other choice. A SPIDER that is still behind then keeps
+    its own clock, or a restart would pair the orbit with a later interior."""
+    satellite = types.SimpleNamespace(include_satellite=False)
+    config = _make_init_branch_config(planet_satellite_model=None, satellite=satellite)
+    config.orbit.star_planet_model = 'sp1d'
+    config.interior_energetics.module = module
+    row = dict(_make_init_branch_hf_row(), Time=time_yr)
+    row.update(semimajorax=1.5e11, eccentricity=0.0, axial_period=1e5)
+    row.update(M_sat=0.0, semimajorax_sat=0.0, ps0d_law=float(before), ps0d_time_yr=0.5)
+    interior = types.SimpleNamespace(
+        ic=2,
+        dt=1.0,
+        tidal_end_yr=0.0,
+        tidal_dt_yr=0.0,
+        phi=np.ones(3),
+        tides_o=object() if follows else None,
+    )
+    tides = MagicMock(needs_response=False)
+    with patch('proteus.orbit.orbit.evolve_orbit_star') as evolve:
+        run_orbit(row, config, {}, tides, interior)
+    assert evolve.called == (time_yr > 1)
+    if follows or (module == 'spider' and before):
+        assert row.get('ps0d_law') == 2
+        # SPIDER is still at its start; Aragog restarts at the model time
+        assert row['ps0d_time_yr'] == (0 if module == 'spider' or time_yr == 1 else time_yr)
+        assert 'M_planet_ps0d' not in row
+    else:
+        assert row['ps0d_law'] == 0
+    if module == 'spider' and before and not follows:
+        # The clock ends when SPIDER reaches the model time, to its rounding
+        interior.tidal_end_yr = np.nextafter(time_yr, 0)
+        with patch('proteus.orbit.orbit.evolve_orbit_star'):
+            run_orbit(row, config, {}, tides, interior)
+        assert row['ps0d_law'] == 0
+
+
+@pytest.mark.physics_invariant
+def test_ps0d_refuses_initial_surface_contact(tmp_path):
+    """Stop before initialising an orbit at the planet surface."""
+    from proteus.orbit.satellite import SatelliteOrbitError
+
+    moon = _make_satellite_config_stub()
+    moon.include_satellite = True
+    moon.semimajoraxis_sat = 1.0
+    config = _make_init_branch_config(planet_satellite_model='ps0d', satellite=moon)
+    config.orbit.star_planet_model = None
+    row = _make_init_branch_hf_row()
+    with pytest.raises(SatelliteOrbitError, match='surface') as error:
+        run_orbit(row, config, {'output': str(tmp_path)}, MagicMock(), MagicMock(ic=1))
+    lines = (tmp_path / 'status').read_text().splitlines()
+    assert lines[0] == '26' and lines[2] == str(error.value)
+    assert 'orbit.satellite.semimajoraxis_sat' in lines[2] and 'step ending' not in lines[2]
+    assert 'ps0d_law' not in row

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections import ChainMap
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
@@ -13,10 +14,29 @@ from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
-from proteus.orbit.hansen import HansenEccentricityError, HansenResponseError
+from proteus.orbit.hansen import (
+    HansenEccentricityError,
+    HansenResponseError,
+    kmin_kmax_for_e,
+    response_bounds,
+)
 from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
+
+# Interior profiles that Obliqua takes, besides the melt fraction
+OBLIQUA_PROFILES = (
+    'density',
+    'visc',
+    'bulk_visc',
+    'shear',
+    'bulk',
+    'bulkd',
+    'bulk_liq',
+    'perm',
+    'mass',
+    'radius',
+)
 
 
 @dataclass
@@ -54,6 +74,12 @@ class Tides_t:
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
     needs_response: bool = False
+    # Last tidal call: heating profile [W/kg] and heated layer mass [kg]; response table of
+    # the planned step
+    call_heat: Optional[NDArray[np.floating]] = None
+    heated_mass: Optional[NDArray[np.floating]] = None
+    response: Any = None
+    short_response_warned: bool = False
 
     def add(self, primary, perturber):
         """Add a new tidal interaction between the primary and the perturber.
@@ -116,7 +142,6 @@ def _orbit_jacobian(fun, t, y, *params, atol=1e-6, model='orbit'):
     dimensionless = {
         'sp0d': (1,),
         'sp1d': (2,),
-        'ps0d': (),
         'ps1d': (3,),
         'ps1d_evec': (3, 4),
     }
@@ -271,6 +296,37 @@ def solve_ivp(fun, t_span, y0, method='RK45', *args, model='orbit', **kwargs):
     return sol
 
 
+def advance_with_response(
+    solve, perturber, start, row, tides, dt, config, dirs, interior, *args, **kwargs
+):
+    """Retry once from the accepted orbit if a trial exceeds the tidal response.
+
+    Obliqua recomputes the response at the last accepted orbit with the
+    widest supported harmonic range. ``perturber`` ('star' or 'satellite')
+    names the orbit whose period sets the forcing. The time step is in years.
+    """
+    try:
+        return solve(row, tides, dt, config, *args, **kwargs)
+    except HansenResponseError:
+        from proteus.orbit.wrapper import _update_tides, update_period, update_period_sat
+
+        wide = copy(config)
+        wide.orbit = copy(config.orbit)
+        options = wide.orbit.obliqua = copy(config.orbit.obliqua)
+        low, high = kmin_kmax_for_e(response_bounds()[1])
+        options.k_min = min(low, options.k_min) if isinstance(options.k_min, int) else low
+        options.k_max = max(high, options.k_max) if isinstance(options.k_max, int) else high
+        accepted = start.copy()
+        if perturber == 'satellite':
+            update_period_sat(accepted)
+        else:
+            update_period(accepted)
+        # The copy shares the Love numbers. The heat of the last call stays, as the interior
+        # took it.
+        _update_tides(accepted, wide, dirs, copy(tides), copy(interior))
+    return solve(row, tides, dt, config, *args, **kwargs)
+
+
 def run_adaptive_orbit_substeps(
     hf_row: dict,
     config: Config,
@@ -285,8 +341,9 @@ def run_adaptive_orbit_substeps(
     needs_c_planet: bool,
     on_accept_fn=None,
     log_label: str = 'run_adaptive_orbit_substeps',
+    duration_yr: float | None = None,
 ):
-    """Advance an orbital-evolution model by `interior_o.dt` yr using an
+    """Advance an orbital-evolution model over one interval using an
     adaptive accept/reject substep controller, shared by sp1d/ps0d/ps1d/
     ps1d_evec. Each call site supplies the model-specific ODE step, state-validity
     check, and relative-change metrics as callables; this function owns the
@@ -302,16 +359,16 @@ def run_adaptive_orbit_substeps(
     hf_row : dict
         Runtime state; mutated only once a substep is accepted.
     config : Config
-        Reads `config.orbit.solver` for every tolerance/controller knob.
+        Solver tolerances and limits from `config.orbit.solver`.
     dirs : dict
         Directory paths, used only for logging and error messages.
     tides_o : Tides_t
         `tides_o.dt_yr` carries the controller's step-size state across
         calls (one call per PROTEUS main-loop iteration).
     interior_o : Interior_t
-        `interior_o.dt` is the total elapsed time to advance by, in years.
+        `interior_o.dt` gives the model step in years when `duration_yr` is absent.
     model : str
-        Name of the active model, used only for log messages.
+        Name of the active model.
     step_fn : callable(attempt, dt_yr, t_elapsed_yr) -> Any
         Advances `attempt` in place by `dt_yr`. May return arbitrary
         "extra" data, forwarded to `on_accept_fn` only if the substep is
@@ -334,6 +391,14 @@ def run_adaptive_orbit_substeps(
         must not run on a rejected trial (e.g. ps1d_evec's fine-CSV write).
     log_label : str, optional
         Prefix for log messages, to distinguish the two call sites.
+    duration_yr : float, optional
+        Integration interval [yr]. Defaults to the model step. The circular
+        satellite can instead follow the elapsed time in the interior solver.
+
+    Returns
+    -------
+    str or None
+        Reason for an incomplete ps0d interval, otherwise None.
     """
     solver = config.orbit.solver
 
@@ -341,7 +406,7 @@ def run_adaptive_orbit_substeps(
     dt_yr = tides_o.dt_yr if tides_o.dt_yr is not None else solver.dt0_yr
 
     # Setup the solver clock timescales
-    t_total_yr = interior_o.dt
+    t_total_yr = interior_o.dt if duration_yr is None else duration_yr
     dt_max = solver.dt_max_yr if solver.dt_max_yr is not None else t_total_yr
     dt_yr = min(dt_yr, t_total_yr) if t_total_yr > 0 else dt_yr
 
@@ -349,10 +414,6 @@ def run_adaptive_orbit_substeps(
     t_elapsed = 0.0
     n_steps = 0
     n_rejected = 0
-
-    # Cumulative drift cap: only ps0d needs it.
-    enable_cumulative_cap = model == 'ps0d'
-    call_start_snapshot = dict(hf_row) if enable_cumulative_cap else None
 
     log.debug(
         '%s: ENTER model=%s Time=%.6e yr t_total_yr=%.6e dt_yr_start=%.3e',
@@ -445,7 +506,10 @@ def run_adaptive_orbit_substeps(
     # Loop until the requested total time has been advanced, or until the
     # maximum number of substeps has been reached.
     while t_elapsed < t_total_yr and n_steps < solver.max_substeps:
-        dt_yr = min(dt_yr, t_total_yr - t_elapsed)
+        remaining = t_total_yr - t_elapsed
+        dt_yr = min(dt_yr, remaining)
+        # Adding the rounded remainder can fall one ulp short of the end.
+        end_yr = t_total_yr if model == 'ps0d' and dt_yr == remaining else t_elapsed + dt_yr
 
         # Stage this substep's tentative changes in an overlay rather than
         # mutating hf_row directly, so a rejected attempt costs nothing to
@@ -457,7 +521,7 @@ def run_adaptive_orbit_substeps(
                 # If ramping C_planet, compute the linearly-interpolated target for
                 # this substep and rescale the planet's spin to conserve AM.
                 if ramp_c_planet:
-                    frac = min(1.0, (t_elapsed + dt_yr) / t_total_yr)
+                    frac = min(1.0, end_yr / t_total_yr)
                     target_this_substep = (
                         C_p_call_start + (C_p_call_target - C_p_call_start) * frac
                     )
@@ -554,7 +618,7 @@ def run_adaptive_orbit_substeps(
             on_accept_fn(hf_row, extra)
 
         # Update the elapsed time and step count, and log progress every 5000 accepted steps.
-        t_elapsed += dt_yr
+        t_elapsed = end_yr
         n_steps += 1
 
         if n_steps % 5000 == 0:
@@ -568,37 +632,14 @@ def run_adaptive_orbit_substeps(
                 dt_yr,
             )
 
-        # Cumulative drift cap.
-        if enable_cumulative_cap:
-            cumulative_changes = rel_change_fn(hf_row, call_start_snapshot)
-            cumulative_tripped = [
-                f'{key}={value:.4g}>{rel_change_limits[key]:.4g}'
-                for key, value in cumulative_changes.items()
-                if value > rel_change_limits[key]
-            ]
-            if cumulative_tripped:
-                exit_reason = 'cumulative drift cap reached'
-                log.debug(
-                    '%s: cumulative drift cap reached at t_elapsed=%.6e/%.6e yr '
-                    '(n_steps=%d) -- tripped: %s. Stopping so the tidal forcing '
-                    'can be refreshed before advancing further.',
-                    log_label,
-                    t_elapsed,
-                    t_total_yr,
-                    n_steps,
-                    ', '.join(cumulative_tripped),
-                )
-                break
-
         # Adaptively grow the timestep once every tracked quantity is
         # comfortably inside its limit.
         if all(value < 0.3 * rel_change_limits[key] for key, value in rel_changes.items()):
             dt_yr = min(dt_yr * solver.growth, dt_max)
 
-    # Log a warning if the requested total time was not fully advanced, but do not raise an exception:
-    # the caller may have requested a very large time step that cannot be completed in a single call,
-    # and the controller is designed to handle that gracefully.
-    if t_elapsed < t_total_yr - 1e-9:
+    complete = t_elapsed >= (t_total_yr if model == 'ps0d' else t_total_yr - 1e-9)
+    if not complete:
+        exit_reason = exit_reason or f'hit max_substeps={solver.max_substeps}'
         log.warning(
             '%s: only advanced %.3e of the requested %.3e yr (%d accepted / '
             '%d rejected internal steps); reason: %s',
@@ -607,7 +648,7 @@ def run_adaptive_orbit_substeps(
             t_total_yr,
             n_steps,
             n_rejected,
-            exit_reason or f'hit max_substeps={solver.max_substeps}',
+            exit_reason,
         )
 
     # Log the exit status of this call, including the final elapsed time, number of steps, and whether
@@ -622,8 +663,11 @@ def run_adaptive_orbit_substeps(
         n_steps,
         n_rejected,
         dt_yr,
-        t_elapsed >= t_total_yr - 1e-9,
+        complete,
     )
+
+    if model == 'ps0d' and not complete:
+        return exit_reason
 
     # Persist the controller's own step-size state for the next call.
     tides_o.dt_yr = dt_yr

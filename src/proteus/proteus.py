@@ -85,14 +85,16 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_resume_laws(start):
+    """Refuse incompatible orbit and oxygen laws before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
+            from proteus.orbit.resume import check_ps0d_restart
             from proteus.outgas.fo2_start import check_resume_oxygen
 
+            check_ps0d_restart(self.config.orbit, self.directories['output'])
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
         return start(self, **kwargs)
 
@@ -644,9 +646,11 @@ class Proteus:
         return True
 
     def _save_orbit(self):
-        """Keep the satellite response with the snapshot for this helpfile row."""
+        """Keep the tidal response and the heating of the next step with this helpfile row."""
         from proteus.orbit.resume import save_orbit
 
+        if self.config.interior_energetics.heat_tidal:
+            self.interior_o.write_tides(self.directories['output'])
         save_orbit(
             self.config.orbit,
             self.directories['output/data'],
@@ -746,7 +750,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume_laws
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -795,6 +799,7 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
+        from proteus.orbit.heat import keep_call_heat
         from proteus.orbit.resume import restore_orbit
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
@@ -834,6 +839,7 @@ class Proteus:
             assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
+            interior_state_time,
             print_citation,
             print_header,
             print_module_configuration,
@@ -1256,14 +1262,17 @@ class Proteus:
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
 
-            restore_tracker_state(
-                self.config, self.directories, self.hf_row['Time'], self.interior_o
+            state_time = interior_state_time(
+                self.hf_row, self.config.interior_energetics.module
             )
+            restore_tracker_state(self.config, self.directories, state_time, self.interior_o)
 
             self.tides_o = restore_orbit(
                 self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o
             )
-            if self.config.orbit.module is not None and not self.tides_o.interactions:
+            if self.tides_o.interactions:
+                keep_call_heat(self.config, self.tides_o, self.interior_o)
+            elif self.config.orbit.module is not None:
                 self.interior_o.resume_tides(self.directories['output'])
 
             # Restore the stale-structure flag so a resume that lands on a
@@ -1832,7 +1841,11 @@ class Proteus:
             ):
                 log.info('Updating archive of model output data')
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                archive.archive_old(self.directories['output/data'], self.hf_row['Time'] * 0.99)
+                state_yr = self.hf_row['Time']
+                if self.config.interior_energetics.module == 'spider':
+                    # A SPIDER that is behind starts its next step from its last snapshot
+                    state_yr = min(state_yr, self.interior_o.tidal_end_yr)
+                archive.archive_old(self.directories['output/data'], state_yr * 0.99)
                 if _IT_TIMING_ENABLED:
                     _t_mod['archive'] = time.perf_counter() - _t0
 

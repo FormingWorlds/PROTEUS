@@ -396,16 +396,8 @@ def test_run_adaptive_orbit_substeps_logs_progress_every_5000_accepted_steps(cap
     assert any('n_steps=5000' in msg for msg in progress_records)
 
 
-def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
-    """The cumulative drift cap must fire for ``model='ps0d'`` but be a
-    complete no-op for every other model (sp1d/ps1d/ps1d_evec), which
-    integrate eccentricity/spin directly and rely on the per-substep
-    check alone (see "Adaptive substep controller" in
-    docs/Explanations/orbit.md). Regression guard for a change that
-    accidentally re-widens the cap to non-ps0d models, which would
-    silently truncate their per-call progress and desync the main loop's
-    ``Time`` advance from what the orbit module actually achieved.
-    """
+def test_orbit_substeps_cover_full_interval_despite_cumulative_drift():
+    """Each model completes the interval if every substep meets the limits."""
     config = _make_solver_config(dt0_yr=1.0, dt_max_yr=1.0, max_rel_da=5.0)
     interior_o = _make_interior_o(dt=20.0)
 
@@ -418,7 +410,7 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
 
     def run(model):
         hf_row: dict = {'Time': 0.0, 'x': 0.0}
-        run_adaptive_orbit_substeps(
+        incomplete = run_adaptive_orbit_substeps(
             hf_row,
             config,
             {},  # dirs (unused by this test)
@@ -431,16 +423,10 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
             {'da': 5.0},
             needs_c_planet=False,
         )
+        assert incomplete is None
         return hf_row['x']
 
-    # ps0d: the cumulative cap trips once accumulated |dx| exceeds 5.0,
-    # i.e. after 6 accepted 1.0-yr substeps (5.0 itself is not > 5.0).
-    assert run('ps0d') == pytest.approx(6.0, rel=1e-9)
-
-    # Every other model: no cumulative cap, so the full requested 20 yr
-    # is advanced despite the identical (and identically "tripping" once
-    # accumulated) rel_change_fn.
-    for other_model in ('sp1d', 'ps1d', 'ps1d_evec'):
+    for other_model in ('ps0d', 'sp1d', 'ps1d', 'ps1d_evec'):
         assert run(other_model) == pytest.approx(20.0, rel=1e-9)
 
 
@@ -1133,10 +1119,10 @@ def test_orbit_jacobian_uses_spin_tolerance():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'model,unit_scale',
-    [('sp0d', (1,)), ('sp1d', (2,)), ('ps0d', ()), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
+    [('sp0d', (1,)), ('sp1d', (2,)), ('ps1d', (3,)), ('ps1d_evec', (3, 4))],
 )
 def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
-    """Only eccentricity and evection angle need unit probes in a circular orbit."""
+    """Check the probe scales for models that can retry at the Hansen limit."""
     from proteus.orbit import common, hansen, orbit, satellite
 
     monkeypatch.setattr(hansen, '_hansen_table', None)
@@ -1160,7 +1146,6 @@ def test_circular_orbit_probe_scales(monkeypatch, model, unit_scale):
         Time=0.0,
         plan_sat_am=0.0,
         Imk2=0.0,
-        F_tidal=0.0,
     )
     config = SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver()))
     tides = Tides_t()
@@ -1211,3 +1196,57 @@ def test_radau_budget_for_a_long_stationary_orbit():
         )
     assert [call.args[3] for call in integrate.call_args_list] == ['Radau']
     np.testing.assert_array_equal(result.y[0], np.full(result.t.size, 0.5))
+
+
+@pytest.mark.physics_invariant
+def test_star_response_retry_uses_the_planet_period(monkeypatch):
+    """A missing harmonic refreshes the star response at the accepted planet orbit.
+
+    The refresh sees the Kepler period of the accepted planet orbit, not the
+    stale period of the row or a satellite period, and the widest harmonic range.
+    """
+    from proteus.orbit import hansen, wrapper
+    from proteus.orbit.common import advance_with_response
+    from proteus.utils.constants import AU, M_earth, M_sun, const_G
+
+    monkeypatch.setattr(hansen, '_k_range_table', None)
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_k_range_table(np.array([0.91, 0.95]))
+    # a = 0.05 AU and 0.1 M_sun separate a**1.5 from a and the stale period of 1 s.
+    start = dict(
+        semimajorax=0.05 * AU,
+        eccentricity=0.92,
+        M_star=0.1 * M_sun,
+        M_planet=M_earth,
+        orbital_period=1.0,
+    )
+    row, original, dt = dict(start), dict(start), 0.5
+    config = cast(
+        Any,
+        SimpleNamespace(orbit=SimpleNamespace(obliqua=SimpleNamespace(k_min=-10, k_max=12))),
+    )
+    refreshes, trials = [], []
+
+    def refresh(accepted, cfg, dirs, tides, interior):
+        """Record the period and harmonics sent to Obliqua."""
+        options = cfg.orbit.obliqua
+        refreshes.append((accepted['orbital_period'], options.k_min, options.k_max))
+
+    def solve(trial, tides, dt, cfg):
+        """Fail the first trial on a missing harmonic, then damp e by 0.01."""
+        trials.append(dt)
+        if len(trials) == 1:
+            raise hansen.HansenResponseError('Missing harmonic')
+        trial['eccentricity'] -= 0.01
+
+    monkeypatch.setattr(wrapper, '_update_tides', refresh)
+    advance_with_response(solve, 'star', start, row, Tides_t(), dt, config, {}, None)
+    period = 2 * np.pi * np.sqrt((0.05 * AU) ** 3 / (const_G * (0.1 * M_sun + M_earth)))
+    assert len(refreshes) == 1 and trials == [dt, dt]
+    assert refreshes[0][0] == pytest.approx(period, rel=1e-12)
+    assert abs(refreshes[0][0] - 1.0) > 1e5  # the stale period would pass unchanged
+    low, high = hansen.kmin_kmax_for_e(0.95)
+    assert refreshes[0][1:] == (min(low, -10), max(high, 12))
+    assert row['eccentricity'] == pytest.approx(0.91, abs=1e-14)
+    assert start == original
+    assert (config.orbit.obliqua.k_min, config.orbit.obliqua.k_max) == (-10, 12)

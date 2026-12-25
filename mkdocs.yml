@@ -111,6 +111,7 @@ nav:
           - Satellite angular momentum (satellite.py): Validation/orbit/satellite.md
           - Orbit module wrapper (wrapper.py): Validation/orbit/wrapper.md
           - Love numbers and tidal heat (obliqua.py): Validation/orbit/obliqua.md
+          - Tidal response at the present rotation (response.py): Validation/orbit/response.md
           - Prescribed migration laws (parameterized.py): Validation/orbit/parameterized.md
       - Outgas:
           - Element budgets, IW buffer, FactSage and atmodeller 1.0.2 (atmodeller.py): Validation/outgas/atmodeller.md
@@ -121,6 +122,7 @@ nav:
           - Burial ledger for remelting (burial_ledger.py): Validation/outgas/burial_ledger.md
           - Solid-phase volatile trapping (trapping.py): Validation/outgas/trapping.md
           - Pore-melt drainage of the layer scheme (layer_drainage.py): Validation/outgas/layer_drainage.md
+          - Mixing of the mush with the ocean (layer_mixing.py): Validation/outgas/layer_mixing.md
           - Per-node record of the layer scheme (node_record.py): Validation/outgas/node_record.md
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
@@ -151,6 +153,9 @@ nav:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Orbit:
+              - Tidal response: Reference/api/orbit_response.md
+              - Tidal heat: Reference/api/orbit_heat.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md

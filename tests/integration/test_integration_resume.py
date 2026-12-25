@@ -723,6 +723,48 @@ def test_resume_reproduces_uninterrupted_run(tmp_path):
     )
 
 
+def _run_with_satellite(output_dir, iters_max, *, resume=False):
+    """Run a planet with a circular satellite and constant escape to ``iters_max``; return
+    the helpfile."""
+    runner = _make_runner(output_dir, LEG2_STOP_TIME, iters_max=iters_max, min_time=0.0)
+    runner.config.orbit.planet_satellite_model = 'ps0d'
+    runner.config.orbit.satellite.include_satellite = True
+    runner.config.orbit.dummy.Phi_tide = '>0.0'  # tides heat the melt and move the satellite
+    runner.config.interior_energetics.heat_tidal = True
+    runner.config.planet.tsurf_init = 2600.0  # partly molten: the heating falls in each step
+    runner.config.escape.dummy.rate = CRYST_ESCAPE_RATE
+    runner.start(resume=resume, offline=True)
+    return runner.hf_all
+
+
+@pytest.mark.integration
+@pytest.mark.physics_invariant
+def test_resume_reproduces_uninterrupted_run_with_a_satellite(tmp_path):
+    """A stop and a resume leave the orbit of a satellite, the spin of the planet and every
+    other helpfile column except ``runtime`` exactly equal to the uninterrupted run.
+
+    Tides must move the satellite in each step after the resume: a constant distance would
+    agree even if the resume lost the state of the orbit solver. The tidal heating must change
+    in the steps around the stop: a constant heating would agree even if the resume took the
+    heating of an earlier step.
+    """
+    reference = _run_with_satellite(tmp_path / 'uninterrupted', 16)
+    first = _run_with_satellite(tmp_path / 'restarted', 9)
+    resumed = _run_with_satellite(tmp_path / 'restarted', 16, resume=True)
+
+    assert (len(first), len(reference), len(resumed)) == (10, 17, 17)
+    assert reference.notna().all(axis=None)
+    moves = resumed['semimajorax_sat'].diff().iloc[len(first) :]
+    assert (moves.abs() > 0.0).all(), 'the satellite does not move'
+    heating = reference['Q_tidal_W'].iloc[len(first) - 2 : len(first) + 3]
+    assert (heating.pct_change().iloc[1:] < -1e-3).all(), 'the tidal heating does not change'
+    # The resumed run keeps the rows of the first leg, with their wall-clock times
+    pd.testing.assert_frame_equal(resumed.iloc[: len(first)], first, check_exact=True)
+
+    resumed, reference = (df.drop(columns='runtime') for df in (resumed, reference))
+    pd.testing.assert_frame_equal(resumed, reference, check_exact=True)
+
+
 @pytest.mark.integration
 def test_resume_drops_retired_helpfile_column(tmp_path):
     """A resume tolerates a stored helpfile column the current schema retired.

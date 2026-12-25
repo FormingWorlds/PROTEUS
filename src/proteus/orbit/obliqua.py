@@ -14,8 +14,14 @@ from juliacall import Main as jl
 from scipy.interpolate import interp1d
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t
-from proteus.orbit.hansen import kmin_kmax_for_e, padded_k_range_for_evection
+from proteus.orbit.common import OBLIQUA_PROFILES, Tides_t
+from proteus.orbit.hansen import (
+    HANSEN_LIMIT,
+    kmin_kmax_for_e,
+    padded_k_range_for_evection,
+    response_covers,
+)
+from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_common import make_julia_converters, make_log_syncer, to_julia_dict
 
@@ -41,6 +47,48 @@ def import_obliqua(dirs: dict):
     jl.seval('using Obliqua')
 
 
+def _join_user_bounds(k_min: int, k_max: int, config: Config) -> tuple[int, int]:
+    """Widen a harmonic range to the integer ``k_min`` and ``k_max`` of the config."""
+    user_min, user_max = config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    if isinstance(user_min, int):
+        k_min = min(k_min, user_min)
+    if isinstance(user_max, int):
+        k_max = max(k_max, user_max)
+    return k_min, k_max
+
+
+def _sp1d_checks_harmonics(hf_row: dict, config: Config) -> bool:
+    """Whether ``sp1d`` checks the response: above 0.9, up to the end of the Hansen grid."""
+    e = hf_row['eccentricity']
+    return config.orbit.star_planet_model == 'sp1d' and 0.9 < e <= HANSEN_LIMIT
+
+
+def _star_k_range(hf_row: dict, config: Config) -> tuple:
+    """(s_min, s_max) to pass to Obliqua's 'adaptive' spectrum for the star orbit."""
+    if not _sp1d_checks_harmonics(hf_row, config):
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
+    return _join_user_bounds(*kmin_kmax_for_e(hf_row['eccentricity']), config)
+
+
+def _warn_short_star_response(hf_row: dict, tides_o: Tides_t, config: Config) -> None:
+    """Report 1 time per run that Obliqua returned fewer harmonics than the star orbit needs."""
+    if tides_o.short_response_warned or not _sp1d_checks_harmonics(hf_row, config):
+        return
+    nmk, e = tides_o.get('planet', 'star').nmk, hf_row['eccentricity']
+    if not response_covers(e, nmk, config.orbit.obliqua.m):
+        tides_o.short_response_warned = True
+        log.warning(
+            'At eccentricity %g the orbit step needs harmonics from k = %d to %d, and some are '
+            'missing in the %d that Obliqua returned (k = %d to %d). The next orbit step repeats '
+            'the tidal response. A restart from this state begins with an approximate orbit step.',
+            e,
+            *kmin_kmax_for_e(e),
+            len(nmk),
+            nmk[:, 2].min(),
+            nmk[:, 2].max(),
+        )
+
+
 def _padded_obliqua_k_range(
     hf_row: dict, interior_o: Interior_t, tides_o: Tides_t, config: Config
 ) -> tuple:
@@ -51,9 +99,6 @@ def _padded_obliqua_k_range(
     is only ever WIDENED by the padding, never narrowed past what the user
     configured.
     """
-    k_min_cfg = config.orbit.obliqua.k_min
-    k_max_cfg = config.orbit.obliqua.k_max
-
     e_now = float(hf_row['eccentricity_sat'])
     padding_factor = float(config.orbit.obliqua.evection_padding_factor)
     if tides_o.evection_zone_active and padding_factor > 0:
@@ -71,15 +116,9 @@ def _padded_obliqua_k_range(
     elif e_now > 0.9 and config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
         k_min_pad, k_max_pad = kmin_kmax_for_e(e_now)
     else:
-        return k_min_cfg, k_max_cfg
+        return config.orbit.obliqua.k_min, config.orbit.obliqua.k_max
 
-    # Enforce user-supplied k_min/k_max
-    if isinstance(k_min_cfg, int):
-        k_min_pad = min(k_min_pad, k_min_cfg)
-    if isinstance(k_max_cfg, int):
-        k_max_pad = max(k_max_pad, k_max_cfg)
-
-    return int(k_min_pad), int(k_max_pad)
+    return _join_user_bounds(k_min_pad, k_max_pad, config)
 
 
 # Config fields that must NOT pass straight through into Obliqua's cfg dict:
@@ -153,7 +192,8 @@ def run_obliqua(
     For the satellite perturber, the adaptive k-range window handed to
     Obliqua is padded ahead of where eccentricity is headed over the next
     macro-step while ``tides_o.evection_zone_active`` is set -- see
-    ``_padded_obliqua_k_range``.
+    ``_padded_obliqua_k_range``. For the star perturber above eccentricity
+    0.9 it holds every harmonic of the ``sp1d`` step -- see ``_star_k_range``.
 
     Parameters
     ----------
@@ -176,10 +216,6 @@ def run_obliqua(
     # Calculate axial frequency of rotation
     axial = _jlsca_prec(2 * np.pi / hf_row['axial_period'])
 
-    # Adaptive k-range window passed to Obliqua below
-    s_min_eff = config.orbit.obliqua.k_min
-    s_max_eff = config.orbit.obliqua.k_max
-
     if config.orbit.perturber == 'star':
         log.debug('Running Obliqua for star-planet tides...')
 
@@ -190,6 +226,8 @@ def run_obliqua(
         ecc = _jlsca_float(hf_row['eccentricity'])
         sma = _jlsca_float(hf_row['semimajorax'])
         M_pert = _jlsca_float(hf_row['M_star'])
+
+        s_min_eff, s_max_eff = _star_k_range(hf_row, config)
 
     elif config.orbit.perturber == 'satellite':
         log.debug('Running Obliqua for satellite-planet tides...')
@@ -212,6 +250,73 @@ def run_obliqua(
             f'got {config.orbit.perturber!r}'
         )
 
+    # Determine the spectrum type to use for this call, `legacy` mimics `lovepy` and
+    # assumes spin-orbit synchronization with eccentricity << 1.
+    spectrum = 'legacy' if config.orbit.star_planet_model == 'sp0d' else 'adaptive'
+
+    # Calculate heating using obliqua
+    power_prf, power_blk, nmk, sigma, LNk, lov = _run_tides(
+        hf_row,
+        dirs,
+        interior_o,
+        config,
+        (omega, axial, ecc, sma, M_pert),
+        {'spectrum': spectrum, 's_min': s_min_eff, 's_max': s_max_eff},
+    )
+
+    if config.interior_energetics.module == 'dummy':
+        # Both shells have the same density, so their masses scale with the difference in r³.
+        weights = np.diff(np.asarray(lov['radius']) ** 3)
+        interior_o.tides[0] = np.average(power_prf, weights=weights)
+
+    else:
+        # Store result, flipping for SPIDER
+        if config.interior_energetics.module == 'spider':
+            interior_o.tides[:] = power_prf[::-1]
+        else:
+            interior_o.tides[:] = power_prf[:]
+
+        # Verify result against bulk calculation
+        power_blk /= np.sum(lov['mass'])
+        log.debug('    power from bulk calc: %.3e W kg-1' % power_blk)
+
+    # Store results in tides_o structure
+    storage = tides_o.add(primary='planet', perturber=config.orbit.perturber)
+    storage.nmk = np.vstack(nmk).astype(int)
+    storage.sigma = np.asarray(sigma, dtype=float)
+    storage.LNk = np.array(LNk, dtype=complex, copy=True)
+    # A static tide does no work. A missing real part gets the fluid limit
+    # 3/(2(n-1)), and 0 at n = 1, as in solid0d without rigidity.
+    static = storage.sigma == 0
+    storage.LNk.imag[static] = 0.0
+    missing = static & ~np.isfinite(storage.LNk.real)
+    degree = storage.nmk[:, 0]
+    storage.LNk.real[missing & (degree == 1)] = 0.0
+    higher = missing & (degree >= 2)
+    storage.LNk.real[higher] = 1.5 / (degree[higher] - 1)
+    if config.orbit.perturber == 'star':
+        _warn_short_star_response(hf_row, tides_o, config)
+
+    # Logging
+    sync_log_files(dirs['output'])
+
+    # Return the mean of the absolute value of the imaginary part of the k love numbers,
+    # with a sign consistent with omega. This is purely for `sp0d` and reflects `lovepy`.
+    return -np.sign(float(omega)) * np.mean(np.abs(np.imag(storage.LNk)))
+
+
+def _interior_arrays(dirs: dict, interior_o: Interior_t, config: Config) -> dict:
+    """Julia arrays of the interior profiles, from the core to the surface.
+
+    Parameters
+    ----------
+    dirs : dict
+        Dictionary of directories, for the status file of a missing profile.
+    interior_o : Interior_t
+        Interior profiles.
+    config : Config
+        PROTEUS configuration.
+    """
     # The interior rheology ('nur' or 'kervazo') sets every modulus profile Obliqua takes;
     # the one-phase Kervazo fits leave the two-phase ones at zero
     missing = [k for k in _RHEOLOGY_PROFILES if getattr(interior_o, k, None) is None]
@@ -223,18 +328,7 @@ def run_obliqua(
         )
 
     # Copy the interior arrays
-    arr_keys = (
-        'density',
-        'visc',
-        'bulk_visc',
-        'shear',
-        'bulk',
-        *_RHEOLOGY_PROFILES,
-        'phi',
-        'perm',
-        'mass',
-        'radius',
-    )
+    arr_keys = ('phi', *OBLIQUA_PROFILES)
     lov = {k: np.array(getattr(interior_o, k), copy=True, dtype=float) for k in arr_keys}
     # Obliqua takes the melt volume fraction (porosity) as phi; the interior's phi is by mass
     porosity = getattr(interior_o, 'porosity', None)
@@ -272,13 +366,44 @@ def run_obliqua(
                 i = n_lev
             lov[k] = _jlarr(lov[k][:i])
 
-    # Determine the spectrum type to use for this call, `legacy` mimics `lovepy` and
-    # assumes spin-orbit synchronization with eccentricity << 1.
-    spectrum = 'legacy' if config.orbit.star_planet_model == 'sp0d' else 'adaptive'
+    return lov
+
+
+def _run_tides(
+    hf_row: dict,
+    dirs: dict,
+    interior_o: Interior_t,
+    config: Config,
+    orbit: tuple,
+    options: dict,
+):
+    """Call Obliqua for the present interior.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Runtime variables; reads the time and the core density.
+    dirs : dict
+        Dictionary of directories.
+    interior_o : Interior_t
+        Interior profiles.
+    config : Config
+        PROTEUS configuration.
+    orbit : tuple
+        Orbital and axial frequency [rad/s], eccentricity, semi-major axis [m] and mass of
+        the perturber [kg], as Julia numbers.
+    options : dict
+        Obliqua options of this call, on top of those of the configuration.
+
+    Returns
+    -------
+    tuple
+        Heating profile [W/kg], total heating [W], modes, forcing frequencies [rad/s],
+        complex Love numbers and the interior arrays of the call.
+    """
+    lov = _interior_arrays(dirs, interior_o, config)
 
     # Create configuration dictionary for Obliqua
-    obliqua_cfg = _obliqua_module_cfg(config)
-
     cfg = {
         'title': 'PROTEUS_run_' + str(round(hf_row['Time'])),
         'params': {
@@ -289,10 +414,8 @@ def run_obliqua(
         },
         'orbit': {
             'obliqua': {
-                **obliqua_cfg,
-                'spectrum': spectrum,
-                's_min': s_min_eff,
-                's_max': s_max_eff,
+                **_obliqua_module_cfg(config),
+                **options,
             },
         },
         'interior_energetics': {
@@ -324,12 +447,8 @@ def run_obliqua(
         perm, phi = jl.Obliqua.interior.limit_porosity(lov['perm'], phi, cfg)
 
         # Run Obliqua to get tidal heating profile and love number
-        power_prf, power_blk, nmk, sigma, LNk = jl.Obliqua.run_tides(
-            omega,
-            axial,
-            ecc,
-            sma,
-            M_pert,
+        result = jl.Obliqua.run_tides(
+            *orbit,
             rho,
             radius,
             visc,
@@ -348,33 +467,68 @@ def run_obliqua(
         log.error(e)
         raise RuntimeError('Encountered problem when running Obliqua module')
 
-    if config.interior_energetics.module == 'dummy':
-        # Both shells have the same density, so their masses scale with the difference in r³.
-        interior_o.tides[0] = np.average(power_prf, weights=np.diff(np.asarray(radius) ** 3))
+    return *result, lov
 
-    else:
-        # Store result, flipping for SPIDER
-        if config.interior_energetics.module == 'spider':
-            interior_o.tides[:] = power_prf[::-1]
-        else:
-            interior_o.tides[:] = power_prf[:]
 
-        # Verify result against bulk calculation
-        power_blk /= np.sum(lov['mass'])
-        log.debug('    power from bulk calc: %.3e W kg-1' % power_blk)
+def run_love_spectrum(
+    hf_row: dict,
+    dirs: dict,
+    interior_o: Interior_t,
+    config: Config,
+    lowest: float,
+    highest: float,
+    samples: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Degree-2 Love number of the planet at log-spaced forcing frequencies.
 
-    # Store results in tides_o structure
-    storage = tides_o.add(primary='planet', perturber=config.orbit.perturber)
-    storage.nmk = np.vstack(nmk).astype(int)
-    storage.sigma = np.asarray(sigma, dtype=float)
-    storage.LNk = np.asarray(LNk, dtype=complex)
+    The heating of the interior stays unchanged.
 
-    # Logging
+    Parameters
+    ----------
+    hf_row : dict
+        Runtime variables with the orbit of the planet around the star.
+    dirs : dict
+        Dictionary of directories.
+    interior_o : Interior_t
+        Interior profiles.
+    config : Config
+        PROTEUS configuration.
+    lowest, highest : float
+        Range of the forcing frequency [rad/s].
+    samples : int
+        Number of frequencies.
+
+    Returns
+    -------
+    sigma : ndarray
+        Forcing frequencies [rad/s], increasing.
+    LNk : ndarray
+        Complex Love number k2 at each frequency.
+    """
+    orbit = (
+        *(_jlsca_prec(2 * np.pi / hf_row[key]) for key in ('orbital_period', 'axial_period')),
+        *(_jlsca_float(hf_row[key]) for key in ('eccentricity', 'semimajorax', 'M_star')),
+    )
+    # Obliqua takes the range as log10 of the period in kyr
+    p_min, p_max = (
+        float(np.log10(2 * np.pi / (edge * 1e3 * secs_per_year))) for edge in (highest, lowest)
+    )
+    options = {
+        'n': [2],
+        'm': [2],
+        'spectrum': 'full',
+        'N_sigma': samples,
+        'p_min': p_min,
+        'p_max': p_max,
+        's_min': 'none',
+        's_max': 'none',
+        'store_3D': False,
+        'enforce_ec': False,
+    }
+    *_, sigma, LNk, _ = _run_tides(hf_row, dirs, interior_o, config, orbit, options)
     sync_log_files(dirs['output'])
-
-    # Return the mean of the absolute value of the imaginary part of the k love numbers,
-    # with a sign consistent with omega. This is purely for `sp0d` and reflects `lovepy`.
-    return -np.sign(float(omega)) * np.mean(np.abs(np.imag(storage.LNk)))
+    order = np.argsort(sigma)
+    return np.array(sigma, dtype=float)[order], np.array(LNk, dtype=complex)[order]
 
 
 def lookup_from_interior(dirs: dict, config: Config):

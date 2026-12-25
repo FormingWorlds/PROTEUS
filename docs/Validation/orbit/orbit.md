@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tides raised on the planet by the star change the eccentricity $e$ of the orbit; the model `sp0d` evolves the orbit alone, and `sp1d` also follows the spin of the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the eccentricity and the spin of the planet evolve at the wrong rate. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
+This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tides raised on the planet by the star change the eccentricity $e$ of the orbit; the model `sp0d` evolves the orbit alone, and `sp1d` also follows the spin of the planet. The page on the [response at the present rotation](response.md) checks the final spin and the tidal torque of `sp1d`. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the eccentricity and the spin of the planet evolve at the wrong rate. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The `reference_pinned` marker is registered in `pyproject.toml`.
 
 | Test id | Reference | Scope |
 |---|---|---|
@@ -87,6 +87,8 @@ For an eccentric orbit, a negative `Imk2` reduces the eccentricity in `sp0d`. Th
 - **Dummy** returns `orbit.dummy.Imk2` unchanged. It must be zero (the default) or negative. The validator `le(0.0)` in `config/_orbit.py` rejects positive values.
 - **LovePy** returns zero if the mantle fails the viscosity check against `orbit.lovepy.visc_thresh`. Otherwise `run_lovepy` returns the signed imaginary part from `calc_lovepy_tides`, which is negative for positive tidal dissipation. For individual modes, `store_lovepy_tides` in `orbit/lovepy.py` uses `-sign(omega)` and reverses the sign for the 2 modes at frequency $-\omega$. These signs do not change the scalar that `sp0d` reads.
 - **Obliqua** supplies a Love number for each mode. For a positive orbital period, `run_obliqua` returns minus the mean of the absolute values of their imaginary parts. The orbit wrapper stores this value in `Imk2` for `orbit.obliqua.n = [2]` and zero for other degrees.
+
+A tide with the forcing frequency $\sigma$ and the time dependence $\exp(+i\sigma t)$ heats the planet at a rate proportional to $-\sigma\,\mathrm{Im}(k)$. A planet without an energy source of its own can only take energy from the tide, so $\sigma\,\mathrm{Im}(k) \leq 0$ holds for every mode and for both signs of $\sigma$. The total heating can stay positive when a single mode breaks this rule, but that mode drives the spin and the orbit in the wrong direction. To check each mode that PROTEUS stores or evaluates, run `pytest tests/orbit/test_passivity.py`. With `obliqua` and `lovepy` installed, `pytest tests/integration/test_integration_tidal_passivity.py` checks the modes that these modules return for a solid and for a partly molten planet.
 
 To check the scalar formula with prescribed Love numbers, run `pytest tests/orbit/test_obliqua.py -k returns_a_genuine_scalar`.
 

@@ -4905,7 +4905,7 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     Aragog names its snapshot with the sub-year form ``'884p700_int.nc'`` and
     also answers to the dot-decimal and whole-year forms, so a directory
-    carrying any of them resumes. SPIDER writes ``'%.0f.json'``. The dummy
+    carrying any of them resumes. SPIDER writes the rounded year. The dummy
     and boundary interiors write no snapshot at all.
     """
     # Aragog: p-form first, dot-form second, whole-year last.
@@ -4922,6 +4922,12 @@ def test_interior_snapshot_names_track_each_writer_convention():
 
     # SPIDER keeps the whole-year JSON name (the SPIDER binary owns the file).
     assert _interior_snapshot_names(30.7, 'spider') == ['31.json']
+    # The binary rounds a half year up with llround, also to an odd year.
+    assert _interior_snapshot_names(30.5, 'spider') == ['31.json']
+    assert _interior_snapshot_names(0.49999999999999994, 'spider') == ['0.json']
+    # A row without a finite time names a file that does not exist, for each module.
+    assert _interior_snapshot_names(np.nan, 'spider') == ['nan.json']
+    assert _interior_snapshot_names(np.inf, 'spider') == ['inf.json']
 
     # Dummy and boundary write no interior snapshot: empty constraint.
     assert _interior_snapshot_names(30.7, 'dummy') == []
@@ -5705,19 +5711,20 @@ def test_select_resumable_snapshot_matches_a_spider_row_to_its_own_json(tmp_path
 
 
 @pytest.mark.unit
-def test_select_resumable_snapshot_leaves_another_spider_steps_json_in_place(tmp_path):
-    """Dropping a SPIDER row does not take a JSON written for another step.
+def test_select_resumable_snapshot_keeps_the_state_of_another_spider_step(tmp_path):
+    """Dropping a SPIDER row does not delete a JSON written for another step.
 
     Contract clause: a row without a complete pair has its own halves moved
     aside so the module's latest-file glob cannot pick them up. A JSON that
     records a different time is another step's, however closely its rounded
-    name fits this row, and removing it would destroy the only copy of that
-    step's interior state.
+    name fits this row, and deleting it would destroy the only copy of that
+    step's interior state. SPIDER restarts from the latest name, so a state after
+    the kept row moves aside.
 
     Verifies:
     - The row is dropped and its own atmosphere half is swept.
-    - The JSON recording another step's time is still on disk afterwards and
-      still records that step.
+    - The JSON recording another step's time is still on disk afterwards, out of
+      the reach of the restart, and still records that step.
     """
     data = tmp_path / 'data'
     data.mkdir()
@@ -5737,11 +5744,13 @@ def test_select_resumable_snapshot_leaves_another_spider_steps_json_in_place(tmp
     assert dropped == [70]
     assert out.iloc[-1]['Time'] == pytest.approx(2.0)
     assert not (data / '70_atm.nc').exists()
-    assert (data / '70.json').is_file(), (
+    aside = data / '70.json.incomplete'
+    assert aside.is_file(), (
         'dropping the row deleted a SPIDER snapshot belonging to a different '
         'step, which is state no other file carries'
     )
-    assert _snapshot_time(str(data / '70.json')) == pytest.approx(70.4, rel=1e-12)
+    assert json.loads(aside.read_text())['time_years'] == pytest.approx(70.4, rel=1e-12)
+    assert max(int(p.stem) for p in data.glob('*.json')) == 2
 
 
 # =============================================================================
@@ -6318,6 +6327,8 @@ _BELOW = {
     'floor-rc': '{floor}rc1',
     'floor-dev': '{floor}.dev3',
     'dev-build': '0.0.0.dev0',
+    # Serves the Monteux+600 record with the exchanged file names.
+    'exchanged-monteux-curves': '26.12.19',
 }
 _AT_OR_ABOVE = {
     'floor': '{floor}',
@@ -7146,8 +7157,8 @@ def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, caplo
     assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     moved = [r.getMessage() for r in caplog.records if 'moved the unreadable' in r.getMessage()]
     assert len(moved) == 1
-    assert 'written under a name of the kept row' in moved[0]
-    assert 'after the kept row' not in moved[0]
+    assert f'written under a name of the kept snapshot at t = {t_row:.6e} yr' in moved[0]
+    assert 'after the kept snapshot' not in moved[0]
 
 
 def test_an_interrupt_during_the_walk_puts_back_the_dropped_row(tmp_path, monkeypatch):
@@ -7231,18 +7242,35 @@ def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
     assert (data / '35_atm.nc').read_bytes() == b'not a valid netcdf file'
 
 
-def test_a_rewritten_snapshot_is_checked_again(tmp_path):
-    """The check result is cached per file version. A file rewritten in place with garbage of the
-    same size and its old modification time is checked again and reads as unreadable."""
+def test_a_rewritten_snapshot_is_checked_again(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check result is cached per file version. A second check of the same version takes the
+    cached answer; a file rewritten in place with garbage of the same size, inode and
+    modification time, whose status-change time differs by 1 ns, is checked again."""
     path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
-    st = os.stat(path)
+    real_stat = os.stat
+    first = real_stat(path)
     assert _netcdf_readable(path) is True
-
+    probe = _snapshot_check_in_process.last
+    assert _netcdf_readable(path) is True
+    assert _snapshot_check_in_process.last is probe
     with open(path, 'wb') as fh:
-        fh.write(b'x' * st.st_size)
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-    assert (os.stat(path).st_size, os.stat(path).st_mtime_ns) == (st.st_size, st.st_mtime_ns)
+        fh.write(b'x' * first.st_size)
 
+    def stat(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if str(p) != path:
+            return st
+        return types.SimpleNamespace(
+            st_mode=st.st_mode,
+            st_size=first.st_size,
+            st_mtime_ns=first.st_mtime_ns,
+            st_ctime_ns=first.st_ctime_ns + 1,
+            st_ino=first.st_ino,
+        )
+
+    monkeypatch.setattr(coupler_mod.os, 'stat', stat)
     assert _netcdf_readable(path) is False
 
 
@@ -7266,8 +7294,8 @@ def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
     assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
     after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
     assert len(after) == 1
-    assert 'written after the kept row' in after[0]
-    assert 'under a name of the kept row' not in after[0]
+    assert 'written after the kept snapshot at t = 2.000000e+01 yr' in after[0]
+    assert 'under a name of the kept snapshot' not in after[0]
 
 
 @pytest.mark.parametrize(
@@ -7687,6 +7715,235 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
     set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
     assert os.listdir(tmp_path) == ['5_int.nc']
     assert (tmp_path / '5_int.nc').read_text() == 'x'
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'rows,states,atm,kept,left',
+    [
+        # Equal steps of a SPIDER that lags 1 step: the state at 1200 yr belongs to no row.
+        ([(1100, 1000), (1200, 1100)], {1000: 1000, 1100: 1100, 1200: 1200}, 2, 1200, 1100),
+        # A skipped solve: 2 rows share a state, and the last atmosphere file is torn.
+        ([(1000, 1000), (1100, 1000)], {1000: 1000}, 1, 1000, 1000),
+        # Above 2.5 Gyr the loose time match of a dropped row accepts the shared state.
+        ([(3e9, 3e9), (3e9 + 100, 3e9)], {3000000000: 3e9}, 1, 3e9, 3000000000),
+        # A lost state: the walk goes back to the state before it.
+        ([(1100, 1000), (1200, 1100)], {1000: 1000, 1200: 1200}, 2, 1100, 1000),
+        # The state of a later step under the same name, far above the rounding of the time.
+        ([(9e8, 9e8), (1e9, 1e9)], {900000000: 9e8, 1000000000: 1e9 + 0.1}, 2, 9e8, 900000000),
+        # A file without a recorded time backs no row.
+        ([(900, 900), (1000, 1000)], {900: 900, 1000: None}, 2, 900, 900),
+        ([(900, 900), (1000, 1000)], {900: 900.1, 1000: 1000.1}, 2, None, None),
+    ],
+)
+def test_a_ps0d_resume_starts_spider_at_the_time_of_the_orbit(
+    tmp_path, rows, states, atm, kept, left
+):
+    """The kept row holds the state whose heat the orbit has lost, and no later state stays.
+
+    ``rows`` are (Time, ps0d_time_yr) [yr], ``states`` maps a JSON name to the time it
+    records [yr], ``atm`` counts the rows with a readable atmosphere file, ``kept`` is the
+    ``Time`` of the kept row [yr] and ``left`` the largest JSON name that stays.
+    """
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name, time in states.items():
+        _write_spider_json(str(data / f'{name}.json'), time)
+    for i, (time, _) in enumerate(rows):
+        write = _write_valid_nc if i < atm else _write_corrupt_nc
+        write(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times([time for time, _ in rows])
+    table = table.assign(ps0d_law=1.0, ps0d_time_yr=[float(paid) for _, paid in rows])
+    if kept is None:
+        before = sorted(os.listdir(data))
+        with pytest.raises(RuntimeError, match='No complete interior'):
+            select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+        assert sorted(os.listdir(data)) == before
+        return
+    out, _ = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out.iloc[-1]['Time'] == kept
+    # SPIDER starts from the largest name. The later states are kept under another name.
+    assert max(int(p.stem) for p in data.glob('*.json')) == left
+    assert len(list(data.glob('*.json*'))) == len(states)
+    assert _snapshot_time(str(data / f'{left}.json')) == out.iloc[-1]['ps0d_time_yr']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('blocked', [False, True])
+def test_a_ps0d_resume_moves_a_torn_state_after_the_kept_state(
+    tmp_path, monkeypatch, caplog, blocked
+):
+    """Torn 1100.json and 1200.json are newer than the 1000 yr state of the kept row at 1200 yr.
+
+    They move aside with the files of the dropped row. If the move fails, no file changes.
+    The torn atmosphere file of the row at 1100 yr is older than the kept row, so it stays,
+    but a torn file under a second name of the kept row moves.
+    """
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_spider_json(str(data / '1000.json'), 1000)
+    for name in ('1100.json', '1200.json', '1100p000_atm.nc', '1200_atm.nc'):
+        _write_corrupt_nc(str(data / name))
+    for time in (1000.0, 1200.0, 1300.0):
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times([1000, 1100, 1200, 1300])
+    table = table.assign(ps0d_law=1.0, ps0d_time_yr=[1000.0, 1000.0, 1000.0, 1100.0])
+    if blocked:
+        before, move = sorted(os.listdir(data)), os.replace
+
+        def refuse(source, target):
+            if os.path.basename(source) == '1100.json':
+                raise PermissionError('read-only')
+            move(source, target)
+
+        monkeypatch.setattr(os, 'replace', refuse)
+        with pytest.raises(PermissionError):
+            select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+        assert sorted(os.listdir(data)) == before
+        return
+    interior_only = coupler_mod._unreadable_orphans(str(data), 1200.0, 1000.0, False, 'spider')
+    assert [os.path.basename(path) for path, _ in interior_only] == ['1100.json', '1200.json']
+    out, _ = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    after = sorted(os.listdir(data))
+    assert out.iloc[-1]['Time'] == 1200
+    for name, place in (
+        ('1100.json', 'after the kept snapshot at t = 1.000000e+03 yr'),
+        ('1200.json', 'after the kept snapshot at t = 1.000000e+03 yr'),
+        ('1200_atm.nc', 'under a name of the kept snapshot at t = 1.200000e+03 yr'),
+    ):
+        moved = [m for m in caplog.messages if f'moved the unreadable snapshot {name}' in m]
+        assert len(moved) == 1 and f'written {place}, to' in moved[0]
+        assert f'{name}.incomplete' in after and name not in after
+    assert '1100p000_atm.nc' in after and '1300p000_atm.nc' not in after
+    assert '1200p000_atm.nc' in after
+
+
+@pytest.mark.unit
+def test_a_ps0d_resume_unpacks_the_state_of_a_lagging_spider(tmp_path):
+    """A lag of 10 steps keeps the state of the last row out of the latest snapshot times."""
+    from proteus.utils import archive
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    times = np.arange(1000.0, 1200.0, 10.0)
+    for time in times:
+        _write_spider_json(str(data / f'{time - 100:.0f}.json'), time - 100)
+        _write_valid_nc(str(data / (format_subyear_time(time - 100) + '_redox.nc')))
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not list(data.glob('*.json'))
+    table = _hf_times(times).assign(ps0d_law=1.0, ps0d_time_yr=times - 100)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert dropped == [] and out.iloc[-1]['Time'] == 1190
+    assert [p.name for p in data.glob('*.json')] == ['1090.json']
+    # The melt-redox tracker stores its state at the time of SPIDER.
+    assert (data / '1090p000_redox.nc').is_file()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'module,law,own',
+    [
+        ('spider', 1.0, True),
+        ('spider', 2.0, True),
+        ('spider', 0.0, False),
+        ('spider', None, False),
+        ('aragog', 1.0, False),
+        ('aragog', 2.0, False),
+        ('dummy', 1.0, False),
+    ],
+)
+def test_only_spider_with_an_orbit_that_follows_it_has_its_own_clock(module, law, own):
+    """The other modules restart at the model time of the row. The law of the row decides, not
+    the time: SPIDER can still be at 0 yr, and a time without a law belongs to no orbit."""
+    from proteus.utils.coupler import has_solver_clock
+
+    row = {} if law is None else {'ps0d_law': law}
+    assert has_solver_clock(row, module) == own
+    assert has_solver_clock(pd.Series(row, dtype=float), module) == own
+    for time in (0.0, 12.5):
+        assert has_solver_clock(row | {'ps0d_time_yr': time}, module) == own
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'laws', [(0, 2), (2, 0), (2, 2), (0, 0), (0, 2, 0), (2, 0, 0), (2, 0, 2), (0, 2, 2)]
+)
+def test_each_row_of_a_resume_decides_which_clock_it_uses(tmp_path, laws):
+    """A run can switch the tidal heat of the orbit step on and off at each restart. A row with
+    the law belongs to the SPIDER state of its own, earlier time. A row without it has a time of
+    0 yr and belongs to the state of the model time."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    times = 1000.0 + 100 * np.arange(len(laws))
+    laws = np.array(laws, dtype=float)
+    own_clock = laws > 0
+    states = times - 50 * own_clock
+    for state in (0.0, *states):
+        _write_spider_json(str(data / f'{state:.0f}.json'), state)
+    _write_valid_nc(str(data / (format_subyear_time(times[0]) + '_atm.nc')))
+    for time in times[1:]:
+        _write_corrupt_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times(times).assign(ps0d_law=laws, ps0d_time_yr=states * own_clock)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == [1000.0] and dropped == times[1:].tolist()
+    # SPIDER starts from the largest name
+    assert max(int(p.stem) for p in data.glob('*.json')) == states[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('law', [None, 0.0, 2.0])
+def test_a_resume_sets_aside_a_spider_state_that_no_row_records(tmp_path, law):
+    """A run that ends before it writes its row leaves a later, readable state. SPIDER starts
+    from the largest name, so it would run ahead of the orbit of the last row."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for time in (900.0, 1000.0, 1050.0):
+        _write_spider_json(str(data / f'{time:.0f}.json'), time)
+    _write_valid_nc(str(data / (format_subyear_time(1000.0) + '_atm.nc')))
+    table = _hf_times([900.0, 1000.0])
+    if law is not None:
+        table = table.assign(ps0d_law=law, ps0d_time_yr=table['Time'] * (law > 0))
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == [900.0, 1000.0] and dropped == []
+    names = sorted(p.name for p in data.glob('*.json*'))
+    assert names == ['1000.json', '1050.json.incomplete', '900.json']
+
+
+@pytest.mark.unit
+def test_a_resume_keeps_the_rows_of_a_spider_that_never_advanced(tmp_path):
+    """After a failed first solve SPIDER is still at 0 yr, and the later rows are valid."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_spider_json(str(data / '0.json'), 0.0)
+    times = [0.0, 1.0, 2.0]
+    for time in times:
+        _write_valid_nc(str(data / (format_subyear_time(time) + '_atm.nc')))
+    table = _hf_times(times).assign(ps0d_law=2.0, ps0d_time_yr=0.0)
+    out, dropped = select_resumable_snapshot(str(tmp_path), table, interior_module='spider')
+    assert out['Time'].tolist() == times and dropped == []
+    assert [p.name for p in data.glob('*.json*')] == ['0.json']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('age', [0.0, 1.0, 1000.25, 1e9, 4.5e9])
+def test_an_exact_snapshot_match_allows_one_rounding_unit(tmp_path, age):
+    """The strict comparison holds at any age, and needs a recorded time."""
+    path = str(tmp_path / 'a.json')
+    unit = np.spacing(age)
+    for time, match in [
+        (age, True),
+        (age + unit, True),
+        (age + 2 * unit, False),
+        (age - 2 * unit, False),
+        (None, False),
+    ]:
+        _write_spider_json(path, time)
+        assert _snapshot_belongs_to(path, age, exact=True) == match
+    _write_spider_json(path, 'nan')
+    assert not _snapshot_belongs_to(path, age, exact=True)
 
 
 @pytest.mark.unit

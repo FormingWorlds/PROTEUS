@@ -1,7 +1,6 @@
 # Function and classes used to run SPIDER
 from __future__ import annotations
 
-import glob
 import json
 import logging
 import os
@@ -22,9 +21,10 @@ from proteus.interior_energetics.common import (
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_struct.common import solvus_radius
+from proteus.orbit.heat import plan_heat, plans_heat
 from proteus.utils.constants import radnuc_data
 from proteus.utils.data import RELOCATE_HINT, find_lookup_table_dir
-from proteus.utils.helper import MissingDataError, UpdateStatusfile, natural_sort, recursive_get
+from proteus.utils.helper import MissingDataError, UpdateStatusfile, recursive_get
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -728,10 +728,30 @@ def _try_spider(
             UpdateStatusfile(dirs, 21)
             raise ValueError("JSON file '%s' could not be loaded" % json_path)
         step = json_file.get_dict(['step'])
+        from proteus.utils.coupler import _snapshot_belongs_to, has_solver_clock
+
+        own_clock = has_solver_clock(hf_row, 'spider')
+        if interior_o is not None:
+            # SPIDER starts at the time inside this file, in unrounded years.
+            interior_o.tidal_start_yr = float(json_file.get_dict(['time_years']))
+            interior_o.tidal_end_yr = interior_o.tidal_start_yr
+            if own_clock:
+                if not _snapshot_belongs_to(json_path, hf_row['ps0d_time_yr'], exact=True):
+                    UpdateStatusfile(dirs, 21)
+                    raise ValueError(
+                        f'SPIDER snapshot {json_path} ends at {interior_o.tidal_start_yr} yr, '
+                        'but the orbit accounts for the heat until '
+                        f'{hf_row["ps0d_time_yr"]} yr. Resume from a complete snapshot pair.'
+                    )
 
         # Get new time-step (pass interior_o for stiffness hysteresis parity
         # with Aragog's compute_time_step, which always passes interior_o)
         dtswitch = next_step(config, dirs, hf_row, hf_all, step_sf, interior_o=interior_o)
+        # A failed attempt leaves its later state behind, also without a response to plan from
+        own_clock = own_clock or plans_heat(config)
+        if interior_o is not None and interior_o.tides_o is not None:
+            # The step that SPIDER reads from its command line
+            plan_heat(float('%.6e' % dtswitch), hf_row, config, dirs, interior_o)
 
         # Number of total steps until currently desired switch/end time
         nsteps = 1
@@ -857,15 +877,10 @@ def _try_spider(
 
     # Initial condition
     if IC_INTERIOR == 2:
-        # get last JSON File
-        last_filename = natural_sort(
-            [os.path.basename(x) for x in glob.glob(dirs['output/data'] + '/*.json')]
-        )[-1]
-        last_filename = os.path.join(dirs['output/data'], last_filename)
         call_sequence.extend(
             [
                 '-ic_interior_filename',
-                str(last_filename),
+                json_path,
                 '-activate_poststep',
                 '-activate_rollback',
             ]
@@ -1182,6 +1197,22 @@ def _try_spider(
 
     if spider_print != sp.DEVNULL:
         spider_print.close()
+
+    if not spider_succ and IC_INTERIOR == 2 and own_clock:
+        from proteus.utils.coupler import _snapshot_time, set_aside_interior_after
+
+        # A failed process can still write a snapshot. Its heat has
+        # no corresponding loss of orbital energy.
+        set_aside_interior_after(dirs['output/data'], latest_spider_time, 'spider')
+        if (
+            not os.path.isfile(json_path)
+            or _snapshot_time(json_path) != float(json_file.get_dict(['time_years']))
+            or get_all_output_times(dirs['output'])[-1] != latest_spider_time
+        ):
+            UpdateStatusfile(dirs, 21)
+            raise ValueError(
+                'SPIDER lost its restart state. Resume from a complete snapshot pair.'
+            )
 
     return spider_succ
 
