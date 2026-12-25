@@ -4202,18 +4202,23 @@ def _recording_patches(targets):
     return manager, patches
 
 
-def _shell_planet(tmp_path, *, crystallized=False, fails_at=None):
-    """Drive the main loop over 6 passes with a column whose mass factor is 1.6.
+def _shell_planet(tmp_path, *, crystallized=False, fails_at=None, factor=1.6, start_loop=False):
+    """Drive the main loop over 6 passes with a column of the mass factor ``factor``.
 
     The gas is a stand-in that holds a fixed mass under ``gravity / factor``. Returns the
-    committed rows and the recorded calls. ``fails_at`` numbers a column that fails.
+    committed rows, the recorded calls and the pressure [bar] of each column. ``fails_at``
+    numbers a column that fails. ``start_loop`` gives the planet a Zalmoxis structure with a
+    start loop, a stand-in that solves the gas of the row.
     """
+    from types import SimpleNamespace
+
     from proteus.outgas.mass_factor import gas_gravity
     from proteus.utils.coupler import CreateHelpfileFromDict, ExtendHelpfile
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     p.config.outgas.module, p.config.atmos_clim.module = 'calliope', 'agni'
-    p.config.interior_struct.module = 'spider'  # makes no structure solve in this loop
+    p.config.interior_struct.module = 'zalmoxis' if start_loop else 'spider'
+    p.config.interior_struct.zalmoxis.equilibrate_tol = 0.01
     columns = []
 
     def freeze():
@@ -4222,16 +4227,31 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None):
     def gas(_dirs, _config, hf_row, _first):
         hf_row['P_surf'] = 100.0 * gas_gravity(hf_row | {'gravity': 1.0})
 
+    def start(dirs, config, hf_row, _output):
+        gas(dirs, config, hf_row, True)
+        manager.start_loop_at(hf_row['P_surf'])  # the row itself changes later
+
+    def new_interior(*_args, **_kwargs):
+        return SimpleNamespace(
+            dt=100.0,
+            ic=1,
+            aragog_solver=None,
+            dt_hysteresis_remaining=0,
+            escape_dt_limit=np.inf,
+        )
+
     def column(atmos_o, *_args, **_kwargs):
         columns.append(p.hf_row['P_surf'])
         atmos_o.converged = len(columns) != fails_at
         p.hf_row['T_surf'] = float(len(columns))
         if atmos_o.converged:
-            p.hf_row['atm_mass_factor'] = 1.6
+            p.hf_row['atm_mass_factor'] = factor
 
     names = [
         'proteus.atmos_clim.surface_skin.update_surface_skin',
         'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
+        'proteus.interior_energetics.wrapper.equilibrate_initial_state',
+        'proteus.interior_energetics.wrapper.run_interior',
         'proteus.interior_energetics.wrapper.update_planet_mass',
         'proteus.outgas.lid_seal.seal_enabled',
         'proteus.outgas.wrapper.calc_target_elemental_inventories',
@@ -4239,6 +4259,7 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None):
         'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
         'proteus.atmos_clim.run_atmosphere',
         'proteus.proteus.Proteus._check_atmosphere_deadlock',
+        'proteus.proteus.Proteus._solve_structure_baseline_if_needed',
         'proteus.utils.coupler.CreateHelpfileFromDict',
         'proteus.utils.coupler.ExtendHelpfile',
         'proteus.utils.coupler.assert_mass_conservation',
@@ -4246,12 +4267,14 @@ def _shell_planet(tmp_path, *, crystallized=False, fails_at=None):
     manager, patches = _recording_patches(names)
     manager.seal_enabled.return_value = False
     manager.run_outgassing_and_vapourisation.side_effect = gas
+    manager.equilibrate_initial_state.side_effect = start
     manager.run_atmosphere.side_effect = column
     manager.CreateHelpfileFromDict.side_effect = CreateHelpfileFromDict
     manager.ExtendHelpfile.side_effect = ExtendHelpfile
     _run_main_loop_capturing_plots(
         p,
         patch('proteus.proteus.Proteus._check_crystallization', side_effect=freeze),
+        patch('proteus.interior_energetics.common.Interior_t', side_effect=new_interior),
         patch('proteus.outgas.fo2_warnings.check_fo2_warnings'),
         patch('proteus.outgas.trapping.run_trapping'),
         patch('proteus.outgas.wrapper.desiccated_after_trapping', return_value=False),
@@ -4276,13 +4299,31 @@ def test_first_row_repeats_gas_and_column_until_the_mass_fits(tmp_path):
     assert rows['P_surf'][1:].to_numpy() == pytest.approx(100.0 / 1.6, rel=1e-12)
     assert rows['atm_mass_passes'][1:].to_list() == [0.0] * 5
     assert rows['T_surf'][0] == float(passes + 1)
-    first = """calc_target_elemental_inventories run_outgassing_and_vapourisation
-        update_planet_mass assert_mass_conservation update_surface_skin run_atmosphere""".split()
+    first = """run_interior _solve_structure_baseline_if_needed
+        calc_target_elemental_inventories run_outgassing_and_vapourisation update_planet_mass
+        assert_mass_conservation update_surface_skin run_atmosphere""".split()
     names = [c[0] for c in calls]
     end = names.index('_check_atmosphere_deadlock')
-    assert names[:end] == first + (first + ['write_atmosphere_snapshot']) * passes
+    assert names[:end] == first + (first[2:] + ['write_atmosphere_snapshot']) * passes
     written = [c.kwargs['write_data'] for c in calls if c[0] == 'run_atmosphere']
     assert written == [True] + [False] * passes + [True] * 5
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor, starts', [(1.6, 2), (0.8, 2), (1.009, 1)])
+def test_start_structure_sees_the_pressure_of_the_shell(tmp_path, factor, starts):
+    """The start loop runs before any column exists, with the 100 bar of a flat layer. Once
+    row 0 has the factor, the loop runs again at 100 bar / factor, the interior starts anew and
+    row 0 is solved again, once. A change below the 1 % tolerance of the loop is no reason."""
+    rows, calls, _ = _shell_planet(tmp_path, factor=factor, start_loop=True)
+    loops = [c.args[0] for c in calls if c[0] == 'start_loop_at']
+    assert loops == pytest.approx([100.0, 100.0 / factor][:starts], rel=5e-3)
+    assert rows['P_surf'].to_numpy() == pytest.approx(100.0 / factor, rel=1.05e-2)
+    assert rows['Time'].to_list() == [0.0] * 3 + [100.0, 200.0, 300.0]
+    interiors = [c.args[4] for c in calls if c[0] == 'run_interior']
+    assert len(interiors) == 5 + starts
+    assert all(i is interiors[-1] and i.ic == 2 for i in interiors[starts - 1 :])
+    assert (interiors[0] is interiors[-1]) == (starts == 1)
 
 
 @pytest.mark.physics_invariant
