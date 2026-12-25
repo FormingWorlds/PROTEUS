@@ -19,7 +19,7 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 
 **How we know the right answer.** The NASA planetary fact sheets list the stellar flux, the Bond albedo and the black-body temperature of each planet. That temperature holds for a sphere that absorbs $S (1 - A) \pi R^2$ and emits from $4 \pi R^2$, with $R$ the radius of the planet.
 
-| Planet | Stellar flux [W m$^{-2}$] | Bond albedo | Black-body temperature [K] | Fact sheet |
+| Planet | Stellar flux in W m$^{-2}$ | Bond albedo | Black-body temperature in K | Fact sheet |
 |---|---|---|---|---|
 | Mercury | 9082.7 | 0.068 | 439.6 | [11 January 2024](https://nssdc.gsfc.nasa.gov/planetary/factsheet/mercuryfact.html) |
 | Venus | 2601.3 | 0.77 | 226.6 | [11 January 2024](https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html) |
