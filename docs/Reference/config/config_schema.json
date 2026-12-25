@@ -9494,7 +9494,7 @@
         "fischer"
       ],
       "bounds": null,
-      "description": "IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.",
+      "description": "Iron-wüstite buffer from which the output column `fO2_vapourise_shift_IW_derived` is counted, one of 'oneill', 'fischer'. It changes only this column, not the vapour.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

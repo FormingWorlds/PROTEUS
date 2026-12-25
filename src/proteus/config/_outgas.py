@@ -293,7 +293,9 @@ class Lavatmos:
         Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as
         its `xatol` argument.
     fO2_buffer_model: str
-        IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.
+        Iron-wüstite buffer from which the output column
+        `fO2_vapourise_shift_IW_derived` is counted, one of 'oneill', 'fischer'.
+        It changes only this column, not the vapour.
     """
 
     T_min: float = field(default=1500.0, validator=validators.gt(0.0))

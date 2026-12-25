@@ -9,8 +9,9 @@ Physics (0th order):
 - Dissolved fraction scales with melt fraction: f_dissolved = Phi_global
 - Atmospheric fraction: f_atm = 1 - Phi_global
 - Species mapping: H -> H2O, C -> CO2, N -> N2, S -> SO2 (fixed stoichiometry)
-- Pressure: thin-atmosphere P = m*g / (4*pi*R^2)
-- MMW: mass-weighted mean from partial pressures
+- Surface pressure: weight of the gas over the surface, P = M_gas*g / (4*pi*R^2)
+- Mixing ratio: share of the moles; partial pressure: mixing ratio times P
+- MMW: mass of the gas over its moles
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.outgas.common import expected_keys
-from proteus.utils.constants import element_list, gas_list
+from proteus.utils.constants import element_list
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -100,7 +101,6 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
             species_kg_total[species] = e_kg / mass_frac  # kg of species
 
     # Partition each species between atmosphere and melt
-    P_total = 0.0
     for species, kg_total in species_kg_total.items():
         kg_atm = f_atm * kg_total
         kg_liquid = f_dissolved * kg_total
@@ -118,27 +118,17 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
         hf_row[f'{species}_mol_liquid'] = f_dissolved * mol_total
         hf_row[f'{species}_mol_solid'] = 0.0
 
-        # Partial pressure: P = m*g / A
-        p_bar = kg_atm * gravity / area * 1e-5  # Pa -> bar
-        hf_row[f'{species}_bar'] = p_bar
-        P_total += p_bar
-
+    # The weight of the gas sets the pressure; each gas takes its share of the moles.
+    kg_gas = sum(hf_row[f'{s}_kg_atm'] for s in species_kg_total)
+    mol_gas = sum(hf_row[f'{s}_mol_atm'] for s in species_kg_total)
+    P_total = kg_gas * gravity / area * 1e-5  # Pa -> bar
     hf_row['P_surf'] = P_total
+    for s in species_kg_total:
+        hf_row[f'{s}_vmr'] = hf_row[f'{s}_mol_atm'] / mol_gas
+        hf_row[f'{s}_bar'] = hf_row[f'{s}_vmr'] * P_total
 
-    # VMRs from partial pressures
-    for s in gas_list:
-        if P_total > 0:
-            hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_total
-        else:
-            hf_row[f'{s}_vmr'] = 0.0
-
-    # Mean molecular weight. An empty atmosphere (no volatile inventory)
-    # has no meaningful MMW; store zero and let consumers check P_surf.
-    if P_total > 0:
-        mmw_sum = sum(hf_row.get(f'{s}_vmr', 0.0) * eval_gas_mmw(s) for s in gas_list)
-        hf_row['atm_kg_per_mol'] = mmw_sum
-    else:
-        hf_row['atm_kg_per_mol'] = 0.0
+    # An empty atmosphere has no mean molar mass; consumers check P_surf.
+    hf_row['atm_kg_per_mol'] = kg_gas / mol_gas if mol_gas > 0 else 0.0
 
     # Element reservoir masses (from species)
     _species_elements = {

@@ -166,7 +166,7 @@ Config section: `[escape]`. Reference: [Escape and outgassing configuration](../
 
 ## Volatile outgassing: CALLIOPE, atmodeller
 
-The outgassing module computes the thermodynamic equilibrium partitioning of volatiles between the atmosphere, silicate melt, and solid mantle.
+The outgassing module computes the thermodynamic equilibrium partitioning of volatiles between the atmosphere and the silicate melt. The solid mantle gets volatiles only from [trapping](outgas.md#volatile-trapping-in-the-freezing-mantle) (`outgas.trap_mode`), which is off by default.
 
 **[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]. The offset from the iron-wüstite (IW) buffer follows the available oxygen by default. CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
 

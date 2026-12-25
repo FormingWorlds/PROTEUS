@@ -261,7 +261,7 @@ Rock vapourisation parameters, used when `outgas.vapourise = true`. Requires
 | `melt_comp_name` | str | `"BSE_palm"` | Name of the melt composition file, a CSV file without its extension in the `input/lava_compositions` folder of `LAVA_DIR`. |
 | `P_melt` | float | `0.01` | Pressure used for melt activities \[bar\]. Must be > 0.0. |
 | `xatol` | float | `1e-05` | Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as its `xatol` argument. Must be > 0.0. |
-| `fO2_buffer_model` | str | `"oneill"` | IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'. Choices: `"oneill"`, `"fischer"`. |
+| `fO2_buffer_model` | str | `"oneill"` | Iron-wüstite buffer from which the output column `fO2_vapourise_shift_IW_derived` is counted, one of 'oneill', 'fischer'. It changes only this column, not the vapour. Choices: `"oneill"`, `"fischer"`. |
 <!-- END GENERATED: config-table [outgas.lavatmos] -->
 
 ### Lid seal `[outgas.lid_seal]`

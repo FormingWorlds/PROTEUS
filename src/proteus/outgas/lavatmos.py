@@ -546,7 +546,7 @@ def run_vapourisation(dirs: dict, config: Config, hf_row: dict, first_iter: bool
             * species_lib[vol].weight
             / mu_combined
         )  # kg
-        hf_row[vol + '_mol_atm'] = hf_row[vol + '_kg_atm'] / hf_row['atm_kg_per_mol']
+        hf_row[vol + '_mol_atm'] = hf_row[vol + '_kg_atm'] / (species_lib[vol].weight * 1e-3)
 
         if vol in vap_list:
             hf_row[vol + '_kg_total'] = (

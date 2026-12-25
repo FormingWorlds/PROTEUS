@@ -731,7 +731,7 @@ config_version = "3.4"
         melt_comp_name        = "BSE_palm"   # melt composition file name (no extension)
         P_melt                = 0.01         # pressure for melt activities [bar]
         xatol                 = 1e-5         # absolute tolerance on LavAtmos' fO2 solve
-        fO2_buffer_model      = "oneill"     # IW buffer used for LavAtmos' fO2 solve
+        fO2_buffer_model      = "oneill"     # IW buffer of the output column fO2_vapourise_shift_IW_derived only
 
     [outgas.lid_seal]                        # volatiles held under a closed crust (requires aragog)
         enabled               = false        # seal the melt inventory when a crust closes

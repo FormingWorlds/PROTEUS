@@ -124,6 +124,7 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/dummy.py', 'calc_surface_pressures_dummy', '<?>_mol_liquid'): _GASES,
     ('outgas/dummy.py', 'calc_surface_pressures_dummy', '<?>_mol_solid'): _GASES,
     ('outgas/dummy.py', 'calc_surface_pressures_dummy', '<?>_mol_total'): _GASES,
+    ('outgas/dummy.py', 'calc_surface_pressures_dummy', '<?>_vmr'): _GASES,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_bar'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_vmr'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_kg_atm'): _ELEMENTS,
