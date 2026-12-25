@@ -18,6 +18,8 @@ Functions tested:
 - blend_mesh_files(): Clamp mesh shift by linear blending
 - remap_entropy_for_new_mesh(): Core remapping logic
 - _try_spider(): SPIDER call-sequence building (EOS paths, mesh mode)
+- RunSPIDER(): Retry ladder, and the refusal of a state with an impossible entropy
+- _entropy_refusal(): Entropy limits from the P-S tables of the run
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.interior_energetics.spider import (
@@ -2111,6 +2115,164 @@ def test_run_spider_all_attempts_fail():
     # operator sees the SPIDER failure recorded. A regression that
     # raised without recording status would skip this call.
     assert mock_status.called
+
+
+def _entropy_refusal_env(tmp_path, *, solid=(1000.0, 2400.0), melt=(1500.0, 3000.0)):
+    """Directories with P-S density tables, a config and the start snapshot at 100 yr."""
+    eos_dir, data_dir = tmp_path / 'tables', tmp_path / 'data'
+    eos_dir.mkdir()
+    data_dir.mkdir()
+    for phase, limits in (('solid', solid), ('melt', melt)):
+        rows = '\n'.join(f'{x} {S / 2993.0:.17g} 1.0' for S in limits for x in (0.0, 1.0))
+        header = '# 5 2 2\n#\n#\n#\n# 1.0 2993.0 1.0\n'
+        (eos_dir / f'density_{phase}.dat').write_text(header + rows + '\n')
+    _write_entropy_snapshot(data_dir / '100.json')
+    dirs = {
+        'output': str(tmp_path),
+        'output/data': str(data_dir),
+        'spider': str(tmp_path),
+        'spider_eos_dir': str(eos_dir),
+    }
+    config = MagicMock()
+    config.interior_energetics.const_properties = False
+    return dirs, config
+
+
+def _write_entropy_snapshot(path, S_b=None, S_s=None):
+    """Write a snapshot with 11 basic and 10 staggered nodes at 2800 J/kg/K by default."""
+    _make_spider_json(str(path))
+    data = json.loads(Path(path).read_text())
+    for name, values, size in (('S_b', S_b, 11), ('S_s', S_s, 10)):
+        values = [2800.0] * size if values is None else values
+        data['data'][name] = {'scaling': 2.0, 'values': [str(v / 2.0) for v in values]}
+    Path(path).write_text(json.dumps(data))
+
+
+def _run_spider_with_states(dirs, config, states):
+    """Run RunSPIDER with one (file name, S_b, S_s) end state per attempt, the last repeated.
+
+    Returns the end states that were tried and the snapshots each attempt found.
+    """
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    data_dir, found = Path(dirs['output/data']), []
+
+    def attempt(*args, **kwargs):
+        found.append({f.name: f.read_text() for f in data_dir.glob('*.json')})
+        name, S_b, S_s = states[min(len(found), len(states)) - 1]
+        _write_entropy_snapshot(data_dir / name, S_b, S_s)
+        return True
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        try:
+            result = RunSPIDER(dirs, config, None, {}, MagicMock(ic=2))
+        except RuntimeError as error:
+            result = error
+    return result, found
+
+
+@pytest.mark.parametrize('refused_name', ['120.json', '100.json'], ids=['later', 'same-year'])
+def test_run_spider_retries_a_state_outside_the_entropy_tables(tmp_path, caplog, refused_name):
+    """A basic node at -4911 J/kg/K fails the attempt, and the retry starts from the old state."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json').read_text()
+    bad = [2800.0] * 10 + [-4911.0]
+
+    result, found = _run_spider_with_states(
+        dirs, config, [(refused_name, bad, None), ('106.json', None, None)]
+    )
+
+    assert result is True
+    # The 2 attempts start from the same file with the same content
+    assert found == [{'100.json': start}] * 2
+    assert sorted(f.name for f in Path(dirs['output/data']).glob('*.json')) == [
+        '100.json',
+        '106.json',
+    ]
+    assert '-4911.0 J/kg/K' in caplog.text
+
+
+def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path):
+    """After the last attempt the error names the node, its pressure, its entropy and the limits."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json').read_text()
+    # The surface node lies outside too, and the base lies further out
+    bad = [900.0] + [2800.0] * 9 + [-4911.0]
+
+    error, found = _run_spider_with_states(dirs, config, [('120.json', bad, None)])
+
+    assert isinstance(error, RuntimeError)
+    assert len(found) == 8
+    for text in ('basic node 10', '1.500e+11 Pa', '-4911.0 J/kg/K', '1000.0 to 3000.0 J/kg/K'):
+        assert text in str(error)
+    # The refused state does not stay on disk as the newest snapshot
+    assert {f.name: f.read_text() for f in Path(dirs['output/data']).glob('*.json')} == {
+        '100.json': start
+    }
+
+
+@pytest.mark.parametrize(
+    ('S_b', 'S_s', 'named'),
+    [
+        ([2800.0] * 10 + [float('nan')], None, 'basic node 10'),
+        ([float('inf')] + [2800.0] * 10, None, 'basic node 0'),
+        (None, [2800.0] * 3 + [999.0] + [2800.0] * 6, 'staggered node 3'),
+        ([2800.0] * 5 + [5001.0] + [2800.0] * 5, None, 'basic node 5'),
+    ],
+    ids=['nan', 'inf', 'staggered-below', 'far-above'],
+)
+def test_run_spider_refuses_each_kind_of_impossible_entropy(tmp_path, S_b, S_s, named):
+    """Not finite, below the lowest entropy, and 1 table span above the highest are all refused."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    error, found = _run_spider_with_states(dirs, config, [('120.json', S_b, S_s)])
+    assert named in str(error)
+    assert len(found) == 8
+
+
+@pytest.mark.parametrize(
+    ('S', 'const_properties'),
+    [(1000.0, False), (3500.0, False), (4999.0, False), (-4911.0, True)],
+    ids=['table-minimum', 'hot-start', 'below-upper-limit', 'constant-properties'],
+)
+def test_run_spider_accepts_a_state_that_is_not_refused(tmp_path, S, const_properties):
+    """A magma ocean above the melt table runs on, and constant properties read no table."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    config.interior_energetics.const_properties = const_properties
+    result, found = _run_spider_with_states(dirs, config, [('120.json', [S] * 11, [S] * 10)])
+    assert result is True
+    assert len(found) == 1
+    assert Path(dirs['output/data'], '120.json').is_file()
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    S_min=st.floats(-1e3, 1e3),
+    span=st.floats(10.0, 1e4),
+    node=st.integers(0, 10),
+    S=st.one_of(st.floats(), st.floats(-3e4, 3e4)),
+)
+def test_entropy_refusal_follows_the_tables_of_the_run(S_min, span, node, S):
+    """One node is refused exactly when it is not finite or outside the limits of the tables."""
+    from proteus.interior_energetics.spider import _entropy_refusal
+
+    S_max = S_min + span
+    upper = S_max + span
+    # Writing the tables rounds the limits, so a value on a limit has no defined answer
+    assume(all(abs(S - limit) > 1e-6 for limit in (S_min, upper)) or not np.isfinite(S))
+    with tempfile.TemporaryDirectory() as folder:
+        dirs, config = _entropy_refusal_env(
+            Path(folder), solid=(S_min, S_min + 0.7 * span), melt=(S_min + 0.2 * span, S_max)
+        )
+        S_b = [S_min + 0.5 * span] * 11
+        S_b[node] = S
+        snapshot = Path(dirs['output/data'], '120.json')
+        _write_entropy_snapshot(snapshot, S_b, [S_min + 0.5 * span] * 10)
+        refusal = _entropy_refusal(str(snapshot), dirs, config)
+
+    if S_min < S < upper:
+        assert refusal is None
+    else:
+        assert f'basic node {node} ' in refusal
 
 
 @pytest.mark.unit
