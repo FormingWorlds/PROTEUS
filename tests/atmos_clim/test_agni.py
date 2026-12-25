@@ -3546,7 +3546,7 @@ def test_skin_estimate_follows_the_conductance_of_the_row(
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
     row = _saturation_update_row(thickness, 2.0) | {'T_magma': 4227.054} | lid
     agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, _build_profile_config())
-    agni_mod._set_skin_retry(atmos, {'output': '/tmp/run'})
+    assert agni_mod._set_skin_retry(atmos)
     assert const_sigma == pytest.approx(5.67051196e-8, rel=1e-12)
     assert atmos.tmp_surf == pytest.approx(expected, abs=0.001)
     assert set(atmos.tmp) == set(atmos.tmpl) == {atmos.tmp_surf}
@@ -4452,7 +4452,7 @@ def test_pressure_drop_keeps_the_hot_bottom_cell(
     if surface > interpolated:
         assert f'from {interpolated:.3f} to {expected:.3f} K' in caplog.text
     else:
-        assert 'Pressure drop raises' not in caplog.text
+        assert 'temperature guess' not in caplog.text
     assert a.tmp[-1] == pytest.approx(expected, abs=0.01)
     assert a.tmp[-2] == pytest.approx(scale * 1337.705, abs=0.01)
     assert a.tmpl[-1] < scale * 1330.0
@@ -4524,7 +4524,7 @@ def test_small_pressure_drop_logs_only_a_changed_start(monkeypatch, tmp_path, ca
         agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
     assert old_p[0] < a.p[-1] < old_p[1]
     assert a.tmp[-1] == old_t
-    assert caplog.text.count('Pressure drop raises the bottom temperature guess') == int(hot)
+    assert caplog.text.count('Lower pressure in the bottom cell raises') == int(hot)
 
 
 @pytest.mark.unit

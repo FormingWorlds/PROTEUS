@@ -19,6 +19,8 @@ Before the solve, `update_agni_atmos` interpolates temperatures in log pressure.
 - the input surface temperature,
 - the temperature cap, the larger of 1000 K and `T_magma`.
 
+A lower `p_top` also lowers the pressure at that centre when the surface pressure stays the same. After a resume with another `num_levels`, AGNI interpolates the stored profile onto the new levels before this step, so the bound does not act.
+
 This bound applies only to the initial estimate at that centre. It does not constrain the converged temperature or change the pressure threshold for a transparent atmosphere.
 
 ## Code that keeps Rule 1

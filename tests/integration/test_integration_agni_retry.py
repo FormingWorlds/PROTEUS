@@ -93,7 +93,7 @@ def test_skin_retry_balances_emission_and_conduction(tmp_path, validation_plot):
         try:
             atmos = agni.update_agni_atmos(atmos, row, dirs, cfg)
             assert not atmos.transparent
-            agni._set_skin_retry(atmos, dirs)
+            assert agni._set_skin_retry(atmos)
             temperature = float(atmos.tmp_surf)
             assert temperature == pytest.approx(logged, abs=0.0005)
             differences.append(1000 * abs(temperature - logged))
