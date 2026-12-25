@@ -1893,6 +1893,29 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
 
 
 @pytest.mark.unit
+def test_a_structure_update_of_the_loop_that_fails_records_status_21(tmp_path):
+    """An error that the structure update does not absorb ends the run, unchanged, with status
+    21: the structure belongs to the interior model."""
+    from proteus.utils.helper import ReadStatus
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    error = RuntimeError('Zalmoxis failed 3 times in a row')
+    stop = _stop_on_second_atmosphere_call()
+    with patch(_BASELINE_TARGET, side_effect=error) as update:
+        with pytest.raises(RuntimeError) as caught:
+            _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), stop)
+    assert caught.value is error
+    assert 'force' not in update.call_args.kwargs  # the update of the loop, not the baseline
+    assert ReadStatus(tmp_path) == 21
+
+
+@pytest.mark.unit
 def test_finished_run_saves_the_final_copy_after_the_final_snapshot(tmp_path):
     """The last row of a finished run gets its copy once its _int.nc is on disk.
 
@@ -3309,6 +3332,19 @@ _INIT_REFS = (0.0, 3000.0, 0.9)
 def _commit_refs(hf_row, refs):
     """Stand-in for the reference commit at the end of the structure update."""
     hf_row.update(zip(_STRUCT_REF_KEYS, refs))
+
+
+def test_a_structure_baseline_that_fails_records_status_21(tmp_path):
+    """An error of the one-time baseline solve goes on unchanged and leaves status 21."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    p = _make_baseline_proteus(tmp_path)
+    UpdateStatusfile(p.directories, 1)
+    error = RuntimeError('Zalmoxis failed 3 times in a row')
+    with patch(_BASELINE_TARGET, side_effect=error), pytest.raises(RuntimeError) as caught:
+        p._solve_structure_baseline_if_needed()
+    assert caught.value is error
+    assert ReadStatus(p.directories['output']) == 21
 
 
 def test_structure_baseline_fires_once_with_force_then_is_idempotent(tmp_path):
@@ -7807,15 +7843,21 @@ def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod, s
 @pytest.mark.unit
 def test_a_failed_load_records_status_20_only_in_a_named_folder(tmp_path):
     """Over every type that `params.out.path` can have in a TOML file, or without the key,
-    the load error goes on unchanged, and status 20 goes to the folder that a text names. The
-    path 'auto' (a new folder per run), a blank text and any other type name no folder."""
+    the load error goes on unchanged, and status 20 goes to the folder that the run would use.
+    The path 'auto' (a new folder per run) and a path that the config refuses name none."""
+    import contextlib
+    import tomllib
+
     import tomlkit
+    from helpers import PROTEUS_ROOT
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
+    from proteus.config import structure_config
     from proteus.proteus import failed_load_status
     from proteus.utils.coupler import get_proteus_directories
 
+    raw = tomllib.loads((PROTEUS_ROOT / 'input' / 'dummy.toml').read_text())
     config = tmp_path / 'run.toml'
     name = st.text(st.characters(codec='utf-8', exclude_categories=['Cc', 'Cs']))
     other = st.one_of(st.booleans(), st.integers(-9, 9), st.floats(), st.lists(name))
@@ -7824,6 +7866,7 @@ def test_a_failed_load_records_status_20_only_in_a_named_folder(tmp_path):
     @given(out=st.one_of(name, other).map(lambda v: {'path': v}) | st.just({}) | other)
     @example(out={'path': 'auto'})
     @example(out={'path': ' '})
+    @example(out={'path': ' auto '})
     @example(out={'path': '/data/run'})
     @example(out={'path': True})
     def check(out):
@@ -7834,11 +7877,14 @@ def test_a_failed_load_records_status_20_only_in_a_named_folder(tmp_path):
                 with failed_load_status(config):
                     raise error
         assert caught.value is error
-        path = out.get('path') if isinstance(out, dict) else None
-        named = isinstance(path, str) and path.strip() not in ('', 'auto')
-        assert [(c.args[0]['output'], c.args[1]) for c in write.call_args_list] == (
-            [(get_proteus_directories(path)['output'], 20)] if named else []
-        )
+        folders = []
+        if isinstance(out, dict) and 'path' in out:
+            raw['params']['out']['path'] = out['path']
+            with contextlib.suppress(ValueError):
+                path = structure_config(raw, config).params.out.path
+                folders = [] if path == 'auto' else [get_proteus_directories(path)['output']]
+        written = [(c.args[0]['output'], c.args[1]) for c in write.call_args_list]
+        assert written == [(folder, 20) for folder in folders]
 
     check()
 
@@ -7858,9 +7904,8 @@ def test_a_failed_load_without_a_readable_config_keeps_its_error(tmp_path, text)
             with failed_load_status(config):
                 raise OSError('the load failed')
         with failed_load_status(config):
-            loaded = True
+            pass
     write.assert_not_called()
-    assert loaded
 
 
 @pytest.mark.unit

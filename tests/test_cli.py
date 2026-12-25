@@ -4691,7 +4691,9 @@ def _run_config(tmp_path, status, *, atmosphere='dummy', **planet):
     return cfg
 
 
-@pytest.mark.parametrize('command', ['plot', 'offchem', 'observe', 'create-archives'])
+@pytest.mark.parametrize(
+    'command', ['plot', 'offchem', 'observe', 'create-archives', 'extract-archives']
+)
 @pytest.mark.parametrize(
     ('atmosphere', 'planet', 'unset', 'message'),
     [
@@ -4712,24 +4714,32 @@ def test_a_command_that_reads_a_run_keeps_its_status(
     if unset:
         monkeypatch.delenv(unset)
     args = [command, 'all'] if command == 'plot' else [command]
+    file = (tmp_path / 'run' / 'status').stat().st_ino
     res = runner.invoke(cli.cli, [*args, '-c', str(cfg)])
     assert res.exit_code == 1
     assert message in f'{res.exception} {res.output} {caplog.text}'
     assert (tmp_path / 'run' / 'status').read_text() == '1\nRunning\n'
+    assert (tmp_path / 'run' / 'status').stat().st_ino == file  # a write makes a new file
 
 
 @pytest.mark.parametrize('resume', [[], ['--resume']], ids=['fresh', 'resume'])
 @pytest.mark.parametrize(
-    ('planet', 'unset'),
-    [({'mass_tot': -5.0}, None), ({'mass_totl': 1.0}, None), ({}, 'FWL_DATA')],
+    ('planet', 'unset', 'message'),
+    [
+        ({'mass_tot': -5.0}, None, 'planet.mass_tot'),
+        ({'mass_totl': 1.0}, None, 'planet.mass_totl'),
+        ({}, 'FWL_DATA', 'FWL_DATA'),
+    ],
     ids=['refused-value', 'unknown-key', 'no-fwl-data'],
 )
 def test_a_start_whose_config_does_not_load_records_status_20(
-    monkeypatch, tmp_path, planet, unset, resume
+    monkeypatch, tmp_path, caplog, planet, unset, message, resume
 ):
     """`proteus start` on the folder of a completed run replaces the status by 20 (error) when
     its config does not load, so the failed start does not count as done. The earlier output
     stays."""
+    from proteus.utils.helper import ReadStatus
+
     cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n', **planet)
     helpfile = tmp_path / 'run' / 'runtime_helpfile.csv'
     helpfile.write_text('Time\n0.0\n')
@@ -4738,8 +4748,16 @@ def test_a_start_whose_config_does_not_load_records_status_20(
         monkeypatch.delenv(unset)
     res = runner.invoke(cli.cli, ['start', '--offline', *resume, '-c', str(cfg)])
     assert res.exit_code == 1
-    assert (tmp_path / 'run' / 'status').read_text().splitlines()[0] == '20'
+    assert message in f'{res.exception} {res.output} {caplog.text}'
+    assert ReadStatus(tmp_path / 'run') == 20
     assert helpfile.read_text() == 'Time\n0.0\n'
+
+
+def _caused_by(cause):
+    """The error that a solver raises in place of ``cause``."""
+    error = RuntimeError('the callback of the solver failed')
+    error.__cause__ = cause
+    return error
 
 
 def _interior_errors():
@@ -4748,34 +4766,38 @@ def _interior_errors():
     from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
 
     return {
-        'solver error': (RuntimeError('mantle mass is not finite and positive'), '21'),
-        'bad value': (ValueError('entropy outside the table'), '21'),
-        'missing file': (FileNotFoundError('no melting curve'), '20'),
-        'missing table': (ZalmoxisMissingEOSFilesError('no table'), '20'),
-        'refused resume': (ResumeSeparationLawError('another mesh'), '20'),
-        'own status': (RuntimeError('no escape rate'), '28'),
-        'ctrl-c': (KeyboardInterrupt(), '25'),
+        'solver error': (RuntimeError('mantle mass is not finite and positive'), 21),
+        'bad value': (ValueError('entropy outside the table'), 21),
+        'missing file': (FileNotFoundError('no melting curve'), 20),
+        'full disk': (OSError(28, 'No space left on device'), 20),
+        'missing package': (ImportError('no module aragog'), 20),
+        'missing table': (ZalmoxisMissingEOSFilesError('no table'), 20),
+        'refused resume': (ResumeSeparationLawError('another mesh'), 20),
+        'own status': (RuntimeError('no escape rate'), 28),
+        'ctrl-c': (KeyboardInterrupt(), 25),
+        'wrapped ctrl-c': (_caused_by(KeyboardInterrupt()), 25),
     }
 
 
-@pytest.mark.parametrize(('call', 'before'), [(1, '0'), (4, '1')], ids=['set-up', 'loop'])
+@pytest.mark.parametrize(('call', 'before'), [(1, 0), (4, 1)], ids=['set-up', 'loop'])
 @pytest.mark.parametrize('case', list(_interior_errors()))
 def test_an_error_of_the_interior_step_records_status_21(
     monkeypatch, tmp_path, case, call, before
 ):
     """An error that ends `proteus start` in the interior step, in the structure solve of the
-    set-up or in the main loop, leaves status 21 (interior model). Missing data and a refused
-    resume leave 20 (configuration), a stop leaves 25, and an error status that the step wrote
-    itself stays."""
+    set-up or in the main loop, leaves status 21 (interior model). Missing data, a full
+    disk, a missing package and a resume with another settling law leave 20, a stop leaves 25,
+    and an error status that the step wrote itself stays."""
     from proteus.interior_energetics.dummy import run_dummy_int
-    from proteus.utils.helper import UpdateStatusfile
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
     error, status = _interior_errors()[case]
     cfg = _run_config(tmp_path, '10\nCompleted (solidified)\n')
+    monkeypatch.setenv('FWL_DATA', str(tmp_path / 'fwl'))
     found = []
 
     def fail(*args, **kwargs):
-        found.append((tmp_path / 'run' / 'status').read_text().splitlines()[0])
+        found.append(ReadStatus(tmp_path / 'run'))
         if len(found) < call:
             return run_dummy_int(*args, **kwargs)
         if case == 'own status':
@@ -4786,7 +4808,9 @@ def test_an_error_of_the_interior_step_records_status_21(
     res = runner.invoke(cli.cli, ['start', '--offline', '-c', str(cfg)])
     assert res.exit_code == 1
     assert len(found) == call and found[-1] == before
-    assert (tmp_path / 'run' / 'status').read_text().splitlines()[0] == status
+    assert ReadStatus(tmp_path / 'run') == status
+    if case != 'ctrl-c':  # click turns it into its own exit
+        assert res.exception is error
 
 
 def test_offline_chemistry_keeps_the_status_of_a_completed_run(monkeypatch, tmp_path):
