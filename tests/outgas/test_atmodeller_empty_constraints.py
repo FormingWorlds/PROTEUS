@@ -421,20 +421,21 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
     assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
 
 
+@pytest.mark.parametrize('share', [_BAND, RETURN_FACTOR])
 @pytest.mark.parametrize('he', [0.0, 1.0e12])
 @pytest.mark.parametrize('element', 'HO')
-def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(he, element):
-    """A remelt gives a desiccated planet a mass between the 2 thresholds. The desiccation check
-    calls it a planet with volatiles, so without a noble gas the solve takes the element: no
-    reservoir would hold it otherwise. Beside He the element stays in the melt."""
-    row = make_row(2200.0, He=he) | {f'{element}_kg_total': _BAND * _THRESH, 'O_kg_total': 5e7}
+def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(share, he, element):
+    """A remelt gives a desiccated planet a mass between the 2 thresholds, or at the higher
+    one. The desiccation check calls it a planet with volatiles, so without a noble gas the solve
+    takes the element: no reservoir would hold it otherwise. Beside He it stays in the melt."""
+    row = make_row(2200.0, He=he) | {f'{element}_kg_total': share * _THRESH, 'O_kg_total': 5e7}
     if element == 'O':
-        row['O_kg_total'] = _BAND * _THRESH
+        row['O_kg_total'] = share * _THRESH
     model = FakeModel()
     _, k_spy = run(make_config('from_O_budget'), row, model)
     assert model.solves == (0 if he else 1)
     if he:
-        assert row[f'{element}_kg_liquid'] == row[f'{element}_kg_total'] == _BAND * _THRESH
+        assert row[f'{element}_kg_liquid'] == row[f'{element}_kg_total'] == share * _THRESH
     else:
         assert set(k_spy.call_args.kwargs['mass_constraints']) == {element, 'O'}
 
