@@ -154,6 +154,7 @@ def test_cold_water_under_thin_gas_is_ice(phase):
         cold, warm = (
             wl.split_water(table, OCEAN, P_gas, T, R_EARTH, G) for T in (260.0, 275.0)
         )
+        assert cold is not None and warm is not None
         assert (cold.state, cold.M_ice) == (wl.ICE_UNDER_GAS, pytest.approx(OCEAN))
         assert (warm.state, warm.M_ice) == (wl.OCEAN, 0.0)
 
