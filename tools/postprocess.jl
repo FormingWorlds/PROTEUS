@@ -381,7 +381,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
         ds.attrib["description"]        = "Post-processed PROTEUS fluxes"
         ds.attrib["date"]               = Dates.format(now(), "yyyy-u-dd HH:MM:SS")
         ds.attrib["hostname"]           = gethostname()
-        ds.attrib["username"]           = ENV["USER"]
+        ds.attrib["username"]           = get(ENV, "USER", "")
         ds.attrib["AGNI_version"]       = atmos.AGNI_VERSION
         ds.attrib["SOCRATES_version"]   = atmos.SOCRATES_VERSION
         ds.attrib["original_model"]     = original_model
