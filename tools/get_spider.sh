@@ -244,9 +244,9 @@ if [[ ! -x "spider" ]]; then
     exit 1
 fi
 
-# `-help intro` ends after the introduction; with `--help` SPIDER goes on with its start.
-# Python stops a SPIDER that does not end, because macOS has no `timeout` command.
-start_limit=20  # [s]
+# No pipe into `head`: on Linux SPIDER does not end, and fills the memory, when its output closes.
+# Python sets the time limit, because macOS has no `timeout` command.
+start_limit=60  # [s]
 run_with_limit='import subprocess, sys
 try:
     sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)

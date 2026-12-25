@@ -18,8 +18,15 @@ from .test_install_scripts import _INSTALL_STUB_COMMANDS, _fake_checkout, _write
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-# Like the real program, this one ends for `-help intro` only; else it goes on (here for 25 s).
-HEALTHY = '#!/bin/bash\n[ "$*" = "-help intro" ] && { echo "SPIDER. Magma ocean timestepper"; exit 0; }\nexec sleep 25\n'
+# Like the real program on Linux: it does not end when its output closes (here for 25 s), and
+# only the introduction ends with status 0.
+HEALTHY = """#!/bin/bash
+trap '' PIPE
+echo "SPIDER. Magma ocean timestepper"
+sleep 0.5
+echo "-n : specify the number of staggered points" 2>/dev/null || exec sleep 25
+[ "$*" = "-help intro" ] || exit 56
+"""
 HANGS = '#!/bin/bash\nexec sleep 25\n'
 BROKEN = '#!/bin/bash\necho "spider: libpetsc.so.3.19: cannot open shared object file" >&2\nexit 127\n'
 
@@ -59,7 +66,7 @@ def _run(tmp_path, program, limit=None):
 
 
 def test_the_check_ends_for_a_spider_that_starts(tmp_path):
-    """SPIDER that ends only for the introduction passes the check, with no warning."""
+    """The check reads all output of SPIDER, so the program ends, and there is no warning."""
     done = _run(tmp_path, HEALTHY)
     assert done.returncode == 0, done.stdout
     assert 'SPIDER starts.' in done.stdout and 'WARNING' not in done.stdout
