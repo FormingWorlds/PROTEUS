@@ -31,6 +31,7 @@ from proteus.config._config import (
     observe_resolved_atmosphere,
     satellite_evolve,
     spada_zephyrus,
+    spectrum_matches_perturber,
     tides_enabled_orbit,
 )
 from proteus.config._converters import none_if_none
@@ -637,7 +638,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.3"'):
+    with pytest.raises(ValueError, match='config_version = "3.4"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -657,7 +658,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.3')
+    result = valid_config_version(instance, SimpleNamespace(), '3.4')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -925,7 +926,7 @@ def _run_start_and_read_written_config(
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
     and step_cap_overrides construction) rather than a hand-built copy of it, by
-    calling the unbound Proteus.start method on a lightweight stand-in for self.
+    calling Proteus.start on an instance that skips the constructor.
     Reuses tests/test_proteus.py's _START_PATCHES for the lazy imports start()
     needs stubbed, plus PrintHalfSeparator, which that list does not cover.
     """
@@ -933,19 +934,18 @@ def _run_start_and_read_written_config(
     for sub in ('', 'data', 'observe', 'offchem', 'plots'):
         (outdir / sub).mkdir(parents=True, exist_ok=True)
 
-    proteus = SimpleNamespace(
-        config=cfg,
-        config_path=str(config_path),
-        none_warning=none_warning,
-        directories={
-            'output': str(outdir),
-            'output/data': str(outdir / 'data'),
-            'output/observe': str(outdir / 'observe'),
-            'output/offchem': str(outdir / 'offchem'),
-            'output/plots': str(outdir / 'plots'),
-            'fwl': str(tmp_path),
-        },
-    )
+    proteus = object.__new__(Proteus)
+    proteus.config = cfg
+    proteus.config_path = str(config_path)
+    proteus.none_warning = none_warning
+    proteus.directories = {
+        'output': str(outdir),
+        'output/data': str(outdir / 'data'),
+        'output/observe': str(outdir / 'observe'),
+        'output/offchem': str(outdir / 'offchem'),
+        'output/plots': str(outdir / 'plots'),
+        'fwl': str(tmp_path),
+    }
 
     class _StoppedAfterWrite(Exception):
         pass
@@ -965,7 +965,7 @@ def _run_start_and_read_written_config(
         stack.enter_context(patch('proteus.proteus.PrintHalfSeparator'))
 
         with pytest.raises(_StoppedAfterWrite):
-            Proteus.start(proteus, resume=False, offline=True)
+            proteus.start(resume=False, offline=True)
 
     written = outdir / 'init_coupler.toml'
     assert written.is_file()
@@ -1289,6 +1289,41 @@ def test_obliqua_requires_perturber_rejects_unset_perturber():
     inst.orbit.module = 'lovepy'
     inst.orbit.perturber = None
     assert obliqua_requires_perturber(inst, None, None) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'star_model,satellite_model,needed',
+    [
+        ('sp1d', None, 'star'),
+        (None, 'ps1d', 'satellite'),
+        (None, 'ps1d_evec', 'satellite'),
+        ('sp0d', None, None),
+        (None, 'ps0d', None),
+        (None, None, None),
+    ],
+)
+def test_spectrum_model_requires_its_own_perturber(star_model, satellite_model, needed):
+    """A spectral orbit model reads the planet response to the body it evolves.
+
+    The tidal module computes that response only for ``orbit.perturber``, so
+    any other perturber leaves the model without a spectrum. Models that read
+    only the scalar Imk2 accept every perturber.
+    """
+    orbit = SimpleNamespace(
+        star_planet_model=star_model, planet_satellite_model=satellite_model
+    )
+    inst = SimpleNamespace(orbit=orbit)
+    accepted = []
+    for perturber in (None, 'star', 'satellite'):
+        orbit.perturber = perturber
+        try:
+            spectrum_matches_perturber(inst, None, None)
+        except ValueError as exc:
+            assert f"requires orbit.perturber = '{needed}'" in str(exc)
+        else:
+            accepted.append(perturber)
+    assert accepted == ([None, 'star', 'satellite'] if needed is None else [needed])
 
 
 @pytest.mark.unit
@@ -2150,6 +2185,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=0.2,  # Greater than psurf_thresh,
@@ -2184,6 +2220,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=2.0,  # Greater than p_obs,
@@ -2216,6 +2253,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2249,6 +2287,7 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2283,6 +2322,7 @@ def test_atmos_clim_agni_spectral_group_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group=None,
         spectral_bands='16',
         p_top=1e-5,
@@ -2315,6 +2355,7 @@ def test_atmos_clim_agni_spectral_bands_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands=None,
         p_top=1e-5,
@@ -2346,6 +2387,7 @@ def test_atmos_clim_agni_valid_complete_config():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -3533,6 +3575,20 @@ PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
 
 
 @pytest.mark.unit
+def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
+    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
+    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+    paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
+    assert 'tutorial_fo2_start' in {path.stem for path in paths}
+
+    def asks(path):
+        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
+        return (zalmoxis or {}).get('lowt_extension', False)
+
+    assert [str(path) for path in paths if asks(path)] == []
+
+
+@pytest.mark.unit
 def test_planet_config_directory_is_populated():
     """Guard for the parametrized check below: an empty glob would make
     it pass without examining anything, the same failure mode the
@@ -3575,7 +3631,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.3'
+    assert raw['config_version'] == '3.4'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')

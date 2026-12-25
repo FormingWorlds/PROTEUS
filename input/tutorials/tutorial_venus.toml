@@ -6,7 +6,7 @@
 # The protocol case in input/chili/intercomp/venus.toml holds the offset at IW+4.
 # Run: proteus start --offline -c input/tutorials/tutorial_venus.toml
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params.out]
     path    = "tutorial_venus"

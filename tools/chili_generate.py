@@ -145,6 +145,7 @@ PROTOCOL_ATMOSPHERE = {
     'atmos_clim.num_levels': 45,
     'atmos_clim.p_top': tomlkit.value('1e-4'),
     'atmos_clim.agni.conduction': False,
+    'atmos_clim.agni.psurf_thresh': 0.1,
 }
 
 # The escape of the submitted runs: the "el" scheme with its defaults written out,

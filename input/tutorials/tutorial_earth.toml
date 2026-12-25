@@ -7,7 +7,7 @@
 # Run proteus start -c input/tutorials/tutorial_earth.toml
 # Add --offline when all reference data are on disk.
 
-config_version = "3.3"
+config_version = "3.4"
 
 [params.out]
     path    = "tutorial_earth"

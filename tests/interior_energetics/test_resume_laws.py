@@ -938,25 +938,43 @@ def test_a_resume_without_a_mush_does_not_check_the_mixing_flux(tmp_path, module
         check_resume_separation_laws(config, path, out)
 
 
-def _core_config(folder, ra=None, core_bc='core_module', allow=False, name='user.toml'):
-    """A config file from input/minimal.toml with the given core_bc and, when given,
-    core_module.ra_crit_cmb; returns (Config, path)."""
-    text = MINIMAL.read_text() + '\n[interior_energetics.aragog]\n'
-    text += f"    core_bc = '{core_bc}'\n"
+def _core_config(
+    folder,
+    ra=None,
+    core_bc='core_module',
+    allow=False,
+    name='user.toml',
+    law='',
+    module='aragog',
+    structure='zalmoxis',
+):
+    """A config file from input/minimal.toml with the given core_bc, interior module and
+    structure module and, when given, core_module.ra_crit_cmb and the core_module lines
+    ``law``; returns (Config, path)."""
+    text = MINIMAL.read_text() + f"\n[interior_struct]\n    module = '{structure}'\n"
+    if structure == 'dummy':
+        text += "    melting_dir = 'Monteux-600'\n"
+    if module == 'boundary':
+        text += "\n[atmos_clim]\n    module = 'dummy'\n    rayleigh = false\n"
+        text += "    surf_state = 'fixed'\n"
+    text += f"\n[interior_energetics]\n    module = '{module}'\n"
+    text += f"\n[interior_energetics.aragog]\n    core_bc = '{core_bc}'\n"
     if allow:
         text += '    allow_resume_law_change = true\n'
     if ra is not None:
-        text += f'\n[interior_energetics.aragog.core_module]\n    ra_crit_cmb = {tomlkit.item(ra).as_string()}\n'
+        law += f'    ra_crit_cmb = {tomlkit.item(ra).as_string()}\n'
+    text += '\n[interior_energetics.aragog.core_module]\n' + law
     path = Path(folder) / name
     path.write_text(text)
     return read_config_object(path), path
 
 
-def _core_run(folder, ra=None, core_bc='core_module', drop=False):
-    """A run directory recording core_bc and ra_crit_cmb; ``drop`` removes the setting."""
+def _core_run(folder, ra=None, drop=False, **settings):
+    """A run directory recording ra_crit_cmb and the settings of ``_core_config``; ``drop``
+    removes ra_crit_cmb."""
     out = Path(folder) / 'run'
     out.mkdir()
-    config, _ = _core_config(out, ra=ra, core_bc=core_bc)
+    config, _ = _core_config(out, ra=ra, **settings)
     _write_record(config, out)
     if drop:
         doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
@@ -1036,3 +1054,103 @@ def test_the_critical_rayleigh_number_is_a_law_of_core_module_runs_only(
     # the setting (the default law by phase) differs from the record, so a core_module pair
     # would compare it
     assert config.interior_energetics.aragog.core_module.ra_crit_cmb == 'phase'
+
+
+POWER = "    adiabat_mode = 'power_law'\n"
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('run', 'resume', 'field', 'old', 'new'),
+    [
+        ('', POWER, 'adiabat_mode', 'exact', 'power_law'),
+        (POWER, '', 'adiabat_mode', 'power_law', 'exact'),
+        (POWER, POWER + '    adiabat_exponent = 0.33\n', 'adiabat_exponent', 0.37, 0.33),
+        (POWER, POWER + '    adiabat_pressure_shift = 0\n', 'adiabat_pressure_shift', 21e9, 0),
+    ],
+    ids=['to the pressure law', 'to constant expansivity', 'exponent', 'shift'],
+)
+@pytest.mark.parametrize(
+    'core',
+    [
+        {'core_bc': 'core_module'},
+        {'core_bc': 'energy_balance'},
+        {'core_bc': 'energy_balance', 'module': 'spider'},
+        {'core_bc': 'energy_balance', 'module': 'dummy'},
+        {'core_bc': 'energy_balance', 'module': 'boundary'},
+    ],
+    ids=['core_module', 'energy_balance', 'SPIDER', 'dummy', 'boundary'],
+)
+def test_a_resume_keeps_the_core_temperature_law(tmp_path, core, run, resume, field, old, new):
+    """Another core temperature law changes the heat content of a live core [J] and the core
+    temperatures of the Zalmoxis structure [K], so a resume refuses it unless the allow switch
+    is set, for every core_bc and interior module."""
+    out = _core_run(tmp_path, law=run, **core)
+    config, path = _core_config(tmp_path, name='same.toml', law=run, **core)
+    assert check_resume_separation_laws(config, path, out) == []
+    config, path = _core_config(tmp_path, name='other.toml', law=resume, **core)
+    with pytest.raises(ResumeSeparationLawError, match=f'core_module.{field} is'):
+        check_resume_separation_laws(config, path, out)
+    config, path = _core_config(tmp_path, name='allowed.toml', law=resume, allow=True, **core)
+    switches = check_resume_separation_laws(config, path, out)
+    assert switches == [(f'core_module.{field}', old, new)]
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_a_resume_without_a_core_table_or_budget_ignores_the_core_temperature_law(
+    tmp_path, module
+):
+    """With another structure module and no core budget nothing reads the core temperature law."""
+    core = {'core_bc': 'energy_balance', 'structure': 'dummy', 'module': module}
+    out = _core_run(tmp_path, **core)
+    config, path = _core_config(tmp_path, law=POWER, **core)
+    assert check_resume_separation_laws(config, path, out) == []
+    # The same pair with the Zalmoxis structure refuses, so the result comes from the structure.
+    config.interior_struct.module = 'zalmoxis'
+    with pytest.raises(ResumeSeparationLawError, match="adiabat_mode is 'power_law'"):
+        check_resume_separation_laws(config, path, out)
+
+
+def test_a_missing_record_leaves_the_core_temperature_law_unchecked(tmp_path, caplog):
+    """Without a record the law of the run is unknown, so the resume names the law it uses."""
+    config, path = _user_config(
+        tmp_path, 'constant', separation_viscosity='melt', separation_buoyancy='mixture'
+    )
+    config.interior_energetics.aragog.core_module.adiabat_mode = 'power_law'
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path / 'none') == []
+    assert "adiabat_mode is not recorded for this run; it resumes under 'power_law'" in (
+        caplog.text
+    )
+    caplog.clear()
+    config.interior_struct.module = 'dummy'  # no core table, so the law has no reader
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path / 'none') == []
+    assert 'separation_viscosity is not recorded' in caplog.text
+    assert 'adiabat_mode' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'module, lost', [('aragog', 'settings'), ('aragog', 'section'), ('spider', 'aragog table')]
+)
+def test_a_record_without_the_core_temperature_law_ran_under_constant_expansivity(
+    tmp_path, module, lost
+):
+    """An Aragog record without the 3 settings or with a number in place of the section, and a
+    SPIDER record without an Aragog table, resume under 'exact' and refuse the law of pressure."""
+    core = {'core_bc': 'energy_balance', 'module': module}
+    out = _core_run(tmp_path, **core)
+    record = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    if lost == 'aragog table':
+        del record['interior_energetics']['aragog']
+    elif lost == 'section':
+        record['interior_energetics']['aragog']['core_module'] = 3
+    else:
+        for key in ('adiabat_mode', 'adiabat_exponent', 'adiabat_pressure_shift'):
+            del record['interior_energetics']['aragog']['core_module'][key]
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(record))
+    config, path = _core_config(tmp_path, name='same.toml', **core)
+    assert check_resume_separation_laws(config, path, out) == []
+    config, path = _core_config(tmp_path, name='other.toml', law=POWER, **core)
+    with pytest.raises(ResumeSeparationLawError, match="written with 'exact'"):
+        check_resume_separation_laws(config, path, out)
