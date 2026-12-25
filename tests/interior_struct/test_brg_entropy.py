@@ -359,6 +359,21 @@ def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
     assert caplog.text.count('missing validity mask') == 1
 
 
+def test_tables_without_a_key_leave_the_entropy_to_the_next_source(tmp_path):
+    """Static tables have no key and hold no option: the shared tables with a key decide, and
+    without these the run record."""
+    run_eos, shared = tmp_path / 'data' / 'spider_eos', tmp_path / 'shared'
+    _seed_tables(run_eos, _key('paleos'))
+    (run_eos / '.cache_info.txt').unlink()
+    _write_record(tmp_path, 'brg_entropy = "debye893"')
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
+    _write_record(tmp_path, 'brg_entropy = "paleos"')
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos'
+    _seed_tables(shared, _key('debye893'))
+    (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(shared))
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
+
+
 def test_the_tables_win_over_the_run_record(tmp_path):
     """A record that a stopped restart rewrote does not change the entropy of the tables."""
     _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
