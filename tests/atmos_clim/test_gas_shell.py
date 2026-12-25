@@ -174,7 +174,7 @@ def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     a Hill radius inside the planet leaves no room for one: factor 1, flagged."""
     assert one_temperature(3.0) == one_temperature(3.999) == (1.0, True)
     p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 90.0)
-    for r_max in (0.5 * R_EARTH, R_EARTH, float('nan')):
+    for r_max in (0.0, 0.5 * R_EARTH, R_EARTH, float('nan')):
         assert shell(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
     bound, flag = shell(p, p_over_rho)
     assert bound > 1.04 and not flag
@@ -239,6 +239,18 @@ def test_factor_holds_a_thin_warm_layer_at_any_level(centre, width):
     assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, STRONG_G), rel=1e-4)
     # The layer adds more than the tolerance to a column of one temperature
     assert factor / one_temperature(17.0)[0] - 1.0 > 0.02 * width
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lam, p_ground', [(12.0, 1e10), (4.6, 5e9)], ids=['light', 'loose'])
+def test_pull_of_the_gas_lowers_each_level_and_moves_the_end(lam, p_ground):
+    """100,000 bar of gas is 9 % of the mass of an Earth. Its pull holds each level lower and
+    binds levels further out, both by more than the tolerance."""
+    p = np.geomspace(p_ground, 1.0, 101)
+    p_over_rho = np.full(101, G_EARTH * R_EARTH / lam)
+    factor, _ = shell(p, p_over_rho, gravity=G_EARTH)
+    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, G_EARTH), rel=2e-4)
+    assert abs(factor / exact_factor(lam, p_ground) - 1.0) > 0.05  # without the pull
 
 
 @pytest.mark.physics_invariant
