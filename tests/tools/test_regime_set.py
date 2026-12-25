@@ -404,6 +404,8 @@ def test_submission_variants(tmp_path, monkeypatch):
     assert job['restart'] == 8
     assert job['hysteresis'] == 3
     assert '--cpus-per-task=1' in calls[-1]
+    suite.main([*base, '1', '--restart', '2'])  # the first step that leaves 5 rows
+    assert json.loads((ledger / '01-r2-s0/job.json').read_text())['restart'] == 2
     suite.main([*base, '22', '--positive'])
     assert read_config_object(
         ledger / '22-plus-s0/case.toml'

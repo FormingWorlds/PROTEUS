@@ -282,7 +282,7 @@ For step size tests on 1, 4, 9 and 17, use `--method adaptive` or
 `--method maximum` and `--hysteresis 0` or `--hysteresis 3`. Run each control
 without a restart. Repeat with `--restart N` at 8 advances, at the first
 subsequent decrease in the adaptive step and before a late transition.
-Choose the steps at matching ages for the maximum step control. Use the same
+`N` must be at least 2. Choose the steps at matching ages for the maximum step control. Use the same
 options when you collect the results.
 
 ## Collect and compare
