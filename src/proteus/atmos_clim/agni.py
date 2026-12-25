@@ -1377,7 +1377,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         lower = min(bottom_t, atmos.tmp_surf, tmp_max)
         if atmos.tmp[-1] < lower:
             log.info(
-                'Pressure drop raises the bottom temperature guess from %.3f to %.3f K',
+                'Lower pressure in the bottom cell raises its temperature guess from %.3f to %.3f K',
                 atmos.tmp[-1],
                 lower,
             )
@@ -1386,7 +1386,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     return atmos
 
 
-def _set_skin_retry(atmos, dirs: dict):
+def _set_skin_retry(atmos) -> bool:
     """Set an isothermal column from the conductive and blackbody fluxes.
 
     Parameters
@@ -1394,22 +1394,30 @@ def _set_skin_retry(atmos, dirs: dict):
     atmos : AGNI.atmosphere.Atmos_t
         Column with magma temperature in K, skin thickness in m and
         thermal conductivity in W m-1 K-1.
-    dirs : dict
-        Directories of the run, for the status file.
 
-    Raises
-    ------
-    RuntimeError
-        If AGNI refuses the isothermal profile. The run then has status 22.
+    Returns
+    -------
+    bool
+        False if the temperature lies outside `tmp_floor` to `tmp_ceiling` [K] of AGNI, or if
+        AGNI refuses the profile. The column then keeps its state.
     """
     conductance = atmos.skin_k / atmos.skin_d
     magma = atmos.tmp_magma
     temperature = brentq(lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma)
-    if not jl.AGNI.setpt.isothermal_b(atmos, temperature):
-        UpdateStatusfile(dirs, 22)
-        raise RuntimeError('AGNI refused the skin temperature profile on retry')
+    in_range = atmos.tmp_floor <= temperature <= atmos.tmp_ceiling
+    if not (in_range and jl.AGNI.setpt.isothermal_b(atmos, temperature)):
+        log.warning(
+            'AGNI cannot use the skin temperature estimate of %.3f K (melt at %.3f K, skin of '
+            '%g m and %g W/m/K). Attempt 2 uses a grey start.',
+            temperature,
+            magma,
+            atmos.skin_d,
+            atmos.skin_k,
+        )
+        return False
     atmos.tmp_surf = temperature
     log.info('AGNI skin temperature estimate for attempt 2: %.3f K', temperature)
+    return True
 
 
 def _solve_energy(
@@ -1493,10 +1501,8 @@ def _solve_energy(
             perturb_all = True
             broyden = False  # AGNI ignores perturb_all when broyden is on
 
-            if loops_total == 0 and sol_type == 2:
-                _set_skin_retry(atmos, dirs)
-            elif loops_total == 0:
-                grey_start = True
+            if loops_total == 0:
+                grey_start = not (sol_type == 2 and _set_skin_retry(atmos))
 
         elif attempts == 3:
             linesearch = 1

@@ -398,11 +398,11 @@ $$
 
 Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$, $d$ is the skin thickness in m and $T_\mathrm{melt}$ is the melt temperature in K. Under a [lid](lid_coupling.md#what-the-atmosphere-call-sees), `lid_boundary` in `atmos_clim/common.py` combines the lid and the open surface as parallel conductors. Then $k/d$ is their combined conductance, where the lid conducts at most as well as the skin. $T_\mathrm{melt}$ is the mean of the lid-base temperature and the open-melt temperature, which is never below the lid base. The weight of each is its conductance times its share of the surface area. The lid page calls this mean $T_\mathrm{magma,call}$. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_\mathrm{melt}$, emission increases and conduction decreases to zero. They agree at just one temperature.
 
-For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and ignores absorption by the atmosphere. PROTEUS uses this estimate even for thick columns, where the final surface can be much hotter.
+For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and leaves out both the absorption by the gas and the light of the star. The final surface can therefore be much hotter than the estimate: under a thick column, or where the star heats the surface more than conduction does, for example through a thick lid. The estimate is only the start value of the second attempt in the first atmosphere solve. The solve itself includes the gas and the star.
 
 - If the first attempt succeeds, the solver keeps its result. A separate [pressure bound](../Reference/lid_coupling.md#agni-start-temperatures) can change the input even to that attempt.
 - On the first iteration, a fixed surface uses a grey radiation estimate on its first retry. A third attempt or a later step does not use the skin estimate.
-- If AGNI refuses the isothermal profile, PROTEUS stops with status 22 (atmosphere model).
+- If the estimate lies outside the temperature limits of AGNI, or AGNI refuses the isothermal profile, PROTEUS writes a warning and uses the grey radiation estimate instead. The lower limit is `atmos_clim.tmp_minimum`, or 1 K if that is larger.
 
 **Where this is checked.** [The second attempt in AGNI](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni) checks the estimate against the flux balance and 2 recorded starts.
 

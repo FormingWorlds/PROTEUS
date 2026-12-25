@@ -9,7 +9,7 @@ Another case checks that the starlight which AGNI absorbs is the one behind the 
 A separate test checks the pressure grid at the [transparent limit](../../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent). Pairs of stored columns show how much gas opacity matters near this pressure.
 
 ## Source under test
-`src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`, `_set_skin_retry` and the bottom cell bound in `update_agni_atmos`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
+`src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`, and `_set_skin_retry`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
 
 ## Reference-pinned tests
 
