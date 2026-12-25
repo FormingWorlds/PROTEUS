@@ -159,10 +159,15 @@ for the tables of Wolf & Bower (2018)[^cite-wolf2018].
 The lower limit can be lower when SPIDER continues from an earlier snapshot. For a surface colder
 than the tables, SPIDER uses the properties at their edge (260 K for Wolf & Bower 2018). While
 such a surface goes on losing heat, its entropy falls without end and says nothing about its
-temperature. PROTEUS therefore takes the lowest entropy at the start of the call and subtracts the
-fall that the heat loss can explain: 2 times the heat flow through the surface at the end of the
-call, times the length of the call, divided by the lowest product of mass and temperature of a
-cell at the start. If the result is below the tables, the quarter of the range counts from there.
+temperature. PROTEUS therefore takes the lowest entropy that the surface can have at the start of
+the call and subtracts the fall that the heat loss can explain. If the result is below the tables,
+the quarter of the range counts from there.
+
+- SPIDER extrapolates the surface from the 2 uppermost cells, and an update of the mesh moves the
+  entropy between the cells. The lowest entropy at the start is therefore 1.5 times the lowest minus
+  0.5 times the highest entropy of the cells.
+- The fall is 2 times the heat flow through the surface at the end of the call, times the length of
+  the call, divided by the lowest product of mass and temperature of a cell at the start.
 
 A refused state counts as a failed attempt, and so does a snapshot that SPIDER did not write
 completely. PROTEUS deletes the snapshot, restores the one at the start of the call, and tries

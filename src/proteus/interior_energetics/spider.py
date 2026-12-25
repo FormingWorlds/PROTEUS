@@ -1206,11 +1206,11 @@ def _entropy_fall(state: dict, start: dict) -> float:
     Parameters
     ----------
     state, start : dict
-        SPIDER snapshots at the end and at the start of the call. The same snapshot twice gives
-        no fall, or NaN when its surface power is not finite.
+        SPIDER snapshots at the end and at the start of the call. After a new entropy both are
+        the end state: this gives 0, or NaN when the time or the surface power is not finite.
     """
     seconds = (float(state['time_years']) - float(start['time_years'])) * secs_per_year
-    heat = abs(_field(state, 'Etot_b')[0] * seconds)  # [J], basic node 0 is the surface
+    heat = abs(float(_field(state, 'Etot_b')[0]) * seconds)  # [J], basic node 0 is the surface
     return 2 * heat / _field(start, 'capacitance_s').min()
 
 
@@ -1222,9 +1222,10 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     the melt table and stays valid up to 1 span above it. The lower limit is 1/4 of the span
     below the tables, which leaves room for cold rock: from 300 K to 0 K, MgSiO3 loses
     680 J/kg/K (its entropy at 300 K from the coefficients of NASA CEA, after Chase 1998).
-    With a start snapshot this 1/4 counts from the lowest entropy at the start minus the fall by
-    the heat loss of the call (`_entropy_fall`), when that is below the tables. It is 1 limit for
-    all nodes, because a new mesh moves the start entropy between them.
+    With a start snapshot this 1/4 counts from the lowest entropy that the heat loss of the call
+    can explain (`_entropy_fall`), when that is below the tables. The fall counts from the lowest
+    surface that SPIDER can start from: it extrapolates the surface from 2 cells, whose entropy
+    a new mesh interpolates between the lowest and the highest of the start.
 
     Parameters
     ----------
@@ -1252,7 +1253,8 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
         S, pressure = (_field(state, f'{name}_b', f'{name}_s') for name in ('S', 'pressure'))
         origin = json.loads(start) if start else state
         fall = _entropy_fall(state, origin)
-        S_start = _field(origin, 'S_b', 'S_s').min() if start else np.inf
+        cells = _field(origin, 'S_s')
+        S_start = 1.5 * cells.min() - 0.5 * cells.max() if start else np.inf
     except (ValueError, KeyError, TypeError, IndexError) as error:
         return f'SPIDER wrote an incomplete snapshot {snapshots[-1]}: {error!r}'
     if config.interior_energetics.const_properties:
@@ -1265,7 +1267,8 @@ def _entropy_refusal(dirs: dict, config: Config, start: bytes | None = None) -> 
     ]
     S_min, S_max = min(r[0] for r in ranges), max(r[1] for r in ranges)
     span = S_max - S_min
-    lower, upper = np.minimum(S_min, S_start - fall) - 0.25 * span, S_max + span
+    lower = np.minimum(S_min, S_start - fall) - 0.25 * span
+    upper = S_max + span
     below = lower - S
     excess = np.where(np.isfinite(below), np.maximum(below, S - upper), np.inf)
     worst = int(np.argmax(excess))
