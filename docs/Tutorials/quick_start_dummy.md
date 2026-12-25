@@ -140,6 +140,21 @@ series. Key columns:
     The first and second prints show 1.0 as minimum and maximum; the third
     prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
+5. **Equilibrium temperature**: `T_eqm` is 383.9 K on every row, because the star is fixed.
+    It is the temperature of a black body that absorbs the same starlight as the planet.
+    With the default geometry the planet receives 1/4 of the stellar flux
+    ([how much starlight the planet absorbs](../Explanations/model.md#how-much-starlight-the-planet-absorbs)).
+    Check it with the table `df` from above:
+
+    ```python
+    row = df.iloc[-1]
+    absorbed = row['F_ins'] * (1 - row['albedo_pl']) / 4  # W m-2
+    print(absorbed, (absorbed / 5.670374419e-8) ** 0.25, row['T_eqm'])
+    ```
+
+    It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
+    To heat the column like the mean day side, set `orbit.s0_factor = 0.75`: `T_eqm` is then 456.5 K.
+
 ## Next steps
 
 - **Vary the greenhouse effect**: increase `atmos_clim.dummy.gamma` toward
