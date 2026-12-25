@@ -22,6 +22,7 @@ import pytest
 from proteus.utils.helper import (
     CleanDir,
     CommentFromStatus,
+    ReadStatus,
     UpdateStatusfile,
     atomic_target,
     find_nearest,
@@ -33,6 +34,8 @@ from proteus.utils.helper import (
     natural_sort,
     recursive_get,
     shared_target,
+    spectrum_files,
+    status_on_error,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1269,3 +1272,47 @@ def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
     code, message = (tmp_path / 'status').read_text().splitlines()
     assert code == ('25' if signal else '21')
     assert message == (CommentFromStatus(25) if signal else reason)
+
+
+@pytest.mark.parametrize('cause, status', [(None, 23), (SystemExit(143), 1)])
+def test_status_on_error_records_the_error_of_a_step_and_raises_it(tmp_path, cause, status):
+    """An error of the step records the status of the decorator, and the caller gets the same
+    error. A stop of the run that a library wraps in its own error records nothing here."""
+
+    @status_on_error(23)
+    def step(handler, error):
+        """Fail with `error`."""
+        raise error
+
+    run = SimpleNamespace(directories={'output': str(tmp_path)})
+    UpdateStatusfile(run.directories, 1)
+    error = RuntimeError('call failed')
+    error.__cause__ = cause
+    with pytest.raises(RuntimeError) as caught:
+        step(run, error)
+    assert caught.value is error
+    assert ReadStatus(tmp_path) == status
+    assert (step.__name__, step.__doc__) == ('step', 'Fail with `error`.')
+
+
+def test_spectrum_files_are_sorted_by_their_time(tmp_path):
+    """The names with 3 decimals and the whole years of older runs sort by time and not by name.
+    A name without a time is left out, and the folder can hold a character of a file pattern."""
+    folder = tmp_path / 'run[1]'
+    folder.mkdir()
+    times = {
+        '-1': -1,
+        '0': 0,
+        '9': 9,
+        '10p700': 10.7,
+        '10p701': 10.701,
+        '100': 100,
+        '2000': 2000,
+    }
+    for name in ['notes', *reversed(times)]:
+        (folder / f'{name}.sflux').touch()
+    (folder / '50.txt').touch()
+    files = spectrum_files(str(folder))
+    assert [time for time, _ in files] == pytest.approx(list(times.values()), rel=1e-15)
+    assert [Path(path).name for _, path in files] == [f'{name}.sflux' for name in times]
+    assert spectrum_files(str(tmp_path / 'none')) == []
