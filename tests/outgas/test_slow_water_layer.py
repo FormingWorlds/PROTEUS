@@ -59,6 +59,18 @@ def test_excerpt_holds_the_nodes_of_the_table(nodes):
 
 
 @pytest.mark.physics_invariant
+def test_cold_water_under_thin_gas_is_ice_in_the_full_table(path):
+    """Below 611 Pa the table has ice beside vapour, down to 253 K at 100 Pa. Water there
+    freezes at 273 K all the same."""
+    full = wl.read_water_table(str(path))
+    for P_gas in (0.0, 100.0, 300.0, 600.0, 1.0e3, 1.0e5):
+        cold, warm = (
+            wl.split_water(full, 1.4e21, P_gas, T, 6.371e6, 9.81).state for T in (272.0, 274.5)
+        )
+        assert (cold, warm) == (wl.ICE_UNDER_GAS, wl.OCEAN)
+
+
+@pytest.mark.physics_invariant
 def test_full_table_and_excerpt_start_the_ice_at_the_same_pressure(path):
     """From 276 to 400 K the ice starts at the same pressure to 0.1 %, and the full table
     follows the ocean at 420 K, whose ice starts below the excerpt, to the ice at 18 GPa. The
@@ -81,7 +93,7 @@ def test_full_table_and_excerpt_start_the_ice_at_the_same_pressure(path):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_isentrope_has_the_adiabatic_gradient_of_the_table(path, nodes, validation_plot):
-    """From 30 MPa to 97 % of the melting temperature, d ln T / d ln P of the isentrope is the
+    """From 30 MPa down to 3 % above the melting temperature, d ln T / d ln P of the isentrope is the
     ``nabla_ad`` column at each pressure node that has 2 pure liquid neighbours in temperature:
     to 5 % at each node, and to 0.5 % for the integral over ln P, for 280 to 500 K. An
     isothermal ocean has the slope 0."""

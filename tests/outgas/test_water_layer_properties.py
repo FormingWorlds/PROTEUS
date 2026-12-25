@@ -41,17 +41,19 @@ SURFACE = {
 @example(oceans=100.0, radius=R_EARTH, T_surf=273.0, log_P=5.0, gravity=9.81)
 @example(oceans=100.0, radius=R_EARTH, T_surf=274.0, log_P=5.0, gravity=9.81)
 @example(oceans=0.1, radius=R_EARTH, T_surf=255.0, log_P=8.3, gravity=9.81)
+@example(oceans=1.0, radius=R_EARTH, T_surf=639.0, log_P=5.0, gravity=9.81)
 @example(oceans=0.1, radius=R_EARTH, T_surf=647.0, log_P=7.0, gravity=9.81)
 @example(oceans=0.1, radius=R_EARTH, T_surf=700.0, log_P=7.3, gravity=9.81)
 def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, log_P, gravity):
     """Ocean plus ice is the water given, P_gas <= P_ice_top <= P_base, and each state has
     the masses it names. Each phase has a density of its own. None appears only for water
-    deeper than the table and for a sea surface too hot to be liquid."""
+    deeper than the table and for a sea surface too hot to be liquid (322 kg m-3 at 638.3 K and
+    1 bar)."""
     mass, P_gas = oceans * OCEAN, 10.0**log_P
     layer = wl.split_water(water(), mass, P_gas, T_surf, radius, gravity)
     if layer is None:
         plane = P_gas + mass * gravity / (4.0 * np.pi * radius**2)
-        assert plane > water().P[-1] or T_surf > 640.0
+        assert plane > water().P[-1] or T_surf > 638.0
         return
     held = layer.M_ocean + layer.M_ice
     assert held == pytest.approx(mass if mass >= 1.0 else 0.0, rel=1e-9)

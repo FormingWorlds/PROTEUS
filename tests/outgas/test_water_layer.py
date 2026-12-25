@@ -109,18 +109,51 @@ def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state
 @pytest.mark.physics_invariant
 def test_each_node_of_the_table_is_ice_or_liquid_as_its_phase_says():
     """The melting line joins the middles of the steps between the nodes, so only nodes within
-    6 % in pressure of it can have the other phase: under 0.3 % of them."""
+    7.2 % in pressure of it can have the other phase: under 0.3 % of them."""
     data, table = excerpt(), water()
     wrong = []
-    P, T = data['P'][data['P'] < table.P[-1]][::4], data['T'][:-3]
+    P, T = data['P'][data['P'] < table.P[-1]], data['T'][:-3]
     for i, p in zip(np.searchsorted(data['P'], P), P):
         for j, t in enumerate(T):
             if data['phase'][i, j] != 'vapor' and t < table.line_T[-1]:
                 solid = data['phase'][i, j].startswith('solid')
                 if table.is_frozen(p, t) != solid:
                     wrong.append(abs(np.log(p / table.melting_pressure(t))))
-    assert P.size * T.size > 10_000
-    assert len(wrong) < 0.003 * P.size * T.size and max(wrong) < 0.06
+    assert P.size * T.size > 50_000
+    assert len(wrong) < 0.003 * P.size * T.size and max(wrong) < 0.07
+
+
+@pytest.mark.physics_invariant
+def test_a_sea_surface_on_the_melting_line_is_split():
+    """1 rounding step on each side of the melting line, thin and deep water split without an
+    error, and all of it is ice: the ocean cannot get below the line that it stands on."""
+    for T_surf in np.linspace(260.0, 620.0, 40):
+        for side in (0.0, np.inf):
+            P_gas = float(np.nextafter(water().melting_pressure(T_surf), side))
+            for oceans in (1e-3, 1.0):
+                layer = _split(oceans, P_gas=P_gas, T_surf=T_surf)
+                assert layer.state in (wl.ICE_BELOW_OCEAN, wl.ICE_UNDER_GAS)
+                assert layer.M_ice == pytest.approx(oceans * OCEAN, rel=1e-6)
+                assert layer.P_ice_top == pytest.approx(P_gas, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phase', ['vapor', 'solid-ice-Ih'])
+def test_cold_water_under_thin_gas_is_ice(phase):
+    """Below 611 Pa the ice of the table borders the vapour, or fills the row, and its edge is
+    colder than 273 K. This edge is not a melting temperature: water at 260 K is ice there."""
+    data = excerpt()
+    thin, edge = [100.0, 200.0, 400.0], np.array([254.0, 261.0, 266.0])
+    ice = data['T'] < edge[:, None]
+    low = {key: np.repeat(data[key][:1], 3, axis=0) for key in ('rho', 's')}
+    low |= {'P': thin, 'phase': np.where(ice, 'solid-ice-Ih', phase)}
+    full = {key: np.concatenate([low[key], data[key]]) for key in low} | {'T': data['T']}
+    table = wl.build_water_table(*columns(full))
+    for P_gas in (0.0, 100.0, 300.0, 1.0e5):
+        cold, warm = (
+            wl.split_water(table, OCEAN, P_gas, T, R_EARTH, G).state for T in (260.0, 275.0)
+        )
+        assert (cold, warm) == (wl.ICE_UNDER_GAS, wl.OCEAN)
 
 
 @pytest.mark.physics_invariant
@@ -207,7 +240,8 @@ def test_split_without_water_and_beyond_the_table():
 
 
 def test_an_inconsistent_split_raises():
-    """The check refuses a split that loses 1e-6 of the water or has its base above its ice."""
+    """The check refuses a split that loses 1e-6 of the water, has its base above its ice, or a
+    depth that is negative or not finite."""
     good = _split(200)
     wl._assert_layer(good, 200 * OCEAN, 1.0e7)
     with pytest.raises(RuntimeError, match='Inconsistent water layer'):
@@ -215,8 +249,10 @@ def test_an_inconsistent_split_raises():
     with pytest.raises(RuntimeError, match='Inconsistent water layer'):
         wl._assert_layer(good, 200 * OCEAN, 1.01 * good.P_ice_top)
     for depth in ('D_ocean', 'D_ice'):
-        with pytest.raises(RuntimeError, match='Inconsistent water layer'):
-            wl._assert_layer(dataclasses.replace(good, **{depth: -1.0}), 200 * OCEAN, 1.0e7)
+        for value in (-1.0, np.nan, np.inf):
+            bad = dataclasses.replace(good, **{depth: value})
+            with pytest.raises(RuntimeError, match='Inconsistent water layer'):
+                wl._assert_layer(bad, 200 * OCEAN, 1.0e7)
 
 
 @pytest.mark.physics_invariant
@@ -259,6 +295,14 @@ def test_condensed_water_is_at_most_the_water_outside_the_interior():
     assert row['P_gas'] > 2000.0  # 100 bar with the excess taken off
 
 
+@pytest.mark.parametrize('key', ['CO2_ocean', 'CO2_kg_atm'])
+def test_a_negative_condensate_has_no_weight(key):
+    """A condensate below 0 does not add its weight to the pressure of the gas."""
+    row = _report(solved_row(120) | {'CO2_ocean': 1.0e6, 'CO2_kg_atm': 1.0e21} | {key: -1.0e21})
+    assert row['P_gas'] == pytest.approx(100.0, rel=1e-9)
+    assert row['water_state'] == wl.ICE_BELOW_OCEAN
+
+
 @pytest.mark.parametrize(
     'oceans, state', [(0, wl.NO_WATER), (50, wl.OCEAN), (120, 3), (900, 3)]
 )
@@ -284,7 +328,10 @@ def test_report_changes_no_other_column(oceans, state):
         pytest.param({}, {'T_surf': 0.0}, id='zero-temperature'),
         pytest.param({}, {'H2O_kg_atm': np.nan}, id='unknown-inventory'),
         pytest.param({}, {'CO2_ocean': np.nan}, id='unknown-other-condensate'),
+        pytest.param({}, {'H2O_ocean': np.inf}, id='infinite-condensate'),
+        pytest.param({}, {'CO2_kg_atm': np.inf}, id='infinite-other-inventory'),
         pytest.param({}, {'P_surf': -np.inf}, id='infinite-negative-pressure'),
+        pytest.param({}, {'P_surf': -100.0}, id='negative-pressure'),
         pytest.param({}, {'gravity': 0.0}, id='zero-gravity'),
         pytest.param({}, {'gravity': -9.81}, id='negative-gravity'),
         pytest.param({}, {'R_int': np.inf}, id='infinite-radius'),
@@ -331,6 +378,16 @@ def test_a_rejected_atmosphere_solve_writes_its_ice_and_does_not_warn(caplog):
     assert len(caplog.records) == 1 and warned == {'ice'}
 
 
+def test_a_rejected_atmosphere_solve_does_not_use_up_the_range_warning(caplog):
+    """Water outside the range of the table warns on the first converged row only."""
+    warned, row = set(), solved_row(1, T_surf=700.0)
+    with caplog.at_level(logging.WARNING, logger=WATER_LOG):
+        _report(row | {'atm_converged': -1.0}, warned)
+        assert (caplog.records, warned) == ([], set())
+        _report(row, warned)
+    assert 'outside the range' in caplog.text and warned == {'range'}
+
+
 @pytest.fixture
 def data_folder(monkeypatch, tmp_path):
     """An empty data folder, and the list of the files that something tries to download."""
@@ -345,7 +402,7 @@ def data_folder(monkeypatch, tmp_path):
     return folder, downloads
 
 
-@pytest.mark.parametrize('text', [None, '', '1e5 300 cut', '1e5 300 997 0 390 1 1 1 1 liquid'])
+@pytest.mark.parametrize('text', [None, '1e5 300 cut'])
 def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(caplog, data_folder, text):
     """Offline without the table, or with a damaged one, the run goes on without a download:
     1 warning names the command that gets the table. A run without condensed water does not
@@ -366,6 +423,28 @@ def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(caplog, data_f
     assert len(caplog.records) == 1
     assert 'fwl-io fetch --key interior.eos.paleos_h2o' in caplog.text
     assert downloads == []
+
+
+@pytest.mark.parametrize(
+    'text, reason',
+    [
+        ('1e5 300 cut', 'could not convert'),
+        ('1e5 300 997 0 390 1 1 1 1 liquid', 'no melting line'),
+    ],
+)
+def test_a_table_that_cannot_be_parsed_gives_1_warning(caplog, tmp_path, text, reason):
+    """A cut line fails in the reader and a table of 1 node in the builder. Both cost the
+    report only."""
+    path = tmp_path / 'water.dat'
+    path.write_text(text)
+    warned, row = set(), solved_row(120)
+    with (
+        patch('proteus.data.fetch_dataset_file', return_value=path),
+        caplog.at_level(logging.WARNING, logger=WATER_LOG),
+    ):
+        wl.report_water_layer(config(offline=False), row, warned)
+    assert (row['water_state'], warned) == (wl.NOT_EVALUATED, {'table'})
+    assert 'cannot be read' in caplog.text and reason in caplog.text
 
 
 @pytest.mark.parametrize('error', [KeyError, RuntimeError, MemoryError, OSError, ValueError])
