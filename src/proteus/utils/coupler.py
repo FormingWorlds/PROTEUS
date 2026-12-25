@@ -1050,6 +1050,10 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'f_remelt',
         # zero is a planet with volatiles, which the next step checks
         'desiccated',
+        # outcomes of the solves: zero is no record
+        'interior_converged',
+        'outgas_converged',
+        'struct_converged',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
         # the escape-floor ledger: zero is no mass the floor removed
@@ -1243,6 +1247,8 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
+        'interior_converged',  # interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record [1]
+        'struct_converged',  # outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record [1]
         'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
         'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
@@ -1457,6 +1463,7 @@ def GetHelpfileKeys():
     # Outgassing call of the step
     keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
+    keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 
     # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]

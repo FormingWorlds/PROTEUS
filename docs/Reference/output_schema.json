@@ -1911,6 +1911,53 @@
       "consumers_possible": []
     },
     {
+      "name": "interior_converged",
+      "unit": "1",
+      "description": "interior solve outcome: +1 solved, -1 failed: the old state is kept (a skipped step) or, in the boundary interior, the step ends early, 0 no record",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/boundary.py",
+          "condition": "interior_energetics.module = \"boundary\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/utils/solve_outcomes.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_converged",
+      "unit": "1",
+      "description": "outcome of the structure updates: +1 solved, -1 or -2 for 1 or 2 failures with the old structure kept, 0 no update, a rejected radius increase or no record",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/utils/solve_outcomes.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "atm_converged",
       "unit": "1",
       "description": "atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve",
@@ -23576,6 +23623,35 @@
       "consumers_possible": []
     },
     {
+      "name": "outgas_converged",
+      "unit": "1",
+      "description": "outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/atmodeller.py",
+          "condition": "outgas.module = \"atmodeller\""
+        },
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/utils/solve_outcomes.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "seal_active",
       "unit": "1",
       "description": "whether the lid seal holds the melt inventory",
@@ -31622,6 +31698,12 @@
       "kind": "read",
       "reason": "dynamic key f'{e}_kg_{r}'",
       "function": "assert_mass_conservation"
+    },
+    {
+      "file": "src/proteus/utils/solve_outcomes.py",
+      "kind": "read",
+      "reason": "dynamic key column",
+      "function": "failed_times"
     }
   ]
 }

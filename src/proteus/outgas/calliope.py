@@ -543,4 +543,6 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
         hf_row['O_res'] = 0.0
-    return bool(solvevol_result.get('fallback', False))
+    fallback = bool(solvevol_result.get('fallback', False))
+    hf_row['outgas_converged'] = -1.0 if fallback else 1.0
+    return fallback
