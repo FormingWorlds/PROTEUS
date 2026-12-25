@@ -146,11 +146,10 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     """
     option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
-    reads_paleos = reads_paleos_tables(config) or (
-        resume and _recorded_table_entropy(output_dir) is not None
-    )
+    held = _recorded_table_entropy(output_dir) if resume else None
+    reads_paleos = held is not None or reads_paleos_tables(config)
     if reads_paleos and resume:
-        recorded = recorded_brg_entropy(output_dir)
+        recorded = held or recorded_brg_entropy(output_dir)
         if recorded != option:
             log.warning(
                 'Resumed run keeps its bridgmanite entropy: brg_entropy = %r, not %r of the '
