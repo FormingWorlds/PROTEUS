@@ -6,6 +6,7 @@ started with, because the entropies in its snapshots match only the tables of th
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import logging
 import os
@@ -44,7 +45,7 @@ MAIN_GEN = '_gen=26-12-10-aaaaaaaaaaaa'
 def _key(option, p_max=3.5e11):
     """Key of P-S tables of ``option`` up to ``p_max`` [Pa], made by an earlier generator."""
     base = MAIN_KEY.replace('3.500000e+11', f'{p_max:.6e}')
-    return base + ('' if option == 'paleos' else f'_brg={option}') + MAIN_GEN
+    return f'{base}_brg={option}{MAIN_GEN}'
 
 
 @pytest.fixture
@@ -214,14 +215,16 @@ def test_resume_of_tables_without_an_option_keeps_the_file_entropy(tmp_path, ove
         ('_gen=26-12-10-post1-dev9-g0123456-aaaaaaaaaaaa', 'paleos'),
         ('_gen=unknown-aaaaaaaaaaaa', 'paleos'),
         ('', 'paleos'),
+        ('_brg=paleos_gen=27-1-2-aaaaaaaaaaaa', 'paleos'),
+        ('_brg=debye893_gen=26-12-10-aaaaaaaaaaaa', 'debye893'),
     ],
 )
-def test_resume_of_an_unnamed_entropy_follows_the_zalmoxis_release_of_the_tables(
+def test_resume_follows_the_name_in_the_key_or_else_the_zalmoxis_release_of_the_tables(
     tmp_path, overlay, generator, held
 ):
     """A PROTEUS that does not choose an entropy leaves Zalmoxis on its default: the file entropy
-    up to release 26.12.10, the shift in every later one. A resume stays on it, whatever the
-    config names."""
+    up to release 26.12.10, the shift in every later one. A name in the key goes first. A resume
+    stays on the entropy of the tables, whatever the config names."""
     run_eos = tmp_path / 'data' / 'spider_eos'
     _seed_tables(run_eos, MAIN_KEY + generator)
     for option in ('debye893', 'paleos'):
@@ -383,6 +386,29 @@ def test_the_tables_win_over_the_run_record(tmp_path):
     assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
 
 
+@pytest.mark.parametrize('error', ['ENOENT', 'ESTALE'])
+def test_a_key_that_a_writer_replaces_leaves_the_entropy_to_the_run_record(
+    tmp_path, monkeypatch, overlay, error
+):
+    """A key that another run replaces while it is read names no entropy: the run record
+    decides, and the check of the tables does not stop the run."""
+    run_eos, read_text = tmp_path / 'data' / 'spider_eos', Path.read_text
+    _seed_tables(run_eos, _key('paleos'))
+    _write_record(tmp_path, 'brg_entropy = "debye893"')
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos'
+
+    def replaced(path, *args, **kwargs):
+        """Fail for the key as a read of a replaced file does."""
+        if path.name == '.cache_info.txt':
+            code = getattr(errno, error)
+            raise OSError(code, os.strerror(code))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', replaced)
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
+    brg.check_table_brg_entropy(str(run_eos))
+
+
 def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, monkeypatch):
     """Without the Zalmoxis module, ``paleos`` runs and ``debye893`` stops with the remedy."""
     monkeypatch.setattr(brg, 'paleos_overlay', lambda: None)
@@ -462,6 +488,17 @@ def test_the_resume_warning_of_a_key_without_the_entropy_names_the_real_change(
     assert ('ignores the new table generator' in caplog.text) is not settings_changed
 
 
+@pytest.mark.parametrize('name', ['', '_brg=debye893'], ids=['no_name', 'other_name'])
+def test_tables_that_differ_only_in_the_name_of_the_entropy_give_no_warning(caplog, name):
+    """Neither the settings nor the generator changed, so there is nothing to report."""
+    now = f'{MAIN_KEY}_brg=paleos{MAIN_GEN}'
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        zmod._report_kept_ps_tables('folder', MAIN_KEY + name + MAIN_GEN, lambda: now)
+    assert caplog.text == ''
+    zmod._report_kept_ps_tables('folder', MAIN_KEY + name + '_gen=27-1-2-b', lambda: now)
+    assert 'ignores the new table generator' in caplog.text
+
+
 def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch):
     """A change in the entropy shift changes the generator identity; a Zalmoxis without the
     module has an identity too."""
@@ -504,7 +541,7 @@ def test_new_tables_after_an_impact_keep_the_option_and_name_a_new_generator(
     assert used == [option]
     assert bounds.call_args.kwargs['P_range'] == (1e5, pytest.approx(3.8e11))
     assert (run_eos / '.cache_info.txt').read_text() == new_key
-    assert ('_brg=debye893' in new_key) is (option == 'debye893')
+    assert f'_brg={option}_' in new_key
     new, before = (text.partition('_gen=')[2] for text in (new_key, MAIN_GEN))
     warned = [r.getMessage() for r in caplog.records if 'table generator' in r.getMessage()]
     assert len(warned) == (0 if same_generator else 1)
