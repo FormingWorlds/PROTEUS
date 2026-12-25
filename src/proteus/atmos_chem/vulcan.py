@@ -191,8 +191,9 @@ def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
     also in the layers above (cold trap), and scales all dry gases up by 1 common factor. So
     the top to lowest layer ratio of a rained out gas is below that of a dry gas. The top layer
     is used because rain that evaporates changes only layers below its cloud. A gas that
-    condensed only in the lowest layer stays well mixed and can be missing. Not valid with
-    `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing ratios too.
+    condensed only in the lowest layer stays well mixed and can be missing. Not valid for a
+    snapshot made with `atmos_clim.agni.chemistry = 'eq'`, where reactions change the mixing
+    ratios too.
 
     Parameters
     ----------
@@ -221,7 +222,11 @@ def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
 
 
 def _rain_mark(config: Config, atmos: dict, ele_arr: list, year: float) -> str:
-    """Value of the result attribute `agni_rained_out`; warns when it names a gas."""
+    """Value of the result attribute `agni_rained_out`; warns when it names a gas.
+
+    The snapshot does not say whether AGNI computed equilibrium chemistry, so this takes the
+    setting of `config`, the configuration of the postprocessing.
+    """
     if config.atmos_clim.agni.chemistry == 'eq':
         return 'unknown'
     gases = ', '.join(rained_out_gases(atmos, ele_arr))
@@ -799,29 +804,31 @@ def run_vulcan(
     # ------------------------------------------------------------
 
     make_funs = config.atmos_chem.vulcan.make_funs and not network_compiled
-    if not coupled:
-        vulcan.run_vulcan(vcfg, make_funs)
-    else:
+    vulcan_cdf_src = os.path.join(vulcan_out, vulcan_stem + '.nc')
+    hook = {}
+    if coupled:
         from proteus.atmos_chem.vulcan_agni import SnapshotClimate
 
-        climate = SnapshotClimate(dirs, config, hf_row)
-        try:
-            vulcan.run_vulcan(vcfg, make_funs, climate=climate)
-            climate.write()
-        finally:
-            climate.close()
+        hook['climate'] = SnapshotClimate(dirs, config, hf_row)
+    try:
+        vulcan.run_vulcan(vcfg, make_funs, **hook)
+        if not os.path.exists(vulcan_cdf_src):
+            log.warning(f'Could not find output file {vulcan_cdf_src}')
+            return False
+        # before the climate, so that an error here leaves both files of an earlier result
+        with nc.Dataset(vulcan_cdf_src, 'a') as ds:
+            ds.agni_rained_out = rained_out
+        if coupled:
+            hook['climate'].write()
+    finally:
+        if coupled:
+            hook['climate'].close()
 
     # ------------------------------------------------------------
     # READ AND PARSE OUTPUT FILES
     # ------------------------------------------------------------
 
     # Move NetCDF output to the PROTEUS output/data folder
-    vulcan_cdf_src = os.path.join(vulcan_out, vulcan_stem + '.nc')
-    if not os.path.exists(vulcan_cdf_src):
-        log.warning(f'Could not find output file {vulcan_cdf_src}')
-        return False
-    with nc.Dataset(vulcan_cdf_src, 'a') as ds:
-        ds.agni_rained_out = rained_out
     log.debug("Moving VULCAN NetCDF output to '%s'" % vulcan_cdf_dst)
     shutil.move(vulcan_cdf_src, vulcan_cdf_dst)
     if not coupled:  # the climate of an earlier coupled result belongs to its composition

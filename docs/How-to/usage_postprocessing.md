@@ -84,15 +84,17 @@ Nothing goes back: the water that VULCAN condenses does not reach the ocean, the
 
 ### Rain in AGNI
 
-AGNI rains out water, or another gas, where the snapshot is cold enough to condense it. The vertical mixing of VULCAN can then carry the gas up again, with or without `use_condense`. With `ini_mix = "outgas"` the gas is in every layer from the start. PROTEUS compares the top with the lowest layer of the snapshot and writes the result to the attribute `agni_rained_out` of `data/<time>_chem.nc`:
+AGNI rains out water, or another gas, where the snapshot is cold enough to condense it. The vertical mixing of VULCAN can then carry the gas up again, with or without `use_condense`. With `ini_mix = "outgas"` the gas is in every layer from the start, except a gas with a surface mixing ratio of `clip_vmr` (default 10$^{-10}$) or less, which the first composition leaves out. PROTEUS compares the top with the lowest layer of the snapshot and writes the result to the attribute `agni_rained_out` of `data/<time>_chem.nc`:
 
 | `agni_rained_out` | Meaning | Log |
 |---|---|---|
 | `H2O`, or a list such as `CH4, H2O` | These gases of the network rained out: from the lowest to the top layer, their mixing ratio falls behind that of the gases that do not condense by more than 1 %. | 1 warning, `AGNI rained out H2O` |
 | `none` | No gas of the network falls behind by more than 1 %. Water that condensed only in the lowest layer, for example into an ocean, can be missing here. | |
-| `unknown` | AGNI computed chemical equilibrium (`atmos_clim.agni.chemistry = "eq"`), which changes the mixing ratios too. Water can have rained out. | |
+| `unknown` | The configuration sets `atmos_clim.agni.chemistry = "eq"`: AGNI computes chemical equilibrium, which changes the mixing ratios too. Water can have rained out. | |
 
-`ncdump -h data/<time>_chem.nc | grep agni_rained_out` shows the attribute. A file without it comes from an older PROTEUS version. The attribute describes the snapshot at the start of the chemistry, not the climate that `couple_agni` computes, and the `.csv` files do not hold it.
+`ncdump -h data/<time>_chem.nc | grep agni_rained_out` shows the attribute. A file without it comes from an older PROTEUS version. The snapshot does not record whether AGNI computed equilibrium chemistry. PROTEUS takes `atmos_clim.agni.chemistry` from the configuration that you give to the postprocessing, so use the value of the planet run there. With another value, the attribute can name gases that did not rain out, or say `unknown` for a column that it could judge.
+
+The attribute describes the snapshot at the start of the chemistry, not the climate that `couple_agni` computes, and the `.csv` files do not hold it.
 
 To see where a gas rained out, plot its mixing ratio in `data/<time>_atm.nc`: `x_gas` has 1 row for each layer, from the top down, and 1 column for each name in `gases`. Go up from the surface to the layer where the mixing ratio starts to fall. From there on up, do not use this gas, or the gases that it makes. When the attribute is `unknown` or missing, do this for water and for each other gas that can condense.
 
