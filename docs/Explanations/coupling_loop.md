@@ -366,6 +366,26 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 
 **Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 
+## How AGNI starts a second attempt
+
+What temperature does AGNI try if its first energy solve fails? On the first iteration, a surface with a conducting [skin](lid_coupling.md) gets a new estimate. PROTEUS gives the surface and every level of the atmosphere the same temperature. AGNI starts the surface temperature in its energy solve 1 K above the lowest cell centre. It then solves the full energy balance with the same tolerances.
+
+To estimate the temperature, treat the surface as a black body that loses all the heat conducted through the skin. The estimate $T$ in K satisfies
+
+$$
+\sigma T^4 = \frac{k}{d}(T_\mathrm{melt}-T).
+$$
+
+Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$, $d$ is the skin thickness in m and $T_\mathrm{melt}$ is the melt temperature in K. Under a [lid](lid_coupling.md#what-the-atmosphere-call-sees), `lid_boundary` in `atmos_clim/common.py` combines the lid and the open surface as parallel conductors. Then $k/d$ is their combined conductance, where the lid conducts at most as well as the skin. $T_\mathrm{melt}$ is the mean of the lid-base temperature and the open-melt temperature, which is never below the lid base. The weight of each is its conductance times its share of the surface area. The lid page calls this mean $T_\mathrm{magma,call}$. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_\mathrm{melt}$, emission increases and conduction decreases to zero. They agree at just one temperature.
+
+For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and ignores absorption by the atmosphere. PROTEUS uses this estimate even for thick columns, where the final surface can be much hotter.
+
+- If the first attempt succeeds, the solver keeps its result. A separate [pressure bound](../Reference/lid_coupling.md#agni-start-temperatures) can change the input even to that attempt.
+- On the first iteration, a fixed surface uses a grey radiation estimate on its first retry. A third attempt or a later step does not use the skin estimate.
+- If AGNI refuses the isothermal profile, PROTEUS stops with status 22 (atmosphere model).
+
+**Where this is checked.** [The second attempt in AGNI](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni) checks the estimate against the flux balance and 2 recorded starts.
+
 ## Deadlock detection
 
 When using the AGNI atmosphere module, the Newton solver can occasionally fail

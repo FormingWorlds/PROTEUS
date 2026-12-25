@@ -1,0 +1,11 @@
+# Norma, Proudspire 64 bands with continuum absorption and collision-induced absorption.
+# Case 26: first coupled call, AGNI 1.15.2, 99% O2. Grey and skin name the second attempt.
+# Dry column: 90.3% O2. The 1500 K runs start isothermal. Attempt 3 follows a timed-out skin retry.
+# seconds covers all attempts in the call. accepted=1 means convergence. Rejected outputs are blank.
+# Divide both 0.5 W/m2 and 0.003 by tolerance_divisor. The per-attempt time limit is 900 s.
+case,method,pressure_bar,magma_K,tolerance_divisor,attempts,accepted,seconds,surface_K,flux_W_m2
+26,grey,0.8596332683444274,4227.054001255186,1,3,0,2676.0548593821004,,
+26,skin,0.8596332683444274,4227.054001255186,1,2,1,1514.6839529387653,1774.3420799306925,489400.0048661444
+oxygen,1500 K,0.1,3663.2991001309206,1,1,1,337.74757739994675,1682.2081626287018,395069.93213437183
+oxygen,Attempt 3,0.1,3663.2991001309206,1,3,1,2265.530184893403,1682.288924963714,395152.4715705049
+oxygen,1500 K,0.1,3663.2991001309206,100,1,1,618.2507193409838,1683.193491115974,396021.2332069792

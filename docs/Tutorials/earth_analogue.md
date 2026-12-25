@@ -257,6 +257,16 @@ atmosphere only as crystallization completes. CO$_2$ (orange) is far less
 soluble in silicate melt, starting at ~14% interior and dropping
 to ~0.5%.
 
+## Check a second atmosphere attempt
+
+The Earth run can converge on the first attempt. To check a retry, use 2 separate test columns. With Julia and AGNI installed, run this command from the repository root. It tests the [start temperature](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) directly, so you need not wait for an Earth run to fail.
+
+```bash
+PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_retry.py -m reference_pinned
+```
+
+For the oxygen-rich planet in case 26, the test checks that a 1 cm skin with conductivity 2 W m$^{-1}$ K$^{-1}$ gives 1723.770 K for melt at 4227.054 K. Compare this with the [dry oxygen example](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni). Cooler melt at 3663.299 K gives 1635.367 K. Both are starting temperatures. For the surface temperature after a solve, read `T_surf` in the helpfile from the Earth run. This test writes no helpfile.
+
 ## Next steps
 
 - **Venus analogue**: Run the Venus tutorial

@@ -2,12 +2,12 @@
 
 ## What this page checks
 
-AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. We compare the calculated fluxes with these physical references to within the stated tolerances.
+AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. We compare the calculated fluxes with these physical references to within the stated tolerances. If the first solve fails, a second attempt starts from a temperature estimate, and we compare that estimate with the balance of emission and conduction.
 
 A separate test checks the pressure grid at the [transparent limit](../../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent). Pairs of stored columns show how much gas opacity matters near this pressure.
 
 ## Source under test
-`src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
+`src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`, `_set_skin_retry` and the bottom cell bound in `update_agni_atmos`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
 
 ## Reference-pinned tests
 
@@ -19,6 +19,7 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 | `test_integration_agni_transparent_limit::test_real_agni_grid_at_transparency_limit` | Configured top pressure and imposed surface pressure | The full grid extends to 10 Pa at the default limit. |
 | `test_integration_agni_transparency_pairs::test_agni_transparency_pairs` | Heat conducted through the surface layer | The stored net fluxes of 30 pairs agree with the conductive flux to within the bound from the solver residuals. |
+| `test_integration_agni_retry::test_skin_retry_balances_emission_and_conduction` | Black-body emission and conduction through the skin | The retry temperatures satisfy the flux balance and agree with the logged estimates to 0.0005 K |
 
 ## Black-body emission of a grey-gas transparent column
 
@@ -184,7 +185,41 @@ At the last step above the limit the full column has a flux 0.05% lower and a su
 
 **Known limit.** The runs cover one planet with an oxygen atmosphere. The column pairs above show the effect for steam, carbon dioxide and hydrogen.
 
+## The second attempt in AGNI
+
+**Why this check exists.** If the estimate omits the skin thickness, AGNI starts its next attempt with a column that can be much too cold.
+
+**What it tests.** The [retry test](../../Tutorials/earth_analogue.md#check-a-second-atmosphere-attempt) sets a grey AGNI column to the [skin estimate](../../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt). It checks the temperature that PROTEUS assigns to the surface, every cell centre and every edge. The test uses steam with the melt temperature and pressure of each recorded case. The estimate ignores the gas composition. AGNI starts its own surface temperature 1 K above the lowest cell centre.
+
+**How we know the right answer.** Black-body emission equals conduction through the skin at just one temperature. The test finds this temperature by bisection with the Stefan-Boltzmann constant used in AGNI. For melt at 4227 K, the answer is about 1724 K. Omitting the skin thickness gives only 598 K.
+
+**Why it matters.** A retry can recover a usable heat flux for the interior.
+
+<figure markdown="span">
+![Differences from the logged estimates, first call times and dry oxygen errors](../../assets/validation/atmos_clim_agni_retry.svg#only-light)
+![Differences from the logged estimates, first call times and dry oxygen errors](../../assets/validation/atmos_clim_agni_retry_dark.svg#only-dark)
+<figcaption>Absolute differences from the rounded retry temperatures in the log (a), time for the first call in case 26 (b) and errors in surface temperature (c) and net flux (d) for the dry column. Case 26 has 1 Earth mass and 99% oxygen by volume. The dry column has 90.3% oxygen at 0.1 bar.</figcaption>
+</figure>
+
+**How to read the plot.** Panel (a) checks the absolute difference between each test temperature and the estimate in the run log. Rounding to 3 decimal places allows a difference of 0.5 mK. The other panels show recorded runs. Panel (b) compares the time for a failed first call with a grey retry and a successful one with a skin retry. Panels (c) and (d) show absolute errors in surface temperature and net flux relative to the tighter dry oxygen solve. The bars compare a single solve from 1500 K with the result of attempt 3 after a failed skin retry. Bars below the dashed lines meet the targets.
+
+**Known limit.** The skin estimate led to convergence on attempt 2 in only 1 of the 2 thin columns. Neither case tests a retry in a thick atmosphere. The runs missed the targets of half the time, 0.1 K and 0.1%.
+
+- **Case 26.** At 0.86 bar, the first attempt reached the iteration limit. With the grey retry, attempts 2 and 3 reached the time limit of 900 s each. With the skin estimate, attempt 2 succeeded. The first call took 1515 s instead of 2676 s, a 43% reduction against a target of 50%. This single pair does not measure a general speed gain. The run with the grey retry rejected 1 of 6 complete calls through 12 yr. The skin run rejected none of 9 through 280 yr. Later calls follow different trajectories. PALEOS clamps a temperature outside its table and CALLIOPE extrapolates the oxygen buffer. This case tests the solver, not the physics of this planet.
+- **Dry oxygen.** The skin retry ran out of time. Attempt 3 converged. The full call took 2266 s against 338 s for one solve from 1500 K. The initial profiles differ. The surface was 0.90 K cooler and the net flux 0.22% lower than the reference. The default relative tolerance of 0.003 applies to the flux residuals. It does not guarantee 0.1% accuracy in the net flux. The reference starts at 1500 K with both solver tolerances 100 times tighter, giving 1683.193 K and 396021 W m$^{-2}$. At default tolerances the same isothermal start gave a surface 0.99 K cooler and a flux 0.24% lower. Both starts missed both targets, so this comparison cannot attribute the errors to the retry. The original dry adiabatic start with the grey retry ran out of time.
+
+**First-attempt results.** For the same input, a successful first attempt keeps the temperature and flux bit for bit, except when the [bottom cell bound](../../Reference/lid_coupling.md#agni-start-temperatures) changes the start. In a coupled Earth run, the first 5 calls agreed exactly. On call 6 at 10 yr, pressure fell from 169.64 to 169.44 bar. Both solves took 1 step without a retry. The surface temperature changed by $-5.5\times10^{-5}$ K and the net flux by $+0.011$ W m$^{-2}$. Of 83 numeric profile fields, 42 differed. The dry carbon dioxide and 270 bar steam controls agreed bit for bit in all 83 fields. These controls converged on attempt 1.
+
+??? info "Test details"
+    - Reference: Stefan-Boltzmann emission and conduction through a 0.01 m skin of conductivity 2 W m$^{-1}$ K$^{-1}$. The recorded comparisons in `tests/data/agni_skin_balance/agni_retry.csv` use the default solver tolerances of 0.5 W m$^{-2}$ and 0.003, both divided by `tolerance_divisor`. Empty fields denote a rejected solution.
+    - Tolerance: the two fluxes at the PROTEUS estimate agree to $10^{-12}$ relative. The test also compares the root from `const_sigma` with the one from the Stefan-Boltzmann constant in AGNI. The hotter root receives less heat by conduction. Thus the ratio of the hotter to the cooler temperature cannot exceed $(\sigma_\mathrm{large}/\sigma_\mathrm{small})^{1/4}$. The test allows another $10^{-8}$ K for numerical error. The logged temperatures have a resolution of 0.001 K, so the allowed difference from the log is 0.0005 K.
+    - Test id: `tests/integration/test_integration_agni_retry.py::test_skin_retry_balances_emission_and_conduction`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_retry.py -m reference_pinned --validation-plots`
+    - In `tests/atmos_clim/test_agni.py`, `test_first_skin_attempt_needs_no_isothermal_profile` replaces the solver with a stand-in and checks that PROTEUS returns the result of a successful first attempt byte for byte. It does not test whether AGNI itself repeats a solve exactly. `test_skin_estimate_follows_the_conductance_of_the_row` checks the estimate for a thicker skin and under a partial lid. `test_pressure_drop_keeps_the_hot_bottom_cell` and `test_small_pressure_drop_logs_only_a_changed_start` check the bound.
+
 ## Coverage
+
+The integration test checks the starting profile. Its comparison with the logged temperatures checks the value of the Stefan-Boltzmann constant independently of the bound on the root ratio. The unit test `test_agni_retry_comparisons_distinguish_the_accepted_attempt` checks the recorded inputs, times, accepted outputs and errors. The unit tests check when the retry runs and when the pressure bound changes the lowest cell.
 
 Besides the values in the cases, the grey-gas test and the banded test both run the shared asserts of `_assert_blackbody_limit`, each at its own tolerance. They assert that `F_olr` is positive, between 1e4 and 1e5 W m$^{-2}$ at 1000 K, and rises with the surface temperature. They also assert that the upward longwave flux is the same at the top and at the bottom of the column, that the net upward flux `F_atm` equals `F_olr`, and that the reflected flux `F_sct` is 0, as there is no stellar flux.
 
@@ -202,6 +237,8 @@ A unit test checks that the stored file is consistent, without a solve: the acce
 
 ## Scope and limits
 
+Only the recorded runs test whether a second attempt converges. They use 64 bands of the Proudspire spectral file with continuum absorption enabled in a separate configuration. The grey test does not use this spectral file. These runs ended an attempt after 900 s. PROTEUS now ends an attempt after a number of steps, 200 in the first 3 iterations, so a repeat can give other times and other failed attempts. Timings also depend on the machine.
+
 The transparent cases constrain the surface boundary condition, the band
 integration and the flux plumbing. The energy-balance case constrains what the
 default tolerance of the energy-conserving solver allows, and the flux balance
@@ -216,5 +253,6 @@ FWL_DATA and skips when that file is absent.
 - Transparent emission, pressure grid and paired columns, 2026-12-20.
 - Live steam column at 0.01 bar, 2026-12-24.
 - Hot, thick column, 2026-12-04.
+- Retry profile and recorded comparisons, 2026-12-25.
 
 [^cite-nicholls2025]: H. Nicholls, R. T. Pierrehumbert, T. Lichtenberg, L. Soucasse, S. Smeets, *[Convective shutdown in the atmospheres of lava worlds](https://doi.org/10.1093/mnras/stae2772)*, Monthly Notices of the Royal Astronomical Society, 536, 2957-2971, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.536.2957N/abstract).

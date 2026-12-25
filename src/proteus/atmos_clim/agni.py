@@ -12,6 +12,7 @@ from juliacall import Main as jl
 from juliacall import convert
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
 
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
@@ -30,7 +31,7 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
-from proteus.utils.constants import gas_list, noble_gases
+from proteus.utils.constants import const_sigma, gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
@@ -1346,6 +1347,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         return _rebuild_agni_profile(atmos, hf_row, dirs, config, reason)
 
     nlev_c = len(p_old)
+    bottom_p, bottom_t = p_old[-1], t_old[-1]
 
     #    extend to lower pressures
     p_old = [p_old[0] / 1.1] + p_old
@@ -1370,7 +1372,44 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
     atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
 
+    # AGNI seeds the surface from the bottom centre. On resume only centres retain the old grid.
+    if atmos.p[-1] < bottom_p:
+        lower = min(bottom_t, atmos.tmp_surf, tmp_max)
+        if atmos.tmp[-1] < lower:
+            log.info(
+                'Pressure drop raises the bottom temperature guess from %.3f to %.3f K',
+                atmos.tmp[-1],
+                lower,
+            )
+            atmos.tmp[-1] = lower
+
     return atmos
+
+
+def _set_skin_retry(atmos, dirs: dict):
+    """Set an isothermal column from the conductive and blackbody fluxes.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Column with magma temperature in K, skin thickness in m and
+        thermal conductivity in W m-1 K-1.
+    dirs : dict
+        Directories of the run, for the status file.
+
+    Raises
+    ------
+    RuntimeError
+        If AGNI refuses the isothermal profile. The run then has status 22.
+    """
+    conductance = atmos.skin_k / atmos.skin_d
+    magma = atmos.tmp_magma
+    temperature = brentq(lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma)
+    if not jl.AGNI.setpt.isothermal_b(atmos, temperature):
+        UpdateStatusfile(dirs, 22)
+        raise RuntimeError('AGNI refused the skin temperature profile on retry')
+    atmos.tmp_surf = temperature
+    log.info('AGNI skin temperature estimate for attempt 2: %.3f K', temperature)
 
 
 def _solve_energy(
@@ -1454,7 +1493,9 @@ def _solve_energy(
             perturb_all = True
             broyden = False  # AGNI ignores perturb_all when broyden is on
 
-            if loops_total == 0:
+            if loops_total == 0 and sol_type == 2:
+                _set_skin_retry(atmos, dirs)
+            elif loops_total == 0:
                 grey_start = True
 
         elif attempts == 3:
