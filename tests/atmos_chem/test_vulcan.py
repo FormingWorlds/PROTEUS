@@ -1665,35 +1665,20 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
 @pytest.mark.parametrize(
     'atom_loss, options, named',
     [
-        ({'H': 0.0, 'O': -1.0, 'C': 0.0}, {}, []),
-        ({'H': -0.984375, 'O': -0.9921875}, {}, ['H/O by 100.0 %']),
-        ({'H': 0.0, 'O': -1.0}, {'fix_surf': True}, []),
-        ({'H': -0.5, 'O': -0.1, 'C': -0.1}, {}, ['H/O by -44.4 %']),
-        ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C/O by 2.0 %']),
+        ({'H': -0.5, 'O': -0.02, 'C': 0.009}, {}, ['H atoms by -50.0 %', 'O atoms by -2.0 %']),
+        ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C atoms by 2.0 %']),
         ({'H': 0.009, 'O': 0.0, 'C': -0.009}, {}, []),
-        ({'H': -0.5, 'O': -0.5, 'C': -0.5}, {}, []),
-        ({'H': -0.5, 'O': 0.0}, {'fix_surf': True}, []),
-        ({'H': -0.5, 'O': 0.0}, {'use_condense': True}, []),
+        ({'H': -0.02, 'C': 0.0}, {}, ['H atoms by -2.0 %']),
+        ({'H': 0.0, 'O': -0.02}, {'fix_surf': True}, ['O atoms by -2.0 %']),
+        ({'H': 0.0, 'O': -0.02}, {'use_condense': True}, ['O atoms by -2.0 %']),
         (None, {}, []),
     ],
-    ids=[
-        'no-oxygen',
-        'some-oxygen-left',
-        'no-oxygen-fixed-surface',
-        'loss',
-        'gain',
-        'small',
-        'same-ratio',
-        'fixed-surface',
-        'condensing',
-        'not-recorded',
-    ],
+    ids=['loss', 'gain', 'small', 'no-oxygen', 'fixed-surface', 'condensing', 'not-recorded'],
 )
-def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
+def test_run_vulcan_warns_when_the_error_of_the_steps_changes_the_atoms(
     tmp_path, monkeypatch, caplog, atom_loss, options, named
 ):
-    """A closed column keeps its H/O and C/O; a change of more than 1 % is a warning. A fixed
-    surface and condensation exchange atoms with the column, so they give none."""
+    """`atom_loss` holds the error of the steps alone, so 1 % of an element is a warning in any column."""
     config = _make_mock_config()
     config.atmos_chem.vulcan.make_funs = False
     _write_network(tmp_path, monkeypatch, 'CHO_photo_network.txt', _NETWORK_WITH_CONDENSATION)
@@ -1707,14 +1692,7 @@ def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
             solver=_netcdf_solver(atom_loss=atom_loss),
         )
     assert result is True
-    assert re.findall(r'[A-Z][a-z]?/O by -?[\d.]+ %', caplog.text) == named
-    assert ('VULCAN changed' in caplog.text) is bool(named)
-    expected = []
-    if not options and atom_loss is not None and atom_loss['O'] == -1.0:
-        expected = [('WARNING', 'VULCAN closed column has no oxygen at t=7.000e+02 yr')]
-    assert [
-        (r.levelname, r.message) for r in caplog.records if 'no oxygen' in r.message
-    ] == expected
+    assert re.findall(r'[A-Z][a-z]? atoms by -?[\d.]+ %', caplog.text) == named
     csv = tmp_path / 'offchem' / 'vulcan_700p000.csv'
     assert csv.is_file()
     assert not pd.read_csv(csv, sep=r'\s+').empty
