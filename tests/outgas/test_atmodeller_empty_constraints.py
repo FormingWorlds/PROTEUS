@@ -170,10 +170,12 @@ _TOTALS = st.sampled_from(
 def test_o2_only_network_exactly_when_no_budget_is_above_the_threshold(
     totals, noble, noble_mol, t_magma, shift
 ):
-    """The network is O2 alone, with no mass constraint, exactly when no H, C, N or S
-    total exceeds mass_thresh and no noble gas is above the mole floor; the O2 target is
-    CALLIOPE's IW at the temperature clamped at T_floor plus the shift."""
+    """After a row with a gas of each element, the network is O2 alone, with no mass
+    constraint, exactly when no H, C, N or S total exceeds mass_thresh and no noble gas is above
+    the mole floor; the O2 target is CALLIOPE's IW at the temperature clamped at T_floor plus
+    the shift."""
     hf_row = make_row(t_magma, **totals, **{noble: noble_mol * eval_gas_mmw(noble)})
+    hf_row.update({f'{gas}_bar': 1.0 for gas in ('H2O', 'CO2', 'N2', 'S2')})
     _MODEL_CACHE.clear()  # the autouse fixture clears once per test, not per example
     model = FakeModel()
     p_spy, k_spy = run(make_config(shift=shift), hf_row, model)
@@ -417,6 +419,8 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
     trace = {'O'} if source == 'from_O_budget' else set()
     expected = {'H'} | trace | ({'N'} if solved else set())
     assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
+    if not solved:  # the melt holds what the solve leaves out
+        assert row['N_kg_liquid'] == row['N_kg_total'] == share * _THRESH
 
 
 @pytest.mark.parametrize('he', [0.0, 1.0e12])
@@ -439,7 +443,9 @@ def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(he, element):
 
 def test_the_init_stage_has_one_threshold():
     """The init stage solves the same start state again: a mass above the threshold takes part,
-    whatever the row held before."""
+    whatever the row held before. After the init stage the same row leaves the element out."""
     row = make_row(2200.0, H=1e12, N=_BAND * _THRESH) | {'N2_bar': 0.0, 'H2_bar': 1.0}
-    _, k_spy = run(make_config(), row, FakeModel(), initial=True)
+    _, k_spy = run(make_config(), dict(row), FakeModel(), initial=True)
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'N'}
+    _, k_spy = run(make_config(), dict(row), FakeModel())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}

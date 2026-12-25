@@ -5611,6 +5611,7 @@ def _make_resume_checkpoint_df():
                 'T_surf': magma - 50.0,
                 'T_eqm': 255.0,
                 'F_atm': 100.0,
+                'outgas_called': 1.0,  # a row of a planet with volatiles
             }
         )
         rows.append(row)

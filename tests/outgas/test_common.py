@@ -274,12 +274,13 @@ def test_an_element_returns_above_a_higher_threshold_than_it_leaves(element):
     count, nor does a gas that the caller names as no sign of the element."""
     gases = [s for s, atoms in VOLATILE_ELEMENT_STOICH.items() if element in atoms]
     row = {f'{s}_bar': 0.0 if s in gases else 10.0 for s in VOLATILE_ELEMENT_STOICH}
-    assert solve_threshold(row, element, 1.0e15) == RETURN_FACTOR * 1.0e15
-    assert solve_threshold({}, element, 1.0e15) == RETURN_FACTOR * 1.0e15
+    limit = 1.0e15  # [kg]
+    assert solve_threshold(row, element, limit) == RETURN_FACTOR * limit
+    assert solve_threshold({}, element, limit) == RETURN_FACTOR * limit
     for s in gases:
         for bar in (1.0e-300, 5.0, float('nan')):  # an unreadable pressure is no absence
-            assert solve_threshold(row | {f'{s}_bar': bar}, element, 1.0e15) == 1.0e15
-        assert solve_threshold(row | {f'{s}_bar': 5.0}, element, 1.0e15, skip=(s,)) > 1.0e15
+            assert solve_threshold(row | {f'{s}_bar': bar}, element, limit) == limit
+        assert solve_threshold(row | {f'{s}_bar': 5.0}, element, limit, skip=(s,)) > limit
 
 
 @pytest.mark.physics_invariant
