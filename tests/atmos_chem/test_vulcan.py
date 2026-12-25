@@ -1900,13 +1900,16 @@ def test_run_vulcan_names_the_gases_that_still_swing(tmp_path, caplog, end_case,
         )
     assert csv['history'] == csv['plain']
     if named:
-        assert ' CO2 (25 to 1.6 mbar) still changed by more than a factor of 2' in caplog.text
+        assert (
+            ' CO2 (25.1 to 1.58 mbar) still changed by more than a factor of 2' in caplog.text
+        )
 
 
 @pytest.mark.unit
 def test_warn_unsettled_gases_leaves_out_what_did_not_change_late(caplog):
     """Not named: a steady column, a trace gas below 1e-12, a condensate, a change in the
-    first half of the time only, and a density change common to all gases."""
+    first half of the time only, and a density change common to all gases. The gas with the
+    largest change comes first."""
     early = np.where(np.linspace(1.0, 100.0, 40) < 49.0, 50.0, 1.0)
     everywhere = slice(None)
     assert _late_warning(caplog, _history()) == ''
@@ -1916,9 +1919,9 @@ def test_warn_unsettled_gases_leaves_out_what_did_not_change_late(caplog):
     denser.y_time *= _SWING[:, None, None]
     assert _late_warning(caplog, denser) == ''
 
-    both = _history({'S4': ([3, 4], _SWING), 'COS': ([5], _SWING)})
+    both = _history({'S4': ([3, 4], _SWING), 'COS': ([5], np.sqrt(_SWING))})
     text = _late_warning(caplog, both)
-    assert ' COS, S4 (25 to 0.1 mbar) still changed' in text
+    assert ' S4, COS (25.1 to 0.1 mbar) still changed' in text
     assert 'steady' not in text
 
 
@@ -1937,7 +1940,7 @@ def test_warn_unsettled_gases_needs_4_stored_steps(caplog, steps):
     assert _late_warning(caplog, _history({'S4': ([3], np.geomspace(1, 1e4, 23))}, t=t)) == ''
     t = [*np.linspace(1.0, 40.0, 20), 60.0, 70.0, 80.0, 100.0]
     state = _history({'S4': ([3], np.geomspace(1, 1e4, 24))}, t=t)
-    assert ' S4 (25 to 25 mbar)' in _late_warning(caplog, state)
+    assert ' S4 (25.1 to 25.1 mbar)' in _late_warning(caplog, state)
 
 
 @pytest.mark.unit

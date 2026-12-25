@@ -184,6 +184,44 @@ def _warn_dropped_gases(surface: dict, ele_arr: list, network: str) -> None:
     )
 
 
+def _warn_unsettled_gases(state, result: dict) -> None:
+    """Name the gases that still changed late in a run, the largest change first.
+
+    A gas counts when, in 1 layer or more, its largest mixing ratio in the last half of the
+    chemistry time is above 1e-12 and more than 2 times its smallest. The absence of this
+    warning does not show a steady state: long steps can hold a gas at a false one.
+
+    Parameters
+    ----------
+    state : vulcan.store.Variables or None
+        Final state with `t_time` [s] and `y_time` [cm-3] (step, layer, species), if returned.
+    result : dict
+        'p' [dyn cm-2] and 'species' of the same run, from `read_vulcan_netcdf`.
+    """
+    if state is None:
+        return
+    times = np.asarray(state.t_time)
+    late = np.asarray(state.y_time)[np.searchsorted(times, 0.5 * times.max(initial=0.0)) :]
+    if len(late) < 4:
+        return
+    gases = {gas: i for i, gas in enumerate(result['species']) if '_' not in gas}
+    total = sum(late[:, :, i] for i in gases.values())
+    changed, pressures = [], []
+    for gas, i in gases.items():
+        vmr = late[:, :, i] / total
+        high, low = vmr.max(axis=0), vmr.min(axis=0)
+        layers = (high > 1e-12) & (high > 2 * low)
+        if layers.any():
+            changed.append((min(low[layers] / high[layers]), gas))
+            pressures.extend(result['p'][layers] / 1e3)  # mbar
+    if changed:
+        log.warning(
+            f'{", ".join(gas for _, gas in sorted(changed))} ({max(pressures):.3g} to '
+            f'{min(pressures):.3g} mbar) still changed by more than a factor of 2 in the last '
+            'half of the chemistry time. Do not use their last values'
+        )
+
+
 def rained_out_gases(atmos: dict, ele_arr: list) -> list[str]:
     """Gases of the network that AGNI rained out of an atmosphere snapshot.
 
@@ -811,7 +849,7 @@ def run_vulcan(
 
         hook['climate'] = SnapshotClimate(dirs, config, hf_row)
     try:
-        vulcan.run_vulcan(vcfg, make_funs, **hook)
+        state = vulcan.run_vulcan(vcfg, make_funs, **hook)
         if not os.path.exists(vulcan_cdf_src):
             log.warning(f'Could not find output file {vulcan_cdf_src}')
             return False
@@ -844,6 +882,7 @@ def run_vulcan(
             'VULCAN at t=%.3e yr did not reach a settled steady state: %s (end_case %d)'
             % (year, result['termination'], result['end_case'])
         )
+        _warn_unsettled_gases(state, result)
     if not (vcfg.use_topflux or vcfg.use_fix_sp_bot or vcfg.condense_sp):
         # Nothing enters or leaves this column, so the atom ratios must stay
         loss = result['atom_loss']

@@ -116,6 +116,8 @@ VULCAN integrates from an initial composition to a steady state, and the initial
 
 VULCAN has a limit of 30,000 steps. When the mixing ratios still change there, the log of PROTEUS holds the warning `did not reach a settled steady state`. The result is written, but it is a state on the way and not an answer.
 
+A second warning then names the gases that `still changed by more than a factor of 2 in the last half of the chemistry time`, with their pressures. Do not use the last values of these gases. If the second warning is absent, that does not show a steady state: the time step can be too long to follow a change, and a VULCAN whose `run_vulcan` does not return its history gives no second warning.
+
 A run that cannot settle shows early: the line `Elapsed time` in the log hardly grows over thousands of steps. A cold atmosphere with nitrogen and sulfur can do this, because one rate of the two sulfur networks is far too fast at low temperature ([limits of the 2025 file](https://proteus-framework.org/VULCAN/Explanations/chemical_networks.html#limits-of-the-2025-file)). Then try the other sulfur network in a copy of the run folder.
 
 ### Bottom boundary condition
