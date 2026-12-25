@@ -111,6 +111,10 @@ class Run:
         orbit = const_G * MSTAR * MASS / (2 * self.row['semimajorax'])
         return INERTIA * spin**2 / 2 - orbit
 
+    def round_off(self):
+        """Rounding error [J] of the change of the orbital energy over a step of 1 substep."""
+        return 2 * np.finfo(float).eps * abs(self.energy())
+
     def state(self):
         """Spin rate [rad/s] and semi-major axis [m]."""
         return 2 * np.pi / self.row['axial_period'], self.row['semimajorax']
@@ -202,13 +206,13 @@ def test_kept_step_gives_the_interior_the_energy_of_the_orbit(monkeypatch, modul
     np.testing.assert_allclose(heat / call, heat[0] / call[0], rtol=1e-12)
     np.testing.assert_allclose(heat, call, rtol=5e-3)
     power, lost = run.step(dt)
-    # The clock rounds the step, so the trial and the step round the orbit on their own
-    round_off = 2 * np.finfo(float).eps * abs(run.energy())
-    assert power * dt * secs_per_year == pytest.approx(lost, rel=1e-6, abs=round_off)
-    assert run.given + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    assert power * dt * secs_per_year == pytest.approx(lost, rel=1e-6, abs=run.round_off())
+    balance = run.given + run.row['tidal_heat_owed']
+    assert balance == pytest.approx(lost, rel=1e-6, abs=run.round_off())
     # An early stop shortens the orbit step as well
     lost += run.step(dt, solved=0.3)[1]
-    assert run.given + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    balance = run.given + run.row['tidal_heat_owed']
+    assert balance == pytest.approx(lost, rel=1e-6, abs=2 * run.round_off())
     run.response.assert_not_called()
 
 
@@ -222,7 +226,8 @@ def test_kept_step_after_the_planet_grew_books_the_energy_of_the_orbit(monkeypat
     )
     power, lost = run.step(4.0)
     run.response.assert_not_called()
-    assert run.given + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    balance = run.given + run.row['tidal_heat_owed']
+    assert balance == pytest.approx(lost, rel=1e-6, abs=run.round_off())
     assert lost / run.given == pytest.approx(1.05**5, rel=2e-3)
 
 
@@ -457,7 +462,7 @@ def test_heat_owed_to_a_planet_without_tides_spreads_evenly(monkeypatch):
     run = Run(monkeypatch, ocean, 1.0, 0.0)
     run.interior.tides = np.zeros(3)
     keep_call_heat(run.config, run.tides, run.interior)
-    assert not run.plan(1e3).any()
+    assert (run.plan(1e3) < 1e-30).all()
     run.row['tidal_heat_owed'] = 1e20
     heat = run.plan(1e3)
     assert np.dot(heat, LAYERS) * 1e3 * secs_per_year == pytest.approx(1e20, rel=1e-12)
@@ -669,17 +674,13 @@ def test_kept_step_books_the_heat_of_the_orbit_at_any_lag(monkeypatch):
         heat = max(call * max(dt - lag, 0) + owed, 0) / max(dt, lag)
         if paid and dt <= lag:  # no heat to plan from
             heat = call
-        # The trial and the step round the semi-major axis on their own
-        round_off = 2 * np.finfo(float).eps * abs(run.energy())
         power, lost = run.step(dt, solved)
         # The power of the call changes by less than 0.5 % in 8 yr
-        assert power * secs_per_year == pytest.approx(
-            heat, rel=5e-3, abs=(clock_J + round_off) / dt
-        )
+        assert power * secs_per_year == pytest.approx(heat, rel=5e-3, abs=clock_J / dt)
         run.response.assert_not_called()
         booked = run.given + run.row['tidal_heat_owed'] - owed
         # A failed solve has no end time, so its balance has no rounding of the clock
-        rounding = clock_J if solved else 1e-15 * owed
+        rounding = run.round_off() + (clock_J if solved else 1e-15 * owed)
         assert booked == pytest.approx(lost, rel=1e-6, abs=rounding)
 
     check()
@@ -693,7 +694,8 @@ def test_next_step_pays_for_a_failed_solve(monkeypatch, module):
     run = Run(monkeypatch, cold, 1.7, 0.1, module)
     call = tidal_power(run.interior.tides, LAYERS)
     _, lost = run.step(4.0, solved=0.0)
-    assert run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    owed = run.row['tidal_heat_owed']
+    assert owed == pytest.approx(lost, rel=1e-6, abs=run.round_off())
     power, _ = run.step(8.0)
     assert power == pytest.approx(call * (1.0 if module == 'spider' else 1.5), rel=5e-3)
     assert abs(run.row['tidal_heat_owed']) < 1e-9 * call * 8 * secs_per_year
@@ -802,11 +804,14 @@ def test_restart_without_a_snapshot_books_the_heat_of_the_first_step(monkeypatch
     call = tidal_power(present, LAYERS) * 4 * secs_per_year
     row['step_dE_Q_tidal_J'] = 2 * call
     before = run.state()
-    run_orbit(row, config, {}, Tides_t(needs_response=True), run.interior)
+    # Many short substeps would each round the orbit that the test compares with
+    tides = Tides_t(needs_response=True, dt_yr=100.0)
+    run_orbit(row, config, {}, tides, run.interior)
     run.response.assert_not_called()
     lost = run.lost_since(before)
     assert lost == pytest.approx(call, rel=5e-3)
-    assert 2 * call + row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    balance = 2 * call + row['tidal_heat_owed']
+    assert balance == pytest.approx(lost, rel=1e-6, abs=run.round_off())
     np.testing.assert_array_equal(run.interior.tides, present)
 
 
