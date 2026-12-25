@@ -95,6 +95,13 @@ def _restore_global_rng():
     np.random.set_state(state)
 
 
+def _without_root_search(monkeypatch):
+    """Let CALLIOPE's root search in log pressure find no start, so its random starts act."""
+    import calliope.solve as calliope_solve
+
+    monkeypatch.setattr(calliope_solve, '_log_pressure_start', lambda *a, **k: None)
+
+
 def _cold_start_config(noble_included=None, He_budget=0.0):
     """Element-mode config on the user_constant fO2 path, no noble gas active by default."""
     config = _element_mode_config(noble_included or {}, He_budget=He_budget)

@@ -1921,7 +1921,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -1972,8 +1973,7 @@
         }
       ],
       "consumers": [
-        "interior_energetics",
-        "utils"
+        "interior_energetics"
       ],
       "consumers_possible": []
     },
@@ -4611,7 +4611,7 @@
     {
       "name": "trap_kg_returned",
       "unit": "kg",
-      "description": "volatile mass trapping returned to the melt this step, by remelting or by drainage",
+      "description": "volatile mass trapping returned to the melt this step, by remelting, drainage or mixing",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
@@ -31501,6 +31501,36 @@
       "kind": "read",
       "reason": "dynamic key key",
       "function": "_get_mix"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "_coordinate_error"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "save_orbit"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key k",
+      "function": "_read"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key spec.eccentricity",
+      "function": "_read"
+    },
+    {
+      "file": "src/proteus/orbit/resume.py",
+      "kind": "read",
+      "reason": "dynamic key spec.eccentricity",
+      "function": "restore_orbit"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",
