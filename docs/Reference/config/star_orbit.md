@@ -263,12 +263,12 @@ Cross-field constraints enforced when the config file loads:
 
 - Instellation method 'inst' is only available with the dummy star module.
 - Orbital evolution cannot be combined with instellation method 'inst'.
+- sp0d, sp1d, ps1d and ps1d_evec use the degree-2 tide only, so Obliqua must compute degree 2 alone. ps0d and a fixed orbit read only the tidal heat, which Obliqua adds over all degrees.
 - The Obliqua tidal-response module requires an explicit perturber.
 - sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua tidal-response module: all three read the full per-mode spectrum in ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the scalar ``Imk2`` instead (which ``dummy`` does provide), so they are unrestricted here; see "Compatibility between orbit models and tidal modules" in docs/Explanations/orbit.md.
 - The parameterized model prescribes the orbit as a closed-form track and exchanges no energy with the interior, so no tides module can run alongside it; see "Star-planet models" in docs/Explanations/orbit.md.
 - The high-eccentricity law circularises at fixed orbital angular momentum, which can only shrink the orbit, so its final semi-major axis must not exceed the initial one, orbit.semimajoraxis.
 - Star-planet orbital evolution and the planet-satellite model are mutually exclusive.
-- sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute arbitrary tidal degree(s), block the mismatch.
 - The planet's tidal spectrum must be forced by the body whose orbit it evolves.
 - sp0d and parameterized evolve no spin, so the planet stays synchronous and orbit.axial_period must be unset; see "Star-planet models" in docs/Explanations/orbit.md.
 - A bolometric scaling other than 1 requires bol_scale_start and a positive duration.

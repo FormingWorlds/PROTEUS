@@ -14471,6 +14471,17 @@
       "doc": "The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS."
     },
     {
+      "validator": "obliqua_orbit_needs_degree_two",
+      "module": "_config.py",
+      "attached_to": [
+        "orbit"
+      ],
+      "touches": [
+        "orbit"
+      ],
+      "doc": "sp0d, sp1d, ps1d and ps1d_evec use the degree-2 tide only, so Obliqua must compute degree 2 alone. ps0d and a fixed orbit read only the tidal heat, which Obliqua adds over all degrees."
+    },
+    {
       "validator": "obliqua_requires_perturber",
       "module": "_config.py",
       "attached_to": [
@@ -14627,19 +14638,6 @@
         "outgas"
       ],
       "doc": "A skin from saturation stays fixed unless atmodeller forms condensates."
-    },
-    {
-      "validator": "sp0d_obliqua_degree_mismatch",
-      "module": "_config.py",
-      "attached_to": [
-        "orbit"
-      ],
-      "touches": [
-        "orbit.module",
-        "orbit.obliqua.n",
-        "orbit.star_planet_model"
-      ],
-      "doc": "sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute arbitrary tidal degree(s), block the mismatch."
     },
     {
       "validator": "spada_zephyrus",

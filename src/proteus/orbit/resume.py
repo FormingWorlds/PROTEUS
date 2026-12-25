@@ -193,7 +193,7 @@ def _read(ds, orbit, model, row, cells):
     if (
         not modes
         or nmk.dtype.kind != 'i'
-        or (degree < 2).any()
+        or (degree != 2).any()
         or (order < -degree).any()
         or (order > degree).any()
         or not ((order == 0) | (order == 2)).any()

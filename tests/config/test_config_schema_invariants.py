@@ -53,6 +53,7 @@ from proteus.config._config import (
     instmethod_evolve,
     lid_requires_the_skin_atmosphere,
     nur_rheology_requires_aragog_paleos,
+    obliqua_orbit_needs_degree_two,
     orbit_requires_tides,
     parameterized_excludes_accretion,
     parameterized_excludes_tides,
@@ -63,7 +64,6 @@ from proteus.config._config import (
     prevent_desaturation_warns_without_condensates,
     satellite_evolve,
     saturation_skin_warns_without_condensates,
-    sp0d_obliqua_degree_mismatch,
     spider_struct_needs_mass_from_interior,
     spinless_orbit_keeps_spin_synchronous,
     tides_need_elastic_moduli,
@@ -1267,11 +1267,11 @@ def test_parameterized_excludes_accretion_ignores_other_orbit_models(model):
 
 
 # ---------------------------------------------------------------------------
-# sp0d_obliqua_degree_mismatch: sp0d reads the degree-2 scalar Imk2, and the
+# obliqua_orbit_needs_degree_two: sp0d reads the degree-2 scalar Imk2, and the
 # 1-D models apply degree-2 rates to every Love number that they select.
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
-def test_sp0d_obliqua_degree_mismatch_warns_but_passes_for_degree_two(caplog):
+def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
     """sp0d + Obliqua configured for exactly n=[2] is accepted (Imk2 is a
     real, non-zeroed value in this case), but still logs a warning: even at
     n=[2], sp0d collapses Obliqua's per-mode spectrum to a single mean
@@ -1285,7 +1285,7 @@ def test_sp0d_obliqua_degree_mismatch_warns_but_passes_for_degree_two(caplog):
     )
     instance.orbit.obliqua = SimpleNamespace(n=[2])
     with caplog.at_level('WARNING'):
-        sp0d_obliqua_degree_mismatch(instance, None, None)
+        obliqua_orbit_needs_degree_two(instance, None, None)
     assert any('sp1d' in rec.message.lower() for rec in caplog.records)
 
 
@@ -1361,7 +1361,7 @@ def test_orbits_that_read_only_the_heat_accept_other_degrees(obliqua_config, mod
 
 
 @pytest.mark.unit
-def test_sp0d_obliqua_degree_mismatch_passes_when_module_is_not_obliqua():
+def test_obliqua_orbit_needs_degree_two_passes_when_module_is_not_obliqua():
     """sp0d with a non-Obliqua tides module (e.g. lovepy) never reads
     orbit.obliqua.n at all -- must not raise regardless of its value,
     confirming that the check depends on module=='obliqua' first."""
@@ -1372,7 +1372,7 @@ def test_sp0d_obliqua_degree_mismatch_passes_when_module_is_not_obliqua():
         }
     )
     instance.orbit.obliqua = SimpleNamespace(n=[2, 3])  # would fail if module were obliqua
-    sp0d_obliqua_degree_mismatch(instance, None, None)
+    obliqua_orbit_needs_degree_two(instance, None, None)
     assert instance.orbit.module == 'lovepy'
 
 

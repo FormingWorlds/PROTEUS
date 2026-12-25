@@ -112,17 +112,27 @@ def spectrum_matches_perturber(instance, attribute, value):
         )
 
 
-def sp0d_obliqua_degree_mismatch(instance, attribute, value):
-    """sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute
-    arbitrary tidal degree(s), block the mismatch.
+def obliqua_orbit_needs_degree_two(instance, attribute, value):
+    """sp0d, sp1d, ps1d and ps1d_evec use the degree-2 tide only, so Obliqua must
+    compute degree 2 alone. ps0d and a fixed orbit read only the tidal heat, which
+    Obliqua adds over all degrees.
     """
-    if instance.orbit.module == 'obliqua' and instance.orbit.star_planet_model == 'sp0d':
-        if instance.orbit.obliqua.n != [2]:
-            raise ValueError(
-                "orbit.star_planet_model = 'sp0d' requires orbit.obliqua.n == [2]: "
-                'set orbit.obliqua.n = [2] to use sp0d with Obliqua, or use'
-                "orbit.star_planet_model = 'sp1d' instead."
-            )
+    orbit = instance.orbit
+    model = orbit.star_planet_model or orbit.planet_satellite_model
+    if orbit.module != 'obliqua' or model not in ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec'):
+        return
+    if orbit.obliqua.n != [2]:
+        other = (
+            "orbit.star_planet_model = 'none' (fixed orbit)"
+            if orbit.star_planet_model
+            else "orbit.planet_satellite_model = 'ps0d'"
+        )
+        raise ValueError(
+            f'orbit model {model!r} uses the degree-2 tide only and requires '
+            f'orbit.obliqua.n = [2], got {orbit.obliqua.n}. For the heat of other degrees '
+            f'use {other}'
+        )
+    if model == 'sp0d':
         log.warning(
             "orbit.star_planet_model = 'sp0d' with orbit.module = 'obliqua': Imk2 is "
             "the mean of Obliqua's per-mode Im(k2) spectrum collapsed to a single "
@@ -1111,7 +1121,7 @@ class Config:
             satellite_evolve,
             obliqua_requires_perturber,
             spectrum_matches_perturber,
-            sp0d_obliqua_degree_mismatch,
+            obliqua_orbit_needs_degree_two,
             orbit_requires_tides,
             parameterized_excludes_tides,
             parameterized_high_ecc_inward,
