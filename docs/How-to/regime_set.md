@@ -268,9 +268,9 @@ limit of 900 s for each AGNI attempt, the first 8 and 9 rows of the control fail
 most attempts on that limit. These rows lost 1.6 to 3.5 MW m⁻². A converged solve
 at the same initial temperature gives 0.08 MW m⁻². The planet therefore cooled too
 fast and shrank at 122 yr, in step 5, which is too early for a restart. PROTEUS
-limits an AGNI attempt by its solver iterations (`atmos_clim.agni.max_steps`), not
-by its time. No start of case 18 has tested whether these solves converge within
-that limit.
+limits an AGNI attempt by its solver iterations, not by its time: 200 in the 3 rows
+at age 0, then `atmos_clim.agni.max_steps`, which is 70 in this case. No start of
+case 18 has tested whether these solves converge within these limits.
 
 No case reaches model times of 1e10 yr. The unit test
 `test_the_time_advance_keeps_short_steps_near_ten_gyr` checks the rounding of

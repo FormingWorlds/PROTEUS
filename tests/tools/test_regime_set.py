@@ -2557,6 +2557,39 @@ def test_impact_replay(tmp_path, monkeypatch, worker, impacts):
     assert 'impact file changed' in _outcome(suite.execute)
 
 
+@pytest.mark.parametrize(
+    ('step', 'reason'),
+    [(0, 'outside'), (2, 'outside'), (3, 'accepted'), (5, 'accepted'), (14, 'accepted')],
+)
+def test_event_replay(tmp_path, monkeypatch, worker, step, reason):
+    """The event of the replay falls in the 12 steps after the restart at step 2."""
+    monkeypatch.setenv('SLURM_JOB_ID', '123')
+    monkeypatch.setenv('PROTEUS_DIR', str(tmp_path))
+    path = tmp_path / 'case.toml'
+    path.write_bytes(CASES[20].read_bytes())
+    job = dict(case=20, host='habrok', seed=0, method=None, data=None, restart=0)
+    suite.write(tmp_path / 'job.json', job | dict(config=suite.digest(path)))
+    suite.write(tmp_path / 'manifest.json', {})
+    (tmp_path / 'planet/data').mkdir(parents=True)
+    (tmp_path / 'planet/data/-1.sflux').touch()
+    monkeypatch.setattr(suite, 'inspect_run', lambda *_: ({}, {}, None))
+
+    def replay(config, name, limit=14, **kwargs):
+        """Reach the evection zone at step 6 of the control and at `step` of the replay."""
+        times = np.arange(limit + 1)
+        event = 6 if name == 'control' else step
+        frame = pd.DataFrame(0.0, index=times, columns=suite.TRACK)
+        return frame.assign(Time=times, evection_zone=times >= event), (
+            13 if name == 'control' else 12
+        )
+
+    monkeypatch.setattr(suite, 'leg', replay)
+    assert reason in _outcome(suite.execute)
+    assert Path('result.json').exists() == (reason == 'accepted')
+    if reason == 'accepted':
+        assert json.loads(Path('result.json').read_text())['offset'] == 2
+
+
 @pytest.mark.parametrize('case', [20, 21])
 def test_event_leg(tmp_path, monkeypatch, case):
     """Apply the event checks at the boundary of the model call."""
@@ -2725,7 +2758,7 @@ def test_first_threshold_and_exclusive_sidecar(tmp_path):
 )
 def test_fetched_verdict(tmp_path, fault, reason):
     """Change one part of a retrieved job while keeping the other checks valid."""
-    job = dict(case=9, restart=1, short=fault == 'short')
+    job = dict(case=9, restart=2, short=fault == 'short')
     if fault == 'impact':
         job.update(case=21, impact=suite.digest(suite.INPUT / 'impact.csv'))
         (tmp_path / 'impact.csv').write_text('changed')
