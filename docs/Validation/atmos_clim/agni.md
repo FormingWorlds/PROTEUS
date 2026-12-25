@@ -174,11 +174,11 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 **Known limit.** These pairs cannot give a pressure at which every gas is transparent.
 
-- **Hot hydrogen.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.62 times the potential $G M / R$ at the surface. These pairs test the numerical calculation only.
+- **Hot hydrogen.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. The pressure work of ideal molecular hydrogen, $(R_g / \mu) \int T\,\mathrm{d}\ln p$ from the top at 1e-10 bar to 10 Pa, is 1.70 times the difference in gravitational potential between the surface and the Hill radius of 1.5e8 m. Here $R_g$ is the gas constant, $\mu$ the molar mass, and the mean of $T$ over $\ln p$ is 1667 K. These pairs test the numerical calculation only.
 - **Radial grid.** The columns `bound_full` and `bound_transparent` in the data file record AGNI's radial step check. A false value flags a problem with the radial grid even if the energy solver converges. The full hydrogen columns at 1680 K fail this check at 0.03 and 0.01 bar.
 - **Initial grid.** At 0.1 bar the transparent hydrogen columns at 800 K and 1680 K retain warnings about the radial extent of the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid.
 - **Cold columns with condensation.** Rainout and oceans are off in all pairs, and no pair is colder than 800 K. A column of pure water vapour at 0.01 bar with rainout and oceans on, above magma at 300 K, fails in all 3 solve attempts, and the run stops. The same column at 0.2 bar fails too. With rainout and oceans off, the column at 0.01 bar converges. `psurf_thresh = 0.1` avoids the failure below 0.1 bar, because the column is then transparent. These columns have the settings of `input/dummy.toml` with AGNI and 64 Proudspire bands, `surf_state = "skin"` with a skin 0.01 m thick and a conductivity of 2 W/(m K), a first surface temperature of 300 K, a surface albedo of 0.1, a radius of 6371 km and a gravity of 9.81 m/s². The star is a blackbody of 5772 K with an instellation of 1361 W/m². They were solved once, not by a test.
-- **Small differences.** For weak absorbers the difference can be comparable to the solver tolerance. For hydrogen it can be smaller than the uncertainty from the residuals, so its sign alone does not establish a change in cooling rate or in surface temperature.
+- **Small differences.** For weak absorbers the difference can be comparable to the solver tolerance. For hydrogen it can be smaller than the uncertainty from the residuals, so its sign alone does not establish a change in cooling rate or in surface temperature. The flux through the surface layer in place of the flux at the top changes the reductions at 0.0001 bar to 7.16% and 3.75% for steam and to 9.32% and 2.00% for carbon dioxide.
 
 ??? info "Test details"
     - Reference: [30 pairs of AGNI columns](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/data/atmos_clim/agni_transparency.csv). The flux unit is W/m². The calculations use AGNI 1.15.2 and a 50-cell grid. The pressure label refers to the full column. The transparent column spans 1 to 1.1 times the top pressure of 1e-10 bar.
@@ -275,8 +275,8 @@ FWL_DATA and skips when that file is absent.
 ## Last verified
 
 - Absorbed starlight, 2026-12-25.
-- Transparent emission, pressure grid and paired columns, 2026-12-20.
-- Live steam column at 0.01 bar, 2026-12-24.
+- Paired columns and live steam column, 2026-12-26.
+- Transparent emission and pressure grid, 2026-12-20.
 - Hot, thick column, 2026-12-04.
 - Retry profile and recorded comparisons, 2026-12-25.
 

@@ -235,9 +235,11 @@ def test_full_data_step_fetches_every_track_family_of_the_manifest(monkeypatch, 
     exec(script, {})
     assert sorted(call.args for call in tracks.call_args_list) == [('Baraffe',), ('Spada',)]
     assert 'warning:' not in capsys.readouterr().out
-    tracks.side_effect = OSError('no route')
+    tracks.reset_mock()
+    tracks.side_effect = [OSError('no route'), None]
     exec(script, {})
-    assert 'warning: download_stellar_tracks -> no route' in capsys.readouterr().out
+    assert tracks.call_count == 2
+    assert capsys.readouterr().out == 'warning: download_stellar_tracks(Spada) -> no route\n'
 
 
 def test_the_star_light_test_runs_on_both_systems():

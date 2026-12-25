@@ -441,7 +441,7 @@ In a transparent atmosphere, radiation from the surface reaches space without ab
 
 In a full column, AGNI samples the grid edge nearest to the observation pressure `atmos_clim.p_obs` when you set it to a number. If the requested pressure exceeds the surface pressure, the reported radius `R_obs` is the surface radius. The output `p_obs` still gives the requested pressure in bar.
 
-At 10 Pa a steam column with a transparent surface temperature of 800 K gives 7.07% less outward flux when gas absorption is included. This difference depends on composition, irradiation and temperature.
+Compare 2 steam columns at 10 Pa with the same magma temperature. The transparent column has a surface temperature of 800 K. The full column, with gas absorption, gives 7.07% less outward flux. This difference depends on composition, irradiation and temperature.
 
 **Where this is checked.** See [Gas opacity near the transparent limit](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
 

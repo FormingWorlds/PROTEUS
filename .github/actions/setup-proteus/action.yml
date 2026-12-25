@@ -829,7 +829,7 @@ runs:
             try:
                 download_stellar_tracks(family)
             except Exception as exc:
-                print(f'warning: download_stellar_tracks -> {exc}')
+                print(f'warning: download_stellar_tracks({family}) -> {exc}')
         PY
         # Each star with an evolution track reads PHOENIX files offline; keep the window of the tests.
         python tools/ci_phoenix_window.py 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
