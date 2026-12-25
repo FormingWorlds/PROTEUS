@@ -950,7 +950,7 @@ def _start_case(
     ('ini_entropy', 'ini_dsdr', 'refused'),
     [
         (3500.0, 0.0, True),
-        (3500.0, 5e-6, True),  # above the top at the surface, below it at the base
+        (3005.0, 5e-6, True),  # above the top at the surface, 2995 at the base
         (2995.0, -5e-6, True),  # inside at the surface, 3005 at the base
         (2990.0, -5e-6, False),  # 3000 at the base, the top of the table
         (2995.0, 5e-6, False),
