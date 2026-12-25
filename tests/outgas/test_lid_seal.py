@@ -1010,6 +1010,11 @@ def test_delta_close_decides_the_closure_on_both_paths(lid, thickness, expected)
     assert row['seal_path'] == (float(1 + lid) if expected else 0.0)
 
 
+def _capped_lid_row():
+    """A row whose sub-grid lid is at its stop, 0.8 of a top cell of 3 km."""
+    return {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+
+
 @pytest.mark.parametrize(
     ('solid', 'phi_top', 'thickness', 'expected'),
     [
@@ -1028,7 +1033,7 @@ def test_the_seal_reads_the_lid_and_the_solid_cells_below_it(
     on the lid path. A top cell that still holds melt ends the crust at the lid."""
     interior = _thin_mesh(solid)
     interior.phi[-1] = phi_top
-    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    row = _capped_lid_row()
     sealed, _ = _step(row, interior, False)
     assert sealed is expected
     assert row['seal_delta'] == pytest.approx(thickness, rel=1e-12)
@@ -1038,7 +1043,7 @@ def test_the_seal_reads_the_lid_and_the_solid_cells_below_it(
 def test_a_seal_on_the_lid_and_solid_cells_holds_down_to_delta_open():
     """A seal closed on 4 solid cells of 3 km holds while the crust melts back to 2 cells
     (6 km) and opens at 1 cell, below the default delta_open of 5 km."""
-    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    row = _capped_lid_row()
     sealed, states = False, []
     for solid in (4, 3, 2, 1):
         sealed, _ = _step(row, _thin_mesh(solid), sealed)
@@ -1055,7 +1060,7 @@ def test_a_trace_of_melt_under_the_lid_does_not_open_a_closed_seal(
 ):
     """A seal closed on 4 solid cells of 3 km still reads them when the rest of its top cell
     holds less melt than phi_solid (1e-3), and the lid alone, 2.4 km, from there on."""
-    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    row = _capped_lid_row()
     sealed, _ = _step(row, _thin_mesh(4), False)
     assert sealed is True and row['seal_path'] == 2.0
     interior = _thin_mesh(4)
@@ -1077,7 +1082,7 @@ def test_a_closed_seal_counts_the_mushy_cells_below_a_solid_top_cell(
     3 cells with 20 % melt keep it closed on 12 km, with 40 % it opens on 3 km. An open seal
     counts the cells under phi_solid only, so 20 % melt leaves it open on 3 km."""
     interior = _thin_mesh(4)
-    row = {**_row(), 'lid_weight': 1.0, 'lid_delta': 2.4e3, 'esc_rate_total': 0.0}
+    row = _capped_lid_row()
     if sealed:
         assert _step(row, interior, False)[0] is True
     interior.phi[-4:-1] = phi_below
