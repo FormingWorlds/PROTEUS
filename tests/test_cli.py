@@ -4764,8 +4764,9 @@ def test_an_error_of_the_interior_step_records_status_21(
     monkeypatch, tmp_path, case, call, before
 ):
     """An error that ends `proteus start` in the interior step, in the structure solve of the
-    set-up or in the main loop, leaves status 21 (interior model). Missing data and a refused resume leave 20 (configuration), a stop leaves 25, and
-    an error status that the step wrote itself stays."""
+    set-up or in the main loop, leaves status 21 (interior model). Missing data and a refused
+    resume leave 20 (configuration), a stop leaves 25, and an error status that the step wrote
+    itself stays."""
     from proteus.interior_energetics.dummy import run_dummy_int
     from proteus.utils.helper import UpdateStatusfile
 
