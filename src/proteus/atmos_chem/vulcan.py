@@ -781,7 +781,7 @@ def run_vulcan(
             % (year, result['termination'], result['end_case'])
         )
     for e, lost in result['atom_loss'].items():
-        if abs(lost) > 0.01:
+        if not abs(lost) <= 0.01:  # also for NaN
             log.warning(
                 f'The error of the VULCAN steps changed the {e} atoms by {100 * lost:.1f} %'
             )
