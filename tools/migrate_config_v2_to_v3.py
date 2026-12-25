@@ -78,11 +78,12 @@ def _to_bool(v):
     return v
 
 
-# Earth radius [m]. 2.0 struct.radius_int is in Earth radii (consumed as
-# ``radius_int * R_earth``); 3.0 planet.R_int_override is in metres. Hard-coded
-# to keep the value transform independent of an importable proteus at call time;
-# verified against proteus.utils.constants.R_earth.
-_R_EARTH_M = 6335439.0
+# Earth radius of 2.0 [m]: turns struct.radius_int (Earth radii) into the metres of
+# planet.R_int_override, so that the planet keeps its size.
+_R_EARTH_2_0_M = 6335439.0
+# Earth radius of 3.x [m], equal to proteus.utils.constants.R_earth: turns
+# orbit.semimajoraxis_sat (metres) into the Earth radii of orbit.satellite.semimajoraxis_sat.
+_R_EARTH_M = 6.3710e6
 
 
 def _radius_int_to_metres(v):
@@ -93,7 +94,7 @@ def _radius_int_to_metres(v):
     """
     if v in (None, 'none') or not isinstance(v, (int, float)):
         return v
-    return float(v) * _R_EARTH_M
+    return float(v) * _R_EARTH_2_0_M
 
 
 # ----------------------------------------------------------------------------
@@ -302,11 +303,8 @@ _ORBIT_FIELDS = {
     'orbit.semimajoraxis_sat',
 }
 
-# Earth mass [kg] / astronomical unit [m]. 2.0 orbit.mass_sat and
-# orbit.semimajoraxis_sat are in kg/m; 3.0's orbit.satellite.mass_sat and
-# .semimajoraxis_sat are in M_earth/AU. Hard-coded to keep the value
-# transform independent of an importable proteus at call time; verified
-# against proteus.utils.constants.M_earth / AU.
+# Earth mass [kg], equal to proteus.utils.constants.M_earth: turns orbit.mass_sat (kg) into the
+# Earth masses of orbit.satellite.mass_sat.
 _M_EARTH_KG = 5.972e24
 
 # Format version of the output.

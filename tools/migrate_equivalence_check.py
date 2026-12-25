@@ -42,7 +42,7 @@ if 'proteus.proteus' not in sys.modules:
 
 import migrate_config_v2_to_v3 as mig  # noqa: E402
 
-_R_EARTH = 6335439.0
+_R_EARTH = 6335439.0  # m, the Earth radius of 2.0, for struct.radius_int
 
 # v2 path -> v3 path, optional value transform, optional (section, active) guard.
 # An independent re-derivation of the map, used as the comparison oracle.

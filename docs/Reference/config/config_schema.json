@@ -10428,7 +10428,7 @@
       "class": "Agni",
       "type": "float",
       "accepts_none": false,
-      "default": "6335439.0",
+      "default": "6371000.0",
       "choices": null,
       "bounds": [
         {
@@ -10449,7 +10449,7 @@
       "class": "Agni",
       "type": "float",
       "accepts_none": false,
-      "default": "6335.439",
+      "default": "6371.0",
       "choices": null,
       "bounds": [
         {

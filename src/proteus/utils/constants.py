@@ -8,7 +8,7 @@ M_sun = 1.988416e30  # kg
 AU = 1.495978707e11  # m
 AU_cm = AU * 100.0  # cm
 M_earth = 5.972e24  # kg
-R_earth = 6.335439e6  # m
+R_earth = 6.3710e6  # m, mean radius of GRS 80 (Moritz 2000, doi:10.1007/s001900050278)
 R_core_earth = 3485000.0  # m
 M_core_earth = 1.94e24  # kg
 

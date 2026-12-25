@@ -163,6 +163,8 @@ from a sample of 8 snapshots.
     The reference run below used the Dayspring spectral file with 48 bands
     (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
     and no gas continuum (`atmos_clim.continua = false`).
+    The reference run used an Earth radius of 6335 km; its distances in Earth radii are 0.56% larger than with the
+    mean radius of 6371 km that PROTEUS uses.
     The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
     numbers and figures that differ from those below.
 
