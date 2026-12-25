@@ -145,7 +145,7 @@ with the atmosphere mass $M_\mathrm{atm}$ \[kg\] before the escape step.
 
 **Question.** The threshold follows the atmosphere, and an element adds mass to the atmosphere. Can an element near the threshold switch the solve on and off?
 
-**Short answer.** No. An element leaves the solve at the threshold, but it comes back only above 1.025 times the threshold.
+**Short answer.** No. An element leaves the solve at the threshold, but beside an atmosphere heavier than the threshold it comes back only above 1.025 times it.
 
 **Why one limit is not enough.** Take an atmosphere without sulfur, and a sulfur mass just above the threshold. The solve takes the sulfur in, and the atmosphere becomes heavier by the SO$_2$. So the threshold rises above the sulfur mass, and the next solve leaves the sulfur out. The atmosphere is then lighter, and the threshold falls again. The planet would alternate between 2 states, also without escape.
 
@@ -157,7 +157,7 @@ The largest $r$ is 16.9, for hydrogen in H$_2$S with the sulfur from the melt, w
 
 **Limits.**
 
-- With atmodeller and no noble gas, an atmosphere that would otherwise be empty takes the elements back at the threshold itself.
+- Where the atmosphere weighs at most as much as the threshold, an element comes back above the threshold itself. The threshold then follows from $m_\mathrm{stop}$ or `outgas.mass_thresh`, and the gas of the element is too light to raise it above the mass of the element.
 - With CALLIOPE and `outgas.vapourise = true`, the rock-vapour step mixes all gases again. The last row then does not show which gases the solve left out, and the threshold itself applies. With atmodeller the same holds for H: the rock-vapour step puts a trace of H into a gas without H.
 
 **Where this is checked.** No Validation case covers this: it is a rule of the solve, not a physical law. `tests/outgas/test_common.py` compares the factor with the masses of all gases. The smoke tests of CALLIOPE and atmodeller repeat a solve near the threshold at constant element masses.

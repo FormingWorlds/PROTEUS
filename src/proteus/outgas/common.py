@@ -75,15 +75,15 @@ def solve_threshold(hf_row: dict, element: str, threshold: float, skip: tuple = 
 
     An element of the last solve leaves at ``threshold``, the
     :func:`proteus.escape.common.mass_threshold`. One without a gas in ``hf_row`` returns above
-    ``RETURN_FACTOR`` times it. The threshold of a thin atmosphere is a share f = 1e-3 of the
-    atmosphere mass, which the returning element raises, so a single limit would exclude it
-    again on the next step. The factor must be at least 1 / (1 - f r), with r the gas mass per
-    mass of the element: 23.8 at most, for H, C, N and S together.
+    ``RETURN_FACTOR`` times it beside an atmosphere heavier than ``threshold``. This threshold can
+    be a share f = 1e-3 of the atmosphere mass, which the element raises, so a single limit would
+    exclude it again on the next step. The factor must be at least 1 / (1 - f r), with r the gas
+    mass per mass of the element: 23.8 at most, for H, C, N and S together.
 
     Parameters
     ----------
     hf_row : dict
-        Row with the partial pressures ``{gas}_bar`` [bar] of the last solve.
+        Row with the ``{gas}_bar`` [bar] and ``M_atm`` [kg] of the last solve.
     element : str
         H, C, N, S or O.
     threshold : float
@@ -98,7 +98,8 @@ def solve_threshold(hf_row: dict, element: str, threshold: float, skip: tuple = 
     """
     gases = [s for s, atoms in VOLATILE_ELEMENT_STOICH.items() if element in atoms]
     present = any(hf_row.get(f'{s}_bar', 0.0) != 0.0 for s in gases if s not in skip)
-    return threshold if present else RETURN_FACTOR * threshold
+    thin = hf_row.get('M_atm', math.nan) <= threshold  # too light to set the threshold
+    return threshold if present or thin else RETURN_FACTOR * threshold
 
 
 class OxygenTraceSpent(Exception):

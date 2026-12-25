@@ -308,9 +308,6 @@ def calc_surface_pressures_atmodeller(
     limits = dict.fromkeys(constrained_elements, threshold)
     if not initial:
         limits = {e: solve_threshold(hf_row, e, threshold) for e in constrained_elements}
-        if not nobles and all(totals[e] <= limits[e] for e in limits):
-            # The desiccation check reads the threshold itself, and no gas is left for escape.
-            limits = dict.fromkeys(limits, threshold)
     others = any(totals[e] > limits[e] for e in ('H', 'C', 'N', 'S'))
     limits['O'] = o_min = element_mass_threshold(
         config, 'O', limits.get('O', threshold), initial=initial, others=others

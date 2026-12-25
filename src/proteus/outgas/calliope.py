@@ -265,7 +265,7 @@ PRIMARY_GASES = ('H2O', 'CO2', 'N2', 'S2')
 
 
 def absent_elements(hf_row: dict, target: dict, mass_thresh: float) -> set:
-    """H, C, N and S whose budget in ``target`` [kg] is below their ``solve_threshold``.
+    """H, C, N and S with at most their ``solve_threshold`` in ``target`` [kg].
 
     ``mass_thresh`` is the mass threshold [kg]. The gases of an element besides the
     ``PRIMARY_GASES`` show in ``hf_row`` whether the last solve took it.
@@ -273,7 +273,7 @@ def absent_elements(hf_row: dict, target: dict, mass_thresh: float) -> set:
     return {
         e
         for e in vol_element_list
-        if e != 'O' and target[e] < solve_threshold(hf_row, e, mass_thresh, skip=PRIMARY_GASES)
+        if e != 'O' and target[e] <= solve_threshold(hf_row, e, mass_thresh, skip=PRIMARY_GASES)
     }
 
 
