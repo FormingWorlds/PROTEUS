@@ -7019,17 +7019,17 @@ def test_dissolved_h2_of_calliope_resolves_a_wet_structure_only(species, module,
     enter the solve of a dry mantle, so there it starts none; every other case solves once."""
     config, hf_row, dirs = _composition_trigger_scenario(dry_mantle)
     config.outgas.module = module
-    hf_row.update(H2O_kg_liquid=3.0e21, H2_kg_liquid=3.0e21)
-    references = {'H2O': 1.0e-3, 'H2': 1.0e-3} | {species: 2.0e21 / 3.0e24}
-    hf_row.update({f'struct_ref_w_{s}_liquid': w for s, w in references.items()})
+    hf_row['H2_kg_liquid'] = hf_row['H2O_kg_liquid']
+    hf_row.update(struct_ref_w_H2O_liquid=1.0e-3, struct_ref_w_H2_liquid=1.0e-3)
+    hf_row[f'struct_ref_w_{species}_liquid'] = 2.0e21 / 3.0e24
     s, ns, cp = _solver_patches(side_effect=lambda *a, **k: (3.504e6, None))
     with s as solver, ns, cp:
         _update_from_refs(dirs, config, hf_row, _mock_interior_o(), 0.0, 3000.0, 0.5)
 
     skipped = species == 'H2' and module == 'calliope' and dry_mantle
     assert solver.call_count == int(not skipped)
-    solved = 2.0e21 / 3.0e24 if skipped else 1.0e-3  # the reference moves with a solve only
-    assert hf_row[f'struct_ref_w_{species}_liquid'] == pytest.approx(solved, rel=1e-12)
+    w_ref = 2.0e21 / 3.0e24 if skipped else 1.0e-3  # the reference moves with a solve only
+    assert hf_row[f'struct_ref_w_{species}_liquid'] == pytest.approx(w_ref, rel=1e-12)
 
 
 @pytest.mark.unit

@@ -3345,10 +3345,10 @@ def update_structure_from_interior(
         M_mantle = float(hf_row.get('M_mantle', 0.0))
         # A dry structure takes neither the volume nor the mass of the H2 of a CALLIOPE law
         dry = config.interior_struct.zalmoxis.dry_mantle
-        h2_counts = not (dry and config.outgas.module == 'calliope')
+        skip_h2 = dry and config.outgas.module == 'calliope'
         if M_mantle > 0:
             for species in _COMPOSITION_SENTINEL_SPECIES:
-                if species == 'H2' and not h2_counts:
+                if species == 'H2' and skip_h2:
                     continue
                 w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
                 w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
