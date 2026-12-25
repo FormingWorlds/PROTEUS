@@ -29,6 +29,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
+from proteus.interior_energetics.melting_guard import check_resumed_limits, check_solver
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
@@ -1344,6 +1345,7 @@ class Proteus:
                 and self.config.interior_energetics.module == 'aragog'
             ):
                 self._resync_zalmoxis_mesh()
+            check_resumed_limits(self.directories, self.config)
 
         log.info(' ')
 
@@ -1482,6 +1484,8 @@ class Proteus:
                 write_data=is_snapshot,
                 save_history_on_error=pending_record is None,
             )
+            solver = self.interior_o.aragog_solver
+            check_solver(self.directories, self.hf_row, self.config, solver)
             self.interior_o.dt_hysteresis_remaining = self.interior_o.dt_hysteresis_next
             self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:

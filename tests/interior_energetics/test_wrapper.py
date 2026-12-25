@@ -4354,11 +4354,12 @@ def _configured_melting_curve(tmp_path, monkeypatch):
     liq.write_text('# liquidus\n')
     monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name: (sol, liq))
     calls = []
-    monkeypatch.setattr(
-        wrapper_mod,
-        '_override_melting_curves_from_pt',
-        lambda eos_dir, sol_pt, liq_pt, label_prefix: calls.append((eos_dir, sol_pt, liq_pt)),
-    )
+
+    def override(eos_dir, sol_pt, liq_pt, label_prefix, name):
+        assert name == 'Monteux-600'
+        calls.append((eos_dir, sol_pt, liq_pt))
+
+    monkeypatch.setattr(wrapper_mod, '_override_melting_curves_from_pt', override)
     return calls, str(sol), str(liq)
 
 
@@ -5118,6 +5119,7 @@ def test_failed_solver_preserves_last_growth_limit(module, abort):
         prevent_warming=False, module=module
     ).interior_energetics
     config.atmos_clim = MagicMock(module='agni')
+    config.interior_struct = MagicMock(module='zalmoxis')
     history = _make_hf_all()
     _, row = _make_run_interior_state()
     row.update(history.iloc[-1].to_dict())
@@ -6277,6 +6279,28 @@ def test_provide_spider_eos_tables_spider_submodule_fallback(tmp_path, monkeypat
     assert dirs['spider_eos_dir'] == str(target)
     assert dirs['spider_solidus_ps'] == str(target / 'solidus_P-S.dat')
     # The configured curves replace the copied bundle curves.
+    assert calls == [(str(target), sol_pt, liq_pt)]
+
+
+@pytest.mark.unit
+def test_provide_spider_eos_tables_derives_the_curves_of_the_fwl_data_tables(
+    tmp_path, monkeypatch
+):
+    """The configured curves replace those of the FWL_DATA set in the run folder."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics.wrapper import _provide_spider_eos_tables
+    from proteus.utils import data as data_mod
+
+    fwl = tmp_path / 'fwl_eos'
+    _write_complete_ps_eos_dir(str(fwl))
+    monkeypatch.setattr(data_mod, 'resolve_lookup_table_dir', lambda: fwl)
+    calls, sol_pt, liq_pt = _configured_melting_curve(tmp_path, monkeypatch)
+    config = SimpleNamespace(interior_struct=SimpleNamespace(melting_dir='Monteux-600'))
+    dirs = {}
+    _provide_spider_eos_tables(config, str(tmp_path), dirs)
+    target = tmp_path / 'data' / 'spider_eos'
+    assert dirs['spider_eos_dir'] == str(target)
     assert calls == [(str(target), sol_pt, liq_pt)]
 
 

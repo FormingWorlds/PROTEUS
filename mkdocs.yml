@@ -98,6 +98,7 @@ nav:
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
+          - Valid pressure range of the melting curves (melting_guard.py): Validation/interior_energetics/melting_guard.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Structure after a giant impact (impact_structure.py): Validation/interior_energetics/impact_structure.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
@@ -160,6 +161,7 @@ nav:
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
           - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md
+          - Melting-curve guard: Reference/api/interior_energetics_melting_guard.md
           - Escape:
               - Wrapper: Reference/api/escape_wrapper.md
               - Shared code: Reference/api/escape_common.md

@@ -7468,6 +7468,115 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert ReadStatus(tmp_path) == 25
 
 
+def _resumed_run_with_melting_curves(tmp_path, stored, energetics):
+    """A resumed run whose folder holds entropy curves with the range of the set ``stored``, valid
+    to 397 GPa, or without a range for None."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module=energetics)
+    p.config.interior_struct.melting_dir = 'my_set'
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    p.config.interior_energetics.const_properties = False
+    eos_dir = tmp_path / 'data' / 'spider_eos'
+    eos_dir.mkdir(parents=True)
+    if stored:
+        limits = '{"set": "%s", "valid_from": 0.0, "valid_to": 3.97e11, "reason": "edge"}'
+        (eos_dir / 'melting_curve_limits.json').write_text(limits % stored)
+    return p
+
+
+@pytest.mark.parametrize(
+    'stored, mantle, message',
+    [
+        (None, 'WolfBower2018:MgSiO3', "no pressure limits of the melting curves 'my_set'"),
+        (
+            'Monteux-600',
+            'WolfBower2018:MgSiO3',
+            "'Monteux-600', but melting_dir names 'my_set'",
+        ),
+        ('my_set', 'WolfBower2018:MgSiO3', None),
+        (None, 'PALEOS:MgSiO3', None),
+    ],
+)
+def test_resume_names_melting_curves_without_matching_limits(
+    tmp_path, caplog, stored, mantle, message
+):
+    """A resumed run warns once when its folder holds no pressure limits for the curves it
+    reads, or those of another set; a PALEOS mantle reads no melting_dir and gives no warning."""
+    p = _resumed_run_with_melting_curves(tmp_path, stored, 'spider')
+    p.config.interior_struct.zalmoxis.mantle_eos = mantle
+    with caplog.at_level('WARNING'):
+        _run_resumed_loop_until_stop(
+            p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
+        )
+    found = [r.getMessage() for r in caplog.records if r.name.endswith('melting_guard')]
+    assert len(found) == (message is not None)
+    assert message is None or message in found[0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('stored', ['my_set', 'other'])
+@pytest.mark.parametrize('structure', ['dummy', 'zalmoxis'])
+@pytest.mark.parametrize('energetics', ['spider', 'aragog'])
+@pytest.mark.parametrize('P_gpa, stops', [(398.0, True), (390.0, False)])
+def test_the_loop_checks_the_pressure_of_the_solver_after_its_step(
+    tmp_path, stored, structure, energetics, P_gpa, stops
+):
+    """The pressure that a step used, first known after it, is compared with the range stored in
+    the run folder, also when melting_dir names another set."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+
+    p = _resumed_run_with_melting_curves(tmp_path, stored, energetics)
+    p.config.interior_struct.module = structure
+
+    def step(dirs, config, hf_all, hf_row, interior_o, **kwargs):
+        solver = MagicMock(_P_basic_flat=np.array([P_gpa * 1e9, 0.0]))
+        interior_o.aragog_solver = solver if energetics == 'aragog' else None
+        hf_row['P_cmb'] = 300e9 if energetics == 'aragog' else P_gpa * 1e9
+
+    atmosphere = MagicMock(side_effect=_StopAfterAtmosphereCall)
+    error = pytest.raises(MeltingCurveRangeError, match=f"'{stored}'.*reaches 398 GPa")
+    with (
+        patch.object(type(p), '_resync_zalmoxis_mesh'),
+        error if stops else nullcontext(),
+    ):
+        _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), step, atmosphere)
+    assert atmosphere.call_count == int(not stops)
+    assert p.directories['spider_eos_dir'] == str(tmp_path / 'data' / 'spider_eos')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'energetics, mesh_gpa, stops',
+    [('spider', 398.0, True), ('spider', 390.0, False), ('aragog', 398.0, False)],
+)
+def test_resume_checks_the_mesh_file_that_spider_takes(tmp_path, energetics, mesh_gpa, stops):
+    """A solve that fails keeps the row (390 GPa) of the last step, so the pressure of the mesh
+    file is known only from the file. Aragog does not read this file on the Zalmoxis structure."""
+    from proteus.interior_energetics.melting_guard import MeltingCurveRangeError
+    from proteus.interior_struct.zalmoxis import write_spider_mesh_file
+
+    p = _resumed_run_with_melting_curves(tmp_path, 'my_set', energetics)
+    p.config.interior_struct.module = 'zalmoxis'
+    P = np.array([mesh_gpa, 200.0, 1.0e-4]) * 1e9
+    write_spider_mesh_file(
+        str(tmp_path), np.array([4.0e6, 5.5e6, 7.0e6]), P, np.full(3, 5e3), np.full(3, 15.0), 5
+    )
+    hf_all = _make_resume_checkpoint_df()
+    hf_all['P_cmb'] = 390.0e9
+
+    def failed_solve(dirs, config, hf_all, hf_row, interior_o, **kwargs):
+        interior_o.aragog_solver = None
+
+    step = MagicMock(side_effect=failed_solve)
+    error = pytest.raises(MeltingCurveRangeError, match='reaches 398 GPa')
+    with (
+        patch.object(type(p), '_resync_zalmoxis_mesh'),
+        error if stops else nullcontext(),
+    ):
+        _run_resumed_loop_until_stop(p, hf_all, step, _StopAfterAtmosphereCall)
+    assert step.call_count == int(not stops)
+    assert bool(p.directories.get('spider_mesh')) == (energetics == 'spider')
+
+
 def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
     """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
     escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call (with
