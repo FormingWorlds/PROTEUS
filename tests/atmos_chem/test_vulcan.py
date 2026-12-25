@@ -1665,20 +1665,20 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
 @pytest.mark.parametrize(
     'atom_loss, options, named',
     [
-        ({'H': -0.5, 'O': -0.02, 'C': 0.009}, {}, ['H atoms by -50.0 %', 'O atoms by -2.0 %']),
-        ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C atoms by 2.0 %']),
-        ({'H': 0.009, 'O': 0.0, 'C': -0.009}, {}, []),
-        ({'H': -0.02, 'C': 0.0}, {}, ['H atoms by -2.0 %']),
-        ({'H': 0.0, 'O': -0.02}, {'fix_surf': True}, ['O atoms by -2.0 %']),
-        ({'H': 0.0, 'O': -0.02}, {'use_condense': True}, ['O atoms by -2.0 %']),
+        (
+            {'H': -0.5, 'O': 0.01, 'C': 0.02, 'N': -0.01, 'S': np.nan},
+            {},
+            ['H atoms by -50.0 %', 'C atoms by 2.0 %', 'S atoms by nan %'],
+        ),
+        ({'H': 0, 'O': -0.02}, {'fix_surf': True, 'use_condense': True}, ['O atoms by -2.0 %']),
         (None, {}, []),
     ],
-    ids=['loss', 'gain', 'small', 'no-oxygen', 'fixed-surface', 'condensing', 'not-recorded'],
+    ids=['closed-column', 'open-column', 'not-recorded'],
 )
 def test_run_vulcan_warns_when_the_error_of_the_steps_changes_the_atoms(
     tmp_path, monkeypatch, caplog, atom_loss, options, named
 ):
-    """`atom_loss` holds the error of the steps alone, so 1 % of an element is a warning in any column."""
+    """More than 1 % of an element is a warning in any column: fluxes and clouds are no loss."""
     config = _make_mock_config()
     config.atmos_chem.vulcan.make_funs = False
     _write_network(tmp_path, monkeypatch, 'CHO_photo_network.txt', _NETWORK_WITH_CONDENSATION)
@@ -1692,7 +1692,7 @@ def test_run_vulcan_warns_when_the_error_of_the_steps_changes_the_atoms(
             solver=_netcdf_solver(atom_loss=atom_loss),
         )
     assert result is True
-    assert re.findall(r'[A-Z][a-z]? atoms by -?[\d.]+ %', caplog.text) == named
+    assert re.findall(r'[A-Z][a-z]? atoms by \S+ %', caplog.text) == named
     csv = tmp_path / 'offchem' / 'vulcan_700p000.csv'
     assert csv.is_file()
     assert not pd.read_csv(csv, sep=r'\s+').empty
