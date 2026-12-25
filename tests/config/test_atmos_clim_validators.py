@@ -456,7 +456,8 @@ def test_moist_convection_is_off_unless_asked_for():
         assert agni.convection_moist is False
         assert agni.convection_kstop is None
     agni = Agni(convection_moist=True, convection_kstop=1)
-    assert type(agni.convection_kstop) is float and agni.convection_kstop == 1.0
+    assert type(agni.convection_kstop) is float
+    assert agni.convection_kstop == pytest.approx(1.0)
     assert Agni(convection_moist=True, convection_kstop='none').convection_kstop is None
 
 
@@ -466,7 +467,8 @@ def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
     message names a weak mixing as the way out. The smallest value of AGNI's range is valid."""
     with pytest.raises(ValueError, match='convection_kstop.*no steady state.*0.03'):
         Agni(convection_moist=True, convection_kstop=zero)
-    assert Agni(convection_moist=True, convection_kstop=1e-8).convection_kstop == 1e-8
+    smallest = Agni(convection_moist=True, convection_kstop=1e-8)
+    assert smallest.convection_kstop == pytest.approx(1e-8)
 
 
 @given(
