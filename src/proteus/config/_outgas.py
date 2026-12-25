@@ -488,6 +488,12 @@ class Outgas:
         Absolute tolerance of the equilibrium solvers: CALLIOPE takes it as
         `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy
         module.
+    spherical_mass: bool
+        Whether the gas mass per surface pressure is that of the hydrostatic shell of the last
+        AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer.
+        A shell holds more gas than a flat layer at the same pressure, so `true` lowers the
+        surface pressure of extended atmospheres. Used with `atmos_clim.module = 'agni'`;
+        atmodeller keeps a flat layer.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.
         Choices: 'none' (off), 'front' (F_tl from the drainage of melt
@@ -588,6 +594,9 @@ class Outgas:
 
     # Condensed mass removed from the chemistry once formed, so it cannot re-vapourise
     prevent_desaturation: bool = field(default=False)
+
+    # Gas mass of the shell that AGNI solves, not of a flat layer
+    spherical_mass: bool = field(default=True)
 
     # Solid-phase volatile trapping, run before and apart from the chemistry solve,
     # so it sits beside T_floor rather than under [outgas.calliope]. The default

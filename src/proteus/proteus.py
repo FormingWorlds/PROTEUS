@@ -813,6 +813,7 @@ class Proteus:
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
+        from proteus.outgas.mass_factor import log_mass_rule, update_mass_factor
         from proteus.outgas.trapping import run_trapping
 
         #    outgassing
@@ -914,6 +915,7 @@ class Proteus:
         warn_tidal_rheology(self.config)
         warn_continuum_off(self.config)
         warn_janus_bands(self.config)
+        log_mass_rule(self.config)
         PrintHalfSeparator()
 
         # Count iterations
@@ -1578,6 +1580,7 @@ class Proteus:
             ############### OUTGASSING
             PrintHalfSeparator()
             _t0_outgas = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
+            update_mass_factor(self.config, self.hf_row, initial=self.init_stage)
 
             # Recalculate mass targets during init phase, since these will be adjusted
             #    depending on the true melt fraction and T_magma found by SPIDER at runtime.

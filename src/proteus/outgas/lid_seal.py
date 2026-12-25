@@ -58,6 +58,7 @@ from scipy.optimize import brentq
 
 from proteus.outgas.burial_ledger import build_ledger, ledger_total
 from proteus.outgas.common import element_masses_from_species, set_element_ratios
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.constants import (
     gas_list,
     noble_gases,
@@ -340,7 +341,10 @@ def add_crystals(hf_row: dict, hf_all) -> None:
 
 
 def _pressures(kg: dict, mol: dict, gravity: float, r_int: float) -> tuple[dict, dict, float]:
-    """Mixing ratios [1], partial pressures [bar] and P_surf = M_atm g / A [bar], A = 4 pi R^2."""
+    """Mixing ratios [1], partial pressures [bar] and P_surf = M_atm g / A [bar], A = 4 pi R^2.
+
+    ``gravity`` is the one of :func:`~proteus.outgas.mass_factor.gas_gravity` [m s-2].
+    """
     area = 4.0 * np.pi * r_int**2
     m_atm, n_atm = sum(kg.values()), sum(mol.values())
     p_surf = m_atm * gravity / area * 1e-5
@@ -357,7 +361,7 @@ def _atmosphere(hf_row: dict) -> tuple[dict, dict]:
 def _refresh_atmosphere(hf_row: dict) -> None:
     """Partial pressures, mixing ratios, element ratios and column masses from the masses."""
     kg, mol = _atmosphere(hf_row)
-    vmr, bar, p_surf = _pressures(kg, mol, float(hf_row['gravity']), float(hf_row['R_int']))
+    vmr, bar, p_surf = _pressures(kg, mol, gas_gravity(hf_row), float(hf_row['R_int']))
     m_atm = sum(kg.values())
     n_atm = sum(mol.values())
     for s in gas_list:
@@ -449,7 +453,7 @@ def _floor_model(config: Config, hf_row: dict, per_kg: dict):
         )
     reservoir = reservoirs(config, hf_row)[0]
     kg0, mol0 = _atmosphere(hf_row)
-    gravity, r_int = float(hf_row['gravity']), float(hf_row['R_int'])
+    gravity, r_int = gas_gravity(hf_row), float(hf_row['R_int'])
 
     def floor_of(leak: dict, s: str) -> float:
         kg = {g: m + leak.get(g, 0.0) for g, m in kg0.items()}

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.outgas.common import expected_keys
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.constants import element_list, gas_list
 from proteus.utils.helper import eval_gas_mmw
 
@@ -119,7 +120,7 @@ def calc_surface_pressures_dummy(dirs: dict, config: Config, hf_row: dict, *, in
         hf_row[f'{species}_mol_solid'] = 0.0
 
         # Partial pressure: P = m*g / A
-        p_bar = kg_atm * gravity / area * 1e-5  # Pa -> bar
+        p_bar = kg_atm * gas_gravity(hf_row) / area * 1e-5  # Pa -> bar
         hf_row[f'{species}_bar'] = p_bar
         P_total += p_bar
 

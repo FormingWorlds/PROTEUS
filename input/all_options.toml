@@ -646,6 +646,7 @@ config_version = "3.4"
     solver_rtol               = 1e-4         # relative mass/equilibrium tolerance
     solver_atol               = 1e-6         # absolute mass/equilibrium tolerance
     prevent_desaturation      = false        # true: condensates never re-vapourise, so a condensed layer only grows (its activity can still fall below 1); holds nothing unless atmodeller forms condensates (include_condensates)
+    spherical_mass            = true         # true: gas mass per surface pressure of the hydrostatic shell of the last AGNI column; false: of a flat layer
 
     # Solid-phase volatile trapping during mantle crystallisation
     trap_mode                 = "none"       # none | front | layers (needs interior_energetics.module = "aragog")

@@ -3854,7 +3854,8 @@
         }
       ],
       "consumers": [
-        "atmos_clim"
+        "atmos_clim",
+        "outgas"
       ],
       "consumers_possible": []
     },
@@ -3870,7 +3871,26 @@
           "condition": "atmos_clim.module = \"agni\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_used",
+      "unit": "1",
+      "description": "mass factor in the pressures of this row, from the column of the row before",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -4008,6 +4028,10 @@
       "producers": [
         {
           "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
           "condition": "always"
         },
         {
@@ -31655,6 +31679,18 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/mass_factor.py",
+      "kind": "write",
+      "reason": "dynamic key key",
+      "function": "update_mass_factor"
+    },
+    {
+      "file": "src/proteus/outgas/mass_factor.py",
+      "kind": "read",
+      "reason": "dynamic key key",
+      "function": "update_mass_factor"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

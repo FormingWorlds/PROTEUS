@@ -18,6 +18,7 @@ from calliope.oxygen_fugacity import OxygenFugacity
 
 # Local packages and paths
 # sys.path.insert(1,'lavatmos_dir')
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.constants import (
     const_Nav,
     electron_molar_mass,
@@ -495,7 +496,7 @@ def run_vapourisation(dirs: dict, config: Config, hf_row: dict, first_iter: bool
     # New atmospheric mass from the hydrostatic relation
     area = 4.0 * np.pi * hf_row['R_int'] ** 2
     P_surf_new_Pa = new_atmos_abundances['Pbar'][0] * 1e5  # bar -> Pa
-    M_atmo_new = P_surf_new_Pa * area / hf_row['gravity']  # kg
+    M_atmo_new = P_surf_new_Pa * area / gas_gravity(hf_row)  # kg
 
     # Split the new total surface pressure into a volatile part (P_vol) and a
     # rock-vapour part (P_vap). P_vap is the excess of the LavAtmos+FastChem total

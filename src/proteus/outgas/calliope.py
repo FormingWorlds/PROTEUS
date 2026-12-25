@@ -20,6 +20,7 @@ from calliope.solve import (
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.outgas.fo2_start import call_fO2_source
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -66,7 +67,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
 
     # Planet properties
     solvevol_inp['M_mantle'] = hf_row['M_mantle']
-    solvevol_inp['gravity'] = hf_row['gravity']
+    solvevol_inp['gravity'] = gas_gravity(hf_row)  # its only use is gas mass to pressure
     solvevol_inp['radius'] = hf_row['R_int']
 
     # Mantle melt fraction

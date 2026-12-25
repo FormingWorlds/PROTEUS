@@ -23,6 +23,7 @@ import logging
 import math
 from typing import TYPE_CHECKING
 
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ def apply_binodal_h2(hf_row: dict, config: Config) -> None:
     # P_H2 = m_H2 * g / (4 * pi * R^2)
     area = 4.0 * math.pi * R_int**2
     if area > 0 and gravity > 0:
-        hf_row['H2_bar'] = H2_kg_atm_new * gravity / area / 1e5  # Pa -> bar
+        hf_row['H2_bar'] = H2_kg_atm_new * gas_gravity(hf_row) / area / 1e5  # Pa -> bar
     else:
         hf_row['H2_bar'] = 0.0
 

@@ -8285,6 +8285,22 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.spherical_mass",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether the gas mass per surface pressure is that of the hydrostatic shell of the last AGNI column (`atm_mass_factor` in the helpfile) or, with `false`, that of a flat layer. A shell holds more gas than a flat layer at the same pressure, so `true` lowers the surface pressure of extended atmospheres. Used with `atmos_clim.module = 'agni'`; atmodeller keeps a flat layer.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.trap_mode",
       "toml_section": "outgas",
       "class": "Outgas",
