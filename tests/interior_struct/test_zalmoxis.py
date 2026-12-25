@@ -4900,7 +4900,7 @@ def _generate_tables_stubbed(
         eos_file=str(eos),
         solid_eos=phases[0],
         liquid_eos=phases[1],
-        brg_entropy=zmod.selected_brg_entropy(),
+        brg_entropy=zmod.selected_brg_entropy() if zmod.paleos_overlay() else None,
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -5446,9 +5446,63 @@ def test_partial_masks_leave_shared_cache_empty(tmp_path, monkeypatch, missing):
     assert not list(directory.iterdir())
 
 
+@pytest.mark.parametrize('resume', [False, True])
+def test_a_reader_does_not_take_a_set_whose_replacement_has_begun(
+    tmp_path, monkeypatch, resume
+):
+    """While a reader looks at the files of a shared set, a writer removes the key and starts to
+    replace them. The reader looks at the key after the files, so it does not take the mixture."""
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    first, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    directory = Path(first['eos_dir'])
+    _seed_tables(directory, key)
+    look, looks = zmod._missing_phase_masks, []
+
+    def writer_begins(folder):
+        """The state of the files at the look, and then the start of the replacement."""
+        missing = look(folder)
+        if not looks:
+            (directory / '.cache_info.txt').unlink()
+            (directory / 'solidus_P-S.dat').write_text('WRITER')
+        looks.append(folder)
+        return missing
+
+    monkeypatch.setattr(zmod, '_missing_phase_masks', writer_begins)
+    _, bounds, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+    bounds.assert_called_once()
+    assert looks[0] == str(directory)
+    assert {f.read_text() for f in directory.glob('*.dat')} == {'NEW'}
+
+
+@pytest.mark.parametrize('error', ['ENOENT', 'ESTALE'])
+def test_a_key_that_goes_while_it_is_read_counts_as_no_key(tmp_path, monkeypatch, error):
+    """On a network file system a key that a writer replaces can give a stale file handle: the
+    reader sees no key, as for a key that is gone."""
+    import errno
+    import os
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    (tmp_path / '.cache_info.txt').write_text('KEY')
+    assert zmod._stored_ps_key(str(tmp_path)) == 'KEY'
+
+    def read_text(self):
+        """Fail as a read of a replaced file does."""
+        code = getattr(errno, error)
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(Path, 'read_text', read_text)
+    assert zmod._stored_ps_key(str(tmp_path)) is None
+
+
 def test_interrupted_shared_publication_leaves_no_key(tmp_path, monkeypatch):
     """A job that ends while it replaces an incomplete shared set leaves a mixture without a
-    key: no resume takes it, and the next run builds the whole set again."""
+    key: a run that asks for its tables does not take it, and builds the whole set again."""
     from pathlib import Path
 
     from proteus.interior_struct import zalmoxis as zmod

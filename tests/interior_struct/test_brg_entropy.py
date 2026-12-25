@@ -246,15 +246,19 @@ def test_resume_keeps_the_shift_of_its_tables(tmp_path, overlay, config_option, 
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('masks', [True, False])
 @pytest.mark.parametrize('kept, other', [('debye893', 'paleos'), ('paleos', 'debye893')])
 def test_kept_tables_set_the_entropy_also_for_another_mantle_eos(
-    tmp_path, overlay, kept, other
+    tmp_path, overlay, kept, other, masks
 ):
-    """A resumed run reads its PALEOS tables also when the config now names another mantle EOS:
-    it keeps their entropy, and tables of the other entropy stop it."""
+    """A resumed run reads its PALEOS tables, with or without phase masks, also when the config
+    now names another mantle EOS: it keeps their entropy, and tables of the other entropy stop
+    it."""
     run_eos, shared = tmp_path / 'data' / 'spider_eos', tmp_path / 'shared'
     _seed_tables(run_eos, _key(kept))
     _seed_tables(shared, _key(other, p_max=3.8e11))
+    for name in () if masks else EOS_MASK_FILES:
+        (run_eos / name).unlink()
     config = _config(other, resume=True, eos='WolfBower2018:MgSiO3')
     assert brg.select_brg_entropy(config, str(tmp_path)) == kept == overlay.get_brg_entropy()
     brg.check_table_brg_entropy(str(run_eos))
@@ -324,21 +328,24 @@ def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, r
     assert overlay.calls == [] and caplog.text == ''
 
 
+@pytest.mark.parametrize('held, other', [('paleos', 'debye893'), ('debye893', 'paleos')])
 def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
-    tmp_path, monkeypatch, overlay, caplog
+    tmp_path, monkeypatch, overlay, caplog, held, other
 ):
-    """A run made before the phase masks has the 12 tables and a key without an entropy. Its
-    resume warns, builds the set again, and keeps the entropy of the files, also when the
-    config names the other one."""
+    """Tables without the 2 phase masks still tell a resume the entropy of the run, also when
+    the config and the run record name the other one. When the run asks for its tables, it
+    warns and builds the set again with this entropy."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
-    _seed_tables(run_eos, _key('paleos'))
+    _seed_tables(run_eos, _key(held))
+    _write_record(tmp_path / 'run', f'brg_entropy = "{other}"')
     for name in EOS_MASK_FILES:
         (run_eos / name).unlink()
     assert zmod.restored_ps_tables(str(tmp_path / 'run')) == str(run_eos)
     used = []
     with caplog.at_level(logging.WARNING, logger=LOGGER):
-        chosen = brg.select_brg_entropy(_config('debye893', resume=True), str(tmp_path / 'run'))
+        chosen = brg.select_brg_entropy(_config(other, resume=True), str(tmp_path / 'run'))
+        brg.check_table_brg_entropy(str(run_eos))
         _, bounds, _, key = _generate_tables_stubbed(
             tmp_path,
             monkeypatch,
@@ -346,8 +353,8 @@ def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
             on_build=lambda: used.append(overlay.get_brg_entropy()),
         )
     bounds.assert_called_once()
-    assert (chosen, used) == ('paleos', ['paleos'])
-    assert '_brg=paleos_' in key and (run_eos / '.cache_info.txt').read_text() == key
+    assert (chosen, used) == (held, [held])
+    assert f'_brg={held}_' in key and (run_eos / '.cache_info.txt').read_text() == key
     assert all((run_eos / name).read_text() == 'NEW' for name in EOS_MASK_FILES)
     assert caplog.text.count('missing validity mask') == 1
 
