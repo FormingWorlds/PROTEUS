@@ -2127,13 +2127,14 @@ def test_run_spider_all_attempts_fail():
 def _entropy_refusal_env(
     tmp_path, *, solid=(1000.0, 2400.0), melt=(1500.0, 3000.0), start='100.json'
 ):
-    """Directories with P-S density tables of 3 pressures, a config and a start snapshot."""
+    """Directories with P-S tables of 2 pressures and 3 entropies, a config, a start snapshot."""
     eos_dir, data_dir = tmp_path / 'tables', tmp_path / 'data'
     eos_dir.mkdir(parents=True)
     data_dir.mkdir()
     for phase, limits in (('solid', solid), ('melt', melt)):
-        rows = '\n'.join(f'{x} {S / 2993.0:.17g} 1.0' for S in limits for x in (0.0, 0.5, 1.0))
-        header = '# 5 3 2\n#\n#\n#\n# 1.0 2993.0 1.0\n'
+        entropies = (limits[0], 2000.0, limits[1])
+        rows = '\n'.join(f'{x} {S / 2993.0:.17g} 1.0' for S in entropies for x in (0.0, 1.0))
+        header = '# 5 2 3\n#\n#\n#\n# 1.0 2993.0 1.0\n'
         (eos_dir / f'density_{phase}.dat').write_text(header + rows + '\n')
     _write_entropy_snapshot(data_dir / start)
     dirs = {
@@ -2209,7 +2210,9 @@ def test_run_spider_retries_a_state_outside_the_entropy_tables(
 def test_run_spider_retries_a_failed_attempt_from_the_start_state(tmp_path):
     """A failed SPIDER call leaves no file, and its error does not repeat an earlier refusal."""
     dirs, config = _entropy_refusal_env(tmp_path)
-    content = Path(dirs['output/data'], '100.json').read_text()
+    data_dir = Path(dirs['output/data'])
+    _write_entropy_snapshot(data_dir / '90.json', [2700.0] * 11)
+    content = {f.name: f.read_text() for f in data_dir.iterdir()}
     # The last state of the list writes over the start file
     states = [
         ('120.json', [-4911.0] * 11, None),
@@ -2219,9 +2222,9 @@ def test_run_spider_retries_a_failed_attempt_from_the_start_state(tmp_path):
 
     error, found = _run_spider_with_states(dirs, config, states)
 
-    assert found == [{'100.json': content}] * 8
-    assert Path(dirs['output/data'], '100.json').read_text() == content
-    assert {f.name for f in Path(dirs['output/data']).iterdir()} == {'100.json'}
+    assert found == [content] * 8
+    assert {f.name: f.read_text() for f in data_dir.iterdir()} == content
+    assert set(content) == {'90.json', '100.json'}
     assert 'made 8 attempts' in str(error)
     assert 'entropy' not in str(error)
 
