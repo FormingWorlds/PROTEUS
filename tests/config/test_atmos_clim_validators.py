@@ -46,6 +46,8 @@ def _make_agni_instance(**kwargs):
     agni_defaults = {
         'psurf_thresh': 1.0,
         'solve_energy': True,
+        'convection_moist': False,
+        'convection_kstop': None,
         'latent_heat': False,
         'rainout': True,
         'spectral_file': None,

@@ -161,6 +161,27 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         )
 
 
+def _check_moist_convection(agni):
+    """Refuse moist convection with options that contradict it, and a coefficient without it."""
+    if not agni.convection_moist:
+        if agni.convection_kstop is not None:
+            raise ValueError(
+                '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
+            )
+        return
+    needs = {
+        'convection = true': agni.convection,
+        'rainout = true': agni.rainout,
+        'latent_heat = false': not agni.latent_heat,
+        'mlt_criterion = "s"': agni.mlt_criterion == 's',
+    }
+    missing = [option for option, met in needs.items() if not met]
+    if missing:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
+        )
+
+
 def valid_agni(instance, attribute, value):
     """Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."""
     if instance.module != 'agni':
@@ -186,6 +207,8 @@ def valid_agni(instance, attribute, value):
         raise ValueError(
             '`atmos_clim.agni`: Must set `rainout=true` if setting `latent_heat=true`'
         )
+
+    _check_moist_convection(instance.agni)
 
     # set spectral files?
     if instance.agni.spectral_file is not None:
@@ -222,28 +245,15 @@ def valid_agni(instance, attribute, value):
 
 
 def _moist_convection_valid(instance, attribute, value):
-    """A bool, and with true only the options that AGNI can combine with moist convection."""
+    """`convection_moist` is true or false."""
     if type(value) is not bool:
         raise ValueError(
             f'`atmos_clim.agni.convection_moist` must be true or false, got {value!r}'
         )
-    if not value:
-        return
-    needs = {
-        'convection = true': instance.convection,
-        'rainout = true': instance.rainout,
-        'latent_heat = false': not instance.latent_heat,
-        'mlt_criterion = "s"': instance.mlt_criterion == 's',
-    }
-    missing = [option for option, is_set in needs.items() if not is_set]
-    if missing:
-        raise ValueError(
-            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
-        )
 
 
 def _kstop_valid(instance, attribute, value):
-    """None, or a mixing coefficient [m2/s] in AGNI's range above 0, with moist convection."""
+    """`convection_kstop` is 'none' or a number from 1e-8 to 1e8 m2/s. Zero is refused."""
     if value is None:
         return
     low, high = KSTOP_RANGE
@@ -257,10 +267,6 @@ def _kstop_valid(instance, attribute, value):
         raise ValueError(
             f'`atmos_clim.agni.convection_kstop` must be "none" or a number from {low:g} to '
             f'{high:g} m2/s, got {value!r}'
-        )
-    if not instance.convection_moist:
-        raise ValueError(
-            '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
         )
 
 

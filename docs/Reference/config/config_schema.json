@@ -14136,31 +14136,6 @@
       "doc": "Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."
     },
     {
-      "validator": "_kstop_valid",
-      "module": "_atmos_clim.py",
-      "attached_to": [
-        "atmos_clim.agni.convection_kstop"
-      ],
-      "touches": [
-        "convection_moist"
-      ],
-      "doc": "None, or a mixing coefficient [m2/s] in AGNI's range above 0, with moist convection."
-    },
-    {
-      "validator": "_moist_convection_valid",
-      "module": "_atmos_clim.py",
-      "attached_to": [
-        "atmos_clim.agni.convection_moist"
-      ],
-      "touches": [
-        "convection",
-        "latent_heat",
-        "mlt_criterion",
-        "rainout"
-      ],
-      "doc": "A bool, and with true only the options that AGNI can combine with moist convection."
-    },
-    {
       "validator": "valid_aerosols_enabled",
       "module": "_atmos_clim.py",
       "attached_to": [
