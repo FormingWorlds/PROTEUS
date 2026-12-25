@@ -8907,7 +8907,7 @@
         "basalt_gilmore26"
       ],
       "bounds": null,
-      "description": "Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25' rests on basalt melt at about 1673 K and does not change with temperature. 'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to 10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer, solubility = true and include_H2 = true, and is refused with outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.",
+      "description": "Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25' rests on basalt melt at about 1673 K and does not change with temperature. 'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to 10 GPa; hotter melt dissolves more. In a CALLIOPE run a law needs CALLIOPE 26.12.23 or newer, solubility = true and include_H2 = true, and is refused with outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 1,
@@ -14390,19 +14390,7 @@
       "doc": "Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog."
     },
     {
-      "validator": "h2_law_warns_with_another_module",
-      "module": "_config.py",
-      "attached_to": [
-        "outgas"
-      ],
-      "touches": [
-        "outgas.calliope.solubility_H2",
-        "outgas.module"
-      ],
-      "doc": "Warning only: an H2 law of CALLIOPE does not act with another outgassing module."
-    },
-    {
-      "validator": "h2_law_warns_without_h2_volume",
+      "validator": "h2_law_warnings",
       "module": "_config.py",
       "attached_to": [
         "outgas"
@@ -14412,7 +14400,7 @@
         "outgas.calliope.solubility_H2",
         "outgas.module"
       ],
-      "doc": "Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density."
+      "doc": "Warnings only: where an H2 law of CALLIOPE has no effect, and where its H2 has no volume."
     },
     {
       "validator": "instmethod_dummy",
@@ -14991,6 +14979,17 @@
         "delta_close"
       ],
       "doc": "outgas.lid_seal.delta_open [m]: None, or a thickness in (0, delta_close]."
+    },
+    {
+      "validator": "_h2_law_acts",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.calliope"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "Refuse an H2 law that cannot act in a CALLIOPE run: no solubility or no H2 in the gas."
     },
     {
       "validator": "_phi_open",

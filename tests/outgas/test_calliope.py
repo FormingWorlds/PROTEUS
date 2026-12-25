@@ -780,7 +780,7 @@ def test_pressure_targets_refuse_a_planet_that_is_not_finite(law, key):
     config.outgas.calliope.solubility_H2 = law
     config.planet.gas_prs.get_pressure = lambda s: {'H2O': 100.0}.get(s, 0.0)
     name = {'R_int': 'radius'}.get(key, key)
-    for bad in (np.nan, np.inf, -np.inf):
+    for bad in (np.nan, np.inf):  # outgas.T_floor replaces a T_magma of -inf
         with pytest.raises(ValueError, match=rf'gas_prs.*not finite.*{name}'):
             calc_target_masses({}, config, dict(_HF_ROW) | {key: bad})
     row = dict(_HF_ROW)

@@ -233,7 +233,7 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
     """1 warning where a wet Zalmoxis mantle gets H2 of a CALLIOPE law, none elsewhere."""
     from types import SimpleNamespace
 
-    from proteus.config._config import h2_law_warns_without_h2_volume
+    from proteus.config._config import h2_law_warnings
     from proteus.config._outgas import Calliope
 
     inst = SimpleNamespace(
@@ -243,8 +243,9 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
         ),
     )
     with caplog.at_level('WARNING'):
-        assert h2_law_warns_without_h2_volume(inst, None, None) is None
-    assert [law in r.getMessage() for r in caplog.records] == [True] * warns
+        assert h2_law_warnings(inst, None, None) is None
+    told = [m for m in caplog.messages if 'density of the silicate' in m]
+    assert [law in m for m in told] == [True] * warns
 
 
 @pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])

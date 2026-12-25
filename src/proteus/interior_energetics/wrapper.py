@@ -3340,15 +3340,14 @@ def update_structure_from_interior(
     # Composition change: check dissolved volatile fractions.
     # When the binodal or CALLIOPE changes how much H2/H2O is dissolved,
     # the mantle density profile shifts, requiring a structure update.
-    comp_changed = False
+    comp_changed = volume_changed = False
     if not triggered:
         M_mantle = float(hf_row.get('M_mantle', 0.0))
-        # A dry structure takes neither the volume nor the mass of the H2 of a CALLIOPE law
-        dry = config.interior_struct.zalmoxis.dry_mantle
-        skip_h2 = dry and config.outgas.module == 'calliope'
         if M_mantle > 0:
             for species in _COMPOSITION_SENTINEL_SPECIES:
-                if species == 'H2' and skip_h2:
+                # The H2 of a CALLIOPE law has no volume in the structure, and in a dry one no mass
+                has_volume = species != 'H2' or config.outgas.module != 'calliope'
+                if config.interior_struct.zalmoxis.dry_mantle and not has_volume:
                     continue
                 w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
                 w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
@@ -3358,6 +3357,7 @@ def update_structure_from_interior(
                     if dw >= dw_threshold:
                         triggered = True
                         comp_changed = True
+                        volume_changed = has_volume
                         reason = f'd_w_{species}={dw:.3f} >= {dw_threshold}'
                         break
 
@@ -3550,19 +3550,19 @@ def update_structure_from_interior(
             or _Phi_now > last_Phi + _REINFLATE_PHI_ABS_TOL
         )
         # Composition escape for the wet mantle. When the firing trigger of
-        # this re-solve was a dissolved-composition change and the mantle EOS
-        # carries the dissolved volatiles (dry_mantle = false), a radius
+        # this re-solve was a change of a dissolved gas that the mantle EOS
+        # carries (dry_mantle = false, not the H2 of a CALLIOPE law), a radius
         # up-step under cooling is a physical signal: more volatiles in the
         # melt lower the mean mantle density while T_magma keeps falling.
         # Without this escape the reject path below would also consume the
         # composition sentinels, so the composition trigger could never
         # re-fire and the structure would stay composition-frozen for the
         # whole molten epoch. Inert for dry mantles by the short-circuit.
-        # Residual gap: comp_changed marks only the FIRING trigger, so a
+        # Residual gap: volume_changed marks only the FIRING trigger, so a
         # thermal trigger that fires on a step where composition also moved
         # still rejects under cooling; that narrows the escape, it does not
         # reopen the freeze.
-        _composition_driven = comp_changed and not config.interior_struct.zalmoxis.dry_mantle
+        _composition_driven = volume_changed and not config.interior_struct.zalmoxis.dry_mantle
         # Mass escape: the retained structure fails the mass anchor (its operator) against a larger
         # new target. Scalar up-step only; this escape never keeps a mesh beyond R_int.
         _M_retained = float(_saved_structure.get('M_int', 0.0) or 0.0)
