@@ -125,6 +125,33 @@ def test_cold_start_with_helium_is_identical_for_any_caller_rng_state(monkeypatc
     assert [k for k in c if c[k] != d[k]] == []
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+@pytest.mark.parametrize('gases', [('He',), noble_gases], ids=['He', 'all noble gases'])
+def test_a_noble_gas_that_is_on_with_no_mass_left_has_zero_pressure(gases, source):
+    """Noble gases with a positive config budget are all trapped or lost, so the solve sees
+    0 kg of them. Their pressure, mixing ratio and masses go to 0, and the volatiles get the
+    pressures of a planet without noble gases."""
+    on, off = _cold_start_config({gas: True for gas in gases}), _cold_start_config()
+    for gas in gases:
+        setattr(on.planet.elements, f'{gas}_budget', 3.0e16)
+    row = _surface_pressure_hf_row()
+    calc_surface_pressures({}, on, row)
+    assert min(row[f'{gas}_bar'] for gas in gases) > 0.0
+
+    row |= {'Time': 1.0e6, **{f'{gas}_kg_total': 0.0 for gas in noble_gases}}
+    on.planet.fO2_source = off.planet.fO2_source = source
+    without = dict(row)
+    calc_surface_pressures({}, on, row)
+    calc_surface_pressures({}, off, without)
+    columns = ('bar', 'vmr', 'kg_atm', 'kg_liquid', 'kg_total', 'mol_atm')
+    assert {row[f'{gas}_{c}'] for gas in gases for c in columns} == {0.0}
+    bars = {f'{s}_bar': without[f'{s}_bar'] for s in vol_list}
+    assert bars['CO2_bar'] > 1.0
+    assert {k: row[k] for k in bars} == pytest.approx(bars, rel=1e-4, abs=0.0)
+    assert row['P_surf'] == pytest.approx(sum(row[k] for k in bars), rel=1e-12)
+
+
 def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
     """A solve without a start from the root search that exhausts its attempts
     fails after the same sequence of random starts whatever state the caller's
@@ -213,30 +240,3 @@ def test_oxygen_budget_out_of_range_stops_after_one_solve(monkeypatch, tmp_path)
     assert limits == [cfg.outgas.calliope.nguess]
     assert (tmp_path / 'status').read_text().split()[0] == '27'
     assert row == before
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
-@pytest.mark.parametrize('gases', [('He',), noble_gases], ids=['He', 'all noble gases'])
-def test_a_noble_gas_that_is_on_with_no_mass_left_has_zero_pressure(gases, source):
-    """Noble gases with a positive config budget are all trapped or lost, so the solve sees
-    0 kg of them. Their columns go from the values of the step before to 0, and the volatiles
-    get the pressures of a planet without noble gases."""
-    on, off = _cold_start_config({gas: True for gas in gases}), _cold_start_config()
-    for gas in gases:
-        setattr(on.planet.elements, f'{gas}_budget', 3.0e16)
-    row = _surface_pressure_hf_row()
-    calc_surface_pressures({}, on, row)
-    assert min(row[f'{gas}_bar'] for gas in gases) > 0.0
-
-    row |= {'Time': 1.0e6, **{f'{gas}_kg_total': 0.0 for gas in noble_gases}}
-    on.planet.fO2_source = off.planet.fO2_source = source
-    without = dict(row)
-    calc_surface_pressures({}, on, row)
-    calc_surface_pressures({}, off, without)
-    columns = ('bar', 'vmr', 'kg_atm', 'kg_liquid', 'kg_total', 'mol_atm')
-    assert {row[f'{gas}_{c}'] for gas in gases for c in columns} == {0.0}
-    bars = {f'{s}_bar': without[f'{s}_bar'] for s in vol_list}
-    assert bars['CO2_bar'] > 1.0
-    assert {k: row[k] for k in bars} == pytest.approx(bars, rel=1e-4, abs=0.0)
-    assert row['P_surf'] == pytest.approx(sum(row[k] for k in bars), rel=1e-12)

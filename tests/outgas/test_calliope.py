@@ -392,21 +392,35 @@ def test_construct_options_ppmw_mode_uses_selected_reservoir():
 def test_construct_guess_defers_to_cold_start_when_noble_active():
     """While a noble gas of the solve has mass left, construct_guess returns None and CALLIOPE
     runs its own cold start, also for 3e12 kg of He, far below ``mass_thresh``. With 0 kg left
-    the gas gets a guess of 0 bar and the volatiles keep their last pressures. A noble gas
-    outside the solve gets no guess and does not force a cold start."""
-    hf_row = {'Time': 100.0} | {f'{s}_bar': 10.0 for s in vol_list} | {'He_bar': 5.0}
+    the gas gets a guess of 0 bar, not its last pressure, and the volatiles keep theirs. A
+    noble gas outside the solve gets no guess; its mass still gives a cold start."""
+    hf_row = {'Time': 100.0} | {f'{s}_bar': 10.0 for s in vol_list}
+    hf_row |= {f'{gas}_bar': 5.0 for gas in noble_gases}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
 
     for left in (3.0e16, 3.0e12):
-        assert construct_guess(hf_row, target | {'He': left}, 1.0e16, ['He', 'Ar']) is None
+        for noble in (['He', 'Ar'], ['Ar'], []):
+            assert construct_guess(hf_row, target | {'He': left}, 1.0e16, noble) is None
 
     volatiles = dict.fromkeys(vol_list, 10.0)
     assert construct_guess(hf_row, target, 1.0e16, ['He', 'Ar']) == pytest.approx(
         volatiles | {'He': 0.0, 'Ar': 0.0}, rel=1e-12
     )
-    assert construct_guess(hf_row, target | {'He': 3.0e16}, 1.0e16, []) == pytest.approx(
-        volatiles, rel=1e-12
-    )
+
+
+def test_the_solve_gets_a_guess_for_the_noble_gases_of_its_options():
+    """With 0 kg of every noble gas left, the solver gets the last volatile pressures and
+    0 bar for He, which the options include. Ne is on without a budget and Ar is off: both
+    are outside the solve and get no guess."""
+    config = _cold_start_config({'He': True, 'Ne': True}, He_budget=3.0e16)
+    hf_row = _surface_pressure_hf_row() | {'Time': 100.0}
+    hf_row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
+    hf_row |= {f'{s}_bar': 7.0 for s in (*vol_list, *noble_gases)}
+    with patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value={}) as solve:
+        calc_surface_pressures({}, config, hf_row)
+    guess, options = solve.call_args.kwargs['p_guess'], solve.call_args.args[1]
+    assert guess == pytest.approx(dict.fromkeys(vol_list, 7.0) | {'He': 0.0}, rel=1e-12)
+    assert [gas for gas in noble_gases if options[f'{gas}_included']] == ['He']
 
 
 # -----------------------------------------------------------------------
