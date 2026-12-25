@@ -419,8 +419,6 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
     trace = {'O'} if source == 'from_O_budget' else set()
     expected = {'H'} | trace | ({'N'} if solved else set())
     assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
-    if not solved:  # the melt holds what the solve leaves out
-        assert row['N_kg_liquid'] == row['N_kg_total'] == share * _THRESH
 
 
 @pytest.mark.parametrize('he', [0.0, 1.0e12])

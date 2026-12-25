@@ -1033,6 +1033,19 @@ def test_a_species_returns_to_the_solve_with_its_element():
     assert np.isnan(construct_guess(row | {'SO2_bar': np.nan}, target, absent)['SO2'])
 
 
+@pytest.mark.parametrize(
+    ('gas', 'absent'),
+    [('H2O', 'HCNS'), ('S2', 'HCNS'), ('SO2', 'HCN'), ('H2S', 'CN'), ('CH4', 'NS')],
+)
+def test_a_gas_that_calliope_always_solves_does_not_show_its_element(gas, absent):
+    """H, C, N and S lie 1 % above the threshold, below the mass at which a left-out element
+    returns. A last row with one gas shows its elements as solved, but H2O and S2 show none."""
+    row = {f'{s}_bar': float(s == gas) for s in vol_list}
+    target = dict.fromkeys('HCNSO', 1.01e12)
+    assert absent_elements(row, target, 1.0e12) == set(absent)
+    assert absent_elements(row, target, 1.02e12) == set('HCNS')  # below the threshold itself
+
+
 @pytest.mark.parametrize(('p_stop', 'included'), [(1.0e-3, 1), (3.0, 0)])
 def test_the_solve_takes_the_mass_threshold_of_a_thin_atmosphere(p_stop, included):
     """1e13 kg of S beside 7e15 kg of gas stays in the solve with a stop at 0.001 bar
