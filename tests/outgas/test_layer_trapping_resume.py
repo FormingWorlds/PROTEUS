@@ -296,7 +296,7 @@ def _written(interior, path, time):
     assert interior.trap_snapshot.path == os.path.realpath(path)
 
 
-def _changed_since(interior):
+def _backdate_recorded_change(interior):
     """Give the recorded version an earlier status change time than the file has: 2 changes
     inside 1 step of the file clock have the same time."""
     own = interior.trap_snapshot
@@ -534,7 +534,7 @@ def test_metadata_change_preserves_the_layer_record(tmp_path):
     interior = _interior(_X_FREEZE)
     _written(interior, path, row['Time'])
     os.chmod(path, os.stat(path).st_mode ^ 0o040)
-    _changed_since(interior)
+    _backdate_recorded_change(interior)
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
     assert probe.call_count == 1
@@ -580,7 +580,7 @@ def test_a_changed_file_with_the_wrong_time_gets_no_layer_record(tmp_path, time)
         else:
             ds['time'][...] = time + 0.1
     os.utime(path, ns=(0, before.st_mtime_ns))
-    _changed_since(interior)
+    _backdate_recorded_change(interior)
     assert os.stat(path).st_size == before.st_size
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})
