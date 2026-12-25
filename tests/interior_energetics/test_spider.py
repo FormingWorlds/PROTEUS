@@ -2210,14 +2210,40 @@ def test_run_spider_retries_a_failed_attempt_from_the_start_state(tmp_path):
     """A failed SPIDER call leaves no file, and its error does not repeat an earlier refusal."""
     dirs, config = _entropy_refusal_env(tmp_path)
     content = Path(dirs['output/data'], '100.json').read_text()
-    states = [('120.json', [-4911.0] * 11, None), ('110.json', None, None, False)]
+    # The last state of the list writes over the start file
+    states = [
+        ('120.json', [-4911.0] * 11, None),
+        ('110.json', None, None, False),
+        ('100.json', [2900.0] * 11, None, False),
+    ]
 
     error, found = _run_spider_with_states(dirs, config, states)
 
     assert found == [{'100.json': content}] * 8
+    assert Path(dirs['output/data'], '100.json').read_text() == content
     assert {f.name for f in Path(dirs['output/data']).iterdir()} == {'100.json'}
     assert 'made 8 attempts' in str(error)
     assert 'entropy' not in str(error)
+
+
+def test_run_spider_keeps_a_json_file_that_is_not_a_snapshot(tmp_path):
+    """Only files named after a time are snapshots: another JSON file is not read or deleted."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    notes = [Path(dirs['output/data'], name) for name in ('meta.json', 'custom.json')]
+    notes[0].write_text('{}')
+
+    def attempt(*args, **kwargs):
+        notes[1].write_text('{}')
+        _write_entropy_snapshot(Path(dirs['output/data'], '120.json'))
+        return attempt.calls.append(1) or len(attempt.calls) > 1
+
+    attempt.calls = []
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+    assert len(attempt.calls) == 2
+    assert [note.read_text() for note in notes] == ['{}', '{}']
 
 
 def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path):
@@ -2809,6 +2835,7 @@ def test_try_spider_resume_ic2(tmp_path):
     # IC_INTERIOR=2 needs a JSON file at the current time
     hf_row['Time'] = 100.0
     _make_spider_json(str(tmp_path / 'output' / 'data' / '100.json'), step=5)
+    _make_spider_json(str(tmp_path / 'output' / 'data' / '90.json'), step=4)
 
     import pandas as pd
 
@@ -2841,6 +2868,8 @@ def test_try_spider_resume_ic2(tmp_path):
     # IC=2 sets nstepsmacro from step + nsteps (step=5, nsteps=1)
     idx = call_args.index('-nstepsmacro')
     assert call_args[idx + 1] == '6'
+    start = call_args[call_args.index('-ic_interior_filename') + 1]
+    assert os.path.basename(start) == '100.json'
 
 
 @pytest.mark.physics_invariant
