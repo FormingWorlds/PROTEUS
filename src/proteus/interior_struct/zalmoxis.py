@@ -2621,18 +2621,13 @@ def _resumed_ps_tables(
     """
 
     for eos_dir in _recorded_ps_folders(outdir):
-        marker = os.path.join(eos_dir, '.cache_info.txt')
         solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
         liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not (os.path.isfile(marker) and holds_ps_tables(eos_dir)):
-            continue
-        try:
-            with open(marker) as f:
-                stored = f.read().strip()
-        except OSError:
+        missing = _missing_phase_masks(eos_dir)
+        if not holds_ps_tables(eos_dir) or (stored := _stored_ps_key(eos_dir)) is None:
             continue
         built = re.search(r'P_max=([^_]+)', stored)
-        if missing := _missing_phase_masks(eos_dir):
+        if missing:
             if current_key is None:
                 continue
             if dropped is not None:
@@ -2704,10 +2699,14 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
 
 
 def _stored_ps_key(eos_dir: str) -> str | None:
-    """Key of the P-S table set in ``eos_dir``; None without one, also while a writer replaces it."""
+    """Key of the P-S table set in ``eos_dir``; None without one, also while a writer replaces it.
+
+    A writer removes the key before the first file and adds it after the last one, so a reader
+    that looks at the files first and at the key then does not take a mixture for a complete set.
+    """
     try:
         return Path(eos_dir, '.cache_info.txt').read_text().strip()
-    except FileNotFoundError:
+    except OSError:  # ESTALE on a network file system
         return None
 
 
@@ -3181,9 +3180,9 @@ def generate_spider_tables(config: Config, outdir: str):
         'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
         'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
     }
+    missing = missing_ps_tables(spider_eos_dir) + _missing_phase_masks(spider_eos_dir)
     existing_key = _stored_ps_key(spider_eos_dir)
     if existing_key == cache_key:
-        missing = missing_ps_tables(spider_eos_dir) + _missing_phase_masks(spider_eos_dir)
         if not missing:
             log.info(
                 'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',

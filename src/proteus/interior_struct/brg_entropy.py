@@ -93,11 +93,15 @@ def check_table_brg_entropy(eos_dir: str) -> None:
         )
 
 
-def _kept_tables(output_dir: str) -> dict | None:
-    """The P-S tables that a resume of the run in ``output_dir`` keeps, for any planet mass."""
-    from proteus.interior_struct.zalmoxis import _resumed_ps_tables
+def _keyed_tables(output_dir: str) -> str | None:
+    """Folder of the first complete P-S table set with a key that the run in ``output_dir``
+    recorded, with or without its phase masks; None without one."""
+    from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
-    return _resumed_ps_tables(output_dir, None)
+    for folder in _recorded_ps_folders(output_dir):
+        if holds_ps_tables(folder) and Path(folder, '.cache_info.txt').is_file():
+            return folder
+    return None
 
 
 def recorded_brg_entropy(output_dir: str) -> str:
@@ -108,9 +112,9 @@ def recorded_brg_entropy(output_dir: str) -> str:
     RuntimeError. When neither names an entropy, the run read the PALEOS tables as they are,
     ``'paleos'``.
     """
-    kept = _kept_tables(output_dir)
-    if kept is not None:
-        return table_brg_entropy(kept['eos_dir'])
+    folder = _keyed_tables(output_dir)
+    if folder is not None:
+        return table_brg_entropy(folder)
     path = Path(output_dir) / 'init_coupler.toml'
     if not path.is_file():
         return AS_IN_FILE
@@ -143,7 +147,7 @@ def select_brg_entropy(config: Config, output_dir: str) -> str:
     option, resume = config.interior_struct.zalmoxis.brg_entropy, config.params.resume
     # A resume keeps its PALEOS tables also when the config now names another mantle EOS.
     reads_paleos = reads_paleos_tables(config) or (
-        resume and _kept_tables(output_dir) is not None
+        resume and _keyed_tables(output_dir) is not None
     )
     if reads_paleos and resume:
         recorded = recorded_brg_entropy(output_dir)
