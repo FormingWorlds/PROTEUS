@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from proteus.config._atmos_clim import (
+    Agni,
+    AtmosClim,
     surf_state_to_int,
     valid_agni,
     valid_p_obs,
@@ -34,6 +37,7 @@ def _make_agni_instance(**kwargs):
         'spectral_group': 'Honeyside',
         'spectral_bands': '64',
         'p_top': 1e-5,
+        'num_levels': 50,
         'p_obs': 1e-3,
     }
     agni_defaults = {
@@ -700,3 +704,80 @@ def test_janus_refuses_continua_false():
     assert AtmosClim(module='agni', continua=False).continua is False
     with pytest.raises(ValueError, match='JANUS always includes the gas continuum'):
         AtmosClim(module='janus', continua=False)
+
+
+def test_agni_default_transparent_pressure():
+    """The default limit is 10 Pa, with a much lower pressure at the top."""
+    atm = AtmosClim(module='agni')
+    assert atm.agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
+    assert atm.p_top < 1e-4
+
+
+@pytest.mark.parametrize(
+    'levels, top, ratio',
+    [
+        (45, 1e-4, 1.044593),
+        (50, 1e-4, 1.049830),
+        (15, 1e-4, 1.013707),
+        (15, 1e-100, 1.0001**30),
+        (16, 1e-100, 1.0001**32),
+    ],
+    ids=['45-levels', '50-levels', 'fewest-levels', 'vanishing-top', 'vanishing-top-16-levels'],
+)
+def test_agni_grid_preserves_top(levels, top, ratio):
+    """Bracket the smallest bottom to top pressure ratio that keeps both boundaries.
+
+    At 1e-100 bar, 2 gaps for each level give an exact bound of 1.0001**(2 * levels).
+    """
+
+    def column(factor):
+        """Set the bottom to top pressure ratio at the transition."""
+        return AtmosClim(
+            module='agni', num_levels=levels, p_top=top, agni=Agni(psurf_thresh=factor * top)
+        )
+
+    for factor in (1.0, ratio - 1e-6):
+        with pytest.raises(ValueError, match='psurf_thresh') as error:
+            column(factor)
+        # The message names the smallest limit in bar.
+        named = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
+        assert named == pytest.approx(ratio * top, rel=1e-6, abs=0)
+    assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
+
+
+@pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
+def test_agni_top_requires_a_finite_pressure(top):
+    """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
+    with pytest.raises(ValueError, match='finite positive p_top'):
+        AtmosClim(module='agni', p_top=top)
+    assert AtmosClim(module='agni', p_top=1e-6).p_top == pytest.approx(1e-6, rel=1e-12)
+
+
+def test_agni_grid_rejects_an_unrepresentable_pressure():
+    """The error message must remain available when a pressure overflows in Pa."""
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', p_top=1e305)
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', num_levels=1000000)
+
+
+@hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
+def test_agni_pressure_domain(value):
+    """The field takes finite pressures of at least 0 bar and refuses every other value."""
+    if isinstance(value, float) and math.isfinite(value) and value >= 0:
+        assert Agni(psurf_thresh=value).psurf_thresh == value
+    else:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            Agni(psurf_thresh=value)
+
+
+@pytest.mark.parametrize('module', ['dummy', 'janus', 'agni'])
+def test_only_agni_refuses_a_zero_transparent_limit(module):
+    """JANUS and the dummy atmosphere never read the limit, so 0 bar loads with them."""
+    agni = Agni(psurf_thresh=0.0)
+    if module == 'agni':
+        with pytest.raises(ValueError, match=r'agni\.psurf_thresh above 0 bar.*got 0'):
+            AtmosClim(module=module, agni=agni)
+    else:
+        atm = AtmosClim(module=module, rayleigh=False, agni=agni)
+        assert atm.agni.psurf_thresh == 0

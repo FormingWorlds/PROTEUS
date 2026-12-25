@@ -637,7 +637,7 @@ def test_resolve_melting_curve_files_manifest_layout(tmp_path):
     from proteus.utils.data import resolve_melting_curve_files
 
     expected = {
-        'Monteux+600': ('monteux_plus_600', 'r15728091'),
+        'Monteux+600': ('monteux_plus_600', 'r25570486'),
         'Monteux-600': ('monteux_minus_600', 'r15728138'),
         'Wolf_Bower+2018': ('wolf_bower_2018', 'r15728072'),
     }
