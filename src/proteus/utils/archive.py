@@ -55,8 +55,8 @@ def _header(block: bytes) -> tarfile.TarInfo | None:
         return None
 
 
-def _cut_file(rest, size: int) -> str | None:
-    """Name of the file that is cut at the end of an archive of `size` bytes, if one can be read.
+def _cut_file(rest, size: int) -> tarfile.TarInfo | None:
+    """Header of the file that is cut at the end of an archive of `size` bytes, if one can be read.
 
     `rest` is the open archive, placed after its last complete file. A stopped append leaves the
     start of one file there, or zeros. A complete file, or data that follow a block without a
@@ -74,7 +74,7 @@ def _cut_file(rest, size: int) -> str | None:
         end = rest.tell() + math.ceil(info.size / tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
         records = info.type == tarfile.XHDTYPE  # they stand before the header with the name
         if end > size:
-            return None if records else info.name
+            return None if records else info
         if not records:
             break
         rest.seek(end)
@@ -89,12 +89,12 @@ def _cut_file(rest, size: int) -> str | None:
 
 class _Content(NamedTuple):
     """What an archive holds: its complete files, the place [byte] where they end, whether the
-    zero blocks follow there, and the name of the file that is cut after them, if known."""
+    zero blocks follow there, and the header of the file that is cut after them, if known."""
 
     members: list[tarfile.TarInfo]
     end: int
     whole: bool
-    cut_file: str | None
+    cut_file: tarfile.TarInfo | None
 
 
 def _read_content(tar: str) -> _Content:
@@ -110,34 +110,42 @@ def _read_content(tar: str) -> _Content:
     tarfile.ReadError
         The archive lost data before its end (:func:`_cut_file`).
     """
-    size, members, end, cut_file = os.path.getsize(tar), [], 0, None
+    size, members, end, cut_file, whole = os.path.getsize(tar), [], 0, None, False
     try:
         with tarfile.open(tar, 'r:') as archive:
             for member in archive:
                 if member.offset_data + member.size > size:
-                    cut_file = member.name
+                    cut_file = member
                     break
                 members.append(member)
                 end = archive.offset
     except tarfile.ReadError:
         pass  # an empty archive, or the place where an append was stopped
 
-    with open(tar, 'rb') as rest:
-        rest.seek(end)
-        cut_file = _cut_file(rest, size) if cut_file is None else cut_file
-        rest.seek(end)
-        whole = rest.read(len(_ENDING)) == _ENDING
+    if cut_file is None:
+        with open(tar, 'rb') as rest:
+            rest.seek(end)
+            cut_file = _cut_file(rest, size)
+            rest.seek(end)
+            whole = rest.read(len(_ENDING)) == _ENDING
     if not whole:
         log.warning(
             f'The end of {tar} is incomplete: {len(members)} files are complete, and '
-            + (f'{cut_file} is cut' if cut_file else 'no other file can be read')
+            + (f'{cut_file.name} is cut' if cut_file else 'no other file can be read')
         )
     return _Content(members, end, whole, cut_file)
 
 
-def _is_loose(tar: str, name: str | None) -> bool:
-    """Whether the file `name` is loose beside `tar`; True for None, as no file is lost then."""
-    return name is None or os.path.isfile(os.path.join(os.path.dirname(tar), name))
+def _is_loose(tar: str, cut_file: tarfile.TarInfo | None) -> bool:
+    """Whether a copy of `cut_file` is loose beside `tar`; True for None, as no file is lost then.
+
+    The loose file must be at least as new, to the second: an unpack can put an older archived copy
+    of the same name there.
+    """
+    if cut_file is None:
+        return True
+    path = os.path.join(os.path.dirname(tar), cut_file.name)
+    return os.path.isfile(path) and os.stat(path).st_mtime >= math.floor(cut_file.mtime)
 
 
 def _drop_cut_end(tar: str) -> None:
@@ -148,21 +156,24 @@ def _drop_cut_end(tar: str) -> None:
     Raises
     ------
     tarfile.ReadError
-        The archive lost data before its end, or the file that is cut at its end is not loose in
-        the folder. The archive can hold the only copy of a file, so it is not changed.
+        The archive lost data before its end, or the folder holds no copy of the file that is cut
+        at its end (:func:`_is_loose`). The archive can hold the only copy of a file, so it is not
+        changed.
     """
     content = _read_content(tar)
     if content.whole:
         return
     if not _is_loose(tar, content.cut_file):
         raise tarfile.ReadError(
-            f'{tar} is cut inside {content.cut_file}, which is not in the folder. It is not '
-            f'changed; the documentation gives the way to unpack it: {_HELP}'
+            f'{tar} is cut inside {content.cut_file.name}, and the folder holds no copy of this '
+            'file that is as new. It is not changed; the documentation gives the way to unpack it: '
+            f'{_HELP}'
         )
     with open(tar, 'r+b') as archive:
         archive.truncate(content.end)
         archive.seek(content.end)
         archive.write(_ENDING)
+    _fsync(tar)
     log.warning(f'Removed the incomplete end of {tar} after byte {content.end}')
 
 
@@ -368,7 +379,7 @@ def extract(dir: str, remove_tar: bool = False, ignore_warnings: bool = False) -
 
     A file that is already loose in the directory keeps its loose copy.
     Removes the tar file afterwards if `remove_tar` is set to True, except when it can hold a file
-    that was not unpacked: it is cut inside a file that is not loose, or it changed meanwhile.
+    that was not unpacked: it is cut inside a file without a loose copy, or it changed meanwhile.
     Does not complain if the tar file does not exist, if `ignore_warnings` is set to True.
 
     Arguments
@@ -404,17 +415,13 @@ def extract(dir: str, remove_tar: bool = False, ignore_warnings: bool = False) -
     # Extract tar file
     before = os.stat(tar)
     content = _read_content(tar)
-    # asked before the unpack, which can put an older copy under the name of the cut file
-    unpacked = _is_loose(tar, content.cut_file)
     _extract_missing(tar, content.members, dir)
 
     # Remove tar file
     if remove_tar:
         after = os.stat(tar)
-        if unpacked and (after.st_size, after.st_mtime_ns) == (
-            before.st_size,
-            before.st_mtime_ns,
-        ):
+        unchanged = (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+        if unchanged and _is_loose(tar, content.cut_file):
             safe_rm(tar)
         else:
             log.warning(f'Kept {tar}: it can hold a file that was not unpacked')
