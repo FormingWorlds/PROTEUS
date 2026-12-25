@@ -298,13 +298,18 @@ def test_flag_does_not_alternate_at_its_limit(p_flat, lam, kappa, cold):
 
 
 @pytest.mark.physics_invariant
-def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet():
-    """350,000 bar of loose, convective gas on half an Earth radius. At the flat pressure the
-    pull of the gas holds it in, at the first corrected pressure too, and only the pressure
-    after that shows that the shell is extended. The flag must not go off in between."""
-    _, flag, _ = _coupled_rows(
-        3.528e5, 3.617, 0.1307, 0.3606, n=14, r_int=3.63e6, gravity=4.441
-    )
+@pytest.mark.parametrize(
+    'p_flat, lam, kappa, cold, gravity',
+    [(3.528e5, 3.617, 0.1307, 0.3606, 4.441), (1e5, 3.5, 0.2, 0.2, 3.0)],
+    ids=['second-pressure', 'fourth-pressure'],
+)
+def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet(
+    p_flat, lam, kappa, cold, gravity
+):
+    """100,000 to 350,000 bar of loose, convective gas on half an Earth radius. The pull of the
+    gas holds it in at the flat pressure and at the first corrected ones, and only the second
+    or fourth of them shows that the shell is extended. The flag must not go off in between."""
+    _, flag, _ = _coupled_rows(p_flat, lam, kappa, cold, n=14, r_int=3.63e6, gravity=gravity)
     assert not flag[0]
     assert np.sum(np.abs(np.diff(flag))) == 1
     assert np.all(flag[-6:])
@@ -328,15 +333,18 @@ def test_flag_goes_off_when_the_gas_cools():
 @pytest.mark.physics_invariant
 @settings(max_examples=25, deadline=None)
 @given(
-    p_flat=st.floats(1e3, 2e5),
+    share=st.floats(1e-3, 0.5),
     lam=st.floats(3.0, 18.0),
     kappa=st.floats(0.0, 0.3),
     cold=st.floats(0.15, 1.0),
+    r_int=st.floats(3e6, 1.2e7),
+    gravity=st.floats(2.5, 25.0),
 )
-def test_pressure_settles_for_any_convective_gas(p_flat, lam, kappa, cold):
-    """For any light gas on an Earth the flag changes at most 2 times after the first column,
-    and the last 3 rows hold 1 pressure."""
-    pressure, flag, _ = _coupled_rows(p_flat, lam, kappa, cold, n=14)
+def test_pressure_settles_for_any_convective_gas(share, lam, kappa, cold, r_int, gravity):
+    """For any light gas of up to half the planet mass the flag changes at most 2 times after the
+    first column, and the last 3 rows hold 1 pressure."""
+    p_flat = share * gravity**2 / (4.0 * np.pi * const_G) / 1e5  # bar
+    pressure, flag, _ = _coupled_rows(p_flat, lam, kappa, cold, 14, r_int, gravity)
     assert np.sum(np.abs(np.diff(flag))) <= 2
     assert pressure[-3:] == pytest.approx([pressure[-1]] * 3, rel=1e-3)
 

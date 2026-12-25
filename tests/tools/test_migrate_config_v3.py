@@ -93,11 +93,8 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsy
 
     tomlkit adds a new table after dotted keys, which moves them into it, and
     cannot add a sub-table to an inline table. The tool reads its own output
-    back and refuses when anything but the version and the pins changed. The message
-    for dotted keys names each table that a pin goes into.
+    back and refuses when anything but the version and the pins changed.
     """
-    tables = {path.rpartition('.')[0] for path in mig.pins_from('3.0')}
-    assert {'outgas', 'atmos_clim.agni', 'escape.zephyrus'} < tables
     for name, text in (
         (
             'dotted',
@@ -109,11 +106,34 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsy
         out = tmp_path / f'{name}.out.toml'
         assert mig.main([str(src), '-o', str(out)]) == 1, name
         assert not out.exists(), name
-        printed = capsys.readouterr().err
-        if name == 'dotted':
-            hint = re.search(r'Write (.*) as \[section\] tables', printed)
-            assert set(hint[1].split(', ')) == tables
+        assert str(src) in capsys.readouterr().err, name
     assert mig.check('a = 1\n', 'a = 2\n') != []
+
+
+@pytest.mark.parametrize(
+    'version, tables',
+    [
+        ('3.0', 'atmos_clim, atmos_clim.agni, escape, escape.zephyrus, outgas, planet'),
+        ('3.3', 'atmos_clim, atmos_clim.agni, outgas'),
+    ],
+)
+def test_a_refused_file_loads_after_the_named_tables_are_sections(
+    tmp_path, capsys, version, tables
+):
+    """The message names each table that a pin of this file goes into, and the tables around
+    it. With these as sections the same settings translate and load."""
+    head = f'config_version = "{version}"\n'
+    dotted = 'escape.module = "zephyrus"\natmos_clim.module = "janus"\n'
+    out = tmp_path / 'out.toml'
+    assert mig.main([str(_write(tmp_path, head + dotted)), '-o', str(out)]) == 1
+    assert f'Write {tables} as [section] tables' in capsys.readouterr().err
+    assert not out.exists()
+
+    sections = '[escape]\nmodule = "zephyrus"\n[atmos_clim]\nmodule = "janus"\n'
+    assert mig.main([str(_write(tmp_path, head + sections)), '-o', str(out)]) == 0
+    config = read_config_object(out)
+    assert (config.escape.module, config.atmos_clim.module) == ('zephyrus', 'janus')
+    assert config.outgas.spherical_mass is False
 
 
 def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):

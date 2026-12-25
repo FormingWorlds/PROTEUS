@@ -169,6 +169,21 @@ def test_flag_marks_a_mass_that_follows_the_end_of_the_shell():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('efolds', [0.004, 0.0199, 1.263, 9.0095])
+def test_shell_ends_at_the_hill_radius_and_not_at_a_level(efolds):
+    """The Hill radius lies between two steps of the integral, also inside the first one. The
+    factor and its growth there are the exact ones; the last whole step has up to 1 % more
+    growth, enough to move the flag."""
+    ratio = 1.0 / (1.0 - efolds / 24.0)  # radius over the ground radius, 24 scale heights
+    p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 24.0)
+    factor, growth = shell_mass_factor(p, p_over_rho, R_EARTH, STRONG_G, ratio * R_EARTH)
+    exact = quad(lambda x: (1.0 - x / 24.0) ** -4 * np.exp(-x), 0.0, efolds, epsrel=1e-12)[0]
+    assert factor == pytest.approx(exact, rel=4e-3)
+    # d ln(c) / d ln(r) = lam (r/R)^3 exp(-x) / c
+    assert growth == pytest.approx(24.0 * ratio**3 * np.exp(-efolds) / exact, rel=4e-3)
+
+
+@pytest.mark.physics_invariant
 def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     """Gas with fewer than 4 scale heights per radius at every level has no static shell, and
     a Hill radius inside the planet leaves no room for one: factor 1, flagged. At exactly 4 the
@@ -214,12 +229,14 @@ def ode_factor(p, p_over_rho, r_int, gravity):
     total = 0.0
     for lower, upper in zip(x[:-1], x[1:]):
         path = solve_ivp(slope, (lower, upper), state, events=bound, rtol=1e-9, atol=1e-6)
+        assert path.success and path.t[-1] == upper
         if path.t_events[0].size:
             total = path.y_events[0][-1][1]
         state = path.y[:, -1]
         if bound(upper, state) >= 0.0:
             total = state[1]
-        if state[0] < 0.02:
+        if state[0] < 0.02:  # 50 ground radii, where no gas of these tests is bound
+            assert bound(upper, state) < 0.0
             break
     return total / (4.0 * np.pi * r_int**2 * p[0] / gravity)
 
@@ -251,6 +268,32 @@ def test_pull_of_the_gas_lowers_each_level_and_moves_the_end(lam, p_ground):
     factor, _ = shell(p, p_over_rho, gravity=G_EARTH)
     assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, G_EARTH), rel=2e-4)
     assert abs(factor / exact_factor(lam, p_ground) - 1.0) > 0.05  # without the pull
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('warm', [0.3, 0.4])
+def test_shell_ends_inside_a_thin_warm_layer(warm):
+    """The scale height rises from 0.2 to 0.3 or 0.4 ground radii over the first 0.01 e-folds,
+    so the shell ends inside this layer, where the radius is 4 scale heights."""
+    x = np.r_[0.0, 0.01, np.linspace(0.3, 18.0, 60)]
+    p, p_over_rho = 1e8 * np.exp(-x), G_EARTH * R_EARTH * np.r_[0.2, np.full(61, warm)]
+    factor, extended = shell(p, p_over_rho, gravity=G_EARTH)
+    assert factor == pytest.approx(ode_factor(p, p_over_rho, R_EARTH, G_EARTH), rel=1e-3)
+    assert extended
+
+
+@pytest.mark.physics_invariant
+def test_gas_that_only_its_own_weight_binds_is_no_shell_of_the_planet():
+    """Hydrogen with a cold top, far from the star. Below 1200 ground radii its own weight binds
+    82 planet masses of gas, with little growth at the end. Below 60 radii the same gas
+    has a shell with the flag."""
+    x = np.array([0.0, 8.0, 12.0, 18.0])
+    levels = np.linspace(0.0, 18.0, 73)
+    p_over_rho = G_EARTH * R_EARTH * np.interp(levels, x, [0.15, 0.1, 0.02, 0.02])
+    column = 1e9 * np.exp(-levels), p_over_rho, R_EARTH, G_EARTH
+    assert shell_mass_factor(*column, 1200.0 * R_EARTH) == (1.0, np.inf)
+    factor, growth = shell_mass_factor(*column, 60.0 * R_EARTH)
+    assert 1.0 < factor < 100.0 and growth > EXTENDED_SLOPE
 
 
 @pytest.mark.physics_invariant
@@ -387,6 +430,25 @@ def test_column_with_a_state_that_is_no_state_keeps_the_row(field, bad, level, c
     assert caplog.text.count('mass factor kept') == 2
 
 
+@pytest.mark.parametrize('case', ['swapped', 'low', 'upside-down', 'above-the-total'])
+def test_column_with_pressures_out_of_order_keeps_the_row(case, caplog):
+    """The pressure of a column falls with height, each cell lies between its 2 edges, and the
+    gas on the ground has at most the total pressure. Another column gives no mass."""
+    atmos, row = agni_column(lam=20.0)
+    assert agni_mass_factor(atmos, row)[0] > 1.2
+    if case == 'swapped':
+        atmos.p[[-1, -2]] = atmos.p[[-2, -1]]
+    elif case == 'low':
+        atmos.p[-2] = 1.0
+    elif case == 'upside-down':
+        atmos.p, atmos.pl = atmos.p[::-1], atmos.pl[::-1]
+    else:
+        atmos.p_boa = 1.001e5 * row['P_surf']
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
+        assert agni_mass_factor(atmos, row) is None
+    assert 'mass factor kept' in caplog.text
+
+
 @pytest.mark.physics_invariant
 def test_agni_gravity_and_layer_masses_do_not_enter():
     """AGNI stores a lower limit of the gravity and masses with the rotation in them where a
@@ -409,26 +471,33 @@ def test_water_on_the_ground_keeps_the_flat_mass():
     whole = agni_mass_factor(atmos, row)[0]
     assert whole == pytest.approx(1.0 + (gas - 1.0) / 270.0, rel=1e-12)
     assert 1.0 < whole < 1.001 < gas
-    # The flag follows the whole: 5 bar of gas that needs it adds nothing to 270 bar in all
+    # The flag follows the whole: 5 bar of gas that needs it adds little to 270 bar in all. The
+    # growth there, 0.0038, is above the share of the limit that keeps a flag
     atmos, row = agni_column(p_ground=5e5, lam=11.0)
-    assert agni_mass_factor(atmos, row)[1] == pytest.approx(1.0, abs=0.0)
-    row['P_surf'] = 270.0
-    factor, flag = agni_mass_factor(atmos, row)
-    assert flag == 0.0
+    flags = {}
+    for total in (5.0, 100.0, 270.0):
+        row['P_surf'] = total
+        flags[total] = [
+            agni_mass_factor(atmos, row | {'atm_extended': f})[1] for f in (0.0, 1.0)
+        ]
+    assert flags == {5.0: [1.0, 1.0], 100.0: [1.0, 1.0], 270.0: [0.0, 1.0]}
+    factor, _ = agni_mass_factor(atmos, row)
     assert factor - 1.0 == pytest.approx((exact_factor(11.0) - 1.0) / 54.0, rel=1e-2)
 
 
 @pytest.mark.physics_invariant
 def test_flag_goes_off_only_well_below_the_limit_that_sets_it():
-    """The pressure depends on the flag and the flag on the pressure. A column between half
-    the limit and the limit keeps the flag that the last column had."""
+    """The pressure depends on the flag and the flag on the pressure. A column between a
+    quarter of the limit and the limit keeps the flag that the last column had. Where the
+    outgassing does not take the factor, the flag follows the column alone."""
     seen = {}
-    for lam in (14.0, 15.3, 17.0):
+    for lam in (14.0, 15.3, 16.2, 17.0):
         atmos, row = agni_column(lam=lam)
         off, on = (agni_mass_factor(atmos, row | {'atm_extended': f}) for f in (0.0, 1.0))
         assert off[0] == on[0]  # the recorded factor does not depend on the last flag
         seen[lam] = [off[1], on[1]]
-    assert seen == {14.0: [1.0, 1.0], 15.3: [0.0, 1.0], 17.0: [0.0, 0.0]}
+        assert agni_mass_factor(atmos, row | {'atm_extended': 1.0}, coupled=False) == off
+    assert seen == {14.0: [1.0, 1.0], 15.3: [0.0, 1.0], 16.2: [0.0, 1.0], 17.0: [0.0, 0.0]}
 
 
 def test_column_without_a_solution_keeps_the_row_and_a_lost_atmosphere_resets_it():
