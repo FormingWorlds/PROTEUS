@@ -1275,7 +1275,7 @@ def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
     real, non-zeroed value in this case), but still logs a warning: even at
     n=[2], sp0d collapses Obliqua's per-mode spectrum to a single mean
     scalar, an approximation sp1d avoids by consuming the per-mode data
-    directly."""
+    directly, so sp1d gives no warning."""
     instance = _make_config_instance(
         **{
             'orbit.module': 'obliqua',
@@ -1286,6 +1286,11 @@ def test_obliqua_orbit_needs_degree_two_warns_but_passes_for_degree_two(caplog):
     with caplog.at_level('WARNING'):
         obliqua_orbit_needs_degree_two(instance, None, None)
     assert any('sp1d' in rec.message.lower() for rec in caplog.records)
+    caplog.clear()
+    instance.orbit.star_planet_model = 'sp1d'
+    with caplog.at_level('WARNING'):
+        obliqua_orbit_needs_degree_two(instance, None, None)
+    assert not caplog.records
 
 
 _DEGREE_TWO_MODELS = ('sp0d', 'sp1d', 'ps1d', 'ps1d_evec')
