@@ -120,7 +120,7 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
     (simdir / 'init_coupler.toml').write_text('unused')
 
     fake_config = types.SimpleNamespace(
-        orbit=types.SimpleNamespace(s0_factor=0.375),
+        orbit=types.SimpleNamespace(s0_factor=0.375, zenith_angle=48.19),
         atmos_clim=types.SimpleNamespace(albedo_pl=0.1, surface_d=0.01),
     )
     handler = types.SimpleNamespace(
@@ -138,14 +138,68 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
     # Column mapping: helpfile values land under the protocol names.
     assert out['T_surf(K)'].iloc[0] == pytest.approx(300.0, rel=1e-12)
     assert out['p_surf(bar)'].iloc[0] == pytest.approx(1.0, rel=1e-12)
-    # Derived absorbed flux: F_ins * s0_factor * (1 - albedo). The
-    # asymmetric factors discriminate dropped terms: forgetting the
-    # albedo factor lands at 127.5, forgetting s0 at 306.
-    assert out['flux_ASR(W/m2)'].iloc[0] == pytest.approx(340.0 * 0.375 * 0.9, rel=1e-9)
+    # Derived absorbed flux: F_ins * s0_factor * cos(zenith_angle) * (1 - albedo) = 76.5.
+    # A dropped cosine gives 114.75, a dropped albedo 85.0 and a dropped s0_factor 204.0.
+    assert out['flux_ASR(W/m2)'].iloc[0] == pytest.approx(
+        340.0 * 0.375 * np.cos(np.radians(48.19)) * 0.9, rel=1e-9
+    )
     # Derived solid radius: R_int * (1 - RF_depth) = 6.3e6 * 0.99.
     assert out['R_solid(m)'].iloc[0] == pytest.approx(6.237e6, rel=1e-9)
     # Missing interior snapshots produce a NaN viscosity, not a crash.
     assert np.isnan(out['viscosity(Pa.s)'].iloc[0])
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('s0_factor', 'zenith_angle', 'albedo', 'expected'),
+    [
+        (0.375, 48.19, 0.0, 340.25),
+        (0.375, 48.19, 0.3, 238.175),
+        (0.25, 0.0, 0.0, 340.25),
+        (1.0, 0.0, 0.0, 1361.0),
+        (1.0, 60.0, 0.0, 680.5),
+    ],
+    ids=[
+        'sphere-mean',
+        'sphere-mean-albedo',
+        'quarter-overhead',
+        'substellar',
+        'sixty-degrees',
+    ],
+)
+def test_postproc_once_writes_the_absorbed_flux_of_the_known_geometries(
+    tmp_path, monkeypatch, s0_factor, zenith_angle, albedo, expected
+):
+    """For the solar constant of the Earth, 1361 W m-2, the CHILI column holds the flux that the
+    column absorbs: a quarter of it, 340 W m-2, for the mean over the planet."""
+    import types
+
+    chili_postproc = _load_chili_postproc_module()
+    simdir = tmp_path / 'chili_earth'
+    (simdir / 'data').mkdir(parents=True)
+    helpfile = simdir / 'runtime_helpfile.csv'
+    _make_runtime_helpfile(helpfile, chili_postproc.vol_list)
+    df = pd.read_csv(helpfile, sep=' ')
+    df['F_ins'] = [1361.0]  # W m-2
+    df.to_csv(helpfile, sep=' ', index=False)
+    (simdir / 'init_coupler.toml').write_text('unused')
+    fake_config = types.SimpleNamespace(
+        orbit=types.SimpleNamespace(s0_factor=s0_factor, zenith_angle=zenith_angle),
+        atmos_clim=types.SimpleNamespace(albedo_pl=albedo, surface_d=0.01),
+    )
+    handler = types.SimpleNamespace(extract_archives=lambda: None, create_archives=lambda: None)
+    monkeypatch.setattr(chili_postproc, 'read_config_object', lambda path: fake_config)
+    monkeypatch.setattr(chili_postproc, 'Proteus', lambda config_path: handler)
+
+    chili_postproc.postproc_once(str(simdir), plot=False)
+
+    absorbed = pd.read_csv(simdir / 'chili' / 'evolution-proteus-earth-data.csv')[
+        'flux_ASR(W/m2)'
+    ]
+    # 48.19 deg is rounded: 0.375 * cos(48.19 deg) = 0.249996
+    assert absorbed.iloc[0] == pytest.approx(expected, rel=1e-4)
+    assert 0.0 < absorbed.iloc[0] <= 1361.0
 
 
 @pytest.mark.unit
@@ -171,7 +225,7 @@ def test_postproc_once_reports_the_skin_thickness_in_effect(
     df.to_csv(helpfile, sep=' ', index=False)
     (simdir / 'init_coupler.toml').write_text('unused')
     fake_config = types.SimpleNamespace(
-        orbit=types.SimpleNamespace(s0_factor=0.375),
+        orbit=types.SimpleNamespace(s0_factor=0.375, zenith_angle=48.19),
         atmos_clim=types.SimpleNamespace(albedo_pl=0.1, surface_d=surface_d),
     )
     handler = types.SimpleNamespace(extract_archives=lambda: None, create_archives=lambda: None)
