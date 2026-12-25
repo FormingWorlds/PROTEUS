@@ -577,7 +577,7 @@ Which temperature does Zalmoxis give the core when it solves the structure? The 
 PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core temperature table: pressure and temperature pairs on a core adiabat. The mantle keeps the temperature profile of the interior module. The table follows one of 2 cores:
 
 - The live core: the Aragog core with `interior_energetics.aragog.core_bc = "core_module"`, at its own core temperature.
-- A Gaussian core: a core density profile fitted to the core mass, core radius, central pressure and CMB pressure of the last structure. Its constant expansion coefficient and heat capacity come from `interior_energetics.aragog.core_module.alpha` and `.c_p`; PROTEUS reads these 2 values for every `core_bc` and also with SPIDER.
+- A Gaussian core: a core density profile fitted to the core mass, core radius, central pressure and CMB pressure of the last structure. In the default mode its constant expansion coefficient and heat capacity come from `interior_energetics.aragog.core_module.alpha` and `.c_p`; PROTEUS reads these 2 values for every `core_bc` and also with SPIDER.
 
 | Solve | Core | Temperature of the adiabat at the CMB |
 |---|---|---|
@@ -594,6 +594,36 @@ Zalmoxis reads the table at the pressure of each core node. Past the ends of the
 
 The [structure comparison with PALEOS v2](../Validation/interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths) uses the first structure update of a 1 Earth-mass planet at 102 yr. With the core table the core radius is 0.80 % larger and the central pressure is 4.6 % lower than with an isothermal core at the temperature of the deepest mantle node.
 
+### How pressure sets the core temperature
+
+How does the core temperature rise with pressure? The core follows an adiabat, so it is hotter at the centre than at the CMB. The setting `interior_energetics.aragog.core_module.adiabat_mode` selects 1 of 2 laws.
+
+The default `"exact"` uses a constant expansion coefficient $\alpha$ and heat capacity $c_p$. It integrates $d\ln T/dr=-\alpha g/c_p$ over the radius $r$, with the gravity $g$. In liquid iron $\alpha$ falls with pressure, and `"power_law"` follows that change.
+
+With `"power_law"` the temperature $T$ at pressure $P$ follows from the CMB temperature $T_\mathrm{cmb}$ and the CMB pressure $P_\mathrm{cmb}$:
+
+$$
+T=T_\mathrm{cmb}\left(\frac{P+P_h}{P_\mathrm{cmb}+P_h}\right)^{n_\infty}.
+$$
+
+Pressures are in Pa and temperatures in K. The exponent at high pressure is $n_\infty$, set by the key `adiabat_exponent`. The pressure shift is $P_h$, set by the key `adiabat_pressure_shift`. The local exponent $d\ln T/d\ln P = n_\infty P/(P+P_h)$ approaches $n_\infty$ at high pressure and is half of it at $P=P_h$.
+
+The defaults $n_\infty = 0.37$ and $P_h = 21$ GPa are a [fit of Aragog](https://proteus-framework.org/aragog/Validation/core_adiabat.html) to the pure liquid iron of Li et al. (2022)[^cite-li2022] over 15 to 2000 GPa, with an error of at most 0.0093 in the local exponent. They take no account of light elements. For a CMB at 133.3 GPa and a centre at 367.6 GPa, the centre is 1.4074 times as hot as the CMB.
+
+The core table of a Zalmoxis structure solve follows the selected law with every `core_bc` and interior module. The Aragog core energy budget follows it only with `core_bc = "core_module"`.
+
+- An exponent that is not finite or not above 0 stops config load.
+- A negative or nonfinite shift stops config load. A zero shift gives a constant exponent. The key is in Pa: with `"power_law"` a shift of 21 loads without an error, so write `2.1e10` for 21 GPa.
+- With `"exact"`, an exponent or a shift that differs from its default stops config load, because that law reads neither. A grid over both modes therefore cannot also set another exponent or shift.
+- Outside 15 to 2000 GPa the law extrapolates, without a warning.
+- The fit is for liquid iron. PROTEUS also uses the law where the core is solid, for example in an inner core.
+
+[At a structure update](../How-to/usage_core_evolution.md#at-a-structure-update) the Aragog core keeps its total entropy. With `"power_law"`, $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ of a liquid core then stays constant.
+
+The [interior reference](../Reference/config/interior.md#core-evolution-interior_energeticsaragogcore_module) lists the keys, and the [tutorial](../Tutorials/core_table.md#the-pressure-law-for-pure-iron) shows a run.
+
+**Where this is checked.** [The core table follows the pressure law](../Validation/interior_struct/core_temperature.md#the-core-table-follows-the-pressure-law) and [liquid core temperature after a pressure change](../Validation/interior_struct/core_temperature.md#liquid-core-temperature-after-a-pressure-change).
+
 ### When the core table stops a solve or a run, and when it is ignored
 
 - A solve stops when a core node lies past the table by more than 0.1 of the table pressure range. It also stops when the Zalmoxis result lacks one of its 2 core table outputs, `core_T_used` and `core_T_max_excess`. What PROTEUS does next depends on the solve:
@@ -606,7 +636,8 @@ The [structure comparison with PALEOS v2](../Validation/interior_struct/core_tem
 ### Limits of the core temperature table
 
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
-- **Constant expansion coefficient.** The core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant. Neither the structure solve nor the core energy budget uses the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026].
+- **Constant expansion coefficient.** With the default `adiabat_mode = "exact"`, the core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant.
+- **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the liquid isentrope of that table. In [2 examples](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include), the temperature at the centre differs from that isentrope by 7 to 19 %.
 - **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
@@ -657,3 +688,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
+
+[^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
