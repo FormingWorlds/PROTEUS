@@ -154,17 +154,22 @@ def test_h2_binodal_enabled_is_rejected():
 _H2_LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
 
 
-def test_h2_law_is_off_by_default_and_must_be_able_to_act():
-    """H2 stays in the gas by default; a law is refused without solubility or without H2 gas."""
-    from proteus.config._outgas import Calliope
+@pytest.mark.parametrize('switch', ['solubility', 'include_H2'])
+@pytest.mark.parametrize('law', _H2_LAWS)
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+def test_h2_law_must_be_able_to_act_where_calliope_reads_it(module, law, switch):
+    """A law is refused without solubility or without H2 gas, but only in a CALLIOPE run:
+    another module ignores the whole block."""
+    from proteus.config._outgas import Calliope, Outgas
 
     assert Calliope().solubility_H2 == 'none'
-    for law in _H2_LAWS[1:]:
-        assert Calliope(solubility_H2=law).solubility_H2 == law
-        for switch in ('solubility', 'include_H2'):
-            with pytest.raises(ValueError, match=rf'{law}.*calliope\.{switch} = true'):
-                Calliope(solubility_H2=law, **{switch: False})
-            assert getattr(Calliope(**{switch: False}), switch) is False
+    block = Calliope(solubility_H2=law, **{switch: False})
+    if module == 'calliope' and law != 'none':
+        with pytest.raises(ValueError, match=rf'{law}.*calliope\.{switch} = true'):
+            Outgas(module=module, calliope=block)
+    else:
+        assert Outgas(module=module, calliope=block).calliope.solubility_H2 == law
+    assert Outgas(module=module, calliope=Calliope(solubility_H2=law)).module == module
 
 
 def test_h2_law_refuses_every_other_name_and_type():
@@ -205,7 +210,7 @@ def test_h2_law_of_a_config_file_must_be_a_known_name(tmp_path, text):
     body = (_ROOT / 'input' / 'dummy.toml').read_text()
     assert '[outgas.calliope]' not in body
     path.write_text(body + f'\n[outgas.calliope]\nsolubility_H2 = {text}\n')
-    with pytest.raises(Exception, match='solubility_H2'):
+    with pytest.raises(ValueError, match='solubility_H2'):
         read_config_object(path)
     path.write_text(body + '\n[outgas.calliope]\nsolubility_H2 = "basalt_gilmore26"\n')
     assert read_config_object(path).outgas.calliope.solubility_H2 == 'basalt_gilmore26'
@@ -228,7 +233,7 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
     """1 warning where a wet Zalmoxis mantle gets H2 of a CALLIOPE law, none elsewhere."""
     from types import SimpleNamespace
 
-    from proteus.config._config import h2_law_warns_without_h2_volume
+    from proteus.config._config import h2_law_warnings
     from proteus.config._outgas import Calliope
 
     inst = SimpleNamespace(
@@ -238,8 +243,9 @@ def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
         ),
     )
     with caplog.at_level('WARNING'):
-        assert h2_law_warns_without_h2_volume(inst, None, None) is None
-    assert [law in r.getMessage() for r in caplog.records] == [True] * warns
+        assert h2_law_warnings(inst, None, None) is None
+    told = [m for m in caplog.messages if 'density of the silicate' in m]
+    assert [law in m for m in told] == [True] * warns
 
 
 @pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])

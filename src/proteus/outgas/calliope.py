@@ -68,10 +68,12 @@ def warn_h2_miscible(hf_all: pd.DataFrame):
 
     Only rows count, not the solves at trial masses of the structure or for the oxygen seed.
     A first row in this state begins it, and so does the 1 row that a run resumes at. A flag
-    that is absent or NaN counts as outside the state.
+    that is absent or NaN counts as outside the state, and so does a helpfile without a row.
     """
-    miscible = hf_all.get('H2_miscible', pd.Series(0.0, hf_all.index)) == 1.0
-    if not miscible.iloc[-1] or miscible.iloc[-2:-1].any():
+    if 'H2_miscible' not in hf_all:
+        return
+    before, last = [0.0, 0.0, *hf_all['H2_miscible'].iloc[-2:]][-2:]
+    if last != 1.0 or before == 1.0:
         return
     log.warning(
         'H2 and melt are 1 fluid at t = %.4g yr (T_magma = %.0f K, P_vol = %.5g bar): '
@@ -280,7 +282,8 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
 
     The budgets come from ``planet.elements`` when ``planet.volatile_mode`` is
     ``'elements'``, else from the configured initial partial pressures. Oxygen is
-    not among them: its total follows from the fO2 or from the O budget.
+    not among them: its total follows from the fO2 or from the O budget. A value of the planet
+    that is not finite raises a ValueError before the pressures become masses.
     """
     # make solvevol options
     # Only the pressure path reads T_magma, so only it warns about the clip.
@@ -292,6 +295,11 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
     if config.planet.volatile_mode == 'elements':
         solvevol_target = get_target_from_params(solvevol_inp)
     else:
+        # CALLIOPE takes a NaN mass of the gas or of the melt as 0
+        planet = ('M_mantle', 'gravity', 'radius', 'Phi_global', 'T_magma', 'fO2_shift_IW')
+        bad = {k: solvevol_inp[k] for k in planet if not np.isfinite(solvevol_inp[k])}
+        if bad:
+            raise ValueError(f'planet.volatile_mode = "gas_prs": not finite: {bad}')
         solvevol_target = get_target_from_pressures(solvevol_inp)
 
     # store in hf_row as elements

@@ -7415,6 +7415,39 @@ def test_composition_driven_up_step_accepted_on_wet_mantle(caplog):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('species', 'module', 'keeps'),
+    [('H2', 'calliope', False), ('H2', 'atmodeller', True), ('H2O', 'calliope', True)],
+)
+def test_an_up_step_on_a_wet_mantle_needs_a_dissolved_gas_with_a_volume(species, module, keeps):
+    """10 % of 1 dissolved gas leaves a cooling wet mantle and the new structure is 32 km larger.
+
+    The H2 of a CALLIOPE law has no volume in the density, so its change of the mass cannot
+    raise the radius and the old structure stays. Each case solves once and takes the new
+    content as reference."""
+    config, hf_row, dirs = _composition_trigger_scenario(dry_mantle=False)
+    config.outgas.module = module
+    old = hf_row['R_int']
+    hf_row.update(H2O_kg_liquid=4.0e21, H2_kg_liquid=4.0e21)
+    hf_row.update(struct_ref_w_H2O_liquid=4.0e-3 / 3.0, struct_ref_w_H2_liquid=4.0e-3 / 3.0)
+    hf_row[f'{species}_kg_liquid'] = 3.6e21
+
+    def larger(*args, **kwargs):
+        args[2]['R_int'] = old + 3.2e4
+        return (3.504e6, None)
+
+    s, ns, cp = _solver_patches(side_effect=larger)
+    superliquidus = 'proteus.interior_energetics.wrapper._use_superliquidus_adiabat_ic'
+    with s as solver, ns, cp, patch(superliquidus, return_value=True):
+        _update_from_refs(dirs, config, hf_row, _mock_interior_o(), 0.0, 3050.0, 0.5)
+
+    assert solver.call_count == 1
+    assert hf_row['R_int'] == pytest.approx(old + 3.2e4 * keeps, rel=1e-12)
+    assert hf_row[f'struct_ref_w_{species}_liquid'] == pytest.approx(1.2e-3, rel=1e-9)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_composition_driven_up_step_still_rejected_on_dry_mantle(caplog):
     """The same composition-triggered up-step stays clamped when dry.
 

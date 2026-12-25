@@ -79,13 +79,14 @@ def _reject_enabled_binodal(instance, attribute, value):
 
 
 def _h2_law_acts(instance, attribute, value):
-    """Refuse an H2 law that cannot act: without solubility or without H2 in the gas."""
-    if value == 'none':
+    """Refuse an H2 law that cannot act in a CALLIOPE run: no solubility or no H2 in the gas."""
+    law = value.solubility_H2
+    if instance.module != 'calliope' or law == 'none':
         return
     for name in ('solubility', 'include_H2'):
-        if not getattr(instance, name):
+        if not getattr(value, name):
             raise ValueError(
-                f'outgas.calliope.solubility_H2 = {value!r} needs outgas.calliope.{name} = true'
+                f'outgas.calliope.solubility_H2 = {law!r} needs outgas.calliope.{name} = true'
             )
 
 
@@ -131,8 +132,8 @@ class Calliope:
         Law of the H2 dissolved in the melt. 'none' keeps H2 in the gas. 'basalt_chaudhari25'
         rests on basalt melt at about 1673 K and does not change with temperature.
         'basalt_gilmore26' combines basalt data with simulations of H2 in MgSiO3 melt from 2 to
-        10 GPa; hotter melt dissolves more. A law needs CALLIOPE 26.12.23 or newer,
-        solubility = true and include_H2 = true, and is refused with
+        10 GPa; hotter melt dissolves more. In a CALLIOPE run a law needs CALLIOPE 26.12.23 or
+        newer, solubility = true and include_H2 = true, and is refused with
         outgas.lid_seal.enabled = true. The structure gives the dissolved H2 no volume.
     nguess: int
         Number of initial guesses in the first search. If CALLIOPE exhausts
@@ -168,10 +169,7 @@ class Calliope:
     solubility: bool = field(default=True)
     solubility_H2: str = field(
         default='none',
-        validator=[
-            validators.in_(('none', 'basalt_chaudhari25', 'basalt_gilmore26')),
-            _h2_law_acts,
-        ],
+        validator=validators.in_(('none', 'basalt_chaudhari25', 'basalt_gilmore26')),
     )
     nguess: int = field(default=int(1e3), validator=validators.gt(0))
     nsolve: int = field(default=int(3e3), validator=validators.gt(0))
@@ -647,7 +645,7 @@ class Outgas:
     D_const_SO2: float = field(default=0.0, validator=validators.ge(0.0))
     D_const_H2S: float = field(default=0.0, validator=validators.ge(0.0))
 
-    calliope: Calliope = field(factory=Calliope)
+    calliope: Calliope = field(factory=Calliope, validator=_h2_law_acts)
     atmodeller: Atmodeller = field(factory=Atmodeller, validator=_atmodeller_keys_known)
     lavatmos: Lavatmos = field(factory=Lavatmos)
     lid_seal: LidSeal = field(factory=LidSeal)

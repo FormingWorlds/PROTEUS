@@ -684,30 +684,29 @@ def prevent_desaturation_warns_without_condensates(instance, attribute, value):
         )
 
 
-def h2_law_warns_without_h2_volume(instance, attribute, value):
-    """Warning only: a wet Zalmoxis mantle counts the H2 of a CALLIOPE law at silicate density."""
-    law = instance.outgas.calliope.solubility_H2
+def h2_law_warnings(instance, attribute, value):
+    """Warnings only: where an H2 law of CALLIOPE has no effect, and where its H2 has no volume.
+
+    Another outgassing module does not read the law. A wet Zalmoxis mantle counts the
+    dissolved H2 at the density of the silicate.
+    """
+    law, module = instance.outgas.calliope.solubility_H2, instance.outgas.module
     struct = instance.interior_struct
-    wet = struct.module == 'zalmoxis' and not struct.zalmoxis.dry_mantle
-    if instance.outgas.module == 'calliope' and law != 'none' and wet:
-        log.warning(
-            'outgas.calliope.solubility_H2 = "%s": the structure counts the dissolved H2 at the '
-            'density of the silicate, so the radius is too small (about 1 %% for 0.3 wt%% of H2 '
-            'in the melt of 1 Earth mass)',
-            law,
-        )
-
-
-def h2_law_warns_with_another_module(instance, attribute, value):
-    """Warning only: an H2 law of CALLIOPE does not act with another outgassing module."""
-    law = instance.outgas.calliope.solubility_H2
-    module = instance.outgas.module
-    if module != 'calliope' and law != 'none':
+    if law == 'none':
+        return
+    if module != 'calliope':
         log.warning(
             'outgas.calliope.solubility_H2 = "%s" has no effect with outgas.module = "%s"%s',
             law,
             module,
             ': set outgas.atmodeller.solubility_H2' if module == 'atmodeller' else '',
+        )
+    elif struct.module == 'zalmoxis' and not struct.zalmoxis.dry_mantle:
+        log.warning(
+            'outgas.calliope.solubility_H2 = "%s": the structure counts the dissolved H2 at the '
+            'density of the silicate, so the radius is too small (about 1 %% for 0.3 wt%% of H2 '
+            'in the melt of 1 Earth mass)',
+            law,
         )
 
 
@@ -1202,8 +1201,7 @@ class Config:
             trapping_requires_aragog,
             lid_seal_requirements,
             prevent_desaturation_warns_without_condensates,
-            h2_law_warns_without_h2_volume,
-            h2_law_warns_with_another_module,
+            h2_law_warnings,
         ),
     )
     atmos_clim: AtmosClim = field(
