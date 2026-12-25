@@ -1175,8 +1175,6 @@ def test_the_default_buffer_equals_the_profile_buffer_at_1_bar(T):
     """The surface offset uses ``outgas.iw_buffer``, sastre27 by default, and the profile offset
     the pressure-dependent Hirschmann (2021) fit. At 1 bar both give the same value, as does
     CALLIOPE's sastre27 at pressure."""
-    from calliope.oxygen_fugacity import OxygenFugacity
-
     from proteus.interior_chem.redox import P_1BAR_GPA, _iw_buffer
 
     surface = OxygenFugacity('sastre27')

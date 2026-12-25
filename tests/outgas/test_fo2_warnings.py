@@ -456,18 +456,33 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
         ('calliope', float('nan'), None),
     ],
 )
+@pytest.mark.parametrize('buffer', ['sastre27', 'hirschmann'])
 def test_a_seed_outside_its_buffer_data_warns_once_at_the_first_row(
-    caplog, module, T_seed, named
+    caplog, module, T_seed, named, buffer
 ):
     """The O seed warns on its own, whatever the row temperature; below 1000 K atmodeller seeds
     at its own buffer, with data from 833 K. A seed of 0 K or NaN is none."""
     hf = _rows([0.0] * 3, T=2000.0).assign(T_O_seed=T_seed)
-    config = _config(module=module, source='from_O_budget')
+    config = _config(module=module, source='from_O_budget', buffer=buffer)
     assert _run(config, hf.iloc[:1], caplog)[1] == 0
     first = [m for m in caplog.messages if 'The O seed is made' in m]
     assert len(first) == (named is not None) and (named is None or named in first[0])
     _run(config, hf, caplog)
     assert [m for m in caplog.messages if 'The O seed is made' in m] == first
+
+
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+@pytest.mark.parametrize('T_seed, n', [(999.9, 1), (1000.0, 0), (2500.0, 0), (2500.1, 1)])
+def test_a_fischer_seed_warns_outside_the_range_of_fischer(caplog, module, T_seed, n):
+    """With fischer both modules seed at that buffer at every temperature, so the seed warns
+    outside 1000-2500 K and the 833 K of atmodeller's own buffer does not count."""
+    hf = _rows([0.0, 0.0], T=2000.0).assign(T_O_seed=T_seed)
+    config = _config(module=module, source='from_O_budget', buffer='fischer')
+    assert _run(config, hf.iloc[:1], caplog)[1] == 0
+    _run(config, hf, caplog)
+    seeds = [m for m in caplog.messages if 'The O seed is made' in m]
+    assert len(seeds) == n
+    assert all(f'{T_seed} K, outside 1000-2500 K' in m for m in seeds)
 
 
 @pytest.mark.physics_invariant

@@ -1138,8 +1138,10 @@ def test_a_file_with_the_old_buffer_key_loads_with_one_warning(tmp_path, loader,
         if loader == 'inference':
             _reject_bad_config(read_config(path), 'old.toml')
         else:
-            config = read_config_object(path) if loader == 'read_config_object' else None
-            config = config or Proteus(config_path=path).config
+            if loader == 'read_config_object':
+                config = read_config_object(path)
+            else:
+                config = Proteus(config_path=path).config
             assert config.outgas.iw_buffer == 'sastre27'
     texts = [str(w.message) for w in seen if 'fO2_buffer_model' in str(w.message)]
     assert len(texts) == 1
@@ -1153,3 +1155,5 @@ def test_the_old_buffer_key_is_accepted_at_its_own_path_only():
         assert find_key_problems({'outgas': {'lavatmos': {'fO2_buffer_model': 1}}}) == ([], [])
     misplaced = {'outgas': {'fO2_buffer_model': 'oneill'}, 'fO2_buffer_model': 'oneill'}
     assert find_key_problems(misplaced)[0] == ['outgas.fO2_buffer_model', 'fO2_buffer_model']
+    quoted = {'outgas.lavatmos.fO2_buffer_model': 'oneill'}  # 1 key with dots, in quotes
+    assert find_key_problems(quoted)[0] == ['outgas.lavatmos.fO2_buffer_model']

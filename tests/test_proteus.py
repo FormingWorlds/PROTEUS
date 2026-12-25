@@ -800,18 +800,39 @@ def test_a_resume_that_changes_the_separation_law_stops_before_init_coupler_is_w
 @pytest.mark.unit
 def test_a_resume_with_another_iw_buffer_stops_before_the_star(tmp_path):
     """A resume with the recorded `outgas.iw_buffer` reaches the star. One with another buffer
-    stops with status 20, names the recorded buffer and leaves the record as it is."""
+    names the recorded buffer and leaves the record and the status of the run as they are."""
     p = _make_proteus_instance(tmp_path)
     record = tmp_path / 'init_coupler.toml'
     stored_text = 'outgas.iw_buffer = "sastre27"\n' + record.read_text()
     record.write_text(stored_text)
     assert _resume_to_init_star(p) is None
     p.config.outgas.iw_buffer = 'fischer'
+    (tmp_path / 'status').write_text('13\nCompleted (target time)\n')
     err = _resume_to_init_star(p)
     assert isinstance(err, ValueError), repr(err)
     assert 'set outgas.iw_buffer = "sastre27"' in str(err)
-    assert (tmp_path / 'status').read_text().split()[0] == '20'
+    assert (tmp_path / 'status').read_text().split()[0] == '13'
     assert record.read_text() == stored_text
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resume_computes_the_stored_rock_vapour_offsets_again(tmp_path):
+    """The history of a resumed run and the row it goes on from hold the rock-vapour offset
+    from `outgas.iw_buffer`, when the stored offsets come from the O'Neill & Eggins buffer."""
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    p = _make_proteus_instance(tmp_path)
+    history = _make_hf_df()
+    fO2, T = np.array([-3.0, -3.5, -4.0, -4.5, -5.0]), history['T_magma']
+    history['fO2_vapourise_derived'] = fO2
+    history['fO2_vapourise_shift_IW_derived'] = fO2 - T.map(OxygenFugacity('oneill'))
+    assert _resume_to_main_loop(p, hf_df=history) is None
+    expected = fO2 - T.map(OxygenFugacity(p.config.outgas.iw_buffer))
+    column = 'fO2_vapourise_shift_IW_derived'
+    np.testing.assert_allclose(p.hf_all[column], expected, rtol=0, atol=1e-12)
+    assert p.hf_row[column] == p.hf_all[column].iloc[-1]
+    assert abs(p.hf_row[column] - (fO2 - T.map(OxygenFugacity('oneill'))).iloc[-1]) > 0.3
 
 
 @pytest.mark.unit

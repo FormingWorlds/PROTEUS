@@ -189,7 +189,7 @@ def test_an_o2_only_solve_replaces_a_stale_atmosphere():
     """With no budget above the threshold under user_constant, the O2-only output replaces a
     stale atmosphere: CO2, H2O and N2, seeded in all fields, report 0 in each, every other gas
     has 0 bar, P_surf is the O2 pressure and O_kg_total = O_kg_atm."""
-    target = OxygenFugacity('sastre27')(2200.0, 2.0)
+    target = _IW(2200.0, 2.0)
     row = make_row(2200.0)
     seeded = ('CO2', 'H2O', 'N2')
     for sp in seeded:
