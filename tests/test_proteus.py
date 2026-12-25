@@ -6528,9 +6528,9 @@ def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored):
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_resume_checkpoint_df().astype({'desiccated': float})
     hf['desiccated'] = [1.0 - (stored or 0.0)] * (len(hf) - 1) + [stored]
-    if stored is None:
-        hf = hf.drop(columns='desiccated')
-    WriteHelpfileToCSV(str(tmp_path), hf)
+    csv = WriteHelpfileToCSV(str(tmp_path), hf)
+    if stored is None:  # the helpfile of a run that had no such column
+        hf.drop(columns='desiccated').to_csv(csv, index=False, sep='\t')
     p.desiccated = stored != 1.0
     _resume_with_patches(p, ReadHelpfileFromCSV(str(tmp_path)))
     assert p.desiccated is (stored == 1.0)

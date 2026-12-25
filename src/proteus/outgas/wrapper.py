@@ -330,13 +330,8 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
             log.info('Not desiccated, %s = %.2e kg reachable' % (e, reachable))
             return False  # return, and allow run_outgassing to proceed
 
-    return _loss_is_explained(hf_row)
-
-
-def _loss_is_explained(hf_row: dict) -> bool:
-    """Escape-balance gate of :func:`check_desiccation`: whether escape, the escape floor and
-    earlier desiccation explain the volatile mass [kg] lost since the baseline."""
-    # Only enforced after the first escape call, `escape.wrapper.run_escape`, set a baseline.
+    # Escape-balance gate. Only enforced when a baseline has been
+    # snapshotted by `escape.wrapper.run_escape` (first escape call).
     m_init_raw = hf_row.get('M_vol_initial', None)
     try:
         m_init = float(m_init_raw) if m_init_raw is not None else 0.0
@@ -379,35 +374,6 @@ def _loss_is_explained(hf_row: dict) -> bool:
         return False
 
     return True
-
-
-def restored_desiccation(config: Config, hf_row: dict) -> bool:
-    """Whether the run held the planet as desiccated at the stored row ``hf_row``.
-
-    :func:`check_desiccation` cannot repeat the decision from that row: without an atmosphere
-    the mass threshold is lower, so volatiles in the melt can be above it. The row itself shows
-    the state. :func:`run_desiccated` writes no solve, an IW offset of 0, an open lid seal, no H,
-    C, N, S or noble gas and, with trapping off, no dissolved volatiles. A frozen planet whose
-    gas escaped keeps its moles or its dissolved volatiles. The empty atmosphere that atmodeller
-    writes after a loss that escape does not explain fails the escape balance.
-
-    Parameters
-    ----------
-    config : Config
-        Read for the trapping mode.
-    hf_row : dict
-        Last row of the helpfile; a column that it lacks counts as not 0.
-
-    Returns
-    -------
-    bool
-        Whether the resumed run starts desiccated.
-    """
-    zero = ['outgas_called', 'fO2_shift_IW_derived', 'seal_active']
-    zero += [f'{s}_mol_atm' for s in vol_gas_list if s != 'O2']  # rock vapour holds O2
-    if not trapping_active(config):
-        zero += [f'{e}_kg_liquid' for e in vol_element_list]
-    return all(hf_row.get(k) == 0.0 for k in zero) and _loss_is_explained(hf_row)
 
 
 def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, step) -> bool:

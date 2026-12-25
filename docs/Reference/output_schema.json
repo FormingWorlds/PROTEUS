@@ -23532,6 +23532,23 @@
       "consumers_possible": []
     },
     {
+      "name": "desiccated",
+      "unit": "1",
+      "description": "1 if the planet was desiccated in the step, else 0; a resumed run starts from it",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "outgas_called",
       "unit": "1",
       "description": "1 if an outgassing solve ran in the step, else 0",
@@ -31553,12 +31570,6 @@
       "kind": "read",
       "reason": "template <s>_bar",
       "function": "solve_threshold"
-    },
-    {
-      "file": "src/proteus/outgas/wrapper.py",
-      "kind": "read",
-      "reason": "dynamic key k",
-      "function": "restored_desiccation"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

@@ -157,8 +157,8 @@ The largest $r$ is 16.9, for hydrogen in H$_2$S with the sulfur from the melt, w
 
 **Limits.**
 
-- With atmodeller, `planet.fO2_source = "from_O_budget"` and no noble gas, an atmosphere that would otherwise be empty takes the elements back at the threshold itself.
-- With CALLIOPE and `outgas.vapourise = true`, the rock-vapour step mixes all gases again. The last row then does not show which gases the solve left out, and the threshold itself applies.
+- With atmodeller and no noble gas, an atmosphere that would otherwise be empty takes the elements back at the threshold itself.
+- With CALLIOPE and `outgas.vapourise = true`, the rock-vapour step mixes all gases again. The last row then does not show which gases the solve left out, and the threshold itself applies. With atmodeller the same holds for H: the rock-vapour step puts a trace of H into a gas without H.
 
 **Where this is checked.** No Validation case covers this: it is a rule of the solve, not a physical law. `tests/outgas/test_common.py` compares the factor with the masses of all gases. The smoke tests of CALLIOPE and atmodeller repeat a solve near the threshold at constant element masses.
 
@@ -195,7 +195,7 @@ With `outgas.module = "dummy"` a share below 0 can occur for oxygen: the [dummy 
 
 **Short answer.** With atmodeller, the mass of an element that the solve leaves out is in the melt (`{e}_kg_liquid`). So the total of the element stays the sum of its gas, melt, solid and condensed mass.
 
-**What atmodeller does.** The solve leaves out H, C, N or S at or below the threshold. In the initialisation stage the threshold is always `outgas.mass_thresh`. The wrapper then writes the mass that the solve would see to `{e}_kg_liquid`:
+**What atmodeller does.** The solve leaves out H, C, N or S at or below the threshold, and an element that the last solve left out also up to its [return mass](#when-an-element-comes-back). In the initialisation stage the threshold is always `outgas.mass_thresh`. The wrapper then writes the mass that the solve would see to `{e}_kg_liquid`:
 
 - after a solve of the other elements, and also when [only noble gases are left](model.md#when-only-noble-gases-are-left), for H, C, N, S and O;
 - at every melt fraction. With no melt left, the column only records the mass.
@@ -216,7 +216,7 @@ The mass belongs to no species. So it adds no gas, trapping does not bury it whe
 
 The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass at or below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
 
-**After a resume.** Without an atmosphere the mass threshold is lower, so the check can give another result for the last row than it gave in the run. A resumed run therefore does not repeat it. It reads from the last row whether the desiccated path wrote it.
+**After a resume.** Without an atmosphere the mass threshold is lower, so the check can give another result for the last row than it gave in the run. A resumed run therefore does not repeat it. It reads the state from the column `desiccated` of the last row.
 
 **Why the check counts the floor.** Where the floor removes a large share of the lost mass, a check without it refuses desiccation and the run goes on.
 

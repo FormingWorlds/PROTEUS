@@ -77,9 +77,8 @@ def solve_threshold(hf_row: dict, element: str, threshold: float, skip: tuple = 
     :func:`proteus.escape.common.mass_threshold`. One without a gas in ``hf_row`` returns above
     ``RETURN_FACTOR`` times it. The threshold of a thin atmosphere is a share f = 1e-3 of the
     atmosphere mass, which the returning element raises, so a single limit would exclude it
-    again on the next step. At the limit F its gas adds up to f F r of the atmosphere, with r
-    the gas mass per mass of the element, so F must be at least 1 / (1 - f r): 1.0172 for H in
-    H2S (r = 16.9), and 1.0244 when H, C, N and S return together (r = 23.8 in all).
+    again on the next step. The factor must be at least 1 / (1 - f r), with r the gas mass per
+    mass of the element: 23.8 at most, for H, C, N and S together.
 
     Parameters
     ----------
