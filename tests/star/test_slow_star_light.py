@@ -13,10 +13,12 @@ Testing standards:
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from proteus.utils.constants import L_sun
@@ -274,35 +276,50 @@ def test_the_update_rule_keeps_the_absorbed_light(make_run, validation_plot):
 
 @pytest.mark.physics_invariant
 def test_a_resumed_run_writes_the_same_spectra(make_run):
-    """A run stopped between two updates of the spectrum and resumed has the same light at each
-    row as the run in one go, and writes the same bytes, from the file of the spectrum it restores
-    on, for a star that needs updates between the time intervals."""
+    """A run stopped between two updates of the spectrum and resumed from its output folder has
+    the same light at each row as the run in one go, and ends with the same spectrum files, byte
+    for byte. The resume removes the spectra after its row, and restores the one of its row."""
+    from proteus.utils import archive
+    from proteus.utils.coupler import (
+        GetHelpfileKeys,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+        select_resumable_snapshot,
+    )
     from proteus.utils.helper import spectrum_files
+
+    def spectra(run):
+        files = [Path(p) for _, p in spectrum_files(run.directories['output/data'])]
+        return {p.name: p.read_bytes() for p in files}
 
     ages = np.geomspace(1e7, 3e7, 40).round()
     whole = make_run(1.0, starspec=1e8)
-    rows, light = [], []
+    rows, light, files = [], [], []
     for age in ages:
         _step(whole, age)
         rows.append(dict(whole.hf_row))
         light.append(whole.star_fl)
+        files.append(sorted(spectra(whole)))
     spec = [row['star_spec_time'] for row in rows]
     stop = next(i for i in range(4, len(spec) - 1) if spec[i - 1] == spec[i] == spec[i + 1])
+
+    # Resume in a copy of the finished output folder with the helpfile cut to the row `stop`
     resumed = make_run(1.0, starspec=1e8)
-    resumed.hf_row, resumed.loops['total'] = dict(rows[stop]), stop + 1
+    output = resumed.directories['output']
+    shutil.copytree(whole.directories['output'], output, dirs_exist_ok=True)
+    WriteHelpfileToCSV(output, pd.DataFrame(rows[: stop + 1], columns=GetHelpfileKeys()))
+    hf_all = ReadHelpfileFromCSV(output)
+    archive.extract_latest(resumed.directories['output/data'])
+    hf_all, _ = select_resumable_snapshot(
+        output, hf_all, require_atm=False, interior_module='dummy'
+    )
+    assert len(hf_all) == stop + 1
+    assert sorted(spectra(resumed)) == files[stop]
+    resumed.hf_row, resumed.loops['total'] = hf_all.iloc[-1].to_dict(), len(hf_all)
     for i in range(stop + 1, len(ages)):
         _step(resumed, ages[i])
         for key in ('star_spec_time', 'F_ins'):
             assert resumed.hf_row[key] == rows[i][key]
         np.testing.assert_array_equal(resumed.star_fl, light[i])
-    folders = [run.directories['output/data'] for run in (whole, resumed)]
-    late, again = (
-        {
-            Path(p).name: Path(p).read_bytes()
-            for time, p in spectrum_files(f)
-            if time >= spec[stop]
-        }
-        for f in folders
-    )
-    assert len(late) >= 3
-    assert late == again
+    assert len(files[-1]) >= len(files[stop]) + 2
+    assert spectra(resumed) == spectra(whole)
