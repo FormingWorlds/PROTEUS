@@ -231,7 +231,7 @@ config_version = "3.4"
     [orbit.satellite]
         include_satellite     = false        # include satellite
         mass_sat              = 0.0123024    # satellite mass [M_earth]
-        semimajoraxis_sat     = 47.3527      # satellite orbit semi-major axis [R_earth]
+        semimajoraxis_sat     = 47.0884      # satellite orbit semi-major axis [R_earth]
 
     [orbit.dummy]
         H_tide                = 1e-7         # fixed tidal power density [W kg-1]

@@ -81,9 +81,6 @@ def _to_bool(v):
 # Earth radius of 2.0 [m]: turns struct.radius_int (Earth radii) into the metres of
 # planet.R_int_override, so that the planet keeps its size.
 _R_EARTH_2_0_M = 6335439.0
-# Earth radius of 3.x [m], equal to proteus.utils.constants.R_earth: turns
-# orbit.semimajoraxis_sat (metres) into the Earth radii of orbit.satellite.semimajoraxis_sat.
-_R_EARTH_M = 6.3710e6
 
 
 def _radius_int_to_metres(v):
@@ -709,7 +706,9 @@ def _handle_orbit_dispatch(eff_v2, explicit, v3, report):
             v3['orbit.satellite.mass_sat'] = float(mass_sat) / _M_EARTH_KG
         sma_sat = eff_v2.get('orbit.semimajoraxis_sat')
         if sma_sat not in (None, 'none'):
-            v3['orbit.satellite.semimajoraxis_sat'] = float(sma_sat) / _R_EARTH_M
+            from proteus.utils.constants import R_earth
+
+            v3['orbit.satellite.semimajoraxis_sat'] = float(sma_sat) / R_earth
         if 'orbit.satellite' in explicit:
             report.warnings.append(
                 'orbit.satellite mapped to orbit.planet_satellite_model="ps0d" '
