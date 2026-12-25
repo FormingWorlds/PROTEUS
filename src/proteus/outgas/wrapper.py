@@ -672,12 +672,13 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     chemistry's molar masses do (by 1.8e-5 with CALLIOPE); scaling it by
     ``(M_atm - esc) / M_atm`` instead would leave that fraction of every step's
     loss in the atmosphere. The scaling is uniform, so partial-pressure ratios,
-    VMRs and the mean molecular weight are unchanged.
+    VMRs and the mean molecular weight are unchanged. With the ``pxuv`` reservoir each
+    element has its own loss instead (``apply_frozen_debit``), so they change.
 
     Parameters
     ----------
     config : Config
-        Configuration object. Used to confirm the escape model is unfractionated.
+        Configuration object. Its escape reservoir selects the uniform or the element loss.
     hf_row : dict
         Dictionary of helpfile variables, at this iteration only.
     dt : float

@@ -113,7 +113,7 @@ No radial grid, no phase-dependent material properties.
 This module is useful for verifying that the coupling loop handles the
 melt-fraction-to-outgassing feedback correctly: as the dummy cools and
 the melt fraction drops, the outgassing module should respond with
-decreasing atmospheric partial pressures.
+increasing atmospheric partial pressures.
 
 ### Atmosphere climate: dummy (`atmos_clim.module = 'dummy'`)
 
@@ -155,6 +155,8 @@ function at that temperature, scaled to the flux-weighted planet-star distance
 The stellar radius is either set explicitly or derived from an
 empirical mass-radius relation of Demircan & Kahraman (1991)[^cite-demircan1991].
 
+The XUV flux of this star is 0.
+
 Useful for isolating the planetary evolution from stellar evolution
 effects: the instellation stays constant, so all atmospheric and
 interior changes are driven by the planet's own thermal evolution.
@@ -185,16 +187,18 @@ $P = mg / (4\pi R^2)$.
 
 No chemical equilibrium, no solubility laws, no fO$_2$ buffer, no
 real-gas equation of state. The dummy preserves the correct qualitative
-behaviour (outgassing increases with melt fraction) without the cost
-of a Gibbs minimisation or real-gas solver.
+behaviour without the cost of a Gibbs minimisation or real-gas solver: the
+gas pressure rises as the melt freezes, by a factor of 10 from a molten to a
+solid mantle of the same volatile budget.
 
 ### Orbit: dummy (`orbit.module = 'dummy'`)
 
 No orbital evolution: semi-major axis and eccentricity remain at their
 initial values throughout the simulation. The orbital period is computed
 from Kepler's third law. A configurable tidal heating amplitude
-(`H_tide`) is applied to mantle layers where the melt fraction exceeds
-a threshold (`Phi_tide`), providing a simple parameterised heat source
+(`H_tide`) is applied to mantle layers where the melt fraction satisfies
+the inequality `Phi_tide` (default `"<0.3"`, the mostly solid layers), if
+`interior_energetics.heat_tidal = true` (default `false`), providing a simple parameterised heat source
 for testing the interior module's response to tidal power without
 running the full LovePy or Obliqua viscoelastic solvers.
 

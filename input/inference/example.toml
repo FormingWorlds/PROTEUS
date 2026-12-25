@@ -95,7 +95,7 @@ config_version = "3.4"
 
         [params.stop.radeqm]                 # radiative equilibrium criterion
             enabled           = false
-            atol              = 1.0          # |F_int - F_atm| tolerance [W m-2]
+            atol              = 1.0          # |F_atm - F_tidal - F_radio| tolerance [W m-2]
             rtol              = 1e-3         # relative tolerance
 
         [params.stop.escape]                 # atmosphere loss criterion

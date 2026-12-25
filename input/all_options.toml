@@ -46,7 +46,7 @@ config_version = "3.4"
     [params.dt]
         minimum               = 1e2          # minimum time step [yr]; escape and top_cell_dt_limit can reduce dt down to minimum * escape.step_dt_floor_frac
         minimum_rel           = 1e-5         # minimum relative time step
-        maximum               = 1e7          # maximum time step [yr]
+        maximum               = 1e7          # constant part of the maximum time step [yr]
         initial               = 3e1          # initial step size [yr]
         maximum_rel           = 1.0          # time-fraction allowance added to the maximum step; 0 disables
         impact_maximum        = 0.0          # max dt [yr] for the step landing on a scheduled giant impact; 0 = disabled
@@ -54,8 +54,8 @@ config_version = "3.4"
         starinst              = 1e2          # recalculate instellation interval [yr]
         method                = "adaptive"   # proportional | adaptive | maximum
         propconst             = 52.0         # proportionality constant (proportional method)
-        atol                  = 0.02         # step size absolute tolerance (adaptive method)
-        rtol                  = 0.10         # step size relative tolerance (adaptive method)
+        atol                  = 0.02         # tolerance on the change of F_atm [W m-2] and of the melt fraction [1] (adaptive method)
+        rtol                  = 0.10         # relative tolerance on the same 2 changes (adaptive method)
         scale_incr            = 1.6          # growth factor on successful adaptive step
         scale_decr            = 0.8          # shrink factor on rejected adaptive step
         window                = 3            # lookback window for adaptive comparison [steps]
@@ -89,11 +89,11 @@ config_version = "3.4"
         [params.stop.solid]                  # solidification criterion
             enabled           = true
             phi_crit          = 0.01         # stop when global melt fraction < phi_crit
-            freeze_volatiles  = false        # freeze mantle volatiles at solidification
+            freeze_volatiles  = false        # freeze mantle volatiles at solidification; set enabled = false to continue the run
 
         [params.stop.radeqm]                 # radiative equilibrium criterion
             enabled           = true
-            atol              = 1.0          # |F_int - F_atm| tolerance [W m-2]
+            atol              = 1.0          # |F_atm - F_tidal - F_radio| tolerance [W m-2]
             rtol              = 1e-3         # relative tolerance
 
         [params.stop.escape]                 # atmosphere loss criterion
@@ -137,7 +137,7 @@ config_version = "3.4"
     temperature_mode          = "liquidus_super"  # default; other modes: isothermal | linear | adiabatic | adiabatic_from_cmb | accretion | isentropic
     tsurf_init                = 4000         # surface temperature [K] (isothermal, linear, adiabatic)
     tcmb_init                 = 6000         # CMB temperature [K] (adiabatic_from_cmb)
-    tcenter_init              = 6000         # center temperature [K] (linear only)
+    tcenter_init              = 6000         # center temperature [K] (linear only; structure solve only)
     delta_T_super             = 100.0        # min superheat above the liquidus [K] (liquidus_super); small value starts the interior near the liquidus for a stable default run
     ini_entropy               = 3900.0       # initial specific entropy [J/kg/K] (isentropic only)
     ini_dsdr                  = -4.698e-6    # initial entropy gradient [J/kg/K/m] (<= 0 with liquidus_super)
@@ -767,7 +767,7 @@ config_version = "3.4"
     surf_greyalbedo           = 0.1          # grey surface albedo (used when agni.surf_material = "greybody")
 
     # Surface boundary condition
-    surf_state                = "skin"       # energy balance: mixed_layer | fixed | skin
+    surf_state                = "skin"       # energy balance: fixed | skin
     surface_d                 = 0.01         # conductive skin thickness [m]
     surface_k                 = 2.0          # conductive skin conductivity [W/m/K]
 

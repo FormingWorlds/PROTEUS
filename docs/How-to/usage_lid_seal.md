@@ -19,7 +19,7 @@ tau_leak = 1e5        # relaxation time of the held volatiles [yr]
 The seal also needs:
 
 - `outgas.module = "calliope"`;
-- `escape.reservoir = "outgas"` (the default) or `"bulk"`;
+- escape without fractionation: with ZEPHYRUS set `escape.zephyrus.scheme = "el"`, because its default scheme `"dispatcher"` fractionates the gas. Then `escape.reservoir` can be `"outgas"` (its default) or `"bulk"`;
 - with the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).

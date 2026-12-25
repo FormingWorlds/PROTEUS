@@ -397,8 +397,10 @@ class Planet:
         Total planet mass (interior + atmosphere) in Earth masses [M_earth].
     temperature_mode: str
         How to set the initial mantle thermal state.
-        'isothermal': T = tsurf_init everywhere.
-        'linear': T from tsurf_init (surface) to tcenter_init (center).
+        'isothermal': T = tsurf_init everywhere in the structure solve.
+        'linear': T from tsurf_init (surface) to tcenter_init (center) in the
+            structure solve. With both modes Aragog and SPIDER start on the
+            adiabat of 'adiabatic', which gets hotter with depth.
         'adiabatic': integrate dT/dP|_S downward from tsurf_init.
         'adiabatic_from_cmb': anchor the adiabat at the core-mantle
             boundary (T = tcmb_init at P_cmb) and integrate upward to the
@@ -448,7 +450,7 @@ class Planet:
         run until the next anchor solve), and on a P-T anchor failure that a
         later step re-solves (a PALEOS mantle with spider or aragog energetics).
     tcenter_init: float
-        Center temperature [K] (linear only).
+        Center temperature [K] (linear only). Only the structure solve reads it.
     f_accretion: float
         Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).
     f_differentiation: float

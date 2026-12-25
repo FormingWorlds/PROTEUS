@@ -46,8 +46,8 @@ parameter:
 | `liquidus_super` (default) | a fully molten adiabat, superheated above the liquidus | `delta_T_super` |
 | `adiabatic_from_cmb` | an adiabat anchored at a fixed CMB temperature | `tcmb_init` |
 | `adiabatic` | an adiabat anchored at the surface | `tsurf_init` |
-| `isothermal` | a uniform temperature | `tsurf_init` |
-| `linear` | a surface-to-centre gradient | `tsurf_init`, `tcenter_init` |
+| `isothermal` | a uniform temperature in the structure solve; Aragog and SPIDER start as with `adiabatic` | `tsurf_init` |
+| `linear` | a surface-to-centre gradient in the structure solve; Aragog and SPIDER start as with `adiabatic` | `tsurf_init`, `tcenter_init` |
 | `accretion` | accretion energetics | `f_accretion`, `f_differentiation` |
 | `isentropic` | the specific entropy directly | `ini_entropy`, `ini_dsdr` |
 
@@ -257,8 +257,12 @@ the current equation of state, an adiabat pinned at the surface (`adiabatic`,
 partially solid base that is not a clean magma-ocean start. The default
 `liquidus_super` avoids this by solving for full melt directly, and
 `adiabatic_from_cmb` avoids it when you supply a hot enough `tcmb_init`. The
-`linear` mode is intended for controlled tests where you set the surface and
-centre temperatures directly.
+`linear` mode sets the surface and centre temperatures of the structure solve
+directly; Aragog and SPIDER do not read `tcenter_init`.
+
+Aragog and SPIDER start `isothermal`, `linear` and `adiabatic` with the same
+entropy, that of the mantle at 1 bar and `tsurf_init`. The mantle is then hotter
+at depth: with the PALEOS tables, 3000 K at the surface gives about 5700 K at 136 GPa.
 
 !!! note "Matching a published interior protocol"
     The `isentropic` mode sets the initial specific entropy directly through

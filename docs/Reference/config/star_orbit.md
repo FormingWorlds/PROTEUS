@@ -30,7 +30,7 @@ See also [Model description](../../Explanations/model.md#stellar-evolution-mors)
 | `bol_scale_start` | float or none | `none` | Stellar age from which bol_scale is applied \[Gyr\]. 'None' to disable. Must be >= 0.0. |
 <!-- END GENERATED: config-table [star] -->
 
-`bol_scale` only takes effect while the model's stellar age lies within the start-plus-duration interval. So, all three options should be set together. The scaling factor is applied uniformly to all stellar flux terms.
+`bol_scale` only takes effect while the model's stellar age lies within the start-plus-duration interval. So, all three options should be set together. The factor multiplies the bolometric flux `F_ins` and the XUV flux `F_xuv`. It does not change the spectrum files `data/*.sflux`, so VULCAN gets the stellar spectrum without the factor.
 
 ### MORS stellar tracks `[star.mors]`
 
@@ -51,7 +51,7 @@ effective temperature.
 | `star_path` | str or none | `none` | Path to custom stellar spectra. If 'none', star_name will be used to find spectra in default locations. |
 | `rot_pcntle` | float or none | `50.0` | Rotation, as percentile of stellar population. |
 | `rot_period` | float or none | `none` | Rotation rate \[days\]. |
-| `tracks` | str | `"spada"` | Stellar evolution track to be used. Choices: `"spada"`, `"baraffe"`. |
+| `tracks` | str | `"spada"` | Stellar evolution track to be used. Choices: 'spada', 'baraffe'. The Baraffe tracks have no XUV flux: F_xuv is 0. Choices: `"spada"`, `"baraffe"`. |
 | `spectrum_source` | str or none | `"phoenix"` | Source of stellar spectra. Choices: `"solar"`, `"muscles"`, `"phoenix"`, `none`. |
 | `phoenix_FeH` | float | `0.0` | Stellar metallicity \[Fe/H\] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'. |
 | `phoenix_alpha` | float | `0.0` | Alpha-element enhancement \[alpha/Fe\] to be used for PHOENIX synthetic spectra, if spectrum_source is 'phoenix'. |
@@ -59,6 +59,8 @@ effective temperature.
 | `phoenix_log_g` | float or none | `none` | Surface gravity \[cgs\]. If 'none', log g will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
 | `phoenix_Teff` | float or none | `none` | Effective temperature \[K\]. If 'none', Teff will be calculated will be calculated using mors' stellar tracks, if spectrum_source is 'phoenix'. Must be > 0. |
 <!-- END GENERATED: config-table [star.mors] -->
+
+With `tracks = "baraffe"` the XUV flux `F_xuv` is 0 at every age, so XUV does not drive any escape. Use `"spada"` when escape matters.
 
 ### Dummy star `[star.dummy]`
 

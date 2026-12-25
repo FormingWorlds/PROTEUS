@@ -102,7 +102,7 @@ Claire et al. (2012)[^cite-claire2012].
 | `Sun0.6Ga` | 0.6 Gyr ago | ~4.0 Gyr |
 | `Sun1.8Ga` | 1.8 Gyr ago | ~2.8 Gyr |
 | `Sun2.4Ga` | 2.4 Gyr ago | ~2.2 Gyr |
-| `Sun2.7Ga` | 2.7 Gyr ago | ~1.9 Gyr |
+| `Sun2.7Ga` | 2.7 Gyr ago (the file is a copy of `Sun3.8Ga`) | ~1.9 Gyr |
 | `Sun3.8Ga` | 3.8 Gyr ago | ~800 Myr |
 | `Sun4.4Ga` | 4.4 Gyr ago | ~200 Myr |
 | `Sun5.6Gyr` | Future Sun | 5.6 Gyr |

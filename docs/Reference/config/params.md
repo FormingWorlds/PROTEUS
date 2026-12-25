@@ -63,14 +63,14 @@ The `hysteresis_*` parameters limit growth after an adaptive slowdown at any mel
 | `starinst` | float | `100.0` | Maximum interval at which to recalculate instellation flux \[yr\]. Must be >= 0. |
 | `method` | str | `"adaptive"` | Time-stepping method. Choices: `"proportional"`, `"adaptive"`, `"maximum"`. |
 | `propconst` | float | `52.0` | Proportionality constant (proportional method). Must be > 0. |
-| `atol` | float | `0.02` | Absolute tolerance on time-step size (adaptive method) \[yr\]. Must be > 0. |
-| `rtol` | float | `0.1` | Relative tolerance on time-step size (adaptive method) \[dimensionless\]. Must be > 0. |
+| `atol` | float | `0.02` | Absolute tolerance (adaptive method) on the change of F_atm \[W m-2\] and of Phi_global \[1\] over the last steps; the step grows while both changes are smaller than ``rtol * abs(value) + atol``. With ``atol`` above 1, the melt fraction never limits the step. Must be > 0. |
+| `rtol` | float | `0.1` | Relative tolerance on the same 2 changes (adaptive method) \[dimensionless\]. Must be > 0. |
 | `scale_incr` | float | `1.6` | Scale factor to grow time-step on a successful adaptive step \[dimensionless, must be >1\]. Must be > 1. |
 | `scale_decr` | float | `0.8` | Scale factor to shrink time-step on a rejected adaptive step \[dimensionless, in (0, 1)\]. Must be > 0 and < 1. |
 | `window` | int | `3` | Number of previous steps to consider for adaptive-method comparison \[dimensionless\]. Must be >= 1. |
 | `minimum` | float | `100.0` | Minimum absolute time-step size \[yr\]; escape and the drain cap stop at ``minimum * escape.step_dt_floor_frac``, and other caps, among them growth, evection, bolometric clamp, the final-time cap, solver retries, mushy-zone limiting, and impact landing steps, can go lower. Must be > 0. |
 | `minimum_rel` | float | `1e-05` | Minimum relative time-step size \[dimensionless\]. Must be > 0. |
-| `maximum` | float | `10000000.0` | Maximum time-step size \[yr\]. Must be > 0. |
+| `maximum` | float | `10000000.0` | Constant part of the largest time step \[yr\]. The largest step is ``maximum + maximum_rel * Time``. Must be > 0. |
 | `maximum_rel` | float | `1.0` | Time-fraction allowance added to ``dt.maximum`` on every step \[dimensionless\]. The effective per-step cap is the sum ``dt.maximum + maximum_rel * Time``, so at the default 1.0 the allowance grows linearly with simulation Time, and the absolute ``dt.maximum`` acts as the early-time floor (cap doubles at ``Time = dt.maximum``). Set ``maximum_rel = 0.0`` to disable the time-proportional allowance and recover the strict ``dt = min(dt.maximum, ...)`` cap. Must be >= 0. |
 | `initial` | float | `30.0` | Initial time-step size \[yr\]. Must be > 0. |
 | `mushy_maximum` | float | `0.0` | Maximum time-step size \[yr\] during the mushy-zone transition (``phi_crit < Phi_global < mushy_upper``). Tighter than ``maximum`` because the interior solver hits stiffness cliffs in this regime (phase-boundary Jgrav + rheology contrast). Set to 0 (default) to disable the mushy-regime cap, in which case ``maximum`` applies throughout. A typical value for Aragog at 1 M_E is ~4e3 yr; see ``input/tutorials/tutorial_earth.toml``. Must be >= 0. |
@@ -131,7 +131,7 @@ to be satisfied for two consecutive iterations before terminating.
 |---|---|---|---|
 | `phi_crit` | float | `0.01` | Model will terminate (if enabled) or freeze volatiles (if freeze_volatiles) when global melt fraction drops below this value. Must be > 0 and < 1. |
 | `enabled` | bool | `true` | Enable termination at solidification if True. |
-| `freeze_volatiles` | bool | `false` | When True, outgassing stops at crystallization (Phi_global < phi_crit) but the simulation continues. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. The atmosphere retains its current composition. When False, outgassing continues regardless of melt fraction. |
+| `freeze_volatiles` | bool | `false` | When True, outgassing stops at crystallization (Phi_global < phi_crit) and escape still removes gas. Dissolved volatiles are trapped in the solid mantle and preserved in the helpfile. The run continues only with ``enabled = false``, because the stop uses the same ``phi_crit``. When False, outgassing continues regardless of melt fraction. |
 <!-- END GENERATED: config-table [params.stop.solid] -->
 
 ### Radiative equilibrium `[params.stop.radeqm]`
@@ -162,9 +162,9 @@ to be satisfied for two consecutive iterations before terminating.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `false` | Enable all planet disintegration criteria if True. |
-| `roche_enabled` | bool | `true` | Disable Roche limit criterion. |
+| `roche_enabled` | bool | `true` | Check the Roche limit, if ``enabled`` is True. |
 | `offset_roche` | float | `0` | Absolute correction (+/-) to (increase/decrease) calculated Roche limit \[m\]. |
-| `spin_enabled` | bool | `true` | Disable Breakup period criterion. |
+| `spin_enabled` | bool | `true` | Check the breakup period, if ``enabled`` is True. |
 | `offset_spin` | float | `0` | Absolute correction (+/-) to (increase/decrease) calculated Breakup period \[s\]. |
 <!-- END GENERATED: config-table [params.stop.disint] -->
 
@@ -175,9 +175,9 @@ to be satisfied for two consecutive iterations before terminating.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `false` | Enable all planet disintegration criteria if True. |
-| `roche_enabled` | bool | `true` | Disable Roche limit criterion. |
+| `roche_enabled` | bool | `true` | Check the Roche limit, if ``enabled`` is True. |
 | `offset_roche` | float | `0` | Absolute correction (+/-) to (increase/decrease) calculated Roche limit \[m\]. |
-| `spin_enabled` | bool | `true` | Disable Breakup period criterion. |
+| `spin_enabled` | bool | `true` | Check the breakup period, if ``enabled`` is True. |
 | `offset_spin` | float | `0` | Absolute correction (+/-) to (increase/decrease) calculated Breakup period \[s\]. |
 <!-- END GENERATED: config-table [params.stop.disint_sat] -->
 

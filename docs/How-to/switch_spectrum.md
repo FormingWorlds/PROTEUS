@@ -47,17 +47,23 @@ by Claire et al. (2012)[^cite-claire2012]:
 
 Available `star_name` values for the solar source (case-insensitive):
 
-| `star_name` | Description |
-|---|---|
-| `sun` | Modern NREL spectrum (default) |
-| `SunModern` | Alternative modern solar spectrum |
-| `Sun0.6Ga` | 0.6 Gyr ago, age ~ 4.0 Gyr |
-| `Sun1.8Ga` | 1.8 Gyr ago, age ~ 2.8 Gyr |
-| `Sun2.4Ga` | 2.4 Gyr ago, age ~ 2.2 Gyr |
-| `Sun2.7Ga` | 2.7 Gyr ago, age ~ 1.9 Gyr |
-| `Sun3.8Ga` | 3.8 Gyr ago, age ~ 800 Myr |
-| `Sun4.4Ga` | 4.4 Gyr ago, age ~ 200 Myr |
-| `Sun5.6Gyr` | Future Sun, age 5.6 Gyr |
+| `star_name` | Description | `age_now` \[Gyr\] |
+|---|---|---|
+| `sun` | Modern NREL spectrum (default) | 4.567 |
+| `SunModern` | Alternative modern solar spectrum | 4.567 |
+| `Sun0.6Ga` | 0.6 Gyr ago | 3.96 |
+| `Sun1.8Ga` | 1.8 Gyr ago | 2.76 |
+| `Sun2.4Ga` | 2.4 Gyr ago | 2.16 |
+| `Sun2.7Ga` | 2.7 Gyr ago; do not use it, the file is a copy of `Sun3.8Ga` | 1.86 |
+| `Sun3.8Ga` | 3.8 Gyr ago | 0.76 |
+| `Sun4.4Ga` | 4.4 Gyr ago | 0.16 |
+| `Sun5.6Gyr` | Future Sun | 5.6 |
+
+Set `star.mors.age_now` to the age in this table. PROTEUS takes the file as the
+star at `age_now` and changes the light from there with the age of the star. With
+the default of 4.567 Gyr, a young file is made young a second time: `Sun3.8Ga` at
+its own age then has X-rays about 8 times too strong, and 26 % too little light
+in total. If you set `rot_period`, give the rotation period at `age_now`.
 
 ### Downloading solar spectra
 

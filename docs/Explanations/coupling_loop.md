@@ -175,7 +175,7 @@ escape, the top-cell drain cap, solver retries, mushy-zone limiting, impact
 landing steps, and other caps, among them growth, evection, bolometric clamp,
 and the final-time cap, shorten the step; escape and the drain cap stop at
 `minimum * step_dt_floor_frac`, while other caps can go lower) and
-`params.dt.maximum` bounds. During the mushy zone (melt fraction between
+the upper limit `params.dt.maximum + params.dt.maximum_rel * Time`. During the mushy zone (melt fraction between
 `phi_crit` and `mushy_upper`), the timestep is additionally capped at
 `params.dt.mushy_maximum` to resolve the rapid solidification transition.
 When `interior_energetics.module = 'aragog'` and

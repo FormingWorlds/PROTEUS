@@ -67,11 +67,11 @@ Config section: `[interior_struct]`. Reference: [Interior configuration](../Refe
 
 The interior energetics module evolves the mantle temperature and melt fraction in time by solving the energy equation in the planetary interior.
 
-**[Aragog](https://proteus-framework.org/aragog/)** (Python/JAX) solves the interior energy equation in the temperature-pressure (T-P) formulation. It discretises the mantle on a radial grid and advances the temperature profile using the SUNDIALS CVODE integrator (required unless a scipy solver is chosen explicitly) with an analytic Jacobian computed via JAX automatic differentiation. Aragog handles the full mushy-zone (partial melt) regime, including phase-dependent material properties, radiogenic heating, tidal heating, and core cooling. It is the recommended interior module for most configurations.
+**[Aragog](https://proteus-framework.org/aragog/)** (Python/JAX) solves the interior energy equation for the specific entropy, and reads the temperature from pressure-entropy tables. It discretises the mantle on a radial grid and advances the entropy profile using the SUNDIALS CVODE integrator (required unless a scipy solver is chosen explicitly) with an analytic Jacobian computed via JAX automatic differentiation. Aragog handles the full mushy-zone (partial melt) regime, including phase-dependent material properties, radiogenic heating, tidal heating, and core cooling. It is the recommended interior module for most configurations.
 
 By default the core below the Aragog mantle is a heat reservoir of fixed heat capacity. With `interior_energetics.aragog.core_bc = "core_module"` the core has its own energy budget instead: secular cooling along the core adiabat, the latent heat of a growing inner core, the gravitational energy of the light elements it rejects, and radiogenic heat. The core temperature is then a state of the solver, and the heat flux through the core-mantle boundary follows from the temperature contrast between the core and the base of the mantle across a boundary layer. See [Core evolution](../How-to/usage_core_evolution.md).
 
-**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component.
+**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) also solves for the entropy, in the formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER is a separate code for the same equation, so it checks the numerics of Aragog; it does not check the choice of entropy as the variable, or the tables that both read. It requires PETSc and is an optional installation component.
 
 **Boundary** solves a simplified single-node energy balance ODE for the mantle surface temperature, treating the mantle as a single thermal reservoir with Arrhenius or aggregate viscosity. It is useful for rapid exploration of parameter space and for configurations where the full radial resolution of Aragog or SPIDER is not needed.
 
@@ -150,7 +150,7 @@ Config section: `[star]`. Reference: [Star and orbit configuration](../Reference
 
 ## Atmospheric escape: ZEPHYRUS
 
-The escape module computes atmospheric mass loss rates driven by the stellar XUV flux.
+The escape module computes atmospheric mass loss rates driven by the stellar XUV flux. Only the Spada tracks give this flux: with the Baraffe tracks and with the dummy star, `F_xuv` is 0.
 
 **[ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS)** (Python) has two schemes, chosen with `escape.zephyrus.scheme`.
 

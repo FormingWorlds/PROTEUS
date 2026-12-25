@@ -87,7 +87,8 @@ class TimeStepParams:
     minimum_rel: float
         Minimum relative time-step size [dimensionless].
     maximum: float
-        Maximum time-step size [yr].
+        Constant part of the largest time step [yr]. The largest step is
+        ``maximum + maximum_rel * Time``.
     initial: float
         Initial time-step size [yr].
     starspec: float
@@ -99,9 +100,12 @@ class TimeStepParams:
     propconst: float
         Proportionality constant (proportional method).
     atol: float
-        Absolute tolerance on time-step size (adaptive method) [yr].
+        Absolute tolerance (adaptive method) on the change of F_atm [W m-2]
+        and of Phi_global [1] over the last steps; the step grows while both
+        changes are smaller than ``rtol * abs(value) + atol``. With ``atol`` above 1,
+        the melt fraction never limits the step.
     rtol: float
-        Relative tolerance on time-step size (adaptive method) [dimensionless].
+        Relative tolerance on the same 2 changes (adaptive method) [dimensionless].
     scale_incr: float
         Scale factor to grow time-step on a successful adaptive step
         [dimensionless, must be >1].
@@ -330,10 +334,10 @@ class StopSolid:
         freeze_volatiles) when global melt fraction drops below this value.
     freeze_volatiles: bool
         When True, outgassing stops at crystallization (Phi_global < phi_crit)
-        but the simulation continues. Dissolved volatiles are trapped in the
-        solid mantle and preserved in the helpfile. The atmosphere retains
-        its current composition. When False, outgassing continues regardless
-        of melt fraction.
+        and escape still removes gas. Dissolved volatiles are trapped in the
+        solid mantle and preserved in the helpfile. The run continues only with
+        ``enabled = false``, because the stop uses the same ``phi_crit``.
+        When False, outgassing continues regardless of melt fraction.
     """
 
     phi_crit: float = field(default=0.01, validator=(gt(0), lt(1)))
@@ -385,11 +389,11 @@ class StopDisint:
     enabled: bool
         Enable all planet disintegration criteria if True
     roche_enabled: bool
-        Disable Roche limit criterion
+        Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Check the breakup period, if ``enabled`` is True.
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """
@@ -412,11 +416,11 @@ class StopDisintSat:
     enabled: bool
         Enable all planet disintegration criteria if True
     roche_enabled: bool
-        Disable Roche limit criterion
+        Check the Roche limit, if ``enabled`` is True.
     offset_roche: float
         Absolute correction (+/-) to (increase/decrease) calculated Roche limit [m].
     spin_enabled: bool
-        Disable Breakup period criterion
+        Check the breakup period, if ``enabled`` is True.
     offset_spin: float
         Absolute correction (+/-) to (increase/decrease) calculated Breakup period [s].
     """

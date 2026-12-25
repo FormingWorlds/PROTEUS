@@ -68,7 +68,7 @@ The outgassing step takes the first of these 4 paths that applies:
     - The solid mantle and the condensates keep their mass.
     - The held mass of the lid seal is emptied with the atmosphere.
     - Rock vapour can still enter the atmosphere (see [Rock vapour](#rock-vapour-from-the-melt-surface)).
-- **Crystallised** (`run_crystallized`). This path needs `params.stop.solid.freeze_volatiles = true`.
+- **Crystallised** (`run_crystallized`). This path needs `params.stop.solid.freeze_volatiles = true`. Also set `params.stop.solid.enabled = false`: the default stop uses the same melt fraction and ends the run when this path starts.
     - It starts when $\Phi$ falls to the solid limit `params.stop.solid.phi_crit` or below. It stays on after that; only a giant impact turns it off.
     - The melt and the atmosphere exchange no volatiles.
     - Escape still removes gas, so the code scales every atmospheric reservoir down by the same fraction. The composition does not change.
