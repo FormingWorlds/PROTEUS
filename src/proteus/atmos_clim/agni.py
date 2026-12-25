@@ -1872,6 +1872,8 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    # Transient: the flux [W m-2] that AGNI's relative tolerance multiplies
+    output['flux_scale'] = float(np.max(np.abs(tot_flux[-4:])))
     # Transient: why the column cannot set the energy balance, '' when it can.
     output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]

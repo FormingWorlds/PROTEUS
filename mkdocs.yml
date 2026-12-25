@@ -155,6 +155,7 @@ nav:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Surface layer: Reference/api/atmos_clim_surface_skin.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md

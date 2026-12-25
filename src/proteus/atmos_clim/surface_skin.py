@@ -20,6 +20,7 @@ from proteus.utils.constants import (
     condensate_conductivity,
     condensate_density,
 )
+from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -137,15 +138,18 @@ def convective_layer_thickness(
         If the input gives no finite thickness above 0.
     """
     held_flux = max(flux, SURFACE_LAYER_FLUX_MIN)  # this order keeps a NaN flux
-    buoyancy = density**2 * heat_capacity * expansivity * gravity * held_flux
-    d_fourth = viscosity * conductivity**2 / coefficient**3 / buoyancy if buoyancy else math.nan
-    if not 0.0 < d_fourth < math.inf:
+    denominator = (
+        coefficient**3 * density**2 * heat_capacity * expansivity * gravity * held_flux
+    )
+    ratio = viscosity / denominator if denominator > 0.0 else math.nan
+    thickness = math.sqrt(conductivity) * ratio**0.25
+    if not (math.isfinite(flux) and 0.0 < thickness < math.inf):
         raise RuntimeError(
             'The surface layer has no thickness for a heat loss of '
             f'{flux:.6g} W m-2, a melt viscosity of {viscosity:.6g} Pa s and a gravity of '
             f'{gravity:.6g} m s-2.'
         )
-    return d_fourth**0.25
+    return thickness
 
 
 def update_surface_skin(config: Config, hf_row: dict) -> str:
@@ -168,7 +172,6 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
         The surface state used by the atmosphere module.
     """
 
-    # is surface set by convection, by numbers, or by saturation?
     atm = config.atmos_clim
     if atm.surface_d == 'convection':
         state, k_tot = atm.surf_state, float(atm.surface_k)
@@ -187,7 +190,7 @@ def update_surface_skin(config: Config, hf_row: dict) -> str:
             viscosity,
         )
 
-    elif not atm.surface_d == 'saturation':
+    elif atm.surface_d != 'saturation':
         state, d_tot, k_tot = atm.surf_state, float(atm.surface_d), float(atm.surface_k)
 
     else:
@@ -219,41 +222,49 @@ def effective_surf_state(config: Config, hf_row: dict) -> str:
     return 'skin' if hf_row['boundary_layer_thickness'] > 0 else 'fixed'
 
 
-def assert_skin_carries_flux(config: Config, hf_row: dict) -> None:
+def assert_skin_carries_flux(
+    dirs: dict, config: Config, hf_row: dict, flux_scale: float | None = None
+) -> None:
     """Stop the run if the skin of a converged step does not carry the atmosphere flux.
 
     The surface temperature solves k (T_magma - T_surf) / d = F_atm. AGNI accepts a solve
-    when the 4-norm of its ``num_levels + 1`` residuals is below atol + rtol F, so one level
-    can miss by that tolerance times ``(num_levels + 1)**(3/4)``, which is the limit here.
+    when the 4-norm of its N = ``num_levels + 1`` residuals is below atol + rtol
+    ``flux_scale``, so the residuals sum to at most N^(3/4) times that, which is the limit here.
 
-    The check needs ``surface_d = 'convection'`` and a converged atmosphere. JANUS only warns
-    when its root search does not converge, and ``planet.prevent_warming`` changes F_atm after
-    the solve, so these two are not checked.
+    The check needs ``surface_d = 'convection'`` and a converged atmosphere. It leaves out
+    JANUS, which only warns when its root search does not converge, and a flux that
+    ``planet.prevent_warming`` raised to 1e-8 W m-2 after the solve.
 
     Parameters
     ----------
+    dirs : dict
+        Directories of the run; a failed check writes status 22 there.
     config : Config
         PROTEUS config.
     hf_row : dict
         Current helpfile row after the atmosphere step: ``T_magma`` and ``T_surf`` [K],
         ``F_atm`` [W m-2], the two skin columns and ``atm_converged`` [1].
+    flux_scale : float or None
+        Largest absolute flux of the 4 deepest atmosphere levels [W m-2], as in AGNI; None
+        takes the absolute value of ``F_atm``.
 
     Raises
     ------
     RuntimeError
         If the two fluxes differ by more than the limit, or one of them is not finite.
     """
-    atm = config.atmos_clim
-    if atm.surface_d != 'convection' or atm.module == 'janus' or config.planet.prevent_warming:
+    atm, flux = config.atmos_clim, hf_row['F_atm']
+    if atm.surface_d != 'convection' or atm.module == 'janus':
         return
-    if not hf_row['atm_converged'] > 0:
+    if not hf_row['atm_converged'] > 0 or (config.planet.prevent_warming and flux <= 1e-8):
         return
     conductance = hf_row['boundary_layer_conductivity'] / hf_row['boundary_layer_thickness']
     skin_flux = conductance * (hf_row['T_magma'] - hf_row['T_surf'])
-    flux = hf_row['F_atm']
-    tolerance = atm.agni.solution_atol + atm.agni.solution_rtol * max(abs(flux), abs(skin_flux))
+    scale = abs(flux) if flux_scale is None else flux_scale
+    tolerance = atm.agni.solution_atol + atm.agni.solution_rtol * scale
     limit = (atm.num_levels + 1) ** 0.75 * tolerance
-    if not abs(skin_flux - flux) <= limit:
+    if not abs(skin_flux - flux) <= limit < math.inf:
+        UpdateStatusfile(dirs, 22)
         raise RuntimeError(
             f'The surface layer does not carry F_atm: it conducts {skin_flux:.6g} W m-2, the '
             f'atmosphere takes {flux:.6g} W m-2, and the limit is {limit:.3g} W m-2.'

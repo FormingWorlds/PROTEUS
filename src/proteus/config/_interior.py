@@ -1365,8 +1365,8 @@ class Interior:
 
     # Phase viscosities (log10 Pa s).
     melt_log10visc: float = field(default=2.0, validator=(_finite_number, ge(-6), le(30)))
-    """log10 viscosity of molten silicate [Pa s], a finite number from -6 to 30. Matches
-    SPIDER -melt_log10visc (2.0 = 1e2 Pa s). Sets the skin thickness as well with
+    """log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER
+    -melt_log10visc. Sets the skin thickness as well with
     atmos_clim.surface_d = 'convection'."""
 
     solid_log10visc: float = field(default=22.0)

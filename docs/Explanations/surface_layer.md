@@ -45,26 +45,26 @@ For an Earth-sized planet ($g$ = 10 m s$^{-2}$) that loses 10$^5$ W m$^{-2}$ thr
 | $\eta$ | 100 Pa s | `interior_energetics.melt_log10visc`, the log10 of $\eta$ |
 | $\rho$, $c_p$, $\alpha$ | 2400 kg m$^{-3}$, 2400 J kg$^{-1}$ K$^{-1}$, 7e-5 K$^{-1}$ | constants, rounded from the PALEOS table of liquid MgSiO$_3$ at 0.01 to 5 GPa |
 
-The viscosity is the setting that the interior also uses for its melt, so the layer and the mantle never have 2 different melts. Its default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the layer law gets more than 1 Pa s.
+Aragog and SPIDER take the viscosity of the melt in the mantle from the same setting, so one value sets both. Its default, 100 Pa s, is far stiffer than a hot melt: liquid MgSiO$_3$ at 1 bar has about 0.2 Pa s at 2000 K, and less when it is hotter. PROTEUS therefore logs a warning when the layer law gets more than 1 Pa s.
 
 ## In the coupled run
 
-PROTEUS computes $d$ once per iteration, after the interior and the outgassing and before the atmosphere. The flux in the law is `F_atm` of the iteration before, and the gravity is that of the current one. The helpfile stores $d$ and $k$ as `boundary_layer_thickness` and `boundary_layer_conductivity`.
+PROTEUS computes $d$ once per iteration, after the interior and the outgassing and before the atmosphere. The flux in the law is `F_atm` of the iteration before (in the first iteration, the flux guess of the start), and the gravity is that of the current one. The helpfile stores $d$ and $k$ as `boundary_layer_thickness` and `boundary_layer_conductivity`.
 
 An old flux gives a slightly wrong thickness, but the error dies out fast. A flux that is wrong by a factor $x$ gives a new flux that is wrong by less than $x^{1/4}$, as long as a hotter surface loses more heat. For a planet without gas at 2000 K and a first guess that is 270 times too small, the layer is 4.1, 1.26 and 1.04 times its final value in the first 3 iterations.
 
-After a converged atmosphere step PROTEUS compares `F_atm` with the flux that the layer conducts. A difference above the tolerance of the AGNI solver stops the run with an error. The check does not run with JANUS, which has no such tolerance, or with `planet.prevent_warming`, which changes `F_atm` after the solve.
+After a converged atmosphere step PROTEUS compares `F_atm` with the flux that the layer conducts. AGNI accepts a small flux imbalance at each of its levels. When the 2 fluxes differ by more than these imbalances can add up to, the run stops with an error. With the default settings this limit is 5.7 % at 10$^5$ W m$^{-2}$ and 9.5 W m$^{-2}$ at a heat loss near 0. The check leaves out JANUS, which has no such rule, and each step in which `planet.prevent_warming` replaced a negative `F_atm`.
 
 ## Limits
 
 - **Small or negative heat loss.** The law has no value for a planet that gains heat. The flux in the law is held at 100 W m$^{-2}$ or above. At that flux the drop is only 1 to 2 K at 0.1 Pa s, so this limit changes the surface little.
 - **Conductivity.** This is the least certain constant. With $k$ = 4 in place of 2 W m$^{-1}$ K$^{-1}$, the layer is 1.41 times thicker and the temperature drop is 0.71 times as large.
-- **Coefficient.** Experiments in water that cools by evaporation give 0.156 (Katsaros et al. 1977)[^cite-katsaros1977]. The layer is then 0.66 times as thick.
+- **Coefficient.** Katsaros et al. (1977)[^cite-katsaros1977] measured 0.156 in water that cools by evaporation. The layer is then 0.66 times as thick.
 - **Melt properties.** The PALEOS table itself, at 1 to 1000 bar and 1900 to 3000 K, gives a layer that is 17 % thinner to 5 % thicker than the 3 constants. A corrected entropy of the melt gives a layer that is 6 to 13 % thicker.
 - **Composition.** The constants are those of MgSiO$_3$, not of mantle rock.
 - **Crystals.** The law takes the viscosity of pure melt also when the mantle is partly solid.
 - **Giant impacts.** The first iteration after an impact still has the small flux from before it, so its layer is too thick and its surface too cold. The next iterations remove this.
-- **Refused settings.** PROTEUS refuses `"convection"` at load with `surf_state` other than `"skin"`, with `atmos_clim.dummy.fixed_flux` above 0, and with the Aragog lid (`interior_energetics.aragog.lid_mush_base`). Under a lid, `F_atm` is the mean over the lid and the open melt, and the law needs the flux of the open melt.
+- **Refused settings.** PROTEUS refuses `"convection"` at load with `surf_state` other than `"skin"`, with `atmos_clim.dummy.fixed_flux` above 0, and with 3 settings of the interior. Under the Aragog lid (`interior_energetics.aragog.lid_mush_base`), `F_atm` is the mean over the lid and the open melt, and the law needs the flux of the open melt. With `interior_energetics.param_utbl` the interior already takes the drop over this layer. With `interior_energetics.const_properties` the interior uses another viscosity, `const_log10visc`.
 
 To compare the 2 choices on one planet, follow the tutorial [Surface layer from convection](../Tutorials/surface_layer.md). The settings are in the [atmosphere reference](../Reference/config/atmosphere.md).
 
@@ -72,4 +72,4 @@ To compare the 2 choices on one planet, follow the tutorial [Surface layer from 
 
 [^cite-katsaros1977]: K. B. Katsaros, W. T. Liu, J. A. Businger, J. E. Tillman, *[Heat thermal structure in the interfacial boundary layer measured in an open tank of water in turbulent free convection](https://doi.org/10.1017/S0022112077001219)*, Journal of Fluid Mechanics, 83, 311-335, 1977.
 [^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.
-[^cite-solomatovstevenson1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993.
+[^cite-solomatovstevenson1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993. [SciX](https://scixplorer.org/abs/1993JGR....98.5375S/abstract).

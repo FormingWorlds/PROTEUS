@@ -711,6 +711,21 @@ def convection_skin_warns_about_a_stiff_melt(instance, attribute, value):
     )
 
 
+def convection_skin_needs_the_interior_melt(instance, attribute, value):
+    """Refuse the skin from convection when the interior has its own layer or another melt."""
+    if instance.atmos_clim.surface_d != 'convection':
+        return
+    for switch, reason in {
+        'param_utbl': 'the interior already takes the temperature drop over this layer',
+        'const_properties': 'the interior then uses const_log10visc, not melt_log10visc',
+    }.items():
+        if getattr(instance.interior_energetics, switch):
+            raise ValueError(
+                f'interior_energetics.{switch} = true cannot be used with '
+                f"atmos_clim.surface_d = 'convection': {reason}"
+            )
+
+
 def lowt_extension_requires_aragog(instance, attribute, value):
     """The low-temperature solid extension is run only with the Aragog interior."""
     interior = instance.interior_energetics.module
@@ -1198,6 +1213,7 @@ class Config:
         validator=(
             saturation_skin_warns_without_condensates,
             convection_skin_warns_about_a_stiff_melt,
+            convection_skin_needs_the_interior_melt,
             lid_requires_the_skin_atmosphere,
         ),
     )

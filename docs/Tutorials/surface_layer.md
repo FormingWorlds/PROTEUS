@@ -44,6 +44,8 @@ The log of the second run has a line `Surface skin from convection` in each iter
 
 ## Step 3: read the thickness
 
+The first 3 rows of the output are the start of the run at time 0. The code prints the row after them and the last row:
+
 ```python
 import pandas as pd
 
@@ -71,18 +73,19 @@ The layer grows as the planet cools and the heat loss falls.
 
 ## Step 4: check the thickness against the law
 
-Each row takes the heat loss of the row before:
+Each row takes the heat loss of the row before. The settings come from the file that the run saves:
 
 ```python
 from proteus.atmos_clim.surface_skin import convective_layer_thickness
 
+saved = tomlkit.parse(Path('output/surface_layer_convection/init_coupler.toml').read_text())
 now, before = layer.iloc[10], layer.iloc[9]
 d = convective_layer_thickness(
     flux=before['F_atm'],  # [W m-2]
-    viscosity=0.1,  # [Pa s]
+    viscosity=10 ** saved['interior_energetics']['melt_log10visc'],  # [Pa s]
     gravity=now['gravity'],  # [m s-2]
-    conductivity=2.0,  # surface_k [W m-1 K-1]
-    coefficient=0.089,  # surface_convection_coefficient [1]
+    conductivity=saved['atmos_clim']['surface_k'],  # [W m-1 K-1]
+    coefficient=saved['atmos_clim']['surface_convection_coefficient'],
 )
 print(f"law {1e3 * d:.4f} mm, output {1e3 * now['boundary_layer_thickness']:.4f} mm")
 ```
@@ -128,6 +131,19 @@ fig.savefig('output/surface_layer.png', dpi=150)
 
 ## Step 7: try it yourself
 
+Change one setting at a time in Step 1 and run the steps again:
+
 - Set `melt_log10visc` to 2, its default, and run again. PROTEUS now warns that 100 Pa s is far stiffer than a hot melt. The layer is $1000^{1/4}$ = 5.6 times thicker at the same heat loss, and thicker than 1 cm.
 - Set `atmos_clim.surface_convection_coefficient` to 0.156, the value measured in cooled water. The layer is 0.66 times as thick at the same heat loss.
 - Set `atmos_clim.dummy.gamma` to 0.9 for a more opaque atmosphere. Compare the cooling times of the 2 layers again.
+
+## Add another law
+
+The law is one function, so another one needs 4 changes:
+
+1. Write a function that returns the thickness in metres, next to `convective_layer_thickness` in `src/proteus/atmos_clim/surface_skin.py`.
+2. Allow its name for `surface_d` in `valid_surface_skin` in `src/proteus/config/_atmos_clim.py`.
+3. Call it in `update_surface_skin`, which writes the thickness and the conductivity into the output row.
+4. Test it against a published result, as the [validation page](../Validation/atmos_clim/surface_layer.md) does.
+
+The [API reference](../Reference/api/atmos_clim_surface_skin.md) lists the inputs and units of these functions.

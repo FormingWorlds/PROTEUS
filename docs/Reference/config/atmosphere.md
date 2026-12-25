@@ -265,6 +265,7 @@ steady-state mixing ratios from a chemical reaction network.
 Cross-field constraints enforced when the config file loads:
 
 - Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
+- Refuse the skin from convection when the interior has its own layer or another melt.
 - Warn when the skin from convection takes a viscosity far above that of a hot melt.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
@@ -284,7 +285,7 @@ Cross-field constraints enforced when the config file loads:
 
 ---
 
-**See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
+**See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Surface layer of the magma ocean](../../Explanations/surface_layer.md) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
 
 [^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. Preprint (2024) [arXiv:2409.04386](https://arxiv.org/abs/2409.04386). PROTEUS downloads the surface spectra from [Zenodo record 15880455](https://zenodo.org/records/15880455). [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
 [^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.

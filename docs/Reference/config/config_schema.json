@@ -7799,7 +7799,7 @@
           "value": 30
         }
       ],
-      "description": "log10 viscosity of molten silicate [Pa s], a finite number from -6 to 30. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s). Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
+      "description": "log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s). Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 0,
@@ -14383,6 +14383,18 @@
         "atmos_clim.module"
       ],
       "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
+    },
+    {
+      "validator": "convection_skin_needs_the_interior_melt",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "interior_energetics"
+      ],
+      "doc": "Refuse the skin from convection when the interior has its own layer or another melt."
     },
     {
       "validator": "convection_skin_warns_about_a_stiff_melt",

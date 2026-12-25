@@ -65,11 +65,11 @@ stays `"none"`.
 | `escape.hill_clamp` | `false` under the ZEPHYRUS dispatcher, else `true` | `escape.module`, `escape.zephyrus.scheme` |
 | `escape.zephyrus.tidal` | `true` for the scheme `"dispatcher"`, `false` for `"el"` | `escape.zephyrus.scheme` |
 | `accretion.remelt` | `"computed"` with Morrigan, else `"full"` | `accretion.module` |
-| `interior_energetics.aragog.lid_delta_on` | `solid_cond * surface_d / surface_k` | `interior_energetics.solid_cond`, `atmos_clim.surface_d`, `atmos_clim.surface_k` |
+| `interior_energetics.aragog.lid_delta_on` | `solid_cond * surface_d / surface_k`; no value for a skin from saturation or convection | `interior_energetics.solid_cond`, `atmos_clim.surface_d`, `atmos_clim.surface_k` |
 | `outgas.lid_seal.delta_open` | `0.5 * delta_close` | `outgas.lid_seal.delta_close` |
 | `outgas.lid_seal.phi_open` | `phi_close + 0.05` | `outgas.lid_seal.phi_close` |
 
-The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes. With a skin from saturation or convection, an unset `lid_delta_on` has no value, so the warning and the record leave it out.
+The text `"none"` means unset for these settings, not off: `tidal = "none"` under the dispatcher switches the tidal reduction of the escape barrier on. At the start of a run from a file with `"none"` for any of them, PROTEUS logs one warning with the values it takes.
 
 If you start a new run from a copy of `init_coupler.toml` and change a setting in the last column, remove the settings that follow it. Otherwise they keep the values of the earlier run, or PROTEUS refuses the file: `escape.reservoir = "pxuv"`, for example, needs the dispatcher.
 
