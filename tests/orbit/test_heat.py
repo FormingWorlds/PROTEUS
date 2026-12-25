@@ -114,12 +114,26 @@ class Run:
         orbit = const_G * MSTAR * MASS / (2 * self.row['semimajorax'])
         return INERTIA * spin**2 / 2 - orbit
 
+    def state(self):
+        """Spin rate [rad/s] and semi-major axis [m]."""
+        return 2 * np.pi / self.row['axial_period'], self.row['semimajorax']
+
+    def lost_since(self, before):
+        """Energy [J] that spin and orbit lost since this state.
+
+        The last digit of the orbital energy is 1e-6 of the loss of a short step, so the
+        difference of the states comes first.
+        """
+        (spin_0, sma_0), (spin, sma) = before, self.state()
+        from_orbit = const_G * MSTAR * MASS * (sma_0 - sma) / (2 * sma_0 * sma)
+        return INERTIA * (spin_0 - spin) * (spin_0 + spin) / 2 + from_orbit
+
     def step(self, dt, solved=1.0):
         """Take a step of dt years, of which the interior solves the given fraction.
 
         Returns the mean power [W] in the interior and the energy [J] that spin and orbit lose.
         """
-        heat, before = self.plan(dt), self.energy()
+        heat, before = self.plan(dt), self.state()
         interior, row = self.interior, self.row
         end = interior.tidal_start_yr + solved * dt
         if self.config.interior_energetics.module == 'aragog' and not solved:
@@ -136,7 +150,7 @@ class Run:
         row['Time'] += interior.dt
         self.given += taken
         orbit_mod.evolve_orbit_star(row, self.config, {}, self.tides, interior)
-        lost = before - self.energy()
+        lost = self.lost_since(before)
         self.call()
         return power, lost
 
