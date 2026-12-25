@@ -204,14 +204,29 @@ def test_a_level_that_is_not_finite_gives_no_melt_share(column, bad):
         ({'M_mantle': 4e24, 'Phi_global': 1.2}, (4e24, 1.0)),
         ({'M_mantle': 4e24, 'Phi_global': -0.1}, (4e24, 0.0)),
         ({'M_mantle_liquid': 1e24, 'M_mantle_solid': 3e24}, (4e24, 0.25)),
+        ({'M_mantle': 0.0, 'Phi_global': 0.5}, (0.0, 0.0)),
     ],
-    ids=['global_melt_fraction', 'fraction_above_1', 'fraction_below_0', 'phase_masses'],
+    ids=['global_melt', 'above_1', 'below_0', 'phase_masses', 'no_mantle'],
 )
 def test_row_phases_follow_the_fields_of_the_volatile_profile(row, expected):
     """The melt fraction of the row comes before the phase masses, clipped to 0 and 1."""
     mantle, share = row_phases(row)
     assert mantle == pytest.approx(expected[0], rel=1e-12)
     assert share == pytest.approx(expected[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    'row',
+    [{'M_mantle': 4e24}, {'M_mantle': 0.0, 'Phi_global': 0.2}, {'Phi_global': 0.2}],
+    ids=['no_melt_fraction', 'empty_mantle', 'no_mantle'],
+)
+def test_booked_masses_are_those_of_a_row_without_a_melt_fraction_or_a_mantle(row):
+    """No melt fraction of a mantle: no step of freezing or melting moves the masses."""
+    row = row | {'_Phi_global_prev': 0.8, 'H2O_kg_liquid': 3e21, 'H2O_kg_solid': 1e21}
+    assert booked_masses(row)[WATER] == (3e21, 1e21)
+    # With both, the melt that shrank to a quarter keeps a quarter of its water.
+    melt = booked_masses(row | {'M_mantle': 4e24, 'Phi_global': 0.2})[WATER][0]
+    assert melt == pytest.approx(0.75e21, rel=1e-12)
 
 
 def _write_structure(outdir):
