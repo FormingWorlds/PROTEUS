@@ -1599,7 +1599,11 @@ def test_each_step_of_the_chemistry_has_its_own_light_and_keeps_its_atoms(tmp_pa
     """
     result, vcfg, _ = _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
     assert result is True
-    assert (vcfg.ini_update_photo_frq, vcfg.final_update_photo_frq, vcfg.update_frq) == (1, 1, 1)
+    assert (vcfg.ini_update_photo_frq, vcfg.final_update_photo_frq, vcfg.update_frq) == (
+        1,
+        1,
+        1,
+    )
     assert vcfg.loss_eps == pytest.approx(1e-6, rel=1e-12)
 
 

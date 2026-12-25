@@ -114,7 +114,7 @@ def read_vulcan_netcdf(fpath: str) -> dict:
         NaN at the bottom and top), 'species' (list of str) and 'x_gas',
         the volume mixing ratios [nz, number of species]. 'end_case' and
         'termination' say how the run ended (None where the file does not say).
-        'atom_loss' is the relative change of the atoms of each element in the column.
+        'atom_loss' is the fraction of the atoms of each element that the steps lost or made.
     """
     import netCDF4 as nc
 
@@ -601,16 +601,16 @@ def run_vulcan(
     vcfg.sl_angle = config.orbit.zenith_angle * np.pi / 180.0  # the zenith angle
     vcfg.f_diurnal = config.orbit.s0_factor
 
-    # Photochemistry: Eddington coefficient, wavelength bins (nm), flux update frequency
+    # Photochemistry: Eddington coefficient, wavelength bins (nm), steps between flux updates
     vcfg.edd = 0.5
     vcfg.dbin1 = 0.1
     vcfg.dbin2 = 2.0
     vcfg.dbin_12trans = 240.0
-    vcfg.ini_update_photo_frq = 100
-    vcfg.final_update_photo_frq = 5
+    vcfg.ini_update_photo_frq = 1
+    vcfg.final_update_photo_frq = 1
 
     # Mixing processes
-    vcfg.update_frq = 50  # frequency for updating dz and dzi due to change of mu
+    vcfg.update_frq = 1  # steps between updates of dz and dzi due to change of mu
     vcfg.use_moldiff = config.atmos_chem.moldiff_on
     vcfg.use_vm_mol = config.atmos_chem.vulcan.use_vm_mol
     vcfg.use_vz = config.atmos_chem.vulcan.use_vz
@@ -680,8 +680,8 @@ def run_vulcan(
     vcfg.dt_min = config.atmos_chem.vulcan.dt_min  # (s)
     vcfg.dt_max = vcfg.runtime * 1e-4
     if coupled:
-        # VULCAN 26.12.02 with moldiff_on loses H at 3e-17 of the column per second, and each
-        # climate update adds at least count_min steps, so long steps empty the column
+        # each climate update adds at least count_min steps, and at a steady state long steps
+        # only add round-off to the atoms of the column
         vcfg.dt_max = min(vcfg.dt_max, 1e11)
     vcfg.dt_var_max = 2.0
     vcfg.dt_var_min = 0.5
@@ -698,7 +698,7 @@ def run_vulcan(
     vcfg.use_adapt_rtol = True
     vcfg.pos_cut = 0
     vcfg.nega_cut = -1.0
-    vcfg.loss_eps = 1e-1
+    vcfg.loss_eps = 1e-6  # largest change of the atoms of an element per step
     vcfg.flux_cri = 0.1
 
     # Climate coupling, through the PROTEUS AGNI setup (SnapshotClimate) when couple_agni.
