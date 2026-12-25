@@ -123,7 +123,7 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
 
 def test_melt_log10visc_accepts_exactly_the_finite_numbers_from_minus_6_to_30():
     """Property: a number is accepted if and only if it is finite and in [-6, 30], and it is
-    stored as given, an int included; a bool, a string, None and NaN are refused."""
+    stored as given; a bool, a string, None and NaN are refused."""
     from proteus.config._interior import Interior
 
     hypothesis = pytest.importorskip('hypothesis')

@@ -2721,7 +2721,10 @@ def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
     config = _make_run_agni_config(solve_energy=True)
 
     atmos = _make_run_agni_atmos(transparent=True)
+    # The flux scale of AGNI's acceptance rule: the largest |flux| of the 4 deepest levels
+    atmos.flux_tot = [900.0, 100.0, 120.0, -400.0, 110.0]
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['flux_scale'] == pytest.approx(400.0, rel=1e-12)
     assert output['atm_nonphysical'] == ''
 
     atmos = _make_run_agni_atmos(transparent=True)

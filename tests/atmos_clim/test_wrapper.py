@@ -26,7 +26,9 @@ import pytest
 
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t, LevelsSource
+from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.constants import AU, const_R, const_sigma
+from proteus.utils.helper import ReadStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1785,32 +1787,23 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('surface_d', ['convection', 0.01])
-def test_run_atmosphere_checks_the_flux_through_a_convection_skin(surface_d):
+def test_run_atmosphere_checks_the_flux_through_a_convection_skin(surface_d, tmp_path):
     """A converged solve whose surface does not fit the layer of the row (T_surf 200 K too hot
-    at 1e5 W m-2) stops the run with surface_d = 'convection'; the row of a rejected solve and
-    a run with a numeric skin keep the solve."""
+    at 1e5 W m-2) stops the run with surface_d = 'convection' and status 22; the row of a
+    rejected solve and a run with a numeric skin keep the solve. The flux scale of the solver
+    sets the limit: 15 K too hot, 6000 W m-2, passes at 1.1e5 W m-2 and fails at 1e5 W m-2."""
     d, k, F_atm = 5.0e-3, 2.0, 1.0e5  # m, W m-1 K-1, W m-2
     config = SimpleNamespace(
-        atmos_clim=SimpleNamespace(
-            module='agni',
-            albedo_pl=0.0,
-            rayleigh=False,
-            cloud_enabled=False,
-            surf_state='skin',
-            surface_d=surface_d,
-            surface_k=k,
-            num_levels=50,
-            agni=SimpleNamespace(solution_atol=0.5, solution_rtol=3e-3),
-        ),
+        atmos_clim=AtmosClim(surface_d=surface_d, surface_k=k, rayleigh=False),
         interior_energetics=SimpleNamespace(module='aragog'),
         planet=SimpleNamespace(prevent_warming=False),
     )
 
-    def solve(T_surf, converged):
+    def solve(T_surf, converged, flux_scale=F_atm):
         atmos_o = Atmos_t()
         atmos_o._atm = object()
         out = {'F_atm': F_atm, 'F_olr': F_atm, 'F_sct': 0.0, 'albedo': 0.0, 'T_surf': T_surf}
-        out['agni_converged'] = converged
+        out.update(agni_converged=converged, flux_scale=flux_scale)
         hf_row = {
             'T_magma': 2500.0,
             'T_surf': 2400.0,
@@ -1835,15 +1828,19 @@ def test_run_atmosphere_checks_the_flux_through_a_convection_skin(surface_d):
             patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_: a),
             patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, out)),
         ):
-            args = ({'output': '/tmp/x'}, {'total': 5}, [1.0], [1.0], False, None, hf_row)
+            args = ({'output': str(tmp_path)}, {'total': 5}, [1.0], [1.0], False, None, hf_row)
             atmos_wrapper.run_atmosphere(atmos_o, config, *args)
+        assert 'flux_scale' not in out  # not a flux of the row
         return hf_row['T_surf']
 
     balanced = 2500.0 - F_atm * d / k  # K
     assert solve(balanced, True) == pytest.approx(2250.0, rel=1e-12)
     assert solve(balanced + 200.0, False) == pytest.approx(2450.0, rel=1e-12)
+    assert solve(balanced + 15.0, True, flux_scale=1.1e5) == pytest.approx(2265.0, rel=1e-12)
     if surface_d == 'convection':
-        with pytest.raises(RuntimeError, match='does not carry F_atm'):
-            solve(balanced + 200.0, True)
+        for excess in (15.0, 200.0):  # K
+            with pytest.raises(RuntimeError, match='does not carry F_atm'):
+                solve(balanced + excess, True)
+        assert ReadStatus(tmp_path) == 22
     else:
         assert solve(balanced + 200.0, True) == pytest.approx(2450.0, rel=1e-12)

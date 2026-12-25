@@ -717,17 +717,20 @@ def test_update_state_atm_pushes_the_saturation_skin_only_once_a_layer_forms():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 @patch('janus.utils.atmos')
 @patch('janus.utils.ReadBandEdges')
-@pytest.mark.parametrize('surface_d', ['saturation', 'convection'])
+@pytest.mark.parametrize(
+    ('surface_d', 'surface_k'), [('saturation', 'saturation'), ('convection', 3.0)]
+)
 def test_init_atm_leaves_a_skin_without_a_fixed_thickness_to_the_row(
-    mock_read, mock_atmos, surface_d
+    mock_read, mock_atmos, surface_d, surface_k
 ):
     """A skin whose thickness changes in time has no number in the config, so InitAtm keeps
     the JANUS skin, which UpdateStateAtm replaces from the row; a numeric skin is set."""
     mock_atmos.side_effect = lambda *a, **kw: SimpleNamespace(skin_d=0.01, skin_k=2.0)
     cfg = _build_overlap_config('ro')
-    cfg.atmos_clim.surface_d, cfg.atmos_clim.surface_k = surface_d, 3.0
+    cfg.atmos_clim.surface_d, cfg.atmos_clim.surface_k = surface_d, surface_k
     atm = InitAtm({'output': '/tmp/run/'}, cfg)
     assert (atm.skin_d, atm.skin_k) == (0.01, 2.0)
 
@@ -739,8 +742,9 @@ def test_init_atm_leaves_a_skin_without_a_fixed_thickness_to_the_row(
     assert atm.skin_d == pytest.approx(4.9e-3, rel=1e-12)
     assert atm.skin_k == pytest.approx(3.0, rel=1e-12)
 
-    cfg.atmos_clim.surface_d = 0.05
-    assert InitAtm({'output': '/tmp/run/'}, cfg).skin_d == pytest.approx(0.05, rel=1e-12)
+    cfg.atmos_clim.surface_d, cfg.atmos_clim.surface_k = 0.05, 1.5
+    fixed = InitAtm({'output': '/tmp/run/'}, cfg)
+    assert (fixed.skin_d, fixed.skin_k) == pytest.approx((0.05, 1.5), rel=1e-12)
 
 
 @pytest.mark.unit

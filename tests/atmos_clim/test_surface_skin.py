@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import logging
 import math
+import os
+from functools import partial
+from itertools import product
 from types import SimpleNamespace
 
 import numpy as np
@@ -38,15 +41,23 @@ from proteus.atmos_clim.surface_skin import (
     saturated_condensate_mass,
     update_surface_skin,
 )
+from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.constants import (
     SKIN_RESISTANCE_MIN,
     condensate_conductivity,
     condensate_density,
 )
+from proteus.utils.helper import ReadStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 R_MERCURY = 2.4397e6  # m
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    """Directories of a run whose status file is in ``tmp_path``."""
+    return {'output': str(tmp_path)}
 
 
 def _saturation_config():
@@ -304,9 +315,8 @@ BASE = {
 }
 
 
-def _thickness(**changes):
-    """Layer thickness [m] of the law at BASE with ``changes``."""
-    return convective_layer_thickness(**{**BASE, **changes})
+# Layer thickness [m] of the law at BASE; keyword arguments replace its inputs
+_thickness = partial(convective_layer_thickness, **BASE)
 
 
 def _nusselt_thickness(flux, viscosity, gravity, depth, power=1 / 3):
@@ -321,11 +331,15 @@ def _nusselt_thickness(flux, viscosity, gravity, depth, power=1 / 3):
     return k * np.exp(brentq(excess, -20.0, 25.0, xtol=1e-15, rtol=1e-15)) / flux
 
 
-def _legend_above(fig, axes):
-    """Assert that the figure legend lies above every axes, so it covers no line."""
+def _legend_above(fig):
+    """Put one legend above the panels, assert that it covers none, and return the figure."""
+    handles, labels = fig.axes[0].get_legend_handles_labels()
+    legend = fig.legend(handles, labels, loc='upper center', ncol=len(labels))
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
     fig.canvas.draw()
-    bottom = fig.legends[0].get_window_extent().y0
-    assert all(bottom > ax.get_tightbbox().y1 for ax in np.ravel(axes)), 'legend on a panel'
+    bottom = legend.get_window_extent().y0
+    assert all(bottom > ax.get_tightbbox().y1 for ax in fig.axes), 'legend on a panel'
+    return fig
 
 
 @pytest.mark.physics_invariant
@@ -334,8 +348,7 @@ def test_layer_thickness_is_the_closed_form_of_the_nusselt_law(validation_plot):
     """Solomatov (2015), Treatise on Geophysics 9, eq. 19 and 20: F = 0.089 k dT / D Ra^(1/3).
     The code gives d = k dT / F of this law, solved numerically at depths of 1 m, 1 km and
     3000 km, at 24 states; plausible wrong forms miss it by more than 15 %."""
-    states = [(F, eta, g) for F in FLUXES for eta in VISCOSITIES for g in GRAVITIES]
-    for F, eta, g in states:
+    for F, eta, g in product(FLUXES, VISCOSITIES, GRAVITIES):
         d = _thickness(flux=F, viscosity=eta, gravity=g)
         for depth in (1.0, 1.0e3, 3.0e6):
             assert d == pytest.approx(_nusselt_thickness(F, eta, g, depth), rel=1e-10)
@@ -367,10 +380,7 @@ def test_layer_thickness_is_the_closed_form_of_the_nusselt_law(validation_plot):
         ax.set(xscale='log', yscale='log')
         ax.set_xlabel('Heat loss [W m$^{-2}$]')
         ax.set_ylabel('Layer thickness [mm]')
-        fig.legend(loc='upper center', ncol=3)
-        fig.tight_layout(rect=(0, 0, 1, 0.9))
-        _legend_above(fig, ax)
-        return fig
+        return _legend_above(fig)
 
     validation_plot(figure, 'atmos_clim_surface_layer_closed_form')
 
@@ -423,6 +433,12 @@ def _settled_surface(T_magma, emitted, layer):
     return F, T_surf
 
 
+def _cooling_curve(temperatures, emitted, viscosity, melt):
+    """Settled heat loss [W m-2] and surface temperature [K] at each magma temperature [K]."""
+    layer = {'viscosity': viscosity, 'conductivity': K_RHO / melt['density'], **melt}
+    return np.array([_settled_surface(T, emitted, layer) for T in temperatures])
+
+
 def _readings(name):
     """Published curve read from its figure, one row per point."""
     folder = PROTEUS_ROOT / 'tests' / 'validation' / 'data' / 'surface_layer'
@@ -436,11 +452,13 @@ def test_cooling_of_a_molten_surface_follows_solomatov_2015(validation_plot):
     body over melt of 0.1 Pa s, for potential temperatures of 1500 to 2500 K, within 5 %
     and 5 K. A layer of fixed thickness that fits at 2000 K misses by more than 5 %."""
     fig4 = _readings('solomatov2015_fig4.csv')
+    # The 2 readings of each point agree
+    np.testing.assert_allclose(fig4['F1_MW_m2'], fig4['F2_MW_m2'], rtol=0.004)
+    np.testing.assert_allclose(fig4['T_surf1_K'], fig4['T_surf2_K'], rtol=0, atol=0.6)
     T_magma = fig4['T_pot_K'].to_numpy(float)
     F_read = 5e5 * (fig4['F1_MW_m2'] + fig4['F2_MW_m2']).to_numpy()  # W m-2
     T_read = 0.5 * (fig4['T_surf1_K'] + fig4['T_surf2_K']).to_numpy()
-    layer = {'viscosity': 0.1, 'conductivity': K_RHO / FIG4['density'], **FIG4}
-    law = np.array([_settled_surface(T, _black_body, layer) for T in T_magma])
+    law = _cooling_curve(T_magma, _black_body, 0.1, FIG4)
     np.testing.assert_allclose(law[:, 0], F_read, rtol=0.05)
     np.testing.assert_allclose(law[:, 1], T_read, atol=5.0, rtol=0)
 
@@ -465,10 +483,7 @@ def test_cooling_of_a_molten_surface_follows_solomatov_2015(validation_plot):
             ax.minorticks_off()
         axes[0].set_ylabel('Heat loss [MW m$^{-2}$]')
         axes[1].set_ylabel('Surface temperature [K]')
-        fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=3)
-        fig.tight_layout(rect=(0, 0, 1, 0.9))
-        _legend_above(fig, axes)
-        return fig
+        return _legend_above(fig)
 
     validation_plot(figure, 'atmos_clim_surface_layer_solomatov2015')
 
@@ -480,24 +495,16 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
     1, 100 and 1e4 Pa s, within 5 %. The layer of 1 Pa s loses more than 3 times the heat of
     the 1e4 Pa s curves, so the figure tests the power of the viscosity."""
     fig1a = _readings('solomatov1993_fig1a.csv')
+    np.testing.assert_allclose(fig1a['F1_W_m2'], fig1a['F2_W_m2'], rtol=0.02)  # 2 readings
     fig1a['F'] = np.sqrt(fig1a['F1_W_m2'] * fig1a['F2_W_m2'])
     emitted = {'black': _black_body, 'steam': _steam}
     curves = {}
     for (gas, eta), read in fig1a.groupby(['atmosphere', 'eta_Pa_s']):
-        layer = {'conductivity': K_RHO / FIG1A['density'], **FIG1A}
-
-        def losses(viscosity):
-            return np.array(
-                [
-                    _settled_surface(T, emitted[gas], {'viscosity': viscosity, **layer})[0]
-                    for T in read['T_pot_K']
-                ]
-            )
-
-        law = losses(eta)
+        law = _cooling_curve(read['T_pot_K'], emitted[gas], eta, FIG1A)[:, 0]
         np.testing.assert_allclose(law, read['F'], rtol=0.05, err_msg=f'{gas}, {eta:g} Pa s')
         if eta > 1e3:
-            assert np.max(losses(1.0) / read['F']) > 3.0
+            thin = _cooling_curve(read['T_pot_K'], emitted[gas], 1.0, FIG1A)[:, 0]
+            assert np.max(thin / read['F']) > 3.0
         curves[gas, eta] = (read['T_pot_K'].to_numpy(float), read['F'].to_numpy(), law)
     assert len(curves) == 6
 
@@ -517,66 +524,54 @@ def test_cooling_through_steam_follows_solomatov_and_stevenson_1993(validation_p
             ax.locator_params(axis='x', nbins=4)
             ax.minorticks_off()
         axes[0].set_ylabel('Heat loss [kW m$^{-2}$]')
-        fig.legend(*axes[0].get_legend_handles_labels(), loc='upper center', ncol=3)
-        fig.tight_layout(rect=(0, 0, 1, 0.9))
-        _legend_above(fig, axes)
-        return fig
+        return _legend_above(fig)
 
     validation_plot(figure, 'atmos_clim_surface_layer_solomatov1993')
 
 
-def _convection_config(melt_log10visc=-1.0, coefficient=0.089, module='agni'):
-    """Config namespace with the thickness of the skin from convection."""
+def _convection_config(module='agni', prevent_warming=False, **atmos):
+    """Config with the thickness of the skin from convection over a melt of 0.1 Pa s."""
     return SimpleNamespace(
-        atmos_clim=SimpleNamespace(
-            module=module,
-            surface_d='convection',
-            surface_k=2.0,
-            surf_state='skin',
-            surf_state_int=2,
-            surface_convection_coefficient=coefficient,
-            num_levels=50,
-            agni=SimpleNamespace(solution_atol=0.5, solution_rtol=3e-3),
-        ),
-        interior_energetics=SimpleNamespace(module='aragog', melt_log10visc=melt_log10visc),
-        planet=SimpleNamespace(prevent_warming=False),
+        atmos_clim=AtmosClim(module=module, rayleigh=False, surface_d='convection', **atmos),
+        interior_energetics=SimpleNamespace(module='aragog', melt_log10visc=-1.0),
+        planet=SimpleNamespace(prevent_warming=prevent_warming),
     )
 
 
-def _grey_steps(T_magma, F_guess=None, F_ins=0.0, steps=40):
-    """Rows of repeated skin and dummy atmosphere steps of a planet without gas.
+def _grey_steps(dirs, T_magma, F_guess=None, F_ins=0.0):
+    """Rows of 40 skin and dummy atmosphere steps of a planet without gas.
 
     The first step takes the heat loss ``F_guess`` [W m-2], by default that of a black body
     at ``T_magma`` [K]; ``F_ins`` is the star light that the surface absorbs [W m-2].
     """
     config = _convection_config(module='dummy')
-    config.atmos_clim.dummy = SimpleNamespace(gamma=0.0)
+    config.atmos_clim.dummy.gamma = 0.0
     config.atmos_clim.surf_greyalbedo = 0.0
     config.orbit = SimpleNamespace(s0_factor=1.0, zenith_angle=0.0)
     row = _hf_row()
     row.update(gravity=10.0, F_ins=F_ins, albedo_pl=0.0, T_magma=T_magma, atm_converged=1.0)
     row['F_atm'] = _black_body(T_magma) if F_guess is None else F_guess
     rows = []
-    for _ in range(steps):
+    for _ in range(40):
         update_surface_skin(config, row)
         G = row['boundary_layer_conductivity'] / row['boundary_layer_thickness']
         row['T_surf'] = brentq(
             lambda T: G * (T_magma - T) - net_flux(config, row, T), 100.0, 6000.0, xtol=1e-10
         )
         row['F_atm'] = net_flux(config, row, row['T_surf'])
-        assert_skin_carries_flux(config, row)
+        assert_skin_carries_flux(dirs, config, row)
         rows.append(dict(row))
     return rows
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_bare_surface_has_a_drop_with_the_cube_of_its_temperature(validation_plot):
+def test_bare_surface_has_a_drop_with_the_cube_of_its_temperature(validation_plot, dirs):
     """Bower et al. (2018), PEPI 274, 49, eq. 18: without gas the drop across the layer is
     b T_surf^3, with b = 1e-7 K^-2 (Table 2). The settled skin steps give the power 3 and a
     b within a factor of 2 of the paper at 0.1 Pa s."""
     T_magma = np.linspace(1500.0, 3500.0, 9)
-    rows = [_grey_steps(T)[-1] for T in T_magma]
+    rows = [_grey_steps(dirs, T)[-1] for T in T_magma]
     T_surf = np.array([row['T_surf'] for row in rows])
     drop = T_magma - T_surf
     assert np.all(np.diff(T_surf) > 0) and np.all(drop > 0)
@@ -599,20 +594,17 @@ def test_bare_surface_has_a_drop_with_the_cube_of_its_temperature(validation_plo
         ax.plot(T, 1e-7 * T**3, '--', label='Bower et al. (2018)')
         ax.set_xlabel('Surface temperature [K]')
         ax.set_ylabel('Temperature drop [K]')
-        fig.legend(loc='upper center', ncol=2)
-        fig.tight_layout(rect=(0, 0, 1, 0.9))
-        _legend_above(fig, ax)
-        return fig
+        return _legend_above(fig)
 
     validation_plot(figure, 'atmos_clim_surface_layer_bare_surface')
 
 
 @pytest.mark.physics_invariant
-def test_the_layer_settles_within_4_steps_of_a_wrong_first_heat_loss():
+def test_the_layer_settles_within_4_steps_of_a_wrong_first_heat_loss(dirs):
     """The thickness uses the heat loss of the row before. A first guess 270 times too small
     (1000 W m-2 over magma of 2000 K without gas) gives a layer 4.06, 1.26, 1.04 and 1.01
     times the settled one in steps 1 to 4: the error falls to less than 1/4 per step."""
-    rows = _grey_steps(2000.0, F_guess=1.0e3)
+    rows = _grey_steps(dirs, 2000.0, F_guess=1.0e3)
     d = np.array([row['boundary_layer_thickness'] for row in rows])
     np.testing.assert_allclose(d[:4] / d[-1], [4.06, 1.26, 1.04, 1.005], atol=0.005)
     error = np.log(d[:6] / d[-1])
@@ -620,10 +612,10 @@ def test_the_layer_settles_within_4_steps_of_a_wrong_first_heat_loss():
 
 
 @pytest.mark.physics_invariant
-def test_a_planet_that_gains_heat_keeps_the_layer_of_the_smallest_heat_loss():
+def test_a_planet_that_gains_heat_keeps_the_layer_of_the_smallest_heat_loss(dirs):
     """Star light of 2e6 W m-2 on magma of 1800 K heats the planet: F_atm is below 0, the
     surface is hotter than the magma, and the layer has its value at 100 W m-2."""
-    last = _grey_steps(1800.0, F_ins=2.0e6)[-1]
+    last = _grey_steps(dirs, 1800.0, F_ins=2.0e6)[-1]
     assert last['F_atm'] < 0.0
     assert last['T_surf'] > last['T_magma'] + 100.0
     assert last['boundary_layer_thickness'] == pytest.approx(_thickness(flux=100.0), rel=1e-12)
@@ -633,19 +625,20 @@ def test_a_planet_that_gains_heat_keeps_the_layer_of_the_smallest_heat_loss():
 def test_skin_step_takes_the_heat_loss_of_the_row_and_the_melt_viscosity(caplog):
     """The skin step writes the law at the F_atm and the gravity of the row, over any interior
     value, with the skin state for every reader; surface_k is written as it is."""
-    config = _convection_config()
+    config = _convection_config(surface_k=3.7)
     row = _hf_row()
     row.update(F_atm=3.0e4, gravity=23.0, T_magma=2500.0, boundary_layer_thickness=40.0)
     with caplog.at_level(logging.INFO, logger='fwl.proteus.atmos_clim.surface_skin'):
         assert update_surface_skin(config, row) == 'skin'
-    d = _thickness(flux=3.0e4, gravity=23.0)
+    d = _thickness(flux=3.0e4, gravity=23.0, conductivity=3.7)
     assert row['boundary_layer_thickness'] == pytest.approx(d, rel=1e-12)
-    assert row['boundary_layer_conductivity'] == pytest.approx(2.0, rel=1e-12)
+    assert row['boundary_layer_conductivity'] == pytest.approx(3.7, rel=1e-12)
     assert f'{d:.3e}' in caplog.text
     assert effective_surf_state(config, row) == 'skin'
     assert agni_sol_type(config, row) == 2
     # The coefficient of the config reaches the law: 0.156 makes the layer 0.656 times as thick
-    update_surface_skin(_convection_config(coefficient=0.156), row)
+    other = _convection_config(surface_k=3.7, surface_convection_coefficient=0.156)
+    update_surface_skin(other, row)
     assert row['boundary_layer_thickness'] / d == pytest.approx(0.656, rel=1e-3)
 
 
@@ -686,18 +679,20 @@ def test_layer_thickness_is_finite_and_falls_with_the_heat_loss():
         log10visc=st.floats(-6.0, 30.0),
         gravity=st.floats(0.1, 200.0),
         coefficient=st.floats(0.05, 0.2),
-        conductivity=st.floats(1e-3, 1e3),
+        conductivity=st.floats(0.0, exclude_min=True, allow_infinity=False),
     )
     @hypothesis.example(0.0, 100.0, 2.0, 10.0, 0.089, 2.0)
     @hypothesis.example(-0.0, 0.0, -6.0, 0.1, 0.2, 2.0)
+    @hypothesis.example(1e5, 0.0, -1.0, 10.0, 0.089, 1e200)
+    @hypothesis.example(1e5, 0.0, -1.0, 10.0, 0.089, 1e-200)
     def check(flux, larger, log10visc, gravity, coefficient, conductivity):
         rest = (10.0**log10visc, gravity, conductivity, coefficient)
         d = convective_layer_thickness(flux, *rest)
+        at_floor = convective_layer_thickness(100.0, *rest)
         assert math.isfinite(d) and d > 0.0
-        assert convective_layer_thickness(flux + larger, *rest) <= d
-        assert d <= convective_layer_thickness(100.0, *rest)
+        assert convective_layer_thickness(flux + larger, *rest) <= d <= at_floor
         if flux <= 100.0:
-            assert d == convective_layer_thickness(100.0, *rest)
+            assert d == at_floor
 
     check()
     F = np.linspace(1.0, 100.0, 400)
@@ -711,6 +706,7 @@ def test_layer_thickness_is_finite_and_falls_with_the_heat_loss():
     [
         ('flux', math.nan),
         ('flux', math.inf),
+        ('flux', -math.inf),
         ('viscosity', math.nan),
         ('viscosity', 0.0),
         ('viscosity', math.inf),
@@ -737,53 +733,68 @@ def _solved_row(config, F_atm=1.0e5, miss=0.0, converged=1.0):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('levels', [20, 50])
 @pytest.mark.parametrize('sign', [-1.0, 1.0])
 @pytest.mark.parametrize('F_atm', [-20.0, 0.0, 300.0, 1.0e5])
-def test_a_converged_row_whose_skin_misses_the_flux_stops_the_run(F_atm, sign):
-    """The flux through the skin equals F_atm to the largest residual that AGNI accepts, 19.1
-    times atol + rtol F for 51 residuals: 9.5 W m-2 at 0 and 5.7 % at 1e5 W m-2."""
-    config = _convection_config()
-    limit = 51**0.75 * (0.5 + 3e-3 * abs(F_atm))
-    assert (
-        assert_skin_carries_flux(config, _solved_row(config, F_atm, sign * 0.9 * limit)) is None
-    )
+def test_a_converged_row_whose_skin_misses_the_flux_stops_the_run(dirs, F_atm, sign, levels):
+    """The skin carries F_atm to the largest single residual that AGNI accepts: (levels + 1)^(3/4)
+    times atol + rtol times the flux scale of its solve, here 1.1 F_atm; status 22 on a miss."""
+    config = _convection_config(num_levels=levels)
+    scale = 1.1 * abs(F_atm)
+    limit = (levels + 1) ** 0.75 * (0.5 + 3e-3 * scale)
+    accepted = _solved_row(config, F_atm, sign * 0.995 * limit)
+    assert assert_skin_carries_flux(dirs, config, accepted, scale) is None
+    assert not os.path.exists(os.path.join(dirs['output'], 'status'))
     with pytest.raises(RuntimeError, match='does not carry F_atm') as excinfo:
-        assert_skin_carries_flux(config, _solved_row(config, F_atm, sign * 1.2 * limit))
+        row = _solved_row(config, F_atm, sign * 1.005 * limit)
+        assert_skin_carries_flux(dirs, config, row, scale)
     assert f'{F_atm:.6g}' in str(excinfo.value)
+    assert ReadStatus(dirs['output']) == 22
 
 
 @pytest.mark.physics_invariant
-def test_the_flux_check_catches_a_layer_that_is_not_the_one_of_the_row():
+def test_a_large_flux_through_the_skin_does_not_widen_its_own_limit(dirs):
+    """At 1e5 W m-2 the limit is 5735 W m-2. A skin that carries 5900 W m-2 more fails, although
+    a limit relative to the skin flux itself would be 6072 W m-2."""
+    config = _convection_config()
+    assert assert_skin_carries_flux(dirs, config, _solved_row(config, miss=5.7e3)) is None
+    with pytest.raises(RuntimeError, match='the limit is 5.73e'):
+        assert_skin_carries_flux(dirs, config, _solved_row(config, miss=5.9e3))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
+def test_the_flux_check_catches_a_state_that_no_solve_gives(dirs, bad):
     """An atmosphere that solves with another layer than the row holds, 10 % thicker or the
-    default 1 cm, fails the check at 1e5 W m-2; a NaN surface fails it too."""
+    default 1 cm, fails the check at 1e5 W m-2, and so does a flux or a surface temperature
+    that is not finite."""
     config = _convection_config()
     row = _solved_row(config)
     drop = row['T_magma'] - row['T_surf']
+    states = [{'F_atm': bad}, {'T_surf': bad}]
     for used in (1.1 * row['boundary_layer_thickness'], 0.01):
-        stale = {
-            **row,
-            'T_surf': row['T_magma'] - drop * used / row['boundary_layer_thickness'],
-        }
+        states.append(
+            {'T_surf': row['T_magma'] - drop * used / row['boundary_layer_thickness']}
+        )
+    for state in states:
         with pytest.raises(RuntimeError, match='does not carry F_atm'):
-            assert_skin_carries_flux(config, stale)
-    with pytest.raises(RuntimeError, match='does not carry F_atm'):
-        assert_skin_carries_flux(config, {**row, 'T_surf': math.nan})
+            assert_skin_carries_flux(dirs, config, {**row, **state})
 
 
-def test_the_flux_check_skips_rows_without_a_skin_balance():
-    """A rejected or carried column (atm_converged = -1), a run with prevent_warming, JANUS,
-    which also returns a surface it did not converge, and a numeric or saturation skin pass
-    with a flux that the skin does not carry."""
+def test_the_flux_check_skips_rows_without_a_skin_balance(dirs):
+    """A rejected or carried column (atm_converged = -1), a flux that prevent_warming raised to
+    1e-8 W m-2, JANUS, which also returns a surface it did not converge, and a numeric or
+    saturation skin pass with a flux that the skin does not carry."""
     config = _convection_config()
-    assert (
-        assert_skin_carries_flux(config, _solved_row(config, miss=5e4, converged=-1.0)) is None
-    )
-    warming = _convection_config()
-    warming.planet.prevent_warming = True
-    for other in (warming, _convection_config(module='janus')):
-        assert assert_skin_carries_flux(other, _solved_row(other, miss=5e4)) is None
+    check = partial(assert_skin_carries_flux, dirs)
+    assert check(config, _solved_row(config, miss=5e4, converged=-1.0)) is None
+    warming = _convection_config(prevent_warming=True)
+    assert check(warming, _solved_row(warming, F_atm=1e-8, miss=-5e4)) is None
+    janus = _convection_config(module='janus')
+    assert check(janus, _solved_row(janus, miss=5e4)) is None
     row = _solved_row(config, miss=5e4)
     for other in (_numeric_config(), _saturation_config()):
-        assert assert_skin_carries_flux(other, row) is None
-    with pytest.raises(RuntimeError, match='does not carry F_atm'):
-        assert_skin_carries_flux(config, row)
+        assert check(other, row) is None
+    for other in (config, warming):  # prevent_warming leaves a flux above its limit as it is
+        with pytest.raises(RuntimeError, match='does not carry F_atm'):
+            check(other, row)

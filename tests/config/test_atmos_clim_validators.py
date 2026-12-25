@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -515,26 +516,28 @@ def test_saturation_skin_loads_from_toml_and_a_half_pair_is_refused(tmp_path):
         read_config_object(tmp_path / 'half.toml')
 
 
-def _atmos_clim(**changes):
-    """AtmosClim with the skin thickness from convection and ``changes``."""
-    return AtmosClim(**{'surface_d': 'convection', **changes})
+# AtmosClim with the skin thickness from convection; keyword arguments set other fields
+_atmos_clim = partial(AtmosClim, surface_d='convection')
 
 
 @pytest.mark.unit
 def test_convection_skin_loads_with_a_conductivity_and_the_skin_state(tmp_path):
-    """surface_d = 'convection' loads from TOML with the default coefficient 0.089 and a
-    numeric surface_k; the default skin stays 1 cm."""
+    """surface_d = 'convection' loads from TOML with a numeric surface_k and with the given
+    coefficient, or with 0.089 when the file gives none; the default skin stays 1 cm."""
     from proteus.config import read_config_object
 
     root = Path(__file__).resolve().parents[2]
     text = (root / 'input' / 'all_options.toml').read_text()
     text, n = re.subn(r'surface_d(\s*)=\s*0\.01', r"surface_d\1= 'convection'", text)
     assert n == 1
-    (tmp_path / 'case.toml').write_text(text)
-    atm = read_config_object(tmp_path / 'case.toml').atmos_clim
-    assert (atm.surface_d, atm.surf_state) == ('convection', 'skin')
-    assert atm.surface_k == pytest.approx(2.0, rel=1e-15)
-    assert atm.surface_convection_coefficient == pytest.approx(0.089, rel=1e-15)
+    for line, coefficient in (('', 0.089), ('surface_convection_coefficient = 0.156', 0.156)):
+        case, n = re.subn(r'surface_convection_coefficient\s*=\s*0\.089', line, text)
+        assert n == 1
+        (tmp_path / 'case.toml').write_text(case)
+        atm = read_config_object(tmp_path / 'case.toml').atmos_clim
+        assert (atm.surface_d, atm.surf_state) == ('convection', 'skin')
+        assert atm.surface_k == pytest.approx(2.0, rel=1e-15)
+        assert atm.surface_convection_coefficient == pytest.approx(coefficient, rel=1e-15)
     assert AtmosClim().surface_d == pytest.approx(0.01, rel=1e-15)
 
 

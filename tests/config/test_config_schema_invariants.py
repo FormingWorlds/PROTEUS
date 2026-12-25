@@ -2386,6 +2386,30 @@ def test_the_default_melt_viscosity_warns_once_with_a_convection_skin(caplog):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('interior', ['aragog', 'spider'])
+@pytest.mark.parametrize('switch', ['param_utbl', 'const_properties'])
+def test_convection_skin_needs_an_interior_with_the_same_melt_and_no_own_layer(
+    interior, switch
+):
+    """param_utbl takes the drop over the same layer inside the interior, and const_properties
+    gives the interior const_log10visc in place of melt_log10visc, so the loader refuses each
+    with surface_d = 'convection'; both load with a skin of 1 cm."""
+    from proteus.config import read_config, structure_config
+
+    def load(surface_d, value):
+        raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
+        raw['atmos_clim'] = {'surface_d': surface_d}
+        raw['interior_energetics'] = {'module': interior, switch: value}
+        return structure_config(raw, 'case.toml')
+
+    with pytest.raises(ValueError, match="surface_d = 'convection'") as excinfo:
+        load('convection', True)
+    assert switch in str(excinfo.value)
+    assert load('convection', False).atmos_clim.surface_d == 'convection'
+    assert getattr(load(0.01, True).interior_energetics, switch) is True
+
+
+@pytest.mark.unit
 def test_live_lid_on_a_convection_skin_is_refused():
     """Under a lid F_atm is the mean of the lid and the open melt, not the loss of the melt
     that sets the layer, so the loader refuses the pair; each of the 2 alone loads."""

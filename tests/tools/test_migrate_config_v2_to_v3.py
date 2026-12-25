@@ -151,9 +151,9 @@ _REVIEWED_NEUTRAL = frozenset(
         # The default loads every gas of the spectral file, as 2.0 did.
         'atmos_clim.agni.load_all_opacities',
         # Not neutral for the fluxes: a migrated config runs with the gas continuum on.
+        'atmos_clim.continua',
         # Read only with surface_d = 'convection', which no v2 config names.
         'atmos_clim.surface_convection_coefficient',
-        'atmos_clim.continua',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
