@@ -45,7 +45,7 @@ c = \int \left(\frac{r}{R}\right)^4 \frac{M}{M+m}\,\frac{\mathrm{d}p}{p_s},
 \mathrm{d}\!\left(\frac{1}{r}\right) = \frac{p}{\rho}\,\frac{\mathrm{d}\ln p}{G\,(M+m)} .
 $$
 
-Here $R$ is the radius of the ground and $p_s$ the surface pressure. The ratio $p/\rho$ comes from AGNI, so a real gas keeps its real density. Above the top of the column, the gas goes on at the temperature of the top. So $c$ does not depend on the pressure at which the column ends. Each of the 2 integrals needs the result of the other, so PROTEUS repeats both 40 times. A gas of 250,000 bar needs at most 26 repeats for a relative change below $10^{-7}$. The rotation of the planet is left out of $c$; it would raise it.
+Here $R$ is the radius of the ground and $p_s$ the surface pressure. The ratio $p/\rho$ comes from AGNI, so a real gas keeps its real density. The integral follows the density between the levels. The layer masses in the AGNI output take 1 density for each layer, so with 50 levels they add up to about 2 % more. Above the top of the column, the gas goes on at the temperature of the top. So $c$ does not depend on the pressure at which the column ends. Each of the 2 integrals needs the result of the other, so PROTEUS repeats both 40 times. A gas of 250,000 bar needs at most 26 repeats for a relative change below $10^{-7}$. The rotation of the planet is left out of $c$; it would raise it.
 
 **Oceans.** AGNI can condense part of the water on the ground. That water is a thin layer, so it counts as flat. Only the share of the pressure that the gas carries gets the factor.
 
