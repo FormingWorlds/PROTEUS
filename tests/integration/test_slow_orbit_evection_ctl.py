@@ -7,15 +7,15 @@ Match against the reference case
 Rufu & Canup (2020) Figure 3 shows capture at t~2.4e4 yr, a peak
 e~0.72 at a'~11.89 R_earth at t~5.2e4 yr, then contraction to a'~10.2
 R_earth, e~0.67 by t=1e5 yr. One run of this test's driver (t=0 to
-5.2e4 yr, 628 s wall-clock, single run on one machine) gave:
+5.2e4 yr, 1429 s wall-clock on a Mac Studio) gave:
 
 - Pre-resonance: e stays below 0.004 while a' < 7.5 R_earth (a' rises
   from 3.5 R_earth).
 - Capture timing: e crosses 0.02 at t=2.5e4 yr (a'=7.86 R_earth) and 0.1
   at t=2.58e4 yr (a'=7.90 R_earth).
-- Peak: e=0.744 at t=5.18e4 yr, a'=12.33 R_earth. The peak e is within
-  ~3% of the reference; the peak a' is ~4% above it.
-- ``plan_sat_am`` drifts by -4.2% at most relative to its initial value.
+- Peak: e=0.764 at t=5.18e4 yr, a'=11.86 R_earth. The peak e is ~6%
+  above the reference; the peak a' is 0.2% below it.
+- ``plan_sat_am`` drifts by -4.7% at most relative to its initial value.
 
 The post-peak contraction phase is not simulated: the run ends at
 t=5.2e4 yr, and this test makes no assertion about contraction. Which
@@ -24,12 +24,12 @@ initial resonance angle phi(0) (0.3 rad here); see Rufu & Canup (2020)
 Section 3.1.
 
 The test targets only the resonance-entry and peak-eccentricity portion
-(through t=5.2e4 yr). A 2200 s internal cutoff is ~3.5x the measured
-628 s, with further headroom under the 3600 s pytest-timeout ceiling.
-That ratio is from one run and was not measured on slower hardware. If
-the internal cutoff is hit well short of the target, the driver raises
-RuntimeError rather than returning a truncated trajectory silently, so
-that failure mode is distinguishable from an actual physics regression.
+(through t=5.2e4 yr). The 3300 s internal cutoff is ~2.3x the measured
+1429 s and stays under the 3600 s pytest-timeout ceiling. A slower Linux
+node reached t=5.06e4 yr in 2200 s. If the internal cutoff is hit well
+short of the target, the driver raises RuntimeError rather than returning
+a truncated trajectory silently, so that failure mode is distinguishable
+from an actual physics regression.
 
 Invariants asserted:
 
@@ -39,7 +39,7 @@ Invariants asserted:
 - Resonance capture occurs within a physically reasonable window
   (e crosses 0.1 between t=2e4 and t=4e4 yr), not immediately and not
   never.
-- Peak eccentricity reaches at least 0.6 (below the measured 0.744,
+- Peak eccentricity reaches at least 0.6 (below the measured 0.764,
   allowing for run-to-run solver variance) at a semimajor axis
   within [10, 13] R_earth, bracketing the reference's peak location.
 - The 2-body (planet spin + satellite spin + orbital) angular momentum
@@ -47,7 +47,7 @@ Invariants asserted:
   +/-10% of its initial value throughout -- a boundedness check, not an
   exact-conservation one: ps1d_evec's in-band evection coupling
   physically exchanges angular momentum with the star, so this quantity
-  is expected to drift (-4.2% at most in the run above), not be exactly
+  is expected to drift (-4.7% at most in the run above), not be exactly
   conserved.
 
 See also:
@@ -94,11 +94,11 @@ _KMIN, _KMAX = -50, 200
 
 # Target: through the peak (measured at t=5.18e4 yr), not the full 1e5 yr
 # case, to keep the test inside the slow-tier timeout budget. The run
-# took 628 s; 2200 s is ~3.5x that, and the 3600 s pytest-timeout ceiling
+# took 1429 s; 3300 s is ~2.3x that, and the 3600 s pytest-timeout ceiling
 # (which also covers Hansen-table construction, ~5 s) leaves more.
 _T_TARGET_YR = 52000.0
 _DT_OUTER_YR = 200.0
-_MAX_WALL_SECONDS = 2200.0
+_MAX_WALL_SECONDS = 3300.0
 
 
 def _make_initial_hf_row() -> dict:
@@ -235,7 +235,7 @@ def _run_ctl_reference(
 def _ctl_reference_trajectory(tmp_path_factory):
     """Builds the real, wide Hansen-coefficient table once (needed for
     eccentricities up to ~0.8) and runs the driver once, shared by every
-    assertion in this file so the ~10 minute cost is paid a single time
+    assertion in this file so the ~25 minute cost is paid a single time
     per test session.
     """
     e_grid = np.concatenate([np.arange(0.0, 0.1, 0.005), np.arange(0.1, 0.86, 0.01)])
@@ -316,7 +316,7 @@ def test_peak_eccentricity_matches_reference_location(
     """Pins the peak-eccentricity magnitude and location against the
     reference (e_peak~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr).
     Tolerance is loose (e >= 0.6, a' in [10, 13]) relative to the
-    measured value (e_peak=0.744 at a'=12.33 R_earth) to absorb run-to-
+    measured value (e_peak=0.764 at a'=11.86 R_earth) to absorb run-to-
     run Radau solver variance without becoming a trivial pass -- 0.6 is
     still far above the ~0.02-0.06 eccentricity anywhere outside the
     resonance, so this discriminates a genuine capture-and-pump event
