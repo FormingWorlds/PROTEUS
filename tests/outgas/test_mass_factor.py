@@ -456,7 +456,8 @@ class _Shell:
 @example(c0=1.0, k=0.0, used=1.0)
 def test_gas_mass_of_a_row_fits_its_own_column(c0, k, used):
     """The passes bring the gas mass within 0.5 % of the shell of the column in the same row,
-    for thin gas (k = 0) and for gas that weighs on itself (k up to 0.6), and move no mass."""
+    for a column that does not answer the new pressure (k = 0) and for one that moves ln(c)
+    back by up to 60 %, and move no mass."""
     planet = _Shell(c0, k, atm_mass_factor_used=used)
     before = abs(math.log(planet.row['atm_mass_factor'] / used))
     assert abs(planet.settle()) <= MASS_TOL

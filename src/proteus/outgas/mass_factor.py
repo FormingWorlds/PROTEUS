@@ -27,8 +27,8 @@ MASS_TOL = 5e-3
 # A row makes a pass above this difference, below MASS_TOL to leave room for the integral of c
 _PASS_ABOVE = 0.8 * MASS_TOL
 _MAX_PASSES = 5
-# Share of the change of ln(c) that a pass takes. The new pressure moves ln(c) back by k times
-# that share, with k from 0 (thin gas) to 0.6 (heavy gas), so a pass leaves at most 23 %.
+# Share of the change of ln(c) that a pass takes. The column answers the new pressure and moves
+# ln(c) back by k times that share; for k from 0 to 0.6 a pass leaves at most 23 %.
 PASS_WEIGHT = 0.77
 
 
