@@ -2132,7 +2132,7 @@ def _entropy_refusal_env(
     eos_dir.mkdir(parents=True)
     data_dir.mkdir()
     for phase, limits in (('solid', solid), ('melt', melt)):
-        entropies = (limits[0], 2000.0, limits[1])
+        entropies = (limits[0], 0.5 * sum(limits), limits[1])
         rows = '\n'.join(f'{x} {S / 2993.0:.17g} 1.0' for S in entropies for x in (0.0, 1.0))
         header = '# 5 2 3\n#\n#\n#\n# 1.0 2993.0 1.0\n'
         (eos_dir / f'density_{phase}.dat').write_text(header + rows + '\n')
@@ -2234,19 +2234,56 @@ def test_run_spider_keeps_a_json_file_that_is_not_a_snapshot(tmp_path):
     from proteus.interior_energetics.spider import RunSPIDER
 
     dirs, config = _entropy_refusal_env(tmp_path)
-    notes = [Path(dirs['output/data'], name) for name in ('meta.json', 'custom.json')]
-    notes[0].write_text('{}')
+    data_dir, calls = Path(dirs['output/data']), []
+    for name in ('meta.json', '100_meta.json'):
+        (data_dir / name).write_text('{}')
 
     def attempt(*args, **kwargs):
-        notes[1].write_text('{}')
-        _write_entropy_snapshot(Path(dirs['output/data'], '120.json'))
-        return attempt.calls.append(1) or len(attempt.calls) > 1
+        calls.append(1)
+        if len(calls) == 1:
+            (data_dir / 'custom.json').write_text('{}')
+        _write_entropy_snapshot(data_dir / '100.json')
+        return len(calls) > 1
 
-    attempt.calls = []
     with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
         assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
-    assert len(attempt.calls) == 2
-    assert [note.read_text() for note in notes] == ['{}', '{}']
+    assert len(calls) == 2
+    for name in ('meta.json', '100_meta.json', 'custom.json'):
+        assert (data_dir / name).read_text() == '{}'
+
+
+def test_run_spider_does_not_write_a_start_snapshot_that_did_not_change(tmp_path):
+    """A write that is cut would leave an empty start file, so an unchanged file stays alone."""
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    before = start.stat().st_mtime_ns
+
+    result, found = _run_spider_with_states(
+        dirs, config, [('120.json', [-4911.0] * 11, None), ('106.json', None, None)]
+    )
+
+    assert result is True
+    assert len(found) == 2
+    assert start.stat().st_mtime_ns == before
+
+
+def test_run_spider_restores_a_start_snapshot_that_spider_removed(tmp_path):
+    """The next attempt finds the start file again when the failed attempt deleted it."""
+    from proteus.interior_energetics.spider import RunSPIDER
+
+    dirs, config = _entropy_refusal_env(tmp_path)
+    start = Path(dirs['output/data'], '100.json')
+    content, found = start.read_text(), []
+
+    def attempt(*args, **kwargs):
+        found.append(start.read_text())
+        if len(found) == 1:
+            start.unlink()
+        return len(found) > 1
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        assert RunSPIDER(dirs, config, None, {}, MagicMock(ic=2)) is True
+    assert found == [content] * 2
 
 
 def test_run_spider_stops_and_names_the_node_outside_the_entropy_tables(tmp_path):
