@@ -1780,3 +1780,70 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
 
     assert seen['T_surf'] == pytest.approx(T_surf_seen, rel=1e-12)
     assert 0.0 < seen['T_surf'] <= hf_row['T_magma']
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('surface_d', ['convection', 0.01])
+def test_run_atmosphere_checks_the_flux_through_a_convection_skin(surface_d):
+    """A converged solve whose surface does not fit the layer of the row (T_surf 200 K too hot
+    at 1e5 W m-2) stops the run with surface_d = 'convection'; the row of a rejected solve and
+    a run with a numeric skin keep the solve."""
+    d, k, F_atm = 5.0e-3, 2.0, 1.0e5  # m, W m-1 K-1, W m-2
+    config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(
+            module='agni',
+            albedo_pl=0.0,
+            rayleigh=False,
+            cloud_enabled=False,
+            surf_state='skin',
+            surface_d=surface_d,
+            surface_k=k,
+            num_levels=50,
+            agni=SimpleNamespace(solution_atol=0.5, solution_rtol=3e-3),
+        ),
+        interior_energetics=SimpleNamespace(module='aragog'),
+        planet=SimpleNamespace(prevent_warming=False),
+    )
+
+    def solve(T_surf, converged):
+        atmos_o = Atmos_t()
+        atmos_o._atm = object()
+        out = {'F_atm': F_atm, 'F_olr': F_atm, 'F_sct': 0.0, 'albedo': 0.0, 'T_surf': T_surf}
+        out['agni_converged'] = converged
+        hf_row = {
+            'T_magma': 2500.0,
+            'T_surf': 2400.0,
+            'boundary_layer_thickness': d,
+            'boundary_layer_conductivity': k,
+            'M_planet': 6.0e24,
+            'R_obs': 6.4e6,
+            'F_int': F_atm,
+            'F_atm': F_atm,
+            'axial_period': 86400.0,
+            'atm_kg_per_mol': 0.018,
+            'R_int': 6.371e6,
+            'R_star': 6.96e8,
+            'F_olr': F_atm,
+            'F_sct': 0.0,
+            'F_ins': 1361.0,
+            'separation': AU,
+            'semimajorax': AU,
+            'eccentricity': 0.0,
+        }
+        with (
+            patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_: a),
+            patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, out)),
+        ):
+            args = ({'output': '/tmp/x'}, {'total': 5}, [1.0], [1.0], False, None, hf_row)
+            atmos_wrapper.run_atmosphere(atmos_o, config, *args)
+        return hf_row['T_surf']
+
+    balanced = 2500.0 - F_atm * d / k  # K
+    assert solve(balanced, True) == pytest.approx(2250.0, rel=1e-12)
+    assert solve(balanced + 200.0, False) == pytest.approx(2450.0, rel=1e-12)
+    if surface_d == 'convection':
+        with pytest.raises(RuntimeError, match='does not carry F_atm'):
+            solve(balanced + 200.0, True)
+    else:
+        assert solve(balanced + 200.0, True) == pytest.approx(2450.0, rel=1e-12)
