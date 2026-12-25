@@ -130,8 +130,13 @@ def test_entropy_refusal_accepts_the_start_entropy_on_each_new_mesh(S_s, shift, 
         _write_entropy_snapshot(start, basic(S_s), list(S_s))
         _write_entropy_snapshot(end, basic(moved), list(moved))
         refusal = _entropy_refusal(dirs, config, start.read_bytes())
+        # The lowest surface on a mesh, the tables (1000 J/kg/K) and 1/4 span (500 J/kg/K)
+        lowest = min(1.5 * S_s.min() - 0.5 * S_s.max(), 1000.0) - 500.0
+        _write_entropy_snapshot(end, None, [lowest - 1.0] + [2800.0] * 9)
+        too_low = _entropy_refusal(dirs, config, start.read_bytes())
     assume(max(basic(moved)) < 5000.0)
     assert refusal is None
+    assert 'staggered node 0 ' in too_low
 
 
 @pytest.mark.parametrize('power', [np.nan, np.inf, -np.inf])
