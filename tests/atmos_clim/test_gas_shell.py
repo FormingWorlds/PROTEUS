@@ -226,9 +226,9 @@ def ode_factor(p, p_over_rho, r_int, gravity):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('centre', [0.3, 0.833, 1.21, 2.0])
-@pytest.mark.parametrize('width', [0.02, 0.08, 0.5])
+@pytest.mark.parametrize('width', [0.004, 0.08, 0.5])
 def test_factor_holds_a_thin_warm_layer_at_any_level(centre, width):
-    """A layer of 0.02 to 0.5 e-folds with twice the scale height lifts all gas above it. The
+    """A layer of 0.004 to 0.5 e-folds with twice the scale height lifts all gas above it. The
     integral visits each level of the column, also the thin ones that AGNI has near the
     ground, wherever they lie."""
     knots = centre + width / 2.0 * np.array([-1.0, 0.0, 1.0])
