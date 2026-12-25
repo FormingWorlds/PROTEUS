@@ -4647,27 +4647,6 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
 
 
-def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
-    """A complete run calls the continuum warning before the first iteration and after the last,
-    and the JANUS band-count warning once, before the first, each with the config of the run."""
-    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
-    calls = []
-
-    def _record(name):
-        return lambda config: calls.append(
-            (name, p.loops and p.loops['total'], config is p.config)
-        )
-
-    _run_main_loop_capturing_plots(
-        p,
-        patch('proteus.atmos_clim.common.warn_continuum_off', _record('continuum')),
-        patch('proteus.atmos_clim.common.warn_janus_bands', _record('janus')),
-        stop_at_loop=4,
-    )
-    assert calls == [('continuum', None, True), ('janus', None, True), ('continuum', 4, True)]
-    assert p.finished_both is True
-
-
 def test_a_run_says_once_what_the_mixing_flux_does(tmp_path):
     """An Aragog run with ``trans_mixing = true`` warns 1 time in the whole run, and the warning
     names the setting, the latent heat that it counts again and the default."""
@@ -4687,6 +4666,27 @@ def test_a_run_says_once_what_the_mixing_flux_does(tmp_path):
     assert len(lines) == 1
     assert 'interior_energetics.trans_mixing = true' in lines[0]
     assert 'latent heat' in lines[0] and 'default for Aragog is false' in lines[0]
+
+
+def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
+    """A complete run calls the continuum warning before the first iteration and after the last,
+    and the JANUS band-count warning once, before the first, each with the config of the run."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    calls = []
+
+    def _record(name):
+        return lambda config: calls.append(
+            (name, p.loops and p.loops['total'], config is p.config)
+        )
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.atmos_clim.common.warn_continuum_off', _record('continuum')),
+        patch('proteus.atmos_clim.common.warn_janus_bands', _record('janus')),
+        stop_at_loop=4,
+    )
+    assert calls == [('continuum', None, True), ('janus', None, True), ('continuum', 4, True)]
+    assert p.finished_both is True
 
 
 @pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
