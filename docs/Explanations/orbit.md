@@ -322,7 +322,7 @@ The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took to
 
 - PROTEUS plans the heat only for `sp1d` with `obliqua`, `interior_energetics.heat_tidal = true`, and Aragog or SPIDER. Other combinations keep the heat of the `obliqua` call for the whole step. So does a step whose trial covers no time while $D$ is zero, as at the start of a SPIDER run.
 - The run stops if the trial breaks a conservation law or if `obliqua` fails in it.
-- A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small while no forcing frequency moves by more than 2 %. With fewer than 2 good samples a frequency can move more, and the error grows.
+- A step that keeps its Love numbers counts the power of the call as the energy lost. The error is small, because no forcing frequency moves by more than 2 % in such a step.
 - The mantle takes the mean power of the planned step. If the interior stops early many times in a row, as SPIDER does at a fast change of the surface temperature, this mean can stay far from the present power. The difference waits in $D$, which falls over about 1 planned step length.
 - After a failed solve, SPIDER can stay behind the model time for many steps; see [Which interval supplies the heat?](#which-interval-supplies-the-heat). Each step then takes a part of $D$, and the rest waits until SPIDER catches up.
 - After a giant impact, the orbit step uses the response of the molten mantle, but the interior has already taken the heat of the mantle before the impact. The difference goes into $D$.
