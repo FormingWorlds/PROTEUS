@@ -17,8 +17,12 @@ Functions tested:
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import logging
+import os
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -6127,58 +6131,84 @@ def test_resumed_run_with_switch_changed_keeps_old_tables_and_resume_key_has_ext
     assert old_marker.split('_eos=')[1] != resume_k.split('_eos=')[1]
 
 
-def test_data_digest_reads_a_table_once_until_it_changes(tmp_path, monkeypatch):
-    """The digest of an unchanged table file is read once; new content, also at the same size,
-    gives the new digest."""
-    import os
-    from pathlib import Path
+class _Table:
+    """Table file with a set status change time, ``age`` ns before a clock that stands still."""
 
-    from proteus.interior_struct import zalmoxis as zmod
+    def __init__(self, path, monkeypatch):
+        self.path, self.age, self.reads = path, 0, 0
+        now, stat, read_bytes = 1_800_000_000 * 10**9, os.stat, Path.read_bytes
 
-    f = tmp_path / 't.dat'
-    f.write_text('# header\n1 2 3\n')
-    reads, read_bytes = [], Path.read_bytes
-    monkeypatch.setattr(Path, 'read_bytes', lambda self: reads.append(1) or read_bytes(self))
-    first = zmod._data_digest(str(f))
-    assert zmod._data_digest(str(f)) == first and len(reads) == 1
-    mtime = f.stat().st_mtime_ns
-    f.write_text('# header\n1 2 4\n')
-    os.utime(f, ns=(mtime + 10**9, mtime + 10**9))
-    assert zmod._data_digest(str(f)) != first and len(reads) == 2
+        def fake_stat(p, *args, **kwargs):
+            st = stat(p, *args, **kwargs)
+            if str(p) != str(path):
+                return st
+            names = ('st_dev', 'st_ino', 'st_mtime_ns', 'st_size', 'st_mode')
+            real = {name: getattr(st, name) for name in names}
+            return SimpleNamespace(**real, st_ctime_ns=now - self.age)
+
+        def counted_read(p):
+            self.reads += p == path
+            return read_bytes(p)
+
+        monkeypatch.setattr(os, 'stat', fake_stat)
+        monkeypatch.setattr(Path, 'read_bytes', counted_read)
+        monkeypatch.setattr('time.time_ns', lambda: now)
+
+    def write(self, rows, replace=False):
+        """Write the data rows, in place or with os.replace, under a fixed modification time."""
+        target = self.path.with_name('new.dat') if replace else self.path
+        target.write_text(f'# header\n{rows}\n')
+        os.utime(target, ns=(10**18, 10**18))
+        if replace:
+            os.replace(target, self.path)
+
+    def digest(self):
+        from proteus.interior_struct.zalmoxis import _data_digest
+
+        return _data_digest(str(self.path))
 
 
-@pytest.mark.parametrize('swap', ['replace', 'rewrite'])
-def test_data_digest_follows_new_content_with_the_old_size_and_mtime(tmp_path, swap):
-    """A table replaced with os.replace, or rewritten in place, by content of the same size
-    with the old modification time gives the new digest."""
-    import os
+@pytest.fixture
+def digest_table(tmp_path, monkeypatch):
+    """Table with 1 data row, whose reads are counted."""
+    table = _Table(tmp_path / 't.dat', monkeypatch)
+    table.write('1 2 3')
+    return table
 
-    from proteus.interior_struct import zalmoxis as zmod
 
-    f = tmp_path / 't.dat'
-    f.write_text('# header\n1 2 3\n')
-    first, st = zmod._data_digest(str(f)), f.stat()
-    new = tmp_path / 'new.dat' if swap == 'replace' else f
-    new.write_text('# header\n1 2 4\n')
-    os.utime(new, ns=(st.st_atime_ns, st.st_mtime_ns))
-    if swap == 'replace':
-        os.replace(new, f)
-    assert (f.stat().st_size, f.stat().st_mtime_ns) == (st.st_size, st.st_mtime_ns)
-    assert zmod._data_digest(str(f)) != first
+@pytest.mark.parametrize('swap', [None, 'replace', 'rewrite'])
+def test_data_digest_reads_an_old_table_once_until_it_changes(digest_table, swap):
+    """A table that is 1 s old is read once. New content of the same size and modification time
+    is read again: a new file by its inode, a file written in place by its later change time."""
+    digest_table.age = 10**9 + (swap == 'rewrite')
+    first = digest_table.digest()
+    assert first == hashlib.sha1(b'1 2 3').hexdigest()
+    assert digest_table.digest() == first and digest_table.reads == 1
+    if swap:
+        digest_table.write('1 2 4', replace=swap == 'replace')
+        digest_table.age = 10**9
+        assert digest_table.digest() == hashlib.sha1(b'1 2 4').hexdigest()
+        assert digest_table.reads == 2
+
+
+@pytest.mark.parametrize('age', [-(10**9), 0, 4_000_000, 10**9 - 1])
+def test_data_digest_of_a_table_younger_than_1_s_is_not_kept(digest_table, age):
+    """A table rewritten in place inside 1 step of the file clock has the same status as before.
+    The digest is still that of the new content, also when the file clock runs ahead."""
+    digest_table.age = age
+    assert digest_table.digest() == hashlib.sha1(b'1 2 3').hexdigest()
+    digest_table.write('1 2 4')
+    assert digest_table.digest() == hashlib.sha1(b'1 2 4').hexdigest()
 
 
 def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
-    """Over any two data contents of one size, the second written in place or with os.replace
-    under the old modification time, the memo gives the SHA-1 of the current data lines."""
+    """Over any two data contents of one size in a table older than 1 s, the second written in
+    place at a later change time or with os.replace, both under one modification time, the
+    kept digest is the SHA-1 of the current data lines."""
     hypothesis = pytest.importorskip('hypothesis')
     given, settings = hypothesis.given, hypothesis.settings
     st = pytest.importorskip('hypothesis.strategies')
-    import hashlib
-    import os
     import tempfile
-    from pathlib import Path
-
-    from proteus.interior_struct import zalmoxis as zmod
 
     chars = '0123456789 .e+-'
     lines = st.lists(st.text(alphabet=chars, min_size=1, max_size=12), min_size=1, max_size=6)
@@ -6191,18 +6221,15 @@ def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
     def _check(first, data, replace):
         same = [st.text(alphabet=chars, min_size=len(x), max_size=len(x)) for x in first]
         second = data.draw(st.tuples(*same).map(list))
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / 't.dat'
-            f.write_text('# header\n' + '\n'.join(first) + '\n')
-            assert zmod._data_digest(str(f)) == want(first)
-            old = f.stat()
-            new = Path(d) / 'new.dat' if replace else f
-            new.write_text('# header\n' + '\n'.join(second) + '\n')
-            os.utime(new, ns=(old.st_atime_ns, old.st_mtime_ns))
-            if replace:
-                os.replace(new, f)
-            assert (f.stat().st_size, f.stat().st_mtime_ns) == (old.st_size, old.st_mtime_ns)
-            assert zmod._data_digest(str(f)) == want(second)
+        with tempfile.TemporaryDirectory() as d, pytest.MonkeyPatch.context() as patched:
+            table = _Table(Path(d).resolve() / 't.dat', patched)
+            table.age = 10**9 + (not replace)
+            table.write('\n'.join(first))
+            assert table.digest() == table.digest() == want(first)
+            table.write('\n'.join(second), replace)
+            table.age = 10**9
+            assert table.digest() == table.digest() == want(second)
+            assert table.reads == 2
 
     _check()
 

@@ -2847,8 +2847,7 @@ def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeyp
     dirs = {'proteus': str(tmp_path), 'tools': str(tmp_path / 'tools')}
     (tmp_path / 'tools').mkdir()
 
-    # Make sure RAD_DIR is unset to start
-    monkeypatch.delenv('RAD_DIR', raising=False)
+    monkeypatch.setenv('RAD_DIR', str(tmp_path))  # get_socrates sets it; restored at the end
 
     get_socrates(dirs=dirs)
 
@@ -2860,7 +2859,7 @@ def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeyp
     assert cmd[0].endswith('get_socrates.sh')
     assert cmd[1] == os.path.abspath(os.path.join(str(tmp_path), 'socrates'))
     # RAD_DIR was set by the function
-    assert os.environ.get('RAD_DIR', '').endswith('socrates')
+    assert os.environ['RAD_DIR'] == cmd[1]
 
 
 # ============================================================================
@@ -3370,6 +3369,7 @@ def test_get_socrates_uses_none_dirs_when_not_given(mock_run, tmp_path, monkeypa
     (tmp_path / 'tools').mkdir()
 
     monkeypatch.setattr(data_mod, '_none_dirs', lambda: fake_dirs)
+    monkeypatch.setenv('RAD_DIR', str(tmp_path))  # get_socrates sets it; restored at the end
 
     get_socrates(dirs=None)
 

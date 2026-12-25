@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -2742,11 +2743,15 @@ def _data_digest(path: str) -> str:
     """SHA-1 of the data lines of a table file; lines that start with '#' are left out.
 
     The digest is kept per (path, device, inode, modification and status change times, size),
-    so an unchanged file is read once and a replaced or rewritten one is read again.
+    so an unchanged file is read once and a replaced or rewritten one is read again. File times
+    advance in steps, so a file that changed less than 1 s ago can change again under the same
+    times: its digest is not kept. This needs a file clock at most 1 s behind the local clock.
     """
     st = os.stat(path)
     stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
-    return _data_digest_of(str(Path(path).resolve()), stamp)
+    is_old = time.time_ns() - st.st_ctime_ns >= 10**9
+    digest = _data_digest_of if is_old else _data_digest_of.__wrapped__
+    return digest(str(Path(path).resolve()), stamp)
 
 
 @functools.lru_cache(maxsize=16)
