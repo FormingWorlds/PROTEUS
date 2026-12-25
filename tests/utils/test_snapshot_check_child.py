@@ -604,6 +604,21 @@ def test_the_check_logs_once_why_it_refuses_a_file(tmp_path, caplog, monkeypatch
     assert 'signal 6' in reason(crashing)
 
 
+@pytest.mark.parametrize(
+    'printed, reason',
+    [('HDF5: a note\nOSError: lost', 'OSError: lost'), ('', 'no reason given')],
+)
+def test_the_reason_is_the_last_line_of_the_check(
+    tmp_path, monkeypatch, caplog, printed, reason
+):
+    """The HDF5 library can print lines of its own before the error that refused the file."""
+    probe = f'import sys\nsys.stderr.write({printed!r})\nsys.exit(3)\n'
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', probe)
+    path = _write_valid_nc(str(tmp_path / '10_int.nc'))
+    assert _netcdf_readable(path) is False
+    assert caplog.messages == [f'Snapshot {path} is damaged: {reason}']
+
+
 @pytest.mark.parametrize('module, name', [('spider', '_redox.nc'), ('aragog', '_int.nc')])
 def test_a_resume_stops_at_a_redox_snapshot_with_lost_values(tmp_path, module, name):
     """SPIDER runs keep the melt redox state in their own file, Aragog runs in the interior
