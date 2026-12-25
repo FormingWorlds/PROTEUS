@@ -6,8 +6,8 @@ melt-fraction-dependent partition coefficient. No chemical equilibrium,
 no solubility laws, no real gas EOS.
 
 Physics (0th order):
-- Dissolved fraction scales with melt fraction: f_dissolved = Phi_global
-- Atmospheric fraction: f_atm = 1 - Phi_global
+- Dissolved fraction scales with melt fraction: f_dissolved = 0.9 * Phi_global
+- Atmospheric fraction: f_atm = 1 - 0.9 * Phi_global, so 0.1 for a molten mantle
 - Species mapping: H -> H2O, C -> CO2, N -> N2, S -> SO2 (fixed stoichiometry)
 - Surface pressure: weight of the gas over the surface, P = M_gas*g / (4*pi*R^2)
 - Mixing ratio: share of the moles; partial pressure: mixing ratio times P

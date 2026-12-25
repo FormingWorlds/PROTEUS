@@ -249,8 +249,8 @@ def test_run_vapourisation_combines_into_single_composition(tmp_path, monkeypatc
 def test_run_vapourisation_gas_moles_follow_the_molar_mass_of_each_gas(tmp_path, monkeypatch):
     """Each gas holds its mass over its own molar mass, and its mole share is its mixing ratio.
 
-    The gas has a mean molar mass of 30 g/mol. The mean in place of the molar mass of the
-    gas gives 1.47 times the CO2 and 0.6 times the H2O. The melt holds CO2 as well, so the
+    The gas has a mean molar mass of 30.4 g/mol. The mean in place of the molar mass of the
+    gas gives 1.45 times the CO2 and 0.59 times the H2O. The melt holds CO2 as well, so the
     planet total must be the sum of the gas and the melt.
     """
     (tmp_path / 'input' / 'lava_compositions').mkdir(parents=True)
@@ -259,7 +259,7 @@ def test_run_vapourisation_gas_moles_follow_the_molar_mass_of_each_gas(tmp_path,
     fracs = {'H': 0.0, 'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 0.1, 'Fe': 0.6, 'Mg': 0.3}
     _install_common_mocks(monkeypatch, fracs, tmp_path)
     vmr = {'CO2': 0.45, 'H2O': 0.5, 'O2': 0.05}
-    fake = _fake_run_lavatmos_factory(2.0, 30.0, vmr['CO2'], vmr['H2O'], vmr['O2'])
+    fake = _fake_run_lavatmos_factory(2.0, 30.4, vmr['CO2'], vmr['H2O'], vmr['O2'])
     monkeypatch.setattr(lavatmos_mod, 'run_lavatmos', fake)
 
     lavatmos_mod.run_vapourisation(
@@ -267,7 +267,8 @@ def test_run_vapourisation_gas_moles_follow_the_molar_mass_of_each_gas(tmp_path,
     )
 
     column = 2.0e5 * 4.0 * np.pi * hf_row['R_int'] ** 2 / hf_row['gravity']  # kg
-    moles = column / 0.030
+    moles = column / 0.0304
+    assert sum(hf_row[f'{gas}_kg_atm'] for gas in vmr) == pytest.approx(column, rel=1e-12)
     for gas, molar_mass in (('CO2', 0.044), ('H2O', 0.018), ('O2', 0.032)):
         assert hf_row[f'{gas}_mol_atm'] == pytest.approx(vmr[gas] * moles, rel=1e-12), gas
         assert hf_row[f'{gas}_kg_atm'] / hf_row[f'{gas}_mol_atm'] == pytest.approx(
