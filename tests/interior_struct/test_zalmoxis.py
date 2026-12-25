@@ -26,8 +26,6 @@ import numpy as np
 import pytest
 
 from proteus.interior_energetics.common import (
-    _SPIDER_EOS_MELTING_CURVES,
-    _SPIDER_EOS_PHASE_FILES,
     EOS_MASK_FILES,
 )
 from proteus.interior_struct.zalmoxis import (
@@ -4829,7 +4827,23 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 _UNIFIED = object()
 
 
-_PS_FILES = _SPIDER_EOS_MELTING_CURVES + _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILES
+# Written out, so that a file that drops out of the lists of the code fails a test.
+_PS_FILES = (
+    'solidus_P-S.dat',
+    'liquidus_P-S.dat',
+    'temperature_melt.dat',
+    'temperature_solid.dat',
+    'density_melt.dat',
+    'density_solid.dat',
+    'heat_capacity_melt.dat',
+    'heat_capacity_solid.dat',
+    'adiabat_temp_grad_melt.dat',
+    'adiabat_temp_grad_solid.dat',
+    'thermal_exp_melt.dat',
+    'thermal_exp_solid.dat',
+    'valid_mask_solid.dat',
+    'valid_mask_melt.dat',
+)
 
 
 def _write_tables(**kw):
@@ -5563,6 +5577,21 @@ def test_the_pointer_moves_only_to_tables_that_stand(tmp_path, monkeypatch, reco
         assert not list(pointer.parent.iterdir())  # no part file
 
 
+@pytest.mark.parametrize('text', [b'\xff\xfe', b'', b' \n'])
+def test_a_pointer_without_a_path_counts_as_no_pointer(tmp_path, monkeypatch, text):
+    """A resume with a pointer that holds no text takes the own tables of the run."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    own = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(own, 'KEY')
+    (own.parent / zmod.PS_CACHE_POINTER_NAME).write_bytes(text)
+    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch)
+    bounds.assert_not_called()
+    assert p.directories['spider_eos_dir'] == str(own)
+
+
 def test_a_pointer_that_cannot_be_written_keeps_the_earlier_one(tmp_path, monkeypatch, caplog):
     """The pointer is replaced as a whole, and a failure names the tables that a resume cannot
     find; the run itself goes on."""
@@ -5725,8 +5754,12 @@ def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog
     assert caplog.text.count(mask.name) == 1
 
 
-def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeypatch, caplog):
-    """A failed marker write prevents reuse but the current run can read the tables."""
+@pytest.mark.parametrize('shared', [False, True])
+def test_marker_write_failure_warns_and_leaves_the_grid_usable(
+    tmp_path, monkeypatch, caplog, shared
+):
+    """A failed marker write prevents reuse but the current run can read the tables. The run
+    records no shared folder that a resume would refuse."""
     from pathlib import Path
 
     from proteus.interior_struct import zalmoxis as zmod
@@ -5736,13 +5769,17 @@ def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeyp
         assert Path(path).name == '.cache_info.txt'
         raise OSError('disk full')
 
-    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    else:
+        monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     monkeypatch.setattr(zmod, '_atomic_write_text', refuse)
     result, _, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     assert Path(result['solidus_path']).read_text() == 'NEW'
     assert not (Path(result['eos_dir']) / '.cache_info.txt').exists()
     assert caplog.text.count('disk full') == 1
     assert '.cache_info.txt' in caplog.text
+    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
 
 
 def test_shared_grid_keeps_a_directory_per_generator(tmp_path, monkeypatch):
