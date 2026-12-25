@@ -96,16 +96,31 @@ def _threshold(P_ice):
     ],
 )
 def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state):
-    """10 oceans are ice in full where the table is solid at the surface, and liquid
+    """1 ocean is ice in full where the table is solid at the surface, and liquid
     elsewhere. A test of the ocean base alone calls the 3 GPa case an ocean."""
-    layer = _split(10, P_gas=P_gas, T_surf=T_surf)
+    layer = _split(1, P_gas=P_gas, T_surf=T_surf)
     ice = state == wl.ICE_UNDER_GAS
     assert layer.state == state
-    assert (layer.M_ice, layer.M_ocean) == pytest.approx(
-        (10 * OCEAN * ice, 10 * OCEAN * (not ice))
-    )
+    assert (layer.M_ice, layer.M_ocean) == pytest.approx((OCEAN * ice, OCEAN * (not ice)))
     assert (layer.P_ice_top, layer.T_ice_top) == ((P_gas, T_surf) if ice else (0.0, 0.0))
-    assert (layer.D_ice > 5.0e3) == ice
+    assert (layer.D_ice > 1.5e3) == ice
+
+
+@pytest.mark.physics_invariant
+def test_each_node_of_the_table_is_ice_or_liquid_as_its_phase_says():
+    """The melting line joins the middles of the steps between the nodes, so only nodes within
+    6 % in pressure of it can have the other phase: under 0.3 % of them."""
+    data, table = excerpt(), water()
+    wrong = []
+    P, T = data['P'][data['P'] < table.P[-1]][::4], data['T'][:-3]
+    for i, p in zip(np.searchsorted(data['P'], P), P):
+        for j, t in enumerate(T):
+            if data['phase'][i, j] != 'vapor' and t < table.line_T[-1]:
+                solid = data['phase'][i, j].startswith('solid')
+                if table.is_frozen(p, t) != solid:
+                    wrong.append(abs(np.log(p / table.melting_pressure(t))))
+    assert P.size * T.size > 10_000
+    assert len(wrong) < 0.003 * P.size * T.size and max(wrong) < 0.06
 
 
 @pytest.mark.physics_invariant
