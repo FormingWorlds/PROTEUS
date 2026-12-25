@@ -2586,6 +2586,31 @@ def _run_gate_solver(
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
 
 
+@pytest.mark.parametrize('mantle_eos', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
+def test_a_mantle_without_its_melting_curves_stops_before_the_solve(
+    tmp_path, monkeypatch, mantle_eos
+):
+    """Without ``melting_dir`` these mantles have no density, so the solve cannot converge. The
+    run stops before it and names the setting; with the setting the same solve runs."""
+    from proteus.interior_energetics.common import MissingMeltingCurveError
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    monkeypatch.setattr(zalmoxis_wrapper, 'check_zalmoxis_eos_files', lambda *a: None)
+
+    def solve(melting_dir):
+        def edit(config):
+            config.interior_struct.melting_dir = melting_dir
+
+        return _run_gate_solver(
+            tmp_path, monkeypatch, mantle_eos, None, None, config_edit=edit
+        )[0]
+
+    with pytest.raises(MissingMeltingCurveError, match='melting_dir is not set') as exc:
+        solve(None)
+    assert repr(mantle_eos) in str(exc.value)
+    assert solve('Monteux-600').call_count == 1
+
+
 @pytest.mark.physics_invariant
 def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_path, monkeypatch):
     """With 2.117e23 kg of buffered oxygen the structure is solved for a core fraction of

@@ -16,6 +16,7 @@ import pytest
 
 from proteus.interior_energetics import adiabat, wrapper
 from proteus.interior_energetics import melting_guard as mg
+from proteus.interior_energetics.common import MissingMeltingCurveError
 from tests.interior_energetics.test_wrapper_melting_derive import (
     _write_synthetic_ps_phase_table,
 )
@@ -511,25 +512,47 @@ def test_the_derivation_stores_the_range_and_warns_about_a_late_first_row(
     assert sum("'my_set' start at" in m for m in messages) == warns
 
 
+@pytest.mark.parametrize('thermal_solve', [True, False])
 @pytest.mark.parametrize('stop', [True, False])
-def test_solve_structure_checks_the_solved_structure(tmp_path, monkeypatch, stop):
-    """The check reads the pressures of the new structure, not those of the row before it."""
-    monkeypatch.setattr(
-        wrapper,
-        'determine_interior_radius_with_zalmoxis',
-        lambda dirs, config, hf_all, hf_row, *a, **k: hf_row.update(P_cmb=431.0 * GPA),
-    )
-    config = _run_config('zalmoxis', 'Chabrier:H')
-    config.planet = SimpleNamespace(mass_tot=1.0)
-    config.orbit = SimpleNamespace(module=None)
-    config.params = SimpleNamespace(stop=SimpleNamespace(solid=SimpleNamespace(phi_crit=0.01)))
+def test_solve_structure_checks_before_the_first_interior_solve(
+    tmp_path, monkeypatch, stop, thermal_solve
+):
+    """The check reads the new structure and the range of the new entropy tables. A mantle past
+    the range ends with the range error, not with the error of an interior solve on it."""
+    from tests.interior_energetics.test_wrapper_adiabat_ic import _gate_config
+
     limits = {'set': 'my_set', 'valid_from': 0.0, 'reason': 'r'}
-    mg.write_limits(str(tmp_path), limits | {'valid_to': (430.0 if stop else 432.0) * GPA})
-    dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
-    hf_row = {'P_cmb': 100.0 * GPA}
-    message = _stop(wrapper.solve_structure, dirs, config, None, hf_row, str(tmp_path))
+    limits['valid_to'] = (430.0 if stop else 432.0) * GPA
+
+    def structure(config, outdir, row, **kwargs):
+        row.update(P_cmb=431.0 * GPA, R_int=1.2e7, M_int=4.0e25, M_core=1.3e25)
+        return 6.0e6, None
+
+    def tables(config, outdir, dirs):
+        mg.write_limits(outdir, limits)
+        dirs['spider_eos_dir'] = outdir
+
+    solver = 'proteus.interior_struct.zalmoxis.'
+    monkeypatch.setattr(solver + 'zalmoxis_solver', structure)
+    monkeypatch.setattr(solver + 'generate_spider_tables', lambda *a: None)
+    monkeypatch.setattr(wrapper, '_provide_spider_eos_tables', tables)
+    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 80)
+    monkeypatch.setattr(wrapper, 'Interior_t', lambda *a, **k: SimpleNamespace())
+    config = _gate_config('aragog', 'isothermal')
+    config.interior_energetics.const_properties = False
+    config.interior_struct.zalmoxis.mantle_eos = 'Chabrier:H'
+    config.params.stop.solid.phi_crit = 0.01
+    dirs, hf_row = {'output': str(tmp_path)}, {'P_cmb': 100.0 * GPA}
+    args = dirs, config, None, hf_row, str(tmp_path), thermal_solve
+    with patch.object(wrapper, 'run_interior', side_effect=RuntimeError('solver')) as solve:
+        if thermal_solve and not stop:
+            with pytest.raises(RuntimeError, match='solver'):
+                wrapper.solve_structure(*args)
+        else:
+            message = _stop(wrapper.solve_structure, *args)
+            assert ('reaches 431 GPa' in message) == stop, message
+    assert solve.call_count == (thermal_solve and not stop)
     assert hf_row['P_cmb'] == pytest.approx(431.0 * GPA)
-    assert ('reaches 431 GPa' in message) == stop, message
 
 
 def test_equilibration_checks_its_last_structure(monkeypatch):
@@ -660,6 +683,19 @@ def test_the_mesh_of_zalmoxis_stays_in_the_range_of_its_files(
     message = _stop(mg.check_structure, *args)
     assert (message == '') == (match is None), message
     assert (match or '') in message
+
+
+@pytest.mark.parametrize('mantle', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
+def test_an_unset_melting_dir_is_named(tmp_path, mantle):
+    """A structure that reads the P-T files stops on an unset ``melting_dir`` and names it; a
+    PALEOS structure reads no file and passes."""
+    args = {'output': str(tmp_path)}, {'P_cmb': 140.0 * GPA}
+    config = _run_config('zalmoxis', mantle, energetics='boundary', melting_dir=None)
+    with pytest.raises(MissingMeltingCurveError, match='melting_dir is not set') as exc:
+        mg.check_structure(*args, config)
+    assert repr(mantle) in str(exc.value)
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    assert _stop(mg.check_structure, *args, config) == ''
 
 
 @pytest.mark.physics_invariant
