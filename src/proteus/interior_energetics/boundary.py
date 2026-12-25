@@ -949,6 +949,8 @@ class BoundaryRunner:
             'boundary_layer_thickness': delta,
             # The mantle's own effective specific heat, latent heat included and core excluded.
             'Cp_eff': self.mantle_heat_capacity(T_p_final) / self.mantle_mass,
+            # The state after an integrator error is the last one it reached.
+            'interior_converged': -1.0 if sol.status == -1 else 1.0,
         }
 
         # Store arrays
