@@ -5506,8 +5506,10 @@ def test_a_reader_refuses_a_set_that_a_writer_starts_to_replace(tmp_path, monkey
         return isfile(path)
 
     monkeypatch.setattr(os.path, 'isfile', writer_starts)
-    _, bounds, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    result, bounds, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     bounds.assert_called_once()
+    assert result['eos_dir'] == str(directory)
+    assert (directory / '.cache_info.txt').read_text() == key
 
 
 @pytest.mark.parametrize('shared', [False, True], ids=['own', 'shared'])
@@ -5600,7 +5602,13 @@ def test_resume_takes_the_first_complete_set(tmp_path, monkeypatch):
                 (directory / name).unlink()
         result = zmod._resumed_ps_tables(str(tmp_path), lambda: 'key')
         expected = local if not gone_local else shared if not gone_shared else None
-        assert (result and result['eos_dir']) == (expected and str(expected))
+        assert (result is None) == (expected is None)
+        if expected is not None:
+            assert result == {
+                'eos_dir': str(expected),
+                'solidus_path': str(expected / 'solidus_P-S.dat'),
+                'liquidus_path': str(expected / 'liquidus_P-S.dat'),
+            }
 
     check()
 
