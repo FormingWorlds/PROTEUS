@@ -31,6 +31,7 @@ from tests import test_proteus as harness
 from tests.interior_struct.test_zalmoxis import (
     _PS_FILES,
     _generate_tables_stubbed,
+    _resume_stubbed,
     _run_gate_solver,
     _seed_tables,
 )
@@ -359,7 +360,7 @@ def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
     assert (chosen, used) == (held, [held])
     assert f'_brg={held}_' in key and (run_eos / '.cache_info.txt').read_text() == key
     assert all((run_eos / name).read_text() == 'NEW' for name in EOS_MASK_FILES)
-    assert caplog.text.count('missing validity mask') == 1
+    assert caplog.text.count(f'{run_eos} has no valid_mask_solid.dat, valid_mask_melt') == 1
 
 
 def test_tables_without_a_key_leave_the_entropy_to_the_next_source(tmp_path):
@@ -697,13 +698,15 @@ def test_an_incomplete_build_leaves_the_tables_of_the_run(
     before, data = _table_sets(tmp_path), tmp_path / 'run' / 'data'
     assert list(before) == [first['eos_dir']]
     with monkeypatch.context() as broken:
-        files, error = _PS_FILES, OSError
+        unwritten, error = (), OSError
         if missing == 'the_key':
             _full_disk(broken, '.cache_info.txt')
         else:
-            files, error = [n for n in _PS_FILES if n not in missing], RuntimeError
+            unwritten, error = missing, RuntimeError
         with pytest.raises(error, match=missing[0] if error is RuntimeError else 'No space'):
-            _generate_tables_stubbed(tmp_path, broken, resume=True, mass_tot=1.2, files=files)
+            _generate_tables_stubbed(
+                tmp_path, broken, resume=True, mass_tot=1.2, unwritten=unwritten
+            )
     assert _table_sets(tmp_path) == before
     assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None, 3.5e11) == first
     out, bounds, _, key = _generate_tables_stubbed(
@@ -825,9 +828,8 @@ def test_shared_tables_get_their_key_last(tmp_path, monkeypatch, overlay):
 
     monkeypatch.setattr(zmod.os, 'replace', _record)
     _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    tables = _PS_FILES + EOS_MASK_FILES
-    assert sorted(moved[: len(tables)]) == sorted(tables)
-    assert moved[len(tables) :] == ['.cache_info.txt', zmod.PS_CACHE_POINTER_NAME]
+    assert sorted(moved[: len(_PS_FILES)]) == sorted(_PS_FILES)
+    assert moved[len(_PS_FILES) :] == ['.cache_info.txt', zmod.PS_CACHE_POINTER_NAME]
 
 
 def test_a_run_that_reuses_shared_tables_records_them(tmp_path, monkeypatch, overlay):
@@ -1064,8 +1066,9 @@ def test_a_resume_on_tables_of_the_other_entropy_stops(tmp_path, overlay, keyed)
     _seed_tables(folder, _key('paleos'))
     if not keyed:
         (folder / '.cache_info.txt').unlink()
-    assert _resume_with(tmp_path, overlay, 'paleos') == (None, [str(folder)])
-    for eos in ('PALEOS:MgSiO3', 'WolfBower2018:MgSiO3'):
+    mantles = ['WolfBower2018:MgSiO3'] + ['PALEOS:MgSiO3'] * keyed
+    assert _resume_with(tmp_path, overlay, 'paleos', eos=mantles[-1]) == (None, [str(folder)])
+    for eos in mantles:
         raised, folders = _resume_with(tmp_path, overlay, 'debye893', eos=eos)
         if keyed:
             assert 'must read one entropy' in str(raised) and folders == []
@@ -1087,13 +1090,17 @@ def test_a_resume_reads_the_first_complete_folder_of_the_run(tmp_path):
     (run / 'heat_capacity_melt.dat').unlink()
     assert zmod.restored_ps_tables(str(tmp_path)) == str(shared)
     assert brg.recorded_brg_entropy(str(tmp_path)) == 'debye893'
+    (shared / 'solidus_P-S.dat').unlink()  # the key still tells how to build the set again
+    assert zmod.restored_ps_tables(str(tmp_path)) is None
+    assert brg.recorded_brg_entropy(str(tmp_path)) == 'paleos'
 
 
 @pytest.mark.parametrize('shared', [False, True])
 @pytest.mark.parametrize('missing', [_PS_FILES, ('solidus_P-S.dat',), ('density_melt.dat',)])
 def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared, missing):
     """The resume passes over a folder without all its files, also when it has a key: it takes the
-    shared tables of the run, which must hold its entropy, or stops with the missing files."""
+    shared tables of the run, which must hold its entropy. Without them it stops with the missing
+    files when the config names a mantle whose tables PROTEUS cannot build."""
     folder, cache = tmp_path / 'data' / 'spider_eos', tmp_path / 'cache'
     _seed_tables(folder, _key('paleos'))
     for name in missing:
@@ -1101,7 +1108,8 @@ def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared
     if shared:
         _seed_tables(cache, _key('debye893'))
         (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
-    raised, folders = _resume_with(tmp_path, overlay, 'debye893')
+    eos = 'PALEOS:MgSiO3' if shared else 'WolfBower2018:MgSiO3'
+    raised, folders = _resume_with(tmp_path, overlay, 'debye893', eos=eos)
     if shared:
         assert (raised, folders) == (None, [str(cache)])
         raised, _ = _resume_with(tmp_path, overlay, 'paleos')
@@ -1111,25 +1119,29 @@ def test_the_folder_of_a_stopped_build_is_no_table_set(tmp_path, overlay, shared
         assert str(folder) in str(raised) and missing[0] in str(raised)
 
 
-@pytest.mark.parametrize('incomplete', [False, True])
-def test_a_resume_without_its_shared_folder_stops_with_the_path(tmp_path, overlay, incomplete):
-    """A run in a shared cache records the path of its tables. When that folder is gone, because
-    the run moved or the cache was emptied, the resume names the path and builds nothing. A
-    complete folder of the run itself is enough."""
-    cache, folder = tmp_path / 'emptied' / 'set', tmp_path / 'data' / 'spider_eos'
-    _write_record(tmp_path, 'brg_entropy = "paleos"')
-    (tmp_path / 'data').mkdir()
-    (tmp_path / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
-    if incomplete:
-        _seed_tables(folder, _key('paleos'))
-        (folder / 'density_melt.dat').unlink()
-    raised, folders = _resume_with(tmp_path, overlay, 'paleos')
-    assert isinstance(raised, RuntimeError) and folders == []
-    assert f"'{cache}': 'no such folder'" in str(raised)
-    assert ('density_melt.dat' in str(raised)) is incomplete
-    assert not cache.exists()
-    _seed_tables(folder, _key('paleos'))
-    assert _resume_with(tmp_path, overlay, 'paleos') == (None, [str(folder)])
+@pytest.mark.parametrize('held, other', [('paleos', 'debye893'), ('debye893', 'paleos')])
+@pytest.mark.parametrize('lost', ['folder', 'solidus_P-S.dat'])
+def test_a_resume_builds_lost_tables_with_the_entropy_of_the_run(
+    tmp_path, monkeypatch, overlay, caplog, held, other, lost
+):
+    """A run in a shared cache lost its tables: the cache was emptied, or a file is gone. The
+    resume names the folder in a warning and builds the set again with the entropy of the run,
+    from the run record or from the key, also when the config names the other one."""
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    run, cache = tmp_path / 'run', tmp_path / 'emptied' / 'set'
+    (run / 'data').mkdir(parents=True)
+    (run / 'data' / zmod.PS_CACHE_POINTER_NAME).write_text(str(cache))
+    if lost != 'folder':
+        _seed_tables(cache, _key(held))
+        (cache / lost).unlink()
+    recorded = held if lost == 'folder' else other
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch, brg_entropy=(recorded, other))
+    bounds.assert_called_once()
+    folder = Path(p.directories['spider_eos_dir'])
+    assert overlay.get_brg_entropy() == brg.table_brg_entropy(str(folder)) == held
+    assert folder.parent == tmp_path / 'cache' and not zmod.missing_ps_tables(str(folder))
+    assert zmod.read_ps_cache_pointer(str(run)) == str(folder)
+    assert f'{cache} has no ' in caplog.text
 
 
 def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):

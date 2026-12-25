@@ -228,11 +228,12 @@ The first time a process reads them, it logs one warning that names the
 difference, or the reason the current key is not checked (for example a
 PALEOS-API mantle EOS, which is not resolved on resume, or a mantle EOS that is
 no longer PALEOS). The structure solve uses the current melting curves. A
-complete set has 12 files, the solidus, the liquidus and 5 properties of each
-phase, plus its key. A resume stops when no table folder that the run recorded
-is complete (see [Entropy tables on resume](../../How-to/usage_running.md#entropy-tables-on-resume)).
-A resumed run that recorded none logs a warning when it needs tables and
-continues on those of the current key, which it builds if they are absent. Sharing tables is the mitigation for the
+resumed run keeps only a complete set: a readable `.cache_info.txt`, both phase
+boundaries, the 10 property tables and both validity masks. Without one it logs
+a warning with the reason and continues on the tables of the current key, which
+it builds if they are absent (see [Entropy tables on resume](../../How-to/usage_running.md#entropy-tables-on-resume)).
+On a file system without file locks, let 1 job build the shared tables before
+other jobs with the same key start. Sharing tables is the mitigation for the
 per-run disk duplication that a grid or batch of same-EOS runs would
 otherwise incur, since all such runs then read one shared copy. The cache
 directory is not size-limited or auto-pruned; it grows with the number of

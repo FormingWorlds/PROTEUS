@@ -95,14 +95,12 @@ def check_table_brg_entropy(eos_dir: str) -> None:
 
 
 def _recorded_table_entropy(output_dir: str) -> str | None:
-    """Bridgmanite entropy of the first complete P-S table set with a key that the run in
-    ``output_dir`` recorded, with or without its phase masks; None without one."""
+    """Bridgmanite entropy in the key of the P-S tables that the run in ``output_dir`` recorded,
+    from the first set with a key; a set that lacks a table comes last. None without a key."""
     from proteus.interior_struct.zalmoxis import _recorded_ps_folders, holds_ps_tables
 
-    for folder in _recorded_ps_folders(output_dir):
-        if holds_ps_tables(folder) and (held := table_brg_entropy(folder)):
-            return held
-    return None
+    folders = sorted(_recorded_ps_folders(output_dir), key=holds_ps_tables, reverse=True)
+    return next(filter(None, map(table_brg_entropy, folders)), None)
 
 
 def recorded_brg_entropy(output_dir: str) -> str:
