@@ -305,11 +305,11 @@ def test_event_windows():
     )
 
 
-def test_an_event_needs_four_earlier_steps():
-    """The restart comes 4 steps before the event, so an event in the first 4 steps fails."""
-    frame = pd.DataFrame(dict(evection_zone=np.arange(15) >= 5))
-    assert suite.event_index(20, frame) == 5
-    for first in (0, 1, 4):
+def test_an_event_leaves_enough_rows_for_the_restart():
+    """The restart comes 4 steps before the event and needs 5 rows, 3 of them at age 0."""
+    frame = pd.DataFrame(dict(evection_zone=np.arange(15) >= 6))
+    assert suite.event_index(20, frame) == 6
+    for first in (0, 1, 4, 5):
         with pytest.raises(ValueError, match='usable event for case 20'):
             suite.event_index(20, pd.DataFrame(dict(evection_zone=np.arange(15) >= first)))
 
