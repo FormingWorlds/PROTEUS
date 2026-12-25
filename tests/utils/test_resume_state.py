@@ -178,11 +178,13 @@ def test_every_state_attribute_of_a_run_is_on_one_list():
 
 def test_the_scan_sees_each_way_to_write_an_attribute():
     """Count defaults in a class body, direct and indexed writes and each name bound for
-    setattr, with a value that is not spelled out in ``<>``. Ignore reads, locals, other objects and setattr(*args)."""
+    setattr, with a value that is not spelled out in ``<>``. Ignore reads, locals, other
+    objects and setattr(*args)."""
     writes = """
 class Proteus:
     n: int = 0
     o, p = 1, [unread for unread in ()]
+    unread[unread], unread.q = 1, 2
     def step(self, handler):
         self.a = 1
         self.interior_o.b[0][1] = self.unread
