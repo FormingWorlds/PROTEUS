@@ -3418,7 +3418,16 @@ def zalmoxis_solver(
         the last radius of the core arrays of the Zalmoxis result.
     spider_mesh_file : str or None
         Path to the SPIDER mesh file, or None if ``num_spider_nodes == 0``.
+
+    Raises
+    ------
+    MissingMeltingCurveError
+        The mantle EOS reads melting curves and ``interior_struct.melting_dir`` is not set.
     """
+
+    from proteus.interior_energetics.melting_guard import structure_reads_files
+
+    structure_reads_files(config)  # stops a run without the melting curves of its mantle
 
     # An external temperature source drives this structure solve, so 'liquidus_super'
     # reuses the last solved CMB and surface pair instead of solving the anchor again.

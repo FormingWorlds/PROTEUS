@@ -186,6 +186,29 @@ def mantle_pressures(hf_row: dict, dirs: dict) -> tuple[float, float]:
     return float(P_max), float(P.min()) if P.size else 0.0
 
 
+def structure_reads_files(config) -> bool:
+    """Whether the Zalmoxis structure reads the P-T files: a WolfBower2018 or RTPress100TPa mantle.
+
+    Raises
+    ------
+    MissingMeltingCurveError
+        It reads them, but ``melting_dir`` is not set: such a mantle has no density without them.
+    """
+    from proteus.interior_energetics.common import MissingMeltingCurveError
+    from proteus.utils.constants import TDEP_EOS_PREFIXES
+    from proteus.utils.helper import energetics_eos_key
+
+    mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+    reads = (energetics_eos_key(mantle_eos) or '').startswith(TDEP_EOS_PREFIXES)
+    if reads and config.interior_struct.melting_dir is None:
+        raise MissingMeltingCurveError(
+            'interior_struct.melting_dir is not set, but the Zalmoxis structure needs its melting '
+            f'curves for the mantle EOS {mantle_eos!r}. Set melting_dir to a melting curve name '
+            '(e.g. "Monteux-600").'
+        )
+    return reads
+
+
 def check_structure(dirs: dict, hf_row: dict, config) -> None:
     """Check a solved Zalmoxis structure against the melting curves that the run reads.
 
@@ -193,22 +216,19 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
     reads the P-T files for a WolfBower2018 or RTPress100TPa mantle and takes the solid phase
     above the first row, so it stops there. PALEOS curves are not checked.
     """
-    from proteus.utils.constants import TDEP_EOS_PREFIXES
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
-    from proteus.utils.helper import energetics_eos_key
 
-    struct = config.interior_struct
     limits = read_limits(dirs.get('spider_eos_dir')) if reads_entropy_curves(config) else None
-    mantle = energetics_eos_key(struct.zalmoxis.mantle_eos) or ''
-    reads_files = mantle.startswith(TDEP_EOS_PREFIXES)
+    reads_files = structure_reads_files(config)
     if limits is None and not reads_files:
         return
     P_max, P_min = mantle_pressures(hf_row, dirs)
     if limits is not None:
         check_range(limits, P_max)
     if reads_files:
-        paths = resolve_melting_curve_files(struct.melting_dir, data_root=FWL_DATA_DIR)
-        check_files(struct.melting_dir, paths, P_max, P_min)
+        name = config.interior_struct.melting_dir
+        paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+        check_files(name, paths, P_max, P_min)
 
 
 def check_solver(dirs: dict, hf_row: dict, config, aragog_solver=None) -> None:
