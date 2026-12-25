@@ -228,11 +228,11 @@ def test_flag_included_volatiles_o2_always_included():
 )
 def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
     """A gas is in the solve when the config includes it and each of its elements besides O
-    has a budget of at least ``mass_thresh``. Its pressure in the row before does not count."""
+    has a budget above ``mass_thresh``. Its pressure in the row before does not count."""
     config = MagicMock()
     for s in vol_list:
         setattr(config.outgas.calliope, f'include_{s}', s != 'CO')
-    target = {e: 1.0e16 for e in 'HCNSO'} | ({empty: 0.9e16} if empty else {})
+    target = {e: 1.1e16 for e in 'HCNSO'} | ({empty: 1.0e16} if empty else {})
     absent = absent_elements(dict.fromkeys([f'{s}_bar' for s in vol_list], 1.0), target, 1.0e16)
     for bar in (0.0, 10.0):
         result = flag_included_volatiles(dict.fromkeys(vol_list, bar), absent, config)
