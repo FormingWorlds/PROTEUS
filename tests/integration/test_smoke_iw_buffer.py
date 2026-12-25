@@ -86,7 +86,8 @@ def test_every_fo2_column_of_a_run_has_one_buffer(tmp_path, monkeypatch, buffer,
     solved = np.log10(p_O2) - hf['fO2_shift_IW_derived']
     np.testing.assert_allclose(solved, iw, rtol=0, atol=1e-9)
     assert np.abs(solved - other).max() > 0.01
-    assert (hf['T_O_seed'] == 2173.0).all()  # the O seed at the reference passed its check
+    # The O seed at the reference temperature [K] passed its check.
+    np.testing.assert_allclose(hf['T_O_seed'], 2173.0, rtol=0, atol=1e-9)
     if vapourise:
         gas = hf['fO2_vapourise_derived'] - hf['fO2_vapourise_shift_IW_derived']
         np.testing.assert_allclose(gas, iw, rtol=0, atol=1e-9)
