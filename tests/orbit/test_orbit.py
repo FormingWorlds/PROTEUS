@@ -112,7 +112,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # Minimal config stand-in exposing only config.orbit.solver, for tests that
 # call sp0d/sp1d directly (not through evolve_orbit_star's dispatch).
-_SOLVER_CONFIG = cast(Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver())))
+_SOLVER_CONFIG = cast(
+    Any, SimpleNamespace(orbit=SimpleNamespace(solver=OrbitSolver(), module=None))
+)
 
 # Finite-difference step for probing sp0d's instantaneous ODE right-hand
 # side. Must be small enough that even a ~32x-faster-evolving case (e.g.
@@ -1214,11 +1216,13 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
 
 
 @pytest.mark.physics_invariant
-def test_sp1d_resume_advances_with_a_fresh_planet_response(
-    tmp_path, monkeypatch, _fast_hansen_table
+@pytest.mark.usefixtures('snapshot_hansen_limits')
+@pytest.mark.parametrize('saved', [False, True])
+def test_sp1d_resume_advances_with_the_planet_response(
+    tmp_path, monkeypatch, _fast_hansen_table, saved
 ):
     """Use the planet response before the first resumed star orbit step."""
-    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.resume import restore_orbit, save_orbit
     from proteus.orbit.wrapper import run_orbit
 
     config = _make_star_planet_config('sp1d')
@@ -1245,8 +1249,15 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     interior = _uniform_sphere_interior_for_c_planet()
     interior.dt = 100.0
     interior.phi = np.ones(len(interior.density))
+    interior.nlev_s = len(interior.phi)
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)
+    if saved:
+        reference.dt_yr = 0.25
+        response = reference.get('planet', 'star')
+        response.sigma = np.arange(len(response.nmk), dtype=float)
+        interior.tides = np.full_like(interior.phi, 1e-8)
+        save_orbit(config.orbit, tmp_path, row, reference, interior)
     evolve_orbit_star(expected, config, {}, reference, interior)
     calls = []
 
@@ -1257,9 +1268,18 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
         return 0.02
 
     monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
+    trials = []
+
+    def advance(state, responses, step, cfg):
+        """Record the first trial before the controller adjusts its step."""
+        trials.append(step)
+        return sp1d(state, responses, step, cfg)
+
+    monkeypatch.setattr('proteus.orbit.orbit.sp1d', advance)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
     before = row.copy()
     run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
+    assert trials[0] == pytest.approx(0.25 if saved else config.orbit.solver.dt0_yr)
     for key in ('eccentricity', 'semimajorax', 'axial_period'):
         assert expected[key] != before[key]
         assert row[key] - before[key] == pytest.approx(
@@ -1268,8 +1288,9 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     period = (
         2 * np.pi * np.sqrt(before['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
     )
-    assert calls[0] == pytest.approx((before['eccentricity'], period), rel=1e-12)
-    assert calls[1:] == [(row['eccentricity'], row['orbital_period'])]
+    if not saved:
+        assert calls.pop(0) == pytest.approx((before['eccentricity'], period), rel=1e-12)
+    assert calls == [(row['eccentricity'], row['orbital_period'])]
     assert not tides.needs_response
 
 
@@ -1313,3 +1334,145 @@ def test_sp1d_rate_budget_preserves_stationary_orbit(_fast_hansen_table, monkeyp
     assert any('sp1d' in s and 'LSODA' in s for s in caplog.messages)
     for key in ('eccentricity', 'semimajorax', 'axial_period'):
         assert row[key] == pytest.approx(before[key], rel=1e-14)
+
+
+def test_sp1d_requires_both_obliqua_orders_above_090(monkeypatch):
+    """Above e = 0.9 sp1d rejects an Obliqua response without the order-two modes.
+
+    The planet orbit gets the same coverage check as a satellite orbit, so a
+    missing harmonic raises instead of truncating the Hansen sum.
+    """
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(np.array([0.91, 0.95]))
+    n = np.sqrt(const_G * (_SP1D_MPL + _SP1D_MST) / AU**3)
+    row = _make_sp1d_hf_row(axial_period=2 * np.pi / n, sma=AU, ecc=0.92)
+    before = dict(row)
+    tides = Tides_t()
+    mode = tides.add('planet', 'star')
+    mode.nmk = np.array([(2, 0, k) for k in range(1433)])
+    mode.LNk = np.full(len(mode.nmk), -1.0e-3j)
+    config = cast(
+        Any,
+        SimpleNamespace(
+            orbit=SimpleNamespace(
+                solver=OrbitSolver(), module='obliqua', obliqua=SimpleNamespace(m=[0, 2])
+            )
+        ),
+    )
+    with pytest.raises(
+        hansen_mod.HansenResponseError, match='Incomplete tidal response at eccentricity 0.92'
+    ):
+        sp1d(row, tides, dt=1e-5, config=config)
+    assert row == before
+    checked = set()
+    # Without order two in the configuration the same spectrum is complete.
+    config.orbit.obliqua.m = [0]
+    hansen_mod.check_tidal_response(0.92, [(mode.nmk, checked)], config.orbit)
+    assert len(checked) == 1  # the covered grid interval is cached
+
+
+@pytest.mark.physics_invariant
+def test_sp1d_restart_above_090_repeats_the_run(tmp_path, monkeypatch, caplog):
+    """A stop and a restart at eccentricity 0.92 give the same second step to the last bit.
+
+    The spectrum follows the pinned Obliqua: without bounds it returns k = 0 to 391
+    for order 0 and -121 to 540 for order 2, too few for the orbit step.
+    """
+    pytest.importorskip('juliacall')
+    from copy import deepcopy
+
+    from proteus.config._orbit import Obliqua
+    from proteus.orbit import obliqua
+    from proteus.orbit.resume import restore_orbit, save_orbit
+    from proteus.orbit.wrapper import _update_tides, run_orbit
+
+    grid = np.array([0.9, 0.92, 0.95])
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    hansen_mod.init_k_range_table(grid)
+    hansen_mod.init_hansen_table(grid, -1432, 1432)
+    config = _make_star_planet_config('sp1d')
+    config.orbit.perturber, config.orbit.module = 'star', 'obliqua'
+    config.orbit.obliqua = Obliqua()
+    config.orbit.planet_satellite_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=False)
+    config.params = SimpleNamespace(
+        stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
+    )
+    config.interior_energetics = SimpleNamespace(
+        module='aragog',
+        grain_size=1e-3,
+        melt_log10visc=2.0,
+        solid_log10visc=22.0,
+        boundary=SimpleNamespace(core_shear=8e10, core_bulk=1.4e11),
+    )
+    config.interior_struct = SimpleNamespace(core_density=5500.0)
+    interior = _uniform_sphere_interior_for_c_planet()
+    interior.dt = 0.01
+    interior.phi = np.linspace(0.2, 0.7, len(interior.density))
+    interior.nlev_s = len(interior.phi)
+    for key in ('visc', 'bulk_visc', 'shear', 'bulk', 'bulkd', 'bulk_liq', 'perm', 'mass'):
+        setattr(interior, key, np.ones(interior.nlev_s))
+    calls = []
+
+    def run_tides(omega, axial, e, *args):
+        """Return a lag that grows with frequency on the requested harmonics."""
+        options = args[-1]['orbit']['obliqua']
+        low, high = options['s_min'], options['s_max']
+        calls.append((low, high))
+        limits = {0: (0, 391), 2: (-121, 540)}
+        modes = []
+        for m, (first, last) in limits.items():
+            first, last = first if low == 'none' else low, last if high == 'none' else high
+            modes += [(2, m, k) for k in range(first, last + 1)]
+        sigma = np.array([m * axial - k * omega for _, m, k in modes])
+        return interior.phi * 1e-8 * e, 1.0, modes, sigma, -0.01 - 20.0j * sigma
+
+    monkeypatch.setattr(
+        obliqua,
+        'jl',
+        SimpleNamespace(
+            Obliqua=SimpleNamespace(
+                interior=SimpleNamespace(limit_porosity=lambda perm, phi, cfg: (perm, phi)),
+                run_tides=run_tides,
+            )
+        ),
+    )
+    for key in ('_jlarr', '_jlsca_prec', '_jlsca_float', 'to_julia_dict'):
+        monkeypatch.setattr(obliqua, key, lambda value: value)
+    monkeypatch.setattr(obliqua, 'sync_log_files', lambda folder: [])
+    dirs = {'output': str(tmp_path), 'output/data': str(tmp_path)}
+    row = dict(
+        _make_sp1d_hf_row(sma=0.2 * AU, ecc=0.92),
+        Time=30.0,
+        M_planet=_SP1D_MPL,
+        M_sat=0.0,
+        semimajorax_sat=0.0,
+        plan_sat_am=0.0,
+        R_obs=_SP1D_RPL,
+        R_xuv=_SP1D_RPL,
+    )
+    row['orbital_period'] = (
+        2 * np.pi * np.sqrt(row['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
+    )
+    tides = Tides_t()
+    _update_tides(row, config, dirs, tides, interior)
+    run_orbit(row, config, dirs, tides, interior)
+    # The first response covers the step, so Obliqua runs 1 time for each accepted orbit.
+    assert calls == [(-485, 664)] * 2
+    assert 0.9 < row['eccentricity'] < 0.92
+
+    save_orbit(config.orbit, tmp_path, row, tides, interior)
+    resumed_row, resumed = dict(row), deepcopy(interior)
+    resumed.tides = np.full_like(interior.tides, -1.0)
+    restored = restore_orbit(config.orbit, tmp_path, resumed_row, resumed)
+    assert not restored.needs_response and not caplog.messages
+    assert restored.dt_yr == tides.dt_yr
+    np.testing.assert_array_equal(resumed.tides, interior.tides)
+    first = row['eccentricity']
+    run_orbit(row, config, dirs, tides, interior)
+    run_orbit(resumed_row, config, dirs, restored, resumed)
+    assert row['eccentricity'] < first
+    assert resumed_row == row
+    np.testing.assert_array_equal(resumed.tides, interior.tides)
