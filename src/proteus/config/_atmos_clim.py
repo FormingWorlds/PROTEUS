@@ -544,7 +544,7 @@ class AtmosClim:
         'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface
         is fixed (T_surf = T_magma) while the layers are negligible.
     surface_convection_coefficient: float
-        Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface (Solomatov 2015).
+        Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].
     surface_k: float | str
         Conductive skin thermal conductivity [W m-1 K-1], or 'saturation' to combine
         the conductivities of the stacked condensate layers in series,

@@ -50,7 +50,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | `surf_state` | str | `"skin"` | Surface energy balance scheme. Choices: `"mixed_layer"`, `"fixed"`, `"skin"`. |
 | `surface_d` | float or str | `0.01` | Conductive skin thickness \[m\], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity `interior_energetics.melt_log10visc` and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible. |
 | `surface_k` | float or str | `2.0` | Conductive skin thermal conductivity \[W m-1 K-1\], or 'saturation' to combine the conductivities of the stacked condensate layers in series, k = d / sum(d_i / k_i). |
-| `surface_convection_coefficient` | float | `0.089` | Coefficient C \[1\] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface (Solomatov 2015). Must be >= 0.05 and <= 0.2. |
+| `surface_convection_coefficient` | float | `0.089` | Coefficient C \[1\] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015]. Must be >= 0.05 and <= 0.2. |
 
 **Solver limits**
 
@@ -287,3 +287,4 @@ Cross-field constraints enforced when the config file loads:
 **See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
 
 [^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. Preprint (2024) [arXiv:2409.04386](https://arxiv.org/abs/2409.04386). PROTEUS downloads the surface spectra from [Zenodo record 15880455](https://zenodo.org/records/15880455). [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
+[^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.

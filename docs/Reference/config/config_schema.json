@@ -10970,7 +10970,7 @@
           "value": 0.2
         }
       ],
-      "description": "Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface (Solomatov 2015).",
+      "description": "Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 3,

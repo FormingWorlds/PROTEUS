@@ -517,8 +517,8 @@ from outgassing, and the solidification test still uses the interior melt fracti
 - The carried surface keeps the skin balance
   $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
   while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
-  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A saturation skin whose
-  thickness changes, or a live lid, puts the carried row off that balance. The run keeps
+  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A skin from saturation or convection
+  whose thickness changes, or a live lid, puts the carried row off that balance. The run keeps
   the offset, so the surface stays continuous.
 - After a resume, the record comes from the committed rows. A row written before the band
   check existed can hold a column at the fill value with `atm_converged` = +1. Its
