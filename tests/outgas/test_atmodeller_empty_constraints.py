@@ -415,7 +415,9 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
         'N2_bar': last_bar,
         'H2_bar': 1.0,
     }
-    _, k_spy = run(make_config(source), row, FakeModel())
+    model = FakeModel()
+    _, k_spy = run(make_config(source), row, model)
+    assert model.solves == 1
     trace = {'O'} if source == 'from_O_budget' else set()
     expected = {'H'} | trace | ({'N'} if solved else set())
     assert set(k_spy.call_args.kwargs['mass_constraints']) == expected

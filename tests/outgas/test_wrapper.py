@@ -3355,7 +3355,7 @@ def test_a_resumed_run_keeps_a_desiccated_planet_without_its_atmosphere(tmp_path
 
     continued, resumed = (
         next_row(row, True),
-        next_row(stored, stored['desiccated'] == 1.0),
+        next_row(stored, bool(stored['desiccated'])),
     )
     assert resumed == pytest.approx(continued, rel=1e-9, abs=0.0)
     assert resumed['M_atm'] == 0.0 and resumed['N_kg_liquid'] == pytest.approx(5.0e14, rel=1e-9)

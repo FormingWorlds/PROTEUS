@@ -6519,8 +6519,10 @@ def test_the_main_loop_latches_desiccation_and_switches_to_run_desiccated(tmp_pa
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('stored', [1.0, 0.0, np.nan, None], ids=str)
-def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored):
+@pytest.mark.parametrize(
+    ('stored', 'latch'), [(1.0, True), (0.0, False), (np.nan, False), (None, False)], ids=str
+)
+def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored, latch):
     """start(resume=True) sets the desiccated flag from the column of the last row alone, not from
     an earlier row. An unreadable value, or a helpfile without the column, starts a planet with
     volatiles, which the next step checks again."""
@@ -6529,13 +6531,15 @@ def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored):
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_resume_checkpoint_df().astype({'desiccated': float})
-    hf['desiccated'] = [1.0 - (stored or 0.0)] * (len(hf) - 1) + [stored]
+    hf['desiccated'] = [float(not latch)] * (len(hf) - 1) + [stored]
     csv = WriteHelpfileToCSV(str(tmp_path), hf)
     if stored is None:  # the helpfile of a run that had no such column
         hf.drop(columns='desiccated').to_csv(csv, index=False, sep='\t')
-    p.desiccated = stored != 1.0
-    _resume_with_patches(p, ReadHelpfileFromCSV(str(tmp_path)))
-    assert p.desiccated is (stored == 1.0)
+    p.desiccated = not latch
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert len(rows) == len(hf) and 'desiccated' in rows
+    _resume_with_patches(p, rows)
+    assert p.desiccated is latch
 
 
 # CALLIOPE's species masses sum to this multiple of its element masses.
