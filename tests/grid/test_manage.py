@@ -1459,6 +1459,32 @@ class TestGridFromConfig:
         assert '"planet.mass_tot"' in str(exc.value)
         assert old.read_text() == 'kept\n'
 
+    @pytest.mark.parametrize('mode_first', [True, False])
+    def test_a_grid_lists_the_core_temperature_law_in_any_order(
+        self, fake_proteus_dir, monkeypatch, mode_first
+    ):
+        """The mode of the core temperature law can come before or after its exponent and
+        pressure shift [Pa]; a grid that leaves the mode at 'exact' stops."""
+        section = 'interior_energetics.aragog.core_module.'
+        mode = {section + 'adiabat_mode': {'method': 'direct', 'values': ['power_law']}}
+        numbers = {
+            section + 'adiabat_pressure_shift': {'method': 'direct', 'values': [0.0, 7e9]},
+            section + 'adiabat_exponent': {'method': 'direct', 'values': [0.3]},
+        }
+        dimensions = {**mode, **numbers} if mode_first else {**numbers, **mode}
+        path = _valid_grid(fake_proteus_dir, monkeypatch, **dimensions)
+        grid_from_config(str(path), test_run=True, check_interval=0.0)
+        cores = [
+            read_config_object(file).interior_energetics.aragog.core_module
+            for file in (fake_proteus_dir / 'output/unit_grid/cfgs').glob('*.toml')
+        ]
+        assert {c.adiabat_pressure_shift for c in cores} == {0.0, 7e9}
+        assert all((c.adiabat_mode, c.adiabat_exponent) == ('power_law', 0.3) for c in cores)
+
+        path = _valid_grid(fake_proteus_dir, monkeypatch, **numbers)
+        with pytest.raises(ValueError, match="needs adiabat_mode = 'power_law'"):
+            grid_from_config(str(path), test_run=True, check_interval=0.0)
+
     @pytest.mark.parametrize(
         ('table', 'match'),
         [
@@ -1952,7 +1978,7 @@ class TestGridFromConfig:
         and the loader's reason, and points at no cfgs/ or check-folder path, since the
         refused grid keeps the old output."""
         (fake_proteus_dir / 'base.toml').write_text(
-            'config_version = "3.3"\n[interior_energetics]\nmodule = "aragog"\n'
+            'config_version = "3.4"\n[interior_energetics]\nmodule = "aragog"\n'
         )
         old = fake_proteus_dir / 'output' / 'unit_grid' / 'cfgs' / 'kept'
         old.parent.mkdir(parents=True)
@@ -2788,7 +2814,7 @@ def test_write_config_files_gives_each_module_its_default_rtol(
     """A grid over the interior module writes each case the rtol default of its own
     module unless the base config or the grid sets rtol or an alias; cases reload."""
     cfg = tmp_path / 'base_ie.toml'
-    cfg.write_text(f'config_version = "3.3"\n[interior_energetics]\n{base}\n')
+    cfg.write_text(f'config_version = "3.4"\n[interior_energetics]\n{base}\n')
     g = Grid(name='rtol_grid', base_config_path=str(cfg))
     dims = {'interior_energetics.module': ['aragog', 'spider'], **dims}
     for i, (key, values) in enumerate(dims.items()):
@@ -2831,7 +2857,7 @@ def test_write_config_files_cross_field_rules_checked_when_a_case_is_read(
     depend on that order, and the grid reads each case back so an invalid one stops it."""
     cfg = tmp_path / 'base_ie.toml'
     limit = '[interior_energetics.aragog]\ntop_cell_dt_limit = true\n' if base else ''
-    cfg.write_text(f'config_version = "3.3"\n[interior_energetics]\nmodule = "aragog"\n{limit}')
+    cfg.write_text(f'config_version = "3.4"\n[interior_energetics]\nmodule = "aragog"\n{limit}')
     g = Grid(name='pair_grid', base_config_path=str(cfg))
     ie_keys = ('surface_bc_mode', 'module')
     for i, (key, value) in enumerate(dims.items()):
@@ -2872,7 +2898,7 @@ def test_write_config_files_stops_at_the_first_invalid_case(
     """A grid with one invalid case among valid ones raises at generation and names that case;
     every written case is read back once with the config loader."""
     cfg = tmp_path / 'base_ie.toml'
-    cfg.write_text('config_version = "3.3"\n[interior_energetics]\nmodule = "aragog"\n')
+    cfg.write_text('config_version = "3.4"\n[interior_energetics]\nmodule = "aragog"\n')
     g = Grid(name='mixed_grid', base_config_path=str(cfg))
     key = 'interior_energetics.aragog.top_cell_dt_rel_dT_solid'
     g.add_dimension('d0', key)
@@ -2980,7 +3006,7 @@ def test_grid_dimension_keys_skips_settings_and_keeps_file_order():
         'planet.mass_tot': _DIM,
         'output': 'g',
         'interior_struct.core_frac': _DIM,
-        'config_version': '3.3',
+        'config_version': '3.4',
         'orbit.semimajoraxis': _DIM,
         'jax_cache': True,
     }
