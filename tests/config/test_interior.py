@@ -195,3 +195,5 @@ def test_the_mixing_setting_refuses_every_value_that_is_not_a_bool_or_none():
             _interior(module=module, trans_mixing=value)
 
     check()
+    # The one text it takes means unset.
+    assert _interior(module='aragog', trans_mixing='none').trans_mixing is None
