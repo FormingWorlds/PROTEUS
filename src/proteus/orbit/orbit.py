@@ -183,7 +183,8 @@ def follow_response(
     The step first runs with the Love numbers of the last tidal call. When a forcing
     frequency moves too far for them (``response_outdated``), the whole step runs again
     with the loss of the planet as a function of frequency. The first run leaves the orbit
-    unchanged; a second tidal call in it leaves its Love numbers.
+    unchanged; a second tidal call in it leaves its Love numbers. After an impact there is
+    no first run: the call saw the mantle that the impact then melted.
     See "Response at the present rotation" in docs/Explanations/orbit.md. The parameters
     are those of ``evolve_orbit_star``.
 
@@ -221,7 +222,7 @@ def follow_response(
             raise _ResponseOutdated
         add_path_loss(row, step)
 
-    if not outdated((spin, sma)):
+    if not (interior_o.impact_reset or outdated((spin, sma))):
         kept = dict(hf_row)
         try:
             _advance_sp1d(kept, config, dirs, tides_o, interior_o, on_accept=check_path)
@@ -232,7 +233,6 @@ def follow_response(
             return (None if interaction.LNk is love else sum(lost)), None
 
     present = hf_row | {'orbital_period': 2 * np.pi / np.sqrt(grav_param / sma**3)}
-    # An impact melts the mantle after the interior step that sampled the response
     response = None if interior_o.impact_reset else tides_o.response
     response = response or planet_response(present, dirs, interior_o, config, interaction.nmk)
     lost.clear()
@@ -247,8 +247,7 @@ def follow_response(
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
-    known = response is not None or interaction.LNk is not love
-    return (sum(lost) if known and interior_o.dt else None), response
+    return (sum(lost) if interior_o.dt else None), response
 
 
 class _ResponseOutdated(Exception):
