@@ -45,6 +45,37 @@ pl_names = {
 }
 
 
+def absorbed_flux(hf_all: pd.DataFrame, config) -> np.ndarray:
+    """Stellar flux that the planet absorbs, averaged over its surface [W m-2].
+
+    The flux into the top of the atmosphere, ``F_ins * s0_factor * cos(zenith_angle)
+    * (1 - albedo_pl)``, less the upward shortwave flux ``F_sct`` at that level. No light is
+    taken off 2 times: ``agni``, ``janus`` and ``dummy`` all lower the incoming flux by
+    ``albedo_pl`` first, and ``F_sct`` is what the gas, the clouds and the surface then reflect
+    of the rest. In ``dummy`` this is ``surf_greyalbedo`` times the incoming flux, or 0 with
+    ``fixed_flux``.
+
+    Parameters
+    ----------
+    hf_all : pandas.DataFrame
+        Run table with the columns ``F_ins`` and ``F_sct`` [W m-2].
+    config : proteus.config.Config
+        Configuration of the run.
+
+    Returns
+    -------
+    numpy.ndarray
+        Absorbed flux of each row [W m-2].
+    """
+    incoming = (
+        np.array(hf_all['F_ins'])
+        * config.orbit.s0_factor
+        * np.cos(np.radians(config.orbit.zenith_angle))
+        * (1 - config.atmos_clim.albedo_pl)
+    )
+    return incoming - np.array(hf_all['F_sct'])
+
+
 def postproc_once(simdir: str, plot: bool = True):
     """Run postprocessing steps for a single simulation"""
     print(f'    simulation dir: {simdir}')
@@ -96,12 +127,7 @@ def postproc_once(simdir: str, plot: bool = True):
 
     out['flux_surf(W/m2)'] = np.array(hf_all['F_int'])
     out['flux_OLR(W/m2)'] = np.array(hf_all['F_olr'])
-    out['flux_ASR(W/m2)'] = (
-        np.array(hf_all['F_ins'])
-        * config.orbit.s0_factor
-        * np.cos(np.radians(config.orbit.zenith_angle))
-        * (1 - config.atmos_clim.albedo_pl)
-    )
+    out['flux_ASR(W/m2)'] = absorbed_flux(hf_all, config)
 
     out['phi(vol_frac)'] = np.array(hf_all['Phi_global_vol'])
     out['fO2_melt(bar)'] = np.array(hf_all['O2_bar'])
