@@ -26,22 +26,22 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 | Earth | 1361.0 | 0.306 | 254.0 | [21 December 2021](http://web.archive.org/web/20220524013055/https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html) |
 | Mars | 586.2 | 0.250 | 209.8 | [19 May 2025](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) |
 
-The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0 K. These 2 values do not agree, as 0.294 gives 255.1 K, so the test takes the version of 2021.
+The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0 K. These 2 values do not agree, as 0.294 gives 255.1 K, so the test takes the version of 2021. With the round albedo of 0.3 in the model description, Earth has 254.6 K.
+
+[Absorbed starlight at the top of the column](../atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column) compares the same flux with the one that AGNI absorbs. A unit test, `test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs`, does this for the dummy atmosphere at 3 geometries.
 
 **Why it matters.** `T_eqm` decides whether the atmosphere leaves the planet as a boil-off, and it sets the space temperature of the grey-body surface of the interior modules. The [boil-off wind](https://proteus-framework.org/ZEPHYRUS/) starts when the atmosphere is hot enough for its weight, so a planet that is 10.7 % too hot can lose gas that it holds in fact.
 
 ![Equilibrium temperature against the stellar flux times 1 minus the albedo, with 4 planets](../../assets/validation/star_wrapper_equilibrium_temperature.svg#only-light){ width="80%" }
 ![Equilibrium temperature against the stellar flux times 1 minus the albedo, with 4 planets](../../assets/validation/star_wrapper_equilibrium_temperature_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the stellar flux times 1 minus the albedo, on a log scale, and the y-axis the equilibrium temperature. The solid line is the code with the default geometry. The hollow marks are the fact-sheet values of the 4 planets, which the test asserts. The dashed line is the form without the cosine, which the test rejects. A pass means that the marks lie on the solid line; the tolerance of 0.1 K is too small to see.
+**How to read the plot.** The x-axis is the stellar flux times 1 minus the albedo in W m$^{-2}$, on a log scale, and the y-axis the equilibrium temperature in K. The solid line is the code with the default geometry. The hollow marks are the fact-sheet values of the 4 planets, which the test asserts. The dashed line is the form without the cosine, which the test rejects. A pass means that the marks lie on the solid line; the tolerance of 0.1 K is too small to see.
 
 ??? info "Test details"
     - Reference: NASA planetary fact sheets (table above), and the law T_eqm = (S (1 - A) / (4 sigma))^0.25 (analytical limit).
     - Tolerance: absolute 0.1 K against the fact sheets, which round to 0.1 K; relative 5e-6 against the law, as 48.19 degrees is arccos(2/3) to 2 decimals; more than 20 K from the form without the cosine; more than 50 K from the fifth root.
     - Test id: `tests/star/test_wrapper.py::test_equilibrium_temperature_of_the_rocky_planets`
     - Command: `pytest -m reference_pinned tests/star/test_wrapper.py --validation-plots`
-
-[Absorbed starlight at the top of the column](../atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column) compares the same flux with the one that AGNI absorbs. A unit test, `test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs`, does this for the dummy atmosphere at 3 geometries.
 
 ## Orbit-averaged distance for the stellar flux
 

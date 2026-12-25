@@ -141,19 +141,23 @@ series. Key columns:
     prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
 5. **Equilibrium temperature**: `T_eqm` is 383.9 K on every row, because the star is fixed.
-    It is the temperature of a black body that absorbs the same starlight as the planet.
-    With the default geometry the planet receives 1/4 of the stellar flux
+    It is the temperature of a black body that emits as much as the starlight brings in.
+    With the default geometry the column gets 1/4 of the stellar flux
     ([how much starlight the planet absorbs](../Explanations/model.md#how-much-starlight-the-planet-absorbs)).
     Check it with the table `df` from above:
 
     ```python
+    from math import cos, radians
+
     row = df.iloc[-1]
-    absorbed = row['F_ins'] * (1 - row['albedo_pl']) / 4  # W m-2
-    print(absorbed, (absorbed / 5.670374419e-8) ** 0.25, row['T_eqm'])
+    share = 0.375 * cos(radians(48.19))  # orbit.s0_factor and orbit.zenith_angle
+    starlight = row['F_ins'] * (1 - row['albedo_pl']) * share  # W m-2
+    print(round(starlight, 1), round((starlight / 5.67e-8) ** 0.25, 1), round(row['T_eqm'], 1))
     ```
 
     It prints 1231.2 W m$^{-2}$, the blue dashed line of panel (a), and 383.9 K twice.
-    To heat the column like the mean day side, set `orbit.s0_factor = 0.75`: `T_eqm` is then 456.5 K.
+    To heat the column like the mean day side, set `orbit.s0_factor = 0.75` and run again.
+    With 0.75 in the line `share` too, both temperatures are 456.5 K.
 
 ## Next steps
 

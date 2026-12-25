@@ -150,7 +150,7 @@ Config section: `[star]`. Reference: [Star and orbit configuration](../Reference
 
 ### How much starlight the planet absorbs
 
-Which share of the stellar flux does one atmosphere column absorb, and how warm is the planet in balance with it? With the default options the column stands for the mean of the whole planet and gets 1/4 of the flux.
+Which share of the stellar flux enters one atmosphere column, and how warm is the planet in balance with it? With the default options the column stands for the mean of the whole planet, and its share is 1/4.
 
 The factor 1/4 is geometry: a planet of radius $R$ catches starlight on a disk of area $\pi R^2$ and spreads it over a sphere of area $4 \pi R^2$. Two options of `[orbit]` set the share: the zenith angle $\theta$ (`zenith_angle`), between the starlight and the vertical, and the factor $f$ (`s0_factor`). The absorbed flux is
 
@@ -167,11 +167,13 @@ Set the 2 options as a pair:
 | the day side | 48.19° | 0.75 | 0.5 |
 | the point below the star | 0° | 1 | 1 |
 
-The cosine of 48.19° is 2/3, the mean over the day side when each place counts by the starlight it receives. A factor of 0.25 is the complete geometry only at 0°: with 54.74° the column absorbs 14 % of the flux, not 25 %.
+The cosine of 48.19° is 2/3, the mean over the day side when each place counts by the starlight it receives. A factor of 0.25 is the complete geometry only at 0°: with 54.74° the share is 0.14, not 0.25.
 
 For Earth, $S$ = 1361 W m$^{-2}$ and $A$ = 0.3 give $F_\mathrm{abs}$ = 238 W m$^{-2}$ and $T_\mathrm{eqm}$ = 255 K.
 
-`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, sets the top of the JANUS column. The star step updates both every `params.dt.starinst` years. They leave out light that the gas or the surface reflects (`atmos_clim.surf_greyalbedo`).
+`T_eqm` decides whether [escape](#atmospheric-escape-zephyrus) is a boil-off, and sets the space temperature of the grey-body surface (`interior_energetics.surface_bc_mode`). JANUS takes `T_skin`, $2^{-1/4}\,T_\mathrm{eqm}$, for the top of its column when `atmos_clim.janus.tropopause = "skin"`. The star step updates both at the start and when more than `params.dt.starinst` years passed since the last update.
+
+The equation leaves out light that the gas or the surface reflects in the atmosphere module (`atmos_clim.surf_greyalbedo`). The column then absorbs less than $F_\mathrm{abs}$, and `T_eqm` does not change.
 
 **Where this is checked.** [Equilibrium temperature of 4 planets](../Validation/star/wrapper.md#equilibrium-temperature-of-4-planets) and [absorbed starlight in AGNI](../Validation/atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column).
 

@@ -414,12 +414,11 @@ def _equilibrium_temperature(F_ins, albedo, **orbit):
     from types import SimpleNamespace
 
     from proteus.config._orbit import Orbit
-    from proteus.star.wrapper import update_equilibrium_temperature
 
     config = SimpleNamespace(orbit=Orbit(**orbit), atmos_clim=SimpleNamespace(albedo_pl=albedo))
-    # The first stellar step finds the row as it is made, with an albedo of 0.
-    hf_row = {'F_ins': F_ins, 'albedo_pl': 0.0}
-    update_equilibrium_temperature(hf_row, config)
+    # The first stellar step finds an albedo of 0 and a T_eqm of 2000 K in the row.
+    hf_row = {'F_ins': F_ins, 'albedo_pl': 0.0, 'T_eqm': 2000.0}
+    star_wrapper.update_equilibrium_temperature(hf_row, config)
     return hf_row['T_eqm']
 
 
@@ -433,16 +432,17 @@ def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
     """
     from proteus.utils.constants import const_sigma
 
-    def law(absorbed, factor=0.25, power=0.25):
-        return (absorbed * factor / const_sigma) ** power
+    def law(flux, factor=0.25, power=0.25):
+        return (flux * factor / const_sigma) ** power
 
     for S, albedo, T_ref in FACT_SHEET.values():
         T = _equilibrium_temperature(S, albedo)
         assert T == pytest.approx(T_ref, abs=0.1)
         # 48.19 degrees is arccos(2/3) to 2 decimals, so S/4 holds to 6e-6.
-        assert T == pytest.approx(law(S * (1 - albedo)), rel=5e-6)
-        assert abs(T - law(S * (1 - albedo), factor=0.375)) > 20.0
-        assert abs(T - law(S * (1 - albedo), power=0.2)) > 50.0
+        flux = S * (1 - albedo)
+        assert T == pytest.approx(law(flux), rel=5e-6)
+        assert abs(T - law(flux, factor=0.375)) > 20.0
+        assert abs(T - law(flux, power=0.2)) > 50.0
     assert _equilibrium_temperature(1361.0, 0.3) == pytest.approx(254.6, abs=0.1)
 
     def figure():
@@ -450,7 +450,7 @@ def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
 
         S = np.linspace(200.0, 10000.0, 80)
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(S, [_equilibrium_temperature(s, 0.0) for s in S], label='PROTEUS')
+        ax.plot(S, _equilibrium_temperature(S, 0.0), label='PROTEUS')
         ax.plot(S, law(S, factor=0.375), '--', label='Without the cosine')
         for (name, (flux, albedo, T_ref)), marker in zip(
             FACT_SHEET.items(), 'sD^o', strict=True
@@ -495,9 +495,7 @@ def test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs(
     T = _equilibrium_temperature(1361.0, 0.3, **geometry)
     config = SimpleNamespace(
         orbit=Orbit(**geometry),
-        atmos_clim=SimpleNamespace(
-            surf_greyalbedo=0.0, dummy=SimpleNamespace(gamma=0.0), albedo_pl=0.3
-        ),
+        atmos_clim=SimpleNamespace(surf_greyalbedo=0.0, dummy=SimpleNamespace(gamma=0.0)),
     )
     absorbed = _fluxes(config, {'F_ins': 1361.0, 'albedo_pl': 0.3}, 300.0)['fl_D_SW']
     assert absorbed == pytest.approx(expected, rel=1e-6)

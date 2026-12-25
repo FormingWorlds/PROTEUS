@@ -30,15 +30,16 @@ def surface_gravity(mass: float, radius: float) -> float:
 def absorbed_stellar_flux(F_ins, albedo_pl, orbit):
     """Stellar flux [W m-2] that the atmosphere column absorbs, per unit area of the planet.
 
-    ``F_ins * (1 - albedo_pl) * s0_factor * cos(zenith_angle)``. The product of the
-    last 2 factors is the share of the planet: 1/4 is the mean over the whole sphere
-    (area of the disk over area of the sphere), 1 the point below the star.
+    ``F_ins * (1 - albedo_pl) * s0_factor * cos(zenith_angle)``. The product of the last
+    2 factors is the share of ``F_ins`` that the column gets: 1/4 is the mean over the whole
+    planet (disk over sphere). Light that the gas or the surface reflects in the atmosphere
+    module, on top of ``albedo_pl``, is not taken off.
 
     Parameters
     ----------
-    F_ins : float or array_like
+    F_ins : float, numpy.ndarray or pandas.Series
         Stellar flux at the planet [W m-2].
-    albedo_pl : float or array_like
+    albedo_pl : float, numpy.ndarray or pandas.Series
         Bond albedo of the planet, 0 to 1.
     orbit : proteus.config._orbit.Orbit
         Orbit options, for ``s0_factor`` (greater than 0) and ``zenith_angle``
@@ -46,7 +47,7 @@ def absorbed_stellar_flux(F_ins, albedo_pl, orbit):
 
     Returns
     -------
-    float or array_like
+    float, numpy.ndarray or pandas.Series
         Absorbed flux [W m-2].
     """
     cos_zenith = np.cos(orbit.zenith_angle * np.pi / 180.0)

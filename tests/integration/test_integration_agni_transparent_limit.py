@@ -39,6 +39,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.atmos_clim.agni import (
     activate_julia,
+    deallocate_atmos,
     init_agni_atmos,
     run_agni,
     update_agni_atmos,
@@ -516,7 +517,6 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
 )
 def test_real_agni_grid_at_transparency_limit(tmp_path):
     """At 10 Pa the full grid reaches both boundaries. Only lower pressures collapse."""
-    from proteus.atmos_clim.agni import deallocate_atmos
 
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     dirs, cfg = runner.directories, runner.config
@@ -553,7 +553,7 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
     `orbit.zenith_angle` and `orbit.s0_factor`. A black surface under a transparent column
     absorbs the whole beam, 1361 W m-2 at an albedo of 0.3.
     """
-    angles = np.array([0.0, 48.19, 54.74, 75.0])  # [deg]
+    angles = (0.0, 48.19, 54.74, 75.0)  # [deg]
     absorbed, emitted = {}, {}
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -564,13 +564,17 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
 
         def solve(angle, s0_factor):
             """Net downward starlight at the top in AGNI, and `sigma * T_eqm**4` [W m-2]."""
-            cfg.orbit.zenith_angle, cfg.orbit.s0_factor = float(angle), s0_factor
+            cfg.orbit.zenith_angle, cfg.orbit.s0_factor = angle, s0_factor
             hf_row = _make_hf_row(300.0) | {'F_ins': 1361.0, 'albedo_pl': 0.3}
-            atmos = init_agni_atmos(dirs, cfg, hf_row, '')
-            atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
-            atmos, _ = run_agni(atmos, 1, dirs, cfg, hf_row, write_data=False)
             update_equilibrium_temperature(hf_row, cfg)
-            return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(hf_row['T_eqm'])
+            atmos = init_agni_atmos(dirs, cfg, hf_row, '')
+            try:
+                atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
+                assert bool(atmos.transparent)
+                atmos, _ = run_agni(atmos, 1, dirs, cfg, hf_row, write_data=False)
+                return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(hf_row['T_eqm'])
+            finally:
+                deallocate_atmos(atmos)
 
         for s0 in (0.375, 0.25):
             absorbed[s0], emitted[s0] = np.transpose([solve(a, s0) for a in angles])
@@ -580,8 +584,8 @@ def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
         np.testing.assert_allclose(emitted[s0], absorbed[s0], rtol=3e-5)
         assert np.all(np.diff(absorbed[s0]) < 0.0)
     # A quarter of 952.7 W m-2 for the planet mean; 357.3 W m-2 without the cosine.
-    assert absorbed[0.375][1] == pytest.approx(952.7 / 4, rel=1e-5)
-    assert absorbed[0.25][2] == pytest.approx(137.4955, rel=1e-5)
+    assert absorbed[0.375][angles.index(48.19)] == pytest.approx(952.7 / 4, rel=1e-5)
+    assert absorbed[0.25][angles.index(54.74)] == pytest.approx(137.4955, rel=1e-5)
 
     def figure():
         import matplotlib.pyplot as plt
