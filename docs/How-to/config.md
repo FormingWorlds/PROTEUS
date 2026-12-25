@@ -110,6 +110,11 @@ The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a 
 The format version does not cover the VULCAN network: `atmos_chem.vulcan.network = "SNCHO"` selects the [2025 network](usage_postprocessing.md#chemical-network-atmos_chemvulcannetwork) in every file.
 To repeat a result of the 2024 network, set `"SNCHO_2024"`. The migration tools do not change this key.
 
+The format version also does not cover the step tolerance of VULCAN: an omitted `atmos_chem.vulcan.rtol` was 0.9 and is now 0.1, in files of version 3.4 too.
+The chemistry then takes shorter steps and [the element ratios drift less](../Explanations/chemical_networks.md#how-large-is-the-effect).
+To repeat an earlier result, set 0.9.
+PROTEUS now refuses values outside 0.02 to 2.5.
+
 ### Translate a configuration file
 
 Use this command for versions 3.0 through 3.3.
@@ -119,7 +124,8 @@ python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
 The tool preserves explicit settings that PROTEUS reads.
-For omitted settings it writes the defaults of the input version, except for the gas continuum.
+For omitted settings it writes the defaults of the input version, except for the gas continuum and `atmos_chem.vulcan.rtol`.
+It prints 1 line if a file selects VULCAN without `atmos_chem.vulcan.rtol`, and 1 line if the stated value is outside 0.02 to 2.5.
 For example, a 3.1 file can receive both spectral settings, `planet.fO2_source = "user_constant"` and `atmos_clim.agni.psurf_thresh = 0.1`.
 A 3.3 file receives only the pressure limit if absent.
 To use the new default, delete the corresponding line from the translated file.

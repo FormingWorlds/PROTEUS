@@ -8,6 +8,8 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
 - 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
 
+No version covers the default step tolerance of VULCAN, ``atmos_chem.vulcan.rtol``, which went from 0.9 to 0.1. The tool leaves it as it is and prints a notice if a file selects VULCAN without it, or states a value that the loader refuses.
+
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
@@ -64,6 +66,10 @@ RETIRED = (
 )
 
 
+# Step tolerance of VULCAN: its default changed without a new version, so the tool only prints.
+VULCAN_RTOL = 'atmos_chem.vulcan.rtol'
+
+
 def _table(doc, keys: list[str]):
     """Return the table at ``keys``, creating any that are missing."""
     node = doc
@@ -116,7 +122,7 @@ def migrate(doc) -> list[str]:
 
 def wrong_type(doc) -> str | None:
     """Return which key that this tool reads has the wrong type, or None."""
-    for path in (*pins_from(OLDEST_VERSION), *RETIRED):
+    for path in (*pins_from(OLDEST_VERSION), *RETIRED, VULCAN_RTOL):
         *parents, _ = path.split('.')
         node = doc
         for depth, key in enumerate(parents, 1):
@@ -144,6 +150,28 @@ def limit_problem(doc) -> str | None:
             _check_agni_pressure_grid(clim.get('p_top', default.p_top), levels, limit)
     except (TypeError, ValueError, OverflowError) as exc:
         return str(exc)
+    return None
+
+
+def rtol_notice(doc) -> str | None:
+    """Return what to tell about the step tolerance of VULCAN in a document, or None."""
+    from migrate_config_v2_to_v3 import _stub_pipeline
+
+    _stub_pipeline()
+    from proteus.config._atmos_chem import Vulcan
+
+    chem = doc.get('atmos_chem', {})
+    if not _has(doc, VULCAN_RTOL):
+        if chem.get('module') != 'vulcan':
+            return None
+        return (
+            f'VULCAN now starts with {VULCAN_RTOL} = {Vulcan().rtol} instead of 0.9, so its '
+            'results change. Set 0.9 to repeat an earlier result.'
+        )
+    try:
+        Vulcan(rtol=float(chem['vulcan']['rtol']))
+    except (TypeError, ValueError) as exc:
+        return f'PROTEUS refuses the new file: {VULCAN_RTOL}: {exc}'
     return None
 
 
@@ -242,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if problem := limit_problem(doc):
         print(f'PROTEUS refuses the new file: {problem}')
+    if notice := rtol_notice(doc):
+        print(notice)
     for line in pinned:
         print(f'  pinned {line}')
     for path in dropped:
