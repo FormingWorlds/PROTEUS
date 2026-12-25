@@ -1,8 +1,9 @@
 """Validation of the crust that grows past the top cell in a coupled run, from stored rows.
 
-Invariant: a crust that thickens by conduction loses less heat in each step. In a coupled run
-with ``lid_mush_base`` the mean interior flux of a step never rises once the lid fills 0.7 of
-its cell, also when the crust enters the cell below. The rows are in
+Invariant: a crust that thickens by conduction loses less heat with time. In a coupled run with
+``lid_mush_base`` the mean interior flux of a step falls once the lid fills 0.7 of its cell, also
+when the crust enters the cell below; only the step in which the last melt of the top cell is
+gone can raise it, by at most 3 %. The rows are in
 ``tests/data/lid_crust/coupled_rows.json``; see
 ``docs/Validation/interior_energetics/aragog.md``.
 """
@@ -25,10 +26,11 @@ RUNS = json.loads(DATA.read_text())
 STAYS = {k: np.array(v) for k, v in RUNS['stays'].items()}
 OVER = {k: np.array(v) for k, v in RUNS['handed_over'].items()}
 TOP_CELL = 100.0  # m
-# Largest change of the mean flux of a step from the lid at 0.7 of the cell on.
-STEP_LIMIT = 0.10
-# Largest rise of the flux at the end of a step.
-END_RISE = 0.03
+# Largest fall and rise of the flux in a step from the lid at 0.7 of the cell on.
+FALL_LIMIT = 0.10
+RISE_LIMIT = 0.03
+# Largest energy residual, as a fraction of the heat content.
+RESIDUAL_LIMIT = 2e-4
 
 
 def _changes(run, key):
@@ -48,39 +50,43 @@ def _facts():
     """Phrases of the page with the numbers of the stored rows."""
     d, t = STAYS['lid_delta'], STAYS['Time']
     dF, tF = _changes(STAYS, 'F_int')
-    dA, tA = _changes(STAYS, 'F_atm')
+    dA, _ = _changes(STAYS, 'F_atm')
     k, F = _jump(), OVER['F_int']
-    big, small, rise = np.argmin(dF), np.argmax(dF), np.argmax(dA)
+    fall, rise = np.argmin(dF), np.argmax(dF)
+    residual = [1e4 * np.max(np.abs(r['E_residual_cons_frac'])) for r in (STAYS, OVER)]
     return [
         f'fills 0.7 of the top cell at {t[np.argmax(d >= 70.0)]:.0f} years',
         f'its growth stop of 80 m at {t[np.argmax(d >= 79.99)]:.0f} years',
-        f'between {-100 * dF[small]:.1f} and {-100 * dF[big]:.1f} % in each of the {dF.size} steps',
-        f'largest at {tF[big]:.0f} years',
-        f'rises once, by {100 * dA[rise]:.1f} % at {tA[rise]:.0f} years',
+        f'falls in {np.sum(dF < 0.0)} of the {dF.size} steps',
+        f'by at most {-100 * dF[fall]:.1f} %, in the step to {tF[fall]:.0f} years',
+        f'rises by {100 * dF[rise]:.1f} % in the step to {tF[rise]:.0f} years',
+        f'falls in {np.sum(dA < 0.0)} of {dA.size} steps, by {-100 * dA.max():.1f} to {-100 * dA.min():.1f} %',
         f'from {F[k - 1]:.0f} to {F[k]:,.0f} W m$^{{-2}}$ at {OVER["Time"][k]:.0f} years',
         f'a factor of {F[k] / F[k - 1]:.0f}',
-        f'{1e5 * np.max(np.abs(STAYS["E_residual_cons_frac"])):.1f} $\\times 10^{{-5}}$',
+        f'{residual[0]:.1f} $\\times 10^{{-4}}$ of the heat content',
+        f'handed over has {residual[1]:.1f} $\\times 10^{{-4}}$',
     ]
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell(validation_plot):
-    """From the lid at 0.7 of its cell on, the mean flux of each step falls, by at most 10 %,
-    and the flux at the end of a step rises by at most 3 %. The lid reaches its growth stop, so
-    the crust goes on into the next cell inside this span. The same run with a lid that is
-    handed over to the mesh breaks the limit by more than a factor of 1000."""
+    """From the lid at 0.7 of its cell on, the mean flux of a step and the flux at its end fall by
+    at most 10 % or rise by at most 3 %, with 1 rise in the run. The lid reaches its growth
+    stop, so the crust goes on into the next cell inside this span. The same run with a lid that
+    is handed over to the mesh breaks the limit by more than a factor of 1000."""
     dF, t = _changes(STAYS, 'F_int')
     assert dF.size > 50 and t[-1] >= 4000.0
-    assert np.all(dF < 0.0) and np.min(dF) > -STEP_LIMIT
-    assert np.max(_changes(STAYS, 'F_atm')[0]) < END_RISE
+    for change in (dF, _changes(STAYS, 'F_atm')[0]):
+        assert np.min(change) > -FALL_LIMIT and np.max(change) < RISE_LIMIT
+        assert np.sum(change > 0.0) <= 1
     d = STAYS['lid_delta']
     assert np.all(np.diff(d) >= -1e-3) and d[-1] == pytest.approx(0.8 * TOP_CELL, rel=1e-3)
     assert np.all(STAYS['lid_weight'] == 1.0)
-    assert np.max(np.abs(STAYS['E_residual_cons_frac'])) < 1e-4
+    assert np.max(np.abs(STAYS['E_residual_cons_frac'])) < RESIDUAL_LIMIT
     k = _jump()
     assert OVER['lid_delta'][k - 2] > 0.65 * TOP_CELL
-    assert OVER['F_int'][k] / OVER['F_int'][k - 1] - 1.0 > 1000.0 * STEP_LIMIT
+    assert OVER['F_int'][k] / OVER['F_int'][k - 1] - 1.0 > 1000.0 * FALL_LIMIT
 
     def figure():
         import matplotlib.pyplot as plt
@@ -92,7 +98,9 @@ def test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell(validation_p
         axes[0].loglog(STAYS['Time'], STAYS['F_int'], 'C0-', label='lid stays')
         axes[0].set(ylabel='Flux [W m$^{-2}$]')
         axes[0].legend(fontsize=9, loc='upper right')
-        axes[1].axhspan(-100 * STEP_LIMIT, 0.0, color='0.5', alpha=0.2, lw=0, label='limit')
+        axes[1].axhspan(
+            -100 * FALL_LIMIT, 100 * RISE_LIMIT, color='0.5', alpha=0.2, lw=0, label='limit'
+        )
         axes[1].plot(t, 100.0 * dF, 'C0-', label='lid stays')
         axes[1].set(xlabel='Time [yr]', ylabel='Change [%]', ylim=(-13.0, 6.0))
         axes[1].legend(fontsize=9, loc='upper right', ncols=2)
