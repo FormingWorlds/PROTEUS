@@ -290,19 +290,20 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ## Convergence and termination
 
-The simulation terminates when one or more criteria are satisfied for two
-consecutive iterations (if `params.stop.strict = true`) or one iteration
-(if `false`). Available criteria:
+After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
+With `params.stop.strict = true`, a criterion must be met on each of 2 consecutive
+iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
+stop the run immediately, even during initialisation or before the minimum time.
 
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure at or below `p_stop`. Escape can reach a low `p_stop` because the [mass threshold](outgas.md#the-mass-threshold-of-a-thin-atmosphere) falls with the atmosphere. |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
-| Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
+| Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 
 ## Mass conservation
@@ -410,16 +411,15 @@ the rejected structure and warns that it is doing so. Modules without a nonlinea
 solve (JANUS, the dummy module, and AGNI's transparent and prescribed-temperature
 branches) always report convergence and are unaffected.
 
-Each warning counts the consecutive iterations whose levels the run did not
-resolve itself, the ones with nothing to fall back on included, and past ten in a
-row the run reports it at error level. A streak that long means the interior is
-evolving while the levels stand still, which the deadlock detector above does not
-see, since it fires only when the interior has stopped moving too. A separate
-limit covers it: after 150 consecutive iterations without a converged atmosphere
-the run ends, whatever the interior is doing. The two are sized for different
-things, so the frozen-interior detector still fires at three iterations when
-neither side is moving, and the longer count only ends a run whose atmosphere
-never comes back on its own.
+Each warning gives the number of consecutive iterations without a converged solve.
+After 10 iterations PROTEUS logs an error. The interior can still cool, so the
+[deadlock check](#deadlock-detection) alone cannot limit this count.
+By default, PROTEUS stops with status 22 after 150 such iterations, even if the
+interior changes. Set `params.stop.stall.maximum` to change this limit.
+Setting `params.stop.stall.enabled = false` disables only this limit.
+The deadlock check and the check for unusable columns remain active.
+If the interior still changes and each rejected column has usable fluxes, the
+run can continue until another stop criterion is met.
 
 ## Fluxes from a column that cannot set the energy balance
 
@@ -476,14 +476,21 @@ output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
 `atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
 A resume reads back the 2 counts, so each job of a chain keeps them.
 
-### Time step and energy-balance stop on a carried row
+### Time step on a carried row
 
 On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
-shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
-run. A rejected row with its own fluxes is checked like a converged one.
+shrink.
+
+### Energy-balance stop on a rejected row
+
+A rejected solve can return a flux close to zero by chance. PROTEUS skips both
+energy tests on every row with `atm_converged = -1`, whether the flux comes from
+that solve or from an earlier one. Neither global balance nor the end of cooling
+can give status 14 on that row. The escape test still uses the surface pressure
+from outgassing, and the solidification test still uses the interior melt fraction.
 
 ### Limits
 
@@ -528,7 +535,7 @@ The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes,
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
-The test skips rows that reuse atmospheric fluxes from an earlier solve.
+The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).
 With the test enabled and `params.dt.method = "adaptive"`, the last 2 losses give an estimate of the time to equilibrium.
 This estimate can limit the next step, including [on resume](../Reference/output.md#heat-fluxes-on-resume).
 
