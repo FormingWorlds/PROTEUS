@@ -6,9 +6,12 @@ In the first example, the mantle melt fraction sets the tidal power for a circul
 
 This example uses the dummy modules. It needs no SPIDER or Obliqua installation.
 Copy `input/dummy.toml` to `moon.toml`. For the choice `Phi_tide = ">0.0"` below, the heat source per kg of mantle equals the melt fraction times `orbit.dummy.H_tide` ($10^{-9}$ W/kg).
-Create the missing sections below. In existing sections, add only the listed keys and keep the `module` entries.
+Create the missing sections below. In existing sections, set only the listed keys and keep the `module` entries.
 
 ```toml
+[params.out]
+path = "moon"
+
 [params.stop.iters]
 maximum = 10
 
@@ -34,7 +37,7 @@ heat_tidal = true
 The circular model requires `include_satellite = true` and `eccentricity_sat = 0`.
 For strong tides, compare successive values of `Time` (yr) to see how the [tidal power limits the interior step](../Explanations/orbit.md#how-tidal-heat-limits-the-interior-step).
 
-Run `proteus start -c moon.toml --offline`.
+Run `proteus start -c moon.toml --offline`. The results go to `output/moon/`.
 
 In `runtime_helpfile.csv`, compare `axial_period` (s) and `semimajorax_sat` (m) after initialisation.
 The initial day is 4 hours. The planet spins faster than the moon orbits, so positive `Q_tidal_W` lengthens the day and increases the distance.
@@ -43,7 +46,7 @@ Compare `M_planet_ps0d` with `M_planet`. After initialisation the masses agree a
 
 To isolate the effect of mass loss, run `pytest tests/orbit/test_satellite.py::test_ps0d_mass_loss -q`.
 The [mass-loss test](../Validation/orbit/satellite.md#slow-loss-of-planet-mass) turns off tidal heat and checks how far the orbit expands.
-If you stop the run, `proteus start -r -c moon.toml --offline` continues it from the last row of the helpfile. The rows are then the same as without the stop, except for `runtime`.
+If you stop the run after the 5th row or later, `proteus start -r -c moon.toml --offline` continues it from the last row of the helpfile. The rows are then the same as without the stop, except for `runtime`.
 
 ## Prerequisites for the spectral model
 

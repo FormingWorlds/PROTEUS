@@ -118,8 +118,9 @@ If the snapshot is missing, damaged or inconsistent with the selected row, orbit
    For this model, the last sample time and next output time for `fine_evection_data.csv` also reset.
 
 With `orbit.planet_satellite_model = 'ps0d'`, PROTEUS writes no orbit snapshot.
-The heating of the next step comes from `data/tides_recent.dat`, which PROTEUS writes with each helpfile row.
-If this file lost its end or holds another number of layers, the restart stops and names the file.
+With `interior_energetics.heat_tidal = true`, the heating of the next step comes from `data/tides_recent.dat`. PROTEUS writes this file with each helpfile row and at the start of each interior step.
+With `params.out.write_mod` above 1, a run that ends between 2 rows leaves the heating of a later step. The first step after the restart is then approximate.
+If the file lost its end or holds another number of layers, the restart stops and names the file.
 
 After any `ps1d_evec` restart, check `fine_evection_data.csv` for repeated times.
 Even when PROTEUS restores the orbit snapshot, the file can contain samples from after the selected row.
