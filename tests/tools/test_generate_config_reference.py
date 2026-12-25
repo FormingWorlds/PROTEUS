@@ -82,6 +82,8 @@ def test_unannotated_fields_survive_with_declared_types(schema):
         assert path in by_path, f'{path} missing from schema'
     assert by_path['planet.R_int_override']['type'] == 'float or none'
     assert by_path['planet.R_int_override']['bounds'] == [{'op': '>', 'value': 0}]
+    assert by_path['planet.ini_entropy']['type'] == 'float or none'
+    assert by_path['planet.ini_entropy']['bounds'] == [{'op': '>', 'value': 0}]
     assert by_path['outgas.lid_seal.delta_close']['type'] == 'float'
     # The override list must not rot: every entry still lacks an annotation.
     assert len(_cs.ANNOTATION_OVERRIDES) == 21

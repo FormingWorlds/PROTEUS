@@ -3651,12 +3651,13 @@ SPIDER_MELT_ENTROPY = (445.98, 3236.04)
 def _spider_isentropic_configs():
     """Shipped configs that give SPIDER its start entropy directly."""
     paths = []
-    for path in sorted((PROTEUS_ROOT / 'input').rglob('*.toml')):
-        raw = read_config(path)
-        if raw.get('interior_energetics', {}).get('module') != 'spider':
+    for rel in _RUN_CONFIGS:
+        raw = read_config(PROTEUS_ROOT / rel)
+        energetics = raw.get('interior_energetics', {})
+        if energetics.get('module') != 'spider' or energetics.get('const_properties'):
             continue
-        if raw.get('planet', {}).get('temperature_mode') == 'isentropic':
-            paths.append(path)
+        if rel.startswith('input/') and raw['planet'].get('temperature_mode') == 'isentropic':
+            paths.append(PROTEUS_ROOT / rel)
     return paths
 
 
@@ -3666,12 +3667,16 @@ def test_spider_starts_inside_its_melt_table(path):
     """The start entropy of a shipped config lies inside the melt table of SPIDER.
 
     Above the table SPIDER holds the temperature of the edge until the entropy falls below it,
-    so a run would start with a magma ocean that does not cool."""
+    so a run would start with a magma ocean that does not cool. The radius of a planet with the
+    density of the Earth stands in for the mantle depth, which is smaller."""
     raw = read_config(path)
     # Another structure module can give SPIDER other tables, with another range
     assert raw['interior_struct']['module'] == 'spider'
     bottom, top = SPIDER_MELT_ENTROPY
-    assert bottom < raw['planet']['ini_entropy'] < top
+    planet = raw['planet']
+    depth = 6.371e6 * planet['mass_tot'] ** (1 / 3)
+    dS_deep = max(0.0, -planet.get('ini_dsdr', attrs.fields(Planet).ini_dsdr.default) * depth)
+    assert bottom < planet['ini_entropy'] < top - dS_deep
 
 
 @pytest.mark.unit

@@ -1428,14 +1428,23 @@ def test_resume_reads_the_stale_sidecar_of_the_output_folder(tmp_path):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('ini_entropy, refused', [(3500.0, True), (2900.0, False)])
-def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, ini_entropy, refused):
-    """A new run with a start entropy above the melt table stops after its structure solve and
-    does not read as running. A resume of the same config goes on, whatever its start entropy.
-    """
+@pytest.mark.parametrize(
+    'struct, ini_entropy, refused',
+    [
+        ('spider', 3500.0, True),
+        ('spider', 2990.0, False),
+        ('zalmoxis', 2990.0, True),
+        ('zalmoxis', 2980.0, False),
+    ],
+)
+def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_entropy, refused):
+    """A new run with a start entropy above the melt table stops at the final structure, which
+    is that of the equilibration with Zalmoxis, and does not read as running. A resume of the
+    same config goes on, whatever its start entropy."""
     from proteus.interior_energetics.common import InitialConditionError
 
-    p = _make_proteus_instance(tmp_path, struct_module='spider', interior_module='spider')
+    p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module='spider')
+    p.config.interior_struct.zalmoxis.equilibrate_init = True
     p.directories.update(
         {k: str(tmp_path / k) for k in ('output/observe', 'output/offchem', 'output/plots')}
     )
@@ -1450,22 +1459,27 @@ def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, ini_entropy, r
     (tmp_path / 'temperature_melt.dat').write_text(table)
     p.directories['spider_eos_dir'] = str(tmp_path)
 
-    # The solve gives the mantle depth, over which ini_dsdr adds 15 J/kg/K
+    # ini_dsdr adds 5 J/kg/K over the first mantle and 15 J/kg/K over the equilibrated one
     def solve(_dirs, _config, _hf_all, hf_row, _outdir):
-        hf_row.update(R_int=6.4e6, R_core=3.4e6)
+        hf_row.update(R_int=6.4e6, R_core=5.4e6)
 
+    def equilibrate(_dirs, _config, hf_row, _outdir):
+        hf_row.update(R_core=3.4e6)
+
+    wrapper = 'proteus.interior_energetics.wrapper'
     with ExitStack() as stack:
-        for target in _START_PATCHES:
-            stack.enter_context(patch(target))
+        mocks = {target: stack.enter_context(patch(target)) for target in _START_PATCHES}
+        mocks[f'{wrapper}.solve_structure'].side_effect = solve
+        stack.enter_context(
+            patch(f'{wrapper}.equilibrate_initial_state', side_effect=equilibrate)
+        )
         stack.enter_context(patch('proteus.proteus.CleanDir'))
         stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
-        stack.enter_context(
-            patch('proteus.interior_energetics.wrapper.solve_structure', side_effect=solve)
-        )
         with pytest.raises(InitialConditionError if refused else _StopHere) as stop:
             p.start(resume=False, offline=True)
     if refused:
-        assert 'at most 2985 J/kg/K' in str(stop.value)
+        largest = {'spider': 2995, 'zalmoxis': 2985}[struct]
+        assert f'at most {largest} J/kg/K' in str(stop.value)
         assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
 
     _resume_with_patches(p, _make_hf_df())
