@@ -318,7 +318,7 @@ The last column compares the sums over all cells.
 
 **How we know the right answer.** A crust that thickens by conduction, with less and less melt below it, loses less heat with time. The flux of each step then lies below that of the step before. The limit of 10 % allows for the length of a step, up to 4 % of the time, and for the change of the conduction path when the front enters a new cell.
 
-The mean flux falls by between 1.0 and 6.6 % in each of the 83 steps, with the largest at 549 years. The flux at the end of a step rises once, by 1.5 % at 376 years, when the rest of the top cell has just frozen: the solid cell then conducts for a short time a little more than the front supplies, and it cools by the difference. The same run with a lid that is handed over to the mesh at 0.7 of the cell goes from 56 to 29,806 W m$^{-2}$ at 324 years, a factor of 530.
+The mean flux falls by between 1.0 and 6.6 % in each of the 83 steps, with the largest at 549 years. The flux at the end of a step rises once, by 1.5 % at 376 years. We infer the cause from the model: the rest of the top cell has just frozen then, so the solid cell conducts for a short time a little more than the front supplies, and it cools by the difference. The same run with a lid that is handed over to the mesh at 0.7 of the cell goes from 56 to 29,806 W m$^{-2}$ at 324 years, a factor of 530.
 
 **Why it matters.** The interior flux sets the surface temperature, the atmosphere and the step length of the next iteration. A jump by a factor of hundreds melts the surface again and changes the outgassing, and nothing in the planet causes it.
 
