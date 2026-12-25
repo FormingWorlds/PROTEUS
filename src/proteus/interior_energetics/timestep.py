@@ -406,9 +406,9 @@ def _estimate_escape(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     # HF at times
     h1, h2 = _hf_from_iters(hf_all, i1, i2)
 
-    # Surface pressures
-    p1 = h1['P_surf']
-    p2 = h2['P_surf']
+    # Surface pressures of a flat layer: a change of the gas mass factor is no escape
+    p1 = h1['P_surf'] * (h1.get('atm_mass_factor_used') or 1.0)
+    p2 = h2['P_surf'] * (h2.get('atm_mass_factor_used') or 1.0)
 
     # Check if the atmosphere has already escaped (guards the dp/p2 division
     # below, which is 0/0 -> nan when P_surf reaches exactly zero).

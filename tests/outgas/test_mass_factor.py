@@ -217,10 +217,10 @@ def test_simple_outgassing_puts_the_same_gas_under_a_lower_pressure():
 @pytest.mark.parametrize(
     'config, text',
     [
-        (_config(), 'spherical_mass = true: gas mass of the shell of the last AGNI column'),
-        (_config(spherical=False), 'spherical_mass = false: gas mass of a flat layer'),
-        (_config(outgas='atmodeller'), 'the only one atmodeller has'),
-        (_config(atmos='janus'), 'only AGNI gives the mass of the shell'),
+        (_config(), 'the shell of the last AGNI column (outgas.spherical_mass = true)'),
+        (_config(spherical=False), 'a flat layer (outgas.spherical_mass = false)'),
+        (_config(outgas='atmodeller'), 'a flat layer (atmodeller has no other geometry)'),
+        (_config(atmos='janus'), 'a flat layer (only AGNI gives the mass of the shell'),
     ],
     ids=['shell', 'flat', 'atmodeller', 'janus'],
 )

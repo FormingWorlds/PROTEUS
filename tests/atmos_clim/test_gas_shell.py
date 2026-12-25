@@ -198,7 +198,7 @@ def test_factor_holds_a_thin_warm_layer_between_two_steps():
         area = quad(lambda u: np.interp(u, [0.81, 0.85, 0.89], [0.0, 1.0, 0.0]), 0.81, inner)
         return 1.0 - (v + area[0]) / 17.0
 
-    grid = np.linspace(0.0, 12.0, 4001)
+    grid = np.linspace(0.0, 12.96, 4001)  # up to 4 scale heights per radius, at 17 / 4 radii
     weight = np.array([radius(v) ** -4 for v in grid]) * np.exp(-grid)
     assert factor == pytest.approx(np.trapezoid(weight, grid), rel=3e-4)
     plain = one_temperature(17.0)[0]

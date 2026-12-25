@@ -10,6 +10,7 @@ of the row before.
 from __future__ import annotations
 
 import logging
+import math
 from typing import TYPE_CHECKING
 
 from proteus.utils.constants import gas_list
@@ -22,35 +23,45 @@ log = logging.getLogger('fwl.' + __name__)
 _PRESSURES = ('P_surf', 'P_vol', 'P_vap', *(f'{s}_bar' for s in gas_list))
 
 
+def _flat_layer_reason(config: Config) -> str:
+    """Why every row of this run uses a flat layer; empty when the run uses the shell."""
+    if not config.outgas.spherical_mass:
+        return 'outgas.spherical_mass = false'
+    if config.outgas.module == 'atmodeller':
+        return 'atmodeller has no other geometry'
+    if config.atmos_clim.module != 'agni':
+        return 'only AGNI gives the mass of the shell'
+    return ''
+
+
 def log_mass_rule(config: Config) -> None:
     """Log which gas mass per surface pressure the run uses."""
-    if not config.outgas.spherical_mass:
-        rule = 'a flat layer'
-    elif config.outgas.module == 'atmodeller':
-        rule = 'a flat layer, the only one atmodeller has'
-    elif config.atmos_clim.module != 'agni':
-        rule = 'a flat layer, as only AGNI gives the mass of the shell'
-    else:
-        rule = 'the shell of the last AGNI column'
+    reason = _flat_layer_reason(config)
     log.info(
-        'outgas.spherical_mass = %s: gas mass of %s',
-        str(config.outgas.spherical_mass).lower(),
-        rule,
+        'Gas mass per surface pressure: %s',
+        f'a flat layer ({reason})'
+        if reason
+        else 'the shell of the last AGNI column (outgas.spherical_mass = true)',
     )
+
+
+def _stored_factor(hf_row: dict, key: str) -> float:
+    """Factor [1] of a helpfile row; a missing value or 0 is no record, the flat layer."""
+    factor = float(hf_row.get(key, 0.0))
+    if not 0.0 <= factor < math.inf:
+        raise ValueError(f'{key} = {factor} in the helpfile is not a gas mass factor')
+    return factor or 1.0
 
 
 def column_factor(config: Config, hf_row: dict) -> float:
     """Mass factor [1] that the outgassing takes from the last AGNI column.
 
-    It is 1, the flat layer, without ``outgas.spherical_mass``, with atmodeller, which has its
-    own flat geometry, and before the first column. A column whose mass depends on where it
-    ends (``atm_extended``) also gives 1.
+    It is 1, the flat layer, for the settings of ``_flat_layer_reason`` and before the first
+    column. A column whose mass depends on where it ends (``atm_extended``) also gives 1.
     """
-    if not config.outgas.spherical_mass or config.outgas.module == 'atmodeller':
+    if _flat_layer_reason(config) or hf_row.get('atm_extended', 0.0) != 0.0:
         return 1.0
-    if hf_row.get('atm_extended', 0.0) == 1.0:
-        return 1.0
-    return float(hf_row.get('atm_mass_factor', 0.0)) or 1.0
+    return _stored_factor(hf_row, 'atm_mass_factor')
 
 
 def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
@@ -70,8 +81,14 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
         Whether the run is in its init stage. A new factor then clears ``O_kg_seed``: the
         oxygen budget is seeded again, and the run starts at the configured fO2.
     """
-    old = float(hf_row.get('atm_mass_factor_used', 0.0)) or 1.0
+    old = _stored_factor(hf_row, 'atm_mass_factor_used')
     new = column_factor(config, hf_row)
+    if not (initial or hf_row.get('atm_mass_factor_used') or _flat_layer_reason(config)):
+        log.warning(
+            'The resumed run took the gas mass of a flat layer. It goes on with the shell of '
+            'the AGNI column, so the pressure changes; outgas.spherical_mass = false keeps '
+            'the flat layer.'
+        )
     hf_row['atm_mass_factor_used'] = new
     if new == old:
         return
@@ -84,7 +101,6 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
 def gas_gravity(hf_row: dict) -> float:
     """Gravity [m s-2] that ties gas mass to pressure, ``P = M g / (4 pi R_int^2)``.
 
-    ``gravity`` over the mass factor of this step (``atm_mass_factor_used``; 0 or missing reads as 1,
-    the flat layer).
+    ``gravity`` over the mass factor of this step (``atm_mass_factor_used``).
     """
-    return float(hf_row['gravity']) / (float(hf_row.get('atm_mass_factor_used', 0.0)) or 1.0)
+    return float(hf_row['gravity']) / _stored_factor(hf_row, 'atm_mass_factor_used')
