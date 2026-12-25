@@ -496,6 +496,14 @@ def test_each_begin_of_the_miscible_state_logs_1_warning(caplog):
     assert 't = 60 yr' in logged[6][0]
 
 
+def test_a_helpfile_without_a_row_or_a_flag_logs_no_miscible_state(caplog):
+    """An empty helpfile, with or without the column, and rows of an older run log nothing."""
+    column = {'H2_miscible': [], 'Time': []}
+    for hf_all in (pd.DataFrame(), pd.DataFrame(column), pd.DataFrame({'Time': [0.0, 1.0]})):
+        assert warn_h2_miscible(hf_all) is None
+    assert _miscible_logs(caplog) == []
+
+
 def test_an_outgassing_solve_logs_no_miscible_state(caplog):
     """A solve of the structure loops or of the oxygen seed is not a row, so run_outgassing sets
     the flag of its last solve and leaves the warning to the helpfile."""
@@ -759,6 +767,25 @@ def test_pressure_targets_use_the_iw_buffer_of_proteus(monkeypatch):
 
     fischer = solve.get_target_from_pressures(opts | {'fO2_model': 'fischer'})
     assert fischer['S'] > 1.1 * expected['S'] > 0
+
+
+@pytest.mark.parametrize('law', ['none', 'basalt_gilmore26'])
+@pytest.mark.parametrize('key', ['M_mantle', 'gravity', 'R_int', 'Phi_global', 'T_magma'])
+def test_pressure_targets_refuse_a_planet_that_is_not_finite(law, key):
+    """NaN or infinity in the row stops the element masses [kg] from initial pressures, with the
+    name of the option; CALLIOPE alone would drop the gas or the melt from them in silence."""
+    config = _element_mode_config({})
+    config.planet.fO2_source, config.planet.volatile_mode = 'user_constant', 'gas_prs'
+    config.outgas.fO2_shift_IW = 1.5
+    config.outgas.calliope.solubility_H2 = law
+    config.planet.gas_prs.get_pressure = lambda s: {'H2O': 100.0}.get(s, 0.0)
+    name = {'R_int': 'radius'}.get(key, key)
+    for bad in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match=rf'gas_prs.*not finite.*{name}'):
+            calc_target_masses({}, config, dict(_HF_ROW) | {key: bad})
+    row = dict(_HF_ROW)
+    calc_target_masses({}, config, row)
+    assert row['H_kg_total'] > 1.0e19
 
 
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
