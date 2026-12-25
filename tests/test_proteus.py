@@ -798,6 +798,23 @@ def test_a_resume_that_changes_the_separation_law_stops_before_init_coupler_is_w
 
 
 @pytest.mark.unit
+def test_a_resume_with_another_iw_buffer_stops_before_the_star(tmp_path):
+    """A resume with the recorded `outgas.iw_buffer` reaches the star. One with another buffer
+    stops with status 20, names the recorded buffer and leaves the record as it is."""
+    p = _make_proteus_instance(tmp_path)
+    record = tmp_path / 'init_coupler.toml'
+    stored_text = 'outgas.iw_buffer = "sastre27"\n' + record.read_text()
+    record.write_text(stored_text)
+    assert _resume_to_init_star(p) is None
+    p.config.outgas.iw_buffer = 'fischer'
+    err = _resume_to_init_star(p)
+    assert isinstance(err, ValueError), repr(err)
+    assert 'set outgas.iw_buffer = "sastre27"' in str(err)
+    assert (tmp_path / 'status').read_text().split()[0] == '20'
+    assert record.read_text() == stored_text
+
+
+@pytest.mark.unit
 def test_an_allowed_switch_is_recorded_only_once_the_first_interior_step_passes(tmp_path):
     """Under the allow switch, a resume that stops before its first interior step leaves the
     record of the old law, so the next attempt meets the check again; one whose first
