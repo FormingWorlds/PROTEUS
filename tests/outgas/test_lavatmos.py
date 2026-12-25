@@ -654,6 +654,22 @@ def test_two_solves_with_the_same_fo2_keep_their_own_temperature(stored):
 
 
 @pytest.mark.physics_invariant
+def test_two_solves_with_the_same_offset_keep_their_own_temperature():
+    """Rock vapour at a fixed distance from its buffer has the same offset in 2 solves, at 2400
+    and 2000 K, and another absolute fO2: a resume takes each new offset at its own T_magma."""
+    T, iw, new = (
+        np.array([2400.0, 2000.0]),
+        OxygenFugacity('oneill'),
+        OxygenFugacity('sastre27'),
+    )
+    hf = _vapour_history(T, [1.5 + iw(t) for t in T], [1.5, 1.5])
+    lavatmos_mod.restore_vapour_offset(_magma_config(), hf)
+    got = hf['fO2_vapourise_shift_IW_derived'].to_numpy()
+    np.testing.assert_allclose(got, [1.5 + iw(t) - new(t) for t in T], rtol=0, atol=1e-12)
+    assert abs(got[1] - got[0]) > 0.2  # the distance of the 2 buffers changes with T
+
+
+@pytest.mark.physics_invariant
 def test_a_solve_at_1_bar_of_oxygen_is_a_solve():
     """An O2 pressure of 1 bar has a log10 of 0, the value of a row without rock vapour. Its
     offset is not 0, so a resume gives it the buffer of the config like any other solve."""
