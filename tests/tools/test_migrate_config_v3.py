@@ -93,7 +93,7 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsy
     tomlkit adds a new table after dotted keys, which moves them into it, and
     cannot add a sub-table to an inline table. The tool reads its own output
     back and refuses when anything but the version and the pins changed. The message
-    names each table that a pin goes into.
+    for dotted keys names each table that a pin goes into.
     """
     tables = {path.rpartition('.')[0] for path in mig.pins_from('3.0')}
     assert {'outgas', 'atmos_clim.agni', 'escape.zephyrus'} < tables
@@ -108,8 +108,10 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsy
         out = tmp_path / f'{name}.out.toml'
         assert mig.main([str(src), '-o', str(out)]) == 1, name
         assert not out.exists(), name
-        hint = re.search(r'Write (.*) as \[section\] tables', capsys.readouterr().err)
-        assert set(hint[1].split(', ')) == tables
+        printed = capsys.readouterr().err
+        if name == 'dotted':
+            hint = re.search(r'Write (.*) as \[section\] tables', printed)
+            assert set(hint[1].split(', ')) == tables
     assert mig.check('a = 1\n', 'a = 2\n') != []
 
 

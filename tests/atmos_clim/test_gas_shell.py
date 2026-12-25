@@ -171,8 +171,9 @@ def test_flag_marks_a_mass_that_follows_the_end_of_the_shell():
 @pytest.mark.physics_invariant
 def test_unbound_gas_gives_the_flat_mass_and_the_flag():
     """Gas with fewer than 4 scale heights per radius at every level has no static shell, and
-    a Hill radius inside the planet leaves no room for one: factor 1, flagged."""
-    assert one_temperature(3.0) == one_temperature(3.999) == (1.0, True)
+    a Hill radius inside the planet leaves no room for one: factor 1, flagged. At exactly 4 the
+    shell has no thickness."""
+    assert [one_temperature(lam) for lam in (3.0, 3.999, 4.0)] == [(1.0, True)] * 3
     p, p_over_rho = np.geomspace(1e8, 1.0, 51), np.full(51, STRONG_G * R_EARTH / 90.0)
     for r_max in (0.0, 0.5 * R_EARTH, R_EARTH, float('nan')):
         assert shell(p, p_over_rho, R_EARTH, STRONG_G, r_max) == (1.0, True)
@@ -181,15 +182,14 @@ def test_unbound_gas_gives_the_flat_mass_and_the_flag():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('lam', [4.0, 4.05, 4.2, 4.5, 5.0])
+@pytest.mark.parametrize('lam', [4.05, 4.2, 4.5, 5.0])
 def test_barely_bound_gas_gets_the_flag(lam):
-    """At 4 scale heights per radius the bound shell has no thickness, and just above it holds
-    almost no gas. Its factor would raise the pressure up to 100 times, so it has the flag."""
+    """Just above 4 scale heights per radius the bound shell is thin and holds little gas. Its
+    factor would raise the pressure up to 20 times, so it has the flag."""
     factor, extended = one_temperature(lam)
     assert extended
-    # Without any thickness there is no record; the flat mass 1 is not the mass of the shell
-    assert factor == pytest.approx(exact_factor(lam) if lam > 4.0 else 1.0, rel=1e-3)
-    assert factor < 0.94 or lam == 4.0
+    assert factor == pytest.approx(exact_factor(lam), rel=1e-3)
+    assert factor < 0.94
 
 
 def ode_factor(p, p_over_rho, r_int, gravity):

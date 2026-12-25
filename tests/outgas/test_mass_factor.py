@@ -291,9 +291,9 @@ def test_flag_does_not_alternate_at_its_limit(p_flat, lam, kappa, cold):
     pressure of the shell the gas pulls less on itself, which puts the flag on. The flag then
     stays, and the pressure goes back to the flat one and does not swing by a factor 1.4 to 3."""
     pressure, flag, factor = _coupled_rows(p_flat, lam, kappa, cold)
-    assert flag[0] == 0.0  # the first column, at the flat pressure, is below the limit
+    assert not flag[0]  # the first column, at the flat pressure, is below the limit
     assert pressure[1] == pytest.approx(p_flat / factor[0], rel=1e-12)
-    assert np.all(flag[3:] == 1.0)
+    assert np.all(flag[3:])
     assert pressure[4:] == pytest.approx([p_flat] * 6, rel=1e-12)
 
 
@@ -305,9 +305,9 @@ def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet():
     _, flag, _ = _coupled_rows(
         3.528e5, 3.617, 0.1307, 0.3606, n=14, r_int=3.63e6, gravity=4.441
     )
-    assert flag[0] == 0.0
+    assert not flag[0]
     assert np.sum(np.abs(np.diff(flag))) == 1
-    assert np.all(flag[-6:] == 1.0)
+    assert np.all(flag[-6:])
 
 
 @pytest.mark.physics_invariant
@@ -317,7 +317,7 @@ def test_flag_goes_off_when_the_gas_cools():
     lam = np.r_[np.linspace(11.0, 22.0, 24), [22.0] * 4]
     pressure, flag, factor = _coupled_rows(5e3, lam, n=lam.size)
     off = np.flatnonzero(np.diff(flag))
-    assert flag[0] == 1.0 and flag[-1] == 0.0
+    assert flag[0] and not flag[-1]
     assert off.size == 1
     assert 16.0 < lam[off[0] + 1] < 18.0  # above the limit of 15 that puts the flag on
     assert pressure[: off[0] + 2] == pytest.approx([5e3] * (off[0] + 2), rel=1e-12)
