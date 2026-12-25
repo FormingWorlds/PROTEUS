@@ -71,7 +71,8 @@ def test_the_check_ends_for_a_spider_that_does_not_end(tmp_path):
     done = _run(tmp_path, HANGS, limit=1)
     assert done.returncode == 0, done.stdout
     assert (
-        'WARNING: SPIDER was built, but' in done.stdout and 'timed out after 1' in done.stdout
+        'WARNING: SPIDER was built, but' in done.stdout
+        and 'did not end within 1 s' in done.stdout
     )
     assert 'SPIDER starts.' not in done.stdout
 
