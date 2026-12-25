@@ -1416,16 +1416,22 @@ def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
     file can be read and that file is not loose. The offsets in the whole archive give the
     expected answer."""
     pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
+    from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
     sizes = st.lists(st.sampled_from([0, 1, 511, 512, 513, 3000]), min_size=1, max_size=5)
     runs = iter(range(10**6))
-    answers = Counter()
 
     @settings(max_examples=100, deadline=None)
-    @given(sizes=sizes, where=st.floats(0, 1), loose=st.sets(st.integers(0, 4)))
-    def check(sizes, where, loose):
+    @given(
+        sizes=sizes,
+        last=st.integers(0, 4),
+        where=st.floats(0, 1),
+        loose=st.sets(st.integers(0, 4)),
+    )
+    @example(sizes=[3000], last=0, where=0.9, loose=set())
+    @example(sizes=[3000], last=0, where=0.9, loose={0})
+    def check(sizes, last, where, loose):
         data_dir = tmp_path / f'{next(runs)}' / 'data'
         data_dir.mkdir(parents=True)
         files = {f'{i}p000_int.nc': bytes([i + 1]) * n for i, n in enumerate(sizes)}
@@ -1435,7 +1441,10 @@ def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
         tar = data_dir / 'data.tar'
         with tarfile.open(tar) as archive:
             members = archive.getmembers()
-        cut = tar.read_bytes()[: int(where * _end_of_files(tar))]
+        end = [*(m.offset for m in members[1:]), _end_of_files(tar)]
+        last %= len(members)
+        start = members[last].offset
+        cut = tar.read_bytes()[: start + int(where * (end[last] - start))]
         tar.write_bytes(cut)
         for i in loose.intersection(range(len(sizes))):
             (data_dir / f'{i}p000_int.nc').write_bytes(b'loose')
@@ -1444,7 +1453,6 @@ def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
         complete = {n: files[n] for n, end in ends.items() if end <= len(cut)}
         named = [m.name for m in members if m.offset_data <= len(cut) < ends[m.name]]
         refused = any(not (data_dir / name).exists() for name in named)
-        answers[refused] += 1
         if refused:
             with pytest.raises(tarfile.ReadError, match=named[0]):
                 archive_mod.repair(str(data_dir))
@@ -1455,4 +1463,3 @@ def test_the_repair_never_drops_the_only_copy_of_a_file(tmp_path):
         assert archive_mod.member_names(str(data_dir)) == set(complete)
 
     check()
-    assert min(answers[True], answers[False]) > 5

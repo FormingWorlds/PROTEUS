@@ -148,7 +148,9 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
     result = restore_orbit(orbit, tmp_path, row, target)
     assert vars(target) == {'nlev_s': cells}
     assert result == Tides_t(needs_response=True)
-    assert len(caplog.records) == 1
+    assert sum('Cannot restore' in r.message for r in caplog.records) == 1
+    assert len(caplog.records) == (2 if reason == 'truncated' else 1)
+    assert ('is damaged' in caplog.text) == (reason == 'truncated')
     if reason == 'masked heat':
         assert 'bad orbit field tides' in caplog.text
     assert 'approximate' in caplog.text and 'tides_recent.dat' in caplog.text
