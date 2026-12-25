@@ -1116,13 +1116,15 @@ def ps1d_evec(
         de_s = np.sum(
             K_s0 * X0_sq * s_arr * sqrt_e - 3.0 * K_s2 * X2_sq * (2.0 - s_arr * sqrt_e)
         )
+        # 1 - (1 - e^2)^(3/2) without the cancellation that dw_dt divides by e^2.
+        deficit = -np.expm1(1.5 * np.log1p(-(e_safe**2)))
         term0 = (
             2.0 * e_safe**2 * X0_sq
             + e_safe**2 * X_0 * (X_m2 + X_2)
             + 2.0 * e_safe * X_0 * (X_m1 + X_1)
         )
         term2 = (
-            (12.0 * (2.0 - s_arr * sqrt_e**3) - 9.0 * e_safe**2) * X2_sq
+            (12.0 * (2.0 - s_arr + s_arr * deficit) - 9.0 * e_safe**2) * X2_sq
             + 3.0 * e_safe**2 * X_2 * X_m2
             + (4.0 * s_arr * sqrt_e**3 - 6.0 * e_safe**2) * X_0 * X_2
             + 6.0 * e_safe * X_2 * (X_m1 + X_1)
