@@ -85,11 +85,12 @@ def solved_row(oceans, T_surf=300.0, P_gas=100.0, gravity=9.81, other=None):
         {f'{gas}_ocean': load for gas, load in (other or {}).items()}
     )
     row['H2O_ocean'] = oceans * OCEAN / area
+    row |= {f'{gas}_kg_atm': 1.01 * area * row[f'{gas}_ocean'] for gas in gas_list}
     load = sum(row[f'{gas}_ocean'] for gas in gas_list)
     row |= {
         'P_surf': P_gas + gravity * load * 1e-5,
         'P_surf_clim': 0.4 * P_gas,
-        'H2O_kg_atm': 1.01 * oceans * OCEAN,
+        'atm_converged': 1.0,
         'T_surf': T_surf,
         'R_int': R_EARTH,
         'gravity': gravity,

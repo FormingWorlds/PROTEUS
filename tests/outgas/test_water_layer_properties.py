@@ -1,6 +1,6 @@
 """Property tests of ``proteus.outgas.water_layer`` over the range of the water table.
 
-Invariants checked: for any sea surface from 240 to 600 K, gas from 1 bar to 10 GPa, and water
+Invariants checked: for any sea surface from 240 to 800 K, gas from 1 bar to 10 GPa, and water
 from 0 to 700 Earth oceans, the masses close, the pressures rise with depth, and the state
 names what the masses say; more water gives at least as much ocean and as much ice; the
 melting pressure and the melting temperature are inverse functions.
@@ -23,7 +23,7 @@ from ._water_layer_helpers import OCEAN, R_EARTH, water
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 SURFACE = {
-    'T_surf': st.floats(240.0, 600.0),
+    'T_surf': st.floats(240.0, 640.0),
     'log_P': st.floats(5.0, 10.0),
     'gravity': st.floats(3.0, 40.0),
 }
@@ -31,25 +31,36 @@ SURFACE = {
 
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
-@given(oceans=st.floats(0.0, 700.0), radius=st.floats(3.0e6, 1.4e7), **SURFACE)
+@given(
+    oceans=st.floats(0.0, 700.0),
+    radius=st.floats(3.0e6, 1.4e7),
+    **SURFACE | {'T_surf': st.floats(240.0, 800.0)},
+)
 @example(oceans=1e-12, radius=R_EARTH, T_surf=300.0, log_P=7.0, gravity=9.81)
 @example(oceans=4e-10, radius=3.0e6, T_surf=240.0, log_P=10.0, gravity=4.0)
 @example(oceans=100.0, radius=R_EARTH, T_surf=273.0, log_P=5.0, gravity=9.81)
 @example(oceans=100.0, radius=R_EARTH, T_surf=274.0, log_P=5.0, gravity=9.81)
+@example(oceans=0.1, radius=R_EARTH, T_surf=255.0, log_P=8.3, gravity=9.81)
+@example(oceans=0.1, radius=R_EARTH, T_surf=647.0, log_P=7.0, gravity=9.81)
+@example(oceans=0.1, radius=R_EARTH, T_surf=700.0, log_P=7.3, gravity=9.81)
 def test_split_closes_the_mass_and_orders_the_pressures(oceans, radius, T_surf, log_P, gravity):
     """Ocean plus ice is the water given, P_gas <= P_ice_top <= P_base, and each state has
-    the masses it names. None appears only for water deeper than the table."""
+    the masses it names. Each phase has a density of its own. None appears only for water
+    deeper than the table and for a sea surface too hot to be liquid."""
     mass, P_gas = oceans * OCEAN, 10.0**log_P
     layer = wl.split_water(water(), mass, P_gas, T_surf, radius, gravity)
     if layer is None:
         plane = P_gas + mass * gravity / (4.0 * np.pi * radius**2)
-        assert plane > water().P[-1]
+        assert plane > water().P[-1] or T_surf > 640.0
         return
     held = layer.M_ocean + layer.M_ice
     assert held == pytest.approx(mass if mass >= 1.0 else 0.0, rel=1e-9)
     assert (layer.state == wl.NO_WATER) == (mass < 1.0)
     assert (layer.M_ocean > 0.0) == (layer.state in (wl.OCEAN, wl.ICE_BELOW_OCEAN))
     assert (layer.M_ice > 0.0) == (layer.state in (wl.ICE_BELOW_OCEAN, wl.ICE_UNDER_GAS))
+    if layer.M_ocean > 0.0:  # over the sphere at the base of the ocean, which is the smallest
+        area = 4 * np.pi * (radius + layer.D_ice) ** 2
+        assert 322.0 < layer.M_ocean / (area * layer.D_ocean) < 5.0e3
     if layer.M_ice > 0.0:
         assert P_gas <= layer.P_ice_top <= layer.P_base
         assert 240.0 <= layer.T_ice_top < water().line_T[-1]
@@ -71,6 +82,7 @@ def test_more_water_never_makes_less_ice_or_a_higher_ice_top(
         return
     assert b.M_ice >= a.M_ice * (1.0 - 1e-9)
     assert b.D_ocean >= a.D_ocean * (1.0 - 1e-9)
+    assert b.M_ocean >= a.M_ocean * (1.0 - 1e-9)
     if a.M_ice > 0.0:
         assert b.P_ice_top == pytest.approx(a.P_ice_top, rel=1e-12)
 

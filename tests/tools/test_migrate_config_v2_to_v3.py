@@ -92,6 +92,8 @@ _REVIEWED_NEUTRAL = frozenset(
         # prevent_desaturation defaults to false: condensates re-equilibrate each
         # solve, as before the flag existed, so behaviour is unchanged.
         'outgas.prevent_desaturation',
+        # Report of ocean and ice in condensed water: writes its own columns, changes no other.
+        'outgas.water_layer',
         # The lid seal defaults to off; its parameters are read only when it is on.
         'outgas.lid_seal.chi_d',
         'outgas.lid_seal.crust_rate',

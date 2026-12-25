@@ -7,6 +7,7 @@ column of the row. The published cases are in ``test_water_layer_validation.py``
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from unittest.mock import patch
 
@@ -87,6 +88,11 @@ def _threshold(P_ice):
         pytest.param(3.0e9, 300.0, wl.ICE_UNDER_GAS, id='ice-VII-under-heavy-gas'),
         pytest.param(1.0e5, 276.0, wl.OCEAN, id='cold-liquid-surface'),
         pytest.param(0.8e9, 300.0, wl.OCEAN, id='liquid-under-heavy-gas'),
+        pytest.param(2.0e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-Ih'),
+        pytest.param(3.0e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-III'),
+        pytest.param(1.5e8, 255.0, wl.ICE_UNDER_GAS, id='ice-Ih-under-1.5-kbar'),
+        pytest.param(3.0e8, 250.0, wl.ICE_UNDER_GAS, id='ice-III'),
+        pytest.param(3.6e8, 255.0, wl.ICE_UNDER_GAS, id='ice-V'),
     ],
 )
 def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state):
@@ -100,6 +106,76 @@ def test_water_that_is_ice_at_the_sea_surface_counts_as_ice(P_gas, T_surf, state
     )
     assert (layer.P_ice_top, layer.T_ice_top) == ((P_gas, T_surf) if ice else (0.0, 0.0))
     assert (layer.D_ice > 5.0e3) == ice
+
+
+@pytest.mark.physics_invariant
+def test_the_coldest_liquid_keeps_its_own_entropy():
+    """Below 2 kbar of gas the liquid reaches 253 K. The isentrope leaves the sea surface
+    without a jump in temperature, and a warmer surface puts the ice deeper. A liquid held at
+    the coldest pure node (263 K) gives 617 MPa for each surface."""
+    tops = []
+    for T_surf in (256.0, 258.0, 260.0, 262.0, 264.0, 266.0):
+        _, T, _ = water().isentrope(2.0e8, T_surf)
+        assert 0.0 <= T[1] - T[0] < 0.2
+        tops.append(wl._column(water(), 2.0e8, T_surf)[2])
+    assert np.all(np.diff(tops) > 1.0e7)
+    data = excerpt()  # the liquid nodes at 259 K, which the pure nodes leave out
+    i, j = np.searchsorted(data['P'], [2.0e8, 3.0e8]), np.searchsorted(data['T'], 258.9)
+    assert np.all(data['phase'][i, j] == 'liquid')
+    for k in i:
+        for grid, name, limit in (
+            (water().s_liquid, 's', 30.0),
+            (water().rho_liquid, 'rho', 5),
+        ):
+            row = np.interp(np.log(data['T'][j]), np.log(water().T), grid[k])
+            assert row == pytest.approx(data[name][k, j], abs=limit)
+
+
+@pytest.mark.physics_invariant
+def test_isentrope_goes_through_the_nodes_of_the_table():
+    """The density at the sea surface is that of the pure node there, and halfway between 2
+    pressure nodes it is the mean of the 2, so the top uses the interval it lies in."""
+    table = water()
+    i, j = np.searchsorted(table.P, 1.0e8), np.searchsorted(table.T, 320.0)
+    for k, top in ((i, table.P[i]), (i, np.sqrt(table.P[i] * table.P[i + 1]))):
+        _, _, rho = table.isentrope(top, table.T[j])
+        share = np.log(top / table.P[k]) / np.log(table.P[k + 1] / table.P[k])
+        mean = (1 - share) * table.rho_liquid[k, j] + share * table.rho_liquid[k + 1, j]
+        assert rho[0] == pytest.approx(mean, rel=1e-13)
+
+
+@pytest.mark.physics_invariant
+def test_shell_that_ends_on_a_phase_change_has_the_volume_of_the_upper_phase():
+    """2 layers of constant density, 1000 over 1500 kg m-3, that meet at 1 GPa: the depth at
+    loads just below, at and just above 1 GPa is the closed form of the upper layer. With the
+    volume of the lower phase at the end point the depth is 1/60 of a level too small."""
+    load = np.append(np.linspace(0.0, 1.0e9, 11), np.linspace(1.0e9, 2.0e9, 11))
+    volume = np.repeat([1 / 1000, 1 / 1500], 11)
+    for base in np.nextafter(1.0e9, [0.0, 1.0e9, 2.0e9]):
+        depth = wl._shell(load, volume, base, R_EARTH, 10.0)[1][-1]
+        assert depth == pytest.approx(1.0e5, rel=1e-12)
+    x, depth, _ = wl._shell(load, volume, 1.6e9, R_EARTH, 10.0)
+    assert depth[-1] == pytest.approx(1.0e5 + 4.0e4, rel=1e-12)
+
+
+@pytest.mark.parametrize('T_surf', [646.5, 660.0, 700.0])
+def test_a_sea_surface_that_is_not_liquid_gives_no_split(caplog, T_surf):
+    """Below 100 bar water boils at 584 K, so no ocean exists at these temperatures: the row
+    is not evaluated and 1 warning says so. An extrapolated liquid has a density below 0."""
+    assert _split(1.0, T_surf=T_surf) is None
+    row = solved_row(1.0, T_surf=T_surf)
+    with caplog.at_level(logging.WARNING, logger=WATER_LOG):
+        _report(row)
+    assert [row[key] for key in WATER_KEYS] == [0.0] * len(WATER_KEYS)
+    assert len(caplog.records) == 1 and 'outside the range' in caplog.text
+
+
+def test_the_table_ends_inside_its_melting_line():
+    """No pressure node lies below the last point of the melting line, where the line would
+    keep its last temperature and an ocean could miss the ice."""
+    table = water()
+    assert table.line_P[-2] < table.P[-1] < table.line_P[-1]
+    assert table.rho_ice.size == table.P.size == table.s_liquid.shape[0]
 
 
 def test_split_without_water_and_beyond_the_table():
@@ -122,6 +198,9 @@ def test_an_inconsistent_split_raises():
         wl._assert_layer(good, 200 * OCEAN * (1.0 + 1e-6), 1.0e7)
     with pytest.raises(RuntimeError, match='Inconsistent water layer'):
         wl._assert_layer(good, 200 * OCEAN, 1.01 * good.P_ice_top)
+    for depth in ('D_ocean', 'D_ice'):
+        with pytest.raises(RuntimeError, match='Inconsistent water layer'):
+            wl._assert_layer(dataclasses.replace(good, **{depth: -1.0}), 200 * OCEAN, 1.0e7)
 
 
 @pytest.mark.physics_invariant
@@ -148,13 +227,20 @@ def test_report_writes_the_split_and_the_pressure_of_the_gas():
     assert D_ice == pytest.approx(ice / (4 * np.pi * R_EARTH**2 * 1540), rel=0.03)
 
 
+@pytest.mark.physics_invariant
 def test_condensed_water_is_at_most_the_water_outside_the_interior():
-    """AGNI can report more condensed water than the row holds; the excess is not split."""
-    row = solved_row(50)
-    row['H2O_kg_atm'] = 40 * OCEAN
+    """AGNI can report more of a condensate than the row holds. The excess is not split, and
+    its weight stays with the gas, so gas, ocean and ice still weigh P_surf."""
+    row = solved_row(50, other={'CO2': 1.0e6})
+    area = 4 * np.pi * R_EARTH**2
+    row |= {'H2O_kg_atm': 40 * OCEAN, 'CO2_kg_atm': 0.25e6 * area}
     _report(row)
-    assert row['H_kg_ocean'] + row['O_kg_ocean'] == pytest.approx(40 * OCEAN, rel=1e-9)
-    assert row['H_kg_ice'] + row['O_kg_ice'] == pytest.approx(0.0, abs=1.0)
+    water_mass = sum(row[f'{e}_kg_{part}'] for e in 'HO' for part in ('ocean', 'ice'))
+    assert water_mass == pytest.approx(40 * OCEAN, rel=1e-9)
+    assert row['H_kg_ice'] == pytest.approx(0.0, abs=1.0)
+    gas = row['P_surf'] - 1e-5 * G * (40 * OCEAN / area + 0.25e6)
+    assert row['P_gas'] == pytest.approx(gas, rel=1e-9)
+    assert row['P_gas'] > 2000.0  # 100 bar with the excess taken off
 
 
 @pytest.mark.parametrize(
@@ -162,10 +248,12 @@ def test_condensed_water_is_at_most_the_water_outside_the_interior():
 )
 def test_report_changes_no_other_column(oceans, state):
     """The report writes its own columns only; every other value keeps its bits."""
-    row = solved_row(oceans) | {'M_atm': 0.1 + 0.2, 'T_magma': 1500.0}
+    row = solved_row(oceans) | {'M_atm': 0.1 + 0.2, 'F_int': -0.0, 'F_tidal': np.nan}
     before = dict(row)
+    bits = np.array(list(before.values())).tobytes()
     _report(row)
-    assert {k: v for k, v in row.items() if k not in WATER_KEYS} == before
+    assert [k for k in row if k not in WATER_KEYS] == list(before)
+    assert np.array([row[k] for k in before]).tobytes() == bits
     assert set(row) - set(before) == set(WATER_KEYS)
     assert row['water_state'] == state
 
@@ -177,6 +265,14 @@ def test_report_changes_no_other_column(oceans, state):
         pytest.param({'module': 'janus'}, {}, id='no-agni'),
         pytest.param({}, {'H2O_ocean': np.nan}, id='failed-atmosphere-solve'),
         pytest.param({}, {'T_surf': np.inf}, id='infinite-temperature'),
+        pytest.param({}, {'T_surf': 0.0}, id='zero-temperature'),
+        pytest.param({}, {'H2O_kg_atm': np.nan}, id='unknown-inventory'),
+        pytest.param({}, {'CO2_ocean': np.nan}, id='unknown-other-condensate'),
+        pytest.param({}, {'P_surf': -np.inf}, id='infinite-negative-pressure'),
+        pytest.param({}, {'gravity': 0.0}, id='zero-gravity'),
+        pytest.param({}, {'gravity': -9.81}, id='negative-gravity'),
+        pytest.param({}, {'R_int': np.inf}, id='infinite-radius'),
+        pytest.param({}, {'R_int': 0.0}, id='zero-radius'),
         pytest.param({}, {'H2O_ocean': 1e12, 'H2O_kg_atm': 1e27, 'P_surf': 1e9}, id='too-deep'),
     ],
 )
@@ -208,18 +304,40 @@ def test_ice_gives_1_warning_per_run(caplog, row, text):
     assert warned == {'ice'}
 
 
-@pytest.mark.parametrize('text', [None, '', '1e5 300 cut', '1e5 300 997 0 390 1 1 1 1 liquid'])
-def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(
-    caplog, monkeypatch, tmp_path, text
-):
-    """Offline without the table, or with a damaged one, the run goes on: 1 warning names the
-    command that gets it. A run without condensed water does not look for the table."""
+def test_a_rejected_atmosphere_solve_writes_its_ice_and_does_not_warn(caplog):
+    """The columns of a rejected row hold the split, and the 1 warning of the run waits for a
+    converged row."""
+    warned = set()
+    with caplog.at_level(logging.WARNING, logger=WATER_LOG):
+        row = _report(solved_row(120) | {'atm_converged': -1.0}, warned)
+        assert (row['water_state'], warned) == (wl.ICE_BELOW_OCEAN, set())
+        _report(solved_row(120), warned)
+    assert len(caplog.records) == 1 and warned == {'ice'}
+
+
+@pytest.fixture
+def data_folder(monkeypatch, tmp_path):
+    """An empty data folder, and the list of the files that something tries to download."""
     monkeypatch.setenv('FWL_DATA', str(tmp_path))
+    monkeypatch.setattr('proteus.utils.data.FWL_DATA_DIR', tmp_path)
+    downloads = []
+    monkeypatch.setattr(
+        'fwl_io.fetch.Fetcher._download', lambda self, *args, **kw: downloads.append(args)
+    )
+    folder = dataset_dir('interior.eos.paleos_h2o')
+    assert tmp_path in folder.parents
+    return folder, downloads
+
+
+@pytest.mark.parametrize('text', [None, '', '1e5 300 cut', '1e5 300 997 0 390 1 1 1 1 liquid'])
+def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(caplog, data_folder, text):
+    """Offline without the table, or with a damaged one, the run goes on without a download:
+    1 warning names the command that gets the table. A run without condensed water does not
+    look for the table."""
+    folder, downloads = data_folder
     if text is not None:
-        path = dataset_dir('interior.eos.paleos_h2o') / wl.WATER_TABLE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-        monkeypatch.setattr('zalmoxis.eos.interpolation.require_eos_file', lambda path: None)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / wl.WATER_TABLE).write_text(text)
     warned = set()
     with caplog.at_level(logging.WARNING, logger=WATER_LOG):
         dry = solved_row(0)
@@ -231,6 +349,23 @@ def test_a_table_that_cannot_be_read_gives_1_warning_and_no_split(
             assert row['water_state'] == wl.NOT_EVALUATED
     assert len(caplog.records) == 1
     assert 'fwl-io fetch --key interior.eos.paleos_h2o' in caplog.text
+    assert downloads == []
+
+
+@pytest.mark.parametrize('error', [KeyError, RuntimeError, MemoryError, OSError, ValueError])
+def test_a_failed_fetch_is_tried_once_and_does_not_stop_the_run(caplog, error):
+    """Every failure to get the table costs the report only: 1 warning, 1 try for the run."""
+    warned = set()
+    with (
+        patch('proteus.data.fetch_dataset_file', side_effect=error('no table')) as fetch,
+        caplog.at_level(logging.WARNING, logger=WATER_LOG),
+    ):
+        for _ in range(3):
+            row = solved_row(120)
+            wl.report_water_layer(config(offline=False), row, warned)
+            assert row['water_state'] == wl.NOT_EVALUATED
+    assert fetch.call_count == 1
+    assert len(caplog.records) == 1 and 'no table' in caplog.text
 
 
 @pytest.mark.parametrize('offline', [True, False])
@@ -238,13 +373,16 @@ def test_the_table_is_fetched_only_online(offline, tmp_path):
     """An offline run reads the table in place; an online run asks fwl-io for the file first.
     Both do this once: fwl-io hashes the 240 MB on each call, 0.4 s for each row with water."""
     warned = set()
+    path = tmp_path / 'paleos_water_eos_table_pt.dat'
+    path.write_text('')
     with (
-        patch('proteus.data.fetch_dataset_file') as fetch,
+        patch('proteus.data.fetch_dataset_file', return_value=path) as fetch,
         patch('proteus.data.dataset_dir', return_value=tmp_path),
+        patch('zalmoxis.eos.registry_guard.verify_digest'),
         patch.object(wl, 'read_water_table', return_value='table') as read,
     ):
         assert [wl._load_table(offline, warned) for _ in range(3)] == ['table'] * 3
-    read.assert_called_once_with(str(tmp_path / 'paleos_water_eos_table_pt.dat'))
+    read.assert_called_once_with(str(path))
     calls = [call.args for call in fetch.call_args_list]
     assert calls == ([] if offline else [('interior.eos.paleos_h2o', wl.WATER_TABLE)])
 
