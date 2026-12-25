@@ -683,7 +683,7 @@ runs:
               # which would otherwise resurface as an AttributeError or a non-
               # converging solve in the slow tests.
               rc=0
-              git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1 || rc=$?
+              git ls-remote --exit-code --heads "$url" "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
               if [ "$rc" -eq 0 ]; then
                 echo "$name has a matching '$branch' branch; installing it editable to shadow the PyPI release."
                 bash $script --force
