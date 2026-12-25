@@ -9,8 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     Agni,
@@ -22,6 +20,9 @@ from proteus.config._atmos_clim import (
     valid_surface_skin,
 )
 from proteus.utils.data import SPECTRAL_FILE_FOLDERS
+
+hypothesis = pytest.importorskip('hypothesis')
+st = hypothesis.strategies
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -444,21 +445,19 @@ def test_valid_agni_warns_when_eq_chemistry_makes_load_all_opacities_false_moot(
 
 
 def test_moist_convection_is_off_unless_asked_for():
-    """Both options are off by default, in the class and in `input/all_options.toml`, and a
-    TOML integer is a valid mixing coefficient. 'none' means that convection never stops."""
-    from proteus.config import read_config_object
+    """Both options are off by default, `input/all_options.toml` states them, and a TOML integer
+    is a valid mixing coefficient. 'none' means that convection never stops."""
+    import tomllib
 
-    root = Path(__file__).parents[2]
-    for agni in (
-        Agni(),
-        read_config_object(root / 'input' / 'all_options.toml').atmos_clim.agni,
-    ):
-        assert agni.convection_moist is False
-        assert agni.convection_kstop is None
+    text = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
+    stated = tomllib.loads(text)['atmos_clim']['agni']
+    assert (stated['convection_moist'], stated['convection_kstop']) == (False, 'none')
+    agni = Agni()
+    assert agni.convection_moist is False
+    assert agni.convection_kstop is None
     agni = Agni(convection_moist=True, convection_kstop=1)
     assert type(agni.convection_kstop) is float
     assert agni.convection_kstop == pytest.approx(1.0)
-    assert Agni(convection_moist=True, convection_kstop='none').convection_kstop is None
 
 
 @pytest.mark.parametrize('zero', [0, 0.0, -0.0])
@@ -471,7 +470,8 @@ def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
     assert smallest.convection_kstop == pytest.approx(1e-8)
 
 
-@given(
+@hypothesis.settings(derandomize=True, deadline=None)
+@hypothesis.given(
     value=st.one_of(
         st.floats(),
         st.integers(),
@@ -480,12 +480,18 @@ def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
         st.lists(st.floats(), max_size=2),
     )
 )
+@hypothesis.example(value=1e-8)
+@hypothesis.example(value=0.999e-8)
+@hypothesis.example(value=1e8)
+@hypothesis.example(value=1.001e8)
+@hypothesis.example(value=-0.03)
+@hypothesis.example(value='none')
 def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
     """Any other value than 'none' and a number from 1e-8 to 1e8 m2/s stops the config load."""
     number = isinstance(value, (int, float)) and not isinstance(value, bool)
     if value == 'none' or (number and 1e-8 <= value <= 1e8):
         kept = Agni(convection_moist=True, convection_kstop=value).convection_kstop
-        assert kept is None if value == 'none' else kept == value
+        assert kept == (None if value == 'none' else value)
     else:
         with pytest.raises(ValueError, match='convection_kstop'):
             Agni(convection_moist=True, convection_kstop=value)
@@ -498,24 +504,30 @@ def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
         ({'rainout': False}, 'rainout = true'),
         ({'convection': False}, 'convection = true'),
         ({'mlt_criterion': 'l'}, 'mlt_criterion = "s"'),
-        ({'convection_moist': 1}, 'true or false'),
     ],
-    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux', 'not_a_boolean'],
+    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux'],
 )
 def test_moist_convection_refuses_options_that_agni_cannot_combine(conflict, message):
     """Moist convection holds the heat of condensation, so `latent_heat` would count it twice. It
-    also needs rain, convection and the Schwarzschild criterion. Off, it asks for nothing."""
+    also needs rain, convection and the Schwarzschild criterion. Off, or with another atmosphere
+    module, the same options load."""
+    moist = Agni(convection_moist=True, **conflict)
     with pytest.raises(ValueError, match=re.escape(message)):
-        Agni(**{'convection_moist': True, **conflict})
-    conflict.pop('convection_moist', None)
-    assert Agni(**conflict).convection_moist is False
+        AtmosClim(module='agni', agni=moist)
+    assert AtmosClim(module='janus', agni=moist).agni is moist
+    assert AtmosClim(module='agni', agni=Agni(**conflict)).agni.convection_moist is False
 
 
 def test_mixing_coefficient_needs_moist_convection():
-    """Without moist convection AGNI does not look for heavy vapour, so a coefficient has no use."""
+    """Without moist convection AGNI does not look for heavy vapour, so a coefficient has no use.
+    A grid can set the 2 options in any order, as only the complete config is checked."""
+    agni = Agni(convection_kstop=0.03)
     with pytest.raises(ValueError, match='convection_kstop.*convection_moist = true'):
-        Agni(convection_kstop=0.03)
-    assert Agni(convection_kstop='none').convection_moist is False
+        AtmosClim(module='agni', agni=agni)
+    agni.convection_moist = True
+    assert AtmosClim(module='agni', agni=agni).agni.convection_kstop == pytest.approx(0.03)
+    with pytest.raises(ValueError, match='convection_moist'):
+        Agni(convection_moist=1)
 
 
 # ============================================================================
@@ -703,8 +715,6 @@ def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
 
 
-hypothesis = pytest.importorskip('hypothesis')
-st = hypothesis.strategies
 _SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
 
 

@@ -851,49 +851,6 @@ def test_init_agni_atmos_forwards_load_all_opacities(
         assert ('block 19' in str(excinfo.value)) is hinted, source
 
 
-@pytest.mark.parametrize(
-    ('moist', 'kstop', 'expected'),
-    [
-        (False, None, {}),
-        (True, None, {'mlt_moist': True}),
-        (True, 0.03, {'mlt_moist': True, 'mlt_kstop': 0.03}),
-    ],
-    ids=['dry', 'moist_never_stops', 'moist_with_weak_mixing'],
-)
-def test_init_agni_atmos_passes_moist_convection_only_when_it_is_on(
-    monkeypatch, tmp_path, moist, kstop, expected
-):
-    """`setup_b` gets the 2 keywords of moist convection only from a config that asks for it, so
-    an AGNI without them still runs the default. No coefficient means that AGNI's own default
-    holds, with which convection never stops."""
-    fake_agni = _FakeAGNI()
-    fake_jl = SimpleNamespace(
-        AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
-    )
-    output_dir = tmp_path / 'out'
-    (output_dir / 'data').mkdir(parents=True)
-    dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
-    config = _build_greygas_config()
-    config.atmos_clim.agni.convection_moist = moist
-    config.atmos_clim.agni.convection_kstop = kstop
-    hf_row = dict(
-        F_ins=1000.0, albedo_pl=0.2, T_surf=900.0, gravity=9.8, R_int=6.4e6, P_surf=1.0
-    )
-    hf_row.update(axial_period=86400.0, longitude=0.0, latitude=0.0, hill_radius=6.4e8)
-    hf_row.update(boundary_layer_thickness=0.01, boundary_layer_conductivity=2.0)
-    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
-    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
-    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
-    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
-
-    init_agni_atmos(dirs, config, hf_row, _NO_STAR)
-
-    passed = {k: v for k, v in fake_agni.last_setup_kwargs.items() if k.startswith('mlt_')}
-    assert passed.pop('mlt_criterion') == 'a'
-    assert passed == expected
-    assert type(passed.get('mlt_moist', True)) is bool
-
-
 @pytest.mark.unit
 @pytest.mark.parametrize('aerosols', [True, False])
 def test_init_agni_atmos_warns_about_no_aerosols_only_when_they_are_on(
@@ -1019,6 +976,33 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
         base_sf=base_sf,
         sflux=sflux,
     )
+
+
+@pytest.mark.parametrize(
+    ('moist', 'kstop', 'expected'),
+    [
+        (False, None, {}),
+        (True, None, {'mlt_moist': True, 'mlt_kstop': float('inf')}),
+        (True, 0.03, {'mlt_moist': True, 'mlt_kstop': 0.03}),
+    ],
+    ids=['dry', 'moist_never_stops', 'moist_with_weak_mixing'],
+)
+def test_init_agni_atmos_passes_moist_convection_only_when_it_is_on(
+    monkeypatch, tmp_path, moist, kstop, expected
+):
+    """`setup_b` gets the 2 keywords of moist convection only from a config that asks for it, so
+    an AGNI without them still runs the default. No coefficient is passed as infinity, with
+    which convection never stops, whatever AGNI's own default is."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    ctx.config.atmos_clim.agni.convection_moist = moist
+    ctx.config.atmos_clim.agni.convection_kstop = kstop
+
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+
+    kwargs = ctx.fake_agni.last_setup_kwargs
+    passed = {k: v for k, v in kwargs.items() if k.startswith('mlt_')}
+    assert passed == {'mlt_criterion': 'a', **expected}
+    assert [type(passed[k]) for k in expected] == [bool, float][: len(expected)]
 
 
 @pytest.mark.parametrize(
