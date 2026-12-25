@@ -92,6 +92,7 @@ def _threshold(P_ice):
         pytest.param(3.0e8, 255.074278, wl.OCEAN, id='coldest-liquid-beside-ice-III'),
         pytest.param(1.5e8, 255.0, wl.ICE_UNDER_GAS, id='ice-Ih-under-1.5-kbar'),
         pytest.param(3.0e8, 250.0, wl.ICE_UNDER_GAS, id='ice-III'),
+        pytest.param(3.54e8, 250.0, wl.ICE_UNDER_GAS, id='edge-of-ice-III-to-the-line'),
         pytest.param(3.6e8, 255.0, wl.ICE_UNDER_GAS, id='ice-V'),
     ],
 )
@@ -293,6 +294,14 @@ def test_condensed_water_is_at_most_the_water_outside_the_interior():
     gas = row['P_surf'] - 1e-5 * G * (40 * OCEAN / area + 0.25e6)
     assert row['P_gas'] == pytest.approx(gas, rel=1e-9)
     assert row['P_gas'] > 2000.0  # 100 bar with the excess taken off
+
+
+def test_condensate_heavier_than_the_surface_pressure_leaves_no_gas():
+    """P_surf of the row can be below the weight of its condensate. The gas then has the
+    pressure 0, not a negative one, and the water is split all the same."""
+    row = _report(solved_row(120) | {'P_surf': 10.0})
+    assert row['P_gas'] == 0.0
+    assert row['water_state'] == wl.ICE_BELOW_OCEAN
 
 
 @pytest.mark.parametrize('key', ['CO2_ocean', 'CO2_kg_atm'])
