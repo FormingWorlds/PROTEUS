@@ -25,6 +25,7 @@ from proteus.config import (
     UnknownConfigKeyError,
     find_key_problems,
     format_orphan_message,
+    none_warning,
     read_config,
     read_config_object,
     structure_config,
@@ -199,6 +200,9 @@ _STRUCT_REF_KEYS = ('struct_ref_time', 'struct_ref_T_magma', 'struct_ref_Phi')
 
 
 class Proteus:
+    # Warning on settings that the config file gives as "none", logged when a run starts
+    none_warning = ''
+
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
         # collected here but reported further down: resolving the output
@@ -266,6 +270,8 @@ class Proteus:
         if orphan_error:
             UpdateStatusfile(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
+        if raw is not None:
+            self.none_warning = none_warning(raw, self.config, config_path)
 
         # Helpfile variables for the current iteration
         self.hf_row = None
@@ -895,6 +901,8 @@ class Proteus:
 
         # Print module configuration
         print_module_configuration(self.directories, self.config, self.config_path)
+        if self.none_warning:
+            log.warning(self.none_warning)
 
         # Ensure that submodules are on the correct versions
         validate_module_versions(self.directories, self.config)
@@ -969,7 +977,12 @@ class Proteus:
         record = functools.partial(
             self.config.write,
             os.path.join(self.directories['output'], 'init_coupler.toml'),
-            overrides={**step_cap_overrides, **resume_laws.RECORD_OVERRIDES, **loaded},
+            overrides={
+                **self.config.linked_defaults(),
+                **step_cap_overrides,
+                **resume_laws.RECORD_OVERRIDES,
+                **loaded,
+            },
         )
         if not self.config.params.resume:
             record()
