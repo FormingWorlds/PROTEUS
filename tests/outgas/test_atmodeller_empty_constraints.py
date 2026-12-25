@@ -403,6 +403,7 @@ _BAND = 0.5 * (1.0 + RETURN_FACTOR)  # a mass between the 2 thresholds, over the
         (1.0, _BAND, True),
         (1.0, 1.0, False),
         (0.0, _BAND, False),
+        (0.0, RETURN_FACTOR, False),
         (0.0, RETURN_FACTOR * 1.001, True),
     ],
 )
@@ -414,6 +415,7 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
     row = make_row(2200.0, H=1e12, N=share * _THRESH, O=5e7) | {
         'N2_bar': last_bar,
         'H2_bar': 1.0,
+        'M_atm': 1e12,
     }
     model = FakeModel()
     _, k_spy = run(make_config(source), row, model)
@@ -423,35 +425,36 @@ def test_an_element_that_the_last_row_left_out_returns_above_a_higher_mass(
     assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
 
 
-@pytest.mark.parametrize('share', [_BAND, RETURN_FACTOR])
-@pytest.mark.parametrize('he', [0.0, 1.0e12])
+@pytest.mark.parametrize('share', [1.0, _BAND, RETURN_FACTOR])
+@pytest.mark.parametrize('he', [0.0, 10.0, _THRESH, 1.0e12])
 @pytest.mark.parametrize(
     ('source', 'element'),
     [('from_O_budget', 'H'), ('from_O_budget', 'O'), ('user_constant', 'H')],
 )
 def test_an_empty_atmosphere_is_refilled_at_the_threshold_itself(source, element, share, he):
-    """A remelt gives a desiccated planet a mass between the 2 thresholds, or at the higher
-    one. The desiccation check calls it a planet with volatiles, so without a noble gas the solve
-    takes the element: escape could never reach it otherwise. Beside He it stays in the melt."""
-    row = make_row(2200.0, He=he) | {f'{element}_kg_total': share * _THRESH, 'O_kg_total': 5e7}
-    if element == 'O':
-        row['O_kg_total'] = share * _THRESH
+    """A remelt gives a planet with at most He in its atmosphere a mass at the threshold, between
+    the 2 thresholds, or at the higher one. Escape takes nothing from an atmosphere at or below the
+    threshold, so there the solve takes each mass above the threshold, as the desiccation check
+    counts it. Beside more He the element stays in the melt."""
+    row = make_row(2200.0, He=he) | {'O_kg_total': 5e7, 'M_atm': he}
+    row[f'{element}_kg_total'] = share * _THRESH
     model = FakeModel()
     _, k_spy = run(make_config(source), row, model)
-    trace = {'O'} if source == 'from_O_budget' else set()
-    assert model.solves == (0 if he and trace else 1)
-    if he and trace:
+    budget, taken = source == 'from_O_budget', share > 1.0 and he <= _THRESH
+    assert model.solves == (taken or not budget)
+    if model.solves:
+        expected = ({element} if taken else set()) | ({'He'} if he else set())
+        expected |= {'O'} if budget else set()
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == expected
+    elif he:
         assert row[f'{element}_kg_liquid'] == row[f'{element}_kg_total'] == share * _THRESH
-    else:
-        assert set(k_spy.call_args.kwargs['mass_constraints']) == (
-            {'He'} if he else {element} | trace
-        )
 
 
 def test_the_init_stage_has_one_threshold():
     """The init stage solves the same start state again: a mass above the threshold takes part,
     whatever the row held before. After the init stage the same row leaves the element out."""
-    row = make_row(2200.0, H=1e12, N=_BAND * _THRESH) | {'N2_bar': 0.0, 'H2_bar': 1.0}
+    row = make_row(2200.0, H=1e12, N=_BAND * _THRESH)
+    row |= {'N2_bar': 0.0, 'H2_bar': 1.0, 'M_atm': 1e12}
     _, k_spy = run(make_config(), dict(row), FakeModel(), initial=True)
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'N'}
     _, k_spy = run(make_config(), dict(row), FakeModel())

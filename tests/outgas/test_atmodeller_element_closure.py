@@ -78,7 +78,7 @@ def _row(seen, trapped, held=0.0, phi=0.7, there='HCNSO'):
         row[f'{e}_kg_solid'] = row[f'{e}_kg_trapped'] = solid
         row[f'{e}_kg_total'] = kg + solid + cd
     row.update(C_kg_condensed=held, C_cd_kg=held, fO2_shift_IW_derived=0.0)
-    row['M_atm'] = sum(seen.values())
+    row['M_atm'] = sum(kg for e, kg in seen.items() if e in there or e in noble_gases)
     row.update({f'{_OWN_GAS[e]}_bar': 1.0 for e in there})
     return row
 
@@ -195,6 +195,10 @@ _SEEN = st.one_of(
     drawn=dict.fromkeys('CNSO', 0.0) | {'H': THRESH_KG + 2.0},
     he=0.0, trapped=3.0e16, held=0.0, phi=0.4, source='user_constant', there=set('HO'),
 )  # fmt: skip
+@example(  # H between the 2 thresholds comes to an atmosphere of a little He
+    drawn=dict.fromkeys('CNS', 0.0) | {'H': THRESH_KG * 1.01, 'O': 2.0e15},
+    he=1.0e12, trapped=0.0, held=0.0, phi=0.4, source='from_O_budget', there=set(),
+)  # fmt: skip
 @given(
     drawn=st.fixed_dictionaries({e: _SEEN for e in 'HCNSO'}),
     he=st.sampled_from([0.0, 1.0e12]),
@@ -208,8 +212,9 @@ def test_every_element_closes_on_both_sides_of_the_threshold(
     drawn, he, trapped, held, phi, source, there
 ):
     """Every total is gas plus melt plus solid plus condensed mass. An element that the solve
-    sees at or below its threshold, the higher one if the last solve left it out, is in the
-    melt, also at a melt fraction of 0; one above it is where the solve puts it. O below it is solved beside H, C, N or S."""
+    sees at or below its threshold, the higher one if the last solve left it out beside an
+    atmosphere above the threshold, is in the melt, also at a melt fraction of 0; one above it is
+    where the solve puts it. O below it is solved beside H, C, N or S."""
     budget = source == 'from_O_budget'
     config = _config(source, hold=held > 0.0)
     row = _row(drawn | {'He': he}, trapped, held, phi, there)
@@ -217,9 +222,8 @@ def test_every_element_closes_on_both_sides_of_the_threshold(
     # What the solve sees of each total, with its round-off.
     seen = {e: totals[e] - (held if e == 'C' else 0.0) - trapped for e in 'HCNSO'}
     there = there | ({'O'} if 'C' in there else set())
-    least = {e: THRESH_KG if e in there else RETURN_KG for e in seen}
-    if not he and all(seen[e] <= least[e] for e in ('HCNSO' if budget else 'HCNS')):
-        least = dict.fromkeys(seen, THRESH_KG)  # no gas is left to hold the threshold up
+    thin = row['M_atm'] <= THRESH_KG
+    least = {e: THRESH_KG if thin or e in there else RETURN_KG for e in seen}
     mass = {e: kg for e, kg in seen.items() if e != 'O' and kg > least[e]}
     if budget and seen['O'] > (1.0e6 if mass else least['O']):
         mass['O'] = seen['O']

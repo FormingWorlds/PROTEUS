@@ -20,6 +20,7 @@ import pytest
 
 pytest.importorskip('calliope')
 
+from proteus.escape.common import mass_threshold
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.common import RETURN_FACTOR
 from proteus.utils.constants import element_list, noble_gases, vol_list
@@ -290,6 +291,27 @@ def test_a_return_step_leaves_out_the_gases_without_their_elements():
     assert back['N2_bar'] > 0.0 and back['NH3_bar'] > 0.0
     bars = {f'{s}_bar': row[f'{s}_bar'] for s in vol_list}
     assert {k: back[k] for k in bars} == pytest.approx(bars, rel=1e-6, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+def test_an_empty_planet_is_refilled_with_h2_beside_its_steam():
+    """H at 1.01 times the mass threshold reaches a planet without an atmosphere. It is above
+    the limit of the desiccation check, so each solve holds H2 at the H2/H2O ratio that a cold
+    start has at IW-2, where H2 is the larger."""
+    config = _cold_start_config()
+    config.outgas.fO2_shift_IW, config.params.stop.escape.p_stop = -2.0, 1.0e-3
+    row = dict(_surface_pressure_hf_row(), R_int=6.284777e6, gravity=10.09, M_atm=0.0)
+    row |= {f'{e}_kg_total': 0.0 for e in element_list} | {f'{s}_bar': 0.0 for s in vol_list}
+    row['H_kg_total'] = 1.01 * mass_threshold(config, row)
+    cold = dict(row)
+    calc_surface_pressures({'output': '/tmp/test'}, config, cold)
+    assert cold['H2_bar'] > cold['H2O_bar'] > 0.0
+    row['Time'] = 1.0e4
+    for _ in range(3):
+        calc_surface_pressures({'output': '/tmp/test'}, config, row)
+        row['M_atm'] = sum(row[f'{s}_kg_atm'] for s in vol_list)
+        ratio = row['H2_bar'] / row['H2O_bar']
+        assert ratio == pytest.approx(cold['H2_bar'] / cold['H2O_bar'], rel=1e-6)
 
 
 @pytest.mark.physics_invariant

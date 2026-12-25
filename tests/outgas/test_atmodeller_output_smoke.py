@@ -123,6 +123,17 @@ def test_empty_constraints_user_constant_solves_o2_only():
     assert hf_row['O_kg_total'] == pytest.approx(hf_row['O_kg_atm'], rel=1e-12)
 
 
+def _nitrogen_steps(config, row, n):
+    """N in the gas [kg] after each of ``n`` solves of ``row`` at constant element totals."""
+    gas = []
+    for _ in range(n):
+        wrapper.calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+        row['M_atm'] = sum(row[f'{s}_kg_atm'] for s in vol_list)
+        gas.append(row['N_kg_atm'])
+        assert row['N_kg_atm'] + row['N_kg_liquid'] == pytest.approx(row['N_kg_total'])
+    return gas
+
+
 @pytest.mark.physics_invariant
 def test_nitrogen_near_the_moving_threshold_does_not_alternate():
     """1.0005e15 kg of N beside 1e18 kg of O raises the mass threshold by 0.1 %, to above the N
@@ -132,21 +143,29 @@ def test_nitrogen_near_the_moving_threshold_does_not_alternate():
     config.outgas.mass_thresh, config.params.stop.escape.p_stop = 1.0e16, 1.0e-3
     row = make_row(T=2100.0, phi=0.3, O=1.0e18, N=1.0005e15) | {'M_atm': 1.0e18}
     row |= {'O2_bar': 1.0, 'N2_bar': 1.0}
-
-    def steps(n):
-        gas = []
-        for _ in range(n):
-            wrapper.calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
-            row['M_atm'] = sum(row[f'{s}_kg_atm'] for s in vol_list)
-            gas.append(row['N_kg_atm'])
-            assert row['N_kg_atm'] + row['N_kg_liquid'] == pytest.approx(row['N_kg_total'])
-        return gas
-
-    first, *later = steps(5)
+    first, *later = _nitrogen_steps(config, row, 5)
     assert first == pytest.approx(1.0005e15, rel=1e-3)
     assert later == [0.0] * 4
     threshold = 1.0e-3 * row['M_atm']
     row['N_kg_total'] = 0.999 * RETURN_FACTOR * threshold
-    assert steps(1) == [0.0]
+    assert _nitrogen_steps(config, row, 1) == [0.0]
     row['N_kg_total'] = 1.001 * RETURN_FACTOR * threshold
-    assert min(steps(3)) > 0.9e15
+    assert min(_nitrogen_steps(config, row, 3)) > 0.9e15
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_nitrogen_beside_buffered_o2_alone_does_not_alternate(source):
+    """The O2 of a held fO2 sets the mass threshold of an atmosphere without another gas. N at
+    1.0005 times it stays in the melt, although every volatile budget is below its limit; it
+    comes back once it is above ``RETURN_FACTOR`` times the threshold, and stays."""
+    config = make_config(source, shift=4.0)
+    config.outgas.mass_thresh, config.params.stop.escape.p_stop = 1.0e16, 1.0e-3
+    row = make_row(T=2500.0, phi=0.3) | {'fO2_shift_IW_mantle': 4.0}
+    assert _nitrogen_steps(config, row, 1) == [0.0]
+    assert row['M_atm'] == row['O2_kg_atm'] > 1.0e18
+    threshold = 1.0e-3 * row['M_atm']
+    row['N_kg_total'] = 1.0005 * threshold
+    assert _nitrogen_steps(config, row, 6) == [0.0] * 6
+    row['N_kg_total'] = 1.001 * RETURN_FACTOR * threshold
+    assert min(_nitrogen_steps(config, row, 3)) > threshold

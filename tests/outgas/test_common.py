@@ -17,10 +17,12 @@ Testing standards:
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
 
+from proteus.escape.common import mass_threshold
 from proteus.outgas.common import (
     RETURN_FACTOR,
     VOLATILE_ELEMENT_STOICH,
@@ -281,6 +283,58 @@ def test_an_element_returns_above_a_higher_threshold_than_it_leaves(element):
         for bar in (1.0e-300, 5.0, float('nan')):  # an unreadable pressure is no absence
             assert solve_threshold(row | {f'{s}_bar': bar}, element, limit) == limit
         assert solve_threshold(row | {f'{s}_bar': 5.0}, element, limit, skip=(s,)) > limit
+
+
+@pytest.mark.parametrize('element', 'HCNSO')
+def test_the_higher_threshold_needs_an_atmosphere_above_the_threshold(element):
+    """Without a gas of it in the last row, an element returns above the threshold itself up to
+    an atmosphere of that mass, and above ``RETURN_FACTOR`` times it beside a heavier one or an
+    unreadable mass."""
+    limit = 1.0e15  # [kg]
+    for m_atm in (0.0, 10.0, limit):
+        assert solve_threshold({'M_atm': m_atm}, element, limit) == limit
+    for m_atm in (math.nextafter(limit, math.inf), 1.0e18, math.nan):
+        assert solve_threshold({'M_atm': m_atm}, element, limit) == RETURN_FACTOR * limit
+
+
+@pytest.mark.physics_invariant
+def test_an_element_beside_a_fixed_gas_mass_does_not_alternate():
+    """At constant masses, an element that adds up to 23.8 kg of gas per kg is in every solve or in
+    none, from both start states. Beside other gas of at most the threshold it is in the solve
+    exactly when it is above the threshold, as the desiccation check counts it."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=500, deadline=None)
+    @given(
+        other=st.one_of(st.just(0.0), st.floats(1.0, 1.0e20)),
+        share=st.one_of(st.floats(0.9, 1.1), st.floats(0.01, 1.0e4)),
+        r=st.floats(0.0, 23.8),
+        p_stop=st.sampled_from([1.0e-3, 0.1, 3.0]),
+        inside=st.booleans(),
+    )
+    @example(other=2.361518e18, share=1.0005, r=1.0, p_stop=1.0e-3, inside=False)
+    @example(other=10.0, share=1.0125, r=8.94, p_stop=1.0e-3, inside=False)
+    @example(other=4.9e15, share=1.0001, r=23.8, p_stop=1.0e-3, inside=False)
+    def check(other, share, r, p_stop, inside):
+        stop = SimpleNamespace(enabled=True, p_stop=p_stop)
+        config = SimpleNamespace(
+            outgas=SimpleNamespace(mass_thresh=1.0e16),
+            params=SimpleNamespace(stop=SimpleNamespace(escape=stop)),
+        )
+        planet = {'R_int': 6.284777e6, 'gravity': 10.091238}
+        alone = mass_threshold(config, planet | {'M_atm': other})
+        mass, states = share * alone, []
+        for _ in range(6):
+            row = planet | {'M_atm': other + mass * r * inside, 'SO2_bar': float(inside)}
+            inside = mass > solve_threshold(row, 'S', mass_threshold(config, row))
+            states.append(inside)
+        assert len(set(states)) == 1, states
+        if other <= alone:
+            assert states[0] == (mass > alone)
+
+    check()
 
 
 @pytest.mark.physics_invariant

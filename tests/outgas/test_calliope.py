@@ -42,6 +42,7 @@ from proteus.outgas.calliope import (
     construct_options,
     flag_included_volatiles,
 )
+from proteus.outgas.common import RETURN_FACTOR
 from proteus.utils.constants import (
     element_list,
     noble_gases,
@@ -1044,6 +1045,21 @@ def test_a_gas_that_calliope_always_solves_does_not_show_its_element(gas, absent
     target = dict.fromkeys('HCNSO', 1.01e12)
     assert absent_elements(row, target, 1.0e12) == set(absent)
     assert absent_elements(row, target, 1.02e12) == set('HCNS')  # below the threshold itself
+
+
+@pytest.mark.parametrize(
+    ('m_atm', 'factor'),
+    [(0.0, 1.0), (10.0, 1.0), (1.0e12, 1.0), (1.1e12, RETURN_FACTOR)],
+)
+def test_an_element_at_its_limit_is_absent(m_atm, factor):
+    """H, C, N and S at exactly their limit are left out, as atmodeller and the desiccation
+    check do, and take part one float above it. Without a gas in the row the limit is the
+    threshold of 1e12 kg itself, unless the atmosphere is heavier than it."""
+    row = {f'{s}_bar': 0.0 for s in vol_list} | {'M_atm': m_atm}
+    limit = factor * 1.0e12
+    above = np.nextafter(limit, np.inf)
+    assert absent_elements(row, dict.fromkeys('HCNSO', limit), 1.0e12) == set('HCNS')
+    assert absent_elements(row, dict.fromkeys('HCNSO', above), 1.0e12) == set()
 
 
 @pytest.mark.parametrize(('p_stop', 'included'), [(1.0e-3, 1), (3.0, 0)])
