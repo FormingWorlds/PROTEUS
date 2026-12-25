@@ -2189,8 +2189,6 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
         agni=SimpleNamespace(
             psurf_thresh=0.1,  # Less than p_top - INVALID
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',
@@ -2226,8 +2224,6 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
         agni=SimpleNamespace(
             psurf_thresh=5.0,  # Valid: > p_top
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',
@@ -2261,8 +2257,6 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
         agni=SimpleNamespace(
             psurf_thresh=0.1,
             solve_energy=False,  # INVALID for skin surf_state
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',
@@ -2297,8 +2291,6 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
         agni=SimpleNamespace(
             psurf_thresh=0.1,
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=True,  # Requires rainout=True
             rainout=False,  # INVALID
             chemistry='none',
@@ -2334,8 +2326,6 @@ def test_atmos_clim_agni_spectral_group_required():
         agni=SimpleNamespace(
             psurf_thresh=0.1,
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',
@@ -2369,8 +2359,6 @@ def test_atmos_clim_agni_spectral_bands_required():
         agni=SimpleNamespace(
             psurf_thresh=0.1,
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',
@@ -2403,8 +2391,6 @@ def test_atmos_clim_agni_valid_complete_config():
         agni=SimpleNamespace(
             psurf_thresh=0.1,
             solve_energy=True,
-            convection_moist=False,
-            convection_kstop=None,
             latent_heat=False,
             rainout=True,
             chemistry='none',

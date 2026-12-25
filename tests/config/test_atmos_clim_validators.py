@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from proteus.config import read_config, structure_config
 from proteus.config._atmos_clim import (
     Agni,
     AtmosClim,
@@ -46,8 +47,6 @@ def _make_agni_instance(**kwargs):
     agni_defaults = {
         'psurf_thresh': 1.0,
         'solve_energy': True,
-        'convection_moist': False,
-        'convection_kstop': None,
         'latent_heat': False,
         'rainout': True,
         'spectral_file': None,
@@ -447,19 +446,19 @@ def test_valid_agni_warns_when_eq_chemistry_makes_load_all_opacities_false_moot(
 
 
 def test_moist_convection_is_off_unless_asked_for():
-    """Both options are off by default, `input/all_options.toml` states them, and a TOML integer
-    is a valid mixing coefficient. 'none' means that convection never stops."""
-    import tomllib
-
-    text = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
-    stated = tomllib.loads(text)['atmos_clim']['agni']
+    """Both options are off by default, `input/all_options.toml` states them, and a config file
+    can set them. 'none' means that convection never stops, and a TOML integer is a number."""
+    path = Path(__file__).parents[2] / 'input' / 'all_options.toml'
+    raw = read_config(path)
+    stated = raw['atmos_clim']['agni']
     assert (stated['convection_moist'], stated['convection_kstop']) == (False, 'none')
-    agni = Agni()
-    assert agni.convection_moist is False
-    assert agni.convection_kstop is None
-    agni = Agni(convection_moist=True, convection_kstop=1)
-    assert type(agni.convection_kstop) is float
-    assert agni.convection_kstop == pytest.approx(1.0)
+    assert (Agni().convection_moist, Agni().convection_kstop) == (False, None)
+    for value, kept in (('none', None), (1, 1.0), (0.03, 0.03)):
+        stated.update(convection_moist=True, convection_kstop=value)
+        agni = structure_config(raw, path).atmos_clim.agni
+        assert agni.convection_moist is True
+        assert agni.convection_kstop == kept
+        assert type(agni.convection_kstop) is type(kept)
 
 
 @pytest.mark.parametrize('zero', [0, 0.0, -0.0])
@@ -487,6 +486,9 @@ def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
 @hypothesis.example(value=1e8)
 @hypothesis.example(value=1.001e8)
 @hypothesis.example(value=-0.03)
+@hypothesis.example(value=float('nan'))
+@hypothesis.example(value=float('inf'))
+@hypothesis.example(value=float('-inf'))
 @hypothesis.example(value='none')
 def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
     """Any other value than 'none' and a number from 1e-8 to 1e8 m2/s stops the config load."""
@@ -506,8 +508,12 @@ def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
         ({'rainout': False}, 'rainout = true'),
         ({'convection': False}, 'convection = true'),
         ({'mlt_criterion': 'l'}, 'mlt_criterion = "s"'),
+        (
+            {'latent_heat': True, 'mlt_criterion': 'l'},
+            'latent_heat = false and mlt_criterion = "s"',
+        ),
     ],
-    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux'],
+    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux', 'two_conflicts'],
 )
 def test_moist_convection_refuses_options_that_agni_cannot_combine(conflict, message):
     """Moist convection holds the heat of condensation, so `latent_heat` would count it twice. It
