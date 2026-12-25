@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.utils.phys import absorbed_stellar_flux
 from proteus.utils.plot import FADE_DARK_GREY, get_colour, style_neutral
 
 if TYPE_CHECKING:
@@ -30,11 +31,8 @@ def plot_fluxes_global(
     log.info('Plot global fluxes')
 
     F_net = np.array(hf_crop['F_atm'])
-    F_asf = (
-        np.array(hf_crop['F_ins'])
-        * config.orbit.s0_factor
-        * (1.0 - np.array(hf_crop['albedo_pl']))
-        * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
+    F_asf = absorbed_stellar_flux(
+        np.array(hf_crop['F_ins']), np.array(hf_crop['albedo_pl']), config.orbit
     )
     F_olr = np.array(hf_crop['F_olr'])
     F_upw = np.array(hf_crop['F_olr']) + np.array(hf_crop['F_sct'])

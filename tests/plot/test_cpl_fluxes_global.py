@@ -92,6 +92,9 @@ def test_plot_fluxes_global_full_path_plots_seven_flux_components(monkeypatch, t
     assert mock_ax.plot.call_count == 7
     # 1 horizontal line (S-N limit)
     assert mock_ax.axhline.call_count == 1
+    # Absorbed starlight: 1361 W m-2 * 0.375 * cos(48.2 deg) = 340.2 W m-2 at zero albedo
+    asf = next(c for c in mock_ax.plot.call_args_list if c.kwargs['label'] == 'ASF')
+    np.testing.assert_allclose(asf.args[1], 340.18 * (1 - hf['albedo_pl']), rtol=1e-4)
     # Saved once
     assert mock_fig.savefig.call_count == 1
 

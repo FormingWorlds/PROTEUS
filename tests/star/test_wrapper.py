@@ -399,12 +399,12 @@ def test_update_instellation_disabled_when_bol_scale_start_is_none():
     assert hf_row['bol_scale'] == pytest.approx(1.0)
 
 
-# Solar flux [W m-2], Bond albedo and black-body temperature [K] of the NASA
-# planetary fact sheets, https://nssdc.gsfc.nasa.gov/planetary/factsheet/
+# Solar flux [W m-2], Bond albedo and black-body temperature [K] of the NASA planetary
+# fact sheets; docs/Validation/star/wrapper.md gives the version of each sheet.
 FACT_SHEET = {
     'Mercury': (9082.7, 0.068, 439.6),
     'Venus': (2601.3, 0.77, 226.6),
-    'Earth': (1361.0, 0.294, 254.0),
+    'Earth': (1361.0, 0.306, 254.0),
     'Mars': (586.2, 0.250, 209.8),
 }
 
@@ -460,8 +460,12 @@ def test_equilibrium_temperature_of_the_rocky_planets(validation_plot):
         ax.set_xscale('log')
         ax.set_xlabel('Stellar flux times (1 - albedo) [W m$^{-2}$]')
         ax.set_ylabel('$T_\\mathrm{eqm}$ [K]')
-        ax.legend(fontsize=8, loc='upper left')
+        legend = ax.legend(fontsize=8, loc='upper left')
         fig.tight_layout()
+        box = legend.get_window_extent()
+        for line in ax.lines:
+            path = line.get_path().transformed(line.get_transform())
+            assert not path.intersects_bbox(box, filled=False)
         return fig
 
     validation_plot(figure, 'star_wrapper_equilibrium_temperature')

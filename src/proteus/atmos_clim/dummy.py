@@ -10,6 +10,7 @@ from proteus.atmos_clim.common import clip_radius_to_hill, lid_boundary
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.utils.constants import const_R, const_sigma, gas_list
 from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.phys import absorbed_stellar_flux
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -20,15 +21,9 @@ log = logging.getLogger('fwl.' + __name__)
 def _fluxes(config: Config, hf_row: dict, x: float) -> dict:
     """Longwave, shortwave and net flux [W m-2] of the dummy atmosphere at the surface ``x`` [K]."""
     gamma = config.atmos_clim.dummy.gamma
-    albedo_pl = float(hf_row['albedo_pl'])
     albedo_s = config.atmos_clim.surf_greyalbedo
     fl_U_LW = const_sigma * (x - gamma * x) ** 4.0
-    fl_D_SW = (
-        hf_row['F_ins']
-        * (1.0 - albedo_pl)
-        * config.orbit.s0_factor
-        * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
-    )
+    fl_D_SW = absorbed_stellar_flux(hf_row['F_ins'], float(hf_row['albedo_pl']), config.orbit)
     fl_U_SW = fl_D_SW * albedo_s
     fl_D_SW = fl_D_SW * (1.0 - albedo_s)
     fl_N = fl_U_LW + fl_U_SW - fl_D_SW

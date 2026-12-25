@@ -1788,7 +1788,7 @@
           "value": 90
         }
       ],
-      "description": "Characteristic angle of incoming stellar radiation, relative to the zenith [deg].",
+      "description": "Characteristic angle of incoming stellar radiation, relative to the zenith [deg]. The absorbed flux scales with its cosine, so set it together with s0_factor.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -1809,7 +1809,7 @@
           "value": 0
         }
       ],
-      "description": "Scale factor applies to incoming stellar radiation to represent planetary rotation.",
+      "description": "Scale factor for the incoming stellar radiation. s0_factor * cos(zenith_angle) is the share of the stellar flux that the column receives: 1/4 for the mean of the whole planet, as with the defaults.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

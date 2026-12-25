@@ -26,6 +26,7 @@ from proteus.interior_energetics.aragog import read_ncdf
 from proteus.utils.constants import R_earth, vol_list
 from proteus.utils.coupler import read_helpfile_table
 from proteus.utils.helper import format_subyear_time
+from proteus.utils.phys import absorbed_stellar_flux
 from proteus.utils.plot import get_colour, latexify
 
 # Target times for sampling profile [log years]
@@ -96,8 +97,8 @@ def postproc_once(simdir: str, plot: bool = True):
 
     out['flux_surf(W/m2)'] = np.array(hf_all['F_int'])
     out['flux_OLR(W/m2)'] = np.array(hf_all['F_olr'])
-    out['flux_ASR(W/m2)'] = (
-        np.array(hf_all['F_ins']) * config.orbit.s0_factor * (1 - config.atmos_clim.albedo_pl)
+    out['flux_ASR(W/m2)'] = absorbed_stellar_flux(
+        np.array(hf_all['F_ins']), config.atmos_clim.albedo_pl, config.orbit
     )
 
     out['phi(vol_frac)'] = np.array(hf_all['Phi_global_vol'])

@@ -12,6 +12,7 @@ from proteus.star.phoenix import get_phoenix_modern_spectrum
 from proteus.utils.constants import AU, M_sun, R_sun, const_sigma, ergcm2stoWm2
 from proteus.utils.data import RELOCATE_HINT
 from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.phys import absorbed_stellar_flux
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -667,11 +668,11 @@ def update_instellation(hf_row: dict, config: Config, stellar_track=None):
 
 def update_equilibrium_temperature(hf_row: dict, config: Config):
     """
-    Calculate planetary equilibrium temperature.
+    Calculate planetary equilibrium temperature ``T_eqm`` [K].
+
+    It balances the stellar flux that the atmosphere absorbs, ``sigma * T_eqm**4``.
+    The albedo comes from the config, as the first stellar step runs before the
+    atmosphere step has written ``albedo_pl`` to the row.
     """
-
-    # Absorbed stellar flux
-    F_asf = hf_row['F_ins'] * config.orbit.s0_factor * (1 - hf_row['albedo_pl'])
-
-    # Planetary equilibrium temperature
+    F_asf = absorbed_stellar_flux(hf_row['F_ins'], config.atmos_clim.albedo_pl, config.orbit)
     hf_row['T_eqm'] = (F_asf / const_sigma) ** (1.0 / 4.0)

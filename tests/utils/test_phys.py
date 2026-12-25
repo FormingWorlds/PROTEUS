@@ -1,4 +1,4 @@
-"""Unit tests for ``proteus.utils.phys.planck_wav``.
+"""Unit tests for ``proteus.utils.phys``: ``planck_wav`` and ``absorbed_stellar_flux``.
 
 Validates the Planck spectral flux density at standard astrophysical
 temperatures + wavelengths against the closed-form Stefan-Boltzmann /
@@ -12,9 +12,13 @@ Testing standards:
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 import proteus.utils.phys as phys_mod
+from proteus.config._orbit import Orbit
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30), pytest.mark.physics_invariant]
 
@@ -114,3 +118,49 @@ def test_planck_wav_hemispheric_integration_multiplies_by_pi():
     # low); a misplaced cubic-vs-quartic exponent would be many orders
     # of magnitude wrong, so this 10x-wide band still discriminates.
     assert 1e12 < flx1 < 1e13
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(
+    'zenith_angle, s0_factor, share, tol',
+    [
+        (48.19, 0.375, 0.25, 1e-5),  # planet mean, angle weighted by the starlight
+        (54.7356103172, 0.4330127019, 0.25, 1e-9),  # planet mean at arccos(1/sqrt 3)
+        (0.0, 1.0, 1.0, 1e-15),  # point below the star
+        (60.0, 1.0, 0.5, 1e-15),  # day side mean of a planet that keeps 1 face to the star
+    ],
+)
+def test_absorbed_stellar_flux_gives_the_share_of_the_geometry(
+    zenith_angle, s0_factor, share, tol
+):
+    """The absorbed flux over S (1 - A) is the geometric share of the planet that is lit.
+
+    The area of the disk over the area of the sphere is 1/4, over the day side 1/2.
+    Radians in place of degrees, or a sine, miss each share by more than 10 %.
+    """
+    orbit = Orbit(zenith_angle=zenith_angle, s0_factor=s0_factor)
+    absorbed = phys_mod.absorbed_stellar_flux(1361.0, 0.3, orbit)
+    assert absorbed == pytest.approx(1361.0 * 0.7 * share, rel=tol)
+    # Arrays of rows give the same numbers, as the flux plots need.
+    rows = phys_mod.absorbed_stellar_flux(np.array([1361.0, 0.0]), np.array([0.3, 0.9]), orbit)
+    assert rows[0] == absorbed and rows[1] == 0.0
+
+
+@given(
+    F_ins=st.floats(1e-3, 1e8),
+    albedo=st.floats(0.0, 1.0),
+    s0_factor=st.floats(1e-3, 1.0),
+    angles=st.tuples(st.floats(0.0, 89.9), st.floats(0.0, 89.9)),
+)
+def test_absorbed_stellar_flux_stays_between_zero_and_the_incoming_flux(
+    F_ins, albedo, s0_factor, angles
+):
+    """For each valid geometry 0 <= F <= F_ins, and a star lower in the sky heats no more."""
+    high, low = (
+        phys_mod.absorbed_stellar_flux(
+            F_ins, albedo, Orbit(zenith_angle=angle, s0_factor=s0_factor)
+        )
+        for angle in sorted(angles)
+    )
+    assert 0.0 <= low <= high <= F_ins
+    assert (low == 0.0) == (albedo == 1.0)

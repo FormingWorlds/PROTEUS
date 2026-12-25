@@ -8,29 +8,40 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 
 | Test ID | Reference | What is pinned |
 |---|---|---|
-| `test_wrapper::test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form` | Stefan-Boltzmann law: T_eqm = ((1 - A) * S * s0_factor / sigma)^0.25 | Earth-like equilibrium temperature ~254 K at S = 1361 W/m^2, albedo = 0.3, s0_factor = 0.25 |
+| `test_wrapper::test_equilibrium_temperature_of_the_rocky_planets` | NASA planetary fact sheets; law T_eqm = (S (1 - A) / (4 sigma))^0.25 | Black-body temperature of Mercury, Venus, Earth and Mars within 0.1 K at the default geometry, s0_factor = 0.375 and zenith_angle = 48.19 degrees |
 | `test_wrapper::test_flux_weighted_distance_pins_the_orbit_averaged_inverse_square_law` | Analytical limit: the orbital average of the inverse-square law, `<1/r^2> = 1 / (a^2 sqrt(1 - e^2))` | The distance carrying that flux, `a (1 - e^2)^(1/4)`, equal to `0.774597 a` at `e = 0.8` |
 
-## Equilibrium temperature of an Earth-like planet
+## Equilibrium temperature of 4 planets
 
-**Why this check exists.** The equilibrium temperature is the fourth root of an energy balance. A wrong root, for example a cube root or a fifth root, gives a wrong temperature without an error message.
+**Why this check exists.** The equilibrium temperature follows from the share of the starlight that the planet absorbs. Without the cosine of the zenith angle the default geometry gives 0.375 of the stellar flux in place of 0.25, and each planet comes out 10.7 % too hot. A wrong root also gives a wrong temperature without an error message.
 
-**What it tests.** `update_equilibrium_temperature` computes $T_\mathrm{eqm} = ((1 - A)\, S\, f / \sigma)^{1/4}$, with $S$ the stellar flux at the planet, $A$ the albedo of the planet, $f$ the factor `s0_factor` and $\sigma$ the Stefan-Boltzmann constant. At $S$ = 1361 W/m$^2$, $A$ = 0.3 and $f$ = 0.25, the area ratio of the disk that catches the starlight, $\pi R^2$, to the sphere that emits, $4 \pi R^2$, the test expects about 254 K. A cube root would give about 1613 K and a fifth root about 84 K; the test checks that the result is more than 50 K away from both.
+**What it tests.** `update_equilibrium_temperature` computes $T_\mathrm{eqm} = (S\,(1 - A)\,f \cos\theta / \sigma)^{1/4}$, with $S$ the stellar flux at the planet, $A$ the Bond albedo, $f$ the option `s0_factor`, $\theta$ the option `zenith_angle` and $\sigma$ the Stefan-Boltzmann constant. The test runs it for Mercury, Venus, Earth and Mars with the default geometry, $f$ = 0.375 and $\theta$ = 48.19°. [How much starlight the planet absorbs](../../Explanations/model.md#how-much-starlight-the-planet-absorbs) explains the 2 options.
 
-**How we know the right answer.** The value follows from the Stefan-Boltzmann law for a planet in radiative balance. The test checks the closed form to relative 1e-12, with $\sigma$ from the code, and the value 254 K to within 2 K, which catches a $\sigma$ about 2.2 % too small or 4.2 % too large.
+**How we know the right answer.** The NASA planetary fact sheets list the stellar flux, the Bond albedo and the black-body temperature of each planet. That temperature holds for a sphere that absorbs $S (1 - A) \pi R^2$ and emits from $4 \pi R^2$, with $R$ the radius of the planet.
 
-**Why it matters.** `update_stellar_quantities` calls it in the stellar step of the main loop and writes `T_eqm` to the helpfile, the table `runtime_helpfile.csv` with one row of model quantities per time step.
+| Planet | Stellar flux [W m$^{-2}$] | Bond albedo | Black-body temperature [K] | Fact sheet |
+|---|---|---|---|---|
+| Mercury | 9082.7 | 0.068 | 439.6 | [11 January 2024](https://nssdc.gsfc.nasa.gov/planetary/factsheet/mercuryfact.html) |
+| Venus | 2601.3 | 0.77 | 226.6 | [11 January 2024](https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html) |
+| Earth | 1361.0 | 0.306 | 254.0 | [21 December 2021](http://web.archive.org/web/20220524013055/https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html) |
+| Mars | 586.2 | 0.250 | 209.8 | [19 May 2025](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) |
 
-![Equilibrium temperature against stellar flux for albedo 0.3](../../assets/validation/star_wrapper_equilibrium_temperature.svg#only-light){ width="80%" }
-![Equilibrium temperature against stellar flux for albedo 0.3](../../assets/validation/star_wrapper_equilibrium_temperature_dark.svg#only-dark){ width="80%" }
+The Earth sheet of 15 November 2024 lists an albedo of 0.294 with the same 254.0 K. These 2 values do not agree, as 0.294 gives 255.1 K, so the test takes the version of 2021.
 
-**How to read the plot.** The x-axis is the stellar flux at the planet and the y-axis the equilibrium temperature on a log scale. The planet has an albedo of 0.3 and the disk-averaging factor `s0_factor` = 0.25. The line is `update_equilibrium_temperature`, and the squares are the closed form with the 1/4 power (context). The dashed and dotted lines are the cube-root and fifth-root forms that the test rejects. The filled circle is the asserted code value at 1361 W/m$^2$, and the hollow diamond the 254 K pin; the test allows 2 K. A pass means that the circle sits on the line and in the diamond, far from the 2 rejected forms.
+**Why it matters.** `T_eqm` decides whether the atmosphere leaves the planet as a boil-off, and it sets the space temperature of the grey-body surface of the interior modules. The [boil-off wind](https://proteus-framework.org/ZEPHYRUS/) starts when the atmosphere is hot enough for its weight, so a planet that is 10.7 % too hot can lose gas that it holds in fact.
+
+![Equilibrium temperature against the stellar flux times 1 minus the albedo, with 4 planets](../../assets/validation/star_wrapper_equilibrium_temperature.svg#only-light){ width="80%" }
+![Equilibrium temperature against the stellar flux times 1 minus the albedo, with 4 planets](../../assets/validation/star_wrapper_equilibrium_temperature_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the stellar flux times 1 minus the albedo, on a log scale, and the y-axis the equilibrium temperature. The solid line is the code with the default geometry. The hollow marks are the fact-sheet values of the 4 planets, which the test asserts. The dashed line is the form without the cosine, which the test rejects. A pass means that the marks lie on the solid line; the tolerance of 0.1 K is too small to see.
 
 ??? info "Test details"
-    - Reference: Stefan-Boltzmann law, T_eqm = ((1 - A) * S * s0_factor / sigma)^0.25 (analytical limit).
-    - Tolerance: relative 1e-12 against the closed form; absolute 2 K on 254 K; more than 50 K from the cube-root and fifth-root values.
-    - Test id: `tests/star/test_wrapper.py::test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form`
+    - Reference: NASA planetary fact sheets (table above), and the law T_eqm = (S (1 - A) / (4 sigma))^0.25 (analytical limit).
+    - Tolerance: absolute 0.1 K against the fact sheets, which round to 0.1 K; relative 5e-6 against the law, as 48.19 degrees is arccos(2/3) to 2 decimals; more than 20 K from the form without the cosine; more than 50 K from the fifth root.
+    - Test id: `tests/star/test_wrapper.py::test_equilibrium_temperature_of_the_rocky_planets`
     - Command: `pytest -m reference_pinned tests/star/test_wrapper.py --validation-plots`
+
+[Absorbed starlight at the top of the column](../atmos_clim/agni.md#absorbed-starlight-at-the-top-of-the-column) compares the same flux with the one that AGNI absorbs. A unit test, `test_equilibrium_temperature_uses_the_flux_the_dummy_atmosphere_absorbs`, does this for the dummy atmosphere at 3 geometries.
 
 ## Orbit-averaged distance for the stellar flux
 
@@ -54,6 +65,8 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
     - Command: `pytest -m reference_pinned tests/star/test_wrapper.py --validation-plots`
 
 ## Last verified
-2026-09-29
+
+- Equilibrium temperature, 2026-12-25.
+- Orbit-averaged distance, 2026-09-29.
 
 [^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The radius discrepancy in low-mass stars: Single versus binaries](https://doi.org/10.1088/0004-637x/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).

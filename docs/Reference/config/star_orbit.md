@@ -84,8 +84,8 @@ parameter studies where stellar evolution is not relevant.
 | `eccentricity` | float | `0.0` | Initial Eccentricity of the planet's orbit. Must be >= 0 and < 1. |
 | `instellation_method` | str | `"distance"` | Whether to use the semi-major axis ('distance') or instellation flux ('inst') to define the planet's initial orbit. With 'inst' the semi-major axis follows the flux at every step, so a giant impact's semi-major axis change is not applied; its eccentricity change is. Choices: `"distance"`, `"inst"`. |
 | `instellationflux` | float | `1.0` | Instellation flux initially received by the planet in Earth units. Must be > 0. |
-| `zenith_angle` | float | `48.19` | Characteristic angle of incoming stellar radiation, relative to the zenith \[deg\]. Must be >= 0 and < 90. |
-| `s0_factor` | float | `0.375` | Scale factor applies to incoming stellar radiation to represent planetary rotation. Must be > 0. |
+| `zenith_angle` | float | `48.19` | Characteristic angle of incoming stellar radiation, relative to the zenith \[deg\]. The absorbed flux scales with its cosine, so set it together with s0_factor. Must be >= 0 and < 90. |
+| `s0_factor` | float | `0.375` | Scale factor for the incoming stellar radiation. s0_factor * cos(zenith_angle) is the share of the stellar flux that the column receives: 1/4 for the mean of the whole planet, as with the defaults. Must be > 0. |
 | `star_planet_model` | str or none | `none` | Select star-planet orbit module to use. Choices: `none`, `"none"`, `"sp0d"`, `"sp1d"`, `"parameterized"`. |
 | `axial_period` | float or none | `none` | Planet initial day length \[hours\], will use orbital period if value is None. Must be None for sp0d and parameterized, which keep the spin locked to the orbit. |
 | `planet_satellite_model` | str or none | `none` | Select planet-satellite orbit module to use. Choices: `none`, `"none"`, `"ps0d"`, `"ps1d"`, `"ps1d_evec"`. |

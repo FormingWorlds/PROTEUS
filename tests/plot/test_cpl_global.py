@@ -150,6 +150,9 @@ def test_plot_global_writes_log_axes_figure(monkeypatch, tmp_path):
     # Discriminator: every panel had xscale set to 'log' in the logt
     # branch. ax_tl is axes[0,0]; check it received set_xscale('log').
     axes[0, 0].set_xscale.assert_any_call('log')
+    # Absorbed starlight: 1366 W m-2 * 0.7 * 0.375 * cos(48.2 deg)
+    asf = next(c for c in axes[0, 0].plot.call_args_list if c.kwargs.get('label') == 'ASF')
+    np.testing.assert_allclose(asf.args[1], 239.0, rtol=1e-4)
 
 
 def test_plot_global_writes_linear_axes_figure(monkeypatch, tmp_path):
