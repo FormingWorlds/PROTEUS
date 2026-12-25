@@ -5,6 +5,7 @@ the installed PALEOS files, and Aragog reads them with its own table reader.
 
 Invariants checked:
 - the melt temperature that Aragog reads at the exact liquidus is the PALEOS liquidus;
+- the flat liquidus does not fall with pressure, the exact one does;
 - both forms of the curve lie above the solidus at every pressure.
 
 See ``docs/Validation/interior_struct/zalmoxis.md``.
@@ -56,16 +57,15 @@ def test_aragog_reads_the_paleos_liquidus_with_the_exact_curve(
     config.planet.mass_tot = 10.0  # tables up to 1700 GPa
     P = np.geomspace(1e5, 1.6999e12, 20000)
     liquidus = np.array([paleos_liquidus(p) for p in P])
-    error = {}
+    error, S_liq = {}, {}
     for curve in ('exact', 'flat'):
         config.interior_struct.zalmoxis.liquidus_curve = curve
-        (tmp_path / curve / 'data').mkdir(parents=True)
-        eos = EntropyEOS(
-            Path(zmod.generate_spider_tables(config, str(tmp_path / curve))['eos_dir'])
-        )
-        S_liq = eos.liquidus_entropy(P)
-        assert (S_liq > eos.solidus_entropy(P)).all()
-        error[curve] = eos.temperature(P, S_liq) - liquidus
+        eos = EntropyEOS(zmod.generate_spider_tables(config, str(tmp_path / curve))['eos_dir'])
+        S_liq[curve] = eos.liquidus_entropy(P)
+        assert (S_liq[curve] > eos.solidus_entropy(P)).all()
+        error[curve] = eos.temperature(P, S_liq[curve]) - liquidus
+    assert np.diff(S_liq['flat']).min() > -1e-6  # rounding of the interpolation
+    assert S_liq['exact'].max() - S_liq['exact'][-1] > 100.0
     assert np.abs(error['exact']).max() < 5.0
     assert error['flat'][-1] > 1000.0
 
@@ -75,11 +75,12 @@ def test_aragog_reads_the_paleos_liquidus_with_the_exact_curve(
         fig, ax = plt.subplots(figsize=(6.5, 4.4))
         for curve, err in error.items():
             # The largest error of each 200 pressures, at their middle.
-            ax.plot(P[100::200] / 1e9, np.abs(err).reshape(-1, 200).max(axis=1), label=curve)
+            peaks = np.abs(err).reshape(-1, 200).max(axis=1)
+            ax.plot(P[200 // 2 :: 200] / 1e9, peaks, label=curve)
         ax.axhline(5.0, color=plt.rcParams['text.color'], alpha=0.5, lw=0.8, label='limit')
         ax.set(xscale='log', yscale='log', xlabel='Pressure [GPa]')
         ax.set_ylabel('Liquidus error [K]')
-        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.2), ncol=3)
+        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.27), ncol=3)
         fig.tight_layout()
         fig.canvas.draw()  # places the legend
         assert legend.get_window_extent().y1 < ax.xaxis.label.get_window_extent().y0

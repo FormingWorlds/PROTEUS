@@ -1,24 +1,28 @@
 """Tests for the form of the liquidus in the P-S tables (interior_struct/zalmoxis.py).
 
 ``interior_struct.zalmoxis.liquidus_curve`` is ``'flat'`` by default. The key of the tables names
-the curve only for ``'exact'``, so tables with a flat liquidus keep the key they have.
+the curve only for ``'exact'``, so tables with a flat liquidus keep the key they have. A resumed
+run keeps the curve it was started with, because its snapshots hold entropies.
 """
 
 from __future__ import annotations
 
 import inspect
-import logging
+import re
 from unittest.mock import MagicMock
 
 import attrs
 import pytest
 
 from proteus.config._struct import Struct, Zalmoxis
-from tests.interior_struct.test_zalmoxis import _generate_tables_stubbed, _seed_tables
+from proteus.interior_struct.liquidus_curve import run_liquidus_curve, table_liquidus_curve
+from tests.interior_struct.test_zalmoxis import (
+    _generate_tables_stubbed,
+    _resume_stubbed,
+    _seed_tables,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
-
-LOGGER = 'fwl.proteus.interior_struct'
 
 
 def _config(curve):
@@ -26,6 +30,13 @@ def _config(curve):
     config = MagicMock()
     config.interior_struct.zalmoxis.liquidus_curve = curve
     return config
+
+
+def _key(flat_key, curve):
+    """Key of the tables with ``curve`` in place of the flat liquidus of ``flat_key``."""
+    if curve == 'flat':
+        return flat_key
+    return re.sub('(?=_brg=|_gen=)', '_liq=exact', flat_key, count=1)
 
 
 @pytest.fixture(autouse=True)
@@ -60,24 +71,21 @@ def test_config_option_refuses_every_other_value():
             Zalmoxis(liquidus_curve=near)
 
 
-def test_only_the_exact_curve_reaches_the_generators_and_the_key(tmp_path, monkeypatch):
+@pytest.mark.parametrize('phases', [(None, None), ('solid.dat', 'liquid.dat')])
+def test_only_the_exact_curve_reaches_the_generators_and_the_key(tmp_path, monkeypatch, phases):
     """Both generators get ``liquidus_curve='exact'`` and the key names it before the entropy
     and the generator. With the flat curve the calls and the key have no such part."""
     marker = tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt'
-    marker.parent.mkdir(parents=True)
     keys, passed = {}, {}
     for curve in ('flat', 'exact'):
-        _, bounds, tables, _ = _generate_tables_stubbed(
-            tmp_path, monkeypatch, resume=False, config=_config(curve)
+        _, bounds, tables, flat_key = _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=False, config=_config(curve), phases=phases
         )
         keys[curve] = marker.read_text()
         passed[curve] = [mock.call_args.kwargs for mock in (bounds, tables)]
     assert all('liquidus_curve' not in kwargs for kwargs in passed['flat'])
     assert [kwargs['liquidus_curve'] for kwargs in passed['exact']] == ['exact', 'exact']
-    assert '_liq' not in keys['flat']
-    settings, _, rest = keys['exact'].partition('_liq=exact')
-    assert settings + rest == keys['flat']
-    assert rest.startswith(('_brg=', '_gen='))
+    assert keys == {'flat': flat_key, 'exact': _key(flat_key, 'exact')}
 
 
 def test_a_new_run_with_the_other_curve_builds_new_tables(tmp_path, monkeypatch):
@@ -94,22 +102,95 @@ def test_a_new_run_with_the_other_curve_builds_new_tables(tmp_path, monkeypatch)
     assert built == [1, 1, 0, 1]
 
 
-@pytest.mark.parametrize('now, then', [('exact', 'flat'), ('flat', 'exact')])
-def test_a_resumed_run_keeps_the_curve_of_its_tables(tmp_path, monkeypatch, caplog, now, then):
-    """A resume with the other curve in the config keeps the tables and warns of the change."""
-    run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
-    run_eos.mkdir(parents=True)
-    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, config=_config(then))
-    key = (run_eos / '.cache_info.txt').read_text()
-    _seed_tables(run_eos, key)
-    with caplog.at_level(logging.WARNING, logger=LOGGER):
-        _, bounds, *_ = _generate_tables_stubbed(
-            tmp_path, monkeypatch, resume=True, config=_config(now)
-        )
+@pytest.mark.parametrize('held, other', [('flat', 'exact'), ('exact', 'flat')])
+def test_a_resume_keeps_and_records_the_curve_of_its_tables(
+    tmp_path, monkeypatch, caplog, held, other
+):
+    """A resume with the other curve in the config keeps the tables, says so once, and records
+    the curve of the tables in ``init_coupler.toml``."""
+    folder = tmp_path / 'run' / 'data' / 'spider_eos'
+    p, bounds, _ = _resume_stubbed(
+        tmp_path,
+        monkeypatch,
+        lambda key: _seed_tables(folder, _key(key, held)),
+        liquidus_curve=other,
+    )
     bounds.assert_not_called()
-    assert (run_eos / '.cache_info.txt').read_text() == key
-    assert (run_eos / 'liquidus_P-S.dat').read_text() == 'OLD'
-    assert 'ignores the changed settings' in caplog.text
+    assert table_liquidus_curve(p.directories['spider_eos_dir']) == held
+    kept = f'keeps its liquidus: liquidus_curve = {held!r}, not {other!r} of the config'
+    assert caplog.text.count(kept) == 1
+    assert run_liquidus_curve(p.config, str(tmp_path / 'run')) == held
+
+
+@pytest.mark.parametrize('held, other', [('flat', 'exact'), ('exact', 'flat')])
+@pytest.mark.parametrize('shared', [False, True])
+def test_new_tables_after_an_impact_keep_the_curve_of_the_run(
+    tmp_path, monkeypatch, held, other, shared
+):
+    """The tables that a resumed run builds for a larger planet have the curve of its first
+    tables, in the generators and in the key, so the melting curve does not change with the
+    mass. This holds in the folder of the run and in a shared cache."""
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
+    flat_key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)[-1]
+    _seed_tables(run_eos, _key(flat_key, held))
+    for mass in (1.2, 1.5):
+        out, bounds, tables, _ = _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=True, mass_tot=mass, config=_config(other)
+        )
+        for build in (bounds, tables):
+            build.assert_called_once()
+            assert build.call_args.kwargs.get('liquidus_curve', 'flat') == held
+        assert table_liquidus_curve(out['eos_dir']) == held
+        assert (out['eos_dir'] == str(run_eos)) is not shared
+
+
+@pytest.mark.parametrize(
+    'line, expected',
+    [('liquidus_curve = "exact"', 'exact'), ('brg_entropy = "paleos"', 'flat'), (None, 'flat')],
+    ids=['exact', 'record_without_the_field', 'no_record'],
+)
+def test_a_resume_without_tables_reads_the_run_record(tmp_path, line, expected):
+    """A run that lost its tables follows ``init_coupler.toml``; a record without the field is
+    of a version that had only the flat curve."""
+    if line:
+        text = f'[interior_struct.zalmoxis]\n{line}\n'
+        (tmp_path / 'init_coupler.toml').write_text(text)
+    config = _config('flat' if expected == 'exact' else 'exact')
+    config.params.resume = True
+    config.interior_struct.module = 'zalmoxis'
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    assert run_liquidus_curve(config, str(tmp_path)) == expected
+    config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    config.planet.temperature_mode = 'adiabatic'
+    assert run_liquidus_curve(config, str(tmp_path)) != expected  # reads no PALEOS table
+
+
+def test_a_broken_run_record_stops_the_resume(tmp_path):
+    """An unknown curve in ``init_coupler.toml`` stops the resume with the file and the value."""
+    text = 'interior_struct.zalmoxis.liquidus_curve = "Exact"'
+    (tmp_path / 'init_coupler.toml').write_text(text)
+    config = _config('flat')
+    config.params.resume = True
+    config.interior_struct.module = 'zalmoxis'
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    with pytest.raises(RuntimeError, match="liquidus_curve is unknown: .*holds 'Exact'"):
+        run_liquidus_curve(config, str(tmp_path))
+
+
+def test_an_exact_curve_needs_a_zalmoxis_that_writes_it(tmp_path, monkeypatch):
+    """With a Zalmoxis without the option, ``exact`` stops before a table is built and names the
+    update; ``flat`` builds as before."""
+    export = pytest.importorskip('zalmoxis.eos_export')
+    monkeypatch.delattr(export, 'LIQUIDUS_CURVES', raising=False)
+    with pytest.raises(RuntimeError, match="liquidus_curve = 'exact'.*update fwl-zalmoxis"):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, config=_config('exact'))
+    assert not (tmp_path / 'run' / 'data' / 'spider_eos').exists()
+    bounds = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, config=_config('flat')
+    )[1]
+    bounds.assert_called_once()
 
 
 def test_config_options_are_the_ones_of_zalmoxis():

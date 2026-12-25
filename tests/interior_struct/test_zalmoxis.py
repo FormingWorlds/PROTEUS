@@ -4938,11 +4938,17 @@ def _seed_tables(eos_dir, marker):
         (eos_dir / name).write_text('OLD')
 
 
-def _resume_stubbed(tmp_path, monkeypatch, seed=None, brg_entropy=('debye893', 'debye893')):
+def _resume_stubbed(
+    tmp_path,
+    monkeypatch,
+    seed=None,
+    brg_entropy=('debye893', 'debye893'),
+    liquidus_curve='flat',
+):
     """Resume the run in ``tmp_path / 'run'`` with Proteus.start up to its main loop, with
     stubbed table generators; ``seed`` gets the current key first and sets up the tables.
-    ``brg_entropy`` gives the entropy in the run record and in the config.
-    Return the run, the mock of the phase-boundary build and the key."""
+    ``brg_entropy`` gives the entropy in the run record and in the config, ``liquidus_curve``
+    the liquidus in the config. Return the run, the mock of the phase-boundary build and the key."""
     from proteus.interior_struct import brg_entropy as brg
     from tests.test_proteus import _make_proteus_instance, _resume_to_main_loop
 
@@ -4953,6 +4959,7 @@ def _resume_stubbed(tmp_path, monkeypatch, seed=None, brg_entropy=('debye893', '
     (run / 'data').mkdir(parents=True, exist_ok=True)
     p = _make_proteus_instance(run, interior_module='aragog')
     p.config.interior_struct.zalmoxis.brg_entropy = option
+    p.config.interior_struct.zalmoxis.liquidus_curve = liquidus_curve
     with (run / 'init_coupler.toml').open('a') as record:
         record.write(f'\n[interior_struct.zalmoxis]\nbrg_entropy = "{recorded}"\n')
     _, bounds, _, key = _generate_tables_stubbed(
