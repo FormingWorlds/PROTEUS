@@ -496,25 +496,48 @@ def test_failed_trial_of_the_orbit_is_not_a_failed_interior_solve(
 
 
 @pytest.mark.physics_invariant
-def test_orbit_step_after_an_impact_takes_the_response_of_the_molten_mantle(monkeypatch):
+@pytest.mark.parametrize('spin,dt', [(1.5, 300.0), (1.7, 4.0)], ids=['resonance', 'kept'])
+def test_orbit_step_after_an_impact_takes_the_response_of_the_molten_mantle(
+    monkeypatch, spin, dt
+):
     """A giant impact melts the mantle between the interior step and the orbit step. The orbit
     then loses the energy of the new mantle, and the heat owed is the difference from the heat
-    that the old mantle took."""
-    run, molten, solid = (Run(monkeypatch, ocean, 1.5, 0.1) for _ in range(3))
+    that the old mantle took. This holds also where a step without an impact keeps the Love
+    numbers of the last call."""
+    run, molten, solid = (Run(monkeypatch, ocean, spin, 0.1) for _ in range(3))
     after = sampled(lambda sigma: 0.3 * ocean(sigma))
+    monkeypatch.setattr(
+        orbit_mod,
+        'planet_response',
+        lambda _row, _dirs, interior, *_: after if interior.impact_reset else run.loss,
+    )
+    molten.interior.impact_reset = True
     run.interior.write_tides.side_effect = lambda *_: setattr(
         run.interior, 'impact_reset', True
     )
-    responses = [run.loss, after]
-    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: responses.pop(0))
-    power, lost = run.step(300.0)
-    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: after)
-    assert lost == molten.step(300.0)[1]
-    monkeypatch.setattr(orbit_mod, 'planet_response', lambda *_: solid.loss)
-    assert power == solid.step(300.0)[0]
-    taken = power * 300 * secs_per_year
-    assert run.row['tidal_heat_owed'] == pytest.approx(lost - taken, rel=1e-6)
+    call = tidal_power(run.interior.tides, LAYERS) * dt * secs_per_year
+    (power, lost), taken = run.step(dt), run.given
+    assert power == solid.step(dt)[0]
+    assert lost == molten.step(dt)[1]
+    assert taken + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
     assert lost < 0.9 * taken
+    if spin == 1.7:
+        assert lost == pytest.approx(0.3 * call, rel=0.02)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dt,error', [(5.0, 1e-3), (500.0, 0.1)])
+def test_repeated_step_without_a_table_gives_the_energy_of_the_orbit(monkeypatch, dt, error):
+    """When no response can be sampled, the step repeats with the Love numbers of the call. The
+    interior takes the energy that the orbit loses, not the power of the call over the step."""
+    run = Run(monkeypatch, ocean, 1.5, 0.1)
+    run.response.return_value = None
+    call = tidal_power(run.interior.tides, LAYERS)
+    power, lost = run.step(dt)
+    assert run.response.call_count == 2
+    assert run.given + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
+    assert abs(run.row['tidal_heat_owed']) < 1e-9 * lost
+    assert abs(call / power - 1) > error
 
 
 @pytest.mark.physics_invariant
