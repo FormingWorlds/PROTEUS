@@ -20,7 +20,6 @@ import pytest
 
 pytest.importorskip('calliope')
 
-from proteus.outgas import calliope as wrapper
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.utils.constants import noble_gases, vol_list
 from tests.outgas._calliope_helpers import (  # noqa: F401
@@ -263,36 +262,3 @@ def test_a_return_step_leaves_out_the_gases_without_their_elements():
     assert back['N2_bar'] > 0.0 and back['NH3_bar'] > 0.0
     bars = {f'{s}_bar': row[f'{s}_bar'] for s in vol_list}
     assert {k: back[k] for k in bars} == pytest.approx(bars, rel=1e-6, abs=0.0)
-
-
-@pytest.mark.parametrize(
-    ('gone', 'budget', 'warm'),
-    [
-        ([], {}, True),
-        (['H2'], {}, True),
-        (['H2O'], {}, False),
-        (['CO2'], {}, False),
-        (['N2'], {}, False),
-        (['S2'], {}, False),
-        (['N2', 'NH3'], {'N_kg_total': 0.0}, True),
-    ],
-)
-def test_only_a_missing_start_gas_ends_the_warm_start(
-    monkeypatch, tmp_path, gone, budget, warm
-):
-    """CALLIOPE starts from H2O, CO2, N2 and S2. One of them at 0 bar while
-    the planet holds its element needs a cold start."""
-    config = _cold_start_config()
-    row = _surface_pressure_hf_row() | {'Time': 1.0e6}
-    row |= {f'{gas}_kg_total': 0.0 for gas in noble_gases}
-    row |= {f'{s}_bar': 0.0 if s in gone else 10.0 for s in vol_list} | budget
-    guesses = []
-
-    def solver(target, opts, **kwargs):
-        guesses.append(kwargs['p_guess'])
-        raise RuntimeError('stop here')
-
-    monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', solver)
-    with pytest.raises(RuntimeError):
-        calc_surface_pressures({'output': str(tmp_path)}, config, row)
-    assert [g is not None for g in guesses] == [warm]

@@ -445,13 +445,6 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, target, config)
-
-    # CALLIOPE starts from these 4 pressures; one that must rise from 0 bar needs a cold start
-    if p_guess and any(
-        p_guess[s] == 0.0 and _has_elements(s, target, config.outgas.mass_thresh)
-        for s in ('H2O', 'CO2', 'N2', 'S2')
-    ):
-        p_guess = None
     if fO2_source == 'from_O_budget' and p_guess is not None:
         p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])
 
