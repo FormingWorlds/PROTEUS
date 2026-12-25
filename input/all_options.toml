@@ -994,7 +994,7 @@ config_version = "3.4"
         # Processes
         use_vz                = false        # vertical advection at updraft_const
         use_vm_mol            = false        # upwind molecular diffusion; must be false
-        use_condense          = false        # condense every gas the network can
+        use_condense          = false        # condense every gas the network can (needs moldiff_on)
         use_settling          = false        # gravitational settling of condensates
         r_p                   = 5e-3         # condensate particle radius [cm]
 

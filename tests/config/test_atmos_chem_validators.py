@@ -278,12 +278,17 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
     what to change; without VULCAN, or without condensation, the file loads as written."""
     monkeypatch.setitem(sys.modules, 'vulcan', object())  # the package can be absent
     raw = read_config(PROTEUS_ROOT / 'input' / 'minimal.toml')
-    advice = {
+    explained = {
         True: (
             'use_settling',
-            'switch molecular diffusion on, which condensation needs too, or',
+            'VULCAN ignores the settling velocity without molecular diffusion; switch '
+            'molecular diffusion on, which condensation needs too, or settling off',
         ),
-        False: ('use_condense', 'switch molecular diffusion on or condensation off'),
+        False: (
+            'use_condense',
+            'VULCAN condenses no gas without molecular diffusion; switch molecular diffusion '
+            'on or condensation off',
+        ),
     }
     refused = []
     for condense, settling, diffusion in itertools.product((True, False), repeat=3):
@@ -299,10 +304,9 @@ def test_a_config_file_with_condensation_needs_molecular_diffusion(
         except ValueError as err:
             refused.append((condense, settling, diffusion))
             _, reason, _ = str(err).splitlines()  # between the file name and the reference
-            key, change = advice[settling]
-            assert reason.startswith(f'  atmos_chem.vulcan.{key} = true needs')
-            assert 'atmos_chem.moldiff_on = true' in reason
-            assert change in reason
+            key, why = explained[settling]
+            pair = f'atmos_chem.vulcan.{key} = true needs atmos_chem.moldiff_on = true'
+            assert reason == f'  {pair}, because {why}'
         else:
             read = (chem.vulcan.use_condense, chem.vulcan.use_settling, chem.moldiff_on)
             assert read == (condense, settling, diffusion)

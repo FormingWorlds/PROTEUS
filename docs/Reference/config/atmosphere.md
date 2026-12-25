@@ -211,7 +211,7 @@ for when it runs, which snapshots it processes and the files it writes.
 | `photo_on` | bool | `true` | Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry. |
 | `Kzz_on` | bool | `true` | Use Kzz. |
 | `Kzz_const` | float or none | `none` | Constant Kzz value \[cm2/s\]. If 'none', Kzz is read from NetCDF file. |
-| `moldiff_on` | bool | `true` | Use molecular diffusion. Required with `vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles. |
+| `moldiff_on` | bool | `true` | Use molecular diffusion. Required with `atmos_chem.vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles. |
 | `updraft_const` | float | `0.0` | Updraft velocity \[cm/s\]. |
 <!-- END GENERATED: config-table [atmos_chem] -->
 

@@ -11759,7 +11759,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Use molecular diffusion. Required with `vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles.",
+      "description": "Use molecular diffusion. Required with `atmos_chem.vulcan.use_condense`, because without it VULCAN condenses no gas and ignores the settling velocity of the particles.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
