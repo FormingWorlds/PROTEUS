@@ -21,13 +21,15 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
-from proteus.outgas.common import expected_keys
-from proteus.outgas.dummy import _ELEMENT_TO_SPECIES, calc_surface_pressures_dummy
-from proteus.utils.constants import element_list, gas_list
-from proteus.utils.helper import eval_gas_mmw
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.outgas.common import expected_keys  # noqa: E402
+from proteus.outgas.dummy import _ELEMENT_TO_SPECIES, calc_surface_pressures_dummy  # noqa: E402
+from proteus.utils.constants import element_list, gas_list  # noqa: E402
+from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
