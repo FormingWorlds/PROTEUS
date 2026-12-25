@@ -279,19 +279,25 @@ is_own_clone() {
     [ -n "$top" ] && [ "$top" -ef "$dir" ]
 }
 
-# Usage: fetch_movable_clone <clone-dir> <ref>. Fetches origin, and stops the script when a checkout of
-# <ref> would leave local work: modified tracked files, or commits of HEAD on no remote branch and under
-# no tag. A clone at <ref> passes, as it does not move. Call it as a plain command under set -e.
+# Usage: fetch_movable_clone <clone-dir> <ref>. A clone at <ref> passes without a fetch. For any other it
+# fetches origin and stops the script when origin has no <ref>, or when a checkout would leave modified
+# tracked files or commits of HEAD on no remote branch and under no tag. A plain command under set -e.
 fetch_movable_clone() {
-    local dir="$1" ref="$2" qdir head work
+    local dir="$1" ref="$2" qdir work
     qdir=$(printf '%q' "$dir")
     if ! is_own_clone "$dir"; then
         echo "ERROR: $dir is not a git clone of its own; move it away and run this again." >&2
         exit 1
     fi
+    [ "$(git -C "$dir" rev-parse HEAD)" != "$(git -C "$dir" rev-parse --verify --quiet "$ref^{commit}")" ] || return 0
     git -C "$dir" fetch --quiet origin
-    head=$(git -C "$dir" rev-parse HEAD)
-    [ "$head" != "$(git -C "$dir" rev-parse --verify --quiet "$ref^{commit}")" ] || return 0
+    # git checkout also takes the name of a branch that only origin has.
+    if ! git -C "$dir" rev-parse --verify --quiet "$ref^{commit}" >/dev/null &&
+        ! git -C "$dir" rev-parse --verify --quiet "refs/remotes/origin/$ref^{commit}" >/dev/null; then
+        echo "ERROR: $dir stays as it is: its remote $(git -C "$dir" remote get-url origin) has no $ref, which" >&2
+        echo "       PROTEUS expects. Set the remote that has it, or move the folder away; then run this again." >&2
+        exit 1
+    fi
     work=$(git --no-optional-locks -C "$dir" status --porcelain --untracked-files=no)
     work+=$(git -C "$dir" rev-list -n 1 HEAD --not --remotes --tags)
     [ -n "$work" ] || return 0

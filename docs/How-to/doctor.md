@@ -257,13 +257,14 @@ The Obliqua fix replaces the folder with a new clone at the pin, so you run it b
 
 ##### AGNI with work of your own
 
-`tools/get_agni.sh` checks out the pinned commit in the AGNI folder. The script stops and leaves the folder as it is in 3 cases:
+`tools/get_agni.sh` checks out the pinned commit in the AGNI folder. The script stops and leaves the folder as it is in 4 cases:
 
 - AGNI is not at the pin and has modified tracked files.
 - AGNI is not at the pin, and its current commit is on no remote branch and under no tag.
+- AGNI is not at the pin, and its remote does not have the pinned commit. The message names both.
 - The folder is not a git clone of its own.
 
-`bash install.sh`, `proteus update`, `proteus install-all` and `proteus update-all` use this script, so they do not move such a clone either. The script prints the commands that save your work and move the clone. After you run them, start the script or command again. With `--check`, the script only makes these tests.
+`bash install.sh`, `proteus update`, `proteus install-all` and `proteus update-all` use this script, so they do not move such a clone either. For local work, the script prints the commands that save it and move the clone. After you run them, start the script or command again. With `--check`, the script only makes these tests. It needs the network only when AGNI is not at the pin.
 
 ### JSON output
 
