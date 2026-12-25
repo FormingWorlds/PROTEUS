@@ -46,13 +46,15 @@ STALL_MAX_CONFIGURED = 41
 
 
 def _record_matching_separation_laws(config, output, buoyancy='mixture'):
-    """Give a mock config the 'mixture' separation laws, the rheology and the lid off, and its run
-    directory an init_coupler.toml that records ``buoyancy``; return the text of that record."""
+    """Give a mock config the 'mixture' separation laws, the 'exact' core law, the rheology and
+    the lid off, and its run directory an init_coupler.toml that records ``buoyancy``; return
+    the text of that record."""
     aragog = config.interior_energetics.aragog
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
+    aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.mixing_length = 'constant'  # the record holds it too
@@ -2789,6 +2791,49 @@ def test_check_atmosphere_deadlock_reads_the_count_the_wrapper_produces(tmp_path
     carry_converged_levels(atmos_o, dict(converged_row))
     assert atmos_o.levels_stale_iters == 0
     p._check_atmosphere_deadlock()
+
+
+@pytest.mark.parametrize(
+    ('cooling', 'solves', 'message'),
+    [
+        (0.5, STALL_MAX_CONFIGURED, f'{STALL_MAX_CONFIGURED} consecutive solves'),
+        (0.0, 4, '3 consecutive AGNI failures'),
+    ],
+    ids=['interior-cools', 'interior-frozen'],
+)
+def test_an_atmosphere_that_never_converges_ends_with_status_22(
+    tmp_path, cooling, solves, message
+):
+    """A planet at a balanced flux whose atmosphere never converges again runs on past the
+    energy balance stop and ends as an atmosphere error: at the stall cap while the interior
+    cools, or after 3 repeats of a frozen state."""
+    from proteus.atmos_clim.common import Atmos_t
+    from proteus.atmos_clim.wrapper import carry_converged_levels
+    from proteus.utils.terminate import check_termination
+    from tests.utils.test_terminate import _cfg, _handler
+
+    cfg = _cfg()
+    p = _make_deadlock_proteus(tmp_path)
+    p.config, p.atmos_o, p.lockfile = cfg, Atmos_t(), str(tmp_path / 'keepalive')
+    p.loops = {'total': 3, 'total_loops': 1000, 'total_min': 1}
+    (tmp_path / 'keepalive').touch()
+    p.atmos_o.converged = False
+    row = {**_handler(cfg).hf_row, 'F_atm': 0.5, 'atm_converged': -1.0, 'T_magma': 3000.0}
+    with (
+        patch('proteus.proteus.UpdateStatusfile') as error,
+        patch('proteus.utils.terminate.UpdateStatusfile') as stop,
+        pytest.raises(RuntimeError, match=message),
+    ):
+        for n in range(1, STALL_MAX_CONFIGURED + 2):
+            row = {**row, 'T_magma': row['T_magma'] - cooling}
+            p.hf_row = row
+            carry_converged_levels(p.atmos_o, row)
+            p._check_atmosphere_deadlock()
+            p.hf_all = pd.DataFrame([row])
+            assert check_termination(p) is False
+    assert n == solves
+    assert [call.args[1] for call in error.call_args_list] == [22]
+    stop.assert_not_called()
 
 
 @pytest.mark.parametrize(
