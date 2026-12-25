@@ -1,6 +1,6 @@
 # Harmonic range that Obliqua selects by itself for a tide of degree 2, order m
-# FormingWorlds/Obliqua 1cdf0d04d5abf763db076904b0658e6cbff71214, src/Hansen.jl, hansen_modes(e, 2, m; tail_tol = 1e-6)
-# Julia 1.13.2, 2026-12-23. First eccentricity: nextfloat(0.9), then steps of 0.001
+# FormingWorlds/Obliqua 7cc73b28407fe658646616485c7b105e7603661e, src/hansen.jl, hansen_modes(e, 2, m; tail_tol = 1e-6)
+# Julia 1.13.2, 2026-12-25. First eccentricity: nextfloat(0.9), then steps of 0.001
 # For m = 0 Obliqua returns k >= 0 only and counts the mirrored harmonics twice
 eccentricity,m,k_min,k_max
 0.9000000000000001,0,0,277
