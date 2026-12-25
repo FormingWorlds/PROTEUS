@@ -742,7 +742,8 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row = {'Time': 1500.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row.update(T_magma=1800.0, T_surf=0.0)
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
