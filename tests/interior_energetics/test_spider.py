@@ -2455,9 +2455,9 @@ def test_run_spider_names_the_limits_of_both_entropy_tables(tmp_path, solid, mel
     """The lowest and the highest entropy come from both tables, and the error names the limits."""
     dirs, config = _entropy_refusal_env(tmp_path, solid=solid, melt=melt)
     error, _ = _run_spider_with_states(
-        dirs, config, [('120.json', None, [2800.0] * 9 + [-9.0])], ic=1
+        dirs, config, [('120.json', None, [-9.0] + [2800.0] * 9)], ic=1
     )
-    assert 'staggered node 9 at 1.350e+11 Pa has -9.0 J/kg/K' in str(error)
+    assert 'staggered node 0 at 0.000e+00 Pa has -9.0 J/kg/K' in str(error)
     assert '1000.0 to 3000.0 J/kg/K' in str(error)
     assert '500.0 to 5000.0' in str(error)
 

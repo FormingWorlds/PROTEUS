@@ -72,7 +72,7 @@ def test_entropy_limits_hold_for_every_cell_that_gives_the_surface_heat(
     no heat and no time the limits are 1 span on both sides of the start."""
     span = 3000.0
 
-    def state(time, surface_power):
+    def state(time, surface_power, mass):
         fields = {
             'S_b': S_start[:3],
             'S_s': S_start[3:],
@@ -83,7 +83,8 @@ def test_entropy_limits_hold_for_every_cell_that_gives_the_surface_heat(
         data = {name: {'scaling': '1.0', 'values': values} for name, values in fields.items()}
         return {'time_years': 5.0 + time, 'data': data}
 
-    start, end = state(0.0, power[0]), state(years, power[1])
+    # The masses of the end state must not matter
+    start, end = state(0.0, power[0], mass), state(years, power[1], [1.0, 1.0])
     lower, upper = _entropy_limits(0.0, span, end, start)
 
     # Julian year of 3.15576e7 s
