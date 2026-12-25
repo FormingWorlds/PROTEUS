@@ -2501,7 +2501,7 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     try:
         with open(pointer) as f:
             cache_dir = f.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     return cache_dir or None
 

@@ -26,8 +26,6 @@ import numpy as np
 import pytest
 
 from proteus.interior_energetics.common import (
-    _SPIDER_EOS_MELTING_CURVES,
-    _SPIDER_EOS_PHASE_FILES,
     EOS_MASK_FILES,
 )
 from proteus.interior_struct.zalmoxis import (
@@ -4816,7 +4814,23 @@ def _keep_brg_entropy():
 _UNIFIED = object()
 
 
-_PS_FILES = _SPIDER_EOS_MELTING_CURVES + _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILES
+# Written out, so that a file that drops out of the lists of the code fails a test.
+_PS_FILES = (
+    'solidus_P-S.dat',
+    'liquidus_P-S.dat',
+    'temperature_melt.dat',
+    'temperature_solid.dat',
+    'density_melt.dat',
+    'density_solid.dat',
+    'heat_capacity_melt.dat',
+    'heat_capacity_solid.dat',
+    'adiabat_temp_grad_melt.dat',
+    'adiabat_temp_grad_solid.dat',
+    'thermal_exp_melt.dat',
+    'thermal_exp_solid.dat',
+    'valid_mask_solid.dat',
+    'valid_mask_melt.dat',
+)
 
 
 def _write_tables(**kw):
@@ -5557,6 +5571,21 @@ def test_the_pointer_moves_only_to_tables_that_stand(tmp_path, monkeypatch, reco
         assert pointer.read_text() == result['eos_dir']
         pointer.unlink()
         assert not list(pointer.parent.iterdir())  # no part file
+
+
+@pytest.mark.parametrize('text', [b'\xff\xfe', b'', b' \n'])
+def test_a_pointer_without_a_path_counts_as_no_pointer(tmp_path, monkeypatch, text):
+    """A resume with a pointer that holds no text takes the own tables of the run."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    own = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(own, 'KEY')
+    (own.parent / zmod.PS_CACHE_POINTER_NAME).write_bytes(text)
+    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch)
+    bounds.assert_not_called()
+    assert p.directories['spider_eos_dir'] == str(own)
 
 
 def test_a_pointer_that_cannot_be_written_keeps_the_earlier_one(tmp_path, monkeypatch, caplog):
