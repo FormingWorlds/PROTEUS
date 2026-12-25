@@ -1499,10 +1499,10 @@ def test_a_step_to_a_floor_far_below_the_held_mass_passes_the_floor_check(phi):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('s2_atm', [0.0, 1.0e-3])
 def test_held_s2_leaks_to_a_continuous_floor_at_a_vanishing_s2_pressure(s2_atm):
-    """CALLIOPE returns no S2 solubility below 1e-20 bar, which makes the floor
-    jump at that pressure. With no or almost no S2 in the atmosphere, held S2
-    must still leak to its floor on the continued square-root law and end on it,
-    to the round-off of the floor check (1e-12 of the held mass)."""
+    """With no or almost no S2 in the atmosphere, the S2 pressure of a leak step
+    starts below S2_CUTOFF. Held S2 must still leak to its floor on the continued
+    square-root law and end on it, to the round-off of the floor check (1e-12 of
+    the held mass)."""
     atm = {'H2O': 1.0e18, 'CO2': 1.0e18, 'S2': s2_atm}
     row = _eq_row(atm, {'S2': 1.0e11})
     leak_step(_config(solubility=True, tau_leak=1.0e2), row, 1.0e3)
@@ -1514,8 +1514,8 @@ def test_held_s2_leaks_to_a_continuous_floor_at_a_vanishing_s2_pressure(s2_atm):
 @pytest.mark.physics_invariant
 def test_the_s2_fraction_continues_the_square_root_law_below_the_cutoff():
     """At and above S2_CUTOFF the S2 fraction is the CALLIOPE law; below it the
-    same square-root law in the partial pressure, so 100 times less pressure
-    gives 10 times less S2, where CALLIOPE gives 0."""
+    same square-root law in the partial pressure: 100 times less pressure gives
+    10 times less S2, the value of the CALLIOPE law at that pressure."""
     cfg = _config(solubility=True)
     x = {
         p: equilibrium_fractions(
@@ -1529,7 +1529,9 @@ def test_the_s2_fraction_continues_the_square_root_law_below_the_cutoff():
     assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
         0.1 * x[S2_CUTOFF]['S2'], rel=1e-12, abs=0.0
     )
-    assert SolubilityS2()(1e-2 * S2_CUTOFF, T_SEAL, 2.0) == 0.0
+    assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
+        1e-6 * SolubilityS2()(1e-2 * S2_CUTOFF, T_SEAL, 2.0), rel=1e-12, abs=0.0
+    )
 
 
 @pytest.mark.physics_invariant

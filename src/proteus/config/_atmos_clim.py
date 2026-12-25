@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
+import sys
 from typing import Literal, Union
 
 from attrs import define, field
@@ -11,7 +13,7 @@ from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
 from ._interior import _number_as_float
-from ._outgas import _finite_positive
+from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -114,14 +116,55 @@ def check_overlap(instance, attribute, value):
         raise ValueError('Overlap type must be one of ' + str(_overlaps))
 
 
+def _check_agni_pressure_grid(top: float, levels: int, limit: float):
+    """Check that the AGNI grid fits between p_top and psurf_thresh.
+
+    Parameters
+    ----------
+    top : float
+        ``p_top``, pressure at the top of the grid [bar]
+    levels : int
+        ``num_levels``, number of layers
+    limit : float
+        ``agni.psurf_thresh``, lowest surface pressure of a full column [bar]
+
+    Raises
+    ------
+    ValueError
+        If ``p_top``, ``num_levels`` or ``agni.psurf_thresh`` is invalid or the grid does not
+        fit.
+    """
+    # AGNI places the first centre 0.1 of a log step below the top. Each centre
+    # and its adjacent edges need a pressure ratio of at least 1.0001.
+    if not math.isfinite(top) or top <= 0 or levels < 15:
+        raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
+    if limit <= 0:
+        raise ValueError(f'AGNI needs agni.psurf_thresh above 0 bar and p_top, got {limit:g}')
+    log_top, log_gap = math.log10(top), math.log10(1.0001)
+    # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
+    span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
+    min_from_first_centre = (log_top + 5 + span) / 0.9999 - 5
+    min_from_spacing = log_top + 2 * levels * log_gap
+    minimum = max(min_from_first_centre, min_from_spacing)
+    if minimum > math.log10(sys.float_info.max) - 5:
+        raise ValueError(
+            'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'
+        )
+    if math.log10(limit) < minimum:
+        raise ValueError(
+            'Must set `p_top` to be less than `agni.psurf_thresh`. '
+            f'For p_top = {top:g} bar and {levels} levels, {limit:g} bar leaves too little '
+            f'room for the pressure grid. Lower p_top or set agni.psurf_thresh above '
+            f'{10**minimum:.8g} bar.'
+        )
+
+
 def valid_agni(instance, attribute, value):
     """Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."""
     if instance.module != 'agni':
         return
 
-    # ensure psurf_thresh is greater than p_top, to avoid upside-down atmosphere in transparent mode
-    if instance.p_top > instance.agni.psurf_thresh:
-        raise ValueError('Must set `p_top` to be less than `agni.psurf_thresh`')
+    _check_agni_pressure_grid(instance.p_top, instance.num_levels, instance.agni.psurf_thresh)
 
     # ensure p_obs is greater than p_top
     if instance.p_obs is not None and instance.p_top > instance.p_obs:
@@ -223,13 +266,17 @@ class Agni:
     thermo_functions: bool
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float
-        Use the transparent-atmosphere solver when P_surf is less than this value [bar].
+        Use the transparent solver below this surface pressure [bar]. At the limit
+        AGNI solves the full column. With AGNI the grid must fit above p_top at this
+        pressure, so 0 is refused. The other modules do not read it. Keep it below
+        params.stop.escape.p_stop, or the run goes on without gas opacity before it ends.
     dx_max: float
         Nominal maximum step size to T(p) during the solver process, although this is dynamic.
     dx_max_ini: float
         Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops.
     max_steps: int
-        Maximum number of iterations before giving up.
+        Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is
+        200. No time limit acts.
     perturb_all: bool
         Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.
     mlt_criterion: str
@@ -319,7 +366,9 @@ class Agni:
     sens_heat: bool = field(default=True)
     real_gas: bool = field(default=False)
     thermo_functions: bool = field(default=True)
-    psurf_thresh: float = field(default=0.1, validator=ge(0))
+    psurf_thresh: float = field(
+        default=1e-4, converter=_number_as_float, validator=[_finite_nonnegative, ge(0)]
+    )
     dx_max: float = field(default=35.0, validator=gt(1))
     dx_max_ini: float = field(default=50.0, validator=gt(1))
     max_steps: int = field(default=200, validator=gt(2))

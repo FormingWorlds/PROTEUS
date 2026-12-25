@@ -94,7 +94,7 @@ _LAW = {
     'S2': SolubilityS2(),
     **{g: SolubilityNobleGas(g) for g in noble_gases},
 }
-# S2 pressure [bar] below which the CALLIOPE S2 law returns 0.
+# S2 pressure [bar] below which the S2 law is continued by its square root in pressure.
 S2_CUTOFF = 1.0e-20
 # Leaks at which the end-state check samples the step residual of a species.
 SCAN_POINTS = 17
@@ -392,8 +392,8 @@ def equilibrium_fractions(
     1986), each at its partial pressure in ``bar`` [bar]. CO, CH4 and the noble
     gases dissolve only where ``outgas.calliope.include_*`` is set, and every
     fraction is 0 with ``outgas.calliope.solubility`` off. Below
-    ``S2_CUTOFF``, where the CALLIOPE S2 law returns 0, the S2 fraction follows
-    the same square-root law in its partial pressure, so the floor stays continuous.
+    ``S2_CUTOFF`` the S2 fraction is the law at ``S2_CUTOFF`` times the square root of
+    the pressure ratio, which is the same law, so the floor is continuous down to 0 bar.
     """
     calliope = config.outgas.calliope
     x = dict.fromkeys(soluble_gases, 0.0)

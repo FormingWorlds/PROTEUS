@@ -4,7 +4,7 @@ import math
 import numbers
 import warnings
 
-from attrs import define, field
+from attrs import define, field, fields
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
@@ -371,8 +371,23 @@ class AragogCoreModule:
         Core thermal expansion coefficient [K-1]. Without a running core module (any other
         core_bc, or SPIDER) also the expansion coefficient of the Gaussian core fitted to the
         Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve.
+        It does not change the core temperature with adiabat_mode = 'power_law'.
     c_p: float
         Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.
+    adiabat_mode: str
+        Law of the core temperature: 'exact' integrates d ln T / dr = -alpha g / c_p with
+        constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n, a fit to
+        liquid iron that is also used in a solid inner core. The core temperature table of a
+        Zalmoxis structure follows it with every core_bc and interior module, the core energy
+        budget only with core_bc = 'core_module'. With the Zalmoxis structure a resume that
+        changes the law stops unless allow_resume_law_change is true.
+    adiabat_exponent: float
+        High-pressure exponent n [dimensionless], finite and positive. The default 0.37 is the
+        fit of Aragog over 15 to 2000 GPa to the liquid iron of Li et al. (2022)[^cite-li2022]. Another
+        value needs 'power_law'.
+    adiabat_pressure_shift: float
+        Shift P_h [Pa], finite and nonnegative. The default 2.1e10 Pa is the value of the same
+        fit, and 0 gives a constant exponent. Another value than the default needs 'power_law'.
     melting_curve: str
         'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element
         depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation).
@@ -450,6 +465,13 @@ class AragogCoreModule:
 
     alpha: float = field(default=1.35e-5, validator=gt(0))
     c_p: float = field(default=840.0, validator=gt(0))
+    adiabat_mode: str = field(default='exact', validator=in_(('exact', 'power_law')))
+    adiabat_exponent: float = field(
+        default=0.37, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    adiabat_pressure_shift: float = field(
+        default=21e9, validator=(_finite_number, ge(0)), converter=_number_as_float
+    )
     melting_curve: str = field(default='iron', validator=in_(('iron', 'quadratic')))
     light_element_fraction: float = field(default=0.0, validator=(ge(0), lt(1)))
     depression: float = field(default=0.0, validator=ge(0))
@@ -481,6 +503,15 @@ class AragogCoreModule:
                 'interior_energetics.aragog.core_module: depression * light_element_fraction '
                 f'= {product:g} must be below 1.'
             )
+        # 'exact' reads neither number, so a changed one would be lost without a message.
+        own = fields(AragogCoreModule)
+        for setting in (own.adiabat_exponent, own.adiabat_pressure_shift):
+            value = getattr(self, setting.name)
+            if self.adiabat_mode == 'exact' and value != setting.default:
+                raise ValueError(
+                    f'interior_energetics.aragog.core_module.{setting.name} = {value} needs '
+                    "adiabat_mode = 'power_law'."
+                )
 
 
 @define
@@ -618,16 +649,22 @@ class Aragog:
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base or interior_energetics.mixing_length (also of a SPIDER run) from the
-    values in the run's init_coupler.toml, with one warning per
-    switched law in the log. False stops such a resume, because the changed law would act
-    from the resume row on. A law the record does not hold must be set in the config file
-    either way; a record that names the Aragog module and lacks separation_viscosity counts
-    as 'melt', one that lacks the rheology or lid_mush_base counts as off. A SPIDER record
-    holds only the mixing length, a record that names no module holds the mixing length and
-    the laws of its Aragog table, and a record of another interior module holds none of these
-    laws. A missing record, or one that names no module and holds no Aragog table, leaves the
-    rheology and the lid unchecked. init_coupler.toml records false."""
+    lid_mush_base, interior_energetics.mixing_length or the core temperature law
+    (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
+    values in the run's init_coupler.toml, with one warning per switched law in the log. False
+    stops such a resume, because the changed law would act from the resume row on. A
+    resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
+    every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
+    laws for Aragog. A separation law or a mixing length the record does not hold must be set
+    in the config file either way; a record that names the Aragog module and lacks
+    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
+    counts as off. A record that names any interior module or holds an Aragog table, and lacks
+    the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length
+    and the core temperature law, a record that names no module the mixing length and the laws
+    of its Aragog table; from a record of another interior module a resume reads only the core
+    temperature law. A missing record, or one that names no module and holds no Aragog table,
+    leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml
+    records false."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
@@ -1359,7 +1396,8 @@ class Interior:
     """Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the
     mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude
     [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat
-    flux only with trans_mixing = true; kappah_floor does not apply to it.
+    flux only with trans_mixing = true; kappah_floor does not apply to it. It does not act on
+    the trapped volatiles yet: outgas.trap_mixing mixes them with the thermal eddy diffusivity.
     SPIDER: -eddy_diffusivity_chemical (1.0 default)."""
 
     # Constant-properties mode (SPIDER -use_const_properties parity).

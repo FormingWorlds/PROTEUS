@@ -90,6 +90,28 @@ def obliqua_requires_perturber(instance, attribute, value):
         )
 
 
+def spectrum_matches_perturber(instance, attribute, value):
+    """The planet's tidal spectrum must be forced by the body whose orbit it evolves.
+
+    The tidal module computes the planet response to ``orbit.perturber`` only:
+    sp1d reads the response to the star, ps1d and ps1d_evec the response to
+    the satellite.
+    """
+    orbit = instance.orbit
+    if orbit.star_planet_model == 'sp1d':
+        needed = 'star'
+    elif orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        needed = 'satellite'
+    else:
+        return
+    if orbit.perturber != needed:
+        model = orbit.star_planet_model or orbit.planet_satellite_model
+        raise ValueError(
+            f'orbit model {model!r} requires orbit.perturber = {needed!r}, '
+            f'got {orbit.perturber!r}'
+        )
+
+
 def sp0d_obliqua_degree_mismatch(instance, attribute, value):
     """sp0d's closed-form is by definition the n=2 Love number. Obliqua can compute
     arbitrary tidal degree(s), block the mismatch.
@@ -195,13 +217,14 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.3'
+CURRENT_CONFIG_VERSION = '3.4'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
     '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
     '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
     '3.2': 'planet.fO2_source = "user_constant"',
+    '3.3': 'atmos_clim.agni.psurf_thresh = 0.1',
 }
 
 
@@ -209,7 +232,7 @@ def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
     The migration tool pins the implicit settings for escape, top pressure,
-    spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
+    spectral files, oxygen fugacity and the AGNI pressure limit [bar]. AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
         versions = list(_CHANGED_DEFAULTS)
@@ -1087,6 +1110,7 @@ class Config:
             instmethod_evolve,
             satellite_evolve,
             obliqua_requires_perturber,
+            spectrum_matches_perturber,
             sp0d_obliqua_degree_mismatch,
             orbit_requires_tides,
             parameterized_excludes_tides,
