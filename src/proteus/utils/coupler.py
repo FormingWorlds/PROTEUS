@@ -1029,6 +1029,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'atm_extended',
         'atm_mass_factor',
         'atm_mass_factor_used',
+        'atm_mass_passes',
+        'atm_mass_unsettled',
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
@@ -1345,7 +1347,9 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'atm_extended',     # 1 when the gas mass of the last converged AGNI column depends on where it ends, here or at the pressures without this flag [1]
         'atm_mass_factor',  # gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity, P_surf in Pa [1]
-        'atm_mass_factor_used',  # mass factor in the pressures of this row, from the column of the row before [1]
+        'atm_mass_factor_used',  # mass factor in the pressures of this row, within 0.5 % of atm_mass_factor unless atm_mass_unsettled or atm_extended is 1 [1]
+        'atm_mass_passes',  # repeats of the outgassing and the AGNI column in this row [1]
+        'atm_mass_unsettled',  # 1 when the gas mass of this row is more than 0.5 % off the shell of its column [1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K

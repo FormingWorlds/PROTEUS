@@ -3896,7 +3896,41 @@
     {
       "name": "atm_mass_factor_used",
       "unit": "1",
-      "description": "mass factor in the pressures of this row, from the column of the row before",
+      "description": "mass factor in the pressures of this row, within 0.5 % of atm_mass_factor unless atm_mass_unsettled or atm_extended is 1",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_passes",
+      "unit": "1",
+      "description": "repeats of the outgassing and the AGNI column in this row",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_mass_unsettled",
+      "unit": "1",
+      "description": "1 when the gas mass of this row is more than 0.5 % off the shell of its column",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -31874,6 +31908,12 @@
       "function": "calc_surface_pressures_atmodeller"
     },
     {
+      "file": "src/proteus/outgas/mass_factor.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "settle_mass_factor"
+    },
+    {
       "file": "src/proteus/plot/cpl_global.py",
       "kind": "read",
       "reason": "dynamic key k",
@@ -31890,6 +31930,12 @@
       "kind": "read",
       "reason": "dynamic key ecc_col",
       "function": "_plot_orbit_snapshot"
+    },
+    {
+      "file": "src/proteus/proteus.py",
+      "kind": "write",
+      "reason": "dynamic key key",
+      "function": "_solve_atmosphere"
     },
     {
       "file": "src/proteus/utils/coupler.py",

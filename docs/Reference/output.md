@@ -359,7 +359,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_kg_per_mol` | `kg mol-1` | outgassed atmosphere MMW | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, outgas |
 | `atm_extended` | `1` | 1 when the gas mass of the last converged AGNI column depends on where it ends, here or at the pressures without this flag | `atmos_clim/agni.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim, outgas |
 | `atm_mass_factor` | `1` | gas mass of the last converged AGNI column over 4 pi R_int^2 P_surf / gravity, P_surf in Pa | `atmos_clim/agni.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni" | atmos_clim, outgas |
-| `atm_mass_factor_used` | `1` | mass factor in the pressures of this row, from the column of the row before | `outgas/mass_factor.py` | always | outgas |
+| `atm_mass_factor_used` | `1` | mass factor in the pressures of this row, within 0.5 % of atm_mass_factor unless atm_mass_unsettled or atm_extended is 1 | `outgas/mass_factor.py` | always | outgas |
+| `atm_mass_passes` | `1` | repeats of the outgassing and the AGNI column in this row | `outgas/mass_factor.py` | always | outgas |
+| `atm_mass_unsettled` | `1` | 1 when the gas mass of this row is more than 0.5 % off the shell of its column | `outgas/mass_factor.py` | always | outgas |
 | `M_vol_atm` | `kg` | atmospheric mass of volatiles and noble gases; rock vapour excluded | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `fO2_shift_IW_derived` | `log10 bar` | offset of the fO2 from the CALLIOPE IW buffer | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_shift_uncertainty` | `dex` | derived IW offset change inside the solver tolerance, 0 if not computed | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
@@ -1362,6 +1364,13 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
 - `src/proteus/utils/solve_outcomes.py::failed_times`: `dynamic key column`
+
+### Writes with computed keys
+
+A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+
+- `src/proteus/outgas/mass_factor.py::settle_mass_factor`: `hf_row.update(...) bulk write`
+- `src/proteus/proteus.py::_solve_atmosphere`: `dynamic key key`
 <!-- END GENERATED: helpfile-matrix -->
 
 ### Accretion mode columns (when `temperature_mode = 'accretion'`)
