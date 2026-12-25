@@ -3182,11 +3182,11 @@ def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, c
 
     dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
-    keys = {'atm_mass_factor', 'atm_mass_extended'} & set(output)
+    keys = {'atm_mass_factor', 'atm_extended'} & set(output)
     if case == 'converged':
         # A steam-like gas at 1000 K on an Earth holds about 3 % more than a flat layer
         assert 1.01 < output['atm_mass_factor'] < 1.05
-        assert output['atm_mass_extended'] == 0.0
+        assert output['atm_extended'] == 0.0
     else:
         assert not keys
     assert output['agni_converged'] is (case != 'rejected')

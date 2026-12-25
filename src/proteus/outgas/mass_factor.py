@@ -44,11 +44,11 @@ def column_factor(config: Config, hf_row: dict) -> float:
 
     It is 1, the flat layer, without ``outgas.spherical_mass``, with atmodeller, which has its
     own flat geometry, and before the first column. A column whose mass depends on where it
-    ends (``atm_mass_extended``) also gives 1.
+    ends (``atm_extended``) also gives 1.
     """
     if not config.outgas.spherical_mass or config.outgas.module == 'atmodeller':
         return 1.0
-    if hf_row.get('atm_mass_extended', 0.0) == 1.0:
+    if hf_row.get('atm_extended', 0.0) == 1.0:
         return 1.0
     return float(hf_row.get('atm_mass_factor', 0.0)) or 1.0
 
@@ -65,14 +65,14 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
     config : Config
         Configuration object.
     hf_row : dict
-        Helpfile row of this iteration; ``atm_mass_used`` and the pressures are updated.
+        Helpfile row of this iteration; ``atm_mass_factor_used`` and the pressures are updated.
     initial : bool
         Whether the run is in its init stage. A new factor then clears ``O_kg_seed``: the
         oxygen budget is seeded again, and the run starts at the configured fO2.
     """
-    old = float(hf_row.get('atm_mass_used', 0.0)) or 1.0
+    old = float(hf_row.get('atm_mass_factor_used', 0.0)) or 1.0
     new = column_factor(config, hf_row)
-    hf_row['atm_mass_used'] = new
+    hf_row['atm_mass_factor_used'] = new
     if new == old:
         return
     for key in _PRESSURES:
@@ -84,7 +84,7 @@ def update_mass_factor(config: Config, hf_row: dict, *, initial: bool) -> None:
 def gas_gravity(hf_row: dict) -> float:
     """Gravity [m s-2] that ties gas mass to pressure, ``P = M g / (4 pi R_int^2)``.
 
-    ``gravity`` over the mass factor of this step (``atm_mass_used``; 0 or missing reads as 1,
+    ``gravity`` over the mass factor of this step (``atm_mass_factor_used``; 0 or missing reads as 1,
     the flat layer).
     """
-    return float(hf_row['gravity']) / (float(hf_row.get('atm_mass_used', 0.0)) or 1.0)
+    return float(hf_row['gravity']) / (float(hf_row.get('atm_mass_factor_used', 0.0)) or 1.0)

@@ -100,7 +100,7 @@ def shell_mass_factor(
 
 
 def agni_mass_factor(atmos, hf_row: dict) -> tuple[float, float] | None:
-    """Values of ``atm_mass_factor`` and ``atm_mass_extended`` for a solved AGNI column.
+    """Values of ``atm_mass_factor`` and ``atm_extended`` for a solved AGNI column.
 
     The gas mass follows from the pressure, temperature and density of the column, not from
     the gravity and layer masses that AGNI stores: those hold the rotation, and a lower limit

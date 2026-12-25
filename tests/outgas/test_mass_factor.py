@@ -65,7 +65,7 @@ def _row(**over):
     row |= {'H2O_bar': 300.0, 'CO2_bar': 100.0, 'H2O_vmr': 0.75, 'CO2_vmr': 0.25}
     row |= {'P_surf': 400.0, 'P_vol': 400.0, 'P_vap': 0.0, 'atm_kg_per_mol': 0.0245}
     row |= {'R_int': R_INT, 'gravity': GRAVITY, 'M_atm': 400e5 * AREA / GRAVITY}
-    row |= {'atm_mass_factor': 1.0, 'atm_mass_extended': 0.0, 'atm_mass_used': 1.0}
+    row |= {'atm_mass_factor': 1.0, 'atm_extended': 0.0, 'atm_mass_factor_used': 1.0}
     row |= {'O_kg_seed': 3.0e21, 'M_vol_atm': row['M_atm']}
     return row | over
 
@@ -77,7 +77,7 @@ def _row(**over):
         (_config(spherical=False), {}, 1.0),
         (_config(outgas='atmodeller'), {}, 1.0),
         (_config(outgas='dummy'), {}, 1.7),
-        (_config(), {'atm_mass_extended': 1.0}, 1.0),
+        (_config(), {'atm_extended': 1.0}, 1.0),
         (_config(), {'atm_mass_factor': 0.0}, 1.0),
     ],
     ids=['shell', 'switched-off', 'atmodeller', 'dummy', 'open-end', 'no-column-yet'],
@@ -88,7 +88,7 @@ def test_factor_of_the_column_is_used_only_where_it_applies(config, column, expe
     row = _row(atm_mass_factor=1.7) | column
     assert column_factor(config, row) == pytest.approx(expected, rel=1e-15)
     update_mass_factor(config, row, initial=False)
-    assert row['atm_mass_used'] == pytest.approx(expected, rel=1e-15)
+    assert row['atm_mass_factor_used'] == pytest.approx(expected, rel=1e-15)
     assert gas_gravity(row) == pytest.approx(GRAVITY / expected, rel=1e-15)
     assert row['gravity'] == pytest.approx(GRAVITY, rel=1e-15)
 
@@ -96,12 +96,12 @@ def test_factor_of_the_column_is_used_only_where_it_applies(config, column, expe
 def test_a_row_without_the_columns_reads_as_a_flat_layer():
     """A row of an older helpfile, without the three columns, gives the flat layer."""
     row = _row()
-    for key in ('atm_mass_factor', 'atm_mass_extended', 'atm_mass_used'):
+    for key in ('atm_mass_factor', 'atm_extended', 'atm_mass_factor_used'):
         del row[key]
     before = dict(row)
     assert gas_gravity(row) == pytest.approx(GRAVITY, rel=1e-15)
     update_mass_factor(_config(), row, initial=True)
-    assert row == before | {'atm_mass_used': 1.0}
+    assert row == before | {'atm_mass_factor_used': 1.0}
 
 
 @pytest.mark.physics_invariant
@@ -111,7 +111,9 @@ def test_a_row_without_the_columns_reads_as_a_flat_layer():
 def test_new_factor_moves_every_pressure_and_no_mass(old, new, vapour):
     """The gas mass of a row in balance, c A P / g, is the same before and after a change of
     the factor, for the total and for each gas; masses and mixing ratios do not move."""
-    row = _row(atm_mass_used=old, atm_mass_factor=new, P_vap=vapour, P_surf=400.0 + vapour)
+    row = _row(
+        atm_mass_factor_used=old, atm_mass_factor=new, P_vap=vapour, P_surf=400.0 + vapour
+    )
     row['SiO_bar'] = vapour
     before = dict(row)
     update_mass_factor(_config(), row, initial=False)
@@ -119,7 +121,7 @@ def test_new_factor_moves_every_pressure_and_no_mass(old, new, vapour):
     for key in pressures:
         assert row[key] * new == pytest.approx(before[key] * old, rel=1e-12, abs=1e-290)
     changed = {k for k in row if row[k] != before[k]}
-    assert changed <= {*pressures, 'atm_mass_used'}
+    assert changed <= {*pressures, 'atm_mass_factor_used'}
     assert row['P_surf'] == pytest.approx(row['P_vol'] + row['P_vap'], rel=1e-12)
 
 
@@ -132,7 +134,7 @@ def test_only_a_new_factor_in_the_init_stage_seeds_the_oxygen_again(initial, fac
     row = _row(atm_mass_factor=factor)
     update_mass_factor(_config(), row, initial=initial)
     assert row['O_kg_seed'] == pytest.approx(seed, rel=1e-15)
-    assert row['atm_mass_used'] == pytest.approx(factor, rel=1e-15)
+    assert row['atm_mass_factor_used'] == pytest.approx(factor, rel=1e-15)
 
 
 @pytest.mark.physics_invariant
@@ -156,7 +158,7 @@ def test_frozen_atmosphere_follows_a_new_factor(lost):
 def test_calliope_gets_the_gravity_that_ties_the_shell_mass_to_the_pressure(factor):
     """CALLIOPE turns a pressure into a mass with P A / g. With the gravity it gets, that mass
     is the mass of the shell, and the gravity of the row does not change."""
-    row = _surface_pressure_hf_row() | {'atm_mass_used': factor}
+    row = _surface_pressure_hf_row() | {'atm_mass_factor_used': factor}
     before = row['gravity']
     options = construct_options({}, _element_mode_config({}), row)
     assert options['gravity'] == pytest.approx(before / factor, rel=1e-15)
@@ -170,7 +172,9 @@ def test_simple_outgassing_puts_the_same_gas_under_a_lower_pressure():
     falls by the factor."""
     pressure, mass = [], []
     for factor in (1.0, 1.5):
-        row = _row(atm_mass_used=factor, Phi_global=0.5, T_magma=3000.0, H_kg_total=1.0e20)
+        row = _row(
+            atm_mass_factor_used=factor, Phi_global=0.5, T_magma=3000.0, H_kg_total=1.0e20
+        )
         calc_surface_pressures_dummy({}, _config(), row, initial=True)
         pressure.append(row['P_surf'])
         mass.append(sum(row[f'{s}_kg_atm'] for s in gas_list))
@@ -231,7 +235,9 @@ def test_h2_from_an_unmixed_melt_uses_the_mass_of_the_shell(monkeypatch):
     config.outgas.calliope = SimpleNamespace(is_included=lambda s: s == 'H2')
     pressure = []
     for factor in (1.0, 1.5):
-        row = _row(atm_mass_used=factor, T_magma=3000.0, H2_kg_total=1.0e21, M_mantle=4.0e24)
+        row = _row(
+            atm_mass_factor_used=factor, T_magma=3000.0, H2_kg_total=1.0e21, M_mantle=4.0e24
+        )
         apply_binodal_h2(row, config)
         assert row['H2_kg_atm'] == pytest.approx(1.0e20, rel=1e-12)
         pressure.append(row['H2_bar'])
@@ -249,19 +255,21 @@ def test_resumed_run_takes_the_factor_of_the_last_row(tmp_path, stored):
     @example(factor=1.7, extended=0.0, used=1.6)
     def check(factor, extended, used):
         row = ZeroHelpfileRow() | {'gravity': GRAVITY, 'P_surf': 400.0, 'P_vol': 400.0}
-        row |= {'atm_mass_factor': factor, 'atm_mass_extended': extended}
-        row['atm_mass_used'] = used
+        row |= {'atm_mass_factor': factor, 'atm_extended': extended}
+        row['atm_mass_factor_used'] = used
         table = pd.DataFrame([row])
         if not stored:
             table = table.drop(
-                columns=['atm_mass_factor', 'atm_mass_extended', 'atm_mass_used']
+                columns=['atm_mass_factor', 'atm_extended', 'atm_mass_factor_used']
             )
         table.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
         resumed = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
         for r in (row, resumed):
             update_mass_factor(_config(), r, initial=False)
-        factor, pressure = (row['atm_mass_used'], row['P_surf']) if stored else (1.0, 400.0)
-        assert resumed['atm_mass_used'] == factor
+        factor, pressure = (
+            (row['atm_mass_factor_used'], row['P_surf']) if stored else (1.0, 400.0)
+        )
+        assert resumed['atm_mass_factor_used'] == factor
         assert resumed['P_surf'] == pressure
 
     check()

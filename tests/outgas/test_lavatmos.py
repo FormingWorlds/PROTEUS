@@ -255,7 +255,7 @@ def test_rock_vapour_step_takes_the_gas_mass_of_the_shell(tmp_path, monkeypatch,
     _install_common_mocks(monkeypatch, fracs, tmp_path)
     solve = _fake_run_lavatmos_factory(2.0, 30.0, co2_vmr=0.5, h2o_vmr=0.4999, o2_vmr=1e-6)
     monkeypatch.setattr(lavatmos_mod, 'run_lavatmos', solve)
-    hf_row = _make_hf_row() | {'atm_mass_used': factor}
+    hf_row = _make_hf_row() | {'atm_mass_factor_used': factor}
     lavatmos_mod.run_vapourisation(
         {'output': str(tmp_path)}, config=_magma_config(), hf_row=hf_row, first_iter=True
     )

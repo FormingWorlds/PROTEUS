@@ -56,7 +56,7 @@ The integral does not use the gravity and the layer masses that AGNI stores. Tho
 
 A level is **bound** while its radius is at least 4 scale heights. Above that, each further e-fold of pressure adds more mass than the one before, because the volume grows faster than the density falls. A static atmosphere has no end there; the real gas flows away. The outermost level counts, because a dense gas near the ground can have a large scale height under gas that is bound.
 
-PROTEUS measures how much the choice matters: the relative change of $c$ for a relative change of the outer radius. If it is above 0.01, the column gets the flag `atm_mass_extended` and the run logs a warning. A gas of one temperature gets the flag below $\lambda \approx 15$.
+PROTEUS measures how much the choice matters: the relative change of $c$ for a relative change of the outer radius. If it is above 0.01, the column gets the flag `atm_extended` and the run logs a warning. A gas of one temperature gets the flag below $\lambda \approx 15$.
 
 A flagged column keeps the flat mass in the outgassing step. The column `atm_mass_factor` still records the $c$ of the bound part. If no level is bound, it records 1.
 
@@ -100,9 +100,9 @@ If an AGNI solve fails, or if the column is transparent, the last factor stays. 
 The helpfile has 3 columns ([Output format](../Reference/output.md)):
 
 - `atm_mass_factor`: the factor $c$ of the last converged AGNI column. It is also written with `spherical_mass = false`.
-- `atm_mass_extended`: 1 for a column whose mass depends on where it ends, otherwise 0.
-- `atm_mass_used`: the factor that the outgassing step of this row used.
+- `atm_extended`: 1 for a column whose mass depends on where it ends, otherwise 0.
+- `atm_mass_factor_used`: the factor that the outgassing step of this row used.
 
-In a settled run, `atm_mass_used` of a row equals `atm_mass_factor` of the row before. [Outgas a hydrogen-rich atmosphere](../Tutorials/gas_mass.md) shows both.
+In a settled run, `atm_mass_factor_used` of a row equals `atm_mass_factor` of the row before. [Outgas a hydrogen-rich atmosphere](../Tutorials/gas_mass.md) shows both.
 
 **Where this is checked.** [Gas mass of an extended atmosphere](../Validation/atmos_clim/gas_shell.md) compares $c$ with an exact integral, and the gas mass of a chemistry solve with an integral over radius.

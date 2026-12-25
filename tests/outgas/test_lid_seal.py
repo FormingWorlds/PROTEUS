@@ -488,10 +488,10 @@ def test_leak_of_an_extended_atmosphere_equals_that_under_a_weaker_gravity(facto
     held = {'H2O': 6.0e21, 'CO2': 7.0e19}  # above the dissolved equilibrium
     rows = []
     for gravity, used in ((GRAVITY, factor), (GRAVITY / factor, 1.0), (GRAVITY, 1.0)):
-        row = _eq_row(ATM, held) | {'gravity': gravity, 'atm_mass_used': used}
+        row = _eq_row(ATM, held) | {'gravity': gravity, 'atm_mass_factor_used': used}
         leak_step(_config(solubility=True, tau_leak=1.0e4), row, 1.0e4)
         rows.append(row)
-    keys = [k for k in rows[0] if k not in ('gravity', 'atm_mass_used')]
+    keys = [k for k in rows[0] if k not in ('gravity', 'atm_mass_factor_used')]
     for key in keys:
         assert rows[0][key] == pytest.approx(rows[1][key], rel=1e-12), key
     assert rows[0]['H2O_kg_sealed'] < held['H2O']
