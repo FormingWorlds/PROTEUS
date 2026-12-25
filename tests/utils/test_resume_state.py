@@ -137,10 +137,11 @@ def _state_writes(source):
     for top in ast.parse(source).body:
         cls = getattr(top, 'name', None)
         holders = {**_HOLDERS, 'self': cls if cls in SETTLED else None}
-        body = top.body if cls in SETTLED else []
-        defaults = [d for d in body if isinstance(d, (ast.Assign, ast.AnnAssign))]
-        for target in (t for d in defaults for t in getattr(d, 'targets', None) or [d.target]):
-            found.update((cls, n.id) for n in ast.walk(target) if isinstance(n, ast.Name))
+        for statement in top.body if cls in SETTLED else []:
+            if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                for target in getattr(statement, 'targets', None) or [statement.target]:
+                    names = [n for n in ast.walk(target) if isinstance(n, ast.Name)]
+                    found.update((cls, n.id) for n in names if isinstance(n.ctx, ast.Store))
         functions = [f for f in ast.walk(top) if isinstance(f, ast.FunctionDef)]
         for node in ast.walk(top):
             match node:
