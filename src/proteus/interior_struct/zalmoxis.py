@@ -2600,11 +2600,12 @@ def _resumed_ps_tables(
     """
 
     faults = {} if faults is None else faults
-    candidates = [os.path.join(outdir, 'data', 'spider_eos')]
+    own = os.path.join(outdir, 'data', 'spider_eos')
+    candidates = [own] if os.path.isdir(own) else []
     pointed = read_ps_cache_pointer(outdir)
     if pointed:
         candidates.append(pointed)
-    for eos_dir in filter(os.path.isdir, candidates):
+    for eos_dir in candidates:
         stored, reason = checked_ps_key(eos_dir)
         if stored is None:
             faults[eos_dir] = reason

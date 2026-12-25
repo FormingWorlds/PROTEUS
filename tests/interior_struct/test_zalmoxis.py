@@ -5451,10 +5451,10 @@ def test_incomplete_tables_are_built_again_on_a_resume(
     for curve in ('solidus', 'liquidus'):
         assert p.directories[f'spider_{curve}_ps'] == str(directory / f'{curve}_P-S.dat')
     (warning,) = [r.getMessage() for r in caplog.records if 'P-S' in r.getMessage()]
-    if defect != 'no folder':
-        assert str(directory) in warning
-        reason = '.cache_info.txt' if 'marker' in defect else defect.split()[-1]
-        assert reason in warning
+    # A run without an own folder has none to name; the pointer names a shared one that is gone.
+    if shared or defect != 'no folder':
+        assert f'{directory} has no ' in warning
+        assert (defect.split()[-1] if '.dat' in defect else '.cache_info.txt') in warning
     assert 'change the entropy' in warning
 
 
