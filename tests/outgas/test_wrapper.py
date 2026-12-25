@@ -2592,6 +2592,29 @@ def test_run_outgassing_and_vapourisation_skips_vapour_step_below_phi_crit():
     assert hf_row['M_vaps'] == 0.0
 
 
+@pytest.mark.physics_invariant
+def test_a_skipped_vapour_step_leaves_no_moles_of_rock_vapour():
+    """After the mantle has frozen, no rock-vapour gas keeps the moles of the last vapour step.
+
+    Every column of each rock-vapour gas still holds a value of the step before. Moles without
+    a mass have no molar mass, and a sum of moles over the gases would count the vapour.
+    """
+    config = _vapourise_config(vapourise=True, phi_crit=0.3)
+    columns = ('bar', 'vmr', 'kg_atm', 'mol_atm', 'kg_total')
+    hf_row = {'Phi_global': 0.1, 'H2O_mol_atm': 3.0e20}
+    hf_row |= {f'{s}_{c}': 1.0e20 for s in vap_list for c in columns}
+
+    with (
+        patch('proteus.outgas.wrapper.run_outgassing'),
+        patch('proteus.outgas.wrapper.run_vapourisation') as vapour,
+    ):
+        run_outgassing_and_vapourisation({}, config, hf_row, first_iter=False)
+
+    vapour.assert_not_called()
+    stale = {k: v for k, v in hf_row.items() if v != 0.0}
+    assert stale == {'Phi_global': 0.1, 'H2O_mol_atm': 3.0e20}
+
+
 @pytest.mark.unit
 def test_run_outgassing_and_vapourisation_skips_vapour_step_when_disabled():
     """With vapourise disabled the vapourisation step never runs, regardless of the
