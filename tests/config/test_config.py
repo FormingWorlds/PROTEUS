@@ -3642,7 +3642,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
 # Entropy range [J/kg/K] of the Wolf and Bower (2018) melt table, which SPIDER reads with its
 # own structure. Above the top, SPIDER keeps the temperature of the table edge.
-SPIDER_MELT_ENTROPY = (445.98, 3236.0)
+SPIDER_MELT_ENTROPY = (445.98, 3236.04)
 
 _ABOVE_THE_TABLE = pytest.mark.xfail(
     strict=True, reason='ini_entropy 4000 J/kg/K lies above the melt table (top 3236 J/kg/K)'
