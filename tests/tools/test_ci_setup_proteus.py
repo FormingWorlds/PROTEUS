@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -195,7 +196,7 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         (ROOT / 'src/proteus/utils/data.py').read_text(),
     )
     warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
-    assert (len(failures), len(warnings)) == (6, 2)
+    assert (len(failures), len(warnings)) == (6, 3)
     phoenix = (ROOT / 'tools/ci_phoenix_window.py').read_text()
     (warning,) = re.findall(r"print\(f'(::warning::[^']+)'\)", phoenix)
     warnings.append(warning)
@@ -216,6 +217,36 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         )
         assert output.read_text() == ('complete=true\n' if message == '' else ''), message
         assert ('::warning::' in result.stdout) == bool(message)
+
+
+def test_full_data_step_fetches_every_track_family_of_the_manifest(monkeypatch, capsys):
+    """The step fetches the Spada and the Baraffe tracks, which the slow tests read offline. A
+    failed fetch prints the warning that stops the save of the cache."""
+    import proteus.utils.data as data
+
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Download full integration data']
+    (script,) = re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$", run, re.S | re.M)
+    monkeypatch.chdir(ROOT)
+    for name in ('download_sufficient_data', 'download_eos_dynamic'):
+        monkeypatch.setattr(data, name, Mock())
+    tracks = Mock()
+    monkeypatch.setattr(data, 'download_stellar_tracks', tracks)
+    exec(script, {})
+    assert sorted(call.args for call in tracks.call_args_list) == [('Baraffe',), ('Spada',)]
+    assert 'warning:' not in capsys.readouterr().out
+    tracks.side_effect = OSError('no route')
+    exec(script, {})
+    assert 'warning: download_stellar_tracks -> no route' in capsys.readouterr().out
+
+
+def test_the_star_light_test_runs_on_both_systems():
+    """One slow shard per runner system lists the test that reads the tracks of both families."""
+    nightly = yaml.safe_load((ROOT / '.github/workflows/ci-nightly.yml').read_text())
+    slow = nightly['jobs']['slow-tier']['strategy']['matrix']['include']
+    shards = [s for s in slow if 'tests/star/test_slow_star_light.py' in s['files'].split()]
+    assert sorted(s['os'] for s in shards) == ['macos-latest', 'ubuntu-latest']
+    assert all('select' not in s for s in shards)
 
 
 def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():

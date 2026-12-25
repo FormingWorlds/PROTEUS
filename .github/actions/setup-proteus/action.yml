@@ -797,8 +797,16 @@ runs:
       run: |
         set -euo pipefail
         python - <<'PY' 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
+        from pathlib import Path
+
+        import yaml
+
         from proteus.config import read_config_object
-        from proteus.utils.data import download_sufficient_data, download_eos_dynamic
+        from proteus.utils.data import (
+            download_eos_dynamic,
+            download_stellar_tracks,
+            download_sufficient_data,
+        )
 
         # Reference configs that drive the integration / slow tier downloads.
         for cfg_path in ('input/all_options.toml',
@@ -815,6 +823,13 @@ runs:
             download_eos_dynamic('WolfBower2018_MgSiO3')
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
+
+        manifest = yaml.safe_load(Path('.github/data-manifest.yaml').read_text())
+        for family in manifest['datasets']['mors_evolution_tracks']['families']:
+            try:
+                download_stellar_tracks(family)
+            except Exception as exc:
+                print(f'warning: download_stellar_tracks -> {exc}')
         PY
         # Each star with an evolution track reads PHOENIX files offline; keep the window of the tests.
         python tools/ci_phoenix_window.py 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"

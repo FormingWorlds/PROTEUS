@@ -33,9 +33,10 @@ datasets:
   melting_curves:
     version: 2025-01
 
-  # Stellar evolution tracks used by MORS.
+  # Stellar evolution tracks used by MORS, fetched by the full-data step. The slow test
+  # tests/star/test_slow_star_light.py reads the Baraffe set (2.8 MB).
   mors_evolution_tracks:
-    family: Spada
+    families: ["Spada", "Baraffe"]
 
   # DACE / Zeng-2019 reference catalogs for the cpl_population plots.
   exoplanet_archive:
