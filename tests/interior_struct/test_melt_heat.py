@@ -186,6 +186,7 @@ def test_a_resume_says_which_melt_it_keeps(tmp_path, process, caplog, held, othe
         opts.select_table_options(_melt_config(other, resume=True), str(tmp_path))
     warned = [r.getMessage() for r in caplog.records]
     assert len(warned) == 1 and f'melt_heat = {held!r}, not {other!r}' in warned[0]
+    assert process == {MELT: held, BRG: 'debye893'}
 
 
 @pytest.mark.parametrize('later', [False, True], ids=['26.12.10', 'later'])
@@ -206,6 +207,7 @@ def test_kept_tables_of_the_other_melt_stop_the_run(tmp_path, process, held, use
     process[MELT] = used
     with pytest.raises(RuntimeError, match=f'melt_heat = {held!r}, the run uses {used!r}'):
         opts.check_tables(str(tmp_path))
+    assert opts.table_value(MELT, str(tmp_path)) == held
 
 
 @pytest.mark.parametrize('held, now', [(None, 'twostate'), ('twostate', None)])
@@ -269,8 +271,9 @@ def test_a_run_without_the_unified_mantle_table_takes_the_calculated_melt(
     tmp_path, process, run
 ):
     """The 2-phase pair, a mantle that uses this pair and a run that reads no PALEOS table go on."""
-    opts.select_table_options(_melt_config(**run), str(tmp_path))
+    chosen = opts.select_table_options(_melt_config(**run), str(tmp_path))
     assert process[MELT] == 'twostate'
+    assert chosen['interior_struct.zalmoxis.melt_heat'] == 'twostate'
 
 
 def test_a_resume_with_the_melt_of_the_files_keeps_its_unified_table(tmp_path, process):
@@ -278,8 +281,9 @@ def test_a_resume_with_the_melt_of_the_files_keeps_its_unified_table(tmp_path, p
     when the config now asks for it."""
     _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893', None))
     config = _melt_config('twostate', eos='PALEOS:MgSiO3', resume=True)
-    opts.select_table_options(config, str(tmp_path))
+    chosen = opts.select_table_options(config, str(tmp_path))
     assert process[MELT] == 'paleos'
+    assert chosen['interior_struct.zalmoxis.melt_heat'] == 'paleos'
 
 
 def _anchor_error(monkeypatch, wanted, **solver):
