@@ -1103,6 +1103,30 @@ def test_orbit_satellite_sma_converts_metres_to_earth_radii():
     assert flat['orbit.satellite.include_satellite'] is True
 
 
+def test_migration_keeps_every_length_in_metres():
+    """Any radius of the planet and any distance of the satellite keep their metres: 2.0 read
+    the radius in Earth radii of 6335.439 km, 3.x reads the distance in ``R_earth``. The 2
+    radii differ by 0.56 %, far outside the limit of 1e-9."""
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.constants import R_earth
+
+    @settings(max_examples=30, deadline=None)
+    @given(radius=st.floats(1e-3, 1e2), distance=st.floats(1e6, 1e11))
+    def check(radius, distance):
+        v2 = _minimal_spider_v2()
+        del v2['struct']['mass_tot']
+        v2['struct']['radius_int'] = radius
+        v2['orbit'] |= {'satellite': True, 'mass_sat': 7.347e22, 'semimajoraxis_sat': distance}
+        flat, _ = _translate(v2)
+        assert flat['planet.R_int_override'] == pytest.approx(radius * 6335439.0, rel=1e-9)
+        sma = flat['orbit.satellite.semimajoraxis_sat']
+        assert sma * R_earth == pytest.approx(distance, rel=1e-9)
+
+    check()
+
+
 def test_albedo_lookup_table_is_dropped_with_a_warning():
     """A 2.0 config whose ``albedo_pl`` names a CSV lookup table migrates to a
     valid 3.4 config, leaving the field at its default and saying so.
