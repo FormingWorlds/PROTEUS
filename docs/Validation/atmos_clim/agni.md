@@ -18,6 +18,7 @@ A separate test checks the pressure grid at the [transparent limit](../../Explan
 | `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 | `test_integration_agni_transparent_limit::test_real_agni_grid_at_transparency_limit` | Configured top pressure and imposed surface pressure | The full grid extends to 10 Pa at the default limit. |
+| `test_integration_agni_transparency_pairs::test_agni_transparency_pairs` | Heat conducted through the surface layer | The stored net fluxes of 30 pairs agree with the conductive flux to within the bound from the solver residuals. |
 | `test_integration_agni_retry::test_skin_retry_balances_emission_and_conduction` | Black-body emission and conduction through the skin | The retry temperatures satisfy the flux balance and agree with the logged estimates to 0.0005 K |
 
 ## Black-body emission of a grey-gas transparent column
@@ -161,8 +162,8 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Boundary condition: a fixed surface temperature gives the transparent flux. Add this flux times 0.01 m divided by 2 W/(m K) to the reference temperature to obtain the magma temperature. Solve both columns with this magma temperature.
     - Planet: mass 5.97e24 kg, radius 6798 km, surface gravity 8.62 m/s², instellation 6.46e4 W/m², zenith angle 48.19°, instellation factor 0.375, albedo and surface albedo 0.1. The spectrum is a PHOENIX model of a star of 1 solar mass at an age of 10 Myr.
     - Tolerance: the recorded residual $r$ must be below 0.5 W/m² plus 0.003 times the largest absolute net flux at the deepest 4 levels. For a full column, $r$ is the fourth norm of the 50 flux differences and the lower boundary residual, and the mismatch between the top flux and the skin flux must be at most $51^{3/4}\,r$. For a transparent column, the mismatch must equal $r$ to 1e-6 W/m². The transparent surface must recover its reference temperature to 0.001 K.
-    - Test id: `test_agni_transparency_pairs` checks the stored columns and runs no solve, so it is not a reference-pinned test. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
-    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
+    - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
 
 ### Coupled runs across the limit
 
