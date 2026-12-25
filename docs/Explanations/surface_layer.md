@@ -2,7 +2,7 @@
 
 How thick is the layer through which a magma ocean loses its heat, and what sets this thickness?
 
-**Short answer.** The melt mixes well below the surface and hardly at all right at it. The last few millimetres conduct the heat, and the whole temperature drop from the magma to the surface lies in them. A planet that loses more heat, or that has a thinner melt, has a thinner layer. PROTEUS can hold the thickness at a fixed value, which is the default, or derive it at each step from the heat loss.
+**Short answer.** The melt mixes well below the surface and hardly at all right at it. The last few millimetres conduct the heat, and the whole temperature drop from the magma to the surface lies in them. A planet that loses more heat, or whose melt is less viscous, has a thinner layer. PROTEUS can hold the thickness at a fixed value, which is the default, or derive it at each step from the heat loss.
 
 This page is about the open surface of a magma ocean. A solid crust is a different layer; see [Sub-grid lid and the surface skin](lid_coupling.md).
 
