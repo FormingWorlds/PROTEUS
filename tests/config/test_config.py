@@ -2657,67 +2657,15 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
         zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0.2,  # INVALID (must be 0)
         ),
     )
     with pytest.raises(ValueError, match='mantle_mass_fraction.*must be 0'):
         valid_zalmoxis(instance, SimpleNamespace(), None)
 
-    # Discrimination: dropping mantle_mass_fraction to 0 takes the 2-layer
-    # path to the silent-accept branch. A regression that always raised on
-    # ice_layer_eos=None + Seager mantle (ignoring the actual fraction)
-    # would fail this second invocation.
+    # The same mantle with a fraction of 0 loads, so the fraction causes the refusal.
     instance.zalmoxis.mantle_mass_fraction = 0
     assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
-def test_struct_zalmoxis_three_layer_mass_constraint():
-    """Test valid_zalmoxis enforces core+mantle mass <= 75% for 3-layer model."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        core_frac=0.5,
-        core_frac_mode='mass',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos='Seager2007:H2O',
-            mantle_mass_fraction=0.3,  # 50%+30%=80% > 75% INVALID
-        ),
-    )
-    with pytest.raises(ValueError, match='must add up to <= 75%'):
-        valid_zalmoxis(instance, SimpleNamespace(), None)
-
-    # Discrimination: dropping mantle_mass_fraction to 0.2 (50%+20%=70%, just
-    # under the 75% cap) takes the 3-layer path to the silent-accept branch.
-    # A regression that swapped the inequality direction would fail this
-    # second invocation but pass the invalid configuration above silently.
-    instance.zalmoxis.mantle_mass_fraction = 0.2
-    assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
-def test_struct_zalmoxis_valid_configuration():
-    """Test valid_zalmoxis accepts valid Zalmoxis configuration."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
-            mantle_mass_fraction=0,
-        ),
-    )
-    result = valid_zalmoxis(instance, SimpleNamespace(), None)
-    assert result is None  # contract: validator returns None silently on the pass path
-    # Discriminating check: ice_layer_eos=None selects the 2-layer branch where
-    # mantle_mass_fraction=0 is the only valid combination.
-    assert instance.zalmoxis.mantle_mass_fraction == 0
 
 
 @pytest.mark.unit
@@ -2730,7 +2678,6 @@ def test_struct_zalmoxis_eos_format_missing_colon():
         zalmoxis=Zalmoxis(
             core_eos='iron_no_source',
             mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0,
         ),
     )
@@ -2747,30 +2694,6 @@ def test_struct_zalmoxis_eos_format_missing_colon():
 
 
 @pytest.mark.unit
-def test_struct_zalmoxis_ice_eos_format_missing_colon():
-    """Test valid_zalmoxis rejects ice_layer_eos with non-empty invalid format."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos='H2O_bad_format',
-            mantle_mass_fraction=0,
-        ),
-    )
-    with pytest.raises(ValueError, match='ice_layer_eos'):
-        valid_zalmoxis(instance, SimpleNamespace(), None)
-
-    # Discrimination: ice_layer_eos=None must be accepted (the 2-layer model).
-    # A regression that required the colon format unconditionally (rather
-    # than only when the field is non-None) would fail this second call.
-    instance.zalmoxis.ice_layer_eos = None
-    assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
 def test_struct_zalmoxis_tdep_allows_mantle_fraction():
     """WolfBower2018 T-dep EOS should allow mantle_mass_fraction > 0."""
     from proteus.config._struct import valid_zalmoxis
@@ -2780,7 +2703,6 @@ def test_struct_zalmoxis_tdep_allows_mantle_fraction():
         zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='WolfBower2018:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0.675,
         ),
     )

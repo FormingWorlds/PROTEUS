@@ -152,17 +152,12 @@ class TestBuildVolatileProfile:
         """Total volatile mass fraction per phase is clamped to <= 0.95."""
         from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-        # Extreme case: volatile mass > mantle mass
-        hf_row = self._make_hf_row(M_liq=1e20, H2O_liq=1e24)
+        # The volatiles are 5e3 times the melt mass and half of the solid mass.
+        hf_row = self._make_hf_row(M_liq=1e20, H2O_liq=5e23)
         result = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
-        if result is not None:
-            total = sum(result.w_liquid.values())
-            assert total <= 0.95 + 1e-10
-            # Discrimination: with H2O_liq / M_liq = 1e4, the unclamped
-            # liquid fraction would be ~1e4 (orders of magnitude above 1).
-            # The clamp must produce a value at or near the 0.95 ceiling,
-            # not a near-zero number that would also pass the upper bound.
-            assert total > 0.5
+        assert sum(result.w_liquid.values()) == pytest.approx(0.95, rel=1e-9)
+        # The solid takes what the melt has no room for.
+        assert sum(result.w_solid.values()) == pytest.approx(0.5, rel=1e-3)
 
 
 @pytest.mark.unit

@@ -18,7 +18,7 @@ M_core_earth = 1.94e24  # kg
 FEI2021_LIQUIDUS_P_CALIB_PA = 500e9  # Pa
 # EOS name prefixes of the PALEOS family. The mantle EOS is matched to derive
 # the solidus from mushy_zone_factor; the config validator matches the core
-# and ice-layer EOS too.
+# EOS too.
 PALEOS_EOS_PREFIXES = ('PALEOS:', 'PALEOS-2phase:', 'PALEOS-API:', 'PALEOS-API-2phase:')
 # Temperature-dependent silicate EOS whose energetics read melting_dir and the WB P-S set.
 TDEP_EOS_PREFIXES = ('WolfBower2018', 'RTPress100TPa')

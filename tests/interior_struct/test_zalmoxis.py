@@ -198,15 +198,14 @@ def test_write_spider_mesh_file(tmp_path):
 
 
 @pytest.mark.unit
-def test_zalmoxis_config_with_ice_layer():
-    """Config dict includes ice_layer when ice_layer_eos is set."""
+def test_zalmoxis_config_holds_the_core_and_the_mantle():
+    """The EOS dict that Zalmoxis gets holds the configured core and mantle and no other layer."""
     from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
 
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:water'
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'isothermal'
@@ -219,39 +218,11 @@ def test_zalmoxis_config_with_ice_layer():
     }
 
     result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' in result['layer_eos_config']
-    assert result['layer_eos_config']['ice_layer'] == 'Seager2007:water'
-
-
-@pytest.mark.unit
-def test_zalmoxis_config_no_ice_layer():
-    """Config dict omits ice_layer when ice_layer_eos is empty."""
-    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
-
-    config = MagicMock()
-    config.planet.mass_tot = 1.0
-    config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
-    config.interior_struct.core_frac = 0.325
-    config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
-    config.planet.temperature_mode = 'isothermal'
-    config.planet.tsurf_init = 300
-    config.planet.tcenter_init = 5000
-    config.interior_struct.zalmoxis.num_levels = 200
-
-    hf_row = {
-        f'{e}_kg_total': 0 for e in ('H', 'O', 'C', 'N', 'S', 'Si', 'Mg', 'Fe', 'Na', 'He')
+    assert result['layer_eos_config'] == {
+        'core': 'Seager2007:iron',
+        'mantle': 'Seager2007:silicate',
     }
-
-    result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' not in result['layer_eos_config']
-    # Discrimination: the core + mantle layers must still be present. A
-    # regression that dropped ALL layers when ice_layer_eos was None would
-    # still satisfy the absence check above but break the downstream EOS
-    # dispatch.
-    assert 'core' in result['layer_eos_config']
-    assert 'mantle' in result['layer_eos_config']
+    assert result['core_mass_fraction'] == pytest.approx(0.325, rel=1e-12)
 
 
 def _liquidus_super_config():
@@ -260,7 +231,6 @@ def _liquidus_super_config():
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'liquidus_super'
@@ -883,13 +853,13 @@ def _paleos_registry(tmp_path, missing: str = '') -> dict:
     }
 
 
-def _require_config(mantle_eos, *, resume=False, ice=None):
+def _require_config(mantle_eos, *, resume=False):
     """Mock config for require_paleos_tables with a PALEOS iron core."""
     config = MagicMock()
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.melting_dir = 'Monteux-600'
     zc = config.interior_struct.zalmoxis
-    zc.core_eos, zc.mantle_eos, zc.ice_layer_eos = 'PALEOS:iron', mantle_eos, ice
+    zc.core_eos, zc.mantle_eos = 'PALEOS:iron', mantle_eos
     zc.mushy_zone_factor, zc.dry_mantle = 0.8, True
     config.interior_energetics.module = 'aragog'
     config.planet.temperature_mode = 'adiabatic'
@@ -1250,14 +1220,15 @@ def test_require_paleos_tables_ignores_the_switch_for_a_mantle_without_paleos_ta
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
 def test_require_paleos_tables_stops_an_offline_run(tmp_path, monkeypatch, missing):
-    """An offline fresh run stops before any solve on an absent core, ice-layer or pair
-    table and names it; with every table present it passes."""
+    """An offline fresh run stops before any solve on an absent core, dissolved-volatile or
+    pair table and names it; with every table present it passes."""
     from proteus.interior_struct import zalmoxis as zmod
 
     monkeypatch.setattr(
         zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path, missing)
     )
-    config = _require_config('PALEOS:MgSiO3', ice='PALEOS:H2O')
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.dry_mantle = False
     with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=f'{missing}.dat'):
         zmod.require_paleos_tables(config, str(tmp_path))
     (tmp_path / f'{missing}.dat').write_text('eos table stub')
@@ -1731,7 +1702,7 @@ def test_check_eos_files_single_key_core_checked_for_non_core_role(tmp_path):
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
         check_zalmoxis_eos_files({'mantle': 'Seager2007:iron'}, registry)
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
-        check_zalmoxis_eos_files({'ice_layer': 'Seager2007:iron'}, registry)
+        check_zalmoxis_eos_files({'volatiles': 'Seager2007:iron'}, registry)
 
 
 def _volatile_config(dry_mantle: bool):
@@ -1745,7 +1716,6 @@ def _volatile_config(dry_mantle: bool):
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = dry_mantle
@@ -2355,7 +2325,6 @@ def _gate_config(mantle_eos: str):
     config.interior_struct.core_heatcap = 450.0
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = True
     config.interior_struct.zalmoxis.global_miscibility = False
@@ -2407,7 +2376,6 @@ def _plausible_model_results(n: int = 60) -> dict:
         'temperature': temperature,
         'mass_enclosed': mass_enclosed,
         'cmb_mass': float(mass_enclosed[cmb_index]),
-        'core_mantle_mass': float(mass_enclosed[cmb_index]),
         'converged': True,
         'converged_pressure': True,
         'converged_density': True,
@@ -2457,6 +2425,7 @@ def _run_gate_solver(
     config_edit=None,
     density_cache=None,
     core_table=None,
+    **solver_args,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
 
@@ -2506,6 +2475,8 @@ def _run_gate_solver(
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
+    **solver_args
+        Further arguments of ``zalmoxis_solver``.
     """
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
@@ -2581,6 +2552,7 @@ def _run_gate_solver(
             temperature_function=tf,
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_table,
+            **solver_args,
         )
 
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
@@ -2694,7 +2666,7 @@ def test_a_core_mass_above_every_node_stops_the_structure_solve(tmp_path, monkey
     than the mantle fraction) leaves no node for the CMB and raises with both masses."""
     model = _plausible_model_results()
     top = float(model['mass_enclosed'][-1])
-    model['cmb_mass'] = model['core_mantle_mass'] = top * (1.0 + 1e-3)
+    model['cmb_mass'] = top * (1.0 + 1e-3)
     with pytest.raises(RuntimeError, match='no node reaches the core mass') as err:
         _run_gate_solver(
             tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
@@ -2708,7 +2680,7 @@ def _with_core_arrays(model, frac, node=55):
     at ``frac`` of that cell in radius, pressure and gravity. Returns the CMB point (r, P, g)."""
     r, m, P, g = (model[k] for k in ('radii', 'mass_enclosed', 'pressure', 'gravity'))
     cmb_mass = float(m[node - 1] + frac * (m[node] - m[node - 1]))
-    model['cmb_mass'] = model['core_mantle_mass'] = cmb_mass
+    model['cmb_mass'] = cmb_mass
     point = tuple(float(a[node - 1] + frac * (a[node] - a[node - 1])) for a in (r, P, g))
     model['core'] = {
         'r': np.r_[r[:node], point[0]],
@@ -3139,23 +3111,29 @@ def test_a_result_without_the_core_table_flags_stops_a_solve_with_a_table(
 
 
 @pytest.mark.unit
-def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch):
-    """The accepted retry result gets the same core table check as a converged primary: a core
-    0.2 of the table range beyond it raises at the final check."""
-    first = _table_model()
+@pytest.mark.parametrize('converged', [True, False])
+def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch, converged):
+    """The relaxed retry gets the same core table check as the primary: a core 0.2 of the table
+    range beyond it raises the error that allows a second core table, also when Zalmoxis refused
+    the result for this excess and reports it as not converged."""
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+
+    first, retry = _table_model(), _table_model(0.2)
     first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    retry.update(converged=converged)
     seen = _spy_excess(monkeypatch)
-    with pytest.raises(RuntimeError, match='core temperature table range'):
+    with pytest.raises(CoreTableRangeError, match='core temperature table range') as exc:
         _run_gate_solver(
             tmp_path,
             monkeypatch,
             'Seager2007:silicate',
             None,
             None,
-            main_results=[first, _table_model(0.2)],
+            main_results=[first, retry],
             core_table=_CORE_TABLE,
         )
     assert [r['core_T_max_excess'] for r in seen] == [0.0, 0.2]
+    assert exc.value.structure['P_cmb'] == pytest.approx(retry['core']['P'][-1], rel=1e-15)
 
 
 @pytest.mark.unit
@@ -3220,6 +3198,15 @@ def test_a_result_refused_for_the_core_table_stops_without_the_relaxed_retry(
             core_table=_CORE_TABLE,
         )
     assert '0.25 of the core temperature table' in str(exc.value)  # the excess of the result
+    # The error holds the core of the refused result, for a second core table
+    core = model['core']
+    assert exc.value.structure == {
+        'M_core': pytest.approx(model['cmb_mass'], rel=1e-15),
+        'R_core': pytest.approx(core['r'][-1], rel=1e-15),
+        'P_cmb': pytest.approx(core['P'][-1], rel=1e-15),
+        'P_center': pytest.approx(model['pressure'][0], rel=1e-15),
+    }
+    assert exc.value.structure['P_center'] > exc.value.structure['P_cmb'] > 0.0
 
 
 @pytest.mark.unit
@@ -3620,9 +3607,11 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path,
     # through the bare EOS dispatch.
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
-    assert rho_mock.call_count == cmb_index
-    for call in mixed_mock.call_args_list:
+    # The mocked mantle has another mass than the target, so a second solve spreads the water.
+    assert main_mock.call_count == 2
+    assert mixed_mock.call_count == 2 * (n - cmb_index)
+    assert rho_mock.call_count == 2 * cmb_index
+    for call in mixed_mock.call_args_list[n - cmb_index :]:
         assert call.kwargs['volatile_profile'] is kwargs['volatile_profile']
         # The blend evaluates the extended mantle mixture, so the
         # dissolved species is available to the per-shell fractions.
@@ -3676,11 +3665,10 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
             return float(t_arr[0])
         return float(np.interp(r, r_arr, t_arr))
 
-    calls = {'n': 0}
+    P_cmb = model_for_arrays['core']['P'][-1]
 
     def _nan_first_blend(P, T, mixture, mats, sol, liq, interp, **kwargs):
-        calls['n'] += 1
-        if calls['n'] == 1:
+        if P == P_cmb:  # the base of the mantle, in each solve
             return float('nan')
         return 3300.0 + 2.0e-8 * float(P) - 0.1 * (float(T) - 3000.0) + _MIXED_DENSITY_OFFSET
 
@@ -3702,7 +3690,7 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
 
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
+    assert mixed_mock.call_count == main_mock.call_count * (n - cmb_index)
 
     data = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
     rho_column = data[:, 2]
@@ -3719,6 +3707,303 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
     # Discrimination: the solver density and the blended fake differ by
     # far more than the tolerances above at the poisoned node.
     assert abs(solver_rho_cmb - rho_blend_next) > 0.5 * _MIXED_DENSITY_OFFSET
+
+
+def _mantle_scaled(factor: float) -> dict:
+    """``_plausible_model_results`` with the mantle mass scaled by ``factor``."""
+    model = _plausible_model_results()
+    core, m = model['cmb_mass'], model['mass_enclosed']
+    model['mass_enclosed'] = np.where(m > core, core + factor * (m - core), m)
+    return model
+
+
+def _run_wet(
+    tmp_path, monkeypatch, main_results, mantle_T=None, function_T=None, row=None, **kwargs
+):
+    """Wet solve on the mocked structures; returns the main mock and the row.
+
+    The row books 8e22 kg of water in 4e24 kg of melt and 1e22 kg in 1e24 kg of solid; ``row``
+    replaces fields of it. The melting curves are 4000 and 5000 K. ``mantle_T`` [K] is the
+    mantle temperature that is handed over, ``function_T`` that of the function where it is
+    another one; without them the mantle is partly molten.
+    """
+    r_arr, t_arr = _cooled_mantle_arrays(main_results[0])
+    if mantle_T is not None:
+        t_arr = np.full_like(t_arr, mantle_T)
+    main_mock, _, _, hf_row, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: function_T or float(np.interp(r, r_arr, t_arr)),
+        main_results=main_results,
+        dry_mantle=False,
+        hf_extra={
+            'M_mantle_liquid': 4.0e24,
+            'M_mantle_solid': 1.0e24,
+            'H2O_kg_liquid': 8.0e22,
+            'H2O_kg_solid': 1.0e22,
+        }
+        | (row or {}),
+        **kwargs,
+    )
+    return main_mock, hf_row
+
+
+def _water_fractions(main_mock, call=-1):
+    """Water mass fractions of melt and solid [1] that a solve took."""
+    profile = main_mock.call_args_list[call].kwargs['volatile_profile']
+    return profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+
+
+@pytest.mark.physics_invariant
+def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
+    tmp_path, monkeypatch
+):
+    """The mocked mantle differs from the target mass, so the first solve misses the booked water.
+    The second takes the mantle mass and the melt share that the first found: on the same shells
+    its fractions integrate to 8e22 kg in the melt and 1e22 kg in the solid."""
+    model = _plausible_model_results()
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model, model])
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    base = len(model['core']['m']) - 1
+    temperature = np.interp(model['radii'][base:], r_arr, t_arr)
+    phi = np.clip((temperature - 4000.0) / 1000.0, 0.0, 1.0)
+
+    def held(call):
+        w_melt, w_solid = _water_fractions(main_mock, call)
+        phases = np.array([phi * w_melt, (1.0 - phi) * w_solid])
+        return np.trapezoid(phases, x=model['mass_enclosed'][base:], axis=1)
+
+    assert main_mock.call_count == 2
+    assert held(1) == pytest.approx([8.0e22, 1.0e22], rel=1e-9)
+    assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
+
+
+@pytest.mark.physics_invariant
+def test_the_next_update_starts_with_the_melt_share_of_the_whole_mantle(tmp_path, monkeypatch):
+    """The levels of the structure file, at their pressure and the new temperature, give the melt
+    share that the first solve of the next update takes. The melt fraction varies with depth, so
+    another mantle mass or surface pressure gives another water fraction."""
+    from zalmoxis.mixing import compute_melt_fraction
+
+    model = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    r, P, rho = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat', usecols=(0, 1, 2)).T
+    main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    solidus, liquidus = main_mock.call_args_list[0].kwargs['melting_curves_functions']
+    T = np.interp(r, *_cooled_mantle_arrays(model))
+    phi = [compute_melt_fraction(p, t, solidus, liquidus) for p, t in zip(P, T)]
+    shells = np.diff(r**3) * (rho[1:] + rho[:-1])
+    share = np.average(np.add(phi[1:], phi[:-1]) / 2.0, weights=shells)
+    assert 0.1 < share < 0.9 and phi[-1] > 0.0
+    w_melt, w_solid = _water_fractions(main_mock, call=0)
+    mantle = row['M_int_target'] - row['M_core_target']
+    assert w_melt * share * mantle == pytest.approx(8.0e22, rel=1e-6)
+    assert w_solid * (1.0 - share) * mantle == pytest.approx(1.0e22, rel=1e-6)
+
+
+def test_a_new_solve_for_the_booked_water_takes_the_arguments_of_the_first(
+    tmp_path, monkeypatch
+):
+    """The new solve is for the same structure: only the phases that the first one found and the
+    count of the solves differ. Without the override it would take the mode of the config."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    spy = MagicMock(wraps=zalmoxis_wrapper.zalmoxis_solver)
+    monkeypatch.setattr(zalmoxis_wrapper, 'zalmoxis_solver', spy)
+    given = {'temperature_mode_override': 'isothermal', 'seed_boundary_temperatures': False}
+    _, row = _run_wet(tmp_path, monkeypatch, [_plausible_model_results()] * 2, **given)
+    first, second = (call.kwargs for call in spy.call_args_list)
+    found = second.keys() - first.keys()
+    assert found == {'found_phases', 'n_held_solve'}
+    assert first.items() >= given.items()
+    assert all(second.get(name) is value for name, value in first.items())
+    assert 'T_surf' not in row
+
+
+@pytest.mark.parametrize(
+    ('excess', 'solves'), [(0.0, 1), (0.009, 1), (-0.009, 1), (0.011, 2), (-0.011, 2)]
+)
+def test_a_new_solve_starts_above_1_percent_of_the_booked_water(
+    tmp_path, monkeypatch, excess, solves
+):
+    """A molten mantle whose mass is off the target by less than 1 % is accepted after 1 solve,
+    one that is off by more is solved again and then holds the 9e22 kg."""
+    molten = {'M_mantle_solid': 0.0, 'H2O_kg_liquid': 9.0e22, 'H2O_kg_solid': 0.0}
+    first = _plausible_model_results()
+    _, row = _run_wet(tmp_path, monkeypatch, [first] * 2, mantle_T=8000.0, row=molten)
+    target = row['M_int_target'] - row['M_core_target']
+    (tmp_path / 'data' / 'zalmoxis_output.dat').unlink()
+    model = _mantle_scaled(
+        (1.0 + excess) * target / (first['mass_enclosed'][-1] - first['cmb_mass'])
+    )
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 2, mantle_T=8000.0, row=molten)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert main_mock.call_count == solves
+    held = _water_fractions(main_mock)[0] * mantle / 9.0e22
+    assert held - 1.0 == pytest.approx(excess if solves == 1 else 0.0, abs=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_structure_that_never_holds_the_booked_water_is_refused(tmp_path, monkeypatch):
+    """Structures whose mantle mass alternates by a factor of 1.5 miss the booked water in each
+    solve; after 1 solve and 3 new ones the solver raises and writes no structure file."""
+    results = [_mantle_scaled(f) for f in (1.0, 1.5, 1.0, 1.5, 1.0)]
+    with pytest.raises(RuntimeError, match='booked volatile mass after 4 solves'):
+        _run_wet(tmp_path, monkeypatch, results)
+    assert (tmp_path / 'data' / 'zalmoxis_output.dat').stat().st_size == 0
+
+
+@pytest.mark.physics_invariant
+def test_the_core_temperature_does_not_melt_the_mantle(tmp_path, monkeypatch):
+    """The core boundary lies between 2 nodes, the core is at 7000 K and the mantle at 3000 K,
+    below the solidus. All water is then in the solid: a mean over the shell across the
+    boundary would give the core node a melt fraction of 1 and the water to absent melt."""
+    model = _plausible_model_results()
+    k = len(model['core']['m']) - 1
+    for key, column in (('r', 'radii'), ('m', 'mass_enclosed'), ('P', 'pressure')):
+        model['core'][key] = np.r_[model['core'][key], model[column][k : k + 2].mean()]
+    model['core']['g'] = np.r_[model['core']['g'], model['gravity'][k]]
+    model['cmb_mass'] = float(model['core']['m'][-1])
+    P_core = np.linspace(1.0e11, 4.0e11, 5)
+    model['core']['T'] = np.full(k + 2, 7000.0)
+    model['core_T_used'], model['core_T_max_excess'] = True, 0.0
+    main_mock, _ = _run_wet(
+        tmp_path,
+        monkeypatch,
+        [model] * 4,
+        mantle_T=3000.0,
+        core_table=(P_core, np.full(5, 7000.0)),
+    )
+    w_melt, w_solid = _water_fractions(main_mock)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert w_melt == pytest.approx(0.0, abs=1e-15)
+    assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_padded_surface_node_has_the_melt_fraction_of_the_surface(tmp_path, monkeypatch):
+    """A node past the surface stop has P = 0, where the real solidus is 0 K. Its melt fraction is
+    that of the surface pressure, so a mantle at 1200 K has no melt and the solid all water. The
+    next update reads this node from the structure file and expects no melt in its first solve."""
+    model = _plausible_model_results()
+    model['pressure'][-1] = 0.0
+    cold = {'mantle_T': 1200.0, 'real_melting_curves': True}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
+    w_melt, w_solid = _water_fractions(main_mock)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert w_melt == pytest.approx(0.0, abs=1e-15)
+    assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
+    assert _water_fractions(main_mock, call=0)[0] == pytest.approx(0.0, abs=1e-15)
+
+
+def _held_masses(main_mock, model, phases=(0.0, 1.0)):
+    """Mass [kg] of each volatile that the last solve holds in a mantle with uniform ``phases``."""
+    profile = main_mock.call_args_list[-1].kwargs['volatile_profile']
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    names = profile.w_liquid.keys()
+    fractions = {n: (profile.w_liquid[n], profile.w_solid[n]) for n in names}
+    return {n: float(np.dot(phases, w)) * mantle for n, w in fractions.items()}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'now', 'frozen_below', 'kept'),
+    [
+        (0.020, 0.010, 0.010, 1.0),
+        (0.010, 0.005, 1.0, 1.0),
+        (0.005, 0.0, 1.0, 1.0),
+        (0.020, 0.010, 0.005, 0.5),
+        (0.005, 0.0, -1.0, 0.0),
+    ],
+    ids=['stops_in_this_step', 'stopped', 'stopped_no_melt', 'on', 'on_no_melt'],
+)
+def test_a_stopped_volatile_exchange_keeps_the_water_in_the_structure(
+    tmp_path, monkeypatch, before, now, frozen_below, kept
+):
+    """The melt fraction falls through 0.010 and 0.005 to 0. With the volatile exchange stopped
+    nothing leaves the mantle, and the solid structure holds the whole 2.878e20 kg. With the
+    exchange on, the melt keeps its mass fraction and the outgassing takes the rest."""
+    model = _plausible_model_results()
+    row = {'M_mantle': 4.0e24, '_Phi_global_prev': before, 'Phi_global': now}
+    row |= {'H2O_kg_liquid': 2.878e20, 'H2O_kg_solid': 0.0, '_Phi_frozen_below': frozen_below}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(kept * 2.878e20, rel=1e-9, abs=1.0)
+
+
+@pytest.mark.physics_invariant
+def test_water_above_the_room_of_the_melt_goes_to_the_solid(tmp_path, monkeypatch):
+    """4e21 kg of melt has room for 3.8e21 kg of volatiles. The other 4.2e21 of the 8.0e21 kg of
+    dissolved water go to the solid, so the structure holds all of it."""
+    model = _plausible_model_results()
+    row = {
+        'M_mantle': 4.0e24,
+        'Phi_global': 1.0e-3,
+        'H2O_kg_liquid': 8.0e21,
+        'H2O_kg_solid': 0.0,
+    }
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(8.0e21, rel=1e-9)
+    assert held > 2.0 * 0.95 * 4.0e21
+
+
+@pytest.mark.physics_invariant
+def test_a_new_solve_corrects_each_volatile(tmp_path, monkeypatch):
+    """The first solve gives the water and the hydrogen the mantle mass of the target, the second
+    that of the solved structure: it holds the booked mass of both."""
+    model = _mantle_scaled(1.3)
+    model['temperature'] = np.full_like(model['radii'], 8000.0)  # hydrogen is off the JAX path
+    row = {'M_mantle_solid': 0.0, 'H2O_kg_liquid': 9.0e22, 'H2O_kg_solid': 0.0}
+    row['H2_kg_liquid'] = 3.0e21
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 2, mantle_T=8000.0, row=row)
+    held = _held_masses(main_mock, model, phases=(1.0, 0.0))
+    assert main_mock.call_count == 2
+    assert held == pytest.approx({'PALEOS:H2O': 9.0e22, 'Chabrier:H': 3.0e21}, rel=1e-9)
+
+
+@pytest.mark.parametrize('column', ['mass_enclosed', 'pressure'])
+def test_a_mantle_node_that_is_not_finite_is_refused(tmp_path, monkeypatch, column):
+    """A solve with a NaN inside the mantle is not accepted as one that holds its water."""
+    model = _plausible_model_results()
+    model[column][-5] = float('nan')
+    with pytest.raises(RuntimeError, match='not finite'):
+        _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=8000.0)
+    assert (tmp_path / 'data' / 'zalmoxis_output.dat').stat().st_size == 0
+
+
+@pytest.mark.parametrize('use_jax', [True, False], ids=['arrays', 'function'])
+def test_the_first_melt_share_takes_the_temperature_source_of_the_solve(
+    tmp_path, monkeypatch, use_jax
+):
+    """The arrays (8000 K, molten) serve the JAX path and the function (3000 K, solid) the other
+    one. With an earlier structure the first solve gives all water to the phase of its source."""
+    first = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [first] * 4)
+    main_mock, _ = _run_wet(
+        tmp_path, monkeypatch, [first] * 4, mantle_T=8000.0, function_T=3000.0, use_jax=use_jax
+    )
+    w_melt, w_solid = _water_fractions(main_mock, 0)
+    assert (w_melt > 0.01, w_solid > 0.01) == (use_jax, not use_jax)
+    assert min(w_melt, w_solid) == pytest.approx(0.0, abs=1e-15)
+
+
+def test_global_miscibility_keeps_its_own_volatile_masses(tmp_path, monkeypatch):
+    """With global_miscibility the binodal solve sets the masses, so there is 1 solve and the
+    fractions stay those of the row, 8e22 / 4e24 = 0.02 of the melt."""
+
+    def _miscible(config):
+        config.interior_struct.zalmoxis.global_miscibility = True
+
+    model = _plausible_model_results()
+    miscible = MagicMock(return_value=model)
+    monkeypatch.setattr('zalmoxis.solver.solve_miscible_interior', miscible)
+    _run_wet(tmp_path, monkeypatch, [model], config_edit=_miscible)
+    assert miscible.call_count == 1
+    assert _water_fractions(miscible) == pytest.approx((0.02, 0.01), rel=1e-12)
 
 
 def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path, monkeypatch):
@@ -4535,30 +4820,20 @@ def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
 
 
 @pytest.mark.unit
-def test_build_volatile_profile_clamps_to_silicate_floor():
-    """Total dissolved fraction is clamped so >=5% silicate always remains.
-
-    An over-saturated inventory (sum of volatile fractions > 0.95) is scaled
-    down proportionally rather than pushing the silicate fraction negative.
-    """
+def test_build_volatile_profile_keeps_a_silicate_floor():
+    """A phase holds at most 0.95 of its mass as volatiles, in their booked ratio; the other phase
+    takes the rest. Without room in both the profile is refused."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-    M_liq = 1.0e24
-    hf_row = {
-        'M_mantle_liquid': M_liq,
-        'M_mantle_solid': 0.0,
-        # 0.8 + 0.5 = 1.3 of liquid mass before clamping.
-        'H2O_kg_liquid': 8.0e23,
-        'H2_kg_liquid': 5.0e23,
-    }
-    profile = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
-
-    assert profile is not None
-    total = profile.w_liquid['PALEOS:H2O'] + profile.w_liquid['Chabrier:H']
-    assert total == pytest.approx(0.95)
-    # Proportional clamp preserves the H2O:H2 ratio (0.8:0.5).
-    ratio = profile.w_liquid['PALEOS:H2O'] / profile.w_liquid['Chabrier:H']
-    assert ratio == pytest.approx(0.8 / 0.5)
+    # 0.8 + 0.5 = 1.3 of the melt mass
+    row = {'M_mantle_liquid': 1.0e24, 'H2O_kg_liquid': 8.0e23, 'H2_kg_liquid': 5.0e23}
+    profile = build_volatile_profile(row | {'M_mantle_solid': 4.0e24}, 'PALEOS:MgSiO3')
+    water, hydrogen = profile.w_liquid['PALEOS:H2O'], profile.w_liquid['Chabrier:H']
+    assert water + hydrogen == pytest.approx(0.95, rel=1e-12)
+    assert water / hydrogen == pytest.approx(0.8 / 0.5, rel=1e-12)
+    assert sum(profile.w_solid.values()) * 4.0e24 == pytest.approx(3.5e23, rel=1e-12)
+    with pytest.raises(RuntimeError, match='do not fit'):
+        build_volatile_profile(row | {'M_mantle_solid': 0.0}, 'PALEOS:MgSiO3')
 
 
 @pytest.mark.unit
@@ -5952,3 +6227,125 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert isinstance(hf_row['T_magma'], float)
     # Edge case: the structure array itself is left as it was.
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
+
+
+# Rows at 15.336 and 15.474 Myr of a GJ 9827 d run (CALLIOPE, Sossi et al. 2023 water law): the
+# structure solve at the second row reads the water that the first row dissolved.
+_LATE_MUSH = {
+    'M_mantle': 1.3691234576135883e25,
+    'H2O_kg_liquid': 1.196668775412932e21,
+    '_Phi_global_prev': 9.522589197245203e-4,
+    'Phi_global': 2.6897989245644514e-4,
+}
+_LATE_MUSH_P_H2O = 30682.44912746571  # bar
+
+
+def _paleos_profile(row):
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    return build_volatile_profile(row, 'PALEOS:MgSiO3')
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freezes():
+    """At the end of the mush the melt fraction falls 3.5 times in one step, and the water
+    fraction stays at the solubility of the outgassing solve that dissolved it.
+
+    The reference is 524 ppm (p / bar)^0.5 for peridotite melt (Sossi et al. 2023,
+    https://doi.org/10.1016/j.epsl.2022.117894), 0.0918 here. Dividing by the melt of the
+    new row gives 0.325.
+    """
+    w = _paleos_profile(_LATE_MUSH).w_liquid['PALEOS:H2O']
+
+    assert w == pytest.approx(524e-6 * _LATE_MUSH_P_H2O**0.5, rel=1e-3)
+    wrong = _LATE_MUSH['H2O_kg_liquid'] / (_LATE_MUSH['Phi_global'] * _LATE_MUSH['M_mantle'])
+    assert wrong > 3.5 * w
+    # Edge case: a mantle without melt holds no dissolved water.
+    solid = _paleos_profile(_LATE_MUSH | {'Phi_global': 0.0})
+    assert solid.w_liquid['PALEOS:H2O'] == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
+    """For all melt fractions of the row and of the row before, melt + solid + the water that
+    left the melt as it froze = the inventory. The solid never holds more than its water
+    fraction, and the melt only when rock melted into it; an absent phase holds nothing. The
+    new melt fraction is 0 or a normal float: below 2.2e-308 its ratio has only 1 or 2 digits."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
+    new = st.floats(0.0, 1.0, allow_subnormal=False)
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(fraction, new, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
+    @hypothesis.example(0.0, 1.0, 0.1, 0.1)
+    @hypothesis.example(1.0, 0.0, 0.1, 0.1)
+    @hypothesis.example(0.5, 0.5, 0.1, 0.1)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.1, 0.4)
+    @hypothesis.example(2.2e-311, 0.0, 1e-6, 0.25)
+    @hypothesis.example(0.6, 1e-12, 0.15, 0.12)
+    @hypothesis.example(0.6, 0.3, 0.1, 0.2)
+    @hypothesis.example(0.1, 0.5, 0.15, 0.0)
+    @hypothesis.example(1.0 - 2**-53, 1.0, 0.0, 0.4)
+    @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
+    @hypothesis.example(0.3125, 2.2250738585072014e-308, 0.25, 0.25)
+    @hypothesis.example(0.25, 1.0 - 2**-53, 0.25, 0.25)
+    def _check(phi_prev, phi_now, w_melt, w_rock):
+        m_melt, m_rock = phi_prev * m_mantle * w_melt, (1.0 - phi_prev) * m_mantle * w_rock
+        row = {'M_mantle': m_mantle, '_Phi_global_prev': phi_prev, 'Phi_global': phi_now}
+        profile = _paleos_profile(row | {'H2O_kg_liquid': m_melt, 'H2O_kg_solid': m_rock})
+        w_liquid, w_solid = profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+        in_melt, in_rock = w_liquid * phi_now * m_mantle, w_solid * (1.0 - phi_now) * m_mantle
+
+        froze = m_melt * (1.0 - phi_now / phi_prev) if phi_now < phi_prev else 0.0  # kg
+        assert in_melt + in_rock + froze == pytest.approx(m_melt + m_rock, rel=1e-9, abs=1e-9)
+        assert 0.0 <= w_solid <= w_rock * (1 + 1e-9)
+        limit = w_melt if phi_now <= phi_prev else max(w_melt, w_rock)
+        assert 0.0 <= w_liquid <= limit * (1 + 1e-9)
+        if phi_prev <= phi_now < 1.0:
+            assert w_solid == pytest.approx(w_rock, rel=1e-9)
+        if phi_now < phi_prev:  # freezing alone moves no water into the solid
+            assert in_rock == pytest.approx(m_rock, rel=1e-9)
+            if phi_now > 0.0 and m_melt > 1e-200:
+                assert w_liquid == pytest.approx(w_melt, rel=1e-9)
+        if phi_now == 0.0:
+            assert w_liquid == pytest.approx(0.0, abs=1e-30)
+        if phi_now >= 1.0:
+            assert w_solid == pytest.approx(0.0, abs=1e-30)
+
+    _check()
+
+
+@pytest.mark.physics_invariant
+def test_volatile_profile_of_a_row_without_a_row_before():
+    """A row without the melt fraction of the row before, or with an equal one, divides by the
+    phase masses of the row to the last bit; round-off below 0 or above 1 is a solid or a molten
+    mantle. The melt takes the volatiles of a solid that the row no longer has."""
+    row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22, 'Phi_global': 0.4}
+    for phi in (0.27, 0.4):
+        for extra in ({}, {'_Phi_global_prev': phi}):
+            profile = _paleos_profile(row | {'Phi_global': phi} | extra)
+            assert profile.w_liquid['PALEOS:H2O'] == 6.1e22 / (phi * 4.0e24)
+            assert profile.w_solid['PALEOS:H2O'] == 4e22 / ((1.0 - phi) * 4.0e24)
+    molten = _paleos_profile(row | {'_Phi_global_prev': 1.0 + 1e-9})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'_Phi_global_prev': -1e-9})
+    assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
+    # The same round-off in the melt fraction of the row itself; no rock melts in either case.
+    molten = _paleos_profile(row | {'Phi_global': 1.0 + 1e-9, '_Phi_global_prev': 1.0})
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(10.1e22 / 4.0e24, rel=1e-14)
+    solid = _paleos_profile(row | {'Phi_global': -1e-9, '_Phi_global_prev': 0.0})
+    assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('key', ['Phi_global', '_Phi_global_prev'])
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), float('-inf')])
+def test_volatile_profile_refuses_a_melt_fraction_that_is_not_finite(key, bad):
+    """A mantle with a mass and no finite melt fraction stops the solve, also when the row holds
+    the phase masses of the interior."""
+    row = _LATE_MUSH | {'M_mantle_liquid': 1.0e22, 'M_mantle_solid': 1.3e25}
+    # The phase masses alone would give 1.197e21 / 1.0e22 = 0.12.
+    assert _paleos_profile(row).w_liquid['PALEOS:H2O'] == pytest.approx(0.0918, rel=1e-3)
+    with pytest.raises(ValueError, match='melt fraction'):
+        _paleos_profile(row | {key: bad})

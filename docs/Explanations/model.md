@@ -262,10 +262,47 @@ For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below a
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
 - The dummy and SPIDER structures have no wet option.
+- In a time step the structure solve runs before the outgassing, so the dissolved masses that it reads belong to the melt fraction of the previous row. When no rock melts, the mass fraction of a volatile in the melt is its dissolved mass divided by the mantle mass times the larger of the previous and the present melt fraction. A melt that shrinks thus keeps its mass fraction for that solve. A melt that grows also takes the volatiles of the rock that melts, in proportion to its mass, and the solid that is left keeps its mass fraction. The trapping step that follows releases the volatiles from the burial history of the solid, so its release can be larger or smaller. [The dissolved mass in the structure](#the-dissolved-mass-in-the-structure) explains how the structure solve uses these fractions.
+- With `params.stop.solid.freeze_volatiles = true` the mantle keeps its volatiles once `Phi_global` is at or below `phi_crit`, and the structure solve holds all of them. As the melt freezes on, its mass fraction rises above the solubility, up to the limit of 0.95. The solid takes what the melt has no room for, and all of it in a mantle without melt.
+- With `outgas.trap_mode = "layers"` the outgassing dissolves volatiles into the magma ocean only, and the structure solve spreads that mass over all the melt.
+- With the Zalmoxis structure, `dry_mantle = false` needs a `mantle_eos` of 1 component, and it must be MgSiO$_3$. With another component, such as `PALEOS:H2O` or `Analytic:MgFeSiO3`, or with a mixture (a `+` in `mantle_eos`), the configuration does not load.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). Dissolved H2 counts at silicate density there ([Hydrogen dissolved in the melt](h2_melt.md)). The note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
+
+### The dissolved mass in the structure
+
+Does the solved structure hold the volatile mass that the outgassing put into the mantle?
+
+With a wet mantle (`interior_struct.zalmoxis.dry_mantle = false`), Zalmoxis divides the mantle into shells. It gives each shell the volatile mass fraction
+
+$$w = \phi\,w_\mathrm{l} + (1 - \phi)\,w_\mathrm{s},$$
+
+where $w_\mathrm{l}$ and $w_\mathrm{s}$ are the mass fractions in the melt and in the solid, the same for all shells. $\phi$ is the melt fraction of the shell, from its own temperature and pressure and the melting curves of Zalmoxis. The sum over the shells is the mass that the structure holds:
+
+$$M_\mathrm{held} = M_\mathrm{mantle}\,\left[\Phi\,w_\mathrm{l} + (1 - \Phi)\,w_\mathrm{s}\right],$$
+
+with the mantle mass $M_\mathrm{mantle}$ in kg and the melt share $\Phi$, the mean of $\phi$ over the mantle mass.
+
+$\Phi$ is not known before the solve, and it is not the `Phi_global` of the output row. The interior module has its own equation of state, and at a giant impact also another mantle mass. With the mass fractions of the row, a mantle that grew by 50 % at the same melt share would hold 50 % too much water.
+
+PROTEUS therefore sets the mass fractions from the structure itself:
+
+1. The booked masses $M_\mathrm{l}$ and $M_\mathrm{s}$ are the volatile masses of the melt and of the solid that the last outgassing solve left, moved to the melt fraction of the present step. The solve runs before the outgassing of this step, so they can differ from the masses in the output row of the step. A melt that shrinks keeps its mass fraction, so its booked mass shrinks with it: the outgassing of the step takes the rest. Once `freeze_volatiles` has stopped the outgassing, nothing takes the rest, and the booked masses are the full masses.
+2. PROTEUS estimates $\Phi$ from the temperature that it hands to the solve, the pressures of the last structure and the melting curves. Without a temperature profile or an earlier structure it takes `Phi_global`.
+3. The mass fractions are $w_\mathrm{l} = M_\mathrm{l}/(\Phi M_\mathrm{mantle})$ and $w_\mathrm{s} = M_\mathrm{s}/((1 - \Phi) M_\mathrm{mantle})$.
+4. After the solve, PROTEUS takes $\Phi$ and $M_\mathrm{mantle}$ from the shells of the solved mantle and computes the mass of each species that the melt holds and that the solid holds. If one of them, or their sum, is wrong by more than 1 % of the booked mass of the species, PROTEUS solves the structure again with the $\Phi$ and $M_\mathrm{mantle}$ of this solve.
+
+Limits of the rule:
+
+- **Full or absent phase.** A phase holds at most 0.95 of its mass as volatiles. What does not fit, or belongs to a phase that the structure does not have, goes to the other phase. The log gives a warning when this moves more than 1 % of the booked volatiles. The solve ends with an error when the booked mass is larger than the room in both phases.
+- **Number of solves.** The solve ends with an error when a held mass is still more than 1 % off after 3 new solves. At a structure update PROTEUS then keeps the previous structure.
+- **Concentration.** The mass fraction in the melt of the structure is the solubility value times the melt mass of the interior module over the melt mass of the structure. In a structure with twice the melt it is half.
+- **Resolution.** The melt fraction is known at the levels of the structure (`num_levels`). A melt layer thinner than 1 shell counts with the mean of the 2 levels around it.
+- **Density of a light volatile.** The check counts the mass fractions. Where a volatile has the low density of a gas, Zalmoxis gives it a small weight in the density of the shell. There the density belongs to less volatile mass than the check counts.
+
+**Where this is checked.** [The dissolved water of a wet structure](../Validation/interior_struct/held_volatiles.md) on the Validation tab.
 
 ### Noble gases with very small amounts
 
@@ -507,6 +544,35 @@ The tutorial [Giant impacts with a partial re-melt](../Tutorials/giant_impact_re
 
 **Where this is checked.** [Partial giant-impact re-melt](../Validation/interior_energetics/remelt.md) on the Validation tab.
 
+### The structure of the planet after an impact
+
+Which radius and core pressure does the planet have right after a giant impact?
+
+Hot rock and hot iron are less dense than cold ones, so the structure must have the temperature of the interior solver.
+With Zalmoxis and Aragog, PROTEUS therefore solves the structure again after the re-melt:
+
+1. PROTEUS adds the rock of the impactor and solves the structure at the new mass. The melted share is not applied yet: with `planet.temperature_mode = "liquidus_super"` this solve takes a fully molten mantle and the core temperature from before the impact. With the other modes it takes the initial temperature profile of the mode (isothermal, linear or adiabatic), and not the temperature of the interior.
+2. The re-melt raises the outermost cells that hold the share $f$ of the mantle mass.
+3. The interior moves to the new structure, as at every [structure update](#structure-interior-coupling): each share of the mantle mass keeps its entropy (of the mantle volume with `mass_coordinates = false`, see the limits below), and the temperature follows from this entropy at the new, higher pressure. The core takes the temperature of the core-mantle boundary, with `core_bc = "core_module"` only when the boundary is hotter.
+4. PROTEUS solves the structure at the temperature of the interior and repeats step 3.
+5. Step 4 repeats until the temperatures that the solve used are within 0.5 % of those of the interior, at the top of the core and in the mantle (the relative difference in each cell without its sign, as a mean over the mantle mass).
+
+The output row of the impact holds the state at the end.
+For example, 0.5 Earth masses of rock hit a planet of 1 Earth mass after 6000 yr, and the solve of step 1 gives a radius of 7578 km.
+With $f = 0.3$ the planet has 7556 km after 1 new solve, because the mantle below the melted cells is cooler than the first solve assumed.
+With $f = 1$ it has 7592 km after 1 new solve, because the core is about 1230 K hotter than before the impact.
+
+Limits:
+
+- **Number of solves.** The run stops with an error when a new solve fails, or when the temperatures still differ by more than 0.5 % after 3 new solves. The last structure then belongs to a planet with another temperature. The status is `Error (Interior model)`, as for every error of the structure or the interior solver during an impact; a missing data file gives `Error (generic case, or configuration issue)`.
+- **Mesh in radius.** With `interior_energetics.aragog.mass_coordinates = false`, Aragog carries the entropy to a new structure by the share of the mantle volume and not of its mass, at each structure update. The melted share of the new planet is then not exactly $f$.
+- **Surface pressure.** The solves take the surface pressure from before the impact, because outgassing comes later in the time step.
+- **Other modules.** The dummy structure takes no temperature profile, so it needs no new solve. SPIDER and the boundary interior cannot apply an impact.
+
+The functions are on the reference page [`impact_structure`](../Reference/api/interior_energetics_impact_structure.md).
+
+**Where this is checked.** [Structure of the planet after a giant impact](../Validation/interior_energetics/impact_structure.md) on the Validation tab.
+
 ## Synthetic observations: petitRADTRANS
 
 **[petitRADTRANS](https://petitradtrans.readthedocs.io/)** (Python) is a radiative transfer code for computing exoplanet transmission and emission spectra. PROTEUS uses petitRADTRANS as a forward model to synthesise what an observer would measure given the simulated atmospheric state.
@@ -593,11 +659,12 @@ PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core 
 | Structure update, Aragog with `core_bc = "core_module"` | live core | the live core temperature |
 | Structure update, any other `core_bc`, or SPIDER | Gaussian core | `T_cmb` of the last output row |
 | Start of the run | Gaussian core | the deepest mantle temperature |
-| After a giant impact | Gaussian core | `T_cmb` of the last output row (the core temperature before the impact) |
+| Mass added by a giant impact | Gaussian core | `T_cmb` at the end of the time step, before the re-melt |
+| New solve after the re-melt of an impact | Gaussian core | `T_cmb` of the row after the re-melt, at the CMB pressure of the grown planet |
 
-When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve after a giant impact, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve after an impact without a positive `T_cmb` get no core table.
+When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve that adds the mass of an impactor, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve that adds the mass of an impactor without a positive `T_cmb` get no core table.
 
-The solves at the start of the run and after a giant impact have a mantle temperature profile, and so a core table, only with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER.
+The solves at the start of the run and the solve that adds the mass of an impactor have a mantle temperature profile, and so a core table, only with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER.
 
 Zalmoxis reads the table at the pressure of each core node. Past the ends of the table it extrapolates linearly from the end interval.
 
@@ -636,8 +703,8 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 ### When the core table stops a solve or a run, and when it is ignored
 
 - A solve stops when a core node lies past the table by more than 0.1 of the table pressure range. It also stops when the Zalmoxis result lacks one of its 2 core table outputs, `core_T_used` and `core_T_max_excess`. What PROTEUS does next depends on the solve:
-    - At a structure update, PROTEUS keeps the previous structure. After 8 failed structure updates in a row, the run stops.
-    - At the start of the run and after a giant impact, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
+    - At a structure update with a core node past the table, PROTEUS fits a new core table to the structure of the stopped solve and solves once more. This happens for example after an impact that melts a small part of a cooled mantle, because the structure before the update has a fully molten mantle and so a much lower pressure in the core. When the update still has no structure, PROTEUS keeps the previous one. The run stops after 8 failed structure updates in a row, and at once when the solve after the re-melt of an impact fails.
+    - At the start of the run, and when it adds the mass of an impactor, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
 - The run stops when PROTEUS cannot build the core table, for example when the Gaussian core cannot be fitted to the last structure. PROTEUS builds the table before the solve, so this error keeps no earlier structure.
 - The run stops when a core temperature of an accepted solve differs from the table temperature at the node pressure by more than a relative 1e-9, or is not finite, not positive or rises outward.
 - A core equation of state (EOS) that does not depend on temperature ignores the table; `struct_core_T_used` is then 0.
@@ -647,7 +714,7 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** With the default `adiabat_mode = "exact"`, the core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant.
 - **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the liquid isentrope of that table. In [2 examples](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include), the temperature at the centre differs from that isentrope by 7 to 19 %.
-- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
+- **After a giant impact.** The solve that adds the mass of the impactor takes the core temperature before the impact. The new solve after the re-melt takes the core temperature after it (see [the structure of the planet after an impact](#the-structure-of-the-planet-after-an-impact)).
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
 

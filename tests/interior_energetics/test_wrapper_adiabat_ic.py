@@ -1289,15 +1289,15 @@ def _monotonic_config(
     )
 
 
-def _monotonic_interior_o(n_stag=49):
-    """Real Interior_t with a mantle T(r) profile for the re-solve hand-off.
+def _monotonic_interior_o(R_int, n_stag=49):
+    """Real Interior_t with a mantle T(r) profile up to ``R_int`` [m] for the re-solve hand-off.
 
     A real Interior_t (not a MagicMock) so zalmoxis_fail_count is a true integer
     the guard must leave untouched.
     The radius/temp arrays feed the temperature_function the wrapper builds.
     """
     interior_o = Interior_t(n_stag + 1)
-    interior_o.radius = np.linspace(6.371e6, 3.504e6, n_stag + 1)
+    interior_o.radius = np.linspace(R_int, 3.504e6, n_stag + 1)
     interior_o.temp = np.full(n_stag, 3000.0)
     interior_o.zalmoxis_fail_count = 0
     return interior_o
@@ -1352,6 +1352,8 @@ def _run_monotonic_resolve(config, dirs, hf_row, interior_o, R_int_returned, M_t
         row['P_cmb'] = 1.5e12
         return 3.504e6, dirs['spider_mesh']
 
+    # The interior mesh ends at the radius of the row, as after every interior step
+    interior_o.radius = interior_o.radius * hf_row['R_int'] / np.max(interior_o.radius)
     with (
         patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=_solver),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
@@ -1404,7 +1406,7 @@ def test_monotonic_radius_guard_rejects_representation_up_step(tmp_path):
     R_int_up = R_int_prev * (1.0 + 1.0e-4)  # well above the 1e-9 guard tolerance
     M_target = 5.972e24
     config = _monotonic_config(module='aragog', temperature_mode='liquidus_super')
-    interior_o = _monotonic_interior_o()
+    interior_o = _monotonic_interior_o(R_int_prev)
     prev_content = 'PREV GEOMETRY: R_int=%.6e m\n' % R_int_prev
     dirs, out_path = _monotonic_dirs(tmp_path, prev_content)
     hf_row = _monotonic_hf_row(R_int_prev, M_target=M_target)
@@ -1464,7 +1466,7 @@ def test_monotonic_radius_guard_accepts_genuine_contraction(tmp_path):
     R_int_down = R_int_prev * (1.0 - 5.0e-4)  # genuine contraction
     M_target = 5.972e24
     config = _monotonic_config(module='aragog', temperature_mode='liquidus_super')
-    interior_o = _monotonic_interior_o()
+    interior_o = _monotonic_interior_o(R_int_prev)
     dirs, out_path = _monotonic_dirs(tmp_path, 'PREV GEOMETRY\n')
     hf_row = _monotonic_hf_row(R_int_prev, M_target=M_target)
 
@@ -1503,7 +1505,7 @@ def test_monotonic_radius_guard_inactive_for_non_liquidus_super(tmp_path):
     # Gate off via the temperature mode (isothermal), everything else identical.
     config = _monotonic_config(module='aragog', temperature_mode='isothermal')
     assert _use_superliquidus_adiabat_ic(config) is False
-    interior_o = _monotonic_interior_o()
+    interior_o = _monotonic_interior_o(R_int_prev)
     dirs, out_path = _monotonic_dirs(tmp_path, 'PREV GEOMETRY\n')
     hf_row = _monotonic_hf_row(R_int_prev, M_target=M_target)
 

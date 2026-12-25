@@ -1223,6 +1223,9 @@ class Interior_t:
         # it arms the recovery (update_stale_ceiling) and is saved for a resume.
         self.structure_stale = False
 
+        # Core temperature table (P [Pa], T [K]) of the last solved structure update
+        self.structure_core_table = None
+
         # Cumulative SPIDER time [yr]. Used by the CVode failure
         # fallback path (wrapper.py) to keep bookkeeping consistent
         # during retries.

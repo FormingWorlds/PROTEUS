@@ -5757,6 +5757,64 @@ def test_resume_first_atmosphere_call_uses_interior_t_magma(tmp_path, interior_m
     assert captured['T_magma'] == pytest.approx(interior_t_magma, rel=1e-12)
 
 
+@pytest.mark.unit
+def test_each_step_keeps_the_melt_fraction_of_the_row_before(tmp_path, monkeypatch):
+    """The structure solve of a step finds the melt fraction of the last completed row next to
+    that of the interior step: on the first step of a resume that of the stored row."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        args[3]['Phi_global'] = next(phis)
+
+    def _structure(self):
+        seen.append((self.hf_row.get('_Phi_global_prev'), self.hf_row['Phi_global']))
+
+    monkeypatch.setattr(type(p), '_solve_structure_baseline_if_needed', _structure)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == [(0.7, 0.4), (0.4, 0.3), (0.3, 0.6)]
+    # The value lives for one step only: the helpfile does not store it.
+    assert '_Phi_global_prev' not in p.hf_all.columns
+
+
+@pytest.mark.parametrize(
+    ('stop_exchange', 'expected'), [(True, [0.35, 0.35, 1.0]), (False, [-1.0, -1.0, -1.0])]
+)
+def test_each_step_knows_where_the_volatile_exchange_stops(
+    tmp_path, monkeypatch, stop_exchange, expected
+):
+    """The interior step finds the melt fraction below which the mantle keeps its volatiles:
+    `phi_crit` with `freeze_volatiles`, any melt fraction once the exchange has stopped, and none
+    without the option. The melt fraction of the second step, 0.3, is below `phi_crit`."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.params.stop.solid.freeze_volatiles = stop_exchange
+    p.config.params.stop.solid.phi_crit = 0.35
+    stored = _make_resume_checkpoint_df().assign(Phi_global=0.7)
+    phis, seen = iter([0.4, 0.3, 0.6]), []
+
+    def _fake_run_interior(*args, **kwargs):
+        seen.append(args[3].get('_Phi_frozen_below'))
+        args[4].impact_reset = False
+        args[3]['Phi_global'] = next(phis)
+
+    def _stop_on_third(*args, **kwargs):
+        if len(seen) == 3:
+            raise _StopAfterAtmosphereCall
+
+    _run_resumed_loop_until_stop(p, stored, _fake_run_interior, _stop_on_third)
+    assert seen == pytest.approx(expected, rel=1e-15)
+    assert '_Phi_frozen_below' not in p.hf_all.columns
+    # Each step of the start-up solves the outgassing, also below `phi_crit`.
+    p.crystallized, p.init_stage = False, True
+    assert p._frozen_below() == pytest.approx(-1.0, rel=1e-15)
+
+
 def _run_resumed_loop_until_stop(
     p, hf_df, fake_interior, fake_atmosphere, terminate_after=None, fake_outgas=None
 ):

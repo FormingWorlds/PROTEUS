@@ -99,6 +99,7 @@ nav:
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
+          - Structure after a giant impact (impact_structure.py): Validation/interior_energetics/impact_structure.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md
           - Rheological transition (aragog_phase.py): Validation/interior_energetics/aragog_phase.md
@@ -106,6 +107,7 @@ nav:
       - Interior structure:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
+          - Dissolved water of a wet structure (held_volatiles.py): Validation/interior_struct/held_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
@@ -154,8 +156,10 @@ nav:
       - Bibliography: Reference/bibliography.md
       - API:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
+          - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md
           - Escape:
               - Wrapper: Reference/api/escape_wrapper.md
               - Shared code: Reference/api/escape_common.md

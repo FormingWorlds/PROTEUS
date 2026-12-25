@@ -46,6 +46,7 @@ from proteus.interior_energetics.wrapper import (
     run_interior,
     update_structure_from_interior,
 )
+from proteus.utils.helper import MissingDataError, ReadStatus, UpdateStatusfile
 
 pytestmark = [
     pytest.mark.unit,
@@ -359,6 +360,7 @@ def _dirs_hf_with_composition_delta():
         'T_magma': 3000.0,
         'Phi_global': 0.80,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         'gravity': 9.81,
         'M_mantle': 4.0e24,
         'H2O_kg_liquid': 8.0e21,  # / M_mantle -> w_new = 2.0e-3
@@ -859,7 +861,8 @@ def _capture_solver_kwargs(config, interior_o):
         'Time': 1100.0,
         'T_magma': 2600.0,
         'Phi_global': 0.3,
-        'R_int': 6.371e6,
+        'R_int': interior_o.radius.max(),
+        'R_core': interior_o.radius.min(),
         'gravity': 9.81,
     }
     with (
@@ -1964,6 +1967,34 @@ def test_mass_anchor_violation_triggers_fallback(tmp_path):
 
 
 @pytest.mark.unit
+def test_the_structure_update_after_a_failed_one_solves_again_on_the_kept_mesh(tmp_path):
+    """After a failed solve SPIDER runs on the saved copy of its mesh. The next update starts
+    from this copy and calls the solver again; the copy keeps its content."""
+    mesh, saved = tmp_path / 'spider_mesh.dat', tmp_path / 'spider_mesh.dat.prev'
+    mesh.write_text('good mesh')
+    dirs = _mock_dirs() | {'output': str(tmp_path), 'spider_mesh': str(mesh)}
+    dirs['spider_mesh_prev'] = str(saved)
+    (tmp_path / 'data').mkdir()
+    hf_row = {'Time': 1100.0, 'T_magma': 3000.0, 'Phi_global': 0.8, 'R_int': 6.371e6}
+    hf_row['gravity'] = 9.81
+    config = _mock_config(update_interval=1000.0, update_min_interval=100.0)
+    interior_o = _mock_interior_o()
+    failure = RuntimeError('no convergence')
+    with (
+        patch(
+            'proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=failure
+        ) as solver,
+        patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
+    ):
+        for n_failed in (1, 2):
+            _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
+            assert solver.call_count == interior_o.zalmoxis_fail_count == n_failed
+            assert dirs['spider_mesh'] == str(saved)
+    assert saved.read_text() == 'good mesh'
+    assert interior_o.structure_stale is True
+
+
+@pytest.mark.unit
 def test_zalmoxis_output_restored_from_prev_on_wrapper_raise(tmp_path):
     """Wrapper-level RuntimeError (e.g. mass-anchor violation) restores
     zalmoxis_output.dat from .prev backup.
@@ -2433,6 +2464,7 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
         'T_magma': 3000.0,
         'Phi_global': 0.8,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         'gravity': 9.81,
         'M_int': 5.972e24,
     }
@@ -2447,6 +2479,7 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
         refs = (0.0, 3000.0, 0.8)
         for step in range(updates):
             hf_row['Time'] = 7e4 + step * 2e3
+            interior_o.radius = np.linspace(hf_row['R_int'], 3.504e6, 50)
             refs = _update_from_refs(dirs, config, hf_row, interior_o, *refs)
     return interior_o, hf_row
 
@@ -6537,6 +6570,7 @@ def _dtmagma_scenario():
         'T_magma': 2800.0,
         'Phi_global': 0.80,
         'R_int': 6.371e6,
+        'R_core': 3.504e6,
         # a solve writes R_int and M_int; a stub solve that leaves M_int keeps this one
         'M_int': 5.972e24,
         'gravity': 9.81,
@@ -7987,6 +8021,29 @@ def test_remelt_refuses_spider_and_rejects_an_unknown_backend():
 
         with pytest.raises(ValueError, match='unknown interior module'):
             remelt_mantle(dirs, _remelt_config('nonsense'), hf_row={}, interior_o=None)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('error', 'status'),
+    [(MissingDataError('no table'), 1), (KeyboardInterrupt(), 1), (ValueError('no fit'), 21)],
+    ids=['data', 'stop', 'interior'],
+)
+def test_a_failed_remelt_gives_status_21_only_for_an_interior_error(tmp_path, error, status):
+    """Missing data and a stop that a solver wraps leave the running status (1), so
+    ``Proteus.start`` can write 20 and 25; the error itself goes on unchanged."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    if isinstance(error, KeyboardInterrupt):
+        stop, error = error, RuntimeError('solve ended')
+        error.__cause__ = stop
+    with (
+        patch('proteus.interior_energetics.wrapper._remelt_aragog', side_effect=error),
+        pytest.raises(type(error)) as caught,
+    ):
+        remelt_mantle(dirs, _remelt_config('aragog'), _remelt_hf_row(), SimpleNamespace())
+    assert caught.value is error
+    assert ReadStatus(tmp_path) == status
 
 
 @pytest.mark.unit

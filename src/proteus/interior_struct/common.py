@@ -7,6 +7,7 @@ import math
 from typing import TYPE_CHECKING
 
 from proteus.utils.constants import noble_gases, vol_element_list
+from proteus.utils.helper import can_be_wet
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -126,12 +127,14 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
     ``gravity`` is G ``M_int`` / ``R_int``^2. With a dry structure neither value holds the
     dissolved volatiles, which add mass and expand the mantle. For dissolved water the
     expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The melt
-    under a sealed lid counts as well. The row is not changed.
+    under a sealed lid counts as well. The row is not changed. The warning names
+    ``dry_mantle = false`` only for a Zalmoxis mantle of MgSiO3, the only one that loads with it.
 
     Parameters
     ----------
     config : Config
-        PROTEUS configuration; read for the structure module and ``zalmoxis.dry_mantle``.
+        PROTEUS configuration; read for the structure module, ``zalmoxis.dry_mantle`` and
+        ``zalmoxis.mantle_eos``.
     hf_row : dict
         Current helpfile row. Read: ``M_int``, and ``<e>_kg_liquid`` and ``<e>_kg_sealed``
         of the volatile elements and noble gases [kg].
@@ -162,7 +165,7 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
         100.0 * dissolved / float(hf_row['M_int']),
         ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '
         'density; it cannot be combined with outgas.lid_seal.enabled.'
-        if zalmoxis
+        if zalmoxis and can_be_wet(struct.zalmoxis.mantle_eos)
         else '',
     )
     return True

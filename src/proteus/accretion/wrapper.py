@@ -471,9 +471,13 @@ def apply_due_impacts(handler: Proteus, is_snapshot: bool) -> list[ImpactEvent]:
             ', '.join(f'{e.time:.6e}' for e in landed),
             time_now,
         )
+    change = handler.hf_row.get('M_volatile_change', 0.0)
     for event in landed:
         apply_impact(handler, event)
         handler.impact_events.remove(event)
+    if getattr(handler, 'init_stage', False):
+        # The init stage rebuilds the budgets from config, so its targets hold no change.
+        handler.hf_row['M_volatile_change'] = change
     # Discard snapshot taken before remelting so resume does not
     # load an un-melted mantle while keeping post-impact mass.
     if is_snapshot:
@@ -560,6 +564,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     follow the new mass at the configured core fraction. With the Zalmoxis or
     the dummy structure the delivered volatiles minus the stripped atmosphere
     are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
+    In the init stage ``apply_due_impacts`` sets this column back after the impacts.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -571,7 +576,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         The impact to apply.
     """
     from proteus.accretion.common import MASS_CLOSURE_RTOL
-    from proteus.interior_energetics.wrapper import remelt_mantle, solve_structure
+    from proteus.interior_energetics.impact_structure import settle_structure_after_impact
+    from proteus.interior_energetics.wrapper import (
+        interior_error_status,
+        remelt_mantle,
+        solve_structure,
+    )
     from proteus.interior_struct.common import (
         record_volatile_change,
         stored_core_target,
@@ -682,32 +692,48 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     if core_target > 0.0:
         hf_row['M_core_target'] += config.interior_struct.core_frac * impactor_rock
     hf_row['n_impacts_applied'] = int(float(hf_row.get('n_impacts_applied') or 0.0)) + 1
-    solve_structure(
-        handler.directories,
-        config,
-        handler.hf_all,
-        hf_row,
-        handler.directories['output'],
-        thermal_solve=False,
-        mass=struct_mass,
-    )
+    with interior_error_status(handler.directories):
+        solve_structure(
+            handler.directories,
+            config,
+            handler.hf_all,
+            hf_row,
+            handler.directories['output'],
+            thermal_solve=False,
+            mass=struct_mass,
+        )
 
-    # Restore the conserved volatile budgets over the mass-scaled values the
-    # structure solve wrote, so the growth adds rock, not volatiles.
-    _restore_volatile_budgets(hf_row, volatile_budgets)
+        # Restore the conserved volatile budgets over the mass-scaled values the
+        # structure solve wrote, so the growth adds rock, not volatiles.
+        _restore_volatile_budgets(hf_row, volatile_budgets)
 
-    # Apply the sized consequences to the whole-planet budgets and refresh
-    # the tracked-element total the budgets aggregate into.
-    _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
-
-    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
-    # which rebuilds the budgets from config this iteration.
-    if not getattr(handler, 'init_stage', False):
+        # Apply the sized consequences to the whole-planet budgets and refresh the tracked-element
+        # total. The Zalmoxis and dummy targets follow the change, so the solves keep the rock mass.
+        _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
         record_volatile_change(config, hf_row, net_volatiles)
 
-    # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
-    log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
-    remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
+        # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
+        log.info(
+            '    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt
+        )
+        remelt_mantle(
+            handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt
+        )
+        # An impact step cannot stop the volatile exchange, and new melt starts it again
+        stopped = (
+            getattr(handler, 'crystallized', False)
+            and f_remelt < 1.0
+            and remelt_keeps_latch(
+                f_remelt, hf_row['Phi_global'], config.params.stop.solid.phi_crit
+            )
+        )
+        hf_row['_Phi_frozen_below'] = 1.0 if stopped else -1.0
+        settled = settle_structure_after_impact(
+            handler.directories, config, hf_row, handler.interior_o
+        )
+    if settled and not getattr(handler, 'init_stage', False):
+        # The first step solves the structure on the interior temperature once: this was it.
+        handler._baseline_structure_done = True
     phi = float(hf_row.get('Phi_global', 1.0))
     if f_remelt < 1.0:
         _warn_solid_after_partial_remelt(config, phi)

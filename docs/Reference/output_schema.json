@@ -2261,7 +2261,7 @@
     {
       "name": "M_mantle",
       "unit": "kg",
-      "description": "dry mass of mantle",
+      "description": "mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false)",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [
@@ -2280,6 +2280,10 @@
         {
           "file": "src/proteus/interior_energetics/dummy.py",
           "condition": "interior_energetics.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/impact_structure.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
         },
         {
           "file": "src/proteus/interior_energetics/spider.py",
@@ -4745,11 +4749,16 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "giant impact"
+        },
+        {
           "file": "src/proteus/interior_struct/common.py",
           "condition": "interior_struct.module = \"zalmoxis\" or \"dummy\""
         }
       ],
       "consumers": [
+        "accretion",
         "interior_struct"
       ],
       "consumers_possible": []
