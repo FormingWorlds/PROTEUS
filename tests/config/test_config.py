@@ -1384,7 +1384,7 @@ def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
 @pytest.mark.parametrize(
     'star, has_xuv',
     [
-        (SimpleNamespace(module='dummy'), False),
+        (SimpleNamespace(module='dummy', mors=SimpleNamespace(tracks='spada')), False),
         (SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='baraffe')), False),
         (SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='spada')), True),
     ],
