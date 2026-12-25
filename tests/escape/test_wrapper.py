@@ -2680,6 +2680,7 @@ def _thin_case(p_stop, reservoir):
         hf[f'{e}_kg_atm'] = share * atm_kg
         hf[f'{e}_kg_total'] = share * atm_kg * (1.0 if reservoir == 'bulk' else 9.0)
     hf.update(M_atm=atm_kg, R_int=6.284777e6, gravity=10.091238, P_surf=1.0e-3)
+    hf['esc_energy_ratio'] = 2.5  # as left by a boil-off step
     return config, hf
 
 
@@ -2714,6 +2715,7 @@ def test_escape_acts_below_mass_thresh_when_the_stop_pressure_is_low(
     assert hf['esc_rate_total'] == pytest.approx(1.0e5, rel=1e-15)
     rates = {e: hf[f'esc_rate_{e}'] for e in element_list if hf[f'esc_rate_{e}'] != 0.0}
     assert rates == pytest.approx({'H': 2.0e4, 'C': 6.0e4, 'N': 2.0e4}, rel=1e-12)
+    assert hf['esc_energy_ratio'] == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.parametrize('rate', [float('nan'), float('inf'), 1.0e305, -1.0, 0.0])

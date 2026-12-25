@@ -65,7 +65,8 @@ def _stored_step(name, vmr=None, cp='stored', settings=None, current=True, **row
 def _dispatch(name, **changes):
     """Run the dispatcher on the step of :func:`_stored_step` and return its helpfile row."""
     config, hf_row, atmos_o = _stored_step(name, **changes)
-    run_dispatcher(config, hf_row, atmos_o=atmos_o, dt=1.0)
+    returned = run_dispatcher(config, hf_row, atmos_o=atmos_o, dt=1.0)
+    assert returned == pytest.approx(hf_row['esc_rate_total'], rel=1e-15)
     return hf_row
 
 
@@ -340,22 +341,27 @@ def test_a_refused_step_records_neither_a_rate_nor_a_ratio(mass_thresh, n_kg, re
     assert warn_energy_ratio(row | {'Time': 22.0}) is not refused
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('current', [True, False], ids=['latest solve', 'earlier solve'])
 @pytest.mark.parametrize('name', ['g8_7', 'at_c11'])
-def test_the_heat_of_the_gas_changes_no_other_column(name):
+def test_the_heat_of_the_gas_changes_no_other_column(name, current):
     """Without cp, or without a surface temperature, the loss and its records stay the same.
 
-    The planet loses the stored bulk rate, and each element, oxygen included, at its mass
-    share of the atmosphere, because neither branch sorts the gas by weight.
+    This holds for the column of the latest solve and of an earlier one. The planet loses
+    the stored bulk rate, and each element, oxygen included, at its mass share of the
+    atmosphere, because neither branch sorts the gas by weight.
     """
-    stored = _dispatch(name)
+    stored = _dispatch(name, current=current)
     rate = STEPS[name]['row']['esc_rate_total']
     assert stored['esc_rate_total'] == pytest.approx(rate, rel=1e-3)
     mass = {e: stored.get(f'{e}_kg_atm', 0.0) for e in element_list}
-    for e in ('H', 'O', 'C', 'S', 'He'):
-        share = mass[e] / sum(mass.values())
-        assert stored[f'esc_rate_{e}'] == pytest.approx(rate * share, rel=1e-3), e
+    total = stored['esc_rate_total']
+    for e, kg in mass.items():
+        share = total * kg / sum(mass.values())
+        assert stored[f'esc_rate_{e}'] == pytest.approx(share, rel=1e-12, abs=0.0), e
+    assert sum(stored[f'esc_rate_{e}'] for e in mass) == pytest.approx(total, rel=1e-12)
     for change in ({'cp': None}, {'T_surf': np.nan}):
-        row = _dispatch(name, **change)
+        row = _dispatch(name, current=current, **change)
         assert row['esc_energy_ratio'] != pytest.approx(stored['esc_energy_ratio'], rel=0.01)
         for key in stored.keys() - {'esc_energy_ratio', 'T_surf'}:
             assert np.array_equal(row[key], stored[key], equal_nan=True), key

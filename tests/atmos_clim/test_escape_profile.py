@@ -84,7 +84,7 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
 
     Physical scenario: five levels given top first whose second level from the
     base repeats the radius of the base. The stored cp belongs to the levels
-    kept. A cp of 0 or NaN at a kept level, or of another shape, leaves the
+    kept. A cp of 0, NaN or infinity at a kept level, or of another shape, leaves the
     column without cp, and the pressures, radii and temperatures as they are.
     """
     p = np.array([1e1, 1e2, 1e3, 1e4, 1e5])
@@ -96,7 +96,7 @@ def test_the_heat_capacity_follows_its_levels_or_is_left_out():
         col = column_from_arrays(p, r, T, vmr, cp=cp)
         assert 'cp' in col
         np.testing.assert_allclose(col['cp'], [1500.0, 1300.0, 1200.0, 1100.0], rtol=1e-15)
-    for bad in (0.0, np.nan):
+    for bad in (0.0, np.nan, np.inf):
         broken = np.array([1100.0, 1200.0, bad, 0.0, 1500.0])
         other = column_from_arrays(p, r, T, vmr, cp=broken)
         assert 'cp' not in other
@@ -363,8 +363,10 @@ def test_a_resume_restores_the_column_the_continuous_run_holds(tmp_path):
     resumed = _fresh_atmos()
     restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
     assert resumed.escape_profile_current is True
-    assert 'cp' in live.escape_profile and 'cp' in resumed.escape_profile
-    for key in ('p', 'r', 'T', 'cp'):
+    for column in (live.escape_profile, resumed.escape_profile):
+        assert 'cp' in column
+        np.testing.assert_allclose(column['cp'], 1000.0 + T[::-1], rtol=1e-15)
+    for key in ('p', 'r', 'T'):
         np.testing.assert_allclose(
             resumed.escape_profile[key], live.escape_profile[key], rtol=1e-15
         )
@@ -417,6 +419,8 @@ def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_pa
     assert resumed.escape_profile_current is False
     np.testing.assert_allclose(resumed.escape_profile['p'], p[::-1], rtol=1e-15)
     np.testing.assert_allclose(resumed.escape_profile['T'], T[::-1], rtol=1e-15)
+    assert 'cp' in resumed.escape_profile
+    np.testing.assert_allclose(resumed.escape_profile['cp'], 1000.0 + T[::-1], rtol=1e-15)
 
 
 @pytest.mark.parametrize('stored', ['20p000_atm.nc', '20.000_atm.nc', '20_atm.nc'])
