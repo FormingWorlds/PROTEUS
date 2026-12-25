@@ -223,6 +223,7 @@ class ToyRun:
             struct_ref_time=5000.0,
             struct_ref_T_magma=self.row['T_magma'],
             struct_ref_Phi=self.row['Phi_global'],
+            struct_converged=0.0,  # no solve yet, as at the start of each step
         )
 
         def core_table(config, interior_o, row, t_anchor=None, t_fallback=None):
@@ -470,6 +471,7 @@ def test_a_failed_solve_after_an_impact_stops_the_run(
     assert ReadStatus(run.out) == 21 and run.interior.structure_stale is True
     r_kept = run.solves[kept - 1] if kept else run.first['R_int']
     assert run.row['R_int'] == np.loadtxt(mesh_path(run.out))[-1, 0] == r_kept
+    assert run.row['struct_converged'] == -1.0  # the last solve of the row failed
 
 
 def a_stop_in_a_solver():
