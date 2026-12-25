@@ -4773,7 +4773,8 @@ def _interior_errors():
         'missing package': (ImportError('no module aragog'), 20),
         'missing table': (ZalmoxisMissingEOSFilesError('no table'), 20),
         'refused resume': (ResumeSeparationLawError('another mesh'), 20),
-        'own status': (RuntimeError('no escape rate'), 28),
+        'own status 20': (RuntimeError('no surface flux'), 20),
+        'own status 28': (RuntimeError('no escape rate'), 28),
         'ctrl-c': (KeyboardInterrupt(), 25),
         'wrapped ctrl-c': (_caused_by(KeyboardInterrupt()), 25),
     }
@@ -4800,8 +4801,8 @@ def test_an_error_of_the_interior_step_records_status_21(
         found.append(ReadStatus(tmp_path / 'run'))
         if len(found) < call:
             return run_dummy_int(*args, **kwargs)
-        if case == 'own status':
-            UpdateStatusfile({'output': str(tmp_path / 'run')}, 28)
+        if case.startswith('own status'):
+            UpdateStatusfile({'output': str(tmp_path / 'run')}, status)
         raise error
 
     monkeypatch.setattr('proteus.interior_energetics.dummy.run_dummy_int', fail)
