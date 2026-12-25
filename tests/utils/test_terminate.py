@@ -844,6 +844,7 @@ def test_the_stop_after_a_resume_of_an_older_run_keeps_its_spectra(tmp_path):
     stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
     left = sorted(f.name for f in data.iterdir())
     assert left == ['10.sflux', '400.sflux', '400p900.sflux.incomplete']
+    assert handler.hf_row['Time'] == pytest.approx(400.8)  # the kept row, not the dropped step
 
 
 @pytest.mark.usefixtures('real_statusfile')

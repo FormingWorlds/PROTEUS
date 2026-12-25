@@ -160,6 +160,9 @@ solar. To override any of these:
     | `spada` | 0.10 – 1.25 M$_\odot$ |
     | `baraffe` | 0.01 – 1.40 M$_\odot$ |
 
+    With the `spada` tracks, a star above 1.20 M$_\odot$ always stops the run:
+    these tracks end before 5 Gyr, the age at which MORS places the habitable zone.
+
 ### Downloading PHOENIX spectra
 
 PHOENIX spectra are downloaded automatically on first run. To pre-download
