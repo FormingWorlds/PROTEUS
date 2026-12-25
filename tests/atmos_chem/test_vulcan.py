@@ -1747,23 +1747,45 @@ def test_run_vulcan_marks_a_column_that_agni_rained_out(
 
 
 @pytest.mark.unit
-def test_a_failed_rain_mark_keeps_the_earlier_result(tmp_path, monkeypatch):
-    """The mark goes into the new file before it moves to the data folder, so a write error
-    leaves the earlier result of the snapshot as it was."""
+@pytest.mark.parametrize('coupled', [False, True], ids=['uncoupled', 'coupled'])
+def test_a_failed_rain_mark_keeps_the_earlier_results(tmp_path, monkeypatch, coupled):
+    """The mark goes into the new file before the coupled climate is written and before the
+    file moves to the data folder. So a write error leaves the earlier chemistry of the snapshot
+    and the climate that belongs to it, and still frees the AGNI atmosphere."""
 
-    class FailingAppend(netCDF4.Dataset):
-        def __init__(self, path, mode='r', **kwargs):
-            if mode == 'a':
-                raise OSError('NetCDF: HDF error')
-            super().__init__(path, mode, **kwargs)
+    def failing_append(path, mode='r', *, dataset=netCDF4.Dataset, **kwargs):
+        if mode == 'a':
+            raise OSError('NetCDF: HDF error')
+        return dataset(path, mode, **kwargs)
 
-    earlier = tmp_path / 'data' / '700p000_chem.nc'
-    earlier.parent.mkdir()
-    earlier.write_bytes(b'earlier result')
-    monkeypatch.setattr(_vulcan_mod.nc, 'Dataset', FailingAppend)
-    with pytest.raises(OSError, match='HDF error'):
-        _run(tmp_path, _make_mock_config(), _make_mock_hf_row(year=700.0))
-    assert earlier.read_bytes() == b'earlier result'
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.couple_agni = coupled
+    chem, climate = (tmp_path / 'data' / f'700p000_{name}.nc' for name in ('chem', 'chematm'))
+    chem.parent.mkdir()
+    chem.write_bytes(b'earlier chemistry')
+    climate.write_bytes(b'earlier climate')
+    monkeypatch.setattr(_vulcan_mod.nc, 'Dataset', failing_append)
+    with patch('proteus.atmos_chem.vulcan_agni.SnapshotClimate') as mock_climate:
+        hook = mock_climate.return_value
+        hook.write.side_effect = lambda: climate.write_bytes(b'new climate')
+        with pytest.raises(OSError, match='HDF error'):
+            _run(tmp_path, config, _make_mock_hf_row(year=700.0))
+    assert chem.read_bytes() == b'earlier chemistry'
+    assert climate.read_bytes() == b'earlier climate'
+    assert hook.close.call_count == int(coupled)
+
+
+@pytest.mark.unit
+def test_a_coupled_run_without_a_result_file_keeps_the_earlier_climate(tmp_path):
+    """When VULCAN leaves no result file, the coupled climate has no composition to belong to:
+    it is not written, and the run reports the failure and frees the AGNI atmosphere."""
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.couple_agni = True
+    with patch('proteus.atmos_chem.vulcan_agni.SnapshotClimate') as mock_climate:
+        result, _, _ = _run(tmp_path, config, _make_mock_hf_row(year=700.0), solver=None)
+    assert result is False
+    mock_climate.return_value.write.assert_not_called()
+    mock_climate.return_value.close.assert_called_once_with()
 
 
 @pytest.mark.unit
