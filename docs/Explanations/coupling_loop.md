@@ -283,19 +283,20 @@ $T_\mathrm{surf}/T_\mathrm{top} = 1.05$ in the liquid.
 
 ## Convergence and termination
 
-The simulation terminates when one or more criteria are satisfied for two
-consecutive iterations (if `params.stop.strict = true`) or one iteration
-(if `false`). Available criteria:
+After initialisation, PROTEUS checks the enabled stop criteria at each iteration.
+With `params.stop.strict = true`, a criterion must be met on each of 2 consecutive
+iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
+stop the run immediately, even during initialisation or before the minimum time.
 
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. With `planet.prevent_warming = true`, also $F_\mathrm{atm} < F_\mathrm{tidal}+F_\mathrm{radio}$. Rows with `atm_converged = -1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
-| Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
+| Unconverged atmosphere | `params.stop.stall` | `maximum` (default 150) consecutive iterations without a converged atmosphere solve (status 22) |
 | Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 
 ## Mass conservation
@@ -361,6 +362,40 @@ by tracking consecutive iterations where:
 After three consecutive deadlocked iterations, PROTEUS aborts with a
 diagnostic message identifying the stuck state.
 
+## When does AGNI treat the atmosphere as transparent?
+
+In a transparent atmosphere, radiation from the surface reaches space without absorption or scattering by gas. PROTEUS compares the surface pressure with `atmos_clim.agni.psurf_thresh` in bar. The default limit is 0.0001 bar, or 10 Pa. It sets where the solver changes its treatment of radiation. The opacity of a particular gas can still matter at that pressure.
+
+- Below the limit AGNI turns off gas opacity and scattering. It places the bottom of the model column at 1.1 times the top pressure.
+- At or above the limit AGNI uses the full column. If the pressure rises back to the limit, PROTEUS allocates the column again to restore opacity.
+- PROTEUS rejects a configuration if the full grid cannot fit between the top pressure and the pressure limit. It also checks both boundaries when AGNI builds the grid. Lower `atmos_clim.p_top` or increase the limit.
+
+In a full column, AGNI samples the grid edge nearest to the observation pressure `atmos_clim.p_obs` when you set it to a number. If the requested pressure exceeds the surface pressure, the reported radius `R_obs` is the surface radius. The output `p_obs` still gives the requested pressure in bar.
+
+At 10 Pa a steam column with a transparent surface temperature of 800 K gives 7.79% less outward flux when gas absorption is included. This difference depends on composition, irradiation and temperature.
+
+**Where this is checked.** See [Gas opacity near the transparent limit](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
+
+### Set the limit below the escape stop
+
+With `params.stop.escape.enabled = true`, a run can end once the surface pressure is at or below `p_stop` in bar. PROTEUS checks this after the atmosphere solve of each step, except in the first steps, which bring the modules into balance. Keep `psurf_thresh` below `p_stop`:
+
+- **Limit below the stop.** The run ends before AGNI turns off gas opacity. A single step can still cross both pressures, for example when the atmosphere empties at desiccation. That row is transparent, and it is the last one.
+- **Limit above the stop.** The run goes on between the two pressures without gas opacity. PROTEUS does not warn about this order.
+- **Stop held back.** `params.stop.time.minimum` (1000 yr by default) and `params.stop.iters.minimum` delay the end of the run, and `params.stop.strict = true` needs 2 rows in sequence. The pressure can then fall below the limit before the run ends.
+
+Check also that escape can reach `p_stop`. Unless `escape.reservoir = "bulk"`, escape removes nothing while the atmosphere holds less element mass than `outgas.mass_thresh`, 10$^{16}$ kg by default. A mass $M$ of gas gives a surface pressure of $M g / (4 \pi R^2)$ for a planet of radius $R$ and surface gravity $g$. For the planet of 1 Earth mass below ($R$ = 6285 km, $g$ = 10.09 m s$^{-2}$), 10$^{16}$ kg gives 0.0020 bar. For a lower `p_stop`, lower `outgas.mass_thresh` too.
+
+Three short runs show these cases for a steam atmosphere. A step with escape removes 1/4 of the atmosphere, the largest share that PROTEUS allows. The melt releases most of that gas again, so the pressure falls by 2.5% in such a step. The runs use `input/dummy.toml` with AGNI, a conducting skin, no rainout or oceans, dummy escape at 10$^6$ kg/s and no minimum time. Each run starts just above the pressure that it tests. They were run once, not by a test.
+
+| `p_stop` \[bar\] | `psurf_thresh` \[bar\] | `mass_thresh` \[kg\] | Start \[bar\] | Result |
+|---|---|---|---|---|
+| 0.001 | 0.0001 | 10$^{12}$ | 0.00104 | The run ends at 0.00099 bar with [status 15](../Reference/output.md#status-codes). Every row has a full column. |
+| 0.001 | 0.0001 | 10$^{16}$ | 0.00207 | The pressure stays at 0.00202 bar, because escape removes nothing more (`esc_step_kg` is 0). The run does not reach `p_stop`. |
+| 0.0001 | 0.001 | 10$^{12}$ | 0.00101 | Below 0.001 bar the column is transparent. From the last full row to the first transparent row, `T_surf` falls from 1926 to 1718 K and `F_atm` rises by 8.5%. |
+
+**Where this is checked.** `test_escape_stop_and_transparent_limit` in `tests/atmos_clim/test_agni.py` gives a falling pressure to the AGNI update and to the stop check. It checks which rows are transparent and which row ends the run.
+
 ## Levels from a rejected atmosphere solve
 
 A solver that rejects its solution still returns an atmospheric structure, and the photospheric and XUV levels read off that structure can sit far outside the planet. Escape reads $R_\mathrm{xuv}$ from the previous iteration, and the energy-limited rate goes as $R_\mathrm{xuv}^3$, so an unusable structure would otherwise become a large mass-loss rate that looks like a physical result. The ZEPHYRUS dispatcher reads the whole column, so a rejected solve also keeps the column of the last converged one for escape, and the helpfile column `esc_profile_source` records which column each escape step read (1 the latest solve, 2 an earlier converged one, 3 an isothermal column at the equilibrium temperature, used with the dummy atmosphere, under AGNI's transparent mode, and before the first converged solve). An envelope so weakly bound that the isothermal column holds fewer than three bound levels (a surface Jeans parameter near 2.5 or below) gets a short isothermal column out to twice the surface radius, on which the dispatcher reads boil-off. A step on which escape does not run writes -1 to `esc_kn_sonic`, `esc_lambda`, `esc_T_exo`, `esc_T_esc_neutral`, `esc_T_esc_plasma`, `esc_f_ion_exo`, `esc_efficiency`, and `esc_T_wind`, and 0 to the regime, branch, column-source, base-clamp, and flag columns. These diagnostics start a run at -1, so they also read -1 under the `el` scheme and every other escape model, and a resumed run whose helpfile predates these columns reads them in the same way.
@@ -390,16 +425,15 @@ the rejected structure and warns that it is doing so. Modules without a nonlinea
 solve (JANUS, the dummy module, and AGNI's transparent and prescribed-temperature
 branches) always report convergence and are unaffected.
 
-Each warning counts the consecutive iterations whose levels the run did not
-resolve itself, the ones with nothing to fall back on included, and past ten in a
-row the run reports it at error level. A streak that long means the interior is
-evolving while the levels stand still, which the deadlock detector above does not
-see, since it fires only when the interior has stopped moving too. A separate
-limit covers it: after 150 consecutive iterations without a converged atmosphere
-the run ends, whatever the interior is doing. The two are sized for different
-things, so the frozen-interior detector still fires at three iterations when
-neither side is moving, and the longer count only ends a run whose atmosphere
-never comes back on its own.
+Each warning gives the number of consecutive iterations without a converged solve.
+After 10 iterations PROTEUS logs an error. The interior can still cool, so the
+[deadlock check](#deadlock-detection) alone cannot limit this count.
+By default, PROTEUS stops with status 22 after 150 such iterations, even if the
+interior changes. Set `params.stop.stall.maximum` to change this limit.
+Setting `params.stop.stall.enabled = false` disables only this limit.
+The deadlock check and the check for unusable columns remain active.
+If the interior still changes and each rejected column has usable fluxes, the
+run can continue until another stop criterion is met.
 
 ## Fluxes from a column that cannot set the energy balance
 
@@ -456,14 +490,21 @@ output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
 `atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
 A resume reads back the 2 counts, so each job of a chain keeps them.
 
-### Time step and energy-balance stop on a carried row
+### Time step on a carried row
 
 On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
 the adaptive time step does not grow. Where the controller would grow it, the next step
 keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
 `params.dt.minimum_rel` times the model time) if that is larger. The step can still
-shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
-run. A rejected row with its own fluxes is checked like a converged one.
+shrink.
+
+### Energy-balance stop on a rejected row
+
+A rejected solve can return a flux close to zero by chance. PROTEUS skips both
+energy tests on every row with `atm_converged = -1`, whether the flux comes from
+that solve or from an earlier one. Neither global balance nor the end of cooling
+can give status 14 on that row. The escape test still uses the surface pressure
+from outgassing, and the solidification test still uses the interior melt fraction.
 
 ### Limits
 
@@ -508,7 +549,7 @@ The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes,
 With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
 In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
-The test skips rows that reuse atmospheric fluxes from an earlier solve.
+The test skips rows whose atmosphere solve did not converge ([Energy-balance stop on a rejected row](#energy-balance-stop-on-a-rejected-row)).
 With the test enabled and `params.dt.method = "adaptive"`, the last 2 losses give an estimate of the time to equilibrium.
 This estimate can limit the next step, including [on resume](../Reference/output.md#heat-fluxes-on-resume).
 

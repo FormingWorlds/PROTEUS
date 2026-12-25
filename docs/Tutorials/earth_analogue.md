@@ -110,6 +110,16 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   from the atmosphere column and returns a mass loss rate for each element,
   at 30% heating efficiency where the rate is energy-limited.
 
+### Check the pressure grid at the default limit
+
+The grid test uses a grey atmosphere at the default limit and at the nearest pressures on either side. It runs independently of the Earth example. Run it from the repository root with AGNI installed.
+
+```console
+PROTEUS_CI_NIGHTLY=1 pytest -q tests/integration/test_integration_agni_transparent_limit.py::test_real_agni_grid_at_transparency_limit
+```
+
+The test checks that the full column reaches the surface at 0.0001 bar. A row just below this pressure uses a transparent column. To see the effect on heat loss, compare the [paired columns](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
+
 ## Results
 
 ### Check the radiogenic power

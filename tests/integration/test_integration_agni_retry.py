@@ -83,7 +83,6 @@ def test_skin_retry_balances_emission_and_conduction(tmp_path, validation_plot):
     data = pd.read_csv(
         PROTEUS_ROOT / 'tests/data/agni_skin_balance/agni_retry.csv', comment='#'
     )
-    assert cfg.atmos_clim.agni.psurf_thresh == pytest.approx(0.1)
     differences = []
     for case, logged in (('26', 1723.770), ('oxygen', 1635.367)):
         inputs = data.loc[data['case'] == case, ['magma_K', 'pressure_bar']].drop_duplicates()
