@@ -36,6 +36,7 @@ See also:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -925,3 +926,38 @@ def test_periapsis_spectrum_energy(eccentricity, max_transforms):
     assert energy[abs(k) > len(k) // 4].sum() <= 1e-13 * energy.sum()
     assert len(k) <= 8192
     assert 1 <= transform.call_count <= max_transforms
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('perturber', ['star', 'satellite'])
+def test_tidal_response_orders_at_hansen_limit(monkeypatch, perturber):
+    """At the Hansen limit only Obliqua needs every configured order, for either orbit."""
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    grid = np.array([0.94, 0.95])
+    init_k_range_table(grid)
+    init_hansen_table(grid, -1062, 1062)
+    modes = np.array([(2, 0, k) for k in range(1063)])
+
+    def covered(module, orders):
+        """Try an order-zero spectrum at e = 0.95."""
+        orbit = SimpleNamespace(
+            module=module, perturber=perturber, obliqua=SimpleNamespace(m=orders)
+        )
+        try:
+            k, coefficients = hansen_mod.hansen_for_response(
+                0.95, -1062, 1062, [(modes, set())], orbit
+            )
+        except hansen_mod.HansenResponseError:
+            return False
+        # A covered response returns the full window of every order.
+        assert (k[0], k[-1]) == (-1062, 1062)
+        assert set(coefficients) == {-2, -1, 0, 1, 2}
+        return True
+
+    assert not covered('obliqua', [0, 2])
+    assert covered('obliqua', [0])
+    assert covered('lovepy', [0, 2])
+    # At e = 0.9 the check does not apply, so a missing order two passes.
+    orbit = SimpleNamespace(module='obliqua', obliqua=SimpleNamespace(m=[0, 2]))
+    hansen_mod.check_tidal_response(0.9, [(modes, set())], orbit)
