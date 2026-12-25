@@ -3,7 +3,8 @@
 ## What this page checks
 
 The first 4 cases check how the mixing length sets the heat flux out of the core (`interior_energetics.mixing_length`).
-The last case checks the [radiogenic flux](#radiogenic-power-and-surface-flux) that enters the radiative equilibrium test.
+The fifth case checks the [radiogenic flux](#radiogenic-power-and-surface-flux) that enters the radiative equilibrium test.
+The last case checks the heat loss of a run whose [crust grows past the top cell of the mesh](#a-crust-that-grows-past-the-top-cell-in-a-coupled-run).
 
 The mixing length sets how far mantle rock moves before it mixes with its surroundings.
 We check whether heat leaves a hot core under a convecting mantle on meshes of different resolutions.
@@ -304,6 +305,36 @@ The last column compares the sums over all cells.
     - Tolerance: relative $10^{-9}$ for power and flux. The structural estimate must differ by more than 0.1% on at least 1 row. The plot shows powers to the nearest 0.01 TW, while the test compares unrounded values.
     - Test id: `tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`
     - Command: `pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots`
+
+## A crust that grows past the top cell in a coupled run
+
+**Why this check exists.** Aragog carries a thin crust as a sub-grid lid in the top mesh cell. With `lid_mush_base` the lid stays there, and the solid cells below it carry the rest of a thicker crust. The heat loss of the planet must not jump when the freezing front leaves the top cell. A lid that is handed over to the mesh at that time gives such a jump.
+
+**What it tests.** A coupled run of a planet of 0.1 Earth masses with a core of 60 % of its radius. The mantle starts almost solid (entropy 2500 J kg$^{-1}$ K$^{-1}$), the top mantle cell is 100 m thick, and the atmosphere is transparent, so the crust passes the top cell within a few hundred years. The run goes from its start to 4000 years. The lid fills 0.7 of the top cell at 324 years and reaches its growth stop of 80 m at 365 years. The test reads stored rows of the run and does not run PROTEUS. From 0.7 of the top cell on it asserts:
+
+- a fall of the mean flux of the step, `F_int`, in every step, by at most 10 %;
+- a rise of at most 3 % for the flux at the end of a step, `F_atm`;
+- a lid that never gets thinner, with weight 1, and that ends at 0.8 of the top cell.
+
+**How we know the right answer.** A crust that thickens by conduction, with less and less melt below it, loses less heat with time. The flux of each step then lies below that of the step before. The limit of 10 % allows for the length of a step, up to 4 % of the time, and for the change of the conduction path when the front enters a new cell.
+
+The mean flux falls by between 1.0 and 6.6 % in each of the 83 steps, with the largest at 549 years. The flux at the end of a step rises once, by 1.5 % at 376 years, when the rest of the top cell has just frozen: the solid cell then conducts for a short time a little more than the front supplies, and it cools by the difference. The same run with a lid that is handed over to the mesh at 0.7 of the cell goes from 56 to 29,806 W m$^{-2}$ at 324 years, a factor of 530.
+
+**Why it matters.** The interior flux sets the surface temperature, the atmosphere and the step length of the next iteration. A jump by a factor of hundreds melts the surface again and changes the outgassing, and nothing in the planet causes it.
+
+![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled.svg#only-light){ width="80%" }
+![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is time in years on a log scale. The top panel shows the interior heat flux. The dotted line is the run whose lid is handed over: it follows the solid line and then leaves the panel range of a cooling crust in 1 step. The bottom panel shows the change of the flux in each step from 0.7 of the top cell on. A pass is a line that stays inside the grey band, between 0 and -10 %.
+
+**Known limit.** The planet is small and its mantle holds almost no melt, so that the crust passes the top cell in a run of a few hours. A run of a planet of 0.7 Earth masses with a top cell of about 40 km and a transparent atmosphere did not get there: its crust was 9.1 m thick after 138,000 years. The largest energy residual of the stored rows is 4.0 $\times 10^{-5}$ of the heat content.
+
+??? info "Test details"
+    - Reference: the sign of the change of the flux of a crust that thickens by conduction; the run with a lid that is handed over shows what the test refuses.
+    - Tolerance: a change of `F_int` between 0 and -10 % per step; a rise of `F_atm` of at most 3 %.
+    - Data: `tests/data/lid_crust/coupled_rows.json`; its `provenance` entry gives the code versions and the configuration.
+    - Test id: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell`; the test that ties the numbers of this case to the stored rows: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_page_states_the_numbers_of_the_stored_crust_rows`
+    - Command: `pytest tests/interior_energetics/test_lid_crust_coupled.py` (add `--validation-plots` to write the plot pair)
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

@@ -65,7 +65,7 @@ with $F_\mathrm{melt}$ the heat the melt passes to the lid, $F_\mathrm{surf}$ th
 
 $$F_\mathrm{int} = -\frac{\Delta E_\mathrm{surf}}{A\,\Delta t},$$
 
-with $\Delta E_\mathrm{surf}$ the surface energy integral of the step from Aragog (`step_dE_F_int_J`, negative for a loss), $A = 4\pi r^2$ at the top of the mesh and $\Delta t$ the step length. Inside the step the lid follows its own surface flux, so `F_int` can differ from `F_atm`. The column `lid_F_diff` records `F_int - F_atm`. With the mush base the lid stays for the whole run: it fills at most 0.8 of the top cell, and the solid cells below it carry the rest of a thicker crust.
+with $\Delta E_\mathrm{surf}$ the surface energy integral of the step from Aragog (`step_dE_F_int_J`, negative for a loss), $A = 4\pi r^2$ at the top of the mesh and $\Delta t$ the step length. Inside the step the lid follows its own surface flux, so `F_int` can differ from `F_atm`. The column `lid_F_diff` records `F_int - F_atm`. With the mush base the lid stays for the whole run: it fills at most 0.8 of the top cell, and the solid cells below it carry the rest of a thicker crust. The flux of a coupled run then falls without a jump when the crust leaves the top cell ([validation](../Validation/interior_energetics/aragog.md#a-crust-that-grows-past-the-top-cell-in-a-coupled-run)).
 
 ### Rule 3: the atmosphere flux is the largest loss
 

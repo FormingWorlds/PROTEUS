@@ -123,7 +123,7 @@ After a kick of $-5$ K on the held surface, the row slope (87.4 W m$^{-2}$ K$^{-
 
 ### The lid against its growth stop
 
-The lid stops growing at 0.8 of the top-cell width. The lid stays near 0.18 m in the dummy runs and below 0.06 m in the two AGNI onset runs.
+The lid stops growing at 0.8 of the top-cell width. The lid stays near 0.18 m in the dummy runs of this page and below 0.06 m in the two AGNI onset runs. In a coupled run on a top cell of 100 m the crust passes the stop ([validation](../Validation/interior_energetics/aragog.md#a-crust-that-grows-past-the-top-cell-in-a-coupled-run)).
 
 ### The slope with AGNI
 
