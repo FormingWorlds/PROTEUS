@@ -4,7 +4,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.3"
+config_version = "3.4"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -90,7 +90,7 @@ config_version = "3.3"
     tcmb_init                 = 6000         # CMB temperature [K] (adiabatic_from_cmb)
     tcenter_init              = 6000         # center temperature [K] (linear only)
     delta_T_super             = 100.0        # min superheat above the liquidus [K] (liquidus_super); small value starts the interior near the liquidus for a stable default run
-    ini_entropy               = 4500.0       # initial specific entropy [J/kg/K] (isentropic only)
+    ini_entropy               = 2800.0       # initial specific entropy [J/kg/K] (isentropic only); 3009 K at the surface, inside the SPIDER melt table (top 3236)
     ini_dsdr                  = -4.698e-6    # initial entropy gradient [J/kg/K/m] (isentropic only)
     f_accretion               = 0.04         # accretion heat retention [0-1] (accretion only)
     f_differentiation         = 0.50         # differentiation heat retention [0-1] (accretion only)
@@ -498,7 +498,7 @@ config_version = "3.3"
 
         # Solver tuning (rarely need to change)
         solution_atol         = 0.5          # Newton solver absolute tolerance [W/m2]
-        psurf_thresh          = 0.1          # skip full RCE when P_surf below this [bar]
+        psurf_thresh          = 1e-4          # skip full RCE when P_surf below this [bar]
         dx_max                = 100.0        # max Newton step per iteration [K]; wide cap lets the RCE solve reach equilibrium from a hot start within max_steps
         dx_max_ini            = 200.0         # max Newton step during first few PROTEUS loops [K]
         max_steps             = 200          # max Newton iterations per call
@@ -522,7 +522,7 @@ config_version = "3.3"
         hydrograv_constg      = false         # constant gravity with height
         hydrograv_selfg       = true        # no atmospheric self-gravity; AGNI rejects it alongside constg
         hydrograv_steps     = 8192          # Number of steps to use when calculating heights and gravity.
-        hydrograv_maxdr     = 1e6     # Maximum step size to use when calculating heights [m]
+        # hydrograv_maxdr keeps its default (1 Earth radius): a smaller step cuts the radius of a hot, extended atmosphere and its escape rate
         hydrograv_hilldr    = 1e3      # Maximum step size to use beyond the Hill radius [m]
         hydrograv_mindr     = 1e-5          # Minimum step size to use when calculating heights [m]
         hydrograv_ming      = 1e-3          # Minimum allowed gravity in the atmosphere [m/s^2]
@@ -541,9 +541,7 @@ config_version = "3.3"
 # Atmospheric escape
 [escape]
     module                    = "zephyrus"   # zephyrus | dummy
-    step_max_frac             = 0.90         # max timestep fraction of PROTEUS step
-    step_dt_floor_frac        = 0.50         # min timestep fraction of PROTEUS step
-
+    # step_max_frac and step_dt_floor_frac keep their defaults: a larger loss per step removes a hot atmosphere in 1 or 2 steps
 
     [escape.zephyrus]
         Pxuv                  = 5e-5         # XUV opacity pressure level [bar]

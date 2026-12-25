@@ -215,7 +215,7 @@ The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubilit
 | S$_2$ sulfide, Boulliung & Wood (2023)[^cite-boulliung2023] | rises as fO$_2^{-1/2}$ | 1 atm, 1473 to 1773 K, more than 1 log unit below the fayalite-magnetite-quartz buffer | 1930 K above the data |
 
 - The N$_2$ and S$_2$ laws depend on fO$_2$, and the case is outside their data before the trace regime starts. At IW$-$20 the atmosphere holds 1.2 $\times$ 10$^3$ kg of N (mostly as NH$_3$) and 2.2 $\times$ 10$^7$ kg of S (mostly as H$_2$S), and less than 10$^{-10}$ kg of each at IW$-$56 (10$^7$ kg of oxygen), while the melt keeps 4.0 $\times$ 10$^{20}$ kg of each. Both values are extrapolations of the 2 laws.
-- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver limits the offset to IW$-$12 to IW+12, and that state is at IW$-$20.
+- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver accepts no offset below IW$-$12, and that state is at IW$-$20.
 
 #### How a trace-oxygen run stops
 
@@ -531,6 +531,30 @@ Crystals that grow in a liquid node take $D_Z\,C_Z$ of their mass from the ocean
 
 Each step moves the net mass, new burials minus returns, between `{sp}_kg_liquid` and `{sp}_kg_solid`. It uses the same `{sp}_kg_trapped` bookkeeping as the front scheme. A step can therefore return more than it buries.
 
+### Mixing of the mush with the ocean
+
+The rheological transition is not a material boundary: mush and magma ocean exchange material across it, and convective mixing evens out the volatile content that drainage separates. Miyazaki (2026, Eq. 8)[^cite-miyazaki2026] adds a mixing term to the transport of the mass fraction $c$ of each component, with the eddy diffusivity $\kappa_h$ of the heat flux:
+
+$$
+\rho\,\frac{\partial c}{\partial t} = \frac{1}{r^2}\frac{\partial}{\partial r}\left(r^2\,\rho\,\kappa_h\,\frac{\partial c}{\partial r}\right) + \text{(percolation term)} .
+$$
+
+With `outgas.trap_mixing = true`, the default, each layer step adds this term as a split step after the drainage, the burials and the returns. Here $c = (\text{pore} + \text{crystal}) / m$ is the total mass of a species at a mush node, in its pore melt and in its crystals, over the node mass $m$ \[kg\]. Within each mush layer the nodes mix with each other. The nodes at the ends of the layer also mix with a liquid node next to them. The liquid nodes are the ocean, which the chemistry keeps well mixed at one melt concentration $C_Z$ in the melt mass $M$ \[kg\] of the liquid nodes at the current step. This $M$ can be smaller than the melt the last chemistry solve dissolved into, because nodes freeze in between. A liquid node of melt fraction $x$ holds $C_Z\,[x + D_Z(1 - x)]$. $C_Z$ is solved together with the mush over the step, from $M\,(C_Z' - C_Z) = -U_Z$ for the net uptake $U_Z$ \[kg\] of the mush, so what the mush takes up leaves the ocean in the same step. With $C_Z$ held fixed instead, a mush that can hold as much as the ocean takes up the whole ocean in one step and gives it back in the next. The face between two nodes carries the conductance $G = 4\pi r^2 \rho\,\kappa / \Delta r$ \[kg s$^{-1}$\]. Here $\kappa$ \[m$^2$ s$^{-1}$\] is the solver's eddy diffusivity at that face (`eddy_diff_b`), $\rho$ the mean density of the two nodes, and $\Delta r$ \[m\] the distance between their centres. The core-mantle boundary, the surface, and the faces to solid nodes pass nothing, so a solid node's volatiles stay locked.
+
+The step is backward Euler over the coupling step. Each mush layer is tridiagonal for a given $C_Z'$ and $U_Z$ is linear in $C_Z'$, so two solves per layer give $C_Z'$ in closed form. At any step length the step conserves the mass of every species in the mush and the ocean together and keeps every mass non-negative. It starts from what the melt reservoir still holds after the step's other moves, so the mush cannot take up more than that. What a mush layer takes up from the ocean counts as buried, and what it gives off counts as returned, each layer on its own. A return therefore shows also when another layer takes up more in the same step. A layer with no liquid neighbour only evens out and exchanges nothing.
+
+A node shares the change of its total between its pore and crystal stores in proportion to what each held, so mixing leaves the split between crystals and pore melt at that node as it was. Between nodes, mixing does move volatiles from crystals into pore melt. The mass that leaves a node comes from its crystals too, and it joins the pore melt of the next node in the share that node holds there. Drainage can then carry it away.
+
+**Example.** A mush layer 500 km thick mixes over the time $L^2/\kappa$. That is about $8 \times 10^{3}$ yr at $\kappa = 1$ m$^2$ s$^{-1}$, against about 30 yr at the 250 m$^2$ s$^{-1}$ that Miyazaki (2026) gives for the mush.
+
+**Limits.** Aragog's `eddy_diff` is its thermal eddy diffusivity: the mixing-length value, with the numerical floor `interior_energetics.kappah_floor` (10 m$^2$ s$^{-1}$ by default, times a tanh weight in the melt fraction) as a lower bound where $\mathrm{d}S/\mathrm{d}r$ is below the convective threshold. Aragog also computes a chemical eddy diffusivity without the floor, scaled by `interior_energetics.eddy_diffusivity_chemical`, but it does not export it, so the mush mixes at the thermal value. When the mixing time of a layer is short against the coupling step, the mush ends each step close to the ocean's mass fraction, and its crystals lock that bulk content as they freeze. With `trap_mixing = false`, drainage alone moves the buried volatiles, as before.
+
+The pore melt has no solubility limit. Mixing and crystallisation can raise its volatile content above what the melt can dissolve at the pressure of the node, and no bubbles form. This matters for very wet planets, where the mush can then trap more than real melt would hold.
+
+Sinking crystals can suppress the convection that does the mixing. Convection has to spend energy to keep the crystals in suspension, and a layer whose crystal content increases with depth is stable against overturning (Solomatov 2015, Eqs. 38 and 47)[^cite-solomatov2015]. The eddy diffusivity does not include this effect, so the scheme can mix the mush too fast.
+
+**Where this is checked.** [Mixing of the mush with the ocean](../Validation/outgas/layer_mixing.md).
+
 ### The chemistry sees the ocean melt
 
 The pore melt of the mush and solid nodes is cut off from the ocean. So with `"layers"` the chemistry solver dissolves volatiles into the melt of the liquid nodes alone. For the length of the solve, `Phi_global` reads `trap_Phi_ocean`: the liquid nodes' share of the melt times the global melt fraction. It is restored after the solve, and the next step takes its melt concentration on that same ocean melt.
@@ -588,4 +612,6 @@ During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A f
 [^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-vanbuchem2023]: C. P. A. van Buchem, Y. Miguel, M. Zilinskas, W. van Westrenen, *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023. [SciX](https://scixplorer.org/abs/2023M%26PS...58.1149V/abstract).
+[^cite-miyazaki2026]: Y. Miyazaki, *[Rapid solidification of the mushy magma ocean traps water in the mantle and suppresses chemical fractionation](https://arxiv.org/abs/2612.07971)*, arXiv:2612.07971, 2026.
+[^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.
 [^cite-deng2020]: J. Deng, Z. Du, B. B. Karki, D. B. Ghosh, K. K. M. Lee, *[A magma ocean origin to divergent redox evolutions of rocky planetary bodies and early atmospheres](https://doi.org/10.1038/s41467-020-15757-0)*, Nature Communications, 11, 2007, 2020. [SciX](https://scixplorer.org/abs/2020NatCo..11.2007D/abstract).

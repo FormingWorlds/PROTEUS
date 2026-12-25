@@ -31,6 +31,7 @@ from proteus.config._config import (
     observe_resolved_atmosphere,
     satellite_evolve,
     spada_zephyrus,
+    spectrum_matches_perturber,
     tides_enabled_orbit,
 )
 from proteus.config._converters import none_if_none
@@ -637,7 +638,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.3"'):
+    with pytest.raises(ValueError, match='config_version = "3.4"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -657,7 +658,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.3')
+    result = valid_config_version(instance, SimpleNamespace(), '3.4')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -730,7 +731,8 @@ def test_write_without_overrides_matches_the_live_config(tmp_path):
     """Config.write() with no overrides writes fields verbatim, except an
     aragog step cap left at its 0.0 default, which is omitted so a reload
     resolves it to the same schema default rather than to the -1.0 disabled
-    sentinel, the actual grid-writer scenario.
+    sentinel, the actual grid-writer scenario. An unset setting whose default
+    follows other settings is omitted too (test_config_record.py).
     """
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
 
@@ -917,12 +919,14 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
     assert cfg.interior_energetics.aragog.phi_step_cap == pytest.approx(0.0)
 
 
-def _run_start_and_read_written_config(cfg, tmp_path):
+def _run_start_and_read_written_config(
+    cfg, tmp_path, config_path=PROTEUS_ROOT / 'input' / 'minimal.toml', none_warning=''
+):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
     Drives the actual production code path (proteus.py's module=='aragog' guard
     and step_cap_overrides construction) rather than a hand-built copy of it, by
-    calling the unbound Proteus.start method on a lightweight stand-in for self.
+    calling Proteus.start on an instance that skips the constructor.
     Reuses tests/test_proteus.py's _START_PATCHES for the lazy imports start()
     needs stubbed, plus PrintHalfSeparator, which that list does not cover.
     """
@@ -930,18 +934,18 @@ def _run_start_and_read_written_config(cfg, tmp_path):
     for sub in ('', 'data', 'observe', 'offchem', 'plots'):
         (outdir / sub).mkdir(parents=True, exist_ok=True)
 
-    proteus = SimpleNamespace(
-        config=cfg,
-        config_path=str(PROTEUS_ROOT / 'input' / 'minimal.toml'),
-        directories={
-            'output': str(outdir),
-            'output/data': str(outdir / 'data'),
-            'output/observe': str(outdir / 'observe'),
-            'output/offchem': str(outdir / 'offchem'),
-            'output/plots': str(outdir / 'plots'),
-            'fwl': str(tmp_path),
-        },
-    )
+    proteus = object.__new__(Proteus)
+    proteus.config = cfg
+    proteus.config_path = str(config_path)
+    proteus.none_warning = none_warning
+    proteus.directories = {
+        'output': str(outdir),
+        'output/data': str(outdir / 'data'),
+        'output/observe': str(outdir / 'observe'),
+        'output/offchem': str(outdir / 'offchem'),
+        'output/plots': str(outdir / 'plots'),
+        'fwl': str(tmp_path),
+    }
 
     class _StoppedAfterWrite(Exception):
         pass
@@ -961,7 +965,7 @@ def _run_start_and_read_written_config(cfg, tmp_path):
         stack.enter_context(patch('proteus.proteus.PrintHalfSeparator'))
 
         with pytest.raises(_StoppedAfterWrite):
-            Proteus.start(proteus, resume=False, offline=True)
+            proteus.start(resume=False, offline=True)
 
     written = outdir / 'init_coupler.toml'
     assert written.is_file()
@@ -1285,6 +1289,41 @@ def test_obliqua_requires_perturber_rejects_unset_perturber():
     inst.orbit.module = 'lovepy'
     inst.orbit.perturber = None
     assert obliqua_requires_perturber(inst, None, None) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'star_model,satellite_model,needed',
+    [
+        ('sp1d', None, 'star'),
+        (None, 'ps1d', 'satellite'),
+        (None, 'ps1d_evec', 'satellite'),
+        ('sp0d', None, None),
+        (None, 'ps0d', None),
+        (None, None, None),
+    ],
+)
+def test_spectrum_model_requires_its_own_perturber(star_model, satellite_model, needed):
+    """A spectral orbit model reads the planet response to the body it evolves.
+
+    The tidal module computes that response only for ``orbit.perturber``, so
+    any other perturber leaves the model without a spectrum. Models that read
+    only the scalar Imk2 accept every perturber.
+    """
+    orbit = SimpleNamespace(
+        star_planet_model=star_model, planet_satellite_model=satellite_model
+    )
+    inst = SimpleNamespace(orbit=orbit)
+    accepted = []
+    for perturber in (None, 'star', 'satellite'):
+        orbit.perturber = perturber
+        try:
+            spectrum_matches_perturber(inst, None, None)
+        except ValueError as exc:
+            assert f"requires orbit.perturber = '{needed}'" in str(exc)
+        else:
+            accepted.append(perturber)
+    assert accepted == ([None, 'star', 'satellite'] if needed is None else [needed])
 
 
 @pytest.mark.unit
@@ -2146,6 +2185,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=0.2,  # Greater than psurf_thresh,
@@ -2180,6 +2220,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=2.0,  # Greater than p_obs,
@@ -2212,6 +2253,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2245,6 +2287,7 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2279,6 +2322,7 @@ def test_atmos_clim_agni_spectral_group_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group=None,
         spectral_bands='16',
         p_top=1e-5,
@@ -2311,6 +2355,7 @@ def test_atmos_clim_agni_spectral_bands_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands=None,
         p_top=1e-5,
@@ -2342,6 +2387,7 @@ def test_atmos_clim_agni_valid_complete_config():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -3529,6 +3575,20 @@ PLANET_PATHS = sorted((PROTEUS_ROOT / 'input' / 'planets').glob('*.toml'))
 
 
 @pytest.mark.unit
+def test_no_shipped_config_needs_the_low_temperature_entropy_tables():
+    """The PALEOS extension below 300 K is not in the data that PROTEUS downloads,
+    so a shipped config with ``lowt_extension = true`` stops at start-up."""
+    paths = sorted((PROTEUS_ROOT / 'input').rglob('*.toml'))
+    assert 'tutorial_fo2_start' in {path.stem for path in paths}
+
+    def asks(path):
+        zalmoxis = read_config(path).get('interior_struct', {}).get('zalmoxis')
+        return (zalmoxis or {}).get('lowt_extension', False)
+
+    assert [str(path) for path in paths if asks(path)] == []
+
+
+@pytest.mark.unit
 def test_planet_config_directory_is_populated():
     """Guard for the parametrized check below: an empty glob would make
     it pass without examining anything, the same failure mode the
@@ -3537,6 +3597,8 @@ def test_planet_config_directory_is_populated():
     a rename moves this test rather than leaving it vacuously true."""
     assert len(PLANET_PATHS) > 0
     assert 'toi561b' in {path.stem for path in PLANET_PATHS}
+    # The check of the SPIDER start entropy below needs cases too
+    assert {'mercury', 'toi561b'} <= {case.id for case in _spider_planet_configs()}
 
 
 def _planet_configs_with_a_migration_block():
@@ -3571,7 +3633,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.3'
+    assert raw['config_version'] == '3.4'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')
@@ -3582,6 +3644,60 @@ def test_planet_config_parses_on_the_current_schema(path):
     assert parameterized.migration in ('none', 'instant', 'sigmoid', 'high_ecc')
     assert parameterized.time_migration > 0.0
     assert parameterized.tau_migration > 0.0
+
+
+# Entropy range [J/kg/K] of the Wolf and Bower (2018) melt table, which SPIDER reads with its
+# own structure. Above the top, SPIDER keeps the temperature of the table edge.
+SPIDER_MELT_ENTROPY = (445.98, 3236.04)
+
+_ABOVE_THE_TABLE = pytest.mark.xfail(
+    strict=True, reason='ini_entropy 4000 J/kg/K lies above the melt table (top 3236 J/kg/K)'
+)
+
+
+def _spider_planet_configs():
+    """Planet configs that give SPIDER its start entropy directly, as parametrize cases."""
+    cases = []
+    for path in PLANET_PATHS:
+        raw = read_config(path)
+        if raw['interior_energetics']['module'] != 'spider':
+            continue
+        if raw['planet'].get('temperature_mode') == 'isentropic':
+            marks = [_ABOVE_THE_TABLE] if path.stem == 'toi561b' else []
+            cases.append(pytest.param(path, id=path.stem, marks=marks))
+    return cases
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('path', _spider_planet_configs())
+def test_spider_starts_inside_its_melt_table(path):
+    """The start entropy of a planet config lies inside the melt table of SPIDER.
+
+    Above the table SPIDER holds the temperature of the edge until the entropy falls below it,
+    so a run starts with a magma ocean that does not cool."""
+    raw = read_config(path)
+    # Another structure module can give SPIDER other tables, with another range
+    assert raw['interior_struct']['module'] == 'spider'
+    bottom, top = SPIDER_MELT_ENTROPY
+    assert bottom < raw['planet']['ini_entropy'] < top
+
+
+@pytest.mark.unit
+def test_the_melt_table_range_is_that_of_the_data():
+    """The range used above is the entropy range of the fetched table."""
+    import numpy as np
+
+    from proteus.utils.data import find_lookup_table_dir
+
+    folder = find_lookup_table_dir()
+    if folder is None:
+        pytest.skip('the Wolf and Bower (2018) tables are not in FWL_DATA')
+    table = folder / 'temperature_melt.dat'
+    with table.open() as lines:
+        header = [next(lines) for _ in range(5)]
+    entropy = np.loadtxt(table, usecols=1) * float(header[4].split()[2])
+    assert entropy.min() == pytest.approx(SPIDER_MELT_ENTROPY[0], abs=0.01)
+    assert entropy.max() == pytest.approx(SPIDER_MELT_ENTROPY[1], abs=0.01)
 
 
 @pytest.mark.unit

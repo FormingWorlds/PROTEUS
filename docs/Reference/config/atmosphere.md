@@ -106,10 +106,10 @@ interior heat flux. The `fastchem_*` parameters apply when
 |---|---|---|---|
 | `solution_atol` | float or int | `0.5` | Absolute tolerance on the atmosphere solution \[W/m2\], a finite number. A TOML integer is read as a float; a boolean or a quoted number stops the config load. Must be > 0. |
 | `solution_rtol` | float or int | `0.003` | Relative tolerance on the atmosphere solution (dimensionless), a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule. A TOML integer is read as a float; a boolean or a quoted number stops the config load. Must be > 0. |
-| `psurf_thresh` | float | `0.1` | Use the transparent-atmosphere solver when P_surf is less than this value \[bar\]. Must be >= 0. |
+| `psurf_thresh` | float | `0.0001` | Use the transparent solver below this surface pressure \[bar\]. At the limit AGNI solves the full column. With AGNI the grid must fit above p_top at this pressure, so 0 is refused. The other modules do not read it. Keep it below params.stop.escape.p_stop, or the run goes on without gas opacity before it ends. Must be >= 0. |
 | `dx_max` | float | `35.0` | Nominal maximum step size to T(p) during the solver process, although this is dynamic. Must be > 1. |
 | `dx_max_ini` | float | `50.0` | Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops. Must be > 1. |
-| `max_steps` | int | `200` | Maximum number of iterations before giving up. Must be > 2. |
+| `max_steps` | int | `200` | Maximum number of AGNI iterations per attempt. In the first 3 PROTEUS iterations it is 200. No time limit acts. Must be > 2. |
 | `perturb_all` | bool | `false` | Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled. |
 | `ini_profile` | str | `"isothermal"` | Shape of initial T(p) guess: 'loglinear', 'isothermal', 'dry_adiabat', 'analytic'. Choices: `"loglinear"`, `"isothermal"`, `"dry_adiabat"`, `"analytic"`. |
 | `ls_default` | int | `3` | Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking, 3: non-monotone Armijo. Choices: `0`, `1`, `2`, `3`. |

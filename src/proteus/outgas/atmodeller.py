@@ -144,14 +144,15 @@ def _write_unsolved_atmosphere(hf_row: dict, noble_alone: bool) -> None:
     ``atm_kg_per_mol`` is mass over moles. H, C, N, S and O, all below their thresholds, stay
     in the melt, where trapping returns them. Without it ``P_surf`` is 0, and the vmrs and
     ``atm_kg_per_mol`` keep their values, as in ``run_desiccated``. In both cases the derived
-    IW offset and the O residual are undefined (NaN) and ``outgas_called`` is 0.
+    IW offset and the O residual are undefined (NaN) and ``outgas_called`` and
+    ``outgas_converged`` are 0.
     """
     from proteus.utils.constants import gas_list, noble_gases, vol_element_list
 
     _book_noble_rest(hf_row, [], 0.0)
     hf_row['P_surf'] = 0.0
     hf_row['fO2_shift_IW_derived'] = hf_row['O_res'] = float('nan')
-    hf_row['outgas_called'] = 0.0
+    hf_row['outgas_called'] = hf_row['outgas_converged'] = 0.0
     if not noble_alone:
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         return

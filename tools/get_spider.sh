@@ -244,9 +244,23 @@ if [[ ! -x "spider" ]]; then
     exit 1
 fi
 
-spider_version=$(./spider --help 2>&1 | head -1 || true)
+# No pipe into `head`: on Linux SPIDER does not end, and fills the memory, when its output closes.
+# Python sets the time limit, because macOS has no `timeout` command.
+start_limit=60  # [s]
+run_with_limit='import subprocess, sys
+try:
+    subprocess.run(sys.argv[2:], stdout=subprocess.PIPE, text=True, errors="replace",
+                   timeout=float(sys.argv[1]), check=True)
+except subprocess.CalledProcessError as end:
+    sys.exit("\n".join([*end.stdout.splitlines()[-5:], str(end)]))
+except subprocess.TimeoutExpired:
+    sys.exit(f"SPIDER did not end within {sys.argv[1]} s")'
 echo ""
-echo "Build successful: $spider_version"
+if python -c "$run_with_limit" "$start_limit" ./spider -help intro; then
+    echo "Build successful: SPIDER starts."
+else
+    echo "WARNING: SPIDER was built, but '$workpath/spider -help intro' failed; the lines above give the reason."
+fi
 
 # -----------------------------------------------------------------------------
 # 8. Done

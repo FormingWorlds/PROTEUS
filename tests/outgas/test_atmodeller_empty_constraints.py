@@ -217,9 +217,10 @@ def test_trace_oxygen_alone_is_left_out_of_the_solve_after_the_init_stage(h_kg, 
     totals = {'H': h_kg, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
               'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
     hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    hf_row['outgas_converged'] = 1.0  # run_outgassing sets it before the call
     model = FakeModel()
     _, k_spy = run(config, hf_row, model, initial=False)
-    assert model.solves == solves
+    assert model.solves == hf_row['outgas_converged'] == solves
     assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
     if solves:
         assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'O'}
