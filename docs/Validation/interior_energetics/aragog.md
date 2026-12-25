@@ -284,7 +284,7 @@ At the first point, the cell integral gives 108.46 TW and the structural mass gi
 This difference reflects the choice of mass, while the table below compares 2 ways to evaluate density on the same cells.
 
 **Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
-The 1 Earth mass snapshots below use PALEOS v1 with a fixed Zalmoxis structure, a grey atmosphere and no tides.
+The 1 Earth mass snapshots below use PALEOS v1 with a fixed Zalmoxis structure, a grey atmosphere, no tides and the [mixing flux](../../Explanations/model.md#how-eddies-move-heat-through-a-mush) on.
 The 3 Earth mass snapshots come from a separate run with two-phase tables of unknown version.
 The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
 The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.

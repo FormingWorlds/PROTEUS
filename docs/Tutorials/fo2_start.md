@@ -17,7 +17,7 @@ The first output row can differ from the set offset, because the default seed is
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-The numbers on this page come from runs with the PALEOS v2 tables and CALLIOPE 26.12.23.
+The numbers on this page come from runs with the PALEOS v2 tables and CALLIOPE 26.12.23, with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. It is off by default: set `interior_energetics.trans_mixing = true` to compare numbers.
 The two runs took 1.9 hours and 56 minutes on 2 different machines, each on 1 thread. A run stops after 3 hours of wall time (`params.stop.clock.maximum`); raise this limit on a slow machine.
 
 ## Step 1: the configuration

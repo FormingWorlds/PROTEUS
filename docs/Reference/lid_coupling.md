@@ -103,7 +103,7 @@ At setup PROTEUS logs the value it passes, `Aragog sub-grid lid onset thickness 
 
 ## Run numbers
 
-These numbers come from coupled runs of 1 Earth-mass planets. They show how the rules act in practice; they are not test bounds.
+These numbers come from coupled runs of 1 Earth-mass planets with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on, which is off by default. They show how the rules act in practice; they are not test bounds.
 
 ### The first lid rows
 

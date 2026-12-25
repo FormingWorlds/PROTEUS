@@ -32,6 +32,7 @@ Run the Python blocks from the PROTEUS folder in one Python session, in the orde
 Steps 4 and 6 use `out`, `runs` and `write_config` from Steps 1 and 2, and Steps 5 and 6 use `tables` from Step 4, so keep the session open during Step 3.
 Run the commands of Step 3 in a second terminal, with the same environment and from the PROTEUS folder.
 The 4 runs took about 5 minutes in total on a workstation.
+The numbers on this page come from Aragog runs with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. It is off by default: set `interior_energetics.trans_mixing = true` in the configurations of Step 2 to compare numbers.
 
 ## Step 1: write an impact timeline with a melt fraction
 

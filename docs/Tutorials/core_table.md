@@ -18,7 +18,7 @@ A hotter core is less dense, so it is larger and the central pressure is lower.
     The numbers below are from runs with the oxygen fugacity held at IW+2 (2 log10 units above the iron-wüstite buffer).
     The tutorial configuration uses the oxygen budget, so the offset can change.
     To compare numbers, set `planet.fO2_source = "user_constant"` in the configuration before Step 2; the copies in the later steps keep it.
-    The results are from Aragog 26.12.22 and the PALEOS v2 tables.
+    The results are from Aragog 26.12.22 and the PALEOS v2 tables, with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. It is off by default: set `interior_energetics.trans_mixing = true` as well to compare numbers.
 
 ## Prerequisites
 

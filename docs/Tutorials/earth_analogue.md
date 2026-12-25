@@ -77,6 +77,9 @@ Add `--offline` to skip the reference-data check on later runs; the first
 run must be able to download any missing data (or download it beforehand,
 see the prerequisites above).
 
+The numbers and the figure on this page come from a run with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. The config file sets it off,
+the default for Aragog. To compare numbers, set `trans_mixing = true` in `[interior_energetics]`.
+
 Monitor progress with `tail -f output/tutorial_earth/proteus_00.log`
 (the log appears once PROTEUS has initialized).
 

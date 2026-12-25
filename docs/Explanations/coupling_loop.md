@@ -221,6 +221,7 @@ low-entropy clamp of the table stay below $1$ up to $\eta = 0.15$. In the
 coupled runs below, trials reach the flat part only near the solidus, where the
 chord does not fire, and no step exceeds $\Delta T_\mathrm{allow}$.
 
+The coupled runs of this section have the [mixing flux](model.md#how-eddies-move-heat-through-a-mush) on, which is off by default.
 Across coupled runs of 2 dummy-atmosphere configurations of a $1\,M_\oplus$
 planet with the PALEOS $\mathrm{MgSiO}_3$ EOS and dummy star to $25\,\mathrm{kyr}$
 at `top_cell_dt_rel_dT = top_cell_dt_rel_dT_solid = 0.08` and the Aragog defaults
