@@ -72,7 +72,7 @@ def test_a_planet_that_starts_miscible_logs_its_first_row(tmp_path):
     """The start of the dummy structure solves the chemistry at trial masses of the interior,
     at other pressures than row 0; the log holds the pressure of row 0 only."""
     rows, warned = _leg(tmp_path / 'run', 50.0, resume=False, H_ppmw=3.0e5)
-    assert rows['H2_miscible'].iloc[0] == 1.0
+    assert rows['H2_miscible'].iloc[:2].tolist() == [1.0, 1.0]
     assert len(warned) == 1
     first = rows.iloc[0]
     place = f't = 0 yr (T_magma = {first.T_magma:.0f} K, P_vol = {first.P_vol:.5g} bar)'
