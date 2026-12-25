@@ -152,6 +152,8 @@ entropy that is
 - above their highest entropy by more than the full range of the tables.
 
 A state just above the melt table is accepted: SPIDER then uses the properties of the table edge.
+The tables that PROTEUS generates for a PALEOS mantle start at the entropy of solid rock at 300 K,
+so a SPIDER run with these tables stops when a node gets colder than that.
 
 A refused state counts as a failed attempt. PROTEUS deletes its snapshot, restores the snapshot
 at the start of the call, and tries again with 0.3 times the time step and 5 times the
