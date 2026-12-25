@@ -97,8 +97,8 @@ def test_phoenix_params_pulls_from_baraffe_track_when_tracks_is_baraffe():
 def test_phoenix_params_computes_logg_from_mass_and_radius():
     """Without a log g, `phoenix_params` takes G M / R^2 in cgs. The nominal Sun of the IAU has
     log g = 4.4381, and a star of 0.5 M_sun and 0.4 R_sun is log10(0.5 / 0.4^2) higher; with
-    mass and radius swapped it is 0.29 dex off. The limit of 5e-4 holds the difference of the constants of MORS
-    and is far below a factor of 100 (2 dex)."""
+    mass and radius swapped it is 0.29 dex off. The limit of 5e-4 holds the difference of the
+    constants of MORS and is far below a factor of 100 (2 dex)."""
     for mass, radius, shift in ((1.0, 1.0, 0.0), (0.5, 0.4, np.log10(3.125))):
         handler = _build_handler_with_track(
             tracks='spada', Mstar=mass, Teff_override=5778.0, radius_override=radius
