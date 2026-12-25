@@ -229,6 +229,14 @@ def test_booked_masses_are_those_of_a_row_without_a_melt_fraction_or_a_mantle(ro
     assert melt == pytest.approx(0.75e21, rel=1e-12)
 
 
+@pytest.mark.parametrize('field', ['H2O_kg_liquid', 'H2O_kg_solid'])
+def test_a_water_mass_that_is_not_a_number_is_refused(field):
+    """Without this check the structure would be solved as a dry one."""
+    row = _row(0.5) | {field: np.nan}
+    with pytest.raises(RuntimeError, match='do not fit'):
+        build_volatile_profile(row, 'PALEOS:MgSiO3')
+
+
 def _write_structure(outdir):
     """Structure file with 3 mantle levels; the outer shell has 1.5 times the mass of the inner."""
     r = np.cbrt([1.0, 2.0, 3.0]) * 3.0e6

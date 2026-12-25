@@ -516,6 +516,33 @@ def test_an_error_in_the_interior_of_an_impact_keeps_its_type_and_gives_status_2
     assert ReadStatus(run.out) == code
 
 
+@pytest.mark.parametrize(
+    'crystallized, phi_crit, frozen_below',
+    [(False, 0.999, -1.0), (True, 0.01, -1.0), (True, 0.999, 1.0)],
+    ids=['not yet stopped', 'starts again', 'stays stopped'],
+)
+def test_the_solves_of_an_impact_know_if_the_outgassing_of_the_step_runs(
+    monkeypatch, tmp_path, crystallized, phi_crit, frozen_below
+):
+    """An impact step cannot stop the volatile exchange, also with a melt fraction below
+    phi_crit. An exchange that has stopped starts again when the re-melt leaves more melt than
+    phi_crit. The structure then takes the melt that the outgassing of this step leaves."""
+    run = ToyRun(monkeypatch, tmp_path, 0.3)
+    run.handler.crystallized = crystallized
+    run.handler.config.params.stop.solid.phi_crit = phi_crit
+    run.row['_Phi_frozen_below'] = 1.0 if crystallized else phi_crit
+    solve, seen = run.interior_solve, []
+
+    def spy(config, outdir, hf_row, **kwargs):
+        seen.append(hf_row['_Phi_frozen_below'])
+        return solve(config, outdir, hf_row, **kwargs)
+
+    monkeypatch.setattr('proteus.interior_struct.zalmoxis.zalmoxis_solver', spy)
+    run.impact()
+    assert seen and set(seen) == {frozen_below}
+    assert run.handler.crystallized is (frozen_below == 1.0)
+
+
 def test_an_impact_keeps_the_status_that_the_failed_call_wrote(monkeypatch, tmp_path):
     """The re-melt of an interior without one writes status 20 (configuration), and the run
     ends with it, not with the interior status 21."""
