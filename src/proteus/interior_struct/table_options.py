@@ -81,9 +81,10 @@ def key_parts() -> str:
     A Zalmoxis without the option adds nothing, and neither does a value that a key without the
     name means for each release.
     """
-    named = {o: selected_value(o) for o in OPTIONS if zalmoxis_module(o)}
     return ''.join(
-        f'_{o.key}={v}' for o, v in named.items() if not v == AS_IN_FILE == o.later_default
+        f'_{o.key}={selected_value(o)}'
+        for o in OPTIONS
+        if zalmoxis_module(o) and {selected_value(o), o.later_default} != {AS_IN_FILE}
     )
 
 
@@ -228,10 +229,11 @@ def _refuse_unified_melt(config: Config, melt: str) -> None:
     mantle_eos = config.interior_struct.zalmoxis.mantle_eos
     unified = energetics_eos_key(mantle_eos) in ('PALEOS:MgSiO3', 'PALEOS-API:MgSiO3')
     if melt != AS_IN_FILE and unified and reads_paleos_tables(config):
+        other = '' if config.params.resume else " or melt_heat = 'paleos'"
         raise RuntimeError(
             f'interior_struct.zalmoxis.mantle_eos = {mantle_eos!r} is one table for the solid '
             f'and the melt, and melt_heat = {melt!r} needs 2 tables: set mantle_eos = '
-            "'PALEOS-2phase:MgSiO3' or melt_heat = 'paleos'"
+            f"'PALEOS-2phase:MgSiO3'{other}"
         )
 
 

@@ -805,10 +805,11 @@ def _anchor_failure_deferred(config: Config) -> bool:
 
 
 def _superliq_anchor_for(config: Config) -> tuple:
-    """The (delta_T_super, mantle_eos) an anchor was solved for."""
+    """The delta_T_super, mantle_eos and table options an anchor was solved for."""
     return (
         round(float(config.planet.delta_T_super), 3),
         str(getattr(config.interior_struct.zalmoxis, 'mantle_eos', None)),
+        *map(selected_value, OPTIONS),
     )
 
 
