@@ -21,6 +21,8 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from proteus.outgas.common import expected_keys
 from proteus.outgas.dummy import _ELEMENT_TO_SPECIES, calc_surface_pressures_dummy
@@ -268,6 +270,34 @@ def test_dummy_outgas_mixing_ratios_are_mole_shares(melt):
     assert hf_row['atm_kg_per_mol'] == pytest.approx(
         column / sum(hf_row[f'{s}_mol_atm'] for s in moles), rel=1e-12
     )
+
+
+_MASS = st.just(0.0) | st.floats(1.0e-3, 1.0e27)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(H=_MASS, C=_MASS, N=_MASS, S=_MASS, melt=st.floats(-0.5, 1.5))
+@example(H=0.0, C=0.0, N=0.0, S=0.0, melt=0.5)
+@example(H=1.0e20, C=1.0e19, N=1.0e18, S=1.0e17, melt=0.5)
+def test_dummy_outgas_mean_molar_mass_is_that_of_the_mixing_ratios(H, C, N, S, melt):
+    """For any element masses [kg] the mole shares sum to 1 and give the mean molar mass.
+
+    A share of the mass would count the heavy gases too strongly in the mean.
+    """
+    hf_row = _make_hf_row(H_kg=H, C_kg=C, N_kg=N, S_kg=S, Phi_global=melt)
+    _run(hf_row)
+
+    vmr = {s: hf_row[f'{s}_vmr'] for s in gas_list}
+    assert sum(vmr.values()) == pytest.approx(float(H + C + N + S > 0.0), rel=1e-12)
+    assert min(vmr.values()) >= 0.0
+    mean = sum(x * eval_gas_mmw(s) for s, x in vmr.items() if x > 0.0)
+    assert hf_row['atm_kg_per_mol'] == pytest.approx(mean, rel=1e-12)
+    column = sum(hf_row[f'{s}_kg_atm'] for s in gas_list)
+    assert hf_row['P_surf'] == pytest.approx(column * _g / _area * 1e-5, rel=1e-12)
+    for s, x in vmr.items():
+        assert hf_row[f'{s}_bar'] == pytest.approx(x * hf_row['P_surf'], rel=1e-12), s
 
 
 @pytest.mark.unit
