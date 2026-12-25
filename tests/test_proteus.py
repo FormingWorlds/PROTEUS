@@ -4092,7 +4092,7 @@ _SETUP_CALLS = """
     CleanDir CleanDir CleanDir CleanDir CleanDir UpdateStatusfile print_header
     print_system_configuration print_module_configuration validate_module_versions
     print_termination_criteria warn_tidal_rheology warn_continuum_off warn_janus_bands
-    CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
+    log_mass_rule CreateLockFile download_sufficient_data require_paleos_tables update_stellar_mass
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
@@ -4117,6 +4117,7 @@ def _expected_pass(struct, n, last):
         'update_stellar_quantities scale_spectrum_to_toa write_spectrum' if first else '',
         '_run_escape_step',
         'run_escape' if n >= 7 else '',
+        'update_mass_factor',
         'calc_target_elemental_inventories'
         if init
         else '_check_crystallization check_desiccation',
@@ -4161,6 +4162,8 @@ _FRESH_TARGETS = _COMMON_TARGETS + [
     'proteus.interior_energetics.wrapper.update_structure_from_interior',
     'proteus.outgas.fo2_warnings.check_fo2_warnings',
     'proteus.outgas.fo2_warnings.summarise_trace_oxygen',
+    'proteus.outgas.mass_factor.log_mass_rule',
+    'proteus.outgas.mass_factor.update_mass_factor',
     'proteus.outgas.trapping.run_trapping',
     'proteus.outgas.wrapper.desiccated_after_trapping',
     'proteus.proteus.Proteus._advance_to_step_end',
@@ -4281,6 +4284,7 @@ def test_fresh_run_calls_every_stage_in_order(tmp_path, struct, last_pass):
         assert [c.kwargs['write_data'] for c in module.call_args_list] == snapshots
     assert [c.args[1] for c in manager.apply_due_impacts.call_args_list] == snapshots
     assert [c.kwargs['init_stage'] for c in manager.run_trapping.call_args_list] == init
+    assert [c.kwargs['initial'] for c in manager.update_mass_factor.call_args_list] == init
     outgassing = manager.run_outgassing_and_vapourisation.call_args_list
     assert [c.args[3] for c in outgassing] == init
     for c in manager.run_atmosphere.call_args_list:

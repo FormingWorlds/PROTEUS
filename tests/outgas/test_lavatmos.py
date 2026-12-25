@@ -246,6 +246,26 @@ def test_run_vapourisation_combines_into_single_composition(tmp_path, monkeypatc
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [1.0, 1.3])
+def test_rock_vapour_step_takes_the_gas_mass_of_the_shell(tmp_path, monkeypatch, factor):
+    """At the pressure of the combined gas, 2 bar, the atmosphere holds ``factor`` times the
+    mass of a flat layer, P A / g, as in the solve without the rock vapour."""
+    (tmp_path / 'input' / 'lava_compositions').mkdir(parents=True)
+    fracs = {'H': 0.0, 'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 0.1, 'Fe': 0.6, 'Mg': 0.3}
+    _install_common_mocks(monkeypatch, fracs, tmp_path)
+    solve = _fake_run_lavatmos_factory(2.0, 30.0, co2_vmr=0.5, h2o_vmr=0.4999, o2_vmr=1e-6)
+    monkeypatch.setattr(lavatmos_mod, 'run_lavatmos', solve)
+    hf_row = _make_hf_row() | {'atm_mass_used': factor}
+    lavatmos_mod.run_vapourisation(
+        {'output': str(tmp_path)}, config=_magma_config(), hf_row=hf_row, first_iter=True
+    )
+    flat = 2.0e5 * 4.0 * np.pi * hf_row['R_int'] ** 2 / 9.81
+    assert hf_row['M_atm'] == pytest.approx(factor * flat, rel=1e-12)
+    assert hf_row['P_surf'] == pytest.approx(2.0, rel=1e-12)
+    assert hf_row['CO2_kg_atm'] == pytest.approx(factor * flat * 0.5 * 44.0 / 30.0, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
 def test_run_vapourisation_clamps_negative_P_vap(tmp_path, monkeypatch):
     """When the FastChem total falls below the volatile input pressure, the
     rock-vapour pressure would be negative; it is clamped to zero and P_vol is

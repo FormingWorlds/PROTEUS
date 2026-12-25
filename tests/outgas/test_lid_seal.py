@@ -479,6 +479,25 @@ def test_leak_refreshes_the_atmosphere_from_the_masses():
     assert row['Ar_kg_atm'] > 0.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [0.95, 1.5])
+def test_leak_of_an_extended_atmosphere_equals_that_under_a_weaker_gravity(factor):
+    """A gas shell of ``factor`` times the flat mass has the pressure of a flat layer under
+    g / factor, so both leak the same mass and end at the same pressures. The leak depends on
+    the pressure: the flat layer under g ends more than 1 % apart."""
+    held = {'H2O': 6.0e21, 'CO2': 7.0e19}  # above the dissolved equilibrium
+    rows = []
+    for gravity, used in ((GRAVITY, factor), (GRAVITY / factor, 1.0), (GRAVITY, 1.0)):
+        row = _eq_row(ATM, held) | {'gravity': gravity, 'atm_mass_used': used}
+        leak_step(_config(solubility=True, tau_leak=1.0e4), row, 1.0e4)
+        rows.append(row)
+    keys = [k for k in rows[0] if k not in ('gravity', 'atm_mass_used')]
+    for key in keys:
+        assert rows[0][key] == pytest.approx(rows[1][key], rel=1e-12), key
+    assert rows[0]['H2O_kg_sealed'] < held['H2O']
+    assert abs(rows[2]['P_surf'] / rows[0]['P_surf'] - 1.0) > 0.01
+
+
 def _step(row, interior, sealed, *, init_stage=False, trap_mode='none', hf_all=None, **seal):
     cfg = _config(**seal)
     cfg.outgas.trap_mode = trap_mode
