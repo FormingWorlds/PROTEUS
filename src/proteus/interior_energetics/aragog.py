@@ -881,8 +881,9 @@ class AragogRunner:
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
+            build_row = hf_row
             if pending is None:
-                AragogRunner.setup_solver(config, hf_row, interior_o, dirs['output'])
+                AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
             else:
                 keys = aragog_resume.STRUCTURE_ROW_KEYS
                 build_row = {**hf_row, **{k: pending[0][k] for k in keys}}
@@ -962,9 +963,9 @@ class AragogRunner:
                         solver.set_initial_dSdr_cmb(dSdr_cmb)
                     if config.interior_energetics.aragog.core_bc == 'core_module':
                         aragog_core.restore_core_start(hf_row, interior_o, solver)
-                        # The structure of the resumed row is not always the snapshot's.
+                        # The structure the solver is built on is not always the snapshot's.
                         aragog_core.carry_core_across_update(
-                            hf_row,
+                            build_row,
                             interior_o,
                             solver,
                             aragog_core.snapshot_core_state(interior_o, solver),
