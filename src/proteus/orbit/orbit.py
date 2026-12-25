@@ -214,13 +214,13 @@ def follow_response(
         motions = np.append(mean_motion, np.sqrt(grav_param / path[1] ** 3))
         return response_outdated(np.append(spin, path[0]), motions, interaction.nmk)
 
-    def add_path_loss(row, step):
-        lost.append(_mechanical_loss(row, step[0]))
+    def add_loss(_, step):
+        lost.append(-step[1][2])
 
-    def check_path(row, step):
+    def check_path(_, step):
         if outdated(step[0]):
             raise _ResponseOutdated
-        add_path_loss(row, step)
+        add_loss(_, step)
 
     if not (interior_o.impact_reset or outdated((spin, sma))):
         kept = dict(hf_row)
@@ -237,13 +237,13 @@ def follow_response(
     response = response or planet_response(present, dirs, interior_o, config, interaction.nmk)
     lost.clear()
 
-    def add_loss(_, step):
+    def check_laws(_, step):
         _check_conserved(_, step)
-        lost.append(-step[1][2])
+        add_loss(_, step)
 
-    follow = (None, None, add_path_loss)
+    follow = (None, None, add_loss)
     if response is not None:
-        follow = (response, grav_param, add_loss)
+        follow = (response, grav_param, check_laws)
     repeated = dict(hf_row)
     _advance_sp1d(repeated, config, dirs, tides_o, interior_o, *follow)
     hf_row.update(repeated)
@@ -252,14 +252,6 @@ def follow_response(
 
 class _ResponseOutdated(Exception):
     """The Love numbers of the last tidal call do not hold at an accepted point."""
-
-
-def _mechanical_loss(row, path):
-    """Energy [J] that spin and orbit lose over the path of ``sp1d`` at constant ``C_int``."""
-    (spin_0, spin), (sma_0, sma) = path[:, [0, -1]]
-    spin_gain = row['C_int'] * (spin - spin_0) * (spin + spin_0) / 2
-    orbit_gain = const_G * row['M_int'] * row['M_star'] * (sma - sma_0) / (2 * sma * sma_0)
-    return -(spin_gain + orbit_gain)
 
 
 def _check_conserved(_, step):
@@ -506,6 +498,22 @@ def _sp1d_rates(z, p, loss, sigma_2=None):
     return [domega_dt, da_dt_p, de_dt_p], power
 
 
+def _dissipated_energy(times, states, p, loss):
+    """Energy [J] that spin and orbit lose along the accepted points of the solver.
+
+    This is the integral of the tidal power with Simpson's rule. The difference of 2 orbital
+    energies is no substitute: the last digit of the semi-major axis can hold more energy than
+    a weak tide takes in a step. The state in the middle of an interval comes from the cubic
+    through the states and the rates at its ends. The parameters p and loss are those of
+    ``_sp1d_rates``; states has one column per time [s].
+    """
+    rates, power = zip(*(_sp1d_rates(state, p, loss) for state in states.T))
+    interval, rates = np.diff(times), np.transpose(rates)
+    middle = (states[:, 1:] + states[:, :-1]) / 2 - interval / 8 * np.diff(rates)
+    power_middle = np.array([_sp1d_rates(state, p, loss)[1] for state in middle.T])
+    return np.sum(interval / 6 * (power[1:] + 4 * power_middle + power[:-1]))
+
+
 def _angular_momentum(z, p):
     """Angular momentum of the orbit and the spin of the planet [kg m^2/s]."""
     Omega_p, a, e = z
@@ -703,8 +711,9 @@ def sp1d(
     -------
         path : ndarray
             Spin [rad/s] (row 0) and semi-major axis [m] (row 1) at the accepted points
-        changes : tuple or None
-            With ``response``, the changes of ``_sp1d_present``
+        changes : tuple
+            The changes of ``_sp1d_present``. Without ``response`` only the last one, the
+            change of the energy of spin and orbit [J]; the others are None.
 
     Raises
     ------
@@ -739,7 +748,7 @@ def sp1d(
         'kmax': kmax,
     }
 
-    solver, changes = config.orbit.solver, None
+    solver = config.orbit.solver
     log.debug('Integrating the sp1d orbital model with solve_ivp')
     if response is None:
         loss = _kept_loss(*(_dense_love(nmk_p, LNk_p, m, kmin, kmax) for m in (0, 2)))
@@ -749,7 +758,7 @@ def sp1d(
             check_tidal_response(y[2], spectra, config.orbit)
             return _sp1d_rates(y, params, loss)[0]
 
-        states = solve_ivp(
+        sol = solve_ivp(
             fun=rates,
             t_span=(0, dt),
             y0=y0,
@@ -757,7 +766,9 @@ def sp1d(
             method=solver.method,
             rtol=solver.rtol,
             atol=solver.atol,
-        ).y
+        )
+        states = sol.y
+        changes = (None, None, -_dissipated_energy(sol.t, states, params, loss))
         dE_tide_p = _sp1d_rates(y0, params, loss)[1]
     else:
         orbit = params | {'G': grav_param / (params['M_p'] + params['M_s'])}
