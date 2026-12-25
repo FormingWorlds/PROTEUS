@@ -770,6 +770,7 @@ def test_the_flux_check_catches_a_state_that_no_solve_gives(dirs, bad):
     that is not finite."""
     config = _convection_config()
     row = _solved_row(config)
+    assert assert_skin_carries_flux(dirs, config, row) is None
     drop = row['T_magma'] - row['T_surf']
     states = [{'F_atm': bad}, {'T_surf': bad}]
     for used in (1.1 * row['boundary_layer_thickness'], 0.01):
