@@ -707,6 +707,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
     log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
     remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
+    # The tides of this step read the porosity and the moduli of the melted mantle.
+    handler.interior_o.update_rheology(
+        visc=config.interior_energetics.module == 'dummy',
+        config=config,
+        dirs=handler.directories,
+    )
     phi = float(hf_row.get('Phi_global', 1.0))
     if f_remelt < 1.0:
         _warn_solid_after_partial_remelt(config, phi)

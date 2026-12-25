@@ -411,6 +411,10 @@ def test_write_tides_then_resume_keeps_each_bit(tmp_path):
         run, restarted = (Interior_t(len(layers) + 1) for _ in range(2))
         run.phi, run.tides, run.mass = np.array(layers).T
         run.write_tides(str(tmp_path))
+        # SPIDER takes the number of layers from line 1 and skips 2 more lines
+        lines = (tmp_path / 'data' / 'tides_recent.dat').read_text().splitlines()
+        assert lines[0] == f'# 3 {len(layers)}'
+        assert [line[0] == '#' for line in lines] == [True] * 3 + [False] * len(layers)
         restarted.resume_tides(str(tmp_path))
         for key in ('phi', 'tides', 'mass'):
             assert getattr(restarted, key).tobytes() == getattr(run, key).tobytes(), key

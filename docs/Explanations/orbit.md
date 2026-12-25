@@ -316,6 +316,8 @@ $$
 
 The column `tidal_heat_owed` records $D$. If $D$ is negative, the mantle took too much heat. It then takes less, or none, until the orbit has lost as much. The tide never cools the mantle.
 
+When `obliqua` cannot sample the response, the step repeats with the Love numbers of the last call. $E$ is then the integral of the tidal power over the step. The difference of the orbital energies before and after the step is too coarse for a weak tide. For an Earth-mass planet at 0.05 au from the Sun, the last digit of $a$ that the computer stores stands for about $7\times10^{18}$ J.
+
 **Where this is checked.** [Energy balance of a despinning planet](../Validation/orbit/response.md#energy-balance-of-a-despinning-planet).
 
 ### Limits of the planned heat
