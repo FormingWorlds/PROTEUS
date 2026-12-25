@@ -233,7 +233,7 @@ def test_a_gas_returns_when_its_elements_come_back(stored, source):
         'no H': [s for s in vol_list if 'H' in s],
         'only H2 and H2S at 0 bar': ['H2', 'H2S'],
     }[stored]
-    again = full | {'Time': 1.0e6, 'fO2_shift_IW_derived': -2.0}
+    again = full | {'Time': 1.0e6, 'fO2_shift_IW_derived': 0.0}
     again |= {f'{s}_bar': 0.0 for s in gone}
     if source == 'from_O_budget':
         config.planet.fO2_source = source
