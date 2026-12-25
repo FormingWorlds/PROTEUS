@@ -7466,12 +7466,16 @@ def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(
     tmp_path, ratio, eccentricity, factor
 ):
     """The spectrum read by chemistry scales with the mean of 1/r^2 over the new orbit,
-    1 / (a^2 sqrt(1 - e^2)): an eccentricity of 0.6 at the same semi-major axis adds 25 %."""
+    1 / (a^2 sqrt(1 - e^2)): an eccentricity of 0.6 at the same semi-major axis adds 25 %. The
+    star itself has not changed, and the impact row always updates the stellar quantities."""
+    from types import SimpleNamespace
+
     from proteus.atmos_chem.common import snapshot_star_file
     from proteus.utils.constants import AU
     from proteus.utils.coupler import ZeroHelpfileRow
 
     p = _stellar_proteus(tmp_path, starspec=1e8, starinst=100.0)
+    p.star_light = SimpleNamespace(outdated=lambda last, now: False, wl_black_body=None)
     p.directories['output'] = str(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     p.hf_row = ZeroHelpfileRow()
@@ -7479,7 +7483,7 @@ def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(
     wl, flux = _toy_spectrum(_AGE_INI_YR, p.config)
     with (
         patch('proteus.star.wrapper.get_new_spectrum', return_value=(wl, flux)),
-        patch('proteus.star.wrapper.update_stellar_quantities'),
+        patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
     ):
         assert p._run_stellar_step()
         p.loops['total'] = 1
@@ -7489,6 +7493,7 @@ def test_an_impact_updates_the_saved_spectrum_if_the_distance_changes(
     saved = np.loadtxt(snapshot_star_file(str(tmp_path), 20.0))
     np.testing.assert_allclose(saved[:, 1], factor * flux, rtol=1e-8)
     assert changed == (factor != 1.0)
+    assert quantities.call_count == 2 and p.hf_row['star_inst_time'] == 20.0
     assert p.hf_row['star_spec_dist'] == pytest.approx(AU / factor**0.5)
     assert p.hf_row['star_spec_time'] == (20.0 if changed else 10.0)
 

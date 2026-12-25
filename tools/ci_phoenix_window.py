@@ -1,7 +1,7 @@
 """Keep the PHOENIX Teff/log g window that the nightly tests with a star read offline.
 
 The "Download full integration data" step of ``.github/actions/setup-proteus/action.yml``
-runs this on Linux runners. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
+runs this. It reads the ``window:`` key of the ``stellar_spectra_phoenix``
 block in ``.github/data-manifest.yaml``; that file is also part of the FWL_DATA cache key,
 so a new window gives a new key and a fresh fetch.
 

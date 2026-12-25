@@ -8175,12 +8175,10 @@ def test_remelt_refuses_spider_and_rejects_an_unknown_backend():
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as mock_status:
         with pytest.raises(NotImplementedError, match='SPIDER'):
             remelt_mantle(dirs, _remelt_config('spider'), hf_row={}, interior_o=None)
-        # The status file is written before the raise, so the run does not die
-        # leaving the status reading "Running".
-        mock_status.assert_called_once()
-
         with pytest.raises(ValueError, match='unknown interior module'):
             remelt_mantle(dirs, _remelt_config('nonsense'), hf_row={}, interior_o=None)
+    # Each error writes its status before the raise, so the status does not stay "Running".
+    assert [call.args for call in mock_status.call_args_list] == [(dirs, 20)] * 2
 
 
 @pytest.mark.unit

@@ -99,7 +99,8 @@ upstream modules.
    updated less often: when more than `params.dt.starspec` years have passed, when the star changes its
    temperature by more than 50 K or its $\log_{10} g$ by more than 0.1
    ([The light of the star](star_light.md)), or when an impact changes the distance used to scale it.
-   Chemistry then reads the flux at the new orbit from the spectrum file. The helpfile
+   Chemistry then reads the flux at the new orbit from the spectrum file. The file name holds the time to
+   0.001 yr; of 2 spectra inside 0.001 yr only the later one stays. The helpfile
    stores the times of the last updates and the star age and distance of the
    last spectrum, so a resumed run computes that spectrum again, AGNI builds its
    spectral file from the `.sflux` file of that update, and the run updates at
