@@ -23,6 +23,7 @@ import pytest
 
 from proteus.orbit.wrapper import (
     run_orbit,
+    set_initial_orbit,
     sma_for_instellation,
     update_breakup_period,
     update_hillradius,
@@ -31,7 +32,16 @@ from proteus.orbit.wrapper import (
     update_separation,
     update_separation_sat,
 )
-from proteus.utils.constants import AU, L_sun, M_earth, M_sun, R_earth, R_sun, const_G
+from proteus.utils.constants import (
+    AU,
+    L_sun,
+    M_earth,
+    M_sun,
+    R_earth,
+    R_sun,
+    const_G,
+    const_sigma,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1708,3 +1718,29 @@ def test_disabled_satellite_skips_hansen_and_initial_response():
         run_orbit(_make_obliqua_hf_row(), config, {}, tides, MagicMock())
     table.assert_not_called()
     response.assert_called_once()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['sma', 'inst'])
+def test_set_initial_orbit_gives_the_orbit_of_the_config(method):
+    """The start orbit is a [m] and e of the config, or the a that delivers instellationflux.
+
+    With 'inst' the orbit-averaged flux at the result is 2.5 times the flux of the Sun at 1 AU,
+    and a does not depend on orbit.semimajoraxis.
+    """
+    config = MagicMock()
+    config.star.module = 'dummy'
+    config.star.dummy.Teff, config.star.dummy.radius = 4000.0, 0.6
+    config.star.dummy.calculate_radius = False
+    config.orbit.semimajoraxis, config.orbit.eccentricity = 0.7, 0.4
+    config.orbit.instellation_method, config.orbit.instellationflux = method, 2.5
+    hf_row = {'Time': 0.0, 'semimajorax': 1.0, 'eccentricity': 0.9}
+    set_initial_orbit(hf_row, config)
+    assert hf_row['eccentricity'] == pytest.approx(0.4, rel=1e-15)
+    if method == 'sma':
+        assert hf_row['semimajorax'] == pytest.approx(0.7 * AU, rel=1e-15)
+        return
+    luminosity = 4 * np.pi * (0.6 * R_sun) ** 2 * const_sigma * 4000.0**4
+    flux = luminosity / (4 * np.pi * hf_row['semimajorax'] ** 2 * np.sqrt(1 - 0.4**2))
+    assert flux == pytest.approx(2.5 * L_sun / (4 * np.pi * AU**2), rel=1e-12)
+    assert abs(hf_row['semimajorax'] / (0.7 * AU) - 1) > 0.1

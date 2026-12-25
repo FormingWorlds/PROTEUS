@@ -2612,6 +2612,7 @@ def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_pat
         config.outgas.module, config.planet.fO2_source = 'calliope', 'user_constant'
 
     buffered = {'H_kg_total': 4.70e20, 'C_kg_total': 2.73e20, 'O_kg_total': 2.117e23}
+    buffered['T_eqm'] = 412.0
     with patch('zalmoxis.energetics.initial_thermal_state', return_value=thermal) as state:
         main_mock, _, _, hf_row, _, _, _ = _run_gate_solver(
             tmp_path,
@@ -2626,6 +2627,7 @@ def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_pat
     fraction = state.call_args.kwargs['core_mass_fraction']
     assert fraction == pytest.approx(expected, rel=1e-12)
     assert fraction - 0.325 > 0.011
+    assert state.call_args.kwargs['T_radiative_eq'] == pytest.approx(412.0, rel=1e-15)
     assert hf_row['T_surf_accr'] == pytest.approx(2900.0, rel=1e-15)
     assert hf_row['M_core_target'] == pytest.approx(0.325 * (M_earth - 7.43e20), rel=1e-14)
 

@@ -4473,13 +4473,13 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
                 ('equilibrate_initial_state', equilibrate),
             )
         )
-        stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
+        stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
         stack.enter_context(pytest.raises(_StopHere))
         p.start(resume=False, offline=True)
 
     solve_mock.assert_called_once()
     equilibrate_mock.assert_called_once()
-    first = {'Time': 0.0, 'age_star': 1.0e8, 'F_atm': flux, 'F_int': flux, 'T_eqm': 2000.0}
+    first = {'Time': 0.0, 'age_star': 1.0e8, 'F_atm': flux, 'F_int': flux}
     assert {k: solved[k] for k in first} == pytest.approx(first, rel=1e-6)
     assert {solved[k] for k in ESCAPE_NOT_EVALUATED_KEYS} == {-1.0}
     gases = {
@@ -4510,19 +4510,99 @@ def test_accretion_mode_on_the_spider_structure_stops_before_the_solve(
 ):
     """The accretion temperature mode needs the Zalmoxis structure: with the SPIDER structure
     a run stops with an error that names both, before it solves the structure. Each of the 2
-    alone goes through the solve to the star."""
+    alone goes through the solve to the orbit."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     p.config.planet.temperature_mode = mode
     p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     p.config.interior_struct.zalmoxis.equilibrate_init = False
     with ExitStack() as stack:
         mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
-        stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
+        stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
         with pytest.raises((ValueError, _StopHere)) as stop:
             p.start(resume=False, offline=True)
     message = "temperature_mode='accretion' requires interior_struct.module='zalmoxis'"
     assert (message in str(stop.value)) == refused == (stop.type is ValueError)
     mocks['proteus.utils.data.download_sufficient_data'].assert_called_once()
+    solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
+    assert solve.call_count == (0 if refused else 1)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('sma, ecc', [(0.05, 0.0), (0.5, 0.3), (1.0, 0.0)])
+def test_the_structure_solve_starts_from_the_temperature_of_star_light(tmp_path, sma, ecc):
+    """The first structure solve gets the radiative equilibrium temperature of the start orbit.
+
+    For a black body star of radius R and temperature T the balance of the absorbed and the
+    emitted flux gives T_eqm = T sqrt(R / a) (f / sqrt(1 - e^2))^(1/4), with the redistribution
+    factor f and light that falls in at the zenith on a planet that reflects nothing. A fixed
+    2000 K is off by a factor above 1.5 at each of the 3 orbits.
+    """
+    from proteus.utils.constants import AU, R_sun
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    c = p.config
+    c.star.module, c.star.bol_scale, c.star.mass = 'dummy', 1.0, 1.0
+    c.star.dummy.Teff, c.star.dummy.radius = 5772.0, 0.9
+    c.star.dummy.calculate_radius = False
+    c.orbit.semimajoraxis, c.orbit.eccentricity = sma, ecc
+    c.orbit.instellation_method = 'sma'
+    c.orbit.s0_factor, c.orbit.zenith_angle, c.atmos_clim.albedo_pl = 0.25, 0.0, 0.0
+    solved = {}
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if 'update_stellar' not in t]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 2
+    with ExitStack() as stack:
+        for target in noop:
+            stack.enter_context(patch(target))
+        stack.enter_context(
+            patch(
+                'proteus.interior_energetics.wrapper.solve_structure',
+                side_effect=lambda _d, _c, _h, row, _o: solved.update(row),
+            )
+        )
+        stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
+        stack.enter_context(pytest.raises(_StopHere))
+        p.start(resume=False, offline=True)
+
+    exact = 5772.0 * (0.9 * R_sun / (sma * AU)) ** 0.5 * (0.25 / (1 - ecc**2) ** 0.5) ** 0.25
+    assert solved['T_eqm'] == pytest.approx(exact, rel=1e-6)
+    assert max(exact / 2000.0, 2000.0 / exact) > 1.5
+    assert solved['F_ins'] > 0.0
+
+
+@pytest.mark.parametrize(
+    'mantle_eos, mode, refused',
+    [
+        ('PALEOS-2phase:MgSiO3', 'accretion', True),
+        ('PALEOS:MgSiO3:0.9+PALEOS:H2O:0.1', 'accretion', True),
+        ('PALEOS:MgSiO3', 'accretion', False),
+        ('Seager2007:MgSiO3', 'accretion', False),
+        ('PALEOS-2phase:MgSiO3', 'isentropic', False),
+    ],
+    ids=['two_phase', 'mixture', 'one_table', 'no_paleos', 'other_start'],
+)
+def test_accretion_mode_needs_one_table_for_the_mantle(tmp_path, mantle_eos, mode, refused):
+    """The accretion start reads the heat capacity and the adiabat from one table of the mantle.
+
+    A PALEOS mantle without such a table stops before the structure solve, with an error that
+    names both options. A mantle that is not from PALEOS uses constants, and every other start
+    mode runs with 2-phase tables.
+    """
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.planet.temperature_mode = mode
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.mantle_eos = mantle_eos
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
+    with ExitStack() as stack:
+        mocks = {t: stack.enter_context(patch(t)) for t in _MAIN_LOOP_NOOP_PATCHES}
+        stack.enter_context(patch('proteus.orbit.wrapper.init_orbit', side_effect=_StopHere))
+        with pytest.raises((ValueError, _StopHere)) as stop:
+            p.start(resume=False, offline=True)
+    assert (stop.type is ValueError) == refused
+    if refused:
+        for text in ("planet.temperature_mode = 'accretion'", mantle_eos, 'heat capacity'):
+            assert text in str(stop.value)
     solve = mocks['proteus.interior_energetics.wrapper.solve_structure']
     assert solve.call_count == (0 if refused else 1)
 
