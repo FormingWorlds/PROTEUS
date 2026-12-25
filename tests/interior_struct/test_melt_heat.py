@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-from pathlib import Path
 from types import SimpleNamespace
 
 import attrs
 import numpy as np
 import pytest
 
-from proteus.config import read_config
 from proteus.config._struct import Zalmoxis
 from proteus.interior_energetics import common
 from proteus.interior_energetics.common import (
@@ -33,7 +31,14 @@ from tests.interior_struct.test_liquidus_super_ic import (
     TestSolveSuperliquidusAdiabat as _AnchorCase,
 )
 from tests.interior_struct.test_liquidus_super_ic import _install_fake_solver_deps
-from tests.interior_struct.test_table_options import LOGGER, MAIN_GEN, MAIN_KEY, _config
+from tests.interior_struct.test_table_options import (
+    LOGGER,
+    MAIN_GEN,
+    MAIN_KEY,
+    _config,
+    _recorded_by_a_resume,
+    _resume_after,
+)
 from tests.interior_struct.test_zalmoxis import _generate_tables_stubbed, _seed_tables
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -125,7 +130,7 @@ def test_the_key_names_only_the_calculated_melt(process, brg):
 
 @pytest.mark.parametrize('shared', [False, True])
 def test_a_run_builds_its_own_tables_for_each_melt(tmp_path, monkeypatch, process, shared):
-    """Case 14: stored tables of the other melt are never used. A new run builds its tables again
+    """Stored tables of the other melt are never used. A new run builds its tables again
     after a change of the melt; in a shared cache each melt has its own folder."""
     if shared:
         monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
@@ -199,15 +204,19 @@ def test_tables_without_the_name_of_a_melt_hold_the_melt_of_the_files(tmp_path, 
 
 
 @pytest.mark.parametrize('held, used', [('paleos', 'twostate'), ('twostate', 'paleos')])
-def test_kept_tables_of_the_other_melt_stop_the_run(tmp_path, process, held, used):
-    """Tables of the other melt stop the run, although their bridgmanite entropy agrees."""
-    _seed_tables(tmp_path, _key('debye893', None if held == 'paleos' else held))
+def test_kept_tables_of_the_other_melt_stop_the_run(tmp_path, monkeypatch, process, held, used):
+    """A resumed run that asks for its tables again stops when they hold the other melt, although
+    their bridgmanite entropy agrees."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     process[MELT] = held
-    opts.check_tables(str(tmp_path))
+    key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)[3]
+    folder = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(folder, key)
+    out = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)[0]
+    assert out['eos_dir'] == str(folder) and opts.table_value(MELT, str(folder)) == held
     process[MELT] = used
     with pytest.raises(RuntimeError, match=f'melt_heat = {held!r}, the run uses {used!r}'):
-        opts.check_tables(str(tmp_path))
-    assert opts.table_value(MELT, str(tmp_path)) == held
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
 
 
 @pytest.mark.parametrize('held, now', [(None, 'twostate'), ('twostate', None)])
@@ -254,6 +263,12 @@ def test_a_unified_mantle_table_stops_a_run_with_the_calculated_melt(
         opts.select_table_options(_melt_config(eos=eos, module=module), str(tmp_path))
     for part in (f'mantle_eos = {eos!r}', "melt_heat = 'twostate'", TWO_PHASE):
         assert part in str(found.value)
+    # A resume keeps its melt, so only the mantle table can change.
+    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893', 'twostate'))
+    resumed = _melt_config('paleos', eos=eos, module=module, resume=True)
+    with pytest.raises(RuntimeError) as kept:
+        opts.select_table_options(resumed, str(tmp_path))
+    assert str(found.value) == str(kept.value) + " or melt_heat = 'paleos'"
 
 
 @pytest.mark.parametrize(
@@ -302,7 +317,7 @@ def _anchor_error(monkeypatch, wanted, **solver):
 
 @pytest.mark.physics_invariant
 def test_a_superheat_above_the_melt_table_stops_the_start(monkeypatch, process):
-    """Case 15: with the calculated melt a superheat of 3000 K is no lower superheat but an error
+    """With the calculated melt a superheat of 3000 K is no lower superheat but an error
     with the file, the wanted and the possible superheat and the end of the table. The stand-in
     adiabat is valid up to 4800 K at the surface, 1100 K above the liquidus."""
     process[MELT] = 'twostate'
@@ -330,6 +345,20 @@ def test_the_start_is_the_same_for_a_superheat_within_the_table_or_the_melt_of_t
     assert found['achieved_superheat'] == pytest.approx(min(wanted, 1100.0), abs=1.0)
 
 
+@pytest.mark.physics_invariant
+def test_each_melt_has_its_own_start_adiabat(monkeypatch, process):
+    """A stored adiabat, or a stored failure, of the other melt is not used again."""
+    _install_fake_solver_deps(monkeypatch, ceiling_T=4800.0)
+    zmod._clear_superliquidus_cache()
+    config = _AnchorCase()._cfg(delta_T_super=3000.0)
+    for _ in range(2):
+        process[MELT] = 'paleos'
+        assert zmod.solve_superliquidus_adiabat(config, {'P_cmb': 1.5e11})['clamped'] is True
+        process[MELT] = 'twostate'
+        with pytest.raises(InitialConditionError, match='3000 K is not possible'):
+            zmod.solve_superliquidus_adiabat(config, {'P_cmb': 1.5e11})
+
+
 class _MaskedEOS(tables._FakeEOS):
     """The analytic P-S tables with a melt that ends at 2400 J/kg/K at the surface and 0.01 J/kg/K
     higher for each 1 MPa below it."""
@@ -340,47 +369,72 @@ class _MaskedEOS(tables._FakeEOS):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('limited_by', ['mask', 'table', 'table_without_masks'])
+@pytest.mark.parametrize(
+    'S_max, deep, end',
+    [(tables.S_MAX, 0.0, 2400.0), (1700.0, 0.0, 1700.0), (tables.S_MAX, 300.0, 2110.0)],
+    ids=['mask', 'table', 'deepest_node'],
+)
 def test_a_superheat_above_the_entropy_table_stops_the_start(
-    tmp_path, monkeypatch, process, limited_by
+    tmp_path, monkeypatch, process, S_max, deep, end
 ):
-    """The start entropy must be a state of the melt at the surface: above the last valid entropy
-    of the table at 1 bar the tables hold filled cells of one temperature. The same holds above
-    the end of the table, also for a table set without validity masks. The error names the
-    superheat at the last valid entropy."""
+    """The start must be a state of the melt at both ends of the mantle: above the last valid
+    entropy the tables hold filled cells of one temperature. ``ini_dsdr`` puts the deepest node
+    ``deep`` J/kg/K above the surface, and the melt ends at 2410 J/kg/K there. The error names the
+    superheat of the last valid start. Tables of the PALEOS melt, and static tables, which have no
+    key, take the start as it is."""
     monkeypatch.setattr(common, '_load_entropy_eos', lambda folder: _MaskedEOS())
-    end = 2400.0 if limited_by == 'mask' else 1700.0
-    monkeypatch.setattr(_MaskedEOS, 'S_max', tables.S_MAX if limited_by == 'mask' else end)
-    if limited_by == 'table_without_masks':
-        monkeypatch.setattr(_MaskedEOS, 'domain', None)
+    monkeypatch.setattr(_MaskedEOS, 'S_max', S_max)
     possible = tables.A * end + tables.T0 - tables.L0 - (tables.L1 - tables.B) * 1.0
-    row = {'P_cmb': 1.0e9}
+    row = {'P_cmb': 1.0e9, 'R_int': 6.0e6, 'R_core': 3.0e6}
 
     def _start(wanted):
-        return solve_superliquidus_entropy_from_tables(
-            tables._config(wanted), row, str(tmp_path)
-        )
+        config = tables._config(wanted)
+        config.planet.ini_dsdr = -deep / 3.0e6
+        return solve_superliquidus_entropy_from_tables(config, row, str(tmp_path))
 
     process[MELT] = 'twostate'
+    _seed_tables(tmp_path, _key('debye893', 'twostate'))
     assert _start(possible - 1.0)['S_target'] == pytest.approx(end - 1.0 / tables.A, abs=1e-3)
     with pytest.raises(InitialConditionError) as found:
         _start(possible + 200.0)
     for part in (f'{possible + 200:.0f} K', f'{possible:.0f} K', str(tmp_path), "'twostate'"):
         assert part in str(found.value)
-    process[MELT] = 'paleos'
-    above = 200.0 if limited_by == 'mask' else 0.0
-    found = _start(possible + 200.0)
-    assert found['achieved_superheat'] == pytest.approx(possible + above, abs=1e-2)
+    above = 0.0 if end == S_max else 200.0
+    for key in (_key('debye893', None), None):
+        (tmp_path / '.cache_info.txt').unlink()
+        if key:
+            _seed_tables(tmp_path, key)
+        reached = _start(possible + 200.0)['achieved_superheat']
+        assert reached == pytest.approx(possible + above, abs=1e-2)
 
 
 def test_a_resume_records_the_melt_that_it_keeps(tmp_path, process):
-    """``select_table_options`` gives the record of a resume the melt of the run, by the path of
-    the config field, so the next resume keeps it when the tables are gone."""
+    """``init_coupler.toml`` of a resume names the melt of the tables of the run, so the next
+    resume keeps it when the tables are gone."""
+    p, record = _recorded_by_a_resume(tmp_path, _key('paleos', 'twostate'), TWO_PHASE)
+    assert (record['brg_entropy'], record['melt_heat']) == ('paleos', 'twostate')
+    assert opts.recorded_value(MELT, str(tmp_path)) == 'twostate' == process[MELT]
+    assert p.config.interior_struct.zalmoxis.melt_heat == 'paleos'
+
+
+@pytest.mark.parametrize('held, used', [('paleos', 'twostate'), ('twostate', 'paleos')])
+def test_a_resume_on_tables_of_the_other_melt_stops(tmp_path, process, held, used):
+    """Proteus.start stops a resume before the first interior step when the tables of the run
+    hold another melt than the process uses."""
     folder = tmp_path / 'data' / 'spider_eos'
-    _seed_tables(folder, _key('paleos', 'twostate'))
-    kept = opts.select_table_options(_melt_config('paleos', resume=True), str(tmp_path))
-    (folder / '.cache_info.txt').unlink()
-    _write_record(tmp_path, **{path.rpartition('.')[2]: v for path, v in kept.items()})
-    written = read_config(Path(tmp_path) / 'init_coupler.toml')['interior_struct']['zalmoxis']
-    assert written == {'brg_entropy': 'paleos', 'melt_heat': 'twostate'}
-    assert opts.recorded_value(MELT, str(tmp_path)) == 'twostate'
+    _seed_tables(folder, _key('debye893', None if held == 'paleos' else held))
+    same = _resume_after(tmp_path, lambda: process.update({MELT: held}), TWO_PHASE)
+    assert same == (None, [str(folder)])
+    raised, folders = _resume_after(tmp_path, lambda: process.update({MELT: used}), TWO_PHASE)
+    assert 'must read one MgSiO3 melt' in str(raised) and folders == []
+
+
+@pytest.mark.parametrize('value', ['"two"', '"PALEOS"', '["twostate"]', 'true', 'nan', '1'])
+def test_an_unknown_melt_in_the_run_record_stops_the_resume(tmp_path, process, value):
+    """A resume without tables needs the melt of its record: any other value than the 2 melts
+    stops it with the path of the record."""
+    path = tmp_path / 'init_coupler.toml'
+    path.write_text(f'interior_struct.zalmoxis.melt_heat = {value}')
+    with pytest.raises(RuntimeError, match='zalmoxis.melt_heat is unknown') as found:
+        opts.select_table_options(_melt_config(resume=True), str(tmp_path))
+    assert str(path) in str(found.value) and process[MELT] == 'paleos'

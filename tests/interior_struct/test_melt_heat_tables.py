@@ -33,15 +33,11 @@ _ROW = {'P_cmb': 1.42e11, 'R_int': 6.4e6, 'R_core': 3.5e6}
 def _run(melt, superheat=500.0):
     """Config of a ``liquidus_super`` start; the process takes its melt."""
     config = read_config_object(_CONFIG)
-    for section, name, value in (
-        (config.interior_struct.zalmoxis, 'mantle_eos', 'PALEOS-2phase:MgSiO3'),
-        (config.interior_struct.zalmoxis, 'melt_heat', melt),
-        (config.planet, 'temperature_mode', 'liquidus_super'),
-        (config.planet, 'delta_T_super', superheat),
-    ):
-        object.__setattr__(section, name, value)
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
+    config.interior_struct.zalmoxis.melt_heat = melt
+    config.planet.temperature_mode = 'liquidus_super'
+    config.planet.delta_T_super = superheat
     opts.select_table_options(config, '')
-    zmod._clear_superliquidus_cache()
     return config
 
 
@@ -111,13 +107,13 @@ def test_a_superheat_above_the_melt_table_stops_the_run(folders, superheat, end)
     """At 1 bar the liquid file ends at 5248 K and the P-S tables hold valid melt up to 4976 K.
     With the calculated melt a start above either end stops with the file or folder, this end and
     the largest superheat; with the melt of the files the run starts with that superheat."""
-    folder = folders['twostate'] if end < 5000.0 else 'liquid.dat'
+    table = folders['twostate'] if end < 5000.0 else 'liquid.dat'
     with pytest.raises(InitialConditionError) as found:
         compute_initial_entropy(
             _run('twostate', superheat), _ROW, spider_eos_dir=folders['twostate']
         )
     message = str(found.value)
-    for part in (f'superheat of {superheat:.0f} K', f'{folder} ends', '142 GPa'):
+    for part in (f'superheat of {superheat:.0f} K', f'{table} holds no start above', '142 GPa'):
         assert part in message
     possible, last = (
         float(re.search(rf'{words} (\d+) K', message)[1])

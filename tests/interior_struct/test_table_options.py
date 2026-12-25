@@ -438,17 +438,24 @@ def test_a_zalmoxis_without_the_option_reads_only_the_file_entropy(tmp_path, mon
         opts.select_value(BRG, _config('debye893'), str(tmp_path))
 
 
-def test_a_resume_that_needs_the_option_names_only_the_update(tmp_path, monkeypatch):
-    """Only the message for a new run offers ``paleos``: a resumed run keeps the entropy of its
+@pytest.mark.parametrize(
+    'option, value', [(BRG, 'debye893'), (opts.MELT_HEAT, 'twostate')], ids=['entropy', 'melt']
+)
+def test_a_resume_that_needs_the_option_names_only_the_update(
+    tmp_path, monkeypatch, option, value
+):
+    """Only the message for a new run offers ``paleos``: a resumed run keeps the value of its
     tables."""
     monkeypatch.setattr(opts, 'zalmoxis_module', lambda option: None)
-    _seed_tables(tmp_path / 'data' / 'spider_eos', _key('debye893'))
+    _seed_tables(tmp_path / 'data' / 'spider_eos', f'{MAIN_KEY}_{option.key}={value}{MAIN_GEN}')
+    fresh_config = _config('paleos')
+    setattr(fresh_config.interior_struct.zalmoxis, option.name, value)
     with pytest.raises(RuntimeError, match='needs a Zalmoxis') as resumed:
-        opts.select_value(BRG, _config('paleos', resume=True), str(tmp_path))
+        opts.select_value(option, _config('paleos', resume=True), str(tmp_path))
     with pytest.raises(RuntimeError, match='needs a Zalmoxis') as fresh:
-        opts.select_value(BRG, _config('debye893'), str(tmp_path))
+        opts.select_value(option, fresh_config, str(tmp_path))
     assert str(resumed.value).endswith('update fwl-zalmoxis')
-    assert str(fresh.value).endswith("or set brg_entropy = 'paleos'")
+    assert str(fresh.value).endswith(f"or set {option.name} = 'paleos'")
 
 
 def test_the_missing_module_is_reported_as_none(monkeypatch):
@@ -519,13 +526,16 @@ def test_tables_that_differ_only_in_the_name_of_the_entropy_give_no_warning(capl
     assert 'ignores the new table generator' in caplog.text
 
 
-def test_the_generator_identity_covers_the_overlay_module(tmp_path, monkeypatch):
-    """A change in the entropy shift changes the generator identity; a Zalmoxis without the
-    module has an identity too."""
-    source = tmp_path / 'paleos_overlay.py'
+@pytest.mark.parametrize('changed', opts.OPTIONS, ids=['entropy', 'melt'])
+def test_the_generator_identity_covers_the_module_of_each_option(
+    tmp_path, monkeypatch, changed
+):
+    """A change in the module of an option changes the generator identity; a Zalmoxis without
+    the module has an identity too."""
+    source = tmp_path / 'module.py'
     module = SimpleNamespace(__file__=str(source))
     monkeypatch.setattr(
-        zmod, 'zalmoxis_module', lambda option: module if option is BRG else None
+        zmod, 'zalmoxis_module', lambda option: module if option is changed else None
     )
     identity = zmod._ps_generator_identity.__wrapped__
     names = []
@@ -1043,15 +1053,21 @@ def test_a_resume_chooses_after_the_unpacking_and_before_the_tables(tmp_path):
 
 
 def _resume_with(tmp_path, overlay, entropy, eos='PALEOS:MgSiO3'):
-    """Resume a Zalmoxis and Aragog run in ``tmp_path`` that chose ``entropy``, without its mesh
-    file; return what start() raised and the table folder of the first interior step."""
+    """``_resume_after`` with the choice of ``entropy``."""
+    return _resume_after(tmp_path, lambda: overlay.set_brg_entropy(entropy), eos)
+
+
+def _resume_after(tmp_path, choose, eos):
+    """Resume a Zalmoxis and Aragog run in ``tmp_path`` that sets its options by ``choose``,
+    without its mesh file; return what start() raised and the table folder of the first interior
+    step."""
     p, _ = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
     struct, folders = p.config.interior_struct, []
     struct.module, struct.zalmoxis.mantle_eos = 'zalmoxis', eos
 
     def _select(config, output_dir):
-        overlay.set_brg_entropy(entropy)
-        return {'interior_struct.zalmoxis.brg_entropy': entropy}
+        choose()
+        return {}
 
     raised = harness._resume_through_first_interior_step(
         p,
@@ -1150,16 +1166,17 @@ def test_a_resume_builds_lost_tables_with_the_entropy_of_the_run(
     assert f'{cache} has no ' in caplog.text
 
 
-def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
-    """``init_coupler.toml`` of a resume names the entropy of the tables of the run, not the one of
-    the config or of the earlier record, so the next resume keeps it when the tables are gone."""
+def _recorded_by_a_resume(tmp_path, key, eos):
+    """Resume a run on tables with ``key`` by Proteus.start, with the earlier record of an entropy
+    of 'debye893', and delete the key. Return the run and the Zalmoxis table of the new
+    ``init_coupler.toml``."""
     written = read_config_object(Path(harness.__file__).parents[1] / 'input' / 'dummy.toml')
     p, record = harness._resumable_run_with_buoyancy(tmp_path, 'mixture')
     _write_record(tmp_path, 'brg_entropy = "debye893"\n' + record)
     folder = tmp_path / 'data' / 'spider_eos'
-    _seed_tables(folder, _key('paleos'))
+    _seed_tables(folder, key)
     p.config.interior_struct.module = 'zalmoxis'
-    p.config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    p.config.interior_struct.zalmoxis.mantle_eos = eos
 
     def _write(path, overrides):
         real = {k: v for k, v in overrides.items() if k not in IMPACT_CONFIG_FIELDS}
@@ -1169,7 +1186,13 @@ def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
     with patch.object(type(p), '_resync_zalmoxis_mesh'):
         assert harness._resume_through_first_interior_step(p, lambda *a, **k: None) is None
     (folder / '.cache_info.txt').unlink()
-    path = tmp_path / 'init_coupler.toml'
-    assert read_config(path)['interior_struct']['zalmoxis']['brg_entropy'] == 'paleos'
+    return p, read_config(tmp_path / 'init_coupler.toml')['interior_struct']['zalmoxis']
+
+
+def test_a_resume_records_the_entropy_that_it_keeps(tmp_path, overlay):
+    """``init_coupler.toml`` of a resume names the entropy of the tables of the run, not the one of
+    the config or of the earlier record, so the next resume keeps it when the tables are gone."""
+    p, record = _recorded_by_a_resume(tmp_path, _key('paleos'), 'PALEOS:MgSiO3')
+    assert record['brg_entropy'] == 'paleos'
     assert opts.recorded_value(BRG, str(tmp_path)) == 'paleos' == overlay.get_brg_entropy()
     assert p.config.interior_struct.zalmoxis.brg_entropy == 'debye893'
