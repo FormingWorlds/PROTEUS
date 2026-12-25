@@ -13,6 +13,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 !!! note "Oxygen in the example results"
     For comparison with the numerical results below, set `planet.fO2_source = "user_constant"` to hold IW+2 fixed.
     The tutorial configuration uses the oxygen budget, so the offset can change.
+    The runs behind these numbers also have the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. It is off by default: set `interior_energetics.trans_mixing = true` as well to compare numbers.
 
 ## Prerequisites
 
@@ -23,7 +24,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables and have the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. It is off by default: set `interior_energetics.trans_mixing = true` to compare numbers. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
+The examples in steps 4 to 6 use the PALEOS v2 tables. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration

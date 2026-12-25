@@ -77,9 +77,6 @@ Add `--offline` to skip the reference-data check on later runs; the first
 run must be able to download any missing data (or download it beforehand,
 see the prerequisites above).
 
-The numbers and the figure on this page come from a run with the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on. The config file sets it off,
-the default for Aragog. To compare numbers, set `trans_mixing = true` in `[interior_energetics]`.
-
 Monitor progress with `tail -f output/tutorial_earth/proteus_00.log`
 (the log appears once PROTEUS has initialized).
 
@@ -166,8 +163,9 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
     The PALEOS data directory for this example contains PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
     The figure and the numbers below use a fixed IW+2 offset
     (`planet.fO2_source = "user_constant"`), no [gas continuum](../Explanations/model.md#the-gas-continuum)
-    (`atmos_clim.continua = false`) and `solution_rtol = 0.03`.
-    The tutorial configuration uses the oxygen budget, the continuum and a tighter tolerance.
+    (`atmos_clim.continua = false`), `solution_rtol = 0.03` and the [mixing flux](../Explanations/model.md#how-eddies-move-heat-through-a-mush) on
+    (`interior_energetics.trans_mixing = true`).
+    The tutorial configuration uses the oxygen budget, the continuum, a tighter tolerance and no mixing flux.
 
 <figure markdown="span">
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }
@@ -266,7 +264,7 @@ to ~0.5%.
   (`input/tutorials/tutorial_venus.toml`), which sets `planet.mass_tot = 0.815`
   and `orbit.semimajoraxis = 0.723`, to explore the effect of higher
   instellation on solidification. The config stops that run at 3 Myr, where
-  its mantle is still ~9% molten.
+  its mantle is still ~9% molten in a run with the mixing flux on.
   The reference solve at IW+2 sets the initial oxygen budget, which the Venus run
   conserves apart from oxygen lost to space.
 - **CHILI comparison**: See the

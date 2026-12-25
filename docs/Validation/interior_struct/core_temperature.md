@@ -74,7 +74,7 @@ The values are the relative differences to solve 1, measured with PALEOS v2 on m
 
 **Why it matters.** A long run that the queue stops and resumes must give the same structure updates as one run.
 
-**Known limit.** The resumed run is not the same trajectory as one run without a stop: the stop adds a row at 250 yr, and the time step starts small again after the resume. For information only, from a single sample at 450 yr (`core_module`, resumed against not stopped): $P_\mathrm{cmb}$ differs by 5.3e-4 with the table and by 6.5e-4 without it, $R_\mathrm{core}$ by 3.0e-5 and 8.1e-5. In this sample the difference is not larger with the table.
+**Known limit.** The resumed run is not the same trajectory as one run without a stop: the stop adds a row at 250 yr, and the time step starts small again after the resume. For information only, from a single sample at 450 yr (`core_module`, [mixing flux](../../Explanations/model.md#how-eddies-move-heat-through-a-mush) on, resumed against not stopped): $P_\mathrm{cmb}$ differs by 5.3e-4 with the table and by 6.5e-4 without it, $R_\mathrm{core}$ by 3.0e-5 and 8.1e-5. In this sample the difference is not larger with the table.
 
 This case has no plot: it checks an exact identity of 2 tables.
 
@@ -134,7 +134,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity; with `power_law` it follows the pressure law. No case on this page compares either with the isentrope (temperature against pressure at constant entropy) of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from that isentrope.
 
-The table below gives the size of the difference in 2 examples: the core of the 1 Earth-mass planet of the [tutorial](../../Tutorials/core_table.md) and a core of 0.4 Earth masses in a planet of 4 Earth masses (core mass fraction 0.1). Each row starts at the CMB temperature and integrates the adiabatic gradient of the PALEOS table over the pressure from the CMB to the centre. The pressure law is a fit to another model of liquid iron, that of Li et al. (2022), so part of the difference is a difference between the 2 models.
+The table below gives the size of the difference in 2 examples: the core of the 1 Earth-mass planet of the [tutorial](../../Tutorials/core_table.md) and a core of 0.4 Earth masses in a planet of 4 Earth masses (core mass fraction 0.1). The first core comes from a run with the mixing flux on. Each row starts at the CMB temperature and integrates the adiabatic gradient of the PALEOS table over the pressure from the CMB to the centre. The pressure law is a fit to another model of liquid iron, that of Li et al. (2022), so part of the difference is a difference between the 2 models.
 
 | Planet mass [Earth masses] | CMB temperature [K] | Pressure from the CMB to the centre [GPa] | Centre with `"exact"` against the isentrope | Centre with `"power_law"` against the isentrope |
 |---|---|---|---|---|
