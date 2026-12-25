@@ -153,9 +153,10 @@ entropy that is
 
 A state just outside the tables is accepted, for example a hot magma ocean or a cold surface:
 SPIDER then uses the properties of the table edge. The lower limit leaves room for cold rock:
-MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range of the default
-tables is 830 J/kg/K. SPIDER holds a colder surface at the temperature of the table edge. If it
-loses heat for a long time, its entropy can still fall below the lower limit and is then refused.
+MgSiO3 that cools from 300 K to 0 K loses 680 J/kg/K, and a quarter of the range is 830 J/kg/K
+for the tables of Wolf & Bower (2018)[^cite-wolf2018]. SPIDER holds a colder surface at the temperature of the
+table edge. If it loses heat for a long time, its entropy can still fall below the lower limit
+and is then refused.
 
 A refused state counts as a failed attempt. PROTEUS deletes its snapshot, restores the snapshot
 at the start of the call, and tries again with 0.3 times the time step and 5 times the
@@ -163,10 +164,10 @@ tolerance. After 8 failed attempts it keeps the interior state of the previous s
 3 failed calls in a row stop the run with status 21.
 
 A single warning needs no action, because the next attempt replaced the state. When the run
-stops, read the message, or the last warning when SPIDER itself failed in the last attempt: it
-names the node (node 0 is at the surface), its pressure, its entropy and the range of the tables.
-Then try smaller values of `params.dt.maximum` and `params.dt.maximum_rel`, so that a call covers
-less time, or a tighter `interior_energetics.rtol`.
+stops, read the message, or the last warning that names an entropy when SPIDER itself failed in
+the last attempt: it names the node (node 0 is at the surface), its pressure, its entropy and
+the range of the tables. Then try smaller values of `params.dt.maximum` and
+`params.dt.maximum_rel`, so that a call covers less time, or a tighter `interior_energetics.rtol`.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
@@ -847,3 +848,5 @@ This happens when SOCRATES cannot find the NetCDF-Fortran library. Make sure tha
 ```console
 nf-config --flibs
 ```
+
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).

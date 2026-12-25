@@ -1175,8 +1175,8 @@ def _try_spider(
 def _snapshots(dirs: dict) -> list[str]:
     """Paths of the SPIDER JSON files, oldest first. SPIDER starts from the last one.
     SPIDER names them after the model time, for example ``100.json``."""
-    pattern = os.path.join(glob.escape(dirs['output/data']), '[0-9]*.json')
-    return natural_sort(glob.glob(pattern))
+    paths = glob.glob(os.path.join(glob.escape(dirs['output/data']), '*.json'))
+    return natural_sort(path for path in paths if Path(path).stem.isdigit())
 
 
 def _entropy_refusal(dirs: dict, config: Config) -> str | None:
@@ -1291,7 +1291,7 @@ def RunSPIDER(
             # the next attempt starts from the snapshot of this call, not from a new one
             for path in set(_snapshots(dirs)).difference(before):
                 os.remove(path)
-            if start:
+            if start and (not start.exists() or start.read_bytes() != start_content):
                 start.write_bytes(start_content)
             if attempts >= max_attempts:
                 # give up
