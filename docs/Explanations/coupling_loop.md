@@ -185,12 +185,14 @@ capped at the top-cell sensible-heat drain timescale $\tau_\mathrm{drain}$
 (floored at `params.dt.minimum * escape.step_dt_floor_frac`, which can sit
 below `params.dt.minimum`), and the post-step `tmagma_atol`/`tmagma_rtol` clip
 (maximum increase $\mathrm{atol} + \mathrm{rtol} \times T_\mathrm{magma,prev}$)
-on `T_magma`, `T_surf`, and `Phi_global` is skipped on steps where
+on `T_magma` and `T_surf` is skipped on steps where
 $\tau_\mathrm{drain}$ is finite and the step does not exceed
 $\tau_\mathrm{drain}$ (staying active when the escape step floor or an
 impact-landing snap-forward places the step above $\tau_\mathrm{drain}$, while
 `planet.prevent_warming` continues to clamp `T_magma`, `T_surf`, `Phi_global`,
-and `F_int` when active). A 1-point EOS temperature lookahead probes
+and `F_int` when active). The clip bounds the two temperatures only:
+`Phi_global` keeps the value of the interior solver, which equals
+`M_mantle_liquid / M_mantle`. A 1-point EOS temperature lookahead probes
 $S_\mathrm{trial} = \max(S_\mathrm{top} - c_{p,\mathrm{eff}}\,\Delta
 T_\mathrm{allow} / T_\mathrm{top},\, S_{\min} + 300)$ and replaces
 $c_{p,\mathrm{eff}}$ with the chord heat capacity
