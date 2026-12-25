@@ -17,7 +17,7 @@ from proteus.orbit.common import (
 )
 from proteus.orbit.hansen import hansen_for_response
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
-from proteus.utils.constants import R_earth, const_G, secs_per_year
+from proteus.utils.constants import const_G, secs_per_year
 from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ def _in_evection_band(hf_row, resonance_state, margin_enter=0.10, margin_exit=0.
     evection resonance band (i.e. the oscillating-filter term should be
     active), False otherwise.
     """
-    a_prime_now = hf_row['semimajorax_sat'] / R_earth
+    a_prime_now = hf_row['semimajorax_sat'] / hf_row['R_int']
     a_res_now = compute_a_res_prime(hf_row)
 
     # Check resonance history and current state

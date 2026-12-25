@@ -399,7 +399,7 @@ into it can pump the satellite's eccentricity well above what tides
 alone would produce. `ps1d_evec` uses a band detector to decide when the
 satellite is in the resonance band around `a'_res`, which Rufu & Canup
 (2020) define below their Eq. 11. Here `a'` is the semi-major axis of the
-satellite divided by the Earth radius, and the relative distance is
+satellite divided by the planet radius, and the relative distance is
 `(a' - a'_res) / a'_res`. The satellite is in the band when the mean of
 the last 2 relative distances is at most the margin in absolute value,
 and each of the 2 is at most 1.5 times the margin in absolute value.
