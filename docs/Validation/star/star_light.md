@@ -68,4 +68,4 @@ The spectrum itself has its own checks in MORS, against observed young stars, th
     - Command: `pytest -m reference_pinned tests/star/test_slow_star_light.py --validation-plots`
 
 ## Last verified
-2026-12-24
+2026-12-25

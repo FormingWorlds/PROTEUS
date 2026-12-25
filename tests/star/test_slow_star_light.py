@@ -264,7 +264,7 @@ def test_the_update_rule_keeps_the_absorbed_light(make_run, validation_plot):
             (line,) = ax.plot(masses, 100 * alone[i], 'x--', label=f'each 0.1 Gyr, {name}')
             ax.plot(masses, 100 * rule[i], 'o-', color=line.get_color(), label=f'rule, {name}')
         ax.axhline(1.5, ls=':', lw=1.2, label='limit of the test')
-        ax.set(xlabel=r'Stellar mass [M$_\odot$]', ylabel='Largest error [% of the light]')
+        ax.set(xlabel=r'Stellar mass [M$_\odot$]', ylabel='Largest error [%]')
         ax.set(yscale='log')
         _legend(fig, ax, ncols=2, columnspacing=1.2)
         return fig
