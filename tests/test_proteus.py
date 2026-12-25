@@ -1429,18 +1429,19 @@ def test_resume_reads_the_stale_sidecar_of_the_output_folder(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'struct, ini_entropy, refused',
+    'struct, ini_entropy, largest',
     [
-        ('spider', 3500.0, True),
-        ('spider', 2990.0, False),
-        ('zalmoxis', 2990.0, True),
-        ('zalmoxis', 2980.0, False),
+        ('spider', 3500.0, 2995),
+        ('spider', 2990.0, None),
+        ('zalmoxis', 2990.0, 2985),
+        ('zalmoxis', 2980.0, None),
     ],
 )
-def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_entropy, refused):
+def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_entropy, largest):
     """A new run with a start entropy above the melt table stops at the final structure, which
-    is that of the equilibration with Zalmoxis, and does not read as running. A resume of the
-    same config goes on, whatever its start entropy."""
+    is that of the equilibration with Zalmoxis, and does not read as running. The tables before
+    the equilibration, which end at 2970 J/kg/K, do not count. A resume of the same config goes
+    on, whatever its start entropy."""
     from proteus.interior_energetics.common import InitialConditionError
 
     p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module='spider')
@@ -1454,17 +1455,24 @@ def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_en
     p.config.planet.temperature_mode = 'isentropic'
     p.config.planet.ini_entropy = ini_entropy
     p.config.planet.ini_dsdr = -5e-6
-    # A melt table of 2 pressures and 2 entropies, 1000 and 3000 J/kg/K
-    table = '# 5 2 2\n# \n# \n# \n# 1e9 1.0 1.0\n0 1000 1\n1 1000 1\n0 3000 1\n1 3000 1\n'
-    (tmp_path / 'temperature_melt.dat').write_text(table)
-    p.directories['spider_eos_dir'] = str(tmp_path)
+
+    def write_melt_table(name, top):
+        """Use a table of 3 pressures and 2 entropies, 1000 and top J/kg/K."""
+        rows = [f'{P} {S} 1\n' for S in (1000, top) for P in range(3)]
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'temperature_melt.dat').write_text(
+            '# 5 3 2\n# \n# \n# \n# 1e9 1.0 1.0\n' + ''.join(rows)
+        )
+        p.directories['spider_eos_dir'] = str(tmp_path / name)
 
     # ini_dsdr adds 5 J/kg/K over the first mantle and 15 J/kg/K over the equilibrated one
     def solve(_dirs, _config, _hf_all, hf_row, _outdir):
         hf_row.update(R_int=6.4e6, R_core=5.4e6)
+        write_melt_table('first', 3000 if struct == 'spider' else 2970)
 
     def equilibrate(_dirs, _config, hf_row, _outdir):
         hf_row.update(R_core=3.4e6)
+        write_melt_table('final', 3000)
 
     wrapper = 'proteus.interior_energetics.wrapper'
     with ExitStack() as stack:
@@ -1475,10 +1483,9 @@ def test_only_a_new_spider_run_checks_its_start_entropy(tmp_path, struct, ini_en
         )
         stack.enter_context(patch('proteus.proteus.CleanDir'))
         stack.enter_context(patch('proteus.star.wrapper.init_star', side_effect=_StopHere))
-        with pytest.raises(InitialConditionError if refused else _StopHere) as stop:
+        with pytest.raises(InitialConditionError if largest else _StopHere) as stop:
             p.start(resume=False, offline=True)
-    if refused:
-        largest = {'spider': 2995, 'zalmoxis': 2985}[struct]
+    if largest:
         assert f'at most {largest} J/kg/K' in str(stop.value)
         assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
 

@@ -40,6 +40,7 @@ from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
 from proteus.config._struct import Zalmoxis
+from proteus.utils.constants import R_earth
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -3649,14 +3650,16 @@ SPIDER_MELT_ENTROPY = (445.98, 3236.04)
 
 
 def _spider_isentropic_configs():
-    """Shipped configs that give SPIDER its start entropy directly."""
+    """Shipped configs under input/ that give SPIDER its start entropy directly."""
     paths = []
     for rel in _RUN_CONFIGS:
+        if not rel.startswith('input/'):
+            continue
         raw = read_config(PROTEUS_ROOT / rel)
         energetics = raw.get('interior_energetics', {})
         if energetics.get('module') != 'spider' or energetics.get('const_properties'):
             continue
-        if rel.startswith('input/') and raw['planet'].get('temperature_mode') == 'isentropic':
+        if raw['planet'].get('temperature_mode') == 'isentropic':
             paths.append(PROTEUS_ROOT / rel)
     return paths
 
@@ -3674,7 +3677,7 @@ def test_spider_starts_inside_its_melt_table(path):
     assert raw['interior_struct']['module'] == 'spider'
     bottom, top = SPIDER_MELT_ENTROPY
     planet = raw['planet']
-    depth = 6.371e6 * planet['mass_tot'] ** (1 / 3)
+    depth = R_earth * planet['mass_tot'] ** (1 / 3)
     dS_deep = max(0.0, -planet.get('ini_dsdr', attrs.fields(Planet).ini_dsdr.default) * depth)
     assert bottom < planet['ini_entropy'] < top - dS_deep
 

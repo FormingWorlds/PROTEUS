@@ -931,7 +931,7 @@ def test_check_eos_range_parse_failure(spider_json_dir):
 @pytest.fixture
 def melt_dir(tmp_path):
     """Folder with a melt table from 1000 to 3000 J/kg/K."""
-    _make_eos_table(str(tmp_path / 'temperature_melt.dat'), y_scale=2.5)
+    _make_eos_table(str(tmp_path / 'temperature_melt.dat'), nx=7, ny=4, y_scale=2.5)
     return tmp_path
 
 
@@ -982,6 +982,27 @@ def test_the_refusal_gives_the_range_the_value_and_the_largest_entropy_that_pass
     assert 'planet.ini_entropy' in message
 
 
+@pytest.mark.physics_invariant
+def test_a_gradient_as_wide_as_the_table_leaves_one_start_entropy(melt_dir):
+    """An ini_dsdr that adds the 2000 J/kg/K of the table fits only from its lowest entropy."""
+    dirs, config, hf_row = _start_case(melt_dir, ini_entropy=1000.0, ini_dsdr=-1e-3)
+    assert check_initial_entropy_in_table(dirs, config, hf_row) is None
+    config.planet.ini_entropy = 1001.0
+    with pytest.raises(InitialConditionError, match='at most 1000 J/kg/K'):
+        check_initial_entropy_in_table(dirs, config, hf_row)
+
+
+def test_the_refusal_names_no_entropy_below_the_table(tmp_path):
+    """When less than 1 J/kg/K is left above a table bottom of 445.98, the whole number below
+    lies outside the table, so the message names the gradient."""
+    case = _start_case(tmp_path, ini_entropy=2500.0, ini_dsdr=-1.395025e-3)
+    source = 'proteus.interior_energetics.spider._read_entropy_range'
+    with patch(source, return_value=(445.98, 3236.04)):
+        with pytest.raises(InitialConditionError, match='planet.ini_dsdr closer to 0') as exc:
+            check_initial_entropy_in_table(*case)
+    assert 'at most' not in str(exc.value)
+
+
 @pytest.mark.parametrize('ini_dsdr', [-1.1e-3, -2e-3, -1e308])
 def test_a_gradient_wider_than_the_table_is_named_as_the_cause(melt_dir, ini_dsdr):
     """When ini_dsdr alone adds more than the 2000 J/kg/K of the table, no start entropy
@@ -1010,8 +1031,8 @@ def test_the_largest_entropy_of_the_refusal_passes_and_1_more_does_not(ini_dsdr,
         with pytest.raises(InitialConditionError) as exc:
             check_initial_entropy_in_table(dirs, config, hf_row)
         largest = int(re.search(r'at most (\d+) J/kg/K', str(exc.value)).group(1))
-        ends = np.array([largest, largest - ini_dsdr * depth])
-        assert ends.max() <= top + 1e-6 < ends.max() + 1.0 + 2e-6
+        highest = max(largest, largest - ini_dsdr * depth)  # surface or base
+        assert top - 1.0 - 1e-6 < highest <= top + 1e-6
         config.planet.ini_entropy = float(largest)
         check_initial_entropy_in_table(dirs, config, hf_row)
         config.planet.ini_entropy = float(largest + 1)
@@ -1030,7 +1051,10 @@ def test_a_start_temperature_beyond_the_melt_table_is_refused(melt_dir):
             check_initial_entropy_in_table(*case)
     assert '5121.7' in str(exc.value)
     assert 'planet.ini_entropy' not in str(exc.value)
-    with patch(source, return_value=2794.3) as start:
+    with patch(source, return_value=2995.0):  # inside at the surface, 3005 at the base
+        with pytest.raises(InitialConditionError, match='at most 2990 J/kg/K'):
+            check_initial_entropy_in_table(*case)
+    with patch(source, return_value=2990.0) as start:
         assert check_initial_entropy_in_table(*case) is None
     assert start.call_args.kwargs['spider_eos_dir'] == str(melt_dir)
 
@@ -1050,8 +1074,7 @@ def test_only_spider_with_tables_is_checked(tmp_path, energetics, reads):
     case = _start_case(tmp_path, ini_entropy=2500.0, **energetics)
     source = 'proteus.interior_energetics.spider._read_entropy_range'
     with patch(source, return_value=(1000.0, 3000.0)) as read:
-        outcome = check_initial_entropy_in_table(*case)
-    assert outcome is None
+        assert check_initial_entropy_in_table(*case) is None
     assert read.call_count == reads
 
 
