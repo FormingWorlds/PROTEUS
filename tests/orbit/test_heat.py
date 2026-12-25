@@ -559,7 +559,7 @@ def test_orbit_step_after_an_impact_takes_the_response_of_the_molten_mantle(
     assert lost == molten.step(dt)[1]
     assert taken + run.row['tidal_heat_owed'] == pytest.approx(lost, rel=1e-6)
     assert lost < 0.9 * taken
-    if spin == 1.7:
+    if spin > 1.6:
         assert lost == pytest.approx(0.3 * call, rel=0.02)
 
 
