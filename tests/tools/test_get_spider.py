@@ -94,6 +94,20 @@ def test_a_spider_that_cannot_start_gives_a_warning_with_the_reason(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    'end, cause',
+    [('kill -SEGV $$', 'died with <Signals.SIGSEGV: 11>'), ('exit 3', 'exit status 3')],
+    ids=['signal', 'status'],
+)
+def test_a_spider_that_fails_without_an_error_text_gives_its_end(tmp_path, end, cause):
+    """The user reads how SPIDER ended and the last 5 lines of its output, where MPI and PETSc
+    can write their errors; the lines before them stay out."""
+    done = _run(tmp_path, f'#!/bin/bash\nprintf "output line %s\\n" {{1..7}}\n{end}\n')
+    assert done.returncode == 0, done.stdout
+    assert cause in done.stdout.split('WARNING: SPIDER was built, but')[0]
+    assert re.findall(r'output line (\d)', done.stdout) == ['3', '4', '5', '6', '7']
+
+
 def test_a_build_without_a_program_is_an_error(tmp_path):
     """When make ends without a ``spider`` file the script stops with status 1."""
     done = _run(tmp_path, None)
