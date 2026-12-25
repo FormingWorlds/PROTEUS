@@ -214,15 +214,29 @@ def test_earth_mass():
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_earth_radius():
-    """R_earth = 6.335e6 m (volumetric mean: 6.371e6 m).
+    """``R_earth`` is the mean radius (2a + b)/3 of the GRS 80 ellipsoid, 6371.009 km, to 4
+    decimals, and a sphere of this radius has the volume of the ellipsoid.
 
-    The PROTEUS value is slightly below the volumetric mean because
-    it uses a specific reference. Pin to the stored value with 1%
-    tolerance against the volumetric mean.
+    The equatorial radius a is 1.1e-3 higher and the radius of curvature of the meridian at the
+    equator, b^2/a = 6335.4 km, 5.6e-3 lower: both are far outside the limits.
+
+    Reference: Moritz (2000), Geodetic Reference System 1980, J. Geod. 74, 128,
+    https://doi.org/10.1007/s001900050278.
     """
-    assert R_earth == pytest.approx(6.371e6, rel=0.01)
-    assert R_earth > 0
-    assert 5e6 < R_earth < 8e6
+    a = 6378137.0  # semi-major axis [m]
+    b = a * (1.0 - 1.0 / 298.257222101)  # semi-minor axis [m]
+    assert R_earth == pytest.approx((2.0 * a + b) / 3.0, rel=2e-6)
+    assert R_earth**3 == pytest.approx(a**2 * b, rel=1e-6)
+    assert abs(b**2 / a / R_earth - 1.0) > 5e-3
+
+
+def test_proteus_and_zalmoxis_use_one_earth_radius():
+    """A radius in Earth radii is the same length in the config, the logs and the plots of
+    PROTEUS and of Zalmoxis. No tolerance: 2 values that differ at round-off are 2 sources."""
+    from zalmoxis.constants import earth_radius
+
+    assert R_earth == earth_radius
+    assert R_earth > 0.0
 
 
 # -----------------------------------------------------------------------

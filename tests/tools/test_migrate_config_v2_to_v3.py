@@ -1056,14 +1056,15 @@ def test_unset_F_initial_pins_main_default():
 def test_radius_int_converts_earth_radii_to_metres():
     """A radius-specified 2.0 config converts radius_int (R_earth) to metres.
 
-    2.0 consumes radius_int as radius_int * R_earth; 3.0 R_int_override is in
-    metres. A verbatim copy would be a ~6.3e6x radius error.
+    2.0 consumes radius_int as radius_int * R_earth with R_earth = 6335.439 km; 3.0
+    R_int_override is in metres. The migrated planet keeps the size that it had in 2.0,
+    not the 0.56 % larger one that the Earth radius of 3.x gives.
     """
     v2 = _minimal_spider_v2()
     del v2['struct']['mass_tot']  # radius-specified instead of mass-specified
     v2['struct']['radius_int'] = 1.0  # 1 Earth radius
     flat, report = _translate(v2)
-    assert flat['planet.R_int_override'] == pytest.approx(6335439.0)
+    assert flat['planet.R_int_override'] == pytest.approx(6335439.0, rel=1e-9)
     # Discrimination guard: a verbatim (un-converted) copy would be 1.0, which is
     # six orders of magnitude away from the correct metre value.
     assert flat['planet.R_int_override'] > 1e6
@@ -1079,15 +1080,18 @@ def test_orbit_satellite_sma_converts_metres_to_earth_radii():
     orbit.satellite.semimajoraxis_sat is in R_earth (see the Satellite class
     docstring in src/proteus/config/_orbit.py and its use as
     ``semimajoraxis_sat * R_earth`` in src/proteus/orbit/wrapper.py). Dividing
-    by AU instead of R_earth would be off by a factor of AU/R_earth (~23600x).
+    by AU instead of R_earth would be off by a factor of AU/R_earth (~23500x). The
+    Earth radius is the one of 3.x, so the 3.x run starts at the distance of the 2.0 run.
     """
     v2 = _minimal_spider_v2()
     v2['orbit']['satellite'] = True
     v2['orbit']['mass_sat'] = 7.347e22  # kg
     v2['orbit']['semimajoraxis_sat'] = 3.0e8  # m
     flat, report = _translate(v2)
+    from proteus.utils.constants import R_earth
 
-    assert flat['orbit.satellite.semimajoraxis_sat'] == pytest.approx(47.35268, rel=1e-5)
+    assert flat['orbit.satellite.semimajoraxis_sat'] * R_earth == pytest.approx(3.0e8, rel=1e-9)
+    assert flat['orbit.satellite.semimajoraxis_sat'] == pytest.approx(47.08837, rel=1e-6)
     # Discrimination guard: the stale AU-divisor result (3e8 / 1.495978707e11)
     # differs from the correct R_earth-divisor result by more than four orders
     # of magnitude, so a regression to the old divisor cannot pass silently.
