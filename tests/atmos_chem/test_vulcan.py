@@ -1666,9 +1666,9 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
     'atom_loss, options, named',
     [
         (
-            {'H': -0.5, 'O': 0.01, 'C': 0.02, 'N': -0.01, 'S': np.nan},
+            {'H': -0.5, 'O': 0.01, 'C': 0.0101, 'N': -0.01, 'S': np.nan},
             {},
-            ['H atoms by -50.0 %', 'C atoms by 2.0 %', 'S atoms by nan %'],
+            ['H atoms by -50.0 %', 'C atoms by 1.0 %', 'S atoms by nan %'],
         ),
         ({'H': 0, 'O': -0.02}, {'fix_surf': True, 'use_condense': True}, ['O atoms by -2.0 %']),
         (None, {}, []),
