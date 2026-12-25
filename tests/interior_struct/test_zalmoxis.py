@@ -4792,19 +4792,24 @@ def test_build_volatile_profile_without_h2_keeps_the_water_fractions():
 def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
     tmp_path, monkeypatch, module, eos
 ):
-    """The solve gets the dissolved water of both modules and the H2 of atmodeller only."""
+    """The solve gets the dissolved water of both modules and the H2 of atmodeller only.
+
+    The mantle is fully molten, so the water fraction is the booked mass over the mantle mass.
+    """
 
     def edit(config):
         config.outgas.module = module
 
     r_arr = np.linspace(3.4e6, 6.4e6, 40)
-    t_arr = np.linspace(7740.0, 3500.0, 40)
+    t_arr = np.linspace(7740.0, 5200.0, 40)
+    solved = _plausible_model_results() | {'temperature': np.linspace(7740.0, 5200.0, 60)}
     main_mock, *_ = _run_gate_solver(
         tmp_path,
         monkeypatch,
         'PALEOS-2phase:MgSiO3',
         (r_arr, t_arr),
         lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=solved,
         dry_mantle=False,
         hf_extra={
             'M_mantle_liquid': 4.0e24,
@@ -4816,7 +4821,8 @@ def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
     )
     profile = main_mock.call_args.kwargs['volatile_profile']
     assert set(profile.w_liquid) == {'PALEOS:H2O'} | eos
-    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(0.02, rel=1e-12)
+    mantle = solved['mass_enclosed'][-1] - solved['cmb_mass']
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(8.0e22 / mantle, rel=1e-9)
 
 
 @pytest.mark.unit
