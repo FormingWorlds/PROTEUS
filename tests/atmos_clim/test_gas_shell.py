@@ -370,7 +370,9 @@ def test_agni_column_uses_the_state_of_each_level():
         assert abs(on_earth(const_R * wrong) / factor - 1.0) > 5e-3
 
 
-@pytest.mark.parametrize('bad', [float('nan'), 0.0, -1.0], ids=['nan', 'zero', 'negative'])
+@pytest.mark.parametrize(
+    'bad', [np.nan, np.inf, 0.0, -1.0], ids=['nan', 'inf', 'zero', 'minus']
+)
 @pytest.mark.parametrize('field', ['p', 'pl', 'tmp', 'tmpl', 'layer_ρ'])
 @pytest.mark.parametrize('level', [0, 20, -1], ids=['top', 'middle', 'ground'])
 def test_column_with_a_state_that_is_no_state_keeps_the_row(field, bad, level, caplog):
@@ -380,7 +382,9 @@ def test_column_with_a_state_that_is_no_state_keeps_the_row(field, bad, level, c
     getattr(atmos, field)[level] = bad
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.gas_shell'):
         assert agni_mass_factor(atmos, row) is None
-    assert 'mass factor kept' in caplog.text
+        atmos, row = agni_column(p_boa=bad)  # the pressure of the gas on the ground
+        assert agni_mass_factor(atmos, row) is None
+    assert caplog.text.count('mass factor kept') == 2
 
 
 @pytest.mark.physics_invariant

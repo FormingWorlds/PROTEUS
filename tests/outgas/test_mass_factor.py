@@ -32,7 +32,7 @@ from proteus.outgas.mass_factor import (
 from proteus.outgas.wrapper import run_crystallized
 from proteus.utils.constants import const_G, const_R, element_list, gas_list
 from proteus.utils.coupler import ReadHelpfileFromCSV, ZeroHelpfileRow
-from tests.atmos_clim.test_gas_shell import agni_column
+from tests.atmos_clim.test_gas_shell import G_EARTH, R_EARTH, agni_column
 
 from ._calliope_helpers import _element_mode_config, _surface_pressure_hf_row
 
@@ -256,18 +256,18 @@ def test_pressure_settles_although_the_factor_is_one_row_late(mass_earth, mmw, p
     assert np.all(steps[1:5] < 0.5 * steps[:4])
 
 
-def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10):
-    """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass on an Earth. ``lam``
+def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10, r_int=R_EARTH, gravity=G_EARTH):
+    """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass. ``lam``
     [1] is the ground radius in scale heights at the ground. The temperature follows
     ``(p/P_surf)**kappa`` down to the share ``cold``; ``lam`` can hold one value per row."""
-    row = _row(P_surf=p_flat, P_vol=p_flat)
+    row = _row(P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity)
     rows = []
     for lam_row in np.broadcast_to(lam, n):
         update_mass_factor(_config(), row, initial=False)
         atmos, column_row = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam_row)
         for p, temp in ((atmos.p, atmos.tmp), (atmos.pl, atmos.tmpl)):
             temp *= np.maximum((p / (row['P_surf'] * 1e5)) ** kappa, cold)
-        atmos.layer_ρ *= 1500.0 / atmos.tmp
+        atmos.layer_ρ *= 1500.0 / atmos.tmp * G_EARTH * R_EARTH / (gravity * r_int)
         row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
         rows.append((row['P_surf'], row['atm_extended'], row['atm_mass_factor']))
     return np.array(rows).T
@@ -277,12 +277,13 @@ def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10):
 @pytest.mark.parametrize(
     'p_flat, lam, kappa, cold',
     [
-        (5e3, 14.83, 0.0, 1.0),
+        (5e3, 14.81, 0.0, 1.0),
         (5e4, 14.2, 0.0, 1.0),
         (5e4, 5.52, 0.2, 0.2),
         (1.15e5, 4.8, 0.28, 0.25),
         (8e4, 4.6, 0.28, 0.2),
         (5e4, 4.8, 0.28, 0.2),
+        (1.98e5, 4.84, 0.2, 0.198),
     ],
 )
 def test_flag_does_not_alternate_at_its_limit(p_flat, lam, kappa, cold):
@@ -294,6 +295,19 @@ def test_flag_does_not_alternate_at_its_limit(p_flat, lam, kappa, cold):
     assert pressure[1] == pytest.approx(p_flat / factor[0], rel=1e-12)
     assert np.all(flag[3:] == 1.0)
     assert pressure[4:] == pytest.approx([p_flat] * 6, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet():
+    """350,000 bar of loose, convective gas on half an Earth radius. At the flat pressure the
+    pull of the gas holds it in, at the first corrected pressure too, and only the pressure
+    after that shows that the shell is extended. The flag must not go off in between."""
+    _, flag, _ = _coupled_rows(
+        3.528e5, 3.617, 0.1307, 0.3606, n=14, r_int=3.63e6, gravity=4.441
+    )
+    assert flag[0] == 0.0
+    assert np.sum(np.abs(np.diff(flag))) == 1
+    assert np.all(flag[-6:] == 1.0)
 
 
 @pytest.mark.physics_invariant
