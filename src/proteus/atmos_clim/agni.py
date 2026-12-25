@@ -162,11 +162,14 @@ def _log_gas_data(atmos) -> None:
     for path in filter(os.path.isfile, paths):
         with Dataset(path) as ds:
             created.add(int(ds['created'][...]))
+    s2 = 'S2 not loaded'
+    if 'S2' in atmos.gas_dat:
+        s2 = f'critical temperature of S2: {float(atmos.gas_dat["S2"].T_crit):.2f} K'
     log.info(
-        'AGNI gas data: %s, created: %s, critical temperature of S2: %.2f K',
+        'AGNI gas data: %s, created: %s, %s',
         atmos.THERMO_DIR,
         ', '.join(map(str, sorted(created))) or 'no files',
-        float(atmos.gas_dat['S2'].T_crit),
+        s2,
     )
 
 
