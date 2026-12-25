@@ -260,11 +260,17 @@ def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
         hf_row[e + '_kg_total'] = solvevol_target[e]
 
 
-# Start pressure [bar] of a species that comes back into the solve with its element.
-P_RETURN = 1.0e-20
+def absent_elements(target: dict, mass_thresh: float) -> set:
+    """H, C, N and S whose budget in ``target`` [kg] is below ``mass_thresh`` [kg]."""
+    return {e for e in vol_element_list if e != 'O' and target[e] < mass_thresh}
 
 
-def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | None:
+def _has_elements(gas: str, absent: set) -> bool:
+    """Whether ``gas`` holds none of the ``absent`` elements."""
+    return not any(e in gas for e in absent)
+
+
+def construct_guess(hf_row: dict, target: dict, absent: set) -> dict | None:
     """
     Construct initial guess for CALLIOPE.
 
@@ -276,10 +282,8 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         Dictionary containing the current state of the planet
     target : dict
         Dictionary containing the target elemental inventories [kg]
-    mass_thresh : float
-        Minimum threshold for element mass [kg]. A species with an element other than O
-        whose target is below this gets a zero guess, which takes it out of the solve. Once
-        every element is above it again, the species restarts from ``P_RETURN``. Any
+    absent : set
+        The :func:`absent_elements`. A species with one of them gets a zero guess; any
         positive noble-gas target returns None instead.
 
     Returns
@@ -308,43 +312,25 @@ def construct_guess(hf_row: dict, target: dict, mass_thresh: float) -> dict | No
         log.debug('    noble gas active; providing None for a full cold start')
         return None
 
-    # Dictionary of partial pressures [bar] for H2O, CO2, N2, S2
-    p_guess = {}
-
-    # Use previous value from hf_row
+    # Previous pressures [bar]; a gas without its elements starts at 0
     log.debug('    using previous partial pressures from hf_row')
-    for s in vol_list:
-        p_guess[s] = hf_row[f'{s}_bar']
-
-    # Check if elemental inventory is zero => guess zero pressure
-    for s in vol_list:
-        # check if any of the elements are zero in the planet
-        is_zero = False
-        for e in vol_element_list:
-            if e == 'O':  # Oxygen is set by fO2, so we skip it here (const_fO2)
-                continue
-            if (e in s) and (target[e] < mass_thresh):  # kg
-                is_zero = True
-                break
-
-        # if any of the elements are zero, set guess to zero
-        if is_zero:
-            p_guess[s] = 0.0
-            log.debug('    %s: guess set to zero' % s)
-        elif p_guess[s] == 0.0:
-            p_guess[s] = P_RETURN
-
-    return p_guess
+    return {s: hf_row[f'{s}_bar'] if _has_elements(s, absent) else 0.0 for s in vol_list}
 
 
-def flag_included_volatiles(guess: dict, config: Config) -> dict:
+def flag_included_volatiles(guess: dict | None, absent: set, config: Config) -> dict:
     """
     Determine which volatiles are included in the outgassing calculation
 
+    A gas takes part when the config includes it and, with a guess, the planet holds its
+    elements. Its earlier pressure does not count, so a gas returns with its elements.
+    CALLIOPE solves for H2O, CO2, N2 and S2 whatever this function returns.
+
     Parameters
     ----------
-    guess : dict
-        Dictionary containing the guess for the surface pressures [bar]
+    guess : dict | None
+        Guess for the surface pressures [bar]; None leaves the choice to the config.
+    absent : set
+        The :func:`absent_elements`.
     config : Config
         Configuration object
 
@@ -354,24 +340,12 @@ def flag_included_volatiles(guess: dict, config: Config) -> dict:
         Dictionary containing the inclusion status of each volatile (true/false)
     """
 
-    # Included based on config
-    p_included = {}
-    for s in vol_list:
-        if s == 'O2':
-            p_included[s] = True
-        else:
-            p_included[s] = bool(getattr(config.outgas.calliope, f'include_{s}'))
-
-    # If guess is none, just do what config suggests
-    if guess is None:
-        return p_included
-
-    # Check if partial pressure is zero => do not include volatile
-    for s in vol_list:
-        if s != 'O2':
-            p_included[s] = p_included[s] and (guess[s] > 0.0)
-
-    return p_included
+    # O2 has no config switch
+    return {
+        s: (s == 'O2' or bool(getattr(config.outgas.calliope, f'include_{s}')))
+        and (guess is None or _has_elements(s, absent))
+        for s in vol_list
+    }
 
 
 def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
@@ -469,10 +443,17 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
         target['O'] = hf_row['O_kg_total']
 
     # construct guess for CALLIOPE
-    p_guess = construct_guess(hf_row, target, mass_threshold(config, hf_row))
+    absent = absent_elements(target, mass_threshold(config, hf_row))
+    p_guess = construct_guess(hf_row, target, absent)
 
     # check if gas is included or not
-    p_incl = flag_included_volatiles(p_guess, config)
+    p_incl = flag_included_volatiles(p_guess, absent, config)
+
+    # CALLIOPE starts from these 4 pressures; one that must rise from 0 bar needs a cold start
+    if p_guess and any(
+        p_guess[s] == 0.0 and _has_elements(s, absent) for s in ('H2O', 'CO2', 'N2', 'S2')
+    ):
+        p_guess = None
     if fO2_source == 'from_O_budget' and p_guess is not None:
         p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])
 

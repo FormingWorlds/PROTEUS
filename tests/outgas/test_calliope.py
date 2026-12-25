@@ -12,7 +12,7 @@ Invariants tested:
   - _resolve_element: unknown mode raises ValueError
   - construct_guess: returns None at Time < 1 (IC phase)
   - construct_guess: zeros guess for depleted elements
-  - flag_included_volatiles: O2 is always included
+  - flag_included_volatiles: O2 is always included; element budgets decide, not the last pressures
   - calc_surface_pressures: the result does not depend on the caller's RNG state
   - calc_surface_pressures: the caller's RNG stream is restored, also when CALLIOPE raises
   - calc_surface_pressures: the from_O_budget path gets the seed and leaves the global RNG alone
@@ -36,6 +36,7 @@ pytest.importorskip('calliope')
 from proteus.outgas.calliope import (
     RANDOM_SEED,
     _resolve_element,
+    absent_elements,
     calc_surface_pressures,
     construct_guess,
     construct_options,
@@ -137,7 +138,7 @@ def test_construct_guess_returns_none_at_time_zero():
     """
     hf_row = {'Time': 0.0}
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
     assert result is None
     assert hf_row['Time'] == pytest.approx(0.0, abs=1e-12)  # hf_row untouched
 
@@ -154,7 +155,7 @@ def test_construct_guess_uses_previous_pressures():
         hf_row[f'{s}_bar'] = 10.0
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
     assert result is not None
     assert isinstance(result, dict)
     # All volatiles should have the previous pressure
@@ -178,7 +179,7 @@ def test_construct_guess_zeros_depleted_element():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['H'] = 0.1  # below mass_thresh=1.0
 
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
     assert result is not None
     # H-bearing volatiles must have zero guess
     for s in ('H2O', 'H2', 'H2S', 'NH3', 'CH4'):
@@ -206,33 +207,37 @@ def test_flag_included_volatiles_o2_always_included():
         if s != 'O2':
             setattr(config.outgas.calliope, f'include_{s}', False)
 
-    result = flag_included_volatiles(guess=None, config=config)
+    result = flag_included_volatiles(None, set(), config)
     assert result['O2'] is True
     # Other volatiles should be excluded
     assert result['H2O'] is False
 
 
-def test_flag_included_volatiles_zero_pressure_excludes():
-    """A volatile with zero guess pressure is excluded even if the
-    config says to include it.
-
-    Edge case: the element backing a volatile has been fully escaped,
-    so the guess is zero.
-    """
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('empty', 'left_out'),
+    [
+        (None, []),
+        ('H', ['H2O', 'H2', 'CH4', 'H2S', 'NH3']),
+        ('C', ['CO2', 'CH4']),
+        ('N', ['N2', 'NH3']),
+        ('S', ['S2', 'SO2', 'H2S']),
+        ('O', []),  # the solve sets the O of a fixed offset
+    ],
+)
+def test_flag_included_volatiles_follows_the_element_budgets(empty, left_out):
+    """A gas is in the solve when the config includes it and each of its elements besides O
+    has a budget of at least ``mass_thresh``. Its pressure in the row before does not count."""
     config = MagicMock()
     for s in vol_list:
-        if s != 'O2':
-            setattr(config.outgas.calliope, f'include_{s}', True)
-
-    guess = {s: 10.0 for s in vol_list}
-    guess['H2O'] = 0.0  # depleted
-
-    result = flag_included_volatiles(guess=guess, config=config)
-    assert result['H2O'] is False
-    # CO2 still has positive pressure, should remain included
-    assert result['CO2'] is True
-    # O2 always included
-    assert result['O2'] is True
+        setattr(config.outgas.calliope, f'include_{s}', s != 'CO')
+    target = {e: 1.0e16 for e in 'HCNSO'} | ({empty: 0.9e16} if empty else {})
+    absent = absent_elements(target, 1.0e16)
+    for bar in (0.0, 10.0):
+        result = flag_included_volatiles(dict.fromkeys(vol_list, bar), absent, config)
+        assert {s for s in vol_list if not result[s]} == {'CO', *left_out}
+    # Without a guess the solve has no earlier state, and the config alone decides.
+    assert flag_included_volatiles(None, absent, config) == {s: s != 'CO' for s in vol_list}
 
 
 # -----------------------------------------------------------------------
@@ -400,7 +405,7 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     target = {e: (1e20 if e not in noble_gases else 0.0) for e in element_list}
     target['He'] = 3.0e16  # He is active
 
-    assert construct_guess(hf_row, target, mass_thresh=1.0) is None
+    assert construct_guess(hf_row, target, absent_elements(target, 1.0)) is None
 
     # A trace noble inventory, far below the major-volatile mass threshold,
     # still defers to the cold start. This is the realistic regime (Earth-like
@@ -408,11 +413,11 @@ def test_construct_guess_defers_to_cold_start_when_noble_active():
     # that keyed on mass_thresh would miss it and hand CALLIOPE a warm guess
     # with no helium pressure.
     target['He'] = 3.0e12
-    assert construct_guess(hf_row, target, mass_thresh=1.0e16) is None
+    assert construct_guess(hf_row, target, absent_elements(target, 1.0e16)) is None
 
     # Discrimination: with no active noble gas the same call returns a dict.
     target['He'] = 0.0
-    result = construct_guess(hf_row, target, mass_thresh=1.0)
+    result = construct_guess(hf_row, target, absent_elements(target, 1.0))
     assert isinstance(result, dict)
     assert result['CO2'] == pytest.approx(10.0, rel=1e-12)
 
@@ -1016,16 +1021,16 @@ def test_a_species_returns_to_the_solve_with_its_element():
     config = MagicMock()
     config.outgas.calliope.include_H2S = False
 
-    guess = construct_guess(row, target, mass_thresh=9e12)
-    assert {guess[s] for s in ('S2', 'SO2', 'H2S')} == {0.0}
+    absent = absent_elements(target, 9e12)
+    guess = construct_guess(row, target, absent)
+    assert absent == {'S'} and {guess[s] for s in ('S2', 'SO2', 'H2S')} == {0.0}
+    assert not flag_included_volatiles(guess, absent, config)['SO2']
     row.update({f'{s}_bar': p for s, p in guess.items()})  # the pressures of that solve
-    guess = construct_guess(row, target, mass_thresh=7e12)
-    assert all(0.0 < guess[s] < 1e-15 for s in ('S2', 'SO2', 'H2S'))
-    assert guess['CO2'] == pytest.approx(10.0, rel=1e-15)
-    included = flag_included_volatiles(guess, config)
+    absent = absent_elements(target, 7e12)
+    included = flag_included_volatiles(construct_guess(row, target, absent), absent, config)
     assert included['SO2'] and included['S2'] and not included['H2S']
     # An unreadable pressure is not taken for an absent species.
-    assert np.isnan(construct_guess(row | {'SO2_bar': np.nan}, target, 7e12)['SO2'])
+    assert np.isnan(construct_guess(row | {'SO2_bar': np.nan}, target, absent)['SO2'])
 
 
 @pytest.mark.parametrize(('p_stop', 'included'), [(1.0e-3, 1), (3.0, 0)])
