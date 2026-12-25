@@ -271,6 +271,20 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert not (tmp_path / 'out.toml').exists()
 
 
+def test_the_tool_refuses_a_file_of_version_2(tmp_path, capsys):
+    """A 2.0 file has ``version`` in place of ``config_version``. It is not a 3.0 file without
+    a version line: the tool writes nothing and names the tool for that file."""
+    src = _write(tmp_path, _V3_0.replace('config_version = "3.0"', 'version = "2.0"'))
+    assert 'config_version' not in src.read_text()
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 1
+    assert 'migrate_config_v2_to_v3.py' in capsys.readouterr().err
+    assert not out.exists()
+
+    both = _write(tmp_path, 'version = "2.0"\n' + _V3_0, name='both.toml')
+    assert mig.main([str(both), '-o', str(out)]) == 0  # config_version decides
+
+
 _SOLID = """
 [orbit]
     module = "obliqua"

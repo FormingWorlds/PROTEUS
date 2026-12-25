@@ -19,11 +19,17 @@ from __future__ import annotations
 
 import inspect
 import logging
+import shutil
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
+from proteus.interior_energetics.common import (
+    _SPIDER_EOS_MELTING_CURVES,
+    _SPIDER_EOS_PHASE_FILES,
+    EOS_MASK_FILES,
+)
 from proteus.interior_struct.zalmoxis import (
     compute_structure_mass_desync,
     dissolved_h2_mass,
@@ -4681,7 +4687,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
-        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', _write_masks)
+        monkeypatch.setattr('zalmoxis.eos_export.generate_spider_eos_tables', _write_tables)
 
         result = zalmoxis_wrapper.generate_spider_tables(config, str(outdir))
         assert result is not None
@@ -4823,14 +4829,15 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 _UNIFIED = object()
 
 
-def _write_masks(**kw):
-    """Write both phase masks with the EOS properties."""
+_PS_FILES = _SPIDER_EOS_MELTING_CURVES + _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILES
+
+
+def _write_tables(**kw):
+    """Write the property tables and both phase masks."""
     from pathlib import Path
 
-    directory = Path(kw['output_dir'])
-    directory.mkdir(parents=True, exist_ok=True)
-    for phase in ('solid', 'melt'):
-        (directory / f'valid_mask_{phase}.dat').write_text('NEW')
+    for name in _SPIDER_EOS_PHASE_FILES + EOS_MASK_FILES:
+        (Path(kw['output_dir']) / name).write_text('NEW')
 
 
 def _generate_tables_stubbed(
@@ -4843,8 +4850,9 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
-    write_masks=True,
+    unwritten=(),
     phases=(None, None),
+    config=None,
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
@@ -4852,7 +4860,8 @@ def _generate_tables_stubbed(
 
     ``entry`` replaces the registry entry at run time (None removes it), ``phases`` gives the
     paths of the solid and liquid tables, ``melt_calls`` records melting-curve setup calls,
-    and ``on_build`` is called when the phase-boundary build starts."""
+    ``on_build`` is called when the phase-boundary build starts, ``unwritten`` names files that
+    the generators leave out, and ``config`` takes the settings in place of a new mock."""
     from pathlib import Path
 
     import zalmoxis.eos_export
@@ -4887,15 +4896,20 @@ def _generate_tables_stubbed(
         if on_build is not None:
             on_build()
         Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+        for name in _SPIDER_EOS_MELTING_CURVES:
             (Path(kw['output_dir']) / name).write_text('NEW')
 
+    def _write_rest(**kw):
+        _write_tables(**kw)
+        for name in unwritten:
+            (Path(kw['output_dir']) / name).unlink()
+
     bounds = MagicMock(side_effect=_write_bounds)
-    tables = MagicMock(side_effect=_write_masks if write_masks else None)
+    tables = MagicMock(side_effect=_write_rest)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', bounds)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
 
-    config = MagicMock()
+    config = MagicMock() if config is None else config
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.lookup_nP = 8
@@ -4920,13 +4934,27 @@ def _generate_tables_stubbed(
 def _seed_tables(eos_dir, marker):
     eos_dir.mkdir(parents=True, exist_ok=True)
     (eos_dir / '.cache_info.txt').write_text(marker)
-    for name in (
-        'solidus_P-S.dat',
-        'liquidus_P-S.dat',
-        'valid_mask_solid.dat',
-        'valid_mask_melt.dat',
-    ):
+    for name in _PS_FILES:
         (eos_dir / name).write_text('OLD')
+
+
+def _resume_stubbed(tmp_path, monkeypatch, seed=None):
+    """Resume the run in ``tmp_path / 'run'`` with Proteus.start up to its main loop, with
+    stubbed table generators; ``seed`` gets the current key first and sets up the tables.
+    Return the run, the mock of the phase-boundary build and the key."""
+    from tests.test_proteus import _make_proteus_instance, _resume_to_main_loop
+
+    run = tmp_path / 'run'
+    (run / 'data').mkdir(parents=True, exist_ok=True)
+    p = _make_proteus_instance(run, interior_module='aragog')
+    _, bounds, _, key = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=True, run=False, config=p.config
+    )
+    if seed is not None:
+        seed(key)
+    with patch.object(type(p), '_resync_zalmoxis_mesh'):
+        assert _resume_to_main_loop(p) is None
+    return p, bounds, key
 
 
 def test_resume_keeps_run_tables_with_an_old_format_marker(tmp_path, monkeypatch, caplog):
@@ -5366,34 +5394,193 @@ def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(modul
     assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)
 
 
-@pytest.mark.parametrize('resume', [False, True])
-@pytest.mark.parametrize('missing', [('solid',), ('melt',), ('solid', 'melt')])
-def test_incomplete_paleos_masks_require_regeneration(
-    tmp_path, monkeypatch, resume, missing, caplog
+def _spoil(directory, defect):
+    """Damage a complete table set: a missing file, no folder, or a marker without a key."""
+    marker = directory / '.cache_info.txt'
+    if defect == 'no folder':
+        shutil.rmtree(directory)
+    elif defect == 'marker of other bytes':
+        marker.write_bytes(b'\xff\xfe\x00bad')
+    elif defect == 'marker that cannot be read':
+        marker.unlink()
+        marker.symlink_to(marker)  # OSError (ELOOP) for each reader
+    else:
+        for name in defect.split():
+            (directory / name).unlink()
+
+
+_DEFECTS = [
+    *_PS_FILES,
+    ' '.join(EOS_MASK_FILES),
+    '.cache_info.txt',
+    'marker of other bytes',
+    'marker that cannot be read',
+]
+
+
+@pytest.mark.parametrize('shared', [False, True], ids=['own', 'shared'])
+@pytest.mark.parametrize('defect', [*_DEFECTS, 'no folder'])
+def test_incomplete_tables_are_built_again_on_a_resume(
+    tmp_path, monkeypatch, caplog, shared, defect
 ):
-    """An exact cache key cannot replace either phase mask, even on resume."""
+    """Proteus.start(resume=True) does not run on a table set that lacks its key or 1 of its 14
+    files. It builds the set again and gives the reason in 1 warning. Aragog without both
+    masks would run without its EOS range check."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     directory = tmp_path / 'run' / 'data' / 'spider_eos'
-    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume, run=False)
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        (directory,) = cache.iterdir()
+
+    def seed(key):
+        _seed_tables(directory, key)
+        _spoil(directory, defect)
+        if shared:
+            zmod._write_ps_cache_pointer(str(tmp_path / 'run'), str(directory))
+
+    with caplog.at_level('WARNING', logger='fwl.proteus'):
+        p, bounds, key = _resume_stubbed(tmp_path, monkeypatch, seed)
+
+    bounds.assert_called_once()
+    assert {n: (directory / n).read_text() for n in _PS_FILES} == dict.fromkeys(
+        _PS_FILES, 'NEW'
+    )
+    assert (directory / '.cache_info.txt').read_text() == key
+    assert p.directories['spider_eos_dir'] == str(directory)
+    for curve in ('solidus', 'liquidus'):
+        assert p.directories[f'spider_{curve}_ps'] == str(directory / f'{curve}_P-S.dat')
+    (warning,) = [r.getMessage() for r in caplog.records if 'P-S' in r.getMessage()]
+    if defect != 'no folder':
+        assert str(directory) in warning
+        reason = '.cache_info.txt' if 'marker' in defect else defect.split()[-1]
+        assert reason in warning
+    assert 'change the entropy' in warning
+
+
+@pytest.mark.parametrize('stored', ['current key', 'other settings'])
+def test_a_resume_keeps_a_complete_table_set(tmp_path, monkeypatch, stored):
+    """Proteus.start(resume=True) leaves a complete set as it is, also one of other settings."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+
+    def seed(key):
+        _seed_tables(directory, key if stored == 'current key' else 'old-key')
+
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch, seed)
+    bounds.assert_not_called()
+    assert p.directories['spider_eos_dir'] == str(directory)
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'OLD'}
+
+
+@pytest.mark.parametrize('defect', _DEFECTS)
+def test_a_cache_hit_needs_the_whole_table_set(tmp_path, monkeypatch, defect):
+    """A new run with the exact key in its folder does not reuse a set with a missing file."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)
     _seed_tables(directory, key)
-    for phase in missing:
-        (directory / f'valid_mask_{phase}.dat').unlink(missing_ok=True)
-    out, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=resume)
+    _spoil(directory, defect)
+    _, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     bounds.assert_called_once()
     tables.assert_called_once()
-    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
-    assert out['solidus_path'] == str(directory / 'solidus_P-S.dat')
-    assert out['liquidus_path'] == str(directory / 'liquidus_P-S.dat')
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
+    assert (directory / '.cache_info.txt').read_text() == key
     assert not (directory / '.publish.lock').exists()  # only a shared grid takes the lock
-    assert 'missing validity mask' in caplog.text
-    if resume:
-        assert 'change the entropy' in caplog.text
-        assert 'no kept P-S entropy tables' not in caplog.text
 
 
-def test_resume_requires_both_masks_in_the_selected_directory(tmp_path, caplog):
-    """A cache pointer cannot supply one missing mask to a run directory. A read without a key
-    gives no warning: it only looks up the folder of the tables."""
+def test_a_reader_refuses_a_set_that_a_writer_starts_to_replace(tmp_path, monkeypatch):
+    """A writer removes the marker before its first file. A reader that took the key before
+    and finds all files after that builds its own set in place of a mixture."""
+    import os
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = (tmp_path / 'cache').iterdir()
+    isfile = os.path.isfile
+
+    def writer_starts(path):
+        """The marker goes while the reader looks at the files."""
+        if str(path) == str(directory / 'valid_mask_melt.dat'):
+            (directory / '.cache_info.txt').unlink(missing_ok=True)
+        return isfile(path)
+
+    monkeypatch.setattr(os.path, 'isfile', writer_starts)
+    _, bounds, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_called_once()
+
+
+@pytest.mark.parametrize('shared', [False, True], ids=['own', 'shared'])
+def test_no_marker_stands_while_tables_are_replaced(tmp_path, monkeypatch, shared):
+    """The marker goes before every publication, also one that the writer did not see: without
+    file locks another writer can add it after the look."""
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    publish, seen = zmod._publish_ps_tables, []
+
+    def check(src, dest):
+        seen.append((Path(dest) / '.cache_info.txt').exists())
+        publish(src, dest)
+
+    result, _, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    marker = Path(result['eos_dir']) / '.cache_info.txt'
+    marker.write_bytes(b'\xff')  # reads as no key
+    monkeypatch.setattr(zmod, '_publish_ps_tables', check)
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert seen == [False]
+    assert marker.read_text().startswith('P_max=')
+
+
+@pytest.mark.parametrize('recorded', [False, True])
+def test_the_pointer_moves_only_to_tables_that_stand(tmp_path, monkeypatch, recorded):
+    """A build that fails leaves the pointer of the run on its earlier shared set, and a new run
+    gets no pointer. After a build, and after a cache hit, it names the set in use."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    run, earlier = str(tmp_path / 'run'), tmp_path / 'earlier'
+    if recorded:
+        _seed_tables(earlier, 'earlier key')
+        zmod._write_ps_cache_pointer(run, str(earlier))
+    with pytest.raises(RuntimeError, match='valid_mask_melt.dat'):
+        _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=False, unwritten=['valid_mask_melt.dat']
+        )
+    assert zmod.read_ps_cache_pointer(run) == (str(earlier) if recorded else None)
+    for builds in (1, 0):
+        result, bounds, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        assert bounds.call_count == builds
+        pointer = tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME
+        assert pointer.read_text() == result['eos_dir']
+        pointer.unlink()
+        assert not list(pointer.parent.iterdir())  # no part file
+
+
+def test_a_pointer_that_cannot_be_written_keeps_the_earlier_one(tmp_path, monkeypatch, caplog):
+    """The pointer is replaced as a whole, and a failure names the tables that a resume cannot
+    find; the run itself goes on."""
+    import os
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    zmod._write_ps_cache_pointer(str(tmp_path), str(tmp_path / 'first'))
+    monkeypatch.setattr(os, 'replace', MagicMock(side_effect=OSError('disk full')))
+    zmod._write_ps_cache_pointer(str(tmp_path), str(tmp_path / 'second'))
+    assert zmod.read_ps_cache_pointer(str(tmp_path)) == str(tmp_path / 'first')
+    assert 'disk full' in caplog.text and 'second' in caplog.text
+
+
+def test_resume_takes_the_first_complete_set(tmp_path, monkeypatch):
+    """A resume reads the own set of the run when it has the marker and all 14 files, else the
+    shared set of its pointer under the same rule, else none. The sets never mix."""
     from proteus.interior_struct import zalmoxis as zmod
 
     hypothesis = pytest.importorskip('hypothesis')
@@ -5404,35 +5591,34 @@ def test_resume_requires_both_masks_in_the_selected_directory(tmp_path, caplog):
     _seed_tables(shared, 'shared')
     zmod._write_ps_cache_pointer(str(tmp_path), str(shared))
 
-    @hypothesis.given(st.integers(0, 15))
-    def check(bits):
-        """Check each combination of absent and present phase masks."""
-        for index, directory in enumerate((local, shared)):
-            for phase, name in enumerate(('solid', 'melt')):
-                mask = directory / f'valid_mask_{name}.dat'
-                if bits & (1 << (2 * index + phase)):
-                    mask.touch()
-                else:
-                    mask.unlink(missing_ok=True)
-        result = zmod._resumed_ps_tables(str(tmp_path), None)
-        expected = local if bits & 3 == 3 else shared if bits & 12 == 12 else None
-        assert (result is None) == (expected is None)
-        if expected is not None:
-            assert result['eos_dir'] == str(expected)
+    names = (*_PS_FILES, '.cache_info.txt')
+    absent = st.sets(st.sampled_from(names), max_size=3)
+
+    @hypothesis.given(absent, absent)
+    def check(gone_local, gone_shared):
+        """Each set lacks up to 3 of its files."""
+        for directory, gone in ((local, gone_local), (shared, gone_shared)):
+            _seed_tables(directory, directory.name)
+            for name in gone:
+                (directory / name).unlink()
+        result = zmod._resumed_ps_tables(str(tmp_path), lambda: 'key')
+        expected = local if not gone_local else shared if not gone_shared else None
+        assert (result and result['eos_dir']) == (expected and str(expected))
 
     check()
-    assert 'validity mask' not in caplog.text
 
 
 @pytest.mark.parametrize('existing', [False, True])
-def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeypatch, existing):
-    """A writer without masks cannot publish an apparently complete cache."""
+@pytest.mark.parametrize('unwritten', _PS_FILES)
+def test_an_incomplete_build_cannot_enter_the_cache(tmp_path, monkeypatch, existing, unwritten):
+    """A build without 1 of its 14 files stops the run and leaves the set before it. Zalmoxis
+    writes no phase boundary when a melting curve lies outside the PALEOS tables."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     directory = tmp_path / 'run' / 'data' / 'spider_eos'
     if existing:
         _seed_tables(directory, 'other grid')
-    with pytest.raises(RuntimeError, match='validity masks'):
-        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, write_masks=False)
+    with pytest.raises(RuntimeError, match=unwritten):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, unwritten=[unwritten])
     if existing:
         assert (directory / '.cache_info.txt').read_text() == 'other grid'
         assert (directory / 'solidus_P-S.dat').read_text() == 'OLD'
@@ -5440,28 +5626,21 @@ def test_generated_tables_without_masks_cannot_enter_the_cache(tmp_path, monkeyp
         assert not (directory / '.cache_info.txt').exists()
 
 
-@pytest.mark.parametrize('missing', ['solid', 'melt'])
-def test_partial_masks_leave_shared_cache_empty(tmp_path, monkeypatch, missing):
-    """A writer that omits one mask must leave no tables, marker or temporary directory."""
-    from pathlib import Path
-
-    def write_one_mask(**kw):
-        """Write only the other phase mask."""
-        phase = 'melt' if missing == 'solid' else 'solid'
-        (Path(kw['output_dir']) / f'valid_mask_{phase}.dat').write_text('NEW')
-
+def test_an_incomplete_build_leaves_the_shared_cache_empty(tmp_path, monkeypatch):
+    """A build that omits a mask leaves no tables, no marker and no temporary folder."""
     cache = tmp_path / 'cache'
     monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
-    monkeypatch.setattr(__name__ + '._write_masks', write_one_mask)
-    with pytest.raises(RuntimeError, match='validity masks'):
-        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    (directory,) = cache.iterdir()
-    assert directory.is_dir() and not directory.name.startswith('.gen-')
-    assert not list(directory.iterdir())
+    with pytest.raises(RuntimeError, match='valid_mask_solid.dat'):
+        _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=False, unwritten=['valid_mask_solid.dat']
+        )
+    assert not [path for path in cache.rglob('*') if not path.is_dir()]
+    assert not [path for path in cache.iterdir() if path.name.startswith('.gen-')]
 
 
 def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypatch):
-    """A partial replacement must not leave the old grid available for resume."""
+    """A resume does not run on the mixture that a stopped replacement leaves: Proteus.start
+    builds the set again."""
     from pathlib import Path
 
     from proteus.interior_struct import zalmoxis as zmod
@@ -5479,7 +5658,12 @@ def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypa
         _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
     assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
     assert (directory / 'liquidus_P-S.dat').read_text() == 'OLD'
-    assert zmod._resumed_ps_tables(str(tmp_path / 'run'), None) is None
+    monkeypatch.undo()
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch)
+    bounds.assert_called_once()
+    assert p.directories['spider_eos_dir'] == str(directory)
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
 
 
 @pytest.mark.parametrize(
@@ -5487,10 +5671,7 @@ def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypa
     [
         None,
         'other key',
-        'solidus_P-S.dat',
-        'liquidus_P-S.dat',
-        'valid_mask_solid.dat',
-        'valid_mask_melt.dat',
+        *_PS_FILES,
         '.cache_info.txt',
     ],
 )
@@ -5515,9 +5696,7 @@ def test_shared_grid_published_during_generation(tmp_path, monkeypatch, defect):
     assert result['eos_dir'] == str(directory)
     assert (directory / '.cache_info.txt').read_text() == key
     assert (directory / 'solidus_P-S.dat').read_text() == ('NEW' if defect else 'OLD')
-    assert (directory / 'liquidus_P-S.dat').is_file()
-    assert (directory / 'valid_mask_solid.dat').is_file()
-    assert (directory / 'valid_mask_melt.dat').is_file()
+    assert all((directory / name).is_file() for name in _PS_FILES)
 
 
 @pytest.mark.parametrize('pointer', [False, True])
@@ -5537,8 +5716,7 @@ def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog
     _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
     tables.assert_called_once()
     assert mask.is_file()
-    assert caplog.text.count('missing validity mask') == 1
-    assert mask.name in caplog.text
+    assert caplog.text.count(mask.name) == 1
 
 
 def test_marker_write_failure_warns_and_leaves_the_grid_usable(tmp_path, monkeypatch, caplog):
@@ -5650,14 +5828,7 @@ def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
     marker = directory / '.cache_info.txt'
     assert marker.is_file()
     assert marker.read_text() == key
-    for name in (
-        'solidus_P-S.dat',
-        'liquidus_P-S.dat',
-        'valid_mask_solid.dat',
-        'valid_mask_melt.dat',
-    ):
-        assert (directory / name).is_file()
-        assert (directory / name).read_text() == 'NEW'
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     warning = warnings[0]

@@ -351,11 +351,12 @@ def test_resume_restores_the_escape_column_before_the_first_step(tmp_path):
 
 @pytest.mark.unit
 def test_resume_without_accretion_leaves_the_ps_tables_alone(tmp_path):
-    """A resume without an accretion module keeps the restored tables, as before."""
+    """A resume without an accretion module keeps the restored tables when their set is
+    complete."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
-    (tmp_path / 'data').mkdir(exist_ok=True)
+    _write_ps_tables(tmp_path / 'data' / 'spider_eos')
 
-    with patch.object(type(p), '_match_ps_tables_to_mass') as match:
+    with patch('proteus.interior_struct.zalmoxis.generate_spider_tables') as match:
         _resume_with_patches(
             p,
             _make_hf_df(),
@@ -1035,7 +1036,8 @@ def _raise_if(condition):
         ('dummy', 'aragog', True, True, 'new', True),
         ('zalmoxis', 'spider', True, True, 'new', True),
         ('zalmoxis', 'aragog', True, False, 'old', True),
-        ('zalmoxis', 'aragog', False, True, None, False),
+        ('zalmoxis', 'aragog', False, True, 'new', True),
+        ('zalmoxis', 'aragog', False, False, None, True),
         ('dummy', 'dummy', True, True, 'old', False),
         ('spider', 'spider', True, True, 'old', False),
         ('spider', 'aragog', True, True, 'old', False),
@@ -1044,9 +1046,9 @@ def _raise_if(condition):
 def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     tmp_path, struct, energetics, restored, tables, expected, called
 ):
-    """A resumed SPIDER or Aragog run with restored tables takes the directory that
-    generate_spider_tables returns for the current mass; the SPIDER structure keeps its
-    static tables, and nothing changes otherwise."""
+    """A resumed SPIDER or Aragog run takes the directory that generate_spider_tables
+    returns for the current mass; the SPIDER structure keeps its static tables, and
+    nothing changes otherwise."""
     p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module=energetics)
     if restored:
         p.directories['spider_eos_dir'] = 'old'
@@ -1065,6 +1067,20 @@ def test_match_ps_tables_to_mass_uses_the_tables_of_the_current_mass(
     new = expected == 'new'
     assert p.directories.get('spider_solidus_ps') == ('new/sol' if new else None)
     assert p.directories.get('spider_liquidus_ps') == ('new/liq' if new else None)
+
+
+def _write_ps_tables(directory):
+    """Write a complete P-S table set: the marker with its key and the 14 data files."""
+    from proteus.interior_energetics import common
+
+    directory.mkdir(parents=True)
+    (directory / '.cache_info.txt').write_text('key')
+    for name in (
+        common._SPIDER_EOS_MELTING_CURVES
+        + common._SPIDER_EOS_PHASE_FILES
+        + common.EOS_MASK_FILES
+    ):
+        (directory / name).write_text('x')
 
 
 def _make_hf_df():
@@ -4401,9 +4417,7 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     p = _make_proteus_instance(tmp_path)
     p.agni_deadlock_count = 2  # stale
     tables = tmp_path / 'data' / 'spider_eos'
-    tables.mkdir(parents=True)
-    for name in ('solidus', 'liquidus'):
-        (tables / f'{name}_P-S.dat').write_text('x')
+    _write_ps_tables(tables)
     restored = {}
     history = _make_hf_df()
     history.loc[5] = [500.0, 6.371e6, 9.81, 2000.0, 0.5, 255.0, 100.0]
@@ -4451,22 +4465,43 @@ def test_resume_calls_every_restore_in_order(tmp_path):
     assert (p.interior_o.ic, p.agni_deadlock_count, p.last_write_time) == (2, 0, -np.inf)
 
 
-@pytest.mark.parametrize('curve', ['solidus', 'liquidus'])
-def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path, curve):
+def test_resume_follows_the_pointer_to_the_shared_ps_tables(tmp_path):
     """Without tables in the run folder, a resume takes the shared folder that the pointer
-    names; the boundary file that this folder has gets a path and the missing one none."""
+    names, and the paths of its 2 boundary files."""
     from proteus.interior_struct.zalmoxis import _write_ps_cache_pointer
 
     p = _make_proteus_instance(tmp_path)
     shared = tmp_path / 'cache'
-    shared.mkdir()
-    (shared / f'{curve}_P-S.dat').write_text('x')
+    _write_ps_tables(shared)
     _write_ps_cache_pointer(p.directories['output'], str(shared))
     assert _resume_to_main_loop(p) is None
     assert {k: v for k, v in p.directories.items() if k.startswith('spider_')} == {
         'spider_eos_dir': str(shared),
-        f'spider_{curve}_ps': str(shared / f'{curve}_P-S.dat'),
+        'spider_solidus_ps': str(shared / 'solidus_P-S.dat'),
+        'spider_liquidus_ps': str(shared / 'liquidus_P-S.dat'),
     }
+
+
+def test_resume_keeps_the_static_tables_of_another_mantle(tmp_path, caplog):
+    """The tables of a Wolf & Bower mantle have no marker and no masks. A resume keeps them,
+    without a warning."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.interior_struct.zalmoxis.mantle_eos = 'WolfBower2018:MgSiO3'
+    tables = tmp_path / 'data' / 'spider_eos'
+    _write_ps_tables(tables)
+    for name in ('.cache_info.txt', 'valid_mask_solid.dat', 'valid_mask_melt.dat'):
+        (tables / name).unlink()
+    with (
+        caplog.at_level('WARNING', logger='fwl.proteus'),
+        patch(
+            'proteus.interior_struct.zalmoxis.load_zalmoxis_material_dictionaries',
+            return_value={},
+        ),
+    ):
+        assert _resume_to_main_loop(p) is None
+    assert p.directories['spider_eos_dir'] == str(tables)
+    assert p.directories['spider_solidus_ps'] == str(tables / 'solidus_P-S.dat')
+    assert 'P-S' not in caplog.text
 
 
 class _StopHere(Exception):
