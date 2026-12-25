@@ -67,6 +67,8 @@ def remelt_core_hold(monkeypatch):
 
 
 PROTEUS_ROOT = Path(__file__).resolve().parents[2]
+# A path that cannot exist: no status file of another process is read or written there.
+NO_OUTDIR = '/dev/null/out'
 
 
 def _update_from_refs(
@@ -7799,7 +7801,7 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=_fake_set_ic,
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
 
     # The restore carrier now holds the molten profile, not the cooled one.
     np.testing.assert_allclose(interior_o._last_entropy, molten)
@@ -7883,7 +7885,7 @@ def _remelt_core_module(core_side_effect, status_calls, n=2, f=1.0):
     ):
         for _ in range(n):
             remelt_mantle(
-                {'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o, f=f
+                {'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o, f=f
             )
     return solver, core_mock, status_mock
 
@@ -7961,7 +7963,7 @@ def test_an_energy_balance_remelt_error_writes_the_interior_status():
         pytest.raises(ValueError, match='no entropy'),
     ):
         remelt_mantle(
-            {'output': '/tmp/out'}, _remelt_config('aragog'), hf_row={}, interior_o=interior_o
+            {'output': NO_OUTDIR}, _remelt_config('aragog'), hf_row={}, interior_o=interior_o
         )
     assert [c.args[1] for c in status_mock.call_args_list] == [21]
 
@@ -7993,7 +7995,7 @@ def test_aragog_remelt_books_the_injected_heat_over_the_cooled_to_molten_jump():
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         return_value=molten,
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
 
     # Exactly one quadrature, from the cooled profile to the molten one.
     assert len(solver.heat_calls) == 1
@@ -8031,7 +8033,7 @@ def test_aragog_remelt_without_a_prior_profile_warns_and_books_nothing(caplog):
         return_value=molten,
     ):
         with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_energetics'):
-            remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+            remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
 
     # Nothing booked, no quadrature attempted, and the gap is announced.
     assert hf_row['step_dE_impact_J'] == 0.0
@@ -8051,7 +8053,7 @@ def test_remelt_refuses_spider_and_rejects_an_unknown_backend():
     a written status file, not continue with an un-melted mantle. An
     unrecognised backend is a programming error and is rejected outright.
     """
-    dirs = {'output': '/tmp/out'}
+    dirs = {'output': NO_OUTDIR}
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as mock_status:
         with pytest.raises(NotImplementedError, match='SPIDER'):
             remelt_mantle(dirs, _remelt_config('spider'), hf_row={}, interior_o=None)
@@ -8109,7 +8111,7 @@ def test_a_remelt_never_cools_the_mantle(caplog):
             'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
             side_effect=lambda cfg, io, outdir, row: np.full(6, 2400.0),
         ):
-            remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+            remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
 
     kept = np.array([3900.0] * 3 + [2400.0] * 3)
     np.testing.assert_allclose(interior_o._last_entropy, kept)
@@ -8138,7 +8140,7 @@ def test_aragog_remelt_books_the_jump_from_the_end_of_step_profile():
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=lambda cfg, io, outdir, row: np.full(6, 3900.0),
     ):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config('aragog'), hf_row, interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('aragog'), hf_row, interior_o)
 
     np.testing.assert_array_equal(solver.heat_calls[0][0], np.full(6, 2600.0))
     assert hf_row['step_dE_impact_J'] == pytest.approx(
@@ -8167,7 +8169,7 @@ def test_an_energy_balance_remelt_holds_the_core_heat_before_the_solution_is_dro
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=lambda cfg, io, outdir, row: np.full(6, 3900.0),
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, {}, interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, config, {}, interior_o)
 
     assert remelt_core_hold.call_args_list == [((interior_o, solver),)] * holds
     assert seen == [landing] * holds
@@ -8191,7 +8193,7 @@ def test_aragog_remelt_with_a_non_finite_end_state_books_nothing(caplog):
             return_value=np.full(6, 3900.0),
         ),
     ):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config('aragog'), hf_row, interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('aragog'), hf_row, interior_o)
 
     assert hf_row['step_dE_impact_J'] == 0.0
     np.testing.assert_array_equal(interior_o._last_entropy, np.full(6, 3900.0))
@@ -8213,7 +8215,7 @@ def test_aragog_remelt_off_the_re_melt_mesh_books_nothing(caplog):
             return_value=np.full(6, 3900.0),
         ),
     ):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config('aragog'), hf_row, interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('aragog'), hf_row, interior_o)
 
     assert hf_row['step_dE_impact_J'] == 0.0
     np.testing.assert_array_equal(interior_o._last_entropy, np.full(6, 3900.0))
@@ -8246,7 +8248,7 @@ def test_aragog_remelt_reads_the_tables_of_the_grown_planet(tmp_path):
         patch('proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic', set_ic),
     ):
         remelt_mantle(
-            {'output': '/tmp/out', 'spider_eos_dir': str(new)},
+            {'output': NO_OUTDIR, 'spider_eos_dir': str(new)},
             _remelt_config('aragog'),
             {},
             interior_o,
@@ -8320,7 +8322,7 @@ def test_two_impacts_in_one_step_accumulate_their_booked_heat():
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=lambda cfg, io, outdir, row: molten,
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
         first = hf_row['step_dE_impact_J']
 
     # The second impact of the same step: the first cleared the solution, so the
@@ -8329,7 +8331,7 @@ def test_two_impacts_in_one_step_accumulate_their_booked_heat():
         'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
         side_effect=lambda cfg, io, outdir, row: np.full(6, 4000.0),
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o)
+        remelt_mantle({'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o)
 
     expected = 6 * (3900.0 - 2400.0) * _FakeAragogSolver._HEAT_PER_ENTROPY
     second = 6 * (4000.0 - 3900.0) * _FakeAragogSolver._HEAT_PER_ENTROPY
@@ -8396,7 +8398,7 @@ def test_the_remelt_injection_is_weighed_against_the_impact_energy(caplog):
             side_effect=lambda cfg, io, outdir, row: molten,
         ):
             remelt_mantle(
-                {'output': '/tmp/out'}, config, hf_row=hf_row, interior_o=interior_o, event=tiny
+                {'output': NO_OUTDIR}, config, hf_row=hf_row, interior_o=interior_o, event=tiny
             )
 
     assert 'outside' in caplog.text
@@ -8435,7 +8437,7 @@ def test_the_remelt_injection_is_weighed_against_the_impact_energy(caplog):
             side_effect=lambda cfg, io, outdir, row: molten,
         ):
             remelt_mantle(
-                {'output': '/tmp/out'},
+                {'output': NO_OUTDIR},
                 config,
                 hf_row=hf_row2,
                 interior_o=interior_o2,
@@ -9266,7 +9268,7 @@ def _partial_aragog_remelt(
     ):
         for each in np.atleast_1d(f):
             remelt_mantle(
-                {'output': '/tmp/out'},
+                {'output': NO_OUTDIR},
                 _remelt_config('aragog'),
                 hf_row=hf_row,
                 interior_o=interior_o,
@@ -9346,7 +9348,7 @@ def test_remelt_refuses_a_fraction_outside_the_unit_interval(bad, module):
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile', new=status),
         pytest.raises(ValueError, match='melt fraction'),
     ):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config(module), hf_row, interior_o, f=bad)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config(module), hf_row, interior_o, f=bad)
     assert [c.args[1] for c in status.call_args_list] == [21]
     np.testing.assert_equal(hf_row['T_magma'], 2100.0)
     assert interior_o.impact_reset is False
@@ -9358,7 +9360,7 @@ def test_a_partial_scalar_remelt_moves_the_mantle_by_its_share():
     """The dummy mantle at 2100 K with T_init 4000 K goes to 2100 + 0.3 * 1900 = 2670 K."""
     hf_row = _remelt_hf_row()
     interior_o = SimpleNamespace(impact_reset=False)
-    remelt_mantle({'output': '/tmp/out'}, _remelt_config('dummy'), hf_row, interior_o, f=0.3)
+    remelt_mantle({'output': NO_OUTDIR}, _remelt_config('dummy'), hf_row, interior_o, f=0.3)
     assert hf_row['T_magma'] == pytest.approx(2670.0, rel=1e-14)
     assert 0.0 < hf_row['Phi_global'] < 1.0  # 2670 K lies between 1700 and 2700 K
     assert interior_o.temp[0] == pytest.approx(2670.0, rel=1e-14)
@@ -9371,7 +9373,7 @@ def test_the_largest_fraction_of_a_step_is_the_row_value():
     hf_row = _remelt_hf_row()
     interior_o = SimpleNamespace(impact_reset=False)
     for f in (0.6, 0.2):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config('dummy'), hf_row, interior_o, f=f)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('dummy'), hf_row, interior_o, f=f)
     np.testing.assert_equal(hf_row['f_remelt'], 0.6)
     assert hf_row['T_magma'] > 2100.0
 
@@ -9401,7 +9403,7 @@ def test_a_partial_core_module_remelt_hands_the_unchanged_base_to_the_core():
             return_value=3500.0,
         ) as core_mock,
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, {}, interior_o, f=0.3)
+        remelt_mantle({'output': NO_OUTDIR}, config, {}, interior_o, f=0.3)
     np.testing.assert_equal(core_mock.call_args.args[4], 2400.0)
     np.testing.assert_equal(core_mock.call_args.args[3], 3500.0)
 
@@ -9498,13 +9500,11 @@ def test_two_scalar_remelts_compound_the_lift(caplog):
     hf_row = _remelt_hf_row()
     interior_o = SimpleNamespace(impact_reset=False)
     for _ in range(2):
-        remelt_mantle(
-            {'output': '/tmp/out'}, _remelt_config('dummy'), hf_row, interior_o, f=0.3
-        )
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('dummy'), hf_row, interior_o, f=0.3)
     assert hf_row['T_magma'] == pytest.approx(2100.0 + 0.51 * 1900.0, rel=1e-12)
     hot = _remelt_hf_row(T_magma=4500.0)
     with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        remelt_mantle({'output': '/tmp/out'}, _remelt_config('dummy'), hot, interior_o, f=0.3)
+        remelt_mantle({'output': NO_OUTDIR}, _remelt_config('dummy'), hot, interior_o, f=0.3)
     assert hot['T_magma'] == pytest.approx(4500.0, rel=1e-15)
     assert 'T_magma kept at 4500 K' in caplog.text
 
@@ -9567,7 +9567,7 @@ def test_a_scalar_remelt_without_a_finite_magma_temperature_writes_the_interior_
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile', new=status):
         with pytest.raises((KeyError, ValueError)) as err:
             remelt_mantle(
-                {'output': '/tmp/out'},
+                {'output': NO_OUTDIR},
                 _remelt_config('dummy'),
                 hf_row,
                 SimpleNamespace(impact_reset=False),
@@ -9631,7 +9631,7 @@ def test_every_error_of_a_remelt_writes_the_interior_status_once(path, f_remelt)
         patch(raising[path], side_effect=boom) if path in raising else nullcontext(),
         pytest.raises(expected) as err,
     ):
-        remelt_mantle({'output': '/tmp/out'}, config, row, interior_o, f=f)
+        remelt_mantle({'output': NO_OUTDIR}, config, row, interior_o, f=f)
     assert [c.args[1] for c in status.call_args_list] == [21]
     if path in raising:
         assert err.value is boom
@@ -9658,7 +9658,7 @@ def test_a_full_scalar_remelt_error_writes_the_interior_status(module):
         pytest.raises(RuntimeError) as err,
     ):
         remelt_mantle(
-            {'output': '/tmp/out'}, _remelt_config(module), _remelt_hf_row(), SimpleNamespace()
+            {'output': NO_OUTDIR}, _remelt_config(module), _remelt_hf_row(), SimpleNamespace()
         )
     assert err.value is boom
     assert [c.args[1] for c in status.call_args_list] == [21]
