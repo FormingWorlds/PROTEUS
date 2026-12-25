@@ -847,6 +847,23 @@ def test_the_stop_after_a_resume_of_an_older_run_keeps_its_spectra(tmp_path):
 
 
 @pytest.mark.usefixtures('real_statusfile')
+def test_a_stop_in_the_first_loops_keeps_the_spectrum_of_the_start(tmp_path):
+    """The rows of the first loops have the time 0 and read the spectrum of 1 yr. A stop in the
+    first step after them (1 yr) leaves the file of that spectrum in place."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    spectrum = dict(star_spec_time=1.0, star_spec_dist=1.5e11)
+    handler, data = _stop_case(
+        tmp_path, [dict(Time=0.0, **spectrum)] * 3, dict(Time=1.0, **spectrum)
+    )
+    (data / '1p000.sflux').write_text('kept')
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert [f.name for f in data.iterdir()] == ['1p000.sflux']
+    assert handler.hf_row == dict(Time=0.0, **spectrum)
+
+
+@pytest.mark.usefixtures('real_statusfile')
 def test_the_stop_moves_aside_a_tides_file_of_the_dropped_step(tmp_path):
     """Obliqua names its file by the whole year of the step (%.0f): the kept row at 500.6
     yr owns 501_obliqua.nc, and the dropped step at 501.6 yr wrote 502_obliqua.nc, which
