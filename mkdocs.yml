@@ -58,10 +58,12 @@ nav:
       - Dissolve hydrogen in the magma ocean: Tutorials/h2_melt.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
 
   - Explanations:
       - Scientific background:
           - Model description: Explanations/model.md
+          - Where sulfur rains out: Explanations/sulfur_condensation.md
           - Orbital dynamics and tides: Explanations/orbit.md
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
@@ -83,6 +85,7 @@ nav:
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
+          - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md

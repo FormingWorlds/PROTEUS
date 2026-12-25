@@ -269,10 +269,10 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Commit on branch tl/proteus-pin: AGNI main with the faster rainout loop of
-# nichollsh/AGNI#266. After #266 merges, pin a commit of AGNI main again.
+# Branch tl/proteus-pin: AGNI main with nichollsh/AGNI#266, S2 that condenses up to 1313 K, new
+# saturation curves of 6 gases and a new surface exchange coefficient. Pin main once all merge.
 url = "https://github.com/nichollsh/AGNI.git"
-ref = "ecf205c50b742fa8ebdd8f77dd0dc747416caa3c"
+ref = "a0647c8319b960175762ccb74e7b608fa03ed71d"
 
 [tool.proteus.modules.socrates]
 # Spectral radiative transfer library (Fortran). Compiled in-place
