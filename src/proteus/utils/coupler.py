@@ -2676,7 +2676,7 @@ def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
     that holds no spectrum time (``star_spec_dist`` 0) counts from the time of the row.
     """
     known = row.get('star_spec_dist', 0.0) > 0
-    last = row['star_spec_time' if known else 'Time']
+    last = row['star_spec_time'] if known else row['Time']
     # The name of the row's own spectrum can be rounded up.
     last += 0.5 * SUBYEAR_TIME_RESOLUTION
     return [path for time, path in spectrum_files(data_dir) if time > last]

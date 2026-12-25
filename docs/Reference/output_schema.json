@@ -31569,12 +31569,6 @@
       "kind": "read",
       "reason": "dynamic key f'{e}_kg_{r}'",
       "function": "assert_mass_conservation"
-    },
-    {
-      "file": "src/proteus/utils/coupler.py",
-      "kind": "read",
-      "reason": "dynamic key 'star_spec_time' if known else 'Time'",
-      "function": "_later_spectra"
     }
   ]
 }
