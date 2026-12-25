@@ -88,6 +88,7 @@ The unit tests in `tests/interior_struct/test_brg_entropy.py` check that:
 - a new run and a resumed run use the intended entropy, and a resume records the entropy it keeps;
 - a resume passes over an incomplete table folder, and stops when no recorded folder is complete, when the recorded shared folder is gone, on tables of the other entropy and on a broken run record that it needs;
 - the run keeps its earlier tables when a build is interrupted, lacks a file or cannot write its key, when the new folder cannot be moved, and when SIGTERM or SIGKILL ends the job just before or after this move;
+- a resume of tables without the 2 phase masks builds them again with the entropy of the run;
 - the tables of the 2 options have different keys;
 - the heat capacity and the adiabatic gradient of the initial state of an accreted planet follow the option.
 

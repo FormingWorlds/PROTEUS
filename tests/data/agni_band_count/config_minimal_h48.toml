@@ -288,7 +288,6 @@ core_eos = "PALEOS:iron"
 mantle_eos = "PALEOS:MgSiO3"
 ice_layer_eos = "none"
 mushy_zone_factor = 0.8
-lowt_extension = false
 mantle_mass_fraction = 0
 num_levels = 150
 solver_tol_outer = 0.003

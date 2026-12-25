@@ -69,6 +69,8 @@ A warning says so when the configuration names the other value. To change the en
 
 **When does PROTEUS compare the other settings?** When the resumed run asks for its tables again, PROTEUS compares their key with the key that the present settings give, once for each table folder. A warning gives both keys when they differ, or the reason when PROTEUS cannot make the present key, as for the PALEOS-API tables. The run asks at the start of a resume with giant impacts, at a giant impact, and at a structure update that follows a change of the dissolved H$_2$ or H$_2$O. A run without any of these logs no comparison.
 
+**When does PROTEUS build the tables of a resumed run again?** When the run asks for its tables, and the set lacks `valid_mask_solid.dat` or `valid_mask_melt.dat`. These 2 files mark the table cells that hold real states; the tables of older versions do not have them. The new tables keep the bridgmanite entropy of the run. A warning says that the relation between entropy and temperature can change at this step.
+
 **What happens at a giant impact?** The impact raises the planet mass. The tables reach 200 GPa plus 150 GPa for each Earth mass, and at most 10 TPa. When the impact changes this pressure by more than 1 part in 10$^6$, PROTEUS takes the tables of the new mass from the shared cache or makes them. New tables keep the bridgmanite entropy of the run, but they come from the installed Zalmoxis. When that is another version, a warning says that the solidus can change at this step. The run keeps its earlier tables until the new ones are complete. When a job ends while the new folder takes their place, the earlier tables wait in `data/spider_eos.old`, and the next resume moves them back.
 
 ### Time step limits on resume

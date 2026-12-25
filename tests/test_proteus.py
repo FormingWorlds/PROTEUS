@@ -46,13 +46,15 @@ STALL_MAX_CONFIGURED = 41
 
 
 def _record_matching_separation_laws(config, output, buoyancy='mixture'):
-    """Give a mock config the 'mixture' separation laws, the rheology and the lid off, and its run
-    directory an init_coupler.toml that records ``buoyancy``; return the text of that record."""
+    """Give a mock config the 'mixture' separation laws, the 'exact' core law, the rheology and
+    the lid off, and its run directory an init_coupler.toml that records ``buoyancy``; return
+    the text of that record."""
     aragog = config.interior_energetics.aragog
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
+    aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.mixing_length = 'constant'  # the record holds it too
@@ -1891,6 +1893,78 @@ def test_snapshot_copy_holds_the_structure_of_its_row_after_a_resolve(tmp_path):
     assert gaps[:2] == pytest.approx((0.0, 0.0), abs=1e-6)
 
 
+@pytest.mark.parametrize('struct', ['zalmoxis', 'spider', 'dummy'])
+def test_the_text_tables_go_between_the_structure_and_the_atmosphere(tmp_path, struct):
+    """Each step releases the mantle text tables after its structure update, which can read
+    them, and before the atmosphere loads its own tables. The interior solvers read them with
+    each structure module, but only Zalmoxis updates the structure here."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.interior_struct.module = struct
+    p.config.interior_struct.zalmoxis.update_interval = 1.0
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['R_core'], hf_df['R_int'] = 3.4e6, 6.4e6
+    mesh = tmp_path / 'data' / 'zalmoxis_output.dat'
+    _write_mesh(mesh, 3.4e6, 6.4e6)
+    order = []
+    stop = _stop_on_second_atmosphere_call()
+
+    def atmosphere(*args, **kwargs):
+        order.append('atmosphere')
+        stop()
+
+    with (
+        patch(
+            'proteus.interior_energetics.wrapper.update_structure_from_interior',
+            side_effect=lambda *a, **k: order.append('structure'),
+        ),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: order.append('release'),
+        ),
+    ):
+        _run_resumed_loop_until_stop(p, hf_df, _aragog_like_interior(mesh, []), atmosphere)
+
+    step = ['structure'] * (struct == 'zalmoxis') + ['release', 'atmosphere']
+    assert order[-2 * len(step) :] == 2 * step
+    assert order.count('release') == 2
+
+
+def test_the_text_tables_go_in_the_init_stage_too(tmp_path):
+    """The first atmosphere solve is in the init stage, so each step from the first one on
+    releases the tables after its interior solve, which can read them, and before the
+    outgassing, which the atmosphere follows."""
+    from proteus.interior_energetics import wrapper
+
+    steps = []
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    p.config.interior_struct.module = 'zalmoxis'
+    p.config.interior_struct.zalmoxis.update_interval = 0
+    p.config.interior_struct.zalmoxis.equilibrate_init = False
+
+    def note(name):
+        steps.append((name, wrapper.run_interior.call_count, p.init_stage))
+
+    def outgas(hf_row, step):
+        note('outgas')
+        return _write_post_outgas_row(hf_row, step, vapour=False)
+
+    with (
+        patch.object(p, '_solve_structure_baseline_if_needed'),
+        patch('proteus.interior_struct.zalmoxis.set_core_target_at_init_end'),
+        patch(
+            'proteus.utils.memory.release_mantle_text_tables',
+            side_effect=lambda: note('release'),
+        ),
+    ):
+        _run_main_loop_recording_mass(p, stop_at_loop=6, rows=[], row_writer=outgas)
+    assert len(steps) == 2 * 6
+    assert steps == [
+        (name, solves, solves < 5) for solves in range(1, 7) for name in ('release', 'outgas')
+    ]
+
+
 @pytest.mark.unit
 def test_finished_run_saves_the_final_copy_after_the_final_snapshot(tmp_path):
     """The last row of a finished run gets its copy once its _int.nc is on disk.
@@ -2770,6 +2844,49 @@ def test_check_atmosphere_deadlock_reads_the_count_the_wrapper_produces(tmp_path
     carry_converged_levels(atmos_o, dict(converged_row))
     assert atmos_o.levels_stale_iters == 0
     p._check_atmosphere_deadlock()
+
+
+@pytest.mark.parametrize(
+    ('cooling', 'solves', 'message'),
+    [
+        (0.5, STALL_MAX_CONFIGURED, f'{STALL_MAX_CONFIGURED} consecutive solves'),
+        (0.0, 4, '3 consecutive AGNI failures'),
+    ],
+    ids=['interior-cools', 'interior-frozen'],
+)
+def test_an_atmosphere_that_never_converges_ends_with_status_22(
+    tmp_path, cooling, solves, message
+):
+    """A planet at a balanced flux whose atmosphere never converges again runs on past the
+    energy balance stop and ends as an atmosphere error: at the stall cap while the interior
+    cools, or after 3 repeats of a frozen state."""
+    from proteus.atmos_clim.common import Atmos_t
+    from proteus.atmos_clim.wrapper import carry_converged_levels
+    from proteus.utils.terminate import check_termination
+    from tests.utils.test_terminate import _cfg, _handler
+
+    cfg = _cfg()
+    p = _make_deadlock_proteus(tmp_path)
+    p.config, p.atmos_o, p.lockfile = cfg, Atmos_t(), str(tmp_path / 'keepalive')
+    p.loops = {'total': 3, 'total_loops': 1000, 'total_min': 1}
+    (tmp_path / 'keepalive').touch()
+    p.atmos_o.converged = False
+    row = {**_handler(cfg).hf_row, 'F_atm': 0.5, 'atm_converged': -1.0, 'T_magma': 3000.0}
+    with (
+        patch('proteus.proteus.UpdateStatusfile') as error,
+        patch('proteus.utils.terminate.UpdateStatusfile') as stop,
+        pytest.raises(RuntimeError, match=message),
+    ):
+        for n in range(1, STALL_MAX_CONFIGURED + 2):
+            row = {**row, 'T_magma': row['T_magma'] - cooling}
+            p.hf_row = row
+            carry_converged_levels(p.atmos_o, row)
+            p._check_atmosphere_deadlock()
+            p.hf_all = pd.DataFrame([row])
+            assert check_termination(p) is False
+    assert n == solves
+    assert [call.args[1] for call in error.call_args_list] == [22]
+    stop.assert_not_called()
 
 
 @pytest.mark.parametrize(

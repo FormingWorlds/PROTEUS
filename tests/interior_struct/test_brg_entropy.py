@@ -22,7 +22,7 @@ import pytest
 from proteus.accretion.wrapper import IMPACT_CONFIG_FIELDS
 from proteus.config import read_config, read_config_object
 from proteus.config._struct import Struct, Zalmoxis
-from proteus.interior_energetics.common import _SPIDER_EOS_PHASE_FILES
+from proteus.interior_energetics.common import _SPIDER_EOS_PHASE_FILES, EOS_MASK_FILES
 from proteus.interior_struct import brg_entropy as brg
 from proteus.interior_struct import zalmoxis as zmod
 from proteus.utils import julia_env
@@ -294,6 +294,34 @@ def test_a_broken_run_record_stops_the_resume(tmp_path, overlay, caplog, text, r
     assert overlay.calls == [] and caplog.text == ''
 
 
+def test_resume_of_tables_without_masks_builds_them_with_the_entropy_of_the_run(
+    tmp_path, monkeypatch, overlay, caplog
+):
+    """A run made before the phase masks has the 12 tables and a key without an entropy. Its
+    resume warns, builds the set again, and keeps the entropy of the files, also when the
+    config names the other one."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(run_eos, _key('paleos'))
+    for name in EOS_MASK_FILES:
+        (run_eos / name).unlink()
+    assert zmod.restored_ps_tables(str(tmp_path / 'run')) == str(run_eos)
+    used = []
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        chosen = brg.select_brg_entropy(_config('debye893', resume=True), str(tmp_path / 'run'))
+        _, bounds, _, key = _generate_tables_stubbed(
+            tmp_path,
+            monkeypatch,
+            resume=True,
+            on_build=lambda: used.append(overlay.get_brg_entropy()),
+        )
+    bounds.assert_called_once()
+    assert (chosen, used) == ('paleos', ['paleos'])
+    assert '_brg=' not in key and (run_eos / '.cache_info.txt').read_text() == key
+    assert all((run_eos / name).read_text() == 'NEW' for name in EOS_MASK_FILES)
+    assert caplog.text.count('missing validity mask') == 1
+
+
 def test_the_tables_win_over_the_run_record(tmp_path):
     """A record that a stopped restart rewrote does not change the entropy of the tables."""
     _seed_tables(tmp_path / 'data' / 'spider_eos', _key('paleos'))
@@ -453,7 +481,7 @@ def test_kept_tables_of_the_new_mass_are_no_new_generator(
         )
     bounds.assert_not_called()
     assert out['eos_dir'] == str(shared)
-    assert 'tables of the new planet mass' not in caplog.text
+    assert 'table generator' not in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -670,8 +698,9 @@ def test_shared_tables_get_their_key_last(tmp_path, monkeypatch, overlay):
 
     monkeypatch.setattr(zmod.os, 'replace', _record)
     _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    assert sorted(moved[: len(_PS_FILES)]) == sorted(_PS_FILES)
-    assert moved[len(_PS_FILES) :] == ['.cache_info.txt', zmod.PS_CACHE_POINTER_NAME]
+    tables = _PS_FILES + EOS_MASK_FILES
+    assert sorted(moved[: len(tables)]) == sorted(tables)
+    assert moved[len(tables) :] == ['.cache_info.txt', zmod.PS_CACHE_POINTER_NAME]
 
 
 def test_a_run_that_reuses_shared_tables_records_them(tmp_path, monkeypatch, overlay):

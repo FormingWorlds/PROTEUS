@@ -27,6 +27,7 @@ nav:
               - Core evolution: How-to/usage_core_evolution.md
               - Lid seal: How-to/usage_lid_seal.md
               - Parameter grids: How-to/usage_grids.md
+              - Memory of a run: How-to/usage_memory.md
               - Postprocessing and chemistry: How-to/usage_postprocessing.md
               - Synthetic observations: How-to/usage_observations.md
               - Choose stellar spectrum: How-to/switch_spectrum.md
@@ -95,6 +96,7 @@ nav:
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
+          - Solid mantle below 300 K (aragog.py): Validation/interior_energetics/cold_mantle.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md

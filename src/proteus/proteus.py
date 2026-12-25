@@ -37,6 +37,7 @@ from proteus.utils.helper import (
     PrintSeparator,
     ReadStatus,
     UpdateStatusfile,
+    UpdateStatusUnlessEnded,
     is_write_snapshot,
     multiple,
 )
@@ -258,7 +259,7 @@ class Proteus:
 
         # Reject unrecognised keys now that the failure can be recorded.
         if orphan_error:
-            UpdateStatusfile(self.directories, 20)
+            UpdateStatusUnlessEnded(self.directories, 20)
             raise UnknownConfigKeyError(orphan_error)
 
         # Helpfile variables for the current iteration
@@ -852,6 +853,7 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
+        from proteus.utils.memory import release_mantle_text_tables
         from proteus.utils.terminate import (
             check_termination,
             print_termination_criteria,
@@ -1500,6 +1502,9 @@ class Proteus:
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
+
+            # Only the initial state and new P-S tables need the text tables of the mantle.
+            release_mantle_text_tables()
 
             ############### / INTERIOR AND STRUCTURE
             # Trapping, outgassing and the atmosphere read the gravity column below.
